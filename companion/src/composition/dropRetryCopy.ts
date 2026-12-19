@@ -1,0 +1,189 @@
+/**
+ * A drop import retried after a restart reuses the copy its interrupted attempt stored (#3884).
+ *
+ * THE MOVE IS THE DEDUP (composition/dropFolder.ts): a file leaves drop/ only once its import
+ * returned, so a server that stops mid-import imports the file again on the next sweep. That retry
+ * used to be an ordinary new import — a second `NNNN_<name>` copy of the same bytes in imports/, a
+ * second custody "collected" record — and its activity entry said "+0 event(s)", because the rows
+ * the interrupted attempt had already merged folded into it.
+ *
+ * The crash-loop guard's marker (composition/dropInFlight.ts) now remembers the copy each started
+ * import stored. When the sweep reaches the same version of the file again, the retry re-imports
+ * from that copy — same stored name, same sequence, so the rows fold under one source file and no
+ * new copy, custody record or imports-index line is written — but only when the bytes to import
+ * hash to the recorded SHA-256 and the stored copy still verifies against it. Anything else (a
+ * changed file, a missing or altered copy, an unreadable marker) falls back to a new copy: a
+ * different file is new evidence, and nothing is ever skipped. Nothing under imports/ is deleted or
+ * rewritten; the earlier copy is the one kept.
+ *
+ * Covers the text read whole (the one-file path most drop imports take). A file streamed from disk
+ * or imported in a small-file batch still stores a new copy on a retry.
+ */
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import type { StateStore } from "../analysis/stateStore.js";
+import { searchLikePattern } from "../analysis/searchFoldPrefilter.js";
+import type { ImportDebugRecorder } from "../analysis/importDebug.js";
+import { logLine } from "../logging/serverLogger.js";
+import type { CaseStore } from "../storage/caseStore.js";
+import { readFileNoFollow } from "../storage/noFollowRead.js";
+import type {
+  ImportHostInput,
+  ModelCallHooks,
+  OnEvidenceStored,
+  ReusedEvidence,
+  StreamedIngestResult,
+} from "../routes/context.js";
+
+/** The copy a started drop import stored in imports/, as the in-flight marker keeps it. */
+export interface DropStoredCopy {
+  name: string;
+  seq: number;
+  importedAt: string;
+  sha256: string;
+}
+
+/** What the sweep hands one file's import about earlier attempts of it (composition/dropBatch.ts). */
+export interface DropRetry {
+  /** The copy an unreturned attempt of this version of the file stored. */
+  prior?: DropStoredCopy;
+  /** Remember the copy this attempt stored. Best effort. */
+  record(copy: DropStoredCopy): Promise<void>;
+}
+
+/** A retry that reused the interrupted attempt's copy, for the activity entry. */
+export interface DropResumed {
+  storedName: string;
+  /** Forensic events from that copy already in the case before the retry ran. */
+  priorEvents: number;
+}
+
+const STORED_NAME = /^(\d{4,})_[\w.\-]+$/;
+const SHA256 = /^[0-9a-f]{64}$/;
+
+/** A marker value that names a stored copy safely: a bare `NNNN_<name>` whose number is its seq. */
+export function isDropStoredCopy(v: unknown): v is DropStoredCopy {
+  if (!v || typeof v !== "object") return false;
+  const c = v as Partial<DropStoredCopy>;
+  const m = typeof c.name === "string" ? STORED_NAME.exec(c.name) : null;
+  return (
+    !!m &&
+    Number.isInteger(c.seq) &&
+    (c.seq as number) > 0 &&
+    Number(m[1]) === c.seq &&
+    typeof c.importedAt === "string" &&
+    typeof c.sha256 === "string" &&
+    SHA256.test(c.sha256)
+  );
+}
+
+/** The SHA-256 of the bytes a text import stores (saveImport writes the text as UTF-8). */
+export function sha256OfText(text: string): string {
+  return createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex");
+}
+
+/** The prior copy when the bytes to import are the ones it holds and it still verifies; else undefined. */
+export async function reusableCopy(
+  store: Pick<CaseStore, "importsDir">,
+  caseId: string,
+  prior: DropStoredCopy | undefined,
+  sha256: string,
+): Promise<DropStoredCopy | undefined> {
+  if (!prior || prior.sha256 !== sha256) return undefined;
+  try {
+    const bytes = await readFileNoFollow(join(store.importsDir(caseId), prior.name));
+    return createHash("sha256").update(bytes).digest("hex") === sha256 ? prior : undefined;
+  } catch {
+    return undefined; // gone or unreadable: a new copy, never a skipped import
+  }
+}
+
+const COUNT_PAGE = 2000;
+
+/** Forensic events whose source is `storedName`. Best effort: a failed read counts what it saw. */
+export async function forensicEventsFrom(
+  stateStore: Pick<StateStore, "queryForensicTimeline"> | undefined,
+  caseId: string,
+  storedName: string,
+): Promise<number> {
+  if (!stateStore) return 0;
+  const like = { searchPrefilter: true, searchLike: searchLikePattern(storedName), includeTotal: false };
+  let n = 0;
+  let cursor: number | null = null;
+  try {
+    do {
+      const at = cursor ?? undefined;
+      const page = await stateStore.queryForensicTimeline(caseId, { ...like, cursor: at, limit: COUNT_PAGE });
+      n += page.entities.filter((e) => e.sourceScreenshots.includes(storedName)).length;
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+  } catch (err) {
+    logLine(`[drop] ${caseId}: could not count ${storedName}'s events — ${(err as Error).message}`);
+  }
+  return n;
+}
+
+/** The drop folder's ingestStreamed: the route context's, plus the stored copy to reuse (#3884). */
+export type DropIngestStreamed = (
+  caseId: string,
+  kind: string,
+  text: string,
+  originalName: string,
+  minSeverity?: undefined,
+  provenance?: undefined,
+  assetHost?: ImportHostInput, // declared (asset=<HOST>/, #1496) or a KAPE folder candidate (#3610)
+  modelCall?: ModelCallHooks, // names the sweep job's model when a CSV/log runs one (#1629)
+  debug?: ImportDebugRecorder, // this attempt's import-debug recorder (#1736)
+  undoLabel?: undefined,
+  onEvidenceStored?: OnEvidenceStored, // records the stored copy on the in-flight marker
+  reuse?: ReusedEvidence,
+) => Promise<StreamedIngestResult>;
+
+export interface DropTextIngest {
+  store: Pick<CaseStore, "importsDir">;
+  stateStore?: Pick<StateStore, "queryForensicTimeline">;
+  ingestStreamed: DropIngestStreamed;
+}
+
+export interface DropTextFile {
+  caseId: string;
+  kind: string;
+  text: string;
+  name: string;
+  assetHost?: ImportHostInput;
+  modelCall?: ModelCallHooks;
+  debug?: ImportDebugRecorder;
+  retry?: DropRetry;
+}
+
+/** One dropped text file's ingest: reuses the interrupted attempt's copy when it may, else stores one. */
+export async function ingestDropText(
+  deps: DropTextIngest,
+  f: DropTextFile,
+): Promise<{ result: StreamedIngestResult; resumed?: DropResumed }> {
+  const sha256 = f.retry ? sha256OfText(f.text) : "";
+  const reuse = f.retry && (await reusableCopy(deps.store, f.caseId, f.retry.prior, sha256));
+  const priorEvents = reuse ? await forensicEventsFrom(deps.stateStore, f.caseId, reuse.name) : 0;
+  if (reuse)
+    logLine(
+      `[drop] ${f.caseId}: ${f.name} resumed after a restart — reusing stored copy ${reuse.name} (${priorEvents} event(s) already in the case)`,
+    );
+  const record: OnEvidenceStored | undefined = f.retry
+    ? ({ storedName, importedAt, seq }) => f.retry!.record({ name: storedName, seq, importedAt, sha256 })
+    : undefined;
+  const result = await deps.ingestStreamed(
+    f.caseId,
+    f.kind,
+    f.text,
+    f.name,
+    undefined,
+    undefined,
+    f.assetHost,
+    f.modelCall,
+    f.debug,
+    undefined,
+    record,
+    reuse ? { storedName: reuse.name, importedAt: reuse.importedAt, seq: reuse.seq } : undefined,
+  );
+  return reuse ? { result, resumed: { storedName: reuse.name, priorEvents } } : { result };
+}

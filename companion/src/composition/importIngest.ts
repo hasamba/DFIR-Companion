@@ -144,6 +144,7 @@ export interface ImportIngest {
     debug?: ImportDebugRecorder,
     undoLabel?: string, // set: an undo checkpoint is pushed inside the section when rows were added (#3339)
     onEvidenceStored?: OnEvidenceStored, // #3839: e.g. /push's resumable job, before its 202
+    reuse?: Parameters<OnEvidenceStored>[0], // #3884: a drop retry re-imports its interrupted attempt's stored copy
   ): Promise<StreamedIngestResult>;
   /** A cloud export or Plaso file streamed from an open handle: the drop folder's large/gzip path (#2336). */
   ingestDiskFile: IngestDiskFile;
@@ -586,6 +587,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     debug: ImportDebugRecorder = createImportDebugRecorder(), // this attempt's (#1736)
     undoLabel?: string,
     onEvidenceStored?: OnEvidenceStored, // #3839: called once the evidence is saved, before processing
+    reuse?: Parameters<OnEvidenceStored>[0], // #3884: already stored — no new copy, custody record or index line
   ): Promise<StreamedIngestResult> {
     const pipeline = options.pipeline;
     if (!pipeline) throw new Error("AI pipeline not configured");
@@ -593,7 +595,8 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     // `provenance` is how an external tool's run reaches the chain of custody (#688): the stored
     // output's custody record then carries the parser's version, argv, rule-set hash and stderr
     // instead of a bare "companion".
-    const { storedName, importedAt, seq } = await persistEvidence(caseId, originalName, text, provenance);
+    const { storedName, importedAt, seq } =
+      reuse ?? (await persistEvidence(caseId, originalName, text, provenance));
     return withEvidenceJob(await onEvidenceStored?.({ storedName, importedAt, seq }), async (job) => {
       // CSV/log are themselves an LLM call → respect the per-case AI toggle exactly like /import: with
       // AI OFF the evidence is saved but not sent to the model. Deterministic importers proceed.

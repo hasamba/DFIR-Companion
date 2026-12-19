@@ -3,6 +3,7 @@ import { notifyImport, type ImportCounts } from "../analysis/importNotification.
 import type { NotificationEvent } from "../analysis/notifications.js";
 import { logLine } from "../logging/serverLogger.js";
 import { isDropImage, sweepCounts, type DropSweepDeps, type SweepTally } from "./dropBatch.js";
+import type { DropResumed } from "./dropRetryCopy.js";
 
 // A drop-folder sweep's "import finished" message (#2978). It replaces the failure-only milestone the
 // sweep used to send, and moves it under the channel's imports toggle.
@@ -71,16 +72,26 @@ function countsText(counts: ImportCounts | undefined): string {
   return `+${counts.added} event(s), ${iocs}`;
 }
 
+// A retry after a restart that reused the interrupted attempt's stored copy (#3884): the rows that
+// attempt merged are credited, so the entry does not read as a bare "+0 event(s)".
+function resumedText(resumed: DropResumed, counts: ImportCounts | undefined): string {
+  return (
+    `resumed after a restart; reused stored copy ${resumed.storedName}; ${resumed.priorEvents} event(s) ` +
+    `from the interrupted attempt were already in the case, ${countsText(counts)} this run`
+  );
+}
+
 export function logDropImportActivity(
   sink: DropActivitySink,
   caseId: string,
   label: string,
   counts: ImportCounts | undefined,
+  resumed?: DropResumed,
 ): void {
   void logActivity(sink.activityLogStore, sink.onActivity, caseId, {
     category: "import",
     action: "import",
-    detail: `${SOURCE} (${label}) — ${countsText(counts)}`,
+    detail: `${SOURCE} (${label}) — ${resumed ? resumedText(resumed, counts) : countsText(counts)}`,
   });
 }
 
@@ -89,5 +100,7 @@ export function dropActivityHook(
   caseId: string,
   sink: DropActivitySink,
 ): Pick<DropSweepDeps, "onSettledImport"> {
-  return { onSettledImport: (label, counts) => logDropImportActivity(sink, caseId, label, counts) };
+  return {
+    onSettledImport: (label, counts, resumed) => logDropImportActivity(sink, caseId, label, counts, resumed),
+  };
 }

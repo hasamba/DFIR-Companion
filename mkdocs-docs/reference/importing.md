@@ -3759,6 +3759,14 @@ the server stops while it reads or imports such a file (for example, it runs out
 is counted. After two stops on the same file, the file moves to `_failed/` with a reason that says
 so, and the server does not try it again on each restart.
 
+If the server stops after a dropped file was stored but before the file left `drop/`, the next start
+imports the file again from the copy it already stored. The case keeps one stored copy and one
+chain-of-custody record for those bytes. The activity log then says *"resumed after a restart; reused
+stored copy 0001_<name>"*, how many events the interrupted attempt had already added, and what this
+run added. If the file in `drop/` changed, or the stored copy is missing or no longer matches, the
+file is stored again as new evidence. This applies to a file that is read whole. A file streamed from
+disk or imported in a small-file batch still gets a second stored copy.
+
 ### Large cloud exports
 
 A 1M-row UAL export or a 1 GB CloudTrail set imports in one go. The companion reads the file from

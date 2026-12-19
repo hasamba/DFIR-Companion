@@ -51,13 +51,14 @@ import { createHuntZipHandler, isZipCandidate } from "./dropHuntZip.js";
 import { pruneHuntZipLedgers } from "./dropHuntZipLedger.js";
 import { withOfflineCollections } from "./dropOfflineCollection.js";
 import { offlineCollectionsPort } from "./offlineCollectionUpload.js";
-import type { ImportHostInput, OfflineCollectionsPort } from "../routes/context.js";
+import type { OfflineCollectionsPort } from "../routes/context.js";
 import type { IngestArtifactFile, IngestArtifactMap } from "./offlineCollectionRows.js";
 import { createSweepProgress, type HuntProgress } from "./dropSweepProgress.js";
 import { huntHeldStoreFor } from "../analysis/huntHeldStore.js";
 import { applyDropHolds, holdFolderPlan } from "./dropHeld.js";
 import { clearStaging } from "./dropHuntExtract.js";
 import { createDropInFlight } from "./dropInFlight.js";
+import { ingestDropText, type DropIngestStreamed, type DropRetry } from "./dropRetryCopy.js";
 import {
   createDropWholeReader,
   DropReadDeferredError,
@@ -118,17 +119,7 @@ export interface DropFolderDeps {
   ) => void;
   dispatchNotify: (event: NotificationEvent) => void;
   resolveImportKind: (filename: string, text: string, debug?: ImportDebugRecorder) => string;
-  ingestStreamed: (
-    caseId: string,
-    kind: string,
-    text: string,
-    originalName: string,
-    minSeverity?: undefined,
-    provenance?: undefined,
-    assetHost?: ImportHostInput, // declared (asset=<HOST>/, #1496) or a KAPE folder candidate (#3610)
-    modelCall?: ModelCallHooks, // names the sweep job's model when a CSV/log runs one (#1629)
-    debug?: ImportDebugRecorder, // this attempt's import-debug recorder (#1736)
-  ) => Promise<StreamedIngestResult>;
+  ingestStreamed: DropIngestStreamed; // a retry after a restart reuses its stored copy (#3884)
   // A cloud export or Plaso file streamed from the sweep's own no-follow handle (#2336): a gzip, or
   // a file over DFIR_DROP_MAX_BYTES, imported as Import-from-path imports it instead of refused.
   ingestDiskFile: IngestDiskFile;
@@ -452,6 +443,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
     cache: ToolRunCache,
     modelCall?: ModelCallHooks,
     onHuntProgress?: (p: HuntProgress) => void, // #2742: a hunt zip's result-file count
+    retry?: DropRetry, // #3884: the copy an interrupted attempt of this file stored
   ): Promise<DropOutcome> {
     const full = join(dropDir, file.relpath);
     const name = basename(file.relpath);
@@ -582,16 +574,9 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
       if (kind === "unknown") return unknownDropOutcome(caseId, name, text, debug);
       // asset=<HOST>/ declares the host (#1496); else a KAPE `<HOST>\<Category>\` folder is a candidate (#3610).
       const assetHost = dropImportHost(file.relpath);
-      const r = await ingestStreamed(
-        caseId,
-        kind,
-        text,
-        name,
-        undefined,
-        undefined,
-        assetHost,
-        modelCall,
-        debug,
+      const { result: r, resumed } = await ingestDropText(
+        { store, stateStore: options.stateStore, ingestStreamed },
+        { caseId, kind, text, name, assetHost, modelCall, debug, retry },
       );
       if (!r.analyzed)
         return {
@@ -600,7 +585,12 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         };
       // A guessed SIEM import still imports; the sweep names it in drop-log.txt and drop-status (#1824).
       logSiemFallback(caseId, file.relpath, kind, debug);
-      return { ok: true, counts: r.counts, ...siemFallbackWarning(kind, debug) };
+      return {
+        ok: true,
+        counts: r.counts,
+        ...(resumed ? { resumed } : {}),
+        ...siemFallbackWarning(kind, debug),
+      };
     } catch (err) {
       if (err instanceof LinkGuardError) {
         return { ok: false, reason: `${err.kind} detected in drop folder — refused to read (security)` };
@@ -707,8 +697,16 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
       const tally = await runDropSweep(ready, {
         caseId,
         dropDir,
-        processFile: (file) =>
-          processDropFile(caseId, dropDir, file, runCache, modelCall, (p) => count?.hunt(file.relpath, p)),
+        processFile: (file, retry) =>
+          processDropFile(
+            caseId,
+            dropDir,
+            file,
+            runCache,
+            modelCall,
+            (p) => count?.hunt(file.relpath, p),
+            retry,
+          ),
         moveDropFile,
         forget: (relpath) => {
           nextSeen.delete(relpath);

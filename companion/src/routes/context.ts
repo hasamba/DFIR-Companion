@@ -155,6 +155,16 @@ export interface StoredEvidenceJob {
   /** Checkpoints a committed batch's item cursor on the job, so a resume skips it (#3859). */
   onProgress?(done: number, total: number, cursor?: ImportItemCursor): Promise<void>;
 }
+/**
+ * #3884: a stored copy an ingest re-imports from instead of storing a new one — the drop folder's
+ * retry of a file whose import the server stopped in the middle of. No copy, custody record or
+ * imports-index line is written; the rows fold under the same stored name and sequence.
+ */
+export interface ReusedEvidence {
+  storedName: string;
+  importedAt: string;
+  seq: number;
+}
 export type OnEvidenceStored = (stored: {
   storedName: string;
   importedAt: string;
@@ -265,6 +275,7 @@ export interface RouteContext {
     debug?: ImportDebugRecorder, // this attempt's recorder (#1736)
     undoLabel?: string, // names the undo checkpoint pushed inside the import section (#3339)
     onEvidenceStored?: OnEvidenceStored, // #3839: called after the evidence is saved, before processing
+    reuse?: ReusedEvidence, // #3884: re-import this stored copy instead of storing a new one
   ): Promise<StreamedIngestResult>;
   // External-tool runner machinery shared between the drop-folder auto-run path + the drop batch route
   // (both still in createApp) and routes/tools.ts. Stable (hoisted function declarations bound at

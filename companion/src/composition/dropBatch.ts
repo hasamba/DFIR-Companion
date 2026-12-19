@@ -32,6 +32,7 @@ import {
 import type { BatchFileResult, DiskBatchIngest, DiskBatchResult } from "./importIngestBatch.js";
 import { errorText } from "./importIngestBatchTail.js";
 import type { DropInFlight } from "./dropInFlight.js";
+import type { DropResumed, DropRetry } from "./dropRetryCopy.js";
 import { runImportAttempt } from "../analysis/importAttempt.js";
 
 /** Single files imported at once (imports still serialize on the case's import lock). */
@@ -52,6 +53,8 @@ export interface DropOutcome {
   skipped?: string;
   /** The import wrote its own "import" activity entry (an offline collection, #3357): the sweep adds none (#3368). */
   selfLogged?: true;
+  /** A retry after a restart that reused the interrupted attempt's stored copy (#3884). */
+  resumed?: DropResumed;
 }
 
 export interface SweepTally {
@@ -91,7 +94,8 @@ export function noteBatchCounts(
 export interface DropSweepDeps {
   caseId: string;
   dropDir: string;
-  processFile: (file: DropFileStat) => Promise<DropOutcome>;
+  /** `retry`: the crash guard's record of earlier attempts of this file (#3884); absent without a guard. */
+  processFile: (file: DropFileStat, retry?: DropRetry) => Promise<DropOutcome>;
   moveDropFile: (
     dropDir: string,
     relpath: string,
@@ -116,7 +120,7 @@ export interface DropSweepDeps {
    * One finished evidence import — a file, or a batch once — for its "import" activity entry (#3368).
    * Called as each settles, so a later file that throws does not lose the earlier entries.
    */
-  onSettledImport?: (label: string, counts: ImportCounts | undefined) => void;
+  onSettledImport?: (label: string, counts: ImportCounts | undefined, resumed?: DropResumed) => void;
 }
 
 /** Import `ready` in relpath order, batching what may batch; every file's outcome is recorded. */
@@ -305,9 +309,9 @@ async function runSolos(files: readonly DropFileStat[], d: DropSweepDeps, tally:
  * file's own handling fails the file — moved to `_failed/`, named in the drop log — instead of the
  * whole sweep, which left the file in drop/ to be started again, and stored again, on every sweep.
  */
-async function processOrFail(file: DropFileStat, d: DropSweepDeps): Promise<DropOutcome> {
+async function processOrFail(file: DropFileStat, d: DropSweepDeps, retry?: DropRetry): Promise<DropOutcome> {
   try {
-    return await d.processFile(file);
+    return await (retry ? d.processFile(file, retry) : d.processFile(file));
   } catch (err) {
     const reason = (err as Error)?.message || String(err);
     logLine(`[drop] ${d.caseId}: ${file.relpath} failed — ${reason}`);
@@ -330,18 +334,27 @@ async function runSolo(file: DropFileStat, d: DropSweepDeps, tally: SweepTally):
       await guard.end(d.caseId, file.relpath);
     return;
   }
-  let started = false;
+  // The copy an unreturned start of this version stored, read before `begin` (#3884).
+  const prior = (await guard.storedCopy?.(d.caseId, file.relpath, file)) ?? undefined;
+  let marked = false;
+  const retry: DropRetry = {
+    ...(prior ? { prior } : {}),
+    record: async (copy) => {
+      marked = true; // an entry now exists, even when no start is ever counted (AI off): `end` clears it
+      await guard.recordStored?.(d.caseId, file.relpath, file, copy);
+    },
+  };
   let outcome: DropOutcome;
   try {
     outcome = await runImportAttempt(
       async () => {
-        started = true;
+        marked = true;
         await guard.begin(d.caseId, file.relpath, file);
       },
-      () => processOrFail(file, d),
+      () => processOrFail(file, d, retry),
     );
   } finally {
-    if (started) await guard.end(d.caseId, file.relpath);
+    if (marked) await guard.end(d.caseId, file.relpath);
   }
   await recordOutcome(file, outcome, d, tally);
 }
@@ -403,7 +416,8 @@ async function recordOutcome(
     // A finished evidence import: submitted files and screenshots have no counts to give (#2982).
     if (!batched && !isDropImage(file.relpath)) {
       tallyCounts(tally, res.counts);
-      if (!res.selfLogged) d.onSettledImport?.(file.relpath, res.counts);
+      if (!res.selfLogged && res.resumed) d.onSettledImport?.(file.relpath, res.counts, res.resumed);
+      else if (!res.selfLogged) d.onSettledImport?.(file.relpath, res.counts);
     }
   } else if (res.skipped) {
     tally.skipped?.push({ relpath: file.relpath, reason: joinReasons(res.skipped, moveNote) }); // runDropSweep always sets it
