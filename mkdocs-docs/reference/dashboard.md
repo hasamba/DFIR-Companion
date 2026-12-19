@@ -1976,7 +1976,9 @@ or date alone.
 hosts, 20 evidence ids per cell; every unread count is shown, and an unread cell reads
 *incomplete* — never *unknown*. **Hunt leads** are text to run in the hunt workbench; nothing here
 contacts a recipient, collects a mailbox, or sends an attachment anywhere. The report section
-(off in every template until switched on) renders the same tables.
+renders the same tables. It is on in a fresh Standard template, off in the Executive Brief,
+Technical Detail and Threat hunt summary, and off in templates saved before the section existed
+until switched on.
 ## Web Data Exposure
 
 Catch data leaving as a response to an incoming request — a dump staged under the web root and
