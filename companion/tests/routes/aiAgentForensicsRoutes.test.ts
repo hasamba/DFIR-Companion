@@ -274,3 +274,46 @@ describe("AI Agent Forensics routes: activity log", () => {
     );
   });
 });
+
+// #3907: non-text client ids and scopes are refused with a 400 naming the entry, never String()-
+// coerced so the error quoted "1, null, [object Object]".
+describe("AI Agent Forensics routes: non-text body lists", () => {
+  const wiredApp = async () => {
+    const { VeloHuntStore } = await import("../../src/analysis/veloHuntStore.js");
+    const velo = {
+      huntGuiUrlFor: (h: string) => `https://velo.example/#/hunts/${h}`,
+      listClientArtifacts: async () => [],
+      huntArtifactRows: async () => ({ rows: [], total: 0, truncated: false }),
+      runProgram: async () => ({ rows: [], reason: "" }),
+    };
+    const servers = { ok: true, servers: { setId: "set-1", setName: "Lab", velociraptor: velo } };
+    return createApp(store, {
+      veloHuntStore: new VeloHuntStore(store),
+      serverClients: {
+        forCase: () => servers,
+        forSet: () => servers,
+        forDefault: () => servers,
+        invalidate: () => undefined,
+      } as never,
+    });
+  };
+
+  it("refuses non-text clientIds with a message that names the entry and its type", async () => {
+    await store.createCase({ caseId: "c1", name: "A", investigator: "y", aiProvider: null });
+    const res = await request(await wiredApp())
+      .post("/ai-agent/runs")
+      .send({ caseId: "c1", clientIds: [1, null, { a: 1 }] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("clientIds entry 1 must be text, got a number");
+    expect(JSON.stringify(res.body)).not.toContain("[object Object]");
+  });
+
+  it("refuses non-text scopes", async () => {
+    await store.createCase({ caseId: "c1", name: "A", investigator: "y", aiProvider: null });
+    const res = await request(await wiredApp())
+      .post("/ai-agent/runs")
+      .send({ caseId: "c1", clientIds: ["C.w1"], scopes: ["agent-home", { a: 1 }] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("scopes entry 2 must be text, got an object");
+  });
+});

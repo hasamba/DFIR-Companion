@@ -42,6 +42,7 @@ import {
   aiAgentSigmaCoverageCsv,
 } from "../reports/aiAgentReportExport.js";
 import type { VeloClientRecord } from "../integrations/velociraptor/clientInventory.js";
+import { bodyTextList } from "./bodyTextList.js";
 
 /** The run as the dashboard sees it: no raw rows. */
 export function publicRun(run: AiAgentRun): Omit<AiAgentRun, "rows"> & { rowCount: number } {
@@ -243,14 +244,19 @@ export function registerAiAgentForensicsRoutes(app: Express, ctx: RouteContext):
         error:
           "only an administrator can run AI Agent Forensics with no case open — open a case you can write to",
       });
+    // #3907: a non-text id or scope is refused here, never String()-coerced into the run's error.
+    const clientIds = bodyTextList(body.clientIds, "clientIds");
+    if ("problem" in clientIds) return res.status(400).json({ error: clientIds.problem });
+    const scopes = body.scopes == null ? undefined : bodyTextList(body.scopes, "scopes");
+    if (scopes && "problem" in scopes) return res.status(400).json({ error: scopes.problem });
     if (caseId && !(await writableBodyCase(ctx, req, res, caseId))) return;
     try {
       const start = () =>
         startAiAgentRun(d, {
           caseId,
           serverSetId: typeof body.serverSetId === "string" ? body.serverSetId : undefined,
-          clientIds: Array.isArray(body.clientIds) ? body.clientIds.map(String) : [],
-          scopes: Array.isArray(body.scopes) ? body.scopes.map(String) : undefined,
+          clientIds: clientIds.list,
+          scopes: scopes?.list,
           uploadMaxBytes: Number.isFinite(Number(body.uploadMaxBytes))
             ? Number(body.uploadMaxBytes)
             : undefined,

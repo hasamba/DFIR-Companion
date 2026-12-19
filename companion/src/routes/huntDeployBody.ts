@@ -4,6 +4,7 @@
 import { unsafeVqlCharProblem } from "../analysis/vqlStatements.js";
 import type { HuntCoverage, HuntOutcomeSource } from "../analysis/huntOutcomes.js";
 import { vqlSizeProblem } from "../analysis/vqlInput.js";
+import { bodyTextList } from "./bodyTextList.js";
 
 export interface DeployHuntBody {
   vql: string;
@@ -22,17 +23,21 @@ const ALLOWED_SOURCES: readonly HuntOutcomeSource[] = ["fleet", "playbook", "tec
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
-// Same as routes/velociraptor.ts's module-private helper (itself a copy of createApp's): a comma
-// list or an array becomes trimmed non-empty strings; anything else is [].
-const toStringArray = (v: unknown): string[] => {
-  if (typeof v === "string")
-    return v
-      .split(",")
-      .map((x) => x.trim())
-      .filter(Boolean);
-  if (Array.isArray(v)) return v.map((x) => String(x).trim()).filter(Boolean);
-  return [];
+// A comma list or an array of text becomes trimmed non-empty strings. A non-text entry is never
+// String()-coerced into a technique ("1", "null", "[object Object]", #3907): deployHuntListProblem
+// refuses it with a 400 before the parse, and the parse itself keeps no junk.
+const techniqueList = (v: unknown): string[] => {
+  const parsed = bodyTextList(v, "mitreTechniques", { comma: true });
+  return "list" in parsed ? parsed.list : [];
 };
+
+/** The 400 a non-text mitreTechniques earns (#3907), or null. Checked on the raw body. */
+export function deployHuntListProblem(raw: unknown): string | null {
+  const parsed = bodyTextList((raw as Record<string, unknown> | null)?.mitreTechniques, "mitreTechniques", {
+    comma: true,
+  });
+  return "problem" in parsed ? parsed.problem : null;
+}
 
 export function parseDeployHuntBody(raw: unknown): DeployHuntBody {
   const body = (raw ?? {}) as Record<string, unknown>;
@@ -57,7 +62,7 @@ export function parseDeployHuntBody(raw: unknown): DeployHuntBody {
     title,
     description,
     source,
-    mitreTechniques: toStringArray(body.mitreTechniques),
+    mitreTechniques: techniqueList(body.mitreTechniques),
     mode: body.mode === "collection" ? "collection" : "hunt",
     hostname: str(body.hostname),
     ...(relatedHypothesisId ? { relatedHypothesisId } : {}),

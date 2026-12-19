@@ -5,6 +5,7 @@ import { logActivity } from "../analysis/activityLog.js";
 import { mapForensicEvent, timesketchDate } from "../integrations/timesketch/timesketchMap.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
 import { sendPipelineError } from "./presidioApproval.js";
+import { bodyTextList } from "./bodyTextList.js";
 import { storedEventResolver } from "../analysis/eventAliasLookup.js";
 import { eventAliasSource } from "../analysis/eventAliasRead.js";
 import { taggerTagsForRows } from "../analysis/taggerRowTags.js";
@@ -336,7 +337,13 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
     if (!options.superTimelineStore) return res.status(501).json({ error: "super-timeline not configured" });
     const eventId = typeof req.body?.eventId === "string" ? req.body.eventId.trim() : "";
     if (!eventId) return res.status(400).json({ error: "eventId is required" });
-    const labels = Array.isArray(req.body?.labels) ? req.body.labels.map(String) : [];
+    // #3907: labels replace what is stored, so a missing or non-list body must not wipe them, and a
+    // non-text entry is refused rather than stored as "1", "null" or "[object Object]".
+    if (!Array.isArray(req.body?.labels))
+      return res.status(400).json({ error: "labels must be a list of text; send [] to clear" });
+    const parsed = bodyTextList(req.body.labels, "labels");
+    if ("problem" in parsed) return res.status(400).json({ error: parsed.problem });
+    const labels = parsed.list;
     try {
       if (!(await options.superTimelineStore.setLabels(req.params.id, eventId, labels)))
         return res.status(404).json({ error: "super-timeline event not found" });

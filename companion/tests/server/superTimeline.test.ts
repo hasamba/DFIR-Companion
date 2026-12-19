@@ -352,6 +352,29 @@ describe("super-timeline query + label routes", () => {
     expect(filtered.body.labelsAvailable).toContain("key-evidence");
   });
 
+  // #3907: non-text entries are refused, and a missing or non-list labels no longer wipes them.
+  it("POST label refuses non-text entries and non-list labels, keeping what was stored", async () => {
+    const { app } = await makeQueryApp();
+    const id = (await request(app).get(`/cases/c1/super-timeline`)).body.events[0].id;
+    const post = (body: object) =>
+      request(app)
+        .post(`/cases/c1/super-timeline/label`)
+        .send({ eventId: id, ...body });
+    expect((await post({ labels: ["keep"] })).status).toBe(200);
+    const junk = await post({ labels: [1, null, { a: 1 }] });
+    expect(junk.status).toBe(400);
+    expect(junk.body.error).toBe("labels entry 1 must be text, got a number");
+    const comma = await post({ labels: "alpha,beta" });
+    expect(comma.status).toBe(400);
+    expect(comma.body.error).toBe("labels must be a list of text; send [] to clear");
+    expect((await post({})).status).toBe(400);
+    const kept = await request(app).get(`/cases/c1/super-timeline?labels=keep`);
+    expect(kept.body.events.map((e: { id: string }) => e.id)).toContain(id);
+    const cleared = await post({ labels: [] });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body).toEqual({ eventId: id, labels: [] });
+  });
+
   it("POST label 400s without an eventId", async () => {
     const { app } = await makeQueryApp();
     const res = await request(app)
