@@ -7,6 +7,7 @@ import {
 } from "./anonymize.js";
 import { escapeRegExp } from "./regexEscape.js";
 import { bareUsername, isGuardedUsername } from "./anonUsernames.js";
+import { forEachGroupYielding } from "./yieldToEventLoop.js";
 
 // Fail-closed redaction of server log text bound for a support bundle (#1735). The bundle leaves
 // the analyst's machine for the maintainer, who needs NONE of the case vocabulary — so unlike the
@@ -25,9 +26,19 @@ export interface SupportRedactorInput {
   known: KnownEntities;
 }
 
+export interface RedactLogOptions {
+  maxLineBytes?: number;
+  withheldCaseIds?: string[];
+}
+
 export interface SupportRedactor {
   redactText(text: string): string;
-  redactLog(text: string, opts?: { maxLineBytes?: number; withheldCaseIds?: string[] }): string;
+  redactLog(text: string, opts?: RedactLogOptions): string;
+  /**
+   * redactLog in slices that yield to the event loop between lines (#3904): the same output and the
+   * same tokens, so a multi-MB log does not freeze the server. `budgetMs` is the slice length.
+   */
+  redactLogAsync(text: string, opts?: RedactLogOptions & { budgetMs?: number }): Promise<string>;
   summary(): Record<string, number>;
 }
 
@@ -319,20 +330,34 @@ export function createSupportRedactor(input: SupportRedactorInput): SupportRedac
     return withheld.some((id) => lower.includes(id));
   }
 
-  function redactLog(text: string, opts: { maxLineBytes?: number; withheldCaseIds?: string[] } = {}): string {
+  // One log line, as redactLog and redactLogAsync both process it, strictly in order.
+  function lineRedactor(opts: RedactLogOptions): (raw: string) => string {
     const max = opts.maxLineBytes ?? DEFAULT_MAX_LINE_BYTES;
     const withheld = (opts.withheldCaseIds ?? []).map((id) => id.trim().toLowerCase()).filter(Boolean);
-    return text
-      .split("\n")
-      .map((raw) => {
-        const cr = raw.endsWith("\r") ? "\r" : "";
-        const line = cr ? raw.slice(0, -1) : raw;
-        const bytes = Buffer.byteLength(line, "utf8");
-        if (bytes > max) return `<line omitted: ${bytes} bytes>${cr}`;
-        if (isWithheld(line, withheld)) return WITHHELD_LINE + cr;
-        return redactText(line) + cr;
-      })
-      .join("\n");
+    return (raw) => {
+      const cr = raw.endsWith("\r") ? "\r" : "";
+      const line = cr ? raw.slice(0, -1) : raw;
+      const bytes = Buffer.byteLength(line, "utf8");
+      if (bytes > max) return `<line omitted: ${bytes} bytes>${cr}`;
+      if (isWithheld(line, withheld)) return WITHHELD_LINE + cr;
+      return redactText(line) + cr;
+    };
+  }
+
+  function redactLog(text: string, opts: RedactLogOptions = {}): string {
+    return text.split("\n").map(lineRedactor(opts)).join("\n");
+  }
+
+  // Lines vary from microseconds to tens of ms, so the exact clock (forEachGroupYielding) is used.
+  async function redactLogAsync(
+    text: string,
+    opts: RedactLogOptions & { budgetMs?: number } = {},
+  ): Promise<string> {
+    const redactLine = lineRedactor(opts);
+    const lines = text.split("\n");
+    const out = new Array<string>(lines.length);
+    await forEachGroupYielding(lines, (raw, i) => (out[i] = redactLine(raw)), opts.budgetMs);
+    return out.join("\n");
   }
 
   function summary(): Record<string, number> {
@@ -342,5 +367,5 @@ export function createSupportRedactor(input: SupportRedactorInput): SupportRedac
     return out;
   }
 
-  return { redactText, redactLog, summary };
+  return { redactText, redactLog, redactLogAsync, summary };
 }

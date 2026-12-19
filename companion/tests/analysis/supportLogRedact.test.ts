@@ -325,3 +325,47 @@ describe("custom patterns in the support bundle (#2946)", () => {
     expect(out).toMatch(/ANON_PATH_\d+ on ANON_HOST_\d+ done$/);
   });
 });
+
+// #3904: the support bundle redacts up to ~20 MB of log; the async form yields between lines so the
+// server keeps answering, and must give exactly the sync output (tokens are minted in first-seen order).
+function bigLog(lines: number): string {
+  const out: string[] = [];
+  for (let i = 0; i < lines; i++) {
+    const host = `WKS-${1000 + (i % 37)}`;
+    const shapes = [
+      `2026-09-27T10:${String(i % 60).padStart(2, "0")}:00Z info [INC-2026-001] import from ${host}`,
+      `2026-09-27T10:00:01Z debug logon CORP\\alice on ${host} from 10.1.${i % 200}.${i % 250}`,
+      `2026-09-27T10:00:02Z error read /var/lib/dfir/cases/acme-breach/f${i}.json failed\r`,
+      `2026-09-27T10:00:03Z warn [withheld-case] row ${i} on ${host}`,
+      `2026-09-27T10:00:04Z debug raw=${RAW_SECRET} via https://api${i % 9}.example.com/x?token=abc${i}secretvalue`,
+      i % 500 === 0 ? `huge ${"x".repeat(20000)}` : `2026-09-27T10:00:05Z info ok ${i}`,
+    ];
+    out.push(shapes[i % shapes.length]);
+  }
+  return out.join("\n");
+}
+
+describe("redactLogAsync (#3904)", () => {
+  const opts = { withheldCaseIds: ["withheld-case"] };
+
+  it("gives exactly the sync output and summary, for the realistic log and a large generated one", async () => {
+    for (const text of [LOG, bigLog(2000)]) {
+      const a = createSupportRedactor(input());
+      const b = createSupportRedactor(input());
+      expect(await a.redactLogAsync(text, opts)).toBe(b.redactLog(text, opts));
+      expect(a.summary()).toEqual(b.summary());
+    }
+  });
+
+  it("hands the event loop a turn before it finishes a long log", async () => {
+    const r = createSupportRedactor(input());
+    let ranBetween = false;
+    setImmediate(() => {
+      ranBetween = true;
+    });
+    const pending = r.redactLogAsync(bigLog(200), { ...opts, budgetMs: 0 });
+    const out = await pending;
+    expect(ranBetween).toBe(true);
+    expect(out.split("\n")).toHaveLength(200);
+  });
+});
