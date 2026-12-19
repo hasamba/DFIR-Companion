@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { InvestigationState, IOC, IocEnrichment } from "../analysis/stateTypes.js";
 import { actionableAssertions, assertionLabel, lastKnownAssertions } from "../analysis/intelViews.js";
 import { retiredFindingIds } from "../analysis/intelRetirement.js";
+import { escapeBidiControls, hasBidiControl } from "../analysis/bidiControl.js";
 
 // Build a STIX 2.1 bundle (https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html) from the
 // case state — a deterministic transform, no AI, no new storage. The bundle is what every CTI
@@ -97,6 +98,25 @@ const TECHNIQUE_RE = /^T\d{4}(?:\.\d{3})?$/;
 function normalizeTechnique(id: string): string | null {
   const t = id.trim().toUpperCase();
   return TECHNIQUE_RE.test(t) ? t : null;
+}
+
+// Human-display text (every `name` / `description`) shows bidi controls as visible `<RLO>`-style
+// markers, so a TIP never renders a masqueraded value reversed (#3910). The `pattern` is exempt on
+// purpose: it is the machine-matching half of the indicator, STIX patterning has no escape for
+// U+202E, and spelling it `<RLO>` would make the indicator never match the process it exists to
+// catch. Ids stay keyed on the raw value too, so they are stable across exports.
+export function stixDisplay(s: string): string {
+  return escapeBidiControls(s);
+}
+
+/** The note an indicator description carries when its raw value holds a bidi control. */
+export const STIX_BIDI_NOTE =
+  "Value contains bidirectional control characters (shown as <NAME> markers in the name); the pattern keeps the exact bytes so it still matches.";
+
+/** An indicator description, display-escaped, led by the bidi note when the raw value needs it. */
+export function stixIndicatorDescription(rawValue: string, text: string): string {
+  const shown = stixDisplay(text);
+  return hasBidiControl(rawValue) ? `${STIX_BIDI_NOTE}\n${shown}` : shown;
 }
 
 // Escape a value for embedding inside a STIX single-quoted pattern literal.
@@ -232,7 +252,7 @@ export function buildStixBundle(state: InvestigationState, opts: StixExportOptio
       "identity",
       producerId,
       {
-        name: producerName,
+        name: stixDisplay(producerName),
         identity_class: "organization",
         description: "Producer of this STIX bundle (DFIR Companion case export).",
       },
@@ -244,7 +264,7 @@ export function buildStixBundle(state: InvestigationState, opts: StixExportOptio
   if (victimName) {
     objects.push(
       sdo("identity", idFor("identity", `victim|${victimName}`), {
-        name: victimName,
+        name: stixDisplay(victimName),
         identity_class: "organization",
         description: "Victim / customer organization for this investigation.",
       }),
@@ -272,7 +292,7 @@ export function buildStixBundle(state: InvestigationState, opts: StixExportOptio
     attackPatternId.set(techId, id);
     objects.push(
       sdo("attack-pattern", id, {
-        name: techniqueNames.get(techId) || techId,
+        name: stixDisplay(techniqueNames.get(techId) || techId),
         external_references: [{ source_name: "mitre-attack", external_id: techId }],
       }),
     );
@@ -296,8 +316,8 @@ export function buildStixBundle(state: InvestigationState, opts: StixExportOptio
     const line = clientReported ? CLIENT_REPORTED_LINE : mentioned ? MENTIONED_LINE : undefined;
     objects.push(
       sdo("indicator", id, {
-        name: ioc.value,
-        pattern,
+        name: stixDisplay(ioc.value),
+        pattern, // raw on purpose — see stixDisplay
         pattern_type: "stix",
         valid_from: stixTime(ioc.firstSeen, now),
         // The verdict alone sets indicator_types; the provenance marker never touches it.
@@ -305,7 +325,7 @@ export function buildStixBundle(state: InvestigationState, opts: StixExportOptio
         // The label is what a TIP shows a human; the x_ property (STIX 2.1 §11 custom properties)
         // is what a pipeline that never reads labels can gate enforcement on.
         ...(label ? { labels: [label], x_dfir_companion_provenance: label } : {}),
-        description: line ? `${line}\n${base}` : base,
+        description: stixIndicatorDescription(ioc.value, line ? `${line}\n${base}` : base),
       }),
     );
   }
@@ -336,7 +356,7 @@ export function buildStixBundle(state: InvestigationState, opts: StixExportOptio
     malwareId.set(key, id);
     objects.push(
       sdo("malware", id, {
-        name: malwareName.get(key)!,
+        name: stixDisplay(malwareName.get(key)!),
         is_family: true,
         malware_types: ["unknown"],
       }),
@@ -400,11 +420,12 @@ export function buildStixBundle(state: InvestigationState, opts: StixExportOptio
     : `DFIR Companion — ${state.caseId}`;
   objects.push(
     sdo("report", idFor("report", "case"), {
-      name: reportName,
-      description:
+      name: stixDisplay(reportName),
+      description: stixDisplay(
         state.lastSummary?.trim() ||
-        state.attackerPath?.trim() ||
-        `STIX export of DFIR Companion case ${state.caseId}.`,
+          state.attackerPath?.trim() ||
+          `STIX export of DFIR Companion case ${state.caseId}.`,
+      ),
       report_types: ["threat-report"],
       published: now,
       // object_refs is required and must be non-empty — the producer identity guarantees that.

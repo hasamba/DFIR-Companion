@@ -29,6 +29,13 @@ screenshot's address (`hxxps://www[.]virustotal[.]com/gui/ip-address/203[.]0[.]1
 of the path, such as file names, is left as it was. Machine exports (CSV, STIX, JSON, the IOC
 block-list, case archives) keep the live values because the tools that read them match on them.
 
+A value that hides a right-to-left override or another bidirectional control character (a
+masqueraded name such as `invoice<RLO>xcod.scr`) shows the character as a visible `<RLO>`-style
+marker in every report. A STIX bundle (the full case export and the STIX block-list) does the same
+in each indicator's name and description, and the description adds one line saying the value holds
+such characters. The indicator's detection pattern keeps the exact original value, so it still
+matches the real file or process.
+
 The Word report only makes a link clickable when it points to a full `http://`, `https://` or
 `mailto:` address. A link written into evidence or AI text with any other target — `javascript:`,
 `file:`, a `\\server\share` path, a relative path — shows its text as plain words, with nothing to
