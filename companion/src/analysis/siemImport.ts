@@ -172,7 +172,7 @@ export {
 // ───────────────────────────── small value helpers ─────────────────────────────
 
 export function oneLine(s: string): string {
-  return s.replace(/\s*[\r\n]+\s*/g, " ").trim();
+  return s.replace(/(?<!\s)\s*[\r\n]+\s*/g, " ").trim(); // (?<!\s): linear on a long space run (#3881)
 }
 export function baseName(p: string): string {
   return p.trim().split(/[\\/]/).pop() || p.trim();

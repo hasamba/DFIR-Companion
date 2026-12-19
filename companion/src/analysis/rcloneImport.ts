@@ -159,9 +159,12 @@ function safeKeyName(key: string): string {
 /** Is this text an rclone configuration file? */
 export function isRcloneConfig(text: string): boolean {
   const head = (text ?? "").slice(0, 65_536);
-  if (!/^\s*\[[^\]\n]+\]\s*$/m.test(head)) return false;
+  // The leading run excludes line terminators (#3881): `^\s*` under /m restarted at every line of a
+  // long blank run and rescanned the rest of it. A run spanning a break has a later line start that
+  // matches the same way, so the answer is unchanged.
+  if (!/^[^\S\n\r\u2028\u2029]*\[[^\]\n]+\]\s*$/m.test(head)) return false;
   // `type = <backend>` is the one key every rclone remote has and almost no other INI does.
-  return /^\s*type\s*=\s*(?:drive|s3|mega|dropbox|onedrive|b2|box|sftp|ftp|webdav|swift|azureblob|gcs|google cloud storage|pcloud|yandex|koofr|crypt|union|chunker|http|jottacloud|mailru|premiumizeme|putio|seafile|sharefile|sugarsync|tardigrade|storj|zoho|opendrive|qingstor|hubic|alias|cache|local)\b/im.test(
+  return /^[^\S\n\r\u2028\u2029]*type\s*=\s*(?:drive|s3|mega|dropbox|onedrive|b2|box|sftp|ftp|webdav|swift|azureblob|gcs|google cloud storage|pcloud|yandex|koofr|crypt|union|chunker|http|jottacloud|mailru|premiumizeme|putio|seafile|sharefile|sugarsync|tardigrade|storj|zoho|opendrive|qingstor|hubic|alias|cache|local)\b/im.test(
     head,
   );
 }

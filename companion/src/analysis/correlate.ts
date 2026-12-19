@@ -223,7 +223,7 @@ function corroboratingKeys(a: string, b: string): boolean {
 // A legacy "[corroborated by N sources: …]" suffix an earlier build appended to the
 // description. Stripped so it (a) never pollutes the text and (b) doesn't change the
 // dedup key — appending to the description used to break exact-duplicate re-matching.
-const CORRO_NOTE = /\s*\[corroborated by \d+ sources?:[^\]]*\]\s*$/i;
+const CORRO_NOTE = /(?<!\s)\s*\[corroborated by \d+ sources?:[^\]]*\]\s*$/i;
 // The derived notes this codebase appends — `unexpected parent`, `sacrificial process`
 // (processLifetime.ts), `timestomp corroboration`, the rest — ONE registry (derivedNote.ts), so a
 // name added there is matched here too: a merge carries every note forward from every member, and the duplicate key is
@@ -247,7 +247,8 @@ export const MOBILE_ORIGIN_TAG = /\s*\[origin: [^\]]{0,260}\]/u;
 // of the string from every marker start, so a description carrying repeated marker openings is
 // quadratic — 288 KB of them took a second per regex, and cleanDescription runs once per event
 // during correlation. No real marker body approaches this cap; every pass truncates well below it.
-const SHELLBAG_USER_TAG = /\s*\[user:[^\]]*\]\s*$/u;
+// `(?<!\s)` here and on CORRO_NOTE: same matches, linear on a long whitespace run (#3881).
+const SHELLBAG_USER_TAG = /(?<!\s)\s*\[user:[^\]]*\]\s*$/u;
 
 export function cleanDescription(d: string): string {
   // Two DERIVED notes are stripped before the key is taken, for the same reason the corroboration

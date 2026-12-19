@@ -8,7 +8,7 @@ export const SUPER_WORKER_SOURCE = String.raw`
 // record id is keyed on, and what every row stored before #2140 holds in content_key.
 function superBaseContentKey(event) {
   const description = String((event && event.description) || "")
-    .replace(/\s*\[corroborated by \d+ sources?:[^\]]*\]\s*$/i, "").trim();
+    .replace(/(?<!\s)\s*\[corroborated by \d+ sources?:[^\]]*\]\s*$/i, "").trim();
   const host = (event && event.asset) || "(no host)";
   return String((event && event.timestamp) || "") + " " + description + " " + host;
 }
