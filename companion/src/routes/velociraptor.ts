@@ -45,6 +45,7 @@ import { flowReimportGate, huntReimportGate } from "./veloReimport.js";
 import { vqlSizeProblem } from "../analysis/vqlInput.js";
 import { withArtifactFlags } from "./huntArtifactFlags.js";
 import { runBundleTimings } from "./runBundleTimings.js";
+import { isTimeScopeParamNamesBody } from "./bodyShape.js";
 import { prepareUpstreamRun } from "./veloBundleUpstream.js";
 
 /**
@@ -373,16 +374,19 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
   // merge: sending {} clears every correction, and sending ANY partial map silently drops every
   // correction absent from it (not just the ones you meant to touch). The caller (the dashboard's
   // veloSaveTimeScopeParamNames) is responsible for merging against the bundle's currently-stored
-  // corrections before calling this route — see the comment there for why that matters.
+  // corrections before calling this route — see the comment there for why that matters. A wrong-shape
+  // or missing map is refused with 400 before any store call, never sanitized into "clear all" (#3869).
   app.put("/velociraptor/bundles/:id/time-scope-param-names", async (req: Request, res: Response) => {
     if (!options.artifactBundleStore) return res.status(501).json({ error: "bundle store not configured" });
+    const timeScopeParamNames: unknown = req.body?.timeScopeParamNames;
+    if (!isTimeScopeParamNamesBody(timeScopeParamNames))
+      return res
+        .status(400)
+        .json({ error: "timeScopeParamNames must be an object of { start, end } strings" });
     try {
       const bundle = await options.artifactBundleStore.get(req.params.id);
       if (!bundle) return res.status(404).json({ error: `bundle "${req.params.id}" not found` });
-      const saved = await options.artifactBundleStore.save({
-        ...bundle,
-        timeScopeParamNames: req.body?.timeScopeParamNames ?? {},
-      });
+      const saved = await options.artifactBundleStore.save({ ...bundle, timeScopeParamNames });
       return res.status(200).json(saved);
     } catch (err) {
       return res
