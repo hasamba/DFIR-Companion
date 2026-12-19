@@ -6,7 +6,7 @@ Click **Export** in the toolbar to see all options:
 
 | Format | Description |
 |--------|-------------|
-| **Word (.docx)** | Full formatted report with cover page, table of contents, findings, timeline, IOCs, MITRE matrix, attacker path, countermeasures |
+| **Word (.docx)** | Full formatted report with cover page, table of contents, findings, timeline, IOCs, MITRE matrix, attacker path, countermeasures. It carries the same sections as the Markdown report: the Chain of Custody appendix, Analyst Notebook, Hypotheses, Playbook, open second-look leads, lateral-movement chains (dismissed ones left out), your asset renames, the compliance framework filter and the tagger rules list |
 | **HTML** | Same content as Word, rendered in the browser — printable |
 | **Markdown** | Plain text report |
 | **CSV** | IOC export (all indicators with enrichment verdicts and sources) |

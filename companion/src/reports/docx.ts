@@ -1,6 +1,18 @@
 import type { HuntReportData } from "../analysis/huntReport.js";
 import type { KevCatalog } from "../analysis/kev.js";
 import type { DataLeavingSummary } from "../analysis/dataLeavingTypes.js";
+import type { AssetGraph } from "../analysis/assetGraph.js";
+import type { NotebookEntry } from "../analysis/notebookStore.js";
+import type { PlaybookTask } from "../analysis/playbook.js";
+import type { Hypothesis } from "../analysis/hypothesis.js";
+import type { LateralPath } from "../analysis/evidenceGraph.js";
+import type { SynthesisCoverage, ModelPerfSnapshot } from "../analysis/synthMeta.js";
+import type { ComplianceControl } from "../analysis/complianceControl.js";
+import type { CustodyRecord } from "../analysis/custody.js";
+import type { AnalysisRunManifest } from "../analysis/analysisRunTypes.js";
+import { stateEventResolver } from "../analysis/eventAliasLookup.js";
+import { resolveHypothesisLinks } from "../analysis/hypothesisLineage.js";
+import { taggerRuleSourcesIn, taggerRulesMarkdown } from "./taggerRulesProvenance.js";
 import {
   AlignmentType,
   BorderStyle,
@@ -524,6 +536,21 @@ function countContentLines(text: string): number {
   return lines;
 }
 
+/** The report.md inputs past the positional ones (#3897); each absent one renders as report.md would. */
+export interface DocxReportExtras {
+  assetGraph?: AssetGraph; // with the analyst's asset overrides applied
+  notebookEntries?: NotebookEntry[];
+  playbookTasks?: PlaybookTask[];
+  hypotheses?: Hypothesis[];
+  secondLookLeads?: string[];
+  coverage?: SynthesisCoverage | null;
+  lateralPaths?: LateralPath[]; // dismissed chains already left out
+  modelPerf?: ModelPerfSnapshot | null;
+  complianceControl?: ComplianceControl;
+  custody?: CustodyRecord[];
+  analysisRuns?: readonly AnalysisRunManifest[]; // #2349: which tagger rules graded the imports
+}
+
 // Top-level renderer. Builds the canonical Markdown, lexes it, maps tokens to docx
 // elements, and packs the resulting Document to a Buffer.
 export async function renderDocxReport(
@@ -552,41 +579,39 @@ export async function renderDocxReportChecked(
   hunt?: HuntReportData, // #2670: the Threat hunt summary's data
   dataLeaving?: DataLeavingSummary, // #3235
   kevCatalog?: KevCatalog, // #3878: §4.5.1 CISA KEV correlation, as report.md carries it
+  extras: DocxReportExtras = {}, // #3897: every other report.md input, so the two cannot drift
 ): Promise<{ buffer: Buffer; evidenceSafety: EvidenceSafetyFinding[] }> {
   // #3644: one timeline row per forensic event, so a longer timeline is refused before the render.
   if (isReportSectionEnabled(template, "timeline") && state.forensicTimeline.length > DOCX_MAX_REPORT_LINES)
     throw new DocxReportTooLargeError(state.forensicTimeline.length, true);
-  // Positional pass-through: the scoping statement is the 17th argument. The .docx must carry the
-  // same canonical report as report.md — a Word deliverable that silently omits the scope section
-  // is the one an executive actually reads.
+  // The .docx must carry the same canonical report as report.md (reportContents.ts): every input
+  // slot is filled — a Word deliverable that silently omits a section is the one an executive reads.
+  // Each hypothesis link is read on the event it lives on today (#1715), as report.md reads it.
+  const resolve = stateEventResolver(state);
   const md = renderMarkdownReport(
     state,
     meta,
     exposure,
-    undefined,
-    undefined,
-    undefined,
+    extras.assetGraph,
+    extras.notebookEntries,
+    extras.playbookTasks,
     template,
     kevCatalog,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
+    extras.hypotheses?.map((h) => resolveHypothesisLinks(h, resolve)),
+    extras.secondLookLeads,
+    extras.coverage,
+    extras.lateralPaths,
+    extras.modelPerf,
+    extras.complianceControl,
+    extras.custody,
     hunt,
     dataLeaving,
   );
-  // The scoping statement is appended rather than threaded through renderMarkdownReport:
-  // markdown.ts sits at its size cap, and every format must carry the same canonical report.
-  // Defanged after the scope section is appended — see html.ts for why this sits at the seam.
+  // The scoping statement and the tagger-rules provenance are appended in report.md's order
+  // (markdown.ts sits at its size cap). Defanged after — see html.ts for why this sits at the seam.
+  const scope = hostScope ? `\n\n${renderScopeSection(hostScope)}` : "";
   const mdWithScope = defangIndicators(
-    hostScope
-      ? `${md}
-
-${renderScopeSection(hostScope)}`
-      : md,
+    md + scope + taggerRulesMarkdown(taggerRuleSourcesIn(extras.analysisRuns ?? [])),
     caseDomains(state),
   );
   const lineCount = countContentLines(mdWithScope);
