@@ -38,12 +38,32 @@ const brief = (over: Record<string, unknown> = {}) => ({
 
 function harness(routes: Record<string, () => unknown>) {
   const els: Record<string, Record<string, unknown>> = {};
-  const el = (id: string) =>
-    (els[id] ??= { id, innerHTML: "", value: "", style: {}, disabled: false, textContent: "" });
+  const body = { id: "body" };
+  // A browser blurs an element when it is disabled, so focus falls to <body> (#3870).
+  const doc: Record<string, unknown> = { activeElement: body, body };
+  const makeEl = (id: string) => {
+    let disabled = false;
+    const node: Record<string, unknown> = { id, innerHTML: "", value: "", style: {}, textContent: "" };
+    Object.defineProperty(node, "disabled", {
+      enumerable: true,
+      get: () => disabled,
+      set: (v: boolean) => {
+        disabled = v;
+        if (v && doc.activeElement === node) doc.activeElement = body;
+      },
+    });
+    node.focus = () => {
+      if (!disabled) doc.activeElement = node;
+    };
+    return node;
+  };
+  const el = (id: string) => (els[id] ??= makeEl(id));
+  doc.getElementById = el;
+  doc.createElement = () => el("tmp");
   const posts: { url: string; body: unknown }[] = [];
   const ctx = createContext({
     window: {} as Record<string, unknown>,
-    document: { getElementById: el, createElement: () => el("tmp") },
+    document: doc,
     confirm: () => true,
     crypto: { randomUUID: () => "req-1" },
     navigator: {},
@@ -64,7 +84,7 @@ function harness(routes: Record<string, () => unknown>) {
     ctx as unknown as { __w: Record<string, unknown> }
   ).__w;
   const w = (ctx as unknown as { __w: Record<string, (...a: unknown[]) => void> }).__w;
-  return { w, el, posts };
+  return { w, el, posts, doc, body };
 }
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
@@ -189,5 +209,65 @@ describe("Publish handoff in flight (#3239 review)", () => {
     const ids = posts.map((p) => (p.body as { requestId: string }).requestId);
     expect(ids).toHaveLength(2);
     expect(ids[0]).toBe(ids[1]);
+  });
+});
+
+describe("Save / Publish handoff keep keyboard focus (#3870)", () => {
+  const routes = (publishOk: boolean) => ({
+    "/cases/c1/handoff": () => ({ brief: brief(), markdown: "live" }),
+    "/cases/c1/handoff/checkpoints": () =>
+      publishOk ? { checkpoints: [], checkpoint: { id: "x" }, created: true, noteSaved: true } : null,
+    "/cases/c1/notebook": () => ({ ok: true }),
+  });
+  const click = (node: Record<string, unknown>) => (node.onclick as () => void)();
+
+  it("Save handoff note returns focus to the button when the request finishes", async () => {
+    const { w, el, doc } = harness(routes(true));
+    w.initHandoff();
+    w.loadHandoff("c1");
+    await settle();
+    el("handoffText").value = "Check WS-03 first.";
+    (el("handoffSaveBtn").focus as () => void)();
+    click(el("handoffSaveBtn"));
+    await settle();
+    await settle();
+    expect(el("handoffSaveBtn").disabled).toBe(false);
+    expect(doc.activeElement).toBe(el("handoffSaveBtn"));
+  });
+
+  it("Publish handoff returns focus to the button on success and on failure", async () => {
+    for (const ok of [true, false]) {
+      const { w, el, doc } = harness(routes(ok));
+      w.initHandoff();
+      w.loadHandoff("c1");
+      await settle();
+      el("handoffText").value = "note";
+      (el("handoffPublishBtn").focus as () => void)();
+      click(el("handoffPublishBtn"));
+      await settle();
+      await settle();
+      expect(el("handoffPublishBtn").disabled).toBe(false);
+      expect(doc.activeElement).toBe(el("handoffPublishBtn"));
+    }
+  });
+
+  it("does not take focus when the button was not focused, or focus moved elsewhere meanwhile", async () => {
+    const { w, el, doc, body } = harness(routes(true));
+    w.initHandoff();
+    w.loadHandoff("c1");
+    await settle();
+    el("handoffText").value = "note";
+    click(el("handoffPublishBtn"));
+    await settle();
+    await settle();
+    expect(doc.activeElement).toBe(body);
+
+    el("handoffText").value = "another note";
+    (el("handoffSaveBtn").focus as () => void)();
+    click(el("handoffSaveBtn"));
+    (el("handoffText").focus as () => void)();
+    await settle();
+    await settle();
+    expect(doc.activeElement).toBe(el("handoffText"));
   });
 });
