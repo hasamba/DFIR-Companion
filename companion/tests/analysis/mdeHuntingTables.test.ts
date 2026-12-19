@@ -545,6 +545,21 @@ describe("a sign-in, inventory or email time that is not a time (#3806)", () => 
     expect(r.undatedTimes).toBe(1);
   });
 
+  it("a sign-in whose time columns are blank is read as a sign-in, kept undated and counted (#3865)", () => {
+    const blank = userSignIn({ Type: "AADSignInEventsBeta", Timestamp: "", TimeGenerated: null });
+    expect(ahTableOf(blank)).toBe("signin");
+    const r = parseMdeHunting(ndjson([blank]));
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0].timestamp).toBe("");
+    expect(r.undatedTimes).toBe(1);
+  });
+
+  it("a DeviceInfo row with a blank Timestamp is kept undated and counted (#3865)", () => {
+    const r = parseMdeHunting(ndjson([deviceInfo("", "ws01"), deviceInfo(T, "ws02")]));
+    expect(r.events.find((e) => /ws01/.test(e.description))?.timestamp).toBe("");
+    expect(r.undatedTimes).toBe(1);
+  });
+
   it("an EmailEvents row with an unreadable time is kept undated and counted", () => {
     const r = parseMdeHunting(ndjson([emailEvent({ Timestamp: "yesterday-ish" })]));
     expect(r.events.length).toBeGreaterThan(0);

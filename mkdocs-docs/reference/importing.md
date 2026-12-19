@@ -195,7 +195,10 @@ CloudTrail, GuardDuty, Google Workspace, Microsoft Graph activity, Azure Storage
 Onion, TheHive, DFIR-IRIS, Plaso (dynamic CSV), Chainsaw, SIEM / EDR JSON exports and Windows
 Event Log XML, including a large or gzipped export read in batches. In Security Onion and TheHive
 exports, a time written as digits only (epoch seconds or milliseconds) is read as a time, not as
-text; in a SIEM / EDR JSON export it is not yet, and that record is kept undated.
+text; in a SIEM / EDR JSON export it is not yet, and that record is kept undated. In a Defender
+XDR advanced-hunting export, a row whose `Timestamp` cell is present but blank (or null) is also
+kept undated and counted, and a blank time on the first row no longer stops the file being
+recognised as Defender XDR.
 
 ### Overlapping exports of the same log
 

@@ -79,6 +79,9 @@ describe("advanced-hunting CSV detection (#3714)", () => {
     const sparse = { ...PROCESS, Timestamp: "", ActionType: "" };
     expect(detectImportKind("export.csv", csv([sparse, PROCESS]))).toBe("mdehunting");
   });
+  it("detects an export whose only row has a blank Timestamp cell (#3865)", () => {
+    expect(detectImportKind("export.csv", csv([{ ...PROCESS, Timestamp: "" }]))).toBe("mdehunting");
+  });
   it("leaves a generic EDR CSV with Timestamp, ActionType and DeviceName but no AH id column to the CSV importer", () => {
     const text = csv([{ Timestamp: "2026-01-05T10:00:00Z", ActionType: "ProcessCreated", DeviceName: "h1" }]);
     expect(detectImportKind("edr.csv", text)).toBe("csv");
