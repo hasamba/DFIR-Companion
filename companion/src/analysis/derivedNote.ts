@@ -102,7 +102,9 @@ export const DERIVED_NOTE_DOWNGRADES: readonly string[] = [
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // The first registered note, and everything after it. Anchored to a registered NAME so an
 // importer's own bracket — "[risk: high]", "[DENIED: …]" — stays base text and is clipped with it.
-const FIRST_NOTE = new RegExp(`\\s*\\[(?:${DERIVED_NOTE_NAMES.map(escapeRe).join("|")}):`, "u");
+// `(?<!\s)` (#3881): the leftmost `\s*X` match always starts at the head of a whitespace run, so
+// rejecting a start inside the run removes no match and stops a quadratic rescan of a long run.
+const FIRST_NOTE = new RegExp(`(?<!\\s)\\s*\\[(?:${DERIVED_NOTE_NAMES.map(escapeRe).join("|")}):`, "u");
 
 /**
  * The base text and the registered notes, apart. `notes` is "" when no pass has raised the event.

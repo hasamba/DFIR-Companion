@@ -607,10 +607,18 @@
           body: JSON.stringify({ id: un.dataset.id }),
         })
           .then((r) => {
+            if (r.status === 404) return null; // #3882: already gone (stale tab, second analyst)
             if (!r.ok) throw new Error("HTTP " + r.status);
             return r.json();
           })
           .then((markers) => {
+            if (markers === null) {
+              // Nothing was un-marked: refresh the stale row away and post no audit comment.
+              if (!live()) return;
+              loadFalsePositives(caseId);
+              document.getElementById("status").textContent = "already un-marked.";
+              return;
+            }
             if (live()) commitFalsePositives(caseId, markers); // #2929
             const tid = unKind === "ioc" ? qaResolveIocId(unRef, null) : unRef;
             qaAudit(caseId, unKind, tid, `un-marked false positive: ${unRef}`);

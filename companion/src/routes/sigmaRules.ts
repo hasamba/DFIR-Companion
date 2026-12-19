@@ -16,6 +16,9 @@ import { SIGMA_RELEASE_MAX_ZIP_BYTES } from "../analysis/sigmaReleaseArchive.js"
 import { SIGMA_EXCLUSION_LIMITS } from "../analysis/sigmaExclusions.js";
 import { computeSigmaCoverage, inventoryCounts } from "../analysis/sigmaCoverage.js";
 import { suzakuStatus } from "./sigmaSuzaku.js";
+import { answerCaseFailure } from "./archiveFailure.js";
+import { asCaseDatabaseDamage } from "../analysis/stateLoadCorrupt.js";
+import { StateFileCorruptError } from "../storage/stateFileCorrupt.js";
 import {
   sigmaMinLevelFromEnv,
   sigmaSuzakuEnabled,
@@ -130,6 +133,9 @@ export function registerSigmaRulesRoutes(app: Express, ctx: RouteContext): void 
       const origins = await superStore.originCounts(req.params.id);
       return res.json(computeSigmaCoverage(origins, sigma.activeRuleSet().inventory, sigmaEnabled()));
     } catch (err) {
+      // #3890: a damaged case database is the named 409, not the raw sqlite text.
+      const named = asCaseDatabaseDamage(err, req.params.id);
+      if (named instanceof StateFileCorruptError) return answerCaseFailure(res, named, req.params.id);
       return fail(res, "GET /cases/:id/sigma/coverage", err);
     }
   });

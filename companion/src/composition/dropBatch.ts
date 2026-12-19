@@ -29,9 +29,15 @@ import {
   type DropSniff,
   type DropWorkItem,
 } from "./dropBatchPlan.js";
-import type { BatchFileResult, DiskBatchIngest, DiskBatchResult } from "./importIngestBatch.js";
+import type {
+  BatchFileResult,
+  DiskBatchIngest,
+  DiskBatchResult,
+  DropBatchRequest,
+} from "./importIngestBatch.js";
 import { errorText } from "./importIngestBatchTail.js";
 import type { DropInFlight } from "./dropInFlight.js";
+import type { DropResumed, DropRetry, DropStoredCopy } from "./dropRetryCopy.js";
 import { runImportAttempt } from "../analysis/importAttempt.js";
 
 /** Single files imported at once (imports still serialize on the case's import lock). */
@@ -52,6 +58,8 @@ export interface DropOutcome {
   skipped?: string;
   /** The import wrote its own "import" activity entry (an offline collection, #3357): the sweep adds none (#3368). */
   selfLogged?: true;
+  /** A retry after a restart that reused the interrupted attempt's stored copy (#3884). */
+  resumed?: DropResumed;
 }
 
 export interface SweepTally {
@@ -91,7 +99,8 @@ export function noteBatchCounts(
 export interface DropSweepDeps {
   caseId: string;
   dropDir: string;
-  processFile: (file: DropFileStat) => Promise<DropOutcome>;
+  /** `retry`: the crash guard's record of earlier attempts of this file (#3884); absent without a guard. */
+  processFile: (file: DropFileStat, retry?: DropRetry) => Promise<DropOutcome>;
   moveDropFile: (
     dropDir: string,
     relpath: string,
@@ -116,7 +125,7 @@ export interface DropSweepDeps {
    * One finished evidence import — a file, or a batch once — for its "import" activity entry (#3368).
    * Called as each settles, so a later file that throws does not lose the earlier entries.
    */
-  onSettledImport?: (label: string, counts: ImportCounts | undefined) => void;
+  onSettledImport?: (label: string, counts: ImportCounts | undefined, resumed?: DropResumed) => void;
 }
 
 /** Import `ready` in relpath order, batching what may batch; every file's outcome is recorded. */
@@ -164,22 +173,33 @@ export async function runDropSweep(ready: readonly DropFileStat[], deps: DropSwe
       work.unshift(...head.files.map((file): DropWorkItem => ({ type: "solo", file })));
       continue;
     }
-    if (head.mode === "text" && (await textBatchHasUnreturnedStart(d, head.files))) {
+    if (await batchHasUnreturnedStart(d, head.files)) {
       work.unshift(...head.files.map((file): DropWorkItem => ({ type: "solo", file })));
       continue;
     }
-    const request = {
+    const guard = d.inFlight;
+    let started = false;
+    let recorded = false;
+    const request: DropBatchRequest = {
       kind: head.kind,
       assetHost: head.assetHost,
       files: head.files.map((f) => ({ relpath: f.relpath, fullPath: join(d.dropDir, f.relpath) })),
       bytes: head.files.reduce((n, f) => n + f.size, 0),
+      // Each member's stored copy, so a member retried after a restart reuses it (#3894).
+      ...(guard?.recordStored
+        ? {
+            onStored: async (relpath: string, copy: DropStoredCopy) => {
+              recorded = true;
+              await guard.recordStored!(d.caseId, relpath, stats.get(relpath)!, copy);
+            },
+          }
+        : {}),
     };
-    const guard = head.mode === "text" ? d.inFlight : undefined;
-    let started = false;
     let r: DiskBatchResult;
     try {
-      // A text batch's members count their starts once the batch holds the case's import section
-      // (#3685), like a single file: a batch queued behind an import that kills the server is not blamed.
+      // A batch's members (text and gzip, #3895) count their starts once the batch holds the case's
+      // import section (#3685), like a single file: a batch queued behind an import that kills the
+      // server is not blamed.
       r = guard
         ? await runImportAttempt(
             async () => {
@@ -198,7 +218,7 @@ export async function runDropSweep(ready: readonly DropFileStat[], deps: DropSwe
       );
       break;
     } finally {
-      if (guard && started) for (const f of head.files) await guard.end(d.caseId, f.relpath);
+      if (guard && (started || recorded)) for (const f of head.files) await guard.end(d.caseId, f.relpath);
     }
     for (const res of r.results) await recordBatchResult(stats.get(res.relpath)!, res, d, tally);
     noteBatchCounts(tally, r);
@@ -224,15 +244,12 @@ export async function runDropSweep(ready: readonly DropFileStat[], deps: DropSwe
 }
 
 /**
- * The crash-loop guard for a text batch (#3676, composition/dropInFlight.ts): true when a member
- * has a start that never returned — the run then imports one by one, where the guard refuses only
- * the file that keeps stopping the server. The members' starts are counted once the batch is
- * granted the import section (#3685).
+ * The crash-loop guard for a batch, text (#3676) or gzip (#3895) (composition/dropInFlight.ts): true
+ * when a member has a start that never returned — the run then imports one by one, where the guard
+ * refuses only the file that keeps stopping the server. The members' starts are counted once the
+ * batch is granted the import section (#3685).
  */
-async function textBatchHasUnreturnedStart(
-  d: DropSweepDeps,
-  files: readonly DropFileStat[],
-): Promise<boolean> {
+async function batchHasUnreturnedStart(d: DropSweepDeps, files: readonly DropFileStat[]): Promise<boolean> {
   const guard = d.inFlight;
   if (!guard?.started) return false;
   for (const f of files) if (await guard.started(d.caseId, f.relpath, f)) return true;
@@ -305,9 +322,9 @@ async function runSolos(files: readonly DropFileStat[], d: DropSweepDeps, tally:
  * file's own handling fails the file — moved to `_failed/`, named in the drop log — instead of the
  * whole sweep, which left the file in drop/ to be started again, and stored again, on every sweep.
  */
-async function processOrFail(file: DropFileStat, d: DropSweepDeps): Promise<DropOutcome> {
+async function processOrFail(file: DropFileStat, d: DropSweepDeps, retry?: DropRetry): Promise<DropOutcome> {
   try {
-    return await d.processFile(file);
+    return await (retry ? d.processFile(file, retry) : d.processFile(file));
   } catch (err) {
     const reason = (err as Error)?.message || String(err);
     logLine(`[drop] ${d.caseId}: ${file.relpath} failed — ${reason}`);
@@ -330,18 +347,27 @@ async function runSolo(file: DropFileStat, d: DropSweepDeps, tally: SweepTally):
       await guard.end(d.caseId, file.relpath);
     return;
   }
-  let started = false;
+  // The copy an unreturned start of this version stored, read before `begin` (#3884).
+  const prior = (await guard.storedCopy?.(d.caseId, file.relpath, file)) ?? undefined;
+  let marked = false;
+  const retry: DropRetry = {
+    ...(prior ? { prior } : {}),
+    record: async (copy) => {
+      marked = true; // an entry now exists, even when no start is ever counted (AI off): `end` clears it
+      await guard.recordStored?.(d.caseId, file.relpath, file, copy);
+    },
+  };
   let outcome: DropOutcome;
   try {
     outcome = await runImportAttempt(
       async () => {
-        started = true;
+        marked = true;
         await guard.begin(d.caseId, file.relpath, file);
       },
-      () => processOrFail(file, d),
+      () => processOrFail(file, d, retry),
     );
   } finally {
-    if (started) await guard.end(d.caseId, file.relpath);
+    if (marked) await guard.end(d.caseId, file.relpath);
   }
   await recordOutcome(file, outcome, d, tally);
 }
@@ -403,7 +429,8 @@ async function recordOutcome(
     // A finished evidence import: submitted files and screenshots have no counts to give (#2982).
     if (!batched && !isDropImage(file.relpath)) {
       tallyCounts(tally, res.counts);
-      if (!res.selfLogged) d.onSettledImport?.(file.relpath, res.counts);
+      if (!res.selfLogged && res.resumed) d.onSettledImport?.(file.relpath, res.counts, res.resumed);
+      else if (!res.selfLogged) d.onSettledImport?.(file.relpath, res.counts);
     }
   } else if (res.skipped) {
     tally.skipped?.push({ relpath: file.relpath, reason: joinReasons(res.skipped, moveNote) }); // runDropSweep always sets it

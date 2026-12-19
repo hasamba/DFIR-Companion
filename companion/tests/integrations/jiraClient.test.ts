@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { JiraClient } from "../../src/integrations/jira/jiraClient.js";
+import { JiraApiError, JiraClient } from "../../src/integrations/jira/jiraClient.js";
 import type { FetchFn } from "../../src/enrichment/provider.js";
 
 // Client-level coverage over a mocked fetch. The push-orchestrator tests hand back a hand-written
@@ -84,5 +84,40 @@ describe("JiraClient issue urls", () => {
 
     expect(ref.key).toBe("");
     expect(ref.url).toBeUndefined();
+  });
+});
+
+describe("JiraClient on a 200 reply that is not an issue (#3885)", () => {
+  function htmlFetch(): FetchFn {
+    return async () =>
+      new Response("<html><body>maintenance window</body></html>", {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      });
+  }
+
+  it("rejects a create answered with an HTML page, without quoting the page", async () => {
+    const err = await client(htmlFetch())
+      .createIssue({ projectKey: "IR", summary: "x" })
+      .catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(JiraApiError);
+    expect((err as JiraApiError).kind).toBe("http");
+    expect((err as JiraApiError).message).toContain("invalid JSON from Jira");
+    expect((err as JiraApiError).message).not.toContain("maintenance");
+  });
+
+  it("rejects a create answered with JSON that names no issue", async () => {
+    const { fetchFn } = mockFetch([{ json: {} }]);
+    const err = await client(fetchFn)
+      .createIssue({ projectKey: "IR", summary: "x" })
+      .catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(JiraApiError);
+    expect((err as JiraApiError).kind).toBe("http");
+  });
+
+  it("rejects the auth probe answered with an HTML page", async () => {
+    await expect(client(htmlFetch()).me()).rejects.toBeInstanceOf(JiraApiError);
   });
 });

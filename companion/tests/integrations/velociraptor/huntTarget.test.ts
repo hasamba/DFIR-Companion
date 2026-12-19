@@ -76,6 +76,40 @@ describe("huntTargetFromBody", () => {
   it("refuses a label the hunt could not carry before anything launches", () => {
     expect(() => huntTargetFromBody({ includeLabels: ["财务"] }, "windows")).toThrow(HuntSpecError);
   });
+
+  // #3892: a non-text label is refused by position and type, never String()-coerced into a label.
+  it("refuses a non-text entry by position and type, never quoting the coerced value", () => {
+    const err = (() => {
+      try {
+        huntTargetFromBody({ includeLabels: [1, null, { a: 1 }] }, "windows");
+      } catch (e) {
+        return e as Error;
+      }
+      return undefined;
+    })();
+    expect(err).toBeInstanceOf(HuntSpecError);
+    expect(err?.message).toMatch(/include label 1 must be text, got a number/);
+    expect(err?.message).not.toContain("[object Object]");
+    expect(() => huntTargetFromBody({ includeLabels: [1, null] }, undefined)).toThrow(HuntSpecError);
+    expect(() => huntTargetFromBody({ excludeLabels: ["ok", null] }, undefined)).toThrow(
+      /exclude label 2 must be text, got null/,
+    );
+  });
+
+  it("refuses a label field that is neither a list nor text, instead of dropping it", () => {
+    expect(() => huntTargetFromBody({ includeLabels: 5 }, "windows")).toThrow(HuntSpecError);
+    expect(() => huntTargetFromBody({ includeLabels: { a: 1 } }, "windows")).toThrow(
+      /includeLabels must be a list of label names or one comma-separated string/,
+    );
+    expect(() => huntTargetFromBody({ excludeLabels: true }, "windows")).toThrow(/excludeLabels/);
+  });
+
+  it("still drops blank entries and accepts null as no labels", () => {
+    expect(huntTargetFromBody({ includeLabels: ["  ", "x"], excludeLabels: null }, undefined)).toEqual({
+      includeLabels: ["x"],
+      excludeLabels: [],
+    });
+  });
 });
 
 describe("huntConditionProblem", () => {

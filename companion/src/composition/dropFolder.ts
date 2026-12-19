@@ -51,13 +51,14 @@ import { createHuntZipHandler, isZipCandidate } from "./dropHuntZip.js";
 import { pruneHuntZipLedgers } from "./dropHuntZipLedger.js";
 import { withOfflineCollections } from "./dropOfflineCollection.js";
 import { offlineCollectionsPort } from "./offlineCollectionUpload.js";
-import type { ImportHostInput, OfflineCollectionsPort } from "../routes/context.js";
+import type { OfflineCollectionsPort } from "../routes/context.js";
 import type { IngestArtifactFile, IngestArtifactMap } from "./offlineCollectionRows.js";
 import { createSweepProgress, type HuntProgress } from "./dropSweepProgress.js";
 import { huntHeldStoreFor } from "../analysis/huntHeldStore.js";
 import { applyDropHolds, holdFolderPlan } from "./dropHeld.js";
 import { clearStaging } from "./dropHuntExtract.js";
 import { createDropInFlight } from "./dropInFlight.js";
+import { ingestDropText, type DropIngestStreamed, type DropRetry } from "./dropRetryCopy.js";
 import {
   createDropWholeReader,
   DropReadDeferredError,
@@ -118,17 +119,7 @@ export interface DropFolderDeps {
   ) => void;
   dispatchNotify: (event: NotificationEvent) => void;
   resolveImportKind: (filename: string, text: string, debug?: ImportDebugRecorder) => string;
-  ingestStreamed: (
-    caseId: string,
-    kind: string,
-    text: string,
-    originalName: string,
-    minSeverity?: undefined,
-    provenance?: undefined,
-    assetHost?: ImportHostInput, // declared (asset=<HOST>/, #1496) or a KAPE folder candidate (#3610)
-    modelCall?: ModelCallHooks, // names the sweep job's model when a CSV/log runs one (#1629)
-    debug?: ImportDebugRecorder, // this attempt's import-debug recorder (#1736)
-  ) => Promise<StreamedIngestResult>;
+  ingestStreamed: DropIngestStreamed; // a retry after a restart reuses its stored copy (#3884)
   // A cloud export or Plaso file streamed from the sweep's own no-follow handle (#2336): a gzip, or
   // a file over DFIR_DROP_MAX_BYTES, imported as Import-from-path imports it instead of refused.
   ingestDiskFile: IngestDiskFile;
@@ -217,7 +208,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
   const { maxBytes: dropMaxBytes, oversizeReason } = dropReadLimitsFromEnv(deps.dropWholeReadSafeBytes);
   const streamDropFile = createDropStreamer({
     ...{ resolveImportKind, ingestDiskFile, dropMaxBytes, admit: deps.admitImport }, // #2336, #3687
-    veloSinkWired: () => !!options.bulkImportSink, // #2705
+    ...{ veloSinkWired: () => !!options.bulkImportSink, store, stateStore: options.stateStore }, // #2705, #3894
   });
   const gzipDropFile = createGzipDropHandler(streamDropFile, deps.dropDiskLimits);
   const heldStore = huntHeldStoreFor(store);
@@ -452,6 +443,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
     cache: ToolRunCache,
     modelCall?: ModelCallHooks,
     onHuntProgress?: (p: HuntProgress) => void, // #2742: a hunt zip's result-file count
+    retry?: DropRetry, // #3884: the copy an interrupted attempt of this file stored
   ): Promise<DropOutcome> {
     const full = join(dropDir, file.relpath);
     const name = basename(file.relpath);
@@ -485,7 +477,8 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
 
       // A gzip file is binary to the classifier below, which would hand it to a tool: it is read here
       // instead, decompressed on read when it holds a cloud export (#2336), else beside itself.
-      if (head && isGzipMagic(head)) return await gzipDropFile(caseId, full, file.relpath, debug); // #3687
+      if (head && isGzipMagic(head))
+        return await gzipDropFile(caseId, full, file.relpath, debug, false, retry);
       // A Velociraptor hunt export zip imports its members (#2714); any other zip routes as before.
       const hunt = isZipCandidate(file.relpath, head)
         ? await handleHuntZip({
@@ -564,7 +557,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
       }
       if (isOversize(file.size, dropMaxBytes)) {
         // A cloud export or Plaso file streams from disk instead (#2336); anything else is refused.
-        const streamed = await streamDropFile(caseId, full, file.relpath, debug);
+        const streamed = await streamDropFile(caseId, full, file.relpath, debug, false, retry); // #3894
         if (streamed) return streamed;
         return { ok: false, reason: oversizeReason(file.size) }; // over the whole-read ceiling (#2813)
       }
@@ -573,7 +566,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         return { ok: true };
       }
       const inParts =
-        file.size >= WINLOG_MIN && (await streamDropFile(caseId, full, file.relpath, debug, true));
+        file.size >= WINLOG_MIN && (await streamDropFile(caseId, full, file.relpath, debug, true, retry));
       if (inParts) return inParts; // a large SIEM JSON Lines / Windows Event XML file reads in parts (#2823)
       const text = await readWholeText(caseId, full, file.size); // guarded before the read (#2785)
       if (!text.trim()) return { ok: false, reason: "empty file" };
@@ -582,16 +575,9 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
       if (kind === "unknown") return unknownDropOutcome(caseId, name, text, debug);
       // asset=<HOST>/ declares the host (#1496); else a KAPE `<HOST>\<Category>\` folder is a candidate (#3610).
       const assetHost = dropImportHost(file.relpath);
-      const r = await ingestStreamed(
-        caseId,
-        kind,
-        text,
-        name,
-        undefined,
-        undefined,
-        assetHost,
-        modelCall,
-        debug,
+      const { result: r, resumed } = await ingestDropText(
+        { store, stateStore: options.stateStore, ingestStreamed },
+        { caseId, kind, text, name, assetHost, modelCall, debug, retry },
       );
       if (!r.analyzed)
         return {
@@ -600,7 +586,12 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         };
       // A guessed SIEM import still imports; the sweep names it in drop-log.txt and drop-status (#1824).
       logSiemFallback(caseId, file.relpath, kind, debug);
-      return { ok: true, counts: r.counts, ...siemFallbackWarning(kind, debug) };
+      return {
+        ok: true,
+        counts: r.counts,
+        ...(resumed ? { resumed } : {}),
+        ...siemFallbackWarning(kind, debug),
+      };
     } catch (err) {
       if (err instanceof LinkGuardError) {
         return { ok: false, reason: `${err.kind} detected in drop folder — refused to read (security)` };
@@ -707,8 +698,16 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
       const tally = await runDropSweep(ready, {
         caseId,
         dropDir,
-        processFile: (file) =>
-          processDropFile(caseId, dropDir, file, runCache, modelCall, (p) => count?.hunt(file.relpath, p)),
+        processFile: (file, retry) =>
+          processDropFile(
+            caseId,
+            dropDir,
+            file,
+            runCache,
+            modelCall,
+            (p) => count?.hunt(file.relpath, p),
+            retry,
+          ),
         moveDropFile,
         forget: (relpath) => {
           nextSeen.delete(relpath);

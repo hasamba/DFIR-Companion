@@ -12,6 +12,7 @@ import { caseOpenState } from "./caseOpenState.js";
 import { hostScopeViewKey, hostScopeViewMemoFor } from "./hostScopeViewMemo.js";
 import { loadContainmentSummary } from "../analysis/containmentLoad.js";
 import { containmentSources } from "./containment.js";
+import { answerCaseFailure } from "./archiveFailure.js";
 
 /**
  * Host scope & clearance ledger.
@@ -141,7 +142,7 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
         ? undefined
         : res.status(200).json({ ...ledger, ...outOfScope, containment: summary });
     } catch (err) {
-      return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
+      return clientGone(res) ? undefined : answerCaseFailure(res, err, req.params.id); // #3890
     }
   });
 
@@ -210,7 +211,7 @@ export function registerHostScopeRoutes(app: Express, ctx: RouteContext): void {
       return res.status(200).json({ ...ledger, ...outOfScope });
     } catch (err) {
       if (err instanceof HostScopeSubmissionConflict) return res.status(409).json({ error: err.message });
-      return res.status(500).json({ error: (err as Error).message });
+      return answerCaseFailure(res, err, caseId); // #3890
     }
   });
 }

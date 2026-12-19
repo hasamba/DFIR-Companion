@@ -248,7 +248,8 @@ browser sessions are supported, and case state writes remain serialized so one a
 does not overwrite another's.
 
 Team mode intentionally supports one Companion writer process per cases root. Startup acquires an
-exclusive process guard and refuses a second live process. Run one server process and scale the
+exclusive process guard and refuses a second live process. Single-user mode takes the same guard,
+so a single-user server and a team-mode server cannot share a cases folder either. Run one server process and scale the
 reverse proxy, not the Companion process. A stale guard left by a crashed process is detected and
 replaced on the next startup. In Docker, a restarted container replaces it at once. A container
 that was recreated after a crash (for example, on an image upgrade) waits up to one minute, because

@@ -203,6 +203,11 @@ const DEFAULT_MAX_REDIRECTS = 5;
  * without it elsewhere, and answering the wrong shape makes the connect throw rather than fail
  * closed. The single-answer shape can only carry the first address; that is undici's constraint,
  * not a choice here.
+ *
+ * The answer is always delivered on a later tick, like Node's own dns.lookup (#3877). Answering
+ * inside the connect() call lets a synchronous connect failure (offline, no route, firewalled)
+ * destroy the socket before undici attaches its error listener, and that error then escapes as an
+ * uncaughtException that exits the server instead of rejecting the fetch.
  */
 export type PinnedLookupCallback = (
   err: NodeJS.ErrnoException | null,
@@ -215,12 +220,12 @@ export function pinnedLookup(
 ): (hostname: string, options: { all?: boolean }, callback: PinnedLookupCallback) => void {
   return (_hostname, options, callback) => {
     if (options?.all) {
-      return callback(
-        null,
-        pins.map((p) => ({ address: p.address, family: p.family })),
-      );
+      const all = pins.map((p) => ({ address: p.address, family: p.family }));
+      process.nextTick(() => callback(null, all));
+      return;
     }
-    return callback(null, pins[0].address, pins[0].family);
+    const [first] = pins;
+    process.nextTick(() => callback(null, first.address, first.family));
   };
 }
 

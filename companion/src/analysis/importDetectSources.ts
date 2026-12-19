@@ -192,11 +192,13 @@ export function spotlightStoreCsvSig(h: Set<string>): boolean {
 // matching line anywhere in the head is enough to claim it ahead of the generic log fallback.
 // A log written with `name_format` set, or aggregated through audisp-remote, opens every record
 // with `node=<host> ` — still the same per-line shape, so the optional prefix loosens nothing (#3369).
-const RE_AUDITD = /(?:^|\n)\s*(?:node=\S+\s+)?type=\w+\s+msg=audit\(\d+\.\d+:\d+\)/;
+const RE_AUDITD = /(?:^|\n)[^\S\n]*(?:node=\S+\s+)?type=\w+\s+msg=audit\(\d+\.\d+:\d+\)/;
 // 8 KB was not enough: a real audit.log opens with a boot banner and a run of SYSCALL-less noise,
 // and a file whose first `type=… msg=audit(…)` sat past that window sniffed as a plain log and went
-// to AI line-triage. 256 KB clears any realistic preamble while still being a cheap slice — the
-// regex is anchored per line, so a bigger window costs a scan, not a backtrack.
+// to AI line-triage. 256 KB clears any realistic preamble while still being a cheap slice. The
+// leading run after a line start excludes "\n" (#3881): with `\s*` every "\n" of a long newline run
+// was a start that rescanned the rest of the run, which is quadratic. Whitespace spanning a line
+// break always has a later line start that matches too, so `.test()` gives the same answer.
 export function isAuditd(text: string): boolean {
   return RE_AUDITD.test(text.slice(0, 256_000));
 }

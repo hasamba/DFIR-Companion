@@ -46,4 +46,31 @@ describe("fetchOutbound — real fetch + real pinned Agent", () => {
       await dispose();
     }
   });
+
+  // #3877: on Linux, 255.255.255.255:443 fails synchronously inside connect() with ENETUNREACH,
+  // the same shape as an offline or firewalled workstation. With a synchronous pinned lookup that
+  // error escaped as an uncaughtException and the server exited; it must reject the fetch instead.
+  it.skipIf(process.platform !== "linux")(
+    "rejects, without an uncaught exception, when the pinned connect fails synchronously",
+    async () => {
+      let uncaught = 0;
+      const onUncaught = (): void => {
+        uncaught += 1;
+      };
+      process.on("uncaughtException", onUncaught);
+      try {
+        await expect(
+          fetchOutbound("https://offline.example/feed.json", {
+            policy: "lan",
+            resolveHost: async () => [{ address: "255.255.255.255", family: 4 }],
+            timeoutMs: 5000,
+          }),
+        ).rejects.toThrow();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(uncaught).toBe(0);
+      } finally {
+        process.off("uncaughtException", onUncaught);
+      }
+    },
+  );
 });

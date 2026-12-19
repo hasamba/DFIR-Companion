@@ -8,7 +8,8 @@
  * any other kind gets the routes' own GZIP_ONLY_CLOUD refusal here; a top-level drop file is then
  * decompressed beside itself instead (composition/dropGunzip.ts), a hunt-zip member stays refused. A Velociraptor JSON Lines export over
  * the drop cap streams the same way (#2705); any other Velociraptor shape keeps the oversize refusal.
- * So does a Hayabusa JSON Lines timeline over the drop cap (#3594).
+ * So does a Hayabusa JSON Lines timeline over the drop cap (#3594). A retry after a restart re-imports
+ * the copy its interrupted attempt stored when the bytes still match it (#3894, dropRetryCopy.ts).
  */
 import { basename, resolve } from "node:path";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
@@ -24,7 +25,16 @@ import { decideHayabusaDiskStream, decideWindowsLogDiskStream } from "../routes/
 import { CLOUD_STREAM_MIN_BYTES } from "../analysis/cloudStreamLimits.js";
 import { logSiemFallback } from "../routes/importDebugEmit.js";
 import { siemFallbackWarning } from "../routes/importNotes.js";
-import type { IngestDiskFile } from "./importIngestDisk.js";
+import type { IngestDiskFile, OnDiskEvidenceStored } from "./importIngestDisk.js";
+import type { CaseStore } from "../storage/caseStore.js";
+import type { StateStore } from "../analysis/stateStore.js";
+import {
+  forensicEventsFrom,
+  logDropResumed,
+  reusableCopyStreamed,
+  type DropResumed,
+  type DropRetry,
+} from "./dropRetryCopy.js";
 import type { ImportCounts } from "../analysis/importNotification.js";
 import { gunzipBesideDrop } from "./dropGunzip.js";
 import { ImportMemoryRefusedError, type ImportAdmissionHint } from "../analysis/importMemoryGuard.js";
@@ -48,6 +58,8 @@ export interface StreamedDropResult {
   gzipNotStreamed?: true;
   /** Not started: memory is held by other imports, so the file waits in drop/ for the next sweep (#3687). */
   deferred?: string;
+  /** A retry after a restart that reused the interrupted attempt's stored copy (#3894). */
+  resumed?: DropResumed;
 }
 
 export interface DropStreamerDeps {
@@ -58,6 +70,10 @@ export interface DropStreamerDeps {
   veloSinkWired?: () => boolean;
   /** The import memory guard, asked before the evidence copy is stored (#3687); absent → not asked. */
   admit?: (caseId: string, hint: ImportAdmissionHint) => Promise<() => void>;
+  /** Where a retry's recorded copy lives (#3894); absent → a retry always stores a new copy. */
+  store?: Pick<CaseStore, "importsDir">;
+  /** Counts the rows a reused copy already put in the case, for the activity entry (#3894). */
+  stateStore?: Pick<StateStore, "queryForensicTimeline">;
 }
 
 /**
@@ -89,27 +105,54 @@ export type StreamDropFile = (
   debug: ImportDebugRecorder,
   /** An under-cap file (#2823): only a SIEM JSON Lines / Windows Event XML export streams; else null. */
   windowsLogOnly?: boolean,
+  /** The crash guard's record of an interrupted attempt of this file (#3894). */
+  retry?: DropRetry,
 ) => Promise<StreamedDropResult | null>;
 
 export function createDropStreamer(deps: DropStreamerDeps): StreamDropFile {
   const { resolveImportKind, ingestDiskFile, dropMaxBytes } = deps;
   const veloSinkWired = deps.veloSinkWired ?? (() => false);
   const winlogThreshold = Math.min(CLOUD_STREAM_MIN_BYTES, dropMaxBytes);
-  async function ingest(
-    caseId: string,
-    a: { kind: string; handle: FileHandle; name: string; relpath: string; debug: ImportDebugRecorder },
-  ): Promise<StreamedDropResult> {
+  type IngestArgs = {
+    kind: string;
+    handle: FileHandle;
+    name: string;
+    relpath: string;
+    debug: ImportDebugRecorder;
+    retry?: DropRetry;
+  };
+  /** The disk import, reusing an interrupted attempt's verified copy when there is one (#3894). */
+  async function importFile(caseId: string, a: IngestArgs, assetHost?: string) {
+    if (!a.retry) return { r: await ingestDiskFile(caseId, a.kind, a.handle, a.name, assetHost, a.debug) };
+    const retry = a.retry;
+    const reuse = deps.store && (await reusableCopyStreamed(deps.store, caseId, retry.prior, a.handle));
+    const priorEvents = reuse ? await forensicEventsFrom(deps.stateStore, caseId, reuse.name) : 0;
+    if (reuse) logDropResumed(caseId, a.name, reuse, priorEvents);
+    const record: OnDiskEvidenceStored = ({ storedName, seq, importedAt, sha256 }) =>
+      retry.record({ name: storedName, seq, importedAt, sha256 });
+    const reused = reuse
+      ? { storedName: reuse.name, seq: reuse.seq, importedAt: reuse.importedAt }
+      : undefined;
+    const r = await ingestDiskFile(caseId, a.kind, a.handle, a.name, assetHost, a.debug, record, reused);
+    return reuse ? { r, resumed: { storedName: reuse.name, priorEvents } } : { r };
+  }
+  async function ingest(caseId: string, a: IngestArgs): Promise<StreamedDropResult> {
     const { size } = await a.handle.stat();
     const deferred = await memoryDeferral(deps.admit, caseId, streamedImportHint(a.kind, size));
     if (deferred) return { ok: false, deferred };
     const assetHost = assetHostFromDropRelpath(a.relpath) || undefined;
-    const r = await ingestDiskFile(caseId, a.kind, a.handle, a.name, assetHost, a.debug);
+    const { r, resumed } = await importFile(caseId, a, assetHost);
     logSiemFallback(caseId, a.relpath, a.kind, a.debug); // a guessed SIEM import, as the text path names it (#1824)
     const warning = [...r.disclosure, siemFallbackWarning(a.kind, a.debug).warning ?? ""].filter(Boolean);
     const counts = r.counts ? { counts: r.counts } : {};
-    return { ok: true, ...counts, ...(warning.length ? { warning: warning.join(" ") } : {}) };
+    return {
+      ok: true,
+      ...counts,
+      ...(warning.length ? { warning: warning.join(" ") } : {}),
+      ...(resumed ? { resumed } : {}),
+    };
   }
-  return async (caseId, fullPath, relpath, debug, windowsLogOnly = false) => {
+  return async (caseId, fullPath, relpath, debug, windowsLogOnly = false, retry) => {
     const name = basename(relpath);
     const handle = await openNoFollow(fullPath);
     try {
@@ -123,7 +166,7 @@ export function createDropStreamer(deps: DropStreamerDeps): StreamDropFile {
       if (windowsLogOnly) {
         if (!winlog) return null; // the under-cap whole read stays as it was
         resolveImportKind(bare, sample, debug); // this attempt's detection decision
-        return await ingest(caseId, { kind, handle, name, relpath, debug });
+        return await ingest(caseId, { kind, handle, name, relpath, debug, retry });
       }
       // A Velociraptor JSON Lines file streams whenever the alternative is a refusal at the drop cap (#2705).
       const veloThreshold = Math.min(veloDiskStreamThreshold(), dropMaxBytes);
@@ -142,7 +185,7 @@ export function createDropStreamer(deps: DropStreamerDeps): StreamDropFile {
         readsFromDisk(kind, size, gzip) ||
         (isStreamKind(kind) && size > dropMaxBytes);
       if (!streams) return gzip ? { ok: false, reason: GZIP_ONLY_CLOUD, gzipNotStreamed: true } : null;
-      return await ingest(caseId, { kind, handle, name, relpath, debug });
+      return await ingest(caseId, { kind, handle, name, relpath, debug, retry });
     } finally {
       await handle.close().catch(() => undefined);
     }
@@ -165,8 +208,8 @@ export function createGzipDropHandler(
   stream: StreamDropFile,
   limits: DropDiskLimits = {},
 ): (...args: Parameters<StreamDropFile>) => Promise<StreamedDropResult> {
-  return async (caseId, fullPath, relpath, debug) => {
-    const r = await stream(caseId, fullPath, relpath, debug);
+  return async (caseId, fullPath, relpath, debug, _windowsLogOnly, retry) => {
+    const r = await stream(caseId, fullPath, relpath, debug, false, retry); // a cloud gzip may reuse its copy (#3894)
     if (r && !r.gzipNotStreamed) return r;
     // fullPath is drop/<relpath>: climbing one level per relpath segment gives drop/ back.
     const dropDir = resolve(fullPath, ...relpath.split(/[\\/]/).map(() => ".."));

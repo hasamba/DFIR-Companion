@@ -130,6 +130,8 @@ export function watsonRoundMaxMs(env: NodeJS.ProcessEnv = process.env): number {
 }
 
 export class WatsonRoundTimedOut extends WatsonCancelled {
+  /** The round's limit in whole minutes, so a reaction's turn can say it in its own words (#3889). */
+  readonly minutes: number;
   constructor(maxMs: number) {
     const minutes = Math.max(1, Math.round(maxMs / 60_000));
     super(
@@ -137,6 +139,7 @@ export class WatsonRoundTimedOut extends WatsonCancelled {
         "The AI provider may not answer. Check the provider in Settings, then send your message again.",
     );
     this.name = "WatsonRoundTimedOut";
+    this.minutes = minutes;
   }
 }
 

@@ -113,13 +113,16 @@ export class WatsonReactor {
 
   /**
    * The due reaction as the dashboard should see it (#3871): null when the round would be skipped
-   * at the window's end anyway (Watson unused, paused, AI off, frozen). The timer itself stays
-   * armed, because decide() checks again when it ends. Pending events are not checked: note()
-   * saves them asynchronously, and onChanged makes the dashboard read the chat again after that.
+   * at the window's end anyway (Watson unused, paused, AI off, frozen, or nothing pending because
+   * an analyst round already read the events, #3893). The timer itself stays armed, because
+   * decide() checks again when it ends. Checking pending events is safe: note() calls onChanged
+   * after its save, so a read that lands before the save is corrected straight away.
    */
   async dueFor(caseId: string, chat: WatsonChat): Promise<WatsonReactionDue | null> {
     const due = this.due(caseId);
-    if (!due || (await this.skipReason(caseId, chat))) return null;
+    if (!due || chat.pendingCaseEvents.length === 0 || (await this.skipReason(caseId, chat))) {
+      return null;
+    }
     return due;
   }
 

@@ -20,16 +20,23 @@
  * killing the server from being retried forever. Best effort: a marker that cannot be read or
  * written never stops an import, it only loses the count.
  *
- * Every single-file import of the sweep is guarded (composition/dropBatch.ts); the gzip CloudTrail
- * batch path has its own marker. A text batch (#3676) counts a start for every member once the batch
+ * Every single-file import of the sweep is guarded (composition/dropBatch.ts), and so is every
+ * batch, gzip CloudTrail (#3895) and text (#3676): it counts a start for every member once the batch
  * is granted the import section (#3685) and, when any member has an unreturned start, runs the
- * members one by one so the culprit is found alone. A file that never reaches its import (refused at
- * the sniff, pending for a tool) never writes an entry.
+ * members one by one so the culprit is found alone. (The gzip batch's own marker,
+ * composition/dropBatchMarker.ts, only settles rows it merged; it counts nothing.) A file that never
+ * reaches its import (refused at the sniff, pending for a tool) never writes an entry.
+ *
+ * A file read whole or streamed from disk also records the copy its import stored in imports/
+ * (#3884, #3894, composition/dropRetryCopy.ts), and so does each member of a batch as the batch
+ * stores it (text #3894, gzip #3895). A single file's copy is stored before the import holds the section, so the entry
+ * can exist with no start counted yet; a retry of the same version re-imports from that copy.
  */
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
 import { logLine } from "../logging/serverLogger.js";
+import { isDropStoredCopy, type DropStoredCopy } from "./dropRetryCopy.js";
 
 export const DROP_INFLIGHT_MARKER = "drop-inflight.json";
 
@@ -45,6 +52,8 @@ export interface DropFileVersion {
 interface Entry extends DropFileVersion {
   relpath: string;
   starts: number;
+  /** The copy the unreturned attempt stored in imports/ (#3884), so a retry reuses it. */
+  stored?: DropStoredCopy;
 }
 
 export interface DropInFlight {
@@ -59,6 +68,18 @@ export interface DropInFlight {
    * would join runs one by one instead, so the crash guard can tell which file it was.
    */
   started?(caseId: string, relpath: string, version: DropFileVersion): Promise<boolean>;
+  /**
+   * The stored copy an unreturned start of this version of the file wrote (#3884), else null. Read
+   * before `begin`, which keeps it for the same version.
+   */
+  storedCopy?(caseId: string, relpath: string, version: DropFileVersion): Promise<DropStoredCopy | null>;
+  /** The import stored its copy: remember it on the file's entry (#3884). Best effort. */
+  recordStored?(
+    caseId: string,
+    relpath: string,
+    version: DropFileVersion,
+    copy: DropStoredCopy,
+  ): Promise<void>;
   /** The file's import was granted the case's import section: count one start. */
   begin(caseId: string, relpath: string, version: DropFileVersion): Promise<void>;
   /** The import returned (ok or failed), or a refused file left drop/: forget the file. */
@@ -119,11 +140,30 @@ export function createDropInFlight(store: CaseStore): DropInFlight {
       const prior = entries.find((e) => e.relpath === relpath);
       return !!prior && sameVersion(prior, version) && prior.starts > 0;
     },
-    begin: (caseId, relpath, version) =>
+    storedCopy: async (caseId, relpath, version) => {
+      const entries = await readEntries(pathOf(caseId)).catch(() => [] as Entry[]);
+      const prior = entries.find((e) => e.relpath === relpath);
+      return prior?.stored && sameVersion(prior, version) ? prior.stored : null;
+    },
+    // The copy is stored before the import is granted the section, so before `begin`: a new entry
+    // then holds it with no start counted yet, and `begin` keeps it.
+    recordStored: (caseId, relpath, version, copy) =>
       update(caseId, (entries) => {
         const prior = entries.find((e) => e.relpath === relpath);
         const starts = prior && sameVersion(prior, version) ? prior.starts : 0;
-        return [...entries.filter((e) => e.relpath !== relpath), { relpath, ...version, starts: starts + 1 }];
+        return [
+          ...entries.filter((e) => e.relpath !== relpath),
+          { relpath, ...version, starts, stored: copy },
+        ];
+      }).catch((err: unknown) => warn(caseId, "stored copy not written", err)),
+    begin: (caseId, relpath, version) =>
+      update(caseId, (entries) => {
+        const prior = entries.find((e) => e.relpath === relpath);
+        const same = prior && sameVersion(prior, version) ? prior : undefined;
+        // The same version keeps the copy its unreturned start stored (#3884); a new version drops it.
+        const kept = same?.stored ? { stored: same.stored } : {};
+        const next: Entry = { relpath, ...version, starts: (same?.starts ?? 0) + 1, ...kept };
+        return [...entries.filter((e) => e.relpath !== relpath), next];
       }).catch((err: unknown) => warn(caseId, "not written", err)),
     end: (caseId, relpath) =>
       update(caseId, (entries) => entries.filter((e) => e.relpath !== relpath)).catch((err: unknown) =>
@@ -151,15 +191,17 @@ export function parseInFlight(text: string): Entry[] {
   try {
     const raw = (JSON.parse(text) as { entries?: unknown }).entries;
     if (!Array.isArray(raw)) return [];
-    return raw.filter(
+    const entries = raw.filter(
       (e): e is Entry =>
         !!e &&
         typeof e.relpath === "string" &&
         Number.isFinite(e.size) &&
         Number.isFinite(e.mtimeMs) &&
         Number.isInteger(e.starts) &&
-        e.starts > 0,
+        e.starts >= 0, // 0: a copy stored before the start was counted (#3884)
     );
+    // A malformed stored copy loses only itself, never the crash count (#3884).
+    return entries.map(({ stored, ...e }) => (isDropStoredCopy(stored) ? { ...e, stored } : e));
   } catch {
     return [];
   }

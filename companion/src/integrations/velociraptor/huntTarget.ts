@@ -45,24 +45,46 @@ export function checkHuntLabels(raw: readonly unknown[] | undefined, kind: "incl
   }
 }
 
-// A label list from a request body: an array, or one comma-separated string.
-const labelList = (v: unknown): string[] => {
-  if (typeof v === "string")
-    return v
+// A label list from a request body: an array of text, or one comma-separated string (#3892). Anything
+// else is refused, never String()-coerced into a label ("1", "null", "[object Object]") nor dropped,
+// which left the hunt aimed at the whole fleet of the bundle's OS.
+const typeName = (v: unknown): string => {
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "a list";
+  const t = typeof v;
+  return /^[aeiou]/.test(t) ? `an ${t}` : `a ${t}`;
+};
+
+/** Parses one request-body label field. Throws HuntSpecError (a 400) on non-text input. */
+export function huntLabelList(value: unknown, kind: "include" | "exclude"): string[] {
+  if (value === undefined || value === null) return [];
+  if (typeof value === "string")
+    return value
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-  if (Array.isArray(v)) return v.map((s) => String(s).trim()).filter(Boolean);
-  return [];
-};
+  if (!Array.isArray(value))
+    throw new HuntSpecError(
+      `${kind}Labels must be a list of label names or one comma-separated string. The hunt was not started.`,
+    );
+  return value
+    .map((entry: unknown, i) => {
+      if (typeof entry !== "string")
+        throw new HuntSpecError(
+          `${kind} label ${i + 1} must be text, got ${typeName(entry)}. The hunt was not started.`,
+        );
+      return entry.trim();
+    })
+    .filter(Boolean);
+}
 
 /** The run-bundle target from its request body, checked before anything launches (#3791). */
 export function huntTargetFromBody(
   body: { includeLabels?: unknown; excludeLabels?: unknown } | undefined,
   os: ReturnType<typeof normalizeOs>,
 ): { includeLabels: string[]; excludeLabels: string[]; os?: ReturnType<typeof normalizeOs> } {
-  const includeLabels = labelList(body?.includeLabels);
-  const excludeLabels = labelList(body?.excludeLabels);
+  const includeLabels = huntLabelList(body?.includeLabels, "include");
+  const excludeLabels = huntLabelList(body?.excludeLabels, "exclude");
   checkHuntLabels(includeLabels, "include");
   checkHuntLabels(excludeLabels, "exclude");
   return os === undefined ? { includeLabels, excludeLabels } : { includeLabels, excludeLabels, os };

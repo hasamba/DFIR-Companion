@@ -21,6 +21,13 @@ like anyone else. Change or remove it later with
 
 Cases live in the `cases/` folder (location configured by `DFIR_CASES_ROOT`).
 
+Only one Companion server can use a cases folder at a time. A second server started on the same
+folder stops at startup with "one DFIR Companion server per cases folder", the folder path and the
+process that already uses it. Two servers on one folder would mark each other's running imports as
+interrupted and import drop-folder files twice. To run a second server, give it its own
+`DFIR_CASES_ROOT`. A server that crashed does not block a restart: its leftover lock is detected and
+replaced at the next start.
+
 ## Opening a Case
 
 The toolbar box lists cases by **name**. Pick one and press **Connect** (or Enter). The box shows
@@ -194,8 +201,9 @@ currently unlocked and has a password set.
 
     A damaged file inside the case's `state/` folder works the same way. If the case database
     (`investigation.sqlite`) or a side file such as `comments.json`, `notebook.json` or
-    `hypotheses.json` cannot be read, the panel that needs it, the handoff brief, a manual event
-    and an import job all say **"Case "…": state/<file> is damaged and could not be read"**, naming
+    `hypotheses.json` cannot be read, the panel that needs it, the handoff brief, a manual event,
+    an import job, the super-timeline and its Timesketch download, Host Scope, the login graph and
+    Sigma coverage all say **"Case "…": state/<file> is damaged and could not be read"**, naming
     the file to restore, instead of a raw parser error. The same holds for a damaged
     `clock-skew.json` (opening the case names it), `forensic-gate.json` (the forensic severity cut),
     `synth-meta.json`, `playbook.json`, `asset-overrides.json` and `correlation-profile.json`.

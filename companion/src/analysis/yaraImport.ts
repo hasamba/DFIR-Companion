@@ -145,7 +145,7 @@ function looksLikeCsvHeaderRow(lines: readonly string[]): boolean {
 export function looksLikeYara(text: string): boolean {
   const lines = text
     .split(/\r?\n/)
-    .map((l) => l.replace(/\s+$/, ""))
+    .map((l) => l.trimEnd()) // `/\s+$/` was quadratic on a padded line (#3881)
     .filter((l) => l.trim())
     .slice(0, 100);
   if (!lines.length || looksLikeCsvHeaderRow(lines)) return false;

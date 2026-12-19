@@ -37,6 +37,23 @@ describe("Copy as VQL — hunt", () => {
     expect(JSON.stringify(await activityLogStore.load("c1"))).not.toContain("copy-bundle-vql");
   });
 
+  // #3892: a non-text label is a 400 naming its position, never "[object Object]".
+  it("refuses a non-text label entry or a non-list label field", async () => {
+    const { app } = await noVelo();
+    const id = await saveBundle(app, "auto");
+    const res = await request(app)
+      .post(url(id))
+      .send({ kind: "hunt", includeLabels: [{ a: 1 }] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/include label 1 must be text, got an object/);
+    expect(res.body.error).not.toContain("[object Object]");
+    const obj = await request(app)
+      .post(url(id))
+      .send({ kind: "hunt", excludeLabels: { a: 1 } });
+    expect(obj.status).toBe(400);
+    expect(obj.body.error).toMatch(/excludeLabels must be a list/);
+  });
+
   it("warns that a super-timeline-only bundle's hunt export goes to the forensic timeline", async () => {
     const { app } = await noVelo();
     const made = await request(app)

@@ -606,6 +606,16 @@ describe("WatsonReactor.dueFor (#3871: no 'working' for a reaction that will be 
     expect(s.reactor.due(CASE)).not.toBeNull();
   });
 
+  it("is null once an analyst round consumed every pending event, and the window still skips", async () => {
+    const s = setup();
+    await armed(s);
+    const chat = await s.chats.update(CASE, (c) => ({ ...c, pendingCaseEvents: [] }));
+    expect(s.reactor.due(CASE)).not.toBeNull();
+    expect(await s.reactor.dueFor(CASE, chat)).toBeNull();
+    await advance(s, DELAY);
+    expect(s.rounds).toHaveLength(0);
+  });
+
   it("AI turned on during the window still runs the round when it ends", async () => {
     let ai = false;
     const s = setup({ isAiEnabled: async () => ai });

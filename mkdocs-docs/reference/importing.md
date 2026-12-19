@@ -3757,7 +3757,19 @@ A file of 16 MB or more that is read whole is checked first against the server's
 guard. If the guard refuses, the file is not read and moves to `_failed/` with the guard's reason. If
 the server stops while it reads or imports such a file (for example, it runs out of memory), the stop
 is counted. After two stops on the same file, the file moves to `_failed/` with a reason that says
-so, and the server does not try it again on each restart.
+so, and the server does not try it again on each restart. This also covers small files imported
+together in a batch, including a batch of small gzip CloudTrail files. If the server stops during a
+batch, the next sweep imports the files of that batch one at a time, so a file that stops the server
+again is found on its own and moved to `_failed/`. Later sweeps batch again.
+
+If the server stops after a dropped file was stored but before the file left `drop/`, the next start
+imports the file again from the copy it already stored. The case keeps one stored copy and one
+chain-of-custody record for those bytes. The activity log then says *"resumed after a restart; reused
+stored copy 0001_<name>"*, how many events the interrupted attempt had already added, and what this
+run added. If the file in `drop/` changed, or the stored copy is missing or no longer matches, the
+file is stored again as new evidence. This applies to a file that is read whole, a large file that is
+streamed from disk (such as a CloudTrail export over the drop size limit), and a small file imported
+together with others in a batch, including a batch of small gzip CloudTrail files.
 
 ### Large cloud exports
 

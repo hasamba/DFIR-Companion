@@ -684,7 +684,7 @@ export class CaseStore {
     handle: FileHandle,
     provenance?: ArtifactProvenance,
     expectSha256?: string,
-  ): Promise<{ path: string; bytes: number }> {
+  ): Promise<{ path: string; bytes: number; sha256: string }> {
     const path = join(this.importsDir(caseId), filename);
     const { bytes, sha256, sha1 } = await this.withCaseWrite(path, async () => {
       await mkdir(this.importsDir(caseId), { recursive: true });
@@ -698,7 +698,7 @@ export class CaseStore {
       return copy;
     });
     await this.announceArtifact({ caseId, path, sha256, sha1, kind: "import", provenance });
-    return { path, bytes };
+    return { path, bytes, sha256 }; // the copy's hash, so a drop retry can reuse it (#3894)
   }
 
   async appendImport(caseId: string, metadata: ImportMetadata): Promise<ImportMetadata> {

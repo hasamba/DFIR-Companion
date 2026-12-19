@@ -10,7 +10,8 @@
  *
  * Every ~30s it asks Velociraptor what a hunt is ACTUALLY doing, which is what makes a hunt stopped
  * or deleted in the GUI collect promptly instead of waiting out a 4-hour fixed delay. Resumed from
- * disk at startup, so it also self-heals the fixed-delay auto-collect timer a restart destroyed.
+ * disk at startup. The fixed-delay auto-collect timer a restart destroyed is re-armed then too, from
+ * the job's persisted `collectAt` (#3887) — the poll alone collects only once the hunt is STOPPED.
  */
 import type { CaseStore } from "../storage/caseStore.js";
 import type { AppOptions } from "./appOptions.js";
@@ -51,6 +52,12 @@ export interface VeloHuntStatusTimersDeps {
   ) => Promise<unknown>;
   /** #2851 review: holds imports while start-up recovery runs (`holdImportsDuring`). */
   importLock?: Pick<ImportLock, "hold">;
+  /**
+   * #3887: the fixed-delay auto-collect timers (veloHunts' `veloHuntTimers`). Given, every resume
+   * re-arms a running/unreachable hunt's collect from its stored `collectAt` — the in-memory timer the
+   * launch armed does not survive a restart. Optional: without it only the status poll is re-armed.
+   */
+  collectTimers?: CaseKeyedMap<NodeJS.Timeout>;
 }
 
 export interface VeloHuntStatusTimers {
@@ -204,10 +211,9 @@ export function createVeloHuntStatusTimers(deps: VeloHuntStatusTimersDeps): Velo
     veloStatusTimers.forget(caseId); // clears each timer, then drops the entries
   }
 
-  // Re-arm status polling for every non-terminal hunt job across all cases (server restart). As a
-  // side effect this also self-heals the pre-existing "fixed-delay auto-collect timer is lost on
-  // restart" gap: a resumed status poll will detect STOPPED/ARCHIVED on its own and trigger the
-  // collect even though the original setTimeout is gone. Best-effort per case.
+  // Re-arm status polling for every non-terminal hunt job across all cases (server restart), and its
+  // fixed-delay collect from the stored `collectAt` (#3887): the poll collects only a STOPPED/ARCHIVED
+  // hunt, so a hunt still RUNNING would otherwise wait out its expiry. Best-effort per case.
   async function resumeVeloHuntStatusPolls(opts: { startup?: boolean } = {}): Promise<void> {
     const huntStore = options.veloHuntStore;
     if (!huntStore) return;
@@ -243,7 +249,10 @@ export function createVeloHuntStatusTimers(deps: VeloHuntStatusTimersDeps): Velo
         runInCaseScope(
           store.casesRoot,
           c.caseId,
-          () => scheduleVeloHuntStatusPoll(c.caseId, job.huntId),
+          () => {
+            scheduleVeloHuntStatusPoll(c.caseId, job.huntId);
+            armCollectAt(c.caseId, job);
+          },
           generationOf(c),
         );
         armed++;
@@ -252,6 +261,20 @@ export function createVeloHuntStatusTimers(deps: VeloHuntStatusTimersDeps): Velo
       /* skip this case */
     }
     return armed;
+  }
+
+  // #3887: re-arm the fixed-delay collect the launch armed, at its stored `collectAt` (at once when that
+  // passed). Clears a pending one first, so a reconnect's resume never doubles it; a collect that is
+  // already running is guarded by startVeloHuntCollect itself. An unparseable `collectAt` arms nothing.
+  function armCollectAt(caseId: string, job: VeloHuntJob): void {
+    const timers = deps.collectTimers;
+    const at = Date.parse(job.collectAt);
+    if (!timers || !Number.isFinite(at)) return;
+    const pending = timers.get(caseId, job.huntId);
+    if (pending) clearTimeout(pending);
+    const timer = setTimeout(() => startVeloHuntCollect(caseId, job.huntId), Math.max(0, at - Date.now()));
+    timer.unref?.();
+    timers.set(caseId, timer, job.huntId);
   }
 
   // #3777: the case was reopened — re-arm its hunts' polls, so one that finished while the case was

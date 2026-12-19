@@ -263,18 +263,23 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
 
   app.post("/cases/:id/false-positive/remove", async (req: Request, res: Response) => {
     try {
-      const id = String(req.body?.id ?? "");
-      const { markers: next, result: removedMarker } = await falsePositives.update(req.params.id, (cur) => ({
-        next: cur.filter((m) => m.id !== id),
-        result: cur.find((m) => m.id === id),
-      }));
+      const id: unknown = req.body?.id;
+      if (typeof id !== "string" || !id.trim())
+        return res.status(400).json({ error: "id (string) is required" });
+      // #3882: no such marker (stale tab, second analyst, double click) -> no write, no log, no stale.
+      const { markers: next, result: removedMarker } = await falsePositives.update(req.params.id, (cur) => {
+        const found = cur.find((m) => m.id === id);
+        return { next: found ? cur.filter((m) => m.id !== id) : null, result: found };
+      });
+      if (!removedMarker) return res.status(404).json({ error: "false-positive marker not found" });
       options.onFalsePositive?.(req.params.id);
       void logActivity(options.activityLogStore, options.onActivity, req.params.id, {
         category: "triage",
         action: "unmark-false-positive",
         actor: typeof req.body?.actor === "string" ? req.body.actor : "",
-        detail: removedMarker ? `${removedMarker.kind} ${removedMarker.ref}` : `marker ${id}`,
-        ...(removedMarker ? { targetType: removedMarker.kind, targetId: removedMarker.ref } : {}),
+        detail: `${removedMarker.kind} ${removedMarker.ref}`,
+        targetType: removedMarker.kind,
+        targetId: removedMarker.ref,
       });
       await markConclusionsOutOfDate(req.params.id, "false positive removed"); // #1599
       return res.status(200).json(next);

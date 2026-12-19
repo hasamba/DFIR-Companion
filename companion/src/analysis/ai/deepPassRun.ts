@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { AIProvider } from "../../providers/provider.js";
 import { recordDeepPassRun } from "../analysisRunRecorders.js";
+import { activeAiPreview } from "./aiPreviewScope.js";
 import {
   previewFloors,
   planBatches,
@@ -312,19 +313,25 @@ export async function deepPass(
     await opts.stillOpen?.(); // #3837: Close stopped it; a closed case keeps no failed run row
     // Recorded as FAILED with the pre-run state as its output: recording a success would leave an
     // analysis-run row claiming conclusions that were never synthesized.
-    await recordDeepPassRun(ctx.opts.analysisRunStore, caseId, {
-      ...runRecord,
-      status: "failed",
-      error: "cancelled before final synthesis",
-      output: state,
-    });
+    // #2491/#3888: a preview records nothing — with no AI call it would reach this write.
+    if (!activeAiPreview()) {
+      await recordDeepPassRun(ctx.opts.analysisRunStore, caseId, {
+        ...runRecord,
+        status: "failed",
+        error: "cancelled before final synthesis",
+        output: state,
+      });
+    }
     return summary;
   }
 
   opts.onProgress?.(plan.batches.length, plan.batches.length, "synthesizing");
   await synthesizeWithObservations(ctx, caseId, runId, observations, opts);
   const finalState = await ctx.opts.stateStore.load(caseId);
-  await recordDeepPassRun(ctx.opts.analysisRunStore, caseId, { ...runRecord, output: finalState });
+  // #2491/#3888: a preview records nothing — an empty case reaches here without any AI call.
+  if (!activeAiPreview()) {
+    await recordDeepPassRun(ctx.opts.analysisRunStore, caseId, { ...runRecord, output: finalState });
+  }
   return summary;
 }
 
