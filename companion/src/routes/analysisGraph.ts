@@ -6,6 +6,7 @@ import { mergeIocs } from "../analysis/iocMerge.js";
 import type { RouteContext } from "./context.js";
 import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 import { firstIdTooLong, readAssetName, readAssetType } from "./assetOverrideInput.js";
+import { answerCaseFailure } from "./archiveFailure.js";
 
 /**
  * analysisGraph domain: the read-mostly ANALYSIS / VISUALIZATION projections derived from a case's
@@ -111,7 +112,7 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
       if (clientGone(res)) return;
       return res.status(200).json({ ...builder.build(maxEdges), generatedAt: new Date().toISOString() });
     } catch (err) {
-      return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
+      return clientGone(res) ? undefined : answerCaseFailure(res, err, req.params.id); // #3890
     }
   });
 
@@ -140,7 +141,7 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
       const { events, total } = await loadLoginEdgeEvents(options.superTimelineStore, req.params.id, query);
       return res.status(200).json({ events, total });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return answerCaseFailure(res, err, req.params.id); // #3890
     }
   });
 

@@ -26,6 +26,7 @@ async function eventTagLabelMap(tagsStore: Pick<TagsStore, "load">, caseId: stri
 }
 import { registerHuntWorkbenchRoutes } from "./huntWorkbench.js";
 import { registerSigmaCompileRoutes } from "./sigmaCompile.js";
+import { answerCaseFailure } from "./archiveFailure.js";
 
 /**
  * Timeline domain: the timeline VIEWS + EXPORTS derived from a case's state.
@@ -265,7 +266,7 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
       return res.status(200).json({ ...result, events, eventTaggerTags });
     } catch (err) {
       if (clientGone(res)) return; // only a confirmed disconnect is silent
-      return res.status(500).json({ error: (err as Error).message });
+      return answerCaseFailure(res, err, req.params.id); // #3890: a damaged database is the named 409
     }
   });
 
@@ -293,7 +294,10 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
         res.destroy(err as Error);
         return;
       }
-      return res.status(500).json({ error: (err as Error).message });
+      // #3890: the failure is a JSON answer, not a .jsonl download.
+      res.removeHeader("Content-Disposition");
+      res.removeHeader("Content-Type");
+      return answerCaseFailure(res, err, req.params.id);
     }
   });
 
@@ -324,7 +328,7 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
       }
       return clientGone(res) ? undefined : res.status(200).json({ scope, events, omitted }); // #2119
     } catch (err) {
-      return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
+      return clientGone(res) ? undefined : answerCaseFailure(res, err, req.params.id); // #3890
     }
   });
 
@@ -339,7 +343,7 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
       options.onSuperTimeline?.(req.params.id);
       return res.status(200).json({ eventId, labels });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return answerCaseFailure(res, err, req.params.id); // #3890
     }
   });
 
@@ -367,7 +371,7 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
       await markConclusionsOutOfDate(req.params.id, "rows promoted"); // #1599: no run of its own
       return res.status(200).json({ promoted: events.length });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return answerCaseFailure(res, err, req.params.id); // #3890
     }
   });
 }

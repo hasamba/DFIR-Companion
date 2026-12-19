@@ -194,8 +194,9 @@ currently unlocked and has a password set.
 
     A damaged file inside the case's `state/` folder works the same way. If the case database
     (`investigation.sqlite`) or a side file such as `comments.json`, `notebook.json` or
-    `hypotheses.json` cannot be read, the panel that needs it, the handoff brief, a manual event
-    and an import job all say **"Case "…": state/<file> is damaged and could not be read"**, naming
+    `hypotheses.json` cannot be read, the panel that needs it, the handoff brief, a manual event,
+    an import job, the super-timeline and its Timesketch download, Host Scope, the login graph and
+    Sigma coverage all say **"Case "…": state/<file> is damaged and could not be read"**, naming
     the file to restore, instead of a raw parser error. The same holds for a damaged
     `clock-skew.json` (opening the case names it), `forensic-gate.json` (the forensic severity cut),
     `synth-meta.json`, `playbook.json`, `asset-overrides.json` and `correlation-profile.json`.
