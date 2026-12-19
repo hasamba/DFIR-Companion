@@ -20,7 +20,7 @@ import {
   buildIdSuffix,
   generateCollectorPassword,
 } from "../integrations/velociraptor/collectorSpec.js";
-import { osLeftOutNote } from "../integrations/velociraptor/huntTarget.js";
+import { huntLabelList, osLeftOutNote } from "../integrations/velociraptor/huntTarget.js";
 import { bundleHuntParts } from "../integrations/velociraptor/huntProgram.js";
 import { manualCollectorProgram, manualHuntProgram } from "../integrations/velociraptor/manualVql.js";
 import { runBundleTimings } from "./runBundleTimings.js";
@@ -80,11 +80,6 @@ function commonNotes(bundle: ArtifactBundle): string[] {
   return notes;
 }
 
-const labelList = (raw: unknown): string[] =>
-  (Array.isArray(raw) ? raw : String(raw ?? "").split(","))
-    .map((l) => String(l ?? "").trim())
-    .filter(Boolean);
-
 /** The hunt Run would start, as a notebook program. Throws HuntSpecError / CollectorRequestError (400). */
 export function manualHuntAnswer(bundle: ArtifactBundle, body: Record<string, unknown>): ManualVqlAnswer {
   const timeScope = resolveWindow(body.timeScope);
@@ -94,8 +89,8 @@ export function manualHuntAnswer(bundle: ArtifactBundle, body: Record<string, un
     artifacts: bundle.artifacts,
     description: bundle.name,
     target: {
-      includeLabels: labelList(body.includeLabels),
-      excludeLabels: labelList(body.excludeLabels),
+      includeLabels: huntLabelList(body.includeLabels, "include"),
+      excludeLabels: huntLabelList(body.excludeLabels, "exclude"),
       os: bundleHuntOs(bundle, body.os),
     },
     timeoutSeconds,
