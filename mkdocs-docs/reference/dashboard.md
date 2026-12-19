@@ -2015,8 +2015,10 @@ unconfirmed resources are negative controls; a confirmed sensitive resource unde
 a surfaced conflict, never suppressed. Every reason says whether the read was complete (5,000 file
 rows per location, 20,000 web rows per host); past that it reads *unknown*, never a negative. Gaps
 are said: only web logs, only file rows, undated rows. A third-party leak report has no importer.
-Nothing is fetched and no server is contacted. The report section (off in saved templates until
-switched on) renders the same table.
+Nothing is fetched and no server is contacted. The report section renders the same table.
+It is on in a fresh Standard template, off in the Executive Brief,
+Technical Detail and Threat hunt summary, and off in templates saved before the section existed
+until switched on.
 
 
 ## TLS Relationships
@@ -2061,8 +2063,10 @@ Roasting-tool rows (Rubeus, GetUserSPNs, Invoke-Kerberoast) attach to an account
 the requester's identity; otherwise they are leads — tool presence alone does not establish that
 an attack ran. Whether a ticket was cracked is not in any row and is never said; a later use of
 the account does not prove it. Every negative reason says whether the read was complete (500
-ticket rows and 5,000 use rows per account). The report section (off in saved templates until
-switched on) renders the same tables.
+ticket rows and 5,000 use rows per account). The report section renders the same tables.
+It is on in a fresh Standard template, off in the Executive Brief,
+Technical Detail and Threat hunt summary, and off in templates saved before the section existed
+until switched on.
 
 
 ## Sensitive Access
@@ -2110,8 +2114,10 @@ the window.
 location; a location with no access rows reads "no conclusion is available for this location and
 interval" (audit policy, SACLs and collection continuity are not in the case). Bounds: 20,000
 object-access rows per host, 50,000 process starts per host, 500 objects per location; every
-unread count is said. The report section (off in saved templates until switched on) renders the
-same tables.
+unread count is said. The report section renders the same tables.
+It is on in a fresh Standard template, off in the Executive Brief,
+Technical Detail and Threat hunt summary, and off in templates saved before the section existed
+until switched on.
 
 ## Data Leaving the Network
 

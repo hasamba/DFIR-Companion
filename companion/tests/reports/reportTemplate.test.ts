@@ -240,37 +240,41 @@ describe("buildBrandingContext", () => {
   });
 });
 
-// #3924 — the manual's Campaign Scope paragraph states exactly this rule.
-describe("campaignScope report section — which templates carry it", () => {
-  const builtIn = (id: string) => {
-    const t = BUILT_IN_REPORT_TEMPLATES.find((x) => x.id === id);
-    if (!t) throw new Error(`missing built-in template ${id}`);
-    return t;
-  };
+// #3924, #3929 — the manual's Campaign Scope, Served Exposure, Kerberoast Chain and Sensitive Access
+// paragraphs state exactly this rule.
+describe.each(["campaignScope", "servedExposure", "kerberoastChain", "sensitiveAccess"] as const)(
+  "%s report section — which templates carry it",
+  (key) => {
+    const builtIn = (id: string) => {
+      const t = BUILT_IN_REPORT_TEMPLATES.find((x) => x.id === id);
+      if (!t) throw new Error(`missing built-in template ${id}`);
+      return t;
+    };
 
-  it("is on in a fresh Standard template", () => {
-    expect(isReportSectionEnabled(builtIn("standard"), "campaignScope")).toBe(true);
-    expect(isReportSectionEnabled(defaultReportTemplate(), "campaignScope")).toBe(true);
-  });
-
-  it("is off in Executive Brief, Technical Detail and Threat hunt summary", () => {
-    for (const id of ["executive-brief", "technical-detailed"]) {
-      expect(isReportSectionEnabled(builtIn(id), "campaignScope")).toBe(false);
-    }
-    const hunt = BUILT_IN_REPORT_TEMPLATES.find((t) => t.name === "Threat hunt summary");
-    expect(hunt && isReportSectionEnabled(hunt, "campaignScope")).toBe(false);
-  });
-
-  it("stays off in a template saved before the section existed", () => {
-    const saved = normalizeReportTemplate({
-      id: "client-x",
-      name: "Saved before campaign scope",
-      sections: [
-        { key: "titlePage", enabled: true },
-        { key: "executiveSummary", enabled: true },
-        { key: "timeline", enabled: true },
-      ],
+    it("is on in a fresh Standard template", () => {
+      expect(isReportSectionEnabled(builtIn("standard"), key)).toBe(true);
+      expect(isReportSectionEnabled(defaultReportTemplate(), key)).toBe(true);
     });
-    expect(isReportSectionEnabled(saved, "campaignScope")).toBe(false);
-  });
-});
+
+    it("is off in Executive Brief, Technical Detail and Threat hunt summary", () => {
+      for (const id of ["executive-brief", "technical-detailed"]) {
+        expect(isReportSectionEnabled(builtIn(id), key)).toBe(false);
+      }
+      const hunt = BUILT_IN_REPORT_TEMPLATES.find((t) => t.name === "Threat hunt summary");
+      expect(hunt && isReportSectionEnabled(hunt, key)).toBe(false);
+    });
+
+    it("stays off in a template saved before the section existed", () => {
+      const saved = normalizeReportTemplate({
+        id: "client-x",
+        name: `Saved before ${key}`,
+        sections: [
+          { key: "titlePage", enabled: true },
+          { key: "executiveSummary", enabled: true },
+          { key: "timeline", enabled: true },
+        ],
+      });
+      expect(isReportSectionEnabled(saved, key)).toBe(false);
+    });
+  },
+);
