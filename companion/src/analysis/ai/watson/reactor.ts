@@ -111,6 +111,18 @@ export class WatsonReactor {
     return { at: new Date(a.fireAt).toISOString(), waitingForSynthesis: a.rearms > 0 };
   }
 
+  /**
+   * The due reaction as the dashboard should see it (#3871): null when the round would be skipped
+   * at the window's end anyway (Watson unused, paused, AI off, frozen). The timer itself stays
+   * armed, because decide() checks again when it ends. Pending events are not checked: note()
+   * saves them asynchronously, and onChanged makes the dashboard read the chat again after that.
+   */
+  async dueFor(caseId: string, chat: WatsonChat): Promise<WatsonReactionDue | null> {
+    const due = this.due(caseId);
+    if (!due || (await this.skipReason(caseId, chat))) return null;
+    return due;
+  }
+
   private now(): number {
     return this.deps.now?.() ?? Date.now();
   }
@@ -150,13 +162,18 @@ export class WatsonReactor {
 
   private async decide(caseId: string, chat: WatsonChat, rearms: number): Promise<Decision> {
     if (this.stopped || this.deps.delayMs() <= 0) return "skip";
-    // Watson unused on this case, paused, or nothing left (an analyst message already read it).
-    if (!chat.analystEngaged) return "skip";
-    if (chat.reactionsPaused || chat.pendingCaseEvents.length === 0) return "skip";
-    if (!(await this.deps.isAiEnabled(caseId)) || (await this.deps.isFrozen(caseId))) return "skip";
+    // Nothing left (an analyst message already read it), or a chat- or case-level gate.
+    if (chat.pendingCaseEvents.length === 0) return "skip";
+    if (await this.skipReason(caseId, chat)) return "skip";
     // An import with AI on starts a synthesis: react to its result, not before it.
     if (this.deps.isSynthesisBusy(caseId) && rearms < WATSON_REACT_REARM_MAX) return "wait";
     return "run";
+  }
+
+  /** Watson unused on this case, reactions paused, AI off or the case frozen: no reaction runs. */
+  private async skipReason(caseId: string, chat: WatsonChat): Promise<boolean> {
+    if (!chat.analystEngaged || chat.reactionsPaused) return true;
+    return !(await this.deps.isAiEnabled(caseId)) || (await this.deps.isFrozen(caseId));
   }
 
   private async react(caseId: string, rearms: number): Promise<void> {

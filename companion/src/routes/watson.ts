@@ -144,8 +144,10 @@ export function registerWatsonRoutes(app: Express, ctx: RouteContext): void {
         runMode,
         veloConnected,
         watsonModel: model ? { provider: model.name, model: model.model } : null,
-        // A reaction round that is due (its quiet window runs): the panel shows Watson as working.
-        reactionDue: (app.locals.watsonReactor as WatsonReactor | undefined)?.due(req.params.id) ?? null,
+        // A reaction round that is due and will run (#3871): the panel shows Watson as working.
+        reactionDue:
+          (await (app.locals.watsonReactor as WatsonReactor | undefined)?.dueFor(req.params.id, chat)) ??
+          null,
         running: watsonRuns.status(req.params.id), // memory only: null after a restart
       });
     } catch (err) {
