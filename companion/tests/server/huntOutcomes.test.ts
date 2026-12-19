@@ -244,6 +244,7 @@ describe("hunting feedback loop — routes (#157)", () => {
       snapshotEmpty: 0,
       pending: 0,
       notRun: 0,
+      cancelled: 0,
       hunts: [],
       pivotProductivity: [],
     });

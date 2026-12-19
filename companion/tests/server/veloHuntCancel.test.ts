@@ -12,6 +12,7 @@ import { createApp, buildRuntimePipeline } from "../../src/server.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { ArtifactBundleStore } from "../../src/analysis/artifactBundleStore.js";
 import { VeloHuntStore } from "../../src/analysis/veloHuntStore.js";
+import { HuntOutcomeStore } from "../../src/analysis/huntOutcomeStore.js";
 import { ImportMetaStore } from "../../src/analysis/importMeta.js";
 import { VelociraptorClient, type VqlRunner } from "../../src/integrations/velociraptor/velociraptorApi.js";
 import { veloServerClients } from "../helpers/serverClientsStub.js";
@@ -44,7 +45,11 @@ function makeRunner(refuse?: "hunt_update" | "hunt_delete", hold?: Promise<void>
   return { runner, programs };
 }
 
-async function makeApp(refuse?: "hunt_update" | "hunt_delete", hold?: Promise<void>) {
+async function makeApp(
+  refuse?: "hunt_update" | "hunt_delete",
+  hold?: Promise<void>,
+  outcomes?: (store: CaseStore) => HuntOutcomeStore,
+) {
   const root = await mkdtemp(join(tmpdir(), "dfir-velocancel-"));
   const store = new CaseStore(root);
   const stateStore = new StateStore(store);
@@ -74,6 +79,7 @@ async function makeApp(refuse?: "hunt_update" | "hunt_delete", hold?: Promise<vo
     serverClients: veloServerClients(client),
     artifactBundleStore: new ArtifactBundleStore(privateBundleDir(root)),
     veloHuntStore: new VeloHuntStore(store),
+    ...(outcomes ? { huntOutcomeStore: outcomes(store) } : {}),
   });
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   const launched = await request(app)
@@ -174,6 +180,43 @@ describe("cancel a running bundle hunt", () => {
     expect((await cancel(app, "none", "H.NOPE")).status).toBe(404);
     expect((await cancel(app, "none")).status).toBe(200);
     expect((await cancel(app, "stop")).status).toBe(409); // already cancelled
+  });
+});
+
+// #3905: the hunt's row in the Hunting Profile ledger must leave "deployed" when the analyst cancels
+// it — the companion never collects it again, so "pending" would be false forever.
+describe("a cancelled hunt leaves the hunting profile's pending list (#3905)", () => {
+  const profile = async (app: Parameters<typeof request>[0]) =>
+    (await request(app).get("/cases/c1/hunt-outcomes")).body;
+
+  it.each(["stop", "none", "delete"] as const)(
+    "%s: the bundle's ledger row becomes cancelled",
+    async (action) => {
+      const { app } = await makeApp(undefined, undefined, (s) => new HuntOutcomeStore(s));
+      const before = await profile(app);
+      expect(before.hunts.find((h: { huntId?: string }) => h.huntId === HUNT)?.status).toBe("deployed");
+      expect(before.pending).toBe(1);
+      expect((await cancel(app, action)).status).toBe(200);
+      const after = await profile(app);
+      const row = after.hunts.find((h: { huntId?: string }) => h.huntId === HUNT);
+      expect(row).toMatchObject({ status: "cancelled", endedReason: "cancelled" });
+      expect(after.pending).toBe(0);
+      expect(after.cancelled).toBe(1);
+    },
+  );
+
+  it("a ledger write that fails does not fail the cancel", async () => {
+    const { app } = await makeApp(undefined, undefined, (s) => {
+      const o = new HuntOutcomeStore(s);
+      const real = o.update.bind(o);
+      let calls = 0;
+      // The launch's deploy record goes through; the cancel's ledger write throws.
+      o.update = (caseId, fn) => (++calls > 1 ? Promise.reject(new Error("disk full")) : real(caseId, fn));
+      return o;
+    });
+    const res = await cancel(app, "stop");
+    expect(res.status).toBe(200);
+    expect((await jobOf(app)).status).toBe("cancelled");
   });
 });
 

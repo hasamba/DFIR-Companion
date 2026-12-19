@@ -1070,7 +1070,9 @@ in the case and deploy nothing. See
 [Threat Hunting → Hunting Feedback Loop](threat-hunting.md#hunting-feedback-loop).
 
 - Hunt title and query fingerprint, with its language and "reported" or "Run in Falcon" when it did not come from a deploy
-- Status (hit / miss / pending / could not run)
+- Status (hit / miss / pending / could not run / cancelled). A hunt you cancelled from its job card,
+  or one deleted in Velociraptor, shows **cancelled**: it is never collected, so it is not counted as
+  pending, and it is not a miss
 - Result row count and new events added to the case
 - **Re-collect** button to pull fresh results
 - **Expand** to view hunt rows inline

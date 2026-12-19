@@ -18,6 +18,9 @@
  * A refused stop / delete is recorded on the job (`cancelled.serverError`) and returned, so the card
  * can say the hunt may still be running in Velociraptor instead of implying it was stopped.
  *
+ * #3905: the hunt's row in the Hunting Profile ledger becomes "cancelled" too (best-effort), or it
+ * would read as pending forever — the companion never collects a cancelled hunt.
+ *
  * Lives in its own file because routes/velociraptor.ts is at its size-ledger cap.
  */
 import type { Express, Request, Response } from "express";
@@ -28,6 +31,7 @@ import { logActivity } from "../analysis/activityLog.js";
 import { deleteHuntOnServer, stopHuntOnServer } from "../integrations/velociraptor/huntControl.js";
 import { caseVelo } from "./veloServers.js";
 import { frozenCaseRefusal } from "./importCaseGuard.js";
+import { markOutcomeEnded } from "../analysis/huntOutcomes.js";
 
 const FROZEN_DELETE_PURPOSE = "deleting the hunt and its results from Velociraptor";
 const ACTIONS: readonly VeloHuntCancelAction[] = ["none", "stop", "delete"];
@@ -92,6 +96,7 @@ export function registerVeloHuntCancelRoutes(app: Express, ctx: RouteContext): v
     if (refused)
       return res.status(409).json({ error: `this hunt just became ${refused} — it was not cancelled` });
     ctx.stopVeloHuntTimers(caseId, huntId);
+    await markLedgerCancelled(ctx, caseId, huntId, marked.cancelled?.at ?? new Date().toISOString());
 
     let serverError: string | undefined;
     if (vc) {
@@ -122,4 +127,20 @@ export function registerVeloHuntCancelRoutes(app: Express, ctx: RouteContext): v
     });
     return res.status(200).json({ job, ...(serverError ? { serverError } : {}) });
   });
+}
+
+// #3905: best-effort — a ledger failure is logged and never fails the cancel.
+async function markLedgerCancelled(ctx: RouteContext, caseId: string, huntId: string, at: string) {
+  const outcomes = ctx.options.huntOutcomeStore;
+  if (!outcomes) return;
+  try {
+    await outcomes.update(caseId, (cur) => markOutcomeEnded(cur, huntId, "cancelled", at));
+  } catch (err) {
+    ctx.serverLogger.warn(
+      `[hunt-outcomes] could not mark hunt ${huntId} cancelled: ${(err as Error).message}`,
+      {
+        caseId,
+      },
+    );
+  }
 }

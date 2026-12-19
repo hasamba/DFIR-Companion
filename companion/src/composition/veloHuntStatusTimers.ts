@@ -26,6 +26,7 @@ import { createTickVelo } from "./veloCaseClient.js";
 import { failedCollect } from "./veloHuntCompleteness.js";
 import { holdImportsDuring } from "./veloHuntRecovery.js";
 import { ALL_CASES, type ImportLock } from "../analysis/importLock.js";
+import { markOutcomeEnded } from "../analysis/huntOutcomes.js";
 
 export interface VeloHuntStatusTimersDeps {
   store: CaseStore;
@@ -176,6 +177,8 @@ export function createVeloHuntStatusTimers(deps: VeloHuntStatusTimersDeps): Velo
     // Stale: leave the timers alone. A collect already stopped them, a forgotten hunt's next tick ends
     // itself, and an overlapping poll that DID record the change owns the re-arm it just made.
     if (wasStale) return;
+    if (outcome.job.status === "deleted" && startedFrom !== "deleted")
+      await markLedgerDeleted(caseId, huntId);
     if (outcome.job.status !== startedFrom) options.onVeloHunt?.(caseId);
 
     if (outcome.action === "reschedule") {
@@ -185,6 +188,19 @@ export function createVeloHuntStatusTimers(deps: VeloHuntStatusTimersDeps): Velo
       startVeloHuntCollect(caseId, huntId); // clears the fixed-delay timer + status poll itself
     } else {
       veloStatusTimers.delete(caseId, huntId);
+    }
+  }
+
+  // #3905: a hunt Velociraptor no longer has is never collected — its Hunting Profile ledger row must
+  // stop reading as pending. Best-effort: a ledger failure is logged and never breaks the poll.
+  async function markLedgerDeleted(caseId: string, huntId: string): Promise<void> {
+    const outcomes = options.huntOutcomeStore;
+    if (!outcomes) return;
+    const at = new Date().toISOString();
+    try {
+      await outcomes.update(caseId, (cur) => markOutcomeEnded(cur, huntId, "deleted", at));
+    } catch (err) {
+      logLine(`[hunt-outcomes] could not mark deleted hunt ${huntId} ended: ${(err as Error).message}`);
     }
   }
 

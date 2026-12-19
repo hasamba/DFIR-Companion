@@ -22,7 +22,10 @@ import type { HuntRunDiff } from "./huntRunDiff.js";
 export type HuntOutcomeSource = "fleet" | "playbook" | "technique" | "bundle" | "watson";
 // "not-run" (#3222): the analyst ran it outside the Companion and it could not run (no such data source,
 // a query error). It is neither a hit, a miss nor pending, and never counts against a hypothesis.
-export type HuntOutcomeStatus = "deployed" | "collected" | "not-run";
+// "cancelled" (#3905): the hunt ended before any collect — the analyst cancelled it, or Velociraptor
+// confirmed it was deleted. It can never be collected; it is not a hit, a miss nor pending.
+export type HuntOutcomeStatus = "deployed" | "collected" | "not-run" | "cancelled";
+export type HuntEndedReason = "cancelled" | "deleted";
 // How a row got into the ledger (#3222). Absent = an in-app Velociraptor deploy or a Watson launch;
 // "report" = the analyst's "Ran it" control on a hunt card; "falcon-run" = a Run in Falcon search.
 export type HuntOutcomeVia = "report" | "falcon-run";
@@ -68,6 +71,8 @@ export interface HuntOutcome {
   runDiff?: HuntRunDiff;
   via?: HuntOutcomeVia; // #3222: absent for in-app deploys
   language?: string; // #3222: the query language of a reported run (absent = VQL)
+  endedReason?: HuntEndedReason; // #3905: why a "cancelled" row ended — the analyst, or deleted in Velociraptor
+  endedAt?: string; // #3905: ISO, when it ended
 }
 
 // Cap retained outcomes per case (newest first) so the side file stays small; override per case with
@@ -238,6 +243,24 @@ export function fillOutcomeByFlow(
   });
 }
 
+// #3905: a hunt that ended without a collect (the analyst cancelled it, or Velociraptor confirmed it
+// was deleted) is never collected again, so its still-"deployed" row(s) become "cancelled". A row
+// already collected or not-run keeps its outcome. No-op (a copy) for a blank huntId. Pure.
+export function markOutcomeEnded(
+  outcomes: readonly HuntOutcome[],
+  huntId: string,
+  reason: HuntEndedReason,
+  at: string,
+): HuntOutcome[] {
+  const hid = String(huntId ?? "").trim();
+  if (!hid) return [...outcomes];
+  return outcomes.map((o) =>
+    o.huntId === hid && o.status === "deployed"
+      ? { ...o, status: "cancelled" as const, endedReason: reason, endedAt: at }
+      : o,
+  );
+}
+
 // The set of VQL fingerprints already deployed — the deterministic exclusion list for new suggestions
 // (a hunt the analyst already deployed is never shown again). Bundles (no fingerprint) don't contribute.
 // `inAppOnly` (#3222) keeps only real deploys — what Watson's launch index may be seeded from: a hunt
@@ -305,9 +328,15 @@ const promptTitle = (t: string): string =>
     .trim()
     .slice(0, MAX_TITLE_LEN);
 
+const ENDED_NOTE: Record<HuntEndedReason, string> = {
+  cancelled: "the analyst cancelled this hunt before any results were collected — no evidence either way",
+  deleted: "the hunt was deleted in Velociraptor before any results were collected — no evidence either way",
+};
+
 function priorResult(o: HuntOutcome): string {
   if (isSnapshotEmpty(o)) return SNAPSHOT_EMPTY_NOTE;
   if (o.status === "not-run") return NOT_RUN_NOTE;
+  if (o.status === "cancelled") return ENDED_NOTE[o.endedReason ?? "cancelled"] ?? ENDED_NOTE.cancelled;
   if (o.status === "collected")
     return o.resultSummary || (o.foundEvidence ? "new evidence" : "no new evidence");
   return o.via ? "ran, outcome not marked yet" : "results not yet collected";
@@ -336,6 +365,7 @@ export interface HuntingProfile {
   snapshotEmpty: number; // #803: collected live snapshots that found nothing — shown apart, never a miss
   pending: number; // deployed but not yet collected
   notRun: number; // #3222: the analyst could not run it — not a hit, not a miss, not pending
+  cancelled: number; // #3905: ended before any collect (cancelled / deleted) — not a hit, not a miss, not pending
   hunts: HuntOutcome[];
   pivotProductivity: PivotProductivity[]; // #72: aggregate hit-rate by pivot class
 }
@@ -347,8 +377,10 @@ export function buildHuntingProfile(outcomes: readonly HuntOutcome[]): HuntingPr
   let snapshotEmpty = 0;
   let pending = 0;
   let notRun = 0;
+  let cancelled = 0;
   for (const o of hunts) {
     if (o.status === "not-run") notRun++;
+    else if (o.status === "cancelled") cancelled++;
     else if (o.status !== "collected") pending++;
     else if (o.foundEvidence) hit++;
     else if (o.coverage === "snapshot") snapshotEmpty++;
@@ -361,6 +393,7 @@ export function buildHuntingProfile(outcomes: readonly HuntOutcome[]): HuntingPr
     snapshotEmpty,
     pending,
     notRun,
+    cancelled,
     hunts,
     pivotProductivity: buildPivotProductivity(hunts),
   };
@@ -412,7 +445,7 @@ export function buildPivotProductivity(outcomes: readonly HuntOutcome[]): PivotP
   for (const o of outcomes ?? []) {
     const entry = tally.get(classifyPivotType(o))!;
     entry.total++;
-    if (o.status === "not-run") continue; // #3222: counts toward total only
+    if (o.status === "not-run" || o.status === "cancelled") continue; // #3222/#3905: total only
     if (o.status !== "collected") entry.pending++;
     else if (o.foundEvidence) entry.hit++;
     else if (isMiss(o)) entry.missed++; // an empty snapshot counts toward total only (#803)
