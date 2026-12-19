@@ -4,6 +4,7 @@ import { join } from "node:path";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
+import { AnalysisRunStore } from "../../src/analysis/analysisRunStore.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { SynthMetaStore } from "../../src/analysis/synthMeta.js";
@@ -35,7 +36,10 @@ class Recording implements AIProvider {
   }
 }
 
-async function harness(withProvider = true, opts: { emptyTimeline?: boolean; noState?: boolean } = {}) {
+async function harness(
+  withProvider = true,
+  opts: { emptyTimeline?: boolean; noState?: boolean; runStore?: boolean } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), "dfir-ai-preview-route-"));
   const store = new CaseStore(root);
   await store.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
@@ -59,7 +63,9 @@ async function harness(withProvider = true, opts: { emptyTimeline?: boolean; noS
   const customEntitiesStore = new CustomEntitiesStore(store);
   await customEntitiesStore.save("c1", [{ value: HOST, category: "HOST" }]);
   const provider = new Recording();
+  const analysisRunStore = opts.runStore ? new AnalysisRunStore(store, { appVersion: "0.0.0" }) : undefined;
   const pipeline = new AnalysisPipeline({
+    ...(analysisRunStore ? { analysisRunStore } : {}),
     provider: withProvider ? provider : undefined,
     synthesisProvider: withProvider ? provider : undefined,
     stateStore,
@@ -82,7 +88,7 @@ async function harness(withProvider = true, opts: { emptyTimeline?: boolean; noS
     watsonChatStore: new WatsonChatStore(store),
     watsonProvider: () => (withProvider ? provider : undefined),
   });
-  return { app, provider, activityLogStore, root };
+  return { app, provider, activityLogStore, root, pipeline };
 }
 
 describe("POST /cases/:id/ai-preview", () => {
@@ -119,6 +125,24 @@ describe("POST /cases/:id/ai-preview", () => {
     expect(res.body.message).toMatch(/would not call the AI/);
     expect(provider.sent).toHaveLength(0);
     await expect(access(join(root, "c1", "state", "synth-meta.json"))).rejects.toThrow();
+  });
+
+  // #3888: a deep pass on a case with nothing above the floor never asks the model, so the preview
+  // says so — it must not trip over the run record (state/analysis-runs) and report a storage upgrade.
+  it("deep pass on an empty timeline reports no-ai-call and records nothing", async () => {
+    const { app, provider, root } = await harness(true, { emptyTimeline: true, runStore: true });
+    const res = await request(app).post("/cases/c1/ai-preview").send({ action: "deep-pass" });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ action: "deep-pass", outcome: "no-ai-call" });
+    expect(res.body.message).toMatch(/would not call the AI/);
+    expect(provider.sent).toHaveLength(0);
+    await expect(access(join(root, "c1", "state", "analysis-runs"))).rejects.toThrow();
+  });
+
+  it("a real deep pass on the same empty case still records its run", async () => {
+    const { pipeline, root } = await harness(true, { emptyTimeline: true, runStore: true });
+    await pipeline.deepPass("c1", { minSeverity: "Low" });
+    await expect(access(join(root, "c1", "state", "analysis-runs"))).resolves.toBeUndefined();
   });
 
   // #3867: a brand-new case has no state database at all; the preview's load must not post the
