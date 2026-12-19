@@ -14,7 +14,7 @@ import { addedForensicEvents, diffTimeline } from "../analysis/timelineDiff.js";
 import type { ImportBase, RouteContext } from "./context.js";
 import { cancellableByParse, isAiDependent } from "./importKinds.js";
 import { parseAssetHost } from "../analysis/assetHost.js";
-import { runDiskImport } from "./importCloudStream.js";
+import { runDiskImport, streamedImportMeta } from "./importCloudStream.js";
 import { isStreamKind } from "../analysis/ingest/cloudStreamProviders.js";
 import { isWindowsLogStreamKind } from "./importWindowsLogStream.js";
 import { recordImportRun } from "./importRunRecorder.js";
@@ -153,10 +153,14 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
         const outcome = trackRouteImport(ctx, job.caseId, parameters.storedName); // #2978
         try {
           let text: string | undefined;
+          let streamMeta: ReturnType<typeof streamedImportMeta> = {};
           // Plaso, a streamed cloud export (#2303) and a streamed Velociraptor JSON Lines file (#2705)
           // re-read the stored file from disk, as the first run did.
           if (parameters.streaming && readsStoredFile(parameters.kind)) {
             await runDiskImport(ctx, parameters.kind, job.caseId, artifactPath, parameters.storedName, base);
+            // #3883: consume the streamed cloud import's disclosure (its record count and caps), as
+            // the live routes do; {} for the streamed kinds that stash none.
+            streamMeta = streamedImportMeta(job.caseId, parameters.storedName);
           } else {
             text = decodeImportedText(await readFile(artifactPath)); // BOM-aware, as the first run read it
             const t = text; // the run record names the rules this attempt's pre-grade read (#3747)
@@ -257,6 +261,7 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
                 superTimelineEvicted: evictedInImport(base, superTimelineEvicted),
                 iocsDiff: iocDiff,
                 linesIn: text ? text.split(/\r?\n/).length : 0,
+                ...streamMeta,
                 path: parameters.kind === "csv" || parameters.kind === "log" ? "ai" : "deterministic",
                 fpPropagation: [],
                 truncation: null,
