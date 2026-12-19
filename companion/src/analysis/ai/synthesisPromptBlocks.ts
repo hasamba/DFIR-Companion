@@ -360,16 +360,16 @@ function buildPinnedBlock(state: InvestigationState): string {
  * support — otherwise a question "answered" from a finding the analyst just rejected would keep
  * looking answered until the model happens to reconsider it unprompted. The sanitize pass after the
  * AI call is the deterministic backstop for when the model ignores this and echoes the stale answer.
+ * Exported for tests.
  */
-function buildReanswerBlock(
+export function buildReanswerBlock(
   state: InvestigationState,
   markers: FalsePositiveMarker[],
   satisfiedQuestionIds: Set<string>,
 ): string {
-  const kept = applyFalsePositive(state, markers).findings;
-  const droppedFindingIds = new Set(
-    state.findings.filter((f) => !kept.some((k) => k.id === f.id)).map((f) => f.id),
-  );
+  // A Set, not a scan of the kept list per finding: that was quadratic and froze the server (#3916).
+  const keptIds = new Set(applyFalsePositive(state, markers).findings.map((k) => k.id));
+  const droppedFindingIds = new Set(state.findings.filter((f) => !keptIds.has(f.id)).map((f) => f.id));
   const toReanswer = state.keyQuestions.filter((q) => {
     if (q.pinned) return false;
     // A question whose recommended collection was just satisfied (#8 phase 2) must be re-evaluated
