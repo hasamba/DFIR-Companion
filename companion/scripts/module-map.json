@@ -805,6 +805,7 @@
     "huntQuerySource.ts": "analysis/hunt",
     "huntQueryTimeout.ts": "analysis/hunt",
     "huntQueryTypes.ts": "analysis/hunt",
+    "huntRegexGuard.ts": "analysis/hunt",
     "huntRunDiff.ts": "analysis/hunt",
     "huntRunSnapshotStore.ts": "analysis/hunt",
     "huntSuggest.ts": "analysis/hunt",

@@ -429,4 +429,42 @@ describe("hunt query executor", () => {
       nowSpy.mockRestore();
     }
   });
+
+  describe("long-field regex hunts (#3880)", () => {
+    const longPathList = (minLength: number): string => {
+      const parts: string[] = [];
+      for (let index = 0; parts.join(";").length < minLength; index++) {
+        parts.push(`C:\\Users\\analyst\\AppData\\Local\\Temp\\sub${index}\\file${index}.dll`);
+      }
+      return parts.join(";");
+    };
+
+    it("answers the reported two-wildcard hunt on a 16k-character field quickly", async () => {
+      const miss = event("miss", { description: longPathList(16_000) });
+      const hit = event("hit", { description: `${longPathList(16_000)};C:\\Temp\\x\\evil.exe` });
+      const started = performance.now();
+      const result = await executeHuntQuery({
+        caseId: "c1",
+        dataset: "super",
+        parsed: parseHuntQuery(String.raw`description matches /.*\\temp\\.*evil\.exe/i`),
+        source: sourceFor([miss, hit]).source,
+      });
+      expect(result.events.map((item) => item.id)).toEqual(["hit"]);
+      expect(performance.now() - started).toBeLessThan(2_000);
+    });
+
+    it("stops a slow regex inside one long field at the time limit instead of hanging", async () => {
+      const started = performance.now();
+      const error = await executeHuntQuery({
+        caseId: "c1",
+        dataset: "super",
+        parsed: parseHuntQuery("description matches /temp.*sub.*evil/i"),
+        source: sourceFor([event("long", { description: longPathList(30_000) })]).source,
+        limits: { maxDurationMs: 300 },
+      }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(HuntQueryLimitError);
+      expect(error).toMatchObject({ code: "resource_limit", resource: "execution time" });
+      expect(performance.now() - started).toBeLessThan(1_500);
+    });
+  });
 });

@@ -196,7 +196,10 @@ limited to 1,000 rows. These limits make an expensive query fail visibly instead
 case server.
 
 The time limit is checked between storage pages and after every regex test, so a query can run
-slightly past it. Change it with
+slightly past it. A regex test on a long field (over 2,000 characters, such as a PowerShell script
+block or a path list) is also stopped inside the field when the time runs out, so one slow match
+cannot freeze the companion. A leading or trailing `.*` adds nothing to a `matches` search and is
+ignored, so `/.*\\temp\\.*evil\.exe/i` runs as fast as `/\\temp\\.*evil\.exe/i`. Change the time limit with
 `DFIR_HUNT_QUERY_TIMEOUT_MS` (Settings → Hunt Workbench → Query time limit): whole milliseconds from
 1000 to 60000, larger values are capped at 60000, and anything else uses the 5000 default. Restart
 the companion to apply it. When a query runs out of time or scanned rows, the message tells you how

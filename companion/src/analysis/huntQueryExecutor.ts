@@ -8,6 +8,7 @@ import {
   type HuntCursorState,
 } from "./huntQueryCursor.js";
 import { readHuntField, resolveHuntField } from "./huntQueryFields.js";
+import { compileHuntRegex, HuntRegexTimeoutError, testHuntRegex } from "./huntRegexGuard.js";
 import {
   DEFAULT_HUNT_QUERY_TIMEOUT_MS,
   HUNT_QUERY_NARROWING_HINT,
@@ -308,10 +309,10 @@ function compareScalar(
     const cacheKey = `${pattern}\u0000${predicate.regexFlags ?? ""}`;
     let regex = context.regexCache.get(cacheKey);
     if (!regex) {
-      regex = new RegExp(pattern, predicate.regexFlags);
+      regex = compileHuntRegex(pattern, predicate.regexFlags);
       context.regexCache.set(cacheKey, regex);
     }
-    const hit = regex.test(String(actual ?? ""));
+    const hit = guardedRegexTest(regex, String(actual ?? ""), context);
     checkRuntime(context.startedAt, context.limits, context.signal);
     return hit;
   }
@@ -486,6 +487,22 @@ function isAnalytical(pipeline: readonly HuntPipelineStage[]): boolean {
 function stageLimit(pipeline: readonly HuntPipelineStage[], fallback: number): number {
   const limit = [...pipeline].reverse().find((stage) => stage.kind === "limit");
   return limit?.kind === "limit" ? Math.min(limit.limit, fallback) : fallback;
+}
+
+// #3880: a long field's match is interrupted at the remaining time budget instead of blocking.
+function guardedRegexTest(regex: RegExp, value: string, context: EvaluationContext): boolean {
+  const remainingMs = context.limits.maxDurationMs - (Date.now() - context.startedAt);
+  try {
+    return testHuntRegex(regex, value, remainingMs);
+  } catch (error) {
+    if (!(error instanceof HuntRegexTimeoutError)) throw error;
+    throw new HuntQueryLimitError(
+      "execution time",
+      context.limits.maxDurationMs,
+      HUNT_QUERY_TIMEOUT_HINT,
+      "ms",
+    );
+  }
 }
 
 function checkRuntime(startedAt: number, limits: HuntExecutionLimits, signal: AbortSignal | undefined): void {
