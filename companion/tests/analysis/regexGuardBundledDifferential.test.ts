@@ -5,15 +5,19 @@
 // of the same modules whose regexes run plain `RegExp.test` with no guard. The verdicts must be
 // identical, and the guarded run must never time out.
 //
-// Timing measured on an 8-core Linux machine (16 KB values): the slowest bundled tagger regex with
-// one open-ended part takes ~28 ms (its 150 ms budget leaves ~5x headroom); the slowest bundled
-// regex with two or more takes ~12 ms on the encoded command line (its 50 ms budget leaves ~4x).
+// The guarded side uses the rules exactly as production compiles them (#3914): the tagger store's
+// bundled-default ruleset and the bundled Sigma set's own compiled rules. Both run every regex on
+// the shipped budget (GUARDED_SHIPPED_BUDGET_MS, ~70x the slowest shipped regex on these inputs),
+// so the verdicts do not depend on how fast the CI runner is. The tight analyst budgets of #3903
+// made a Windows runner time out win_ads_stream_exec on curlChain.
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import type { SigmaRule, SigmaSelection } from "../../src/analysis/sigmaRuleTypes.js";
-import type { GuardedRegex } from "../../src/analysis/guardedRegex.js";
+import { GUARDED_SHIPPED_BUDGET_MS, type GuardedRegex } from "../../src/analysis/guardedRegex.js";
 
 const TAGS_YAML = readFileSync(fileURLToPath(new URL("../../data/tags.yaml", import.meta.url)), "utf8");
 const GUARD = "../../src/analysis/guardedRegex.js";
@@ -27,6 +31,7 @@ async function loadUnguarded() {
       const regex = new RegExp(pattern, flags);
       return {
         regex,
+        budgetMs: Infinity,
         test: (value: string) => {
           regex.lastIndex = 0;
           return regex.test(value);
@@ -128,9 +133,22 @@ describe("regex guard never changes how bundled rules grade realistic long event
     const plain = await loadUnguarded();
     const guarded = await loadGuarded();
     const plainRules = plain.taggerStore.compileText(TAGS_YAML).rules;
-    const guardedRules = guarded.taggerStore.compileText(TAGS_YAML).rules;
-    expect(guardedRules.length).toBe(plainRules.length);
+    // As production loads the bundled default: no edited copy, no operator file, no pack.
+    const saved = process.env.TAGGER_RULES_FILE;
+    delete process.env.TAGGER_RULES_FILE;
+    const noUserCopy = join(tmpdir(), `dfir-3914-no-user-copy-${process.pid}.yaml`);
+    const loaded = await new guarded.taggerStore.TaggerStore(noUserCopy).load().finally(() => {
+      if (saved !== undefined) process.env.TAGGER_RULES_FILE = saved;
+    });
+    expect(loaded.source).toBe("default");
+    const guardedRules = loaded.rules;
+    expect(guardedRules.map((r) => r.id)).toEqual(plainRules.map((r) => r.id));
     expect(guardedRules.length).toBeGreaterThan(50);
+    const budgets = guardedRules.flatMap((r) =>
+      [...r.all, ...r.any, ...r.none].flatMap((c) => (c.op.kind === "regex" ? [c.op.re.budgetMs] : [])),
+    );
+    expect(budgets.length).toBeGreaterThan(50);
+    expect(new Set(budgets)).toEqual(new Set([GUARDED_SHIPPED_BUDGET_MS]));
 
     const mismatches: string[] = [];
     let fired = 0;
@@ -157,14 +175,18 @@ describe("regex guard never changes how bundled rules grade realistic long event
       ...s.always,
       ...[...s.index.values()].flatMap((m) => [...m.values()].flat()),
     ]);
-    const rules = [...new Map(loaded.map((r) => [r.ref.id, r.compiled.rule])).values()];
-    expect(rules.length).toBeGreaterThan(50);
+    // The set's own compiled rules: what the import pass grades with.
+    const compiled = [...new Map(loaded.map((r) => [r.ref.id, r.compiled])).values()];
+    expect(compiled.length).toBeGreaterThan(50);
+    const budgets = compiled.flatMap((c) => c.regexBudgetsMs);
+    expect(budgets.length).toBeGreaterThan(50);
+    expect(new Set(budgets)).toEqual(new Set([GUARDED_SHIPPED_BUDGET_MS]));
 
     const resolve = guarded.sigmaMatch.plainResolver;
     const mismatches: string[] = [];
     let fired = 0;
-    for (const rule of rules) {
-      const g = guarded.sigmaMatch.compileSigmaRule(rule);
+    for (const g of compiled) {
+      const rule = g.rule;
       const p = plain.sigmaMatch.compileSigmaRule(rule);
       for (const [name, text] of Object.entries(LONG_TEXTS)) {
         for (const record of sigmaRecords(rule, text)) {

@@ -175,14 +175,37 @@ function asList(v: string | string[]): string[] {
   return Array.isArray(v) ? v : [v];
 }
 
-function compileCondition(c: z.infer<typeof rawConditionSchema>): CompiledCondition {
+/**
+ * Identity of one regex condition (pattern + flags) — how a rule's regex is recognised as one that
+ * ships with the product (#3914). The flags are part of it: the same pattern with other flags is not
+ * the vetted one.
+ */
+export function regexPatternKey(pattern: string, flags?: string): string {
+  return `${flags ?? ""}\u0000${pattern}`;
+}
+
+export interface CompileRulesetOptions {
+  /**
+   * regexPatternKey()s of the regexes that ship with the product (#3914). A condition whose pattern
+   * is in it runs under the generous shipped budget; every other regex keeps the tight budget meant
+   * for analyst-written patterns. Absent = every regex is treated as analyst-written.
+   */
+  shippedPatterns?: ReadonlySet<string>;
+}
+
+function compileCondition(
+  c: z.infer<typeof rawConditionSchema>,
+  shippedPatterns?: ReadonlySet<string>,
+): CompiledCondition {
   let op: Operator;
   if (c.contains !== undefined)
     op = { kind: "contains", needles: asList(c.contains).map((s) => s.toLowerCase()) };
   else if (c.equals !== undefined)
     op = { kind: "equals", needles: asList(c.equals).map((s) => s.toLowerCase()) };
-  else if (c.regex !== undefined) op = { kind: "regex", re: createGuardedRegex(c.regex, c.flags) };
-  else op = { kind: "exists", want: c.exists ?? true };
+  else if (c.regex !== undefined) {
+    const shipped = shippedPatterns?.has(regexPatternKey(c.regex, c.flags)) === true;
+    op = { kind: "regex", re: createGuardedRegex(c.regex, c.flags, { shipped }) };
+  } else op = { kind: "exists", want: c.exists ?? true };
   return { field: c.field, op };
 }
 
@@ -191,7 +214,7 @@ function compileCondition(c: z.infer<typeof rawConditionSchema>): CompiledCondit
  * problem (unknown field, bad operator count, invalid regex/severity, missing condition/action) —
  * an invalid ruleset must never partially load.
  */
-export function compileRuleset(raw: unknown): CompiledRuleset {
+export function compileRuleset(raw: unknown, options: CompileRulesetOptions = {}): CompiledRuleset {
   const result = rawRulesetSchema.safeParse(raw);
   if (!result.success) {
     // Flatten Zod issues into a concise, human-readable message (rule id + path → problem) instead
@@ -203,12 +226,13 @@ export function compileRuleset(raw: unknown): CompiledRuleset {
     throw new Error(`invalid tagger ruleset:\n${lines.join("\n")}`);
   }
   const parsed = result.data;
+  const compile = (c: z.infer<typeof rawConditionSchema>) => compileCondition(c, options.shippedPatterns);
   const rules: CompiledRule[] = Object.entries(parsed).map(([id, r]) => ({
     id,
     description: r.description,
-    all: (r.all ?? []).map(compileCondition),
-    any: (r.any ?? []).map(compileCondition),
-    none: (r.none ?? []).map(compileCondition),
+    all: (r.all ?? []).map(compile),
+    any: (r.any ?? []).map(compile),
+    none: (r.none ?? []).map(compile),
     tags: r.tags ?? [],
     mitre: r.mitre ?? [],
     severity: r.severity,

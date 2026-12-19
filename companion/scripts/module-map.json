@@ -1262,6 +1262,7 @@
     "rulePackMeasure.ts": "analysis/findings",
     "rulePackStore.ts": "analysis/findings",
     "taggerRun.ts": "analysis/findings",
+    "taggerShippedPatterns.ts": "analysis/findings",
     "taggerStore.ts": "analysis/findings",
     "tags.ts": "analysis/findings",
     "tagsDatabase.ts": "storage",

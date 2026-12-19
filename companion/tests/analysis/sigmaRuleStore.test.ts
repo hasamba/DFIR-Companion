@@ -7,6 +7,7 @@ import { createZip } from "../../src/analysis/zipArchive.js";
 import { SigmaRuleStore, sigmaCheckAsOfNow } from "../../src/analysis/sigmaRuleStore.js";
 import { sigmaPaths, writeManifest } from "../../src/analysis/sigmaReleaseFiles.js";
 import { sigmaProvenanceToken } from "../../src/analysis/sigmaImportGrade.js";
+import { GUARDED_SHIPPED_BUDGET_MS } from "../../src/analysis/guardedRegex.js";
 
 // The installed-rules store (#2204): preview → install → roll back, crash safety, stale previews,
 // and the analyst's disabled-list overrides. Real bundled rules, temporary data folder.
@@ -332,5 +333,26 @@ describe("sigmaCheckAsOfNow", () => {
   it("leaves an errored check as it was", () => {
     const failed = { checkedAt: "x", installed: "r1", updateAvailable: false, error: "offline" };
     expect(sigmaCheckAsOfNow(failed, "r2")).toMatchObject({ updateAvailable: false, error: "offline" });
+  });
+});
+
+describe("SigmaRuleStore regex budget by provenance (#3914)", () => {
+  const budgets = (s: SigmaRuleStore) =>
+    [...s.activeRuleSet().sources.values()].flatMap((src) =>
+      [...src.always, ...[...src.index.values()].flatMap((m) => [...m.values()].flat())].flatMap(
+        (r) => r.compiled.regexBudgetsMs,
+      ),
+    );
+
+  it("the bundled release runs its regexes on the shipped budget; an analyst's zip does not", async () => {
+    const { s } = await store();
+    const shipped = budgets(s);
+    expect(shipped.length).toBeGreaterThan(0);
+    expect(new Set(shipped)).toEqual(new Set([GUARDED_SHIPPED_BUDGET_MS]));
+
+    await s.install((await s.preview(releaseZip(), file)).token);
+    const analyst = budgets(s);
+    expect(analyst.length).toBe(shipped.length);
+    expect(analyst.every((b) => b < GUARDED_SHIPPED_BUDGET_MS)).toBe(true);
   });
 });
