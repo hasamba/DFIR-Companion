@@ -520,11 +520,16 @@ grade can know which paths matter.
 So `analysis/servedFetchPromote.ts` (rules in `analysis/servedFetchPlan.ts`) promotes the declared
 host's successful fetches of the panel's **listed resources** (paths with file evidence under the
 declared root) at Low, marked `[served location: <host> <prefix>]`. Two triggers: the analyst declaring
-a location (an analyst-initiated promotion, like `explainEvent`), and an Apache/nginx/Squid access-log
-import (`combinedlog`, through the import API, a streamed push or the drop folder) settling on a case
-that declares one (automatic, like the other promotions in this section). Any other import kind
-triggers nothing, so file evidence that arrives after the log and the declaration is not joined
-until the location is deleted and declared again. The bounds:
+a location (an analyst-initiated promotion, like `explainEvent`), and an import settling on a case
+that declares one (automatic, like the other promotions in this section; through the import API, a
+file upload, a dedicated importer, a streamed push or the drop folder). An import triggers it when it
+is an Apache/nginx/Squid access log (`combinedlog`, new fetches), or when a row it added is file
+evidence under a declared root on that location's host, by the panel's own test (a new listed
+resource, #3931) — then only for the locations it touched. So file evidence that arrives after the log
+and the declaration is joined on its own import. Any other import costs the location-list read and a
+scan of its own added rows: no state load, no super-timeline read. Drop-folder batches of several
+files and the Velociraptor, offline-collection and CrowdStrike paths still trigger on the access-log
+kind only, or not at all. The bounds:
 
 - **Keyed and structured.** The read is the super-timeline's text query on a listed resource's file
   name (plain and URL-encoded), at most 100 names per action and 5,000 rows per name. A row is kept
@@ -534,7 +539,7 @@ until the location is deleted and declared again. The bounds:
 - **Capped and disclosed.** At most 200 rows per action, one fetch of every resource before a second of
   any. The promotion's case timeline note and the activity log say "N of M"; what a cap or a search
   limit left behind is recorded on the location and shown in the panel as a gap until a later action
-  brings it up. The new-rows-only path means a repeated declaration promotes nothing twice.
+  brings it up. The new-rows-only path means a repeated declaration or import promotes nothing twice.
 - **No AI.** It starts no synthesis (a declaration marks the conclusions out of date; an import
   resynthesizes as it always does), and the model sees a promoted row only once it is in the
   forensic timeline.

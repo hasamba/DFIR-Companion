@@ -47,8 +47,33 @@ const STAGED: ForensicEvent = {
 };
 
 const LOCATION = { host: HOST, urlPrefix: "/", localRoot: "/var/www/html" };
+const PUSH_TOKEN = "test-push-token";
+const WIN_LOCATION = { host: HOST, urlPrefix: "/", localRoot: "C:\\inetpub\\wwwroot" };
 
-async function makeApp() {
+/** The same dump as Windows file evidence: a Sysmon file-create (event 11) in an Elastic export. */
+const SYSMON_STAGED = JSON.stringify({
+  data: [
+    {
+      _index: "win",
+      _type: "winevtx",
+      _source: {
+        "@timestamp": "2026-12-19T09:00:00Z",
+        log_name: "Microsoft-Windows-Sysmon/Operational",
+        computer_name: HOST,
+        event_id: 11,
+        level: "Information",
+        event_data: {
+          UtcTime: "2026-12-19 09:00:00.000",
+          Image: "C:\\Windows\\System32\\cmd.exe",
+          TargetFilename: "C:\\inetpub\\wwwroot\\backup\\db.sql",
+          ProcessGuid: "{a}",
+        },
+      },
+    },
+  ],
+});
+
+async function makeApp(seed = true) {
   const root = await mkdtemp(join(tmpdir(), "dfir-3921-fetch-"));
   const store = new CaseStore(root);
   const stateStore = new StateStore(store);
@@ -69,10 +94,13 @@ async function makeApp() {
     activityLogStore: new ActivityLogStore(store),
     analysisRunStore: new AnalysisRunStore(store, { appVersion: "test" }),
     servedLocationStore: new ServedLocationStore(store),
+    pushToken: PUSH_TOKEN,
   });
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
-  const seeded = await stateStore.load("c1");
-  await stateStore.save({ ...seeded, forensicTimeline: [...seeded.forensicTimeline, STAGED] });
+  if (seed) {
+    const seeded = await stateStore.load("c1");
+    await stateStore.save({ ...seeded, forensicTimeline: [...seeded.forensicTimeline, STAGED] });
+  }
   return { app, stateStore, superTimelineStore };
 }
 
@@ -166,5 +194,51 @@ describe("served-location fetch promotion (#3921)", () => {
       expect(db.stage).toBe("response-size-recorded");
     },
     POLL_TIMEOUT_MS * 2,
+  );
+
+  it.each(["import", "push"] as const)(
+    "file evidence sent by %s after the log and the declaration promotes the fetch (#3931)",
+    async (via) => {
+      const { app, stateStore, superTimelineStore } = await makeApp(false);
+      await importLog(app);
+      await pollFor("the access log to settle", async () => {
+        const raw = (await superTimelineStore.query("c1", { search: "db.sql", limit: 10 })).events;
+        return fetchOf(raw, "/backup/db.sql").length ? raw : undefined;
+      });
+      // Declared before any file evidence: nothing is listed, so nothing is promoted.
+      const declared = await request(app).post("/cases/c1/served-locations").send(WIN_LOCATION);
+      expect(declared.status).toBe(201);
+      expect(declared.body.promotion).toMatchObject({ promoted: 0 });
+
+      // The file evidence arrives last: a Sysmon file-create of the dump under the web root.
+      const res = await (
+        via === "import"
+          ? request(app).post("/cases/c1/import")
+          : request(app).post("/cases/c1/push").set("x-dfir-key", PUSH_TOKEN)
+      ).send({ filename: "sysmon-web01.json", text: SYSMON_STAGED });
+      expect(res.status).toBeLessThan(300);
+      // The file evidence lists the dump, so a failure below is the missing promotion, not a fixture.
+      await pollFor(
+        "the dump to be listed by the panel",
+        async () =>
+          (await exposureOf(app)).resources.some(
+            (r: { relativePath: string }) => r.relativePath === "backup/db.sql",
+          ) || undefined,
+      );
+      const state = await pollFor("the fetch to be promoted after the file evidence", async () => {
+        const s = await stateStore.load("c1");
+        return fetchOf(s.forensicTimeline, "/backup/db.sql").some((e) => e.promotedAt) ? s : undefined;
+      });
+      const [fetched] = fetchOf(state.forensicTimeline, "/backup/db.sql");
+      expect(fetched.severity).toBe("Low");
+      expect(fetched.provenance).toContain(`[served location: ${HOST} /]`);
+      expect(fetchOf(state.forensicTimeline, "/index.html")).toHaveLength(0);
+      const db = (await exposureOf(app)).resources.find(
+        (r: { relativePath: string }) => r.relativePath === "backup/db.sql",
+      );
+      expect(db).toBeDefined();
+      expect(db.evidence["retrieval-requested"]).toEqual([fetched.id]);
+    },
+    POLL_TIMEOUT_MS * 3,
   );
 });

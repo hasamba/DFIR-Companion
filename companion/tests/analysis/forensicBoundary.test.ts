@@ -918,16 +918,36 @@ describe("the served-location fetch promotion is a bounded super-timeline read (
     expect(src).toMatch(/keys\.has\(k\) \? k : null/);
   });
 
-  it("runs on a declaration, and on an import only of an access-log kind", async () => {
+  it("runs on a declaration, and after an access-log import or one that added file evidence under a declared root", async () => {
     const { SERVED_FETCH_IMPORT_KINDS } = await import("../../src/analysis/servedFetchPromote.js");
     expect([...SERVED_FETCH_IMPORT_KINDS]).toEqual(["combinedlog"]);
-    expect(code(MODULE)).toMatch(/if \(!kind \|\| !SERVED_FETCH_IMPORT_KINDS\.has\(kind\)\) return null;/);
-    // The ungated entry point has one caller, the declaration route; import tails pass their kind.
+    // #3931: the import trigger decides from the location list and the import's own added rows,
+    // through the panel's own file-evidence test, before any state load or super-timeline read.
+    const src = code(MODULE);
+    const trigger = src.slice(
+      src.indexOf("export async function promoteServedFetchesAfterImport("),
+      src.indexOf("export async function promoteServedFetches("),
+    );
+    expect(trigger).toMatch(/if \(!declared\.length\) return null;/);
+    expect(trigger).toMatch(/fileEvidenceUnder\(l, e\) !== null/);
+    expect(trigger).toMatch(/if \(!locations\.length\) return null;/);
+    expect(trigger).not.toMatch(/stateStore|superTimelineStore|store\.query/);
+    // Past the trigger, a case with no location still stops before the state load.
+    const unguarded = src.slice(src.indexOf("async function promoteUnguarded("));
+    const stop = unguarded.indexOf("if (!locations.length) return null;");
+    expect(stop).toBeGreaterThan(0);
+    for (const later of ["stateStore.load(", "oneLocation(", "recordFetchPromotion("])
+      expect(unguarded.indexOf(later), later).toBeGreaterThan(stop);
+    // The ungated entry point has one caller, the declaration route; import tails use the import trigger.
     const callers = {
       "../../src/routes/servedExposure.ts": /promoteServedFetches\(options, req\.params\.id, \{/,
-      "../../src/routes/import.ts": /promoteServedFetchesAfterImport\(options, caseId, kind\)/,
-      "../../src/routes/importFromHandle.ts": /promoteServedFetchesAfterImport\(options, caseId, kind\)/,
-      "../../src/composition/importIngest.ts": /promoteServedFetchesAfterImport\(options, caseId, kind\)/,
+      "../../src/routes/import.ts":
+        /promoteServedFetchesAfterImport\(options, caseId, \{ kind, added: settled\?\.addedEvents \}\)/,
+      "../../src/routes/importFromHandle.ts":
+        /promoteServedFetchesAfterImport\(options, caseId, \{ kind, added: settled\?\.addedEvents \}\)/,
+      "../../src/routes/importCommit.ts":
+        /promoteServedFetchesAfterImport\(options, caseId, \{ kind, added \}\)/,
+      "../../src/composition/importIngest.ts": /promoteServedFetchesAfterImport\(options, caseId, imported\)/,
     };
     for (const [rel, call] of Object.entries(callers)) expect(code(rel), rel).toMatch(call);
     for (const rel of Object.keys(callers).slice(1))

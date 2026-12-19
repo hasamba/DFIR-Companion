@@ -5,8 +5,10 @@
 // THE FORENSIC / SUPER-TIMELINE BOUNDARY (ARCHITECTURE.md → "The served-location fetch promotion";
 // tests/analysis/forensicBoundary.test.ts enforces it). Two triggers, both named:
 //   - the analyst declares a served location: an analyst-initiated promotion, like explainEvent;
-//   - an import settles on a case that has served locations: an automatic, keyed read, like the
-//     Athar and S3 precursor promotions.
+//   - an import settles on a case that has served locations and it is an access log (new fetches) or
+//     it added file evidence under a declared root on that host (a new listed resource, #3931): an
+//     automatic, keyed read, like the Athar and S3 precursor promotions. Any other import stops after
+//     the location list and a scan of its own added rows.
 // It stays narrow either way:
 //   - it reads the super-timeline only through the store's text query, keyed on a listed resource's
 //     file name, at most SERVED_KEYS_MAX names and SERVED_SCAN_ROWS rows per name, and keeps a row
@@ -27,6 +29,7 @@ import {
   SERVED_SCAN_ROWS,
 } from "./servedFetchPlan.js";
 import type { ServedLocation } from "./servedLocation.js";
+import { fileEvidenceUnder } from "./servedExposure.js";
 import { stateEventResolver } from "./eventAliasLookup.js";
 import { logActivity, type ActivityLogStore } from "./activityLog.js";
 import type { ForensicEvent, InvestigationState } from "./stateTypes.js";
@@ -127,20 +130,41 @@ const sameRecord = (a: FetchRecord | undefined, b: FetchRecord): boolean =>
     ? a.promoted === b.promoted && a.eligible === b.eligible && (a.cut ?? "") === (b.cut ?? "")
     : !b.promoted && !b.eligible && !b.cut;
 
-/** The import kinds that carry web-server access-log rows: only these trigger the promotion on import. */
+/** The import kinds that carry web-server access-log rows: these always trigger the promotion. */
 export const SERVED_FETCH_IMPORT_KINDS: ReadonlySet<string> = new Set(["combinedlog"]);
 
+/** What an import tail knows about the import that settled. */
+export interface SettledImport {
+  kind?: string;
+  /** The rows the import added to the forensic timeline, read on demand (keyed by id, no state load). */
+  added?: () => Promise<readonly ForensicEvent[]>;
+}
+
 /**
- * The import trigger: after an access-log import settles on a case that declares served locations.
- * Any other import kind does nothing (no read, no write).
+ * The import trigger, after an import settles on a case that declares served locations. It runs for
+ * an access log (new fetches), or when an added row is file evidence under a declared root on that
+ * location's host (a new listed resource, #3931) — then only for the locations it touched. Any other
+ * import costs the location-list read and a scan of its own added rows: no state load, no
+ * super-timeline read, no write.
  */
 export async function promoteServedFetchesAfterImport(
   deps: ServedFetchDeps,
   caseId: string,
-  kind: string | undefined,
+  imported: SettledImport,
 ): Promise<ServedFetchOutcome | null> {
-  if (!kind || !SERVED_FETCH_IMPORT_KINDS.has(kind)) return null;
-  return promoteServedFetches(deps, caseId, { trigger: "import" });
+  try {
+    const declared = deps.servedLocationStore ? await deps.servedLocationStore.load(caseId) : [];
+    if (!declared.length) return null;
+    if (imported.kind && SERVED_FETCH_IMPORT_KINDS.has(imported.kind))
+      return promoteServedFetches(deps, caseId, { trigger: "import", locations: declared });
+    const added = imported.added ? await imported.added() : [];
+    const locations = declared.filter((l) => added.some((e) => fileEvidenceUnder(l, e) !== null));
+    if (!locations.length) return null;
+    return promoteServedFetches(deps, caseId, { trigger: "import", locations });
+  } catch (err) {
+    warnLine(`[served-fetch] ${caseId}: import trigger failed: ${(err as Error).message}`);
+    return null;
+  }
 }
 
 /**

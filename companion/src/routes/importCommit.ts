@@ -23,6 +23,7 @@ import { safeKind, createImportDebugRecorder, type ImportDebugRecorder } from ".
 import { aiExtractionFromDebug } from "../analysis/importMeta.js";
 import { createSuperEvictionTally, type SuperEviction } from "../analysis/superTimelineStore.js";
 import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
+import { promoteServedFetchesAfterImport, type SettledImport } from "../analysis/servedFetchPromote.js";
 import { emitImportDebug } from "./importDebugEmit.js";
 import { admitDedicatedImport, type DedicatedImportJob } from "./importCommitJob.js";
 import { trackRouteImport } from "./importNotify.js";
@@ -213,6 +214,8 @@ export function commitDedicatedImport(
 
   void run()
     .then(async () => {
+      // #3931: what the settle added, for the served-location fetch trigger below.
+      let added: SettledImport["added"];
       if (settleDeps && baseline) {
         // The seam is REQUIRED processing, not bookkeeping: a failure here leaves Info rows in the
         // forensic timeline and none in the super-timeline — the defect these routes existed with.
@@ -221,6 +224,7 @@ export function commitDedicatedImport(
         // line and the checkpoint after it are best-effort.
         const target = { caseId, storedNames: [storedName], tag: "import" };
         const settled = await settleImportOrRecoverThenThrow(settleDeps, target, baseline, storedName);
+        added = settled.addedEvents;
         const { timelineDiff: tDiff, iocsDiff: iDiff } = settled;
         outcome.settled(settled);
         ctx.serverLogger.debug(
@@ -311,6 +315,8 @@ export function commitDedicatedImport(
         path: commit.path,
         parameters: commit.parameters,
       });
+      // #3931: a dedicated import (Wazuh FIM, …) can add file evidence under a declared web root.
+      await promoteServedFetchesAfterImport(options, caseId, { kind, added });
       await job.finish();
       outcome.finished();
       resynthesizeInBackground(caseId);

@@ -131,12 +131,57 @@ describe("served-location fetch promotion — cap and disclosure (#3921)", () =>
     expect((await forensicIds()).filter((id) => id === "a1")).toHaveLength(1);
   });
 
-  it("an import triggers it only for an access-log kind", async () => {
-    expect(await promoteServedFetchesAfterImport(deps, "c1", "thor")).toBeNull();
-    expect(await promoteServedFetchesAfterImport(deps, "c1", undefined)).toBeNull();
-    expect(await forensicIds()).not.toContain("a1");
-    const out = await promoteServedFetchesAfterImport(deps, "c1", "combinedlog");
+  it("an access-log import triggers it, as before", async () => {
+    const out = await promoteServedFetchesAfterImport(deps, "c1", { kind: "combinedlog" });
     expect(out?.promoted).toBe(4);
+    // New rows only: the next import promotes nothing twice.
+    expect((await promoteServedFetchesAfterImport(deps, "c1", { kind: "combinedlog" }))?.promoted).toBe(0);
+  });
+
+  it("an import that added file evidence under the declared root on that host triggers it (#3931)", async () => {
+    const added = async () => [staged("a.sql")];
+    const out = await promoteServedFetchesAfterImport(deps, "c1", { kind: "siem", added });
+    expect(out?.promoted).toBe(4);
+    expect(await forensicIds()).toEqual(expect.arrayContaining(["a1", "a2", "b1", "c1x"]));
+  });
+
+  it("an import whose added rows are not file evidence under a declared root does not (#3931)", async () => {
+    const elsewhere = { ...staged("a.sql"), asset: "OTHER01.example.com" };
+    const outside = { ...staged("a.sql"), path: "/srv/backup/a.sql", canonical: undefined };
+    const web = fetchRow("w1", "/backup/a.sql", 7);
+    for (const rows of [[], [elsewhere], [outside], [web]])
+      expect(
+        await promoteServedFetchesAfterImport(deps, "c1", { kind: "siem", added: async () => rows }),
+      ).toBeNull();
+    expect(await promoteServedFetchesAfterImport(deps, "c1", { kind: "thor" })).toBeNull();
+    expect(await forensicIds()).not.toContain("a1");
+  });
+
+  it("an unrelated import reads the location list and its own added rows, nothing else (#3931)", async () => {
+    const calls = { locations: 0, added: 0, state: 0, query: 0 };
+    const spied = {
+      ...deps,
+      servedLocationStore: {
+        load: (id: string) => (calls.locations++, deps.servedLocationStore.load(id)),
+        recordFetchPromotion: deps.servedLocationStore.recordFetchPromotion.bind(deps.servedLocationStore),
+      },
+      stateStore: { load: (id: string) => (calls.state++, deps.stateStore.load(id)) },
+      superTimelineStore: {
+        query: (id: string, q: Parameters<SuperTimelineStore["query"]>[1]) => (
+          calls.query++,
+          deps.superTimelineStore.query(id, q)
+        ),
+      },
+    };
+    const added = async () => (calls.added++, [{ ...staged("a.sql"), asset: "OTHER01.example.com" }]);
+    expect(await promoteServedFetchesAfterImport(spied, "c1", { kind: "siem", added })).toBeNull();
+    expect(calls).toEqual({ locations: 1, added: 1, state: 0, query: 0 });
+
+    // With no location declared, not even the added rows are read.
+    const [loc] = await deps.servedLocationStore.load("c1");
+    await deps.servedLocationStore.remove("c1", loc.id);
+    expect(await promoteServedFetchesAfterImport(spied, "c1", { kind: "combinedlog", added })).toBeNull();
+    expect(calls).toEqual({ locations: 2, added: 1, state: 0, query: 0 });
   });
 
   it("does nothing on a case that declares no location", async () => {
