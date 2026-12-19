@@ -104,7 +104,12 @@
     return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 16);
   };
   const fromLocal = (v) => (v ? new Date(`${v}:00.000Z`).toISOString() : "");
-  const minutes = (ms) => Math.round((Number(ms) || 0) / 60000);
+  // Same rule as the server's siemTimeoutText (#3925): whole minutes when exact, seconds otherwise (#3928).
+  const timeoutText = (ms) => {
+    const n = Number(ms) || 0;
+    const [v, unit] = n >= 60000 && n % 60000 === 0 ? [n / 60000, "minute"] : [Math.round(n / 1000), "second"];
+    return `${v} ${unit}${v === 1 ? "" : "s"}`;
+  };
 
   function confirmHtml(query) {
     const r = siem.defaultRange || {};
@@ -117,7 +122,7 @@
       `<label>To (UTC) <input type="datetime-local" class="siem-end" value="${escAttr(toLocal(r.end))}" /></label>` +
       `</div>` +
       `<div class="siem-caps">Repository ${esc(siem.repository)} · at most ${esc(String(siem.maxWindowDays))} days, ` +
-      `${esc(Number(siem.maxRows).toLocaleString())} rows and ${esc(String(minutes(siem.timeoutMs)))} minutes per search. ` +
+      `${esc(Number(siem.maxRows).toLocaleString())} rows and ${esc(timeoutText(siem.timeoutMs))} per search. ` +
       `The search runs in your Next-Gen SIEM and counts against its query use. A <code>table()</code> returns at most 200 rows unless the query sets <code>limit=</code>.</div>` +
       `<div class="vhs-actions"><button type="button" class="siem-go">Run search</button>` +
       `<button type="button" class="siem-cancel">Cancel</button></div>` +

@@ -147,3 +147,47 @@ describe("Open in Falcon (#2685)", () => {
     expect(api.playbookLanguageHuntsHtml("t2")).not.toContain("msh-siem-open");
   });
 });
+
+describe("Run in Falcon confirm card states the search timeout (#3928)", () => {
+  interface WireApi {
+    loadSiemSearch: () => Promise<void>;
+    wireSiemRun: (root: unknown) => void;
+  }
+
+  // Click a CQL card's Run button through wireSiemRun and return the confirm card's HTML.
+  async function confirmCardHtml(timeoutMs: number): Promise<string> {
+    const api = load({ ...CONFIGURED, timeoutMs }) as unknown as WireApi;
+    await api.loadSiemSearch();
+    let inserted = "";
+    const stub = () => ({ focus: () => undefined, onclick: null, value: "", textContent: "" });
+    const box = { querySelector: () => stub(), remove: () => undefined };
+    const card = {
+      dataset: {},
+      querySelector: (sel: string) => {
+        if (sel === ".msh-query") return { value: "#event_simpleName=ProcessRollup2" };
+        if (sel === ".siem-confirm") return inserted ? box : null;
+        return null;
+      },
+      querySelectorAll: () => [],
+      insertAdjacentHTML: (_where: string, html: string) => {
+        inserted = html;
+      },
+    };
+    const btn: Record<string, unknown> = { closest: () => card };
+    api.wireSiemRun({ querySelectorAll: (sel: string) => (sel === ".msh-siem-run" ? [btn] : []) });
+    (btn.onclick as (e: unknown) => void)({ stopPropagation: () => undefined });
+    return inserted;
+  }
+
+  it("says a sub-minute timeout in seconds, not 0 minutes", async () => {
+    const html = await confirmCardHtml(30000);
+    expect(html).toContain("30 seconds per search");
+    expect(html).not.toContain("0 minutes");
+  });
+
+  it("says a whole-minute timeout in minutes, and a part minute in seconds", async () => {
+    expect(await confirmCardHtml(300000)).toContain("5 minutes per search");
+    expect(await confirmCardHtml(60000)).toContain("1 minute per search");
+    expect(await confirmCardHtml(90000)).toContain("90 seconds per search");
+  });
+});
