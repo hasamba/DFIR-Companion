@@ -288,7 +288,11 @@ export function registerPushNotifyRoutes(app: Express, ctx: RouteContext): void 
     if (!options.notificationStore || !options.notifier)
       return res.status(501).json({ error: "notifications not configured" });
     try {
-      const channelId = typeof req.body?.channelId === "string" ? req.body.channelId : undefined;
+      // An omitted channelId tests every channel; a present one must be a real id. Reading a
+      // malformed one (42, [], null, "") as "omitted" sent the test to every channel (#3908).
+      const channelId: unknown = req.body?.channelId;
+      if (channelId !== undefined && (typeof channelId !== "string" || channelId === ""))
+        return res.status(400).json({ error: "channelId must be a non-empty text id" });
       const results = await options.notifier.test(channelId, new Date().toISOString());
       if (!results.length) return res.status(404).json({ error: "no matching channel to test" });
       return res.status(200).json({ results });

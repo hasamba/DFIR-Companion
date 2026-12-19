@@ -113,7 +113,11 @@ export function registerAuditExportRoutes(app: Express, ctx: RouteContext): void
   app.post("/audit-export/test", async (req: Request, res: Response) => {
     if (!options.auditExporter) return notConfigured(res);
     try {
-      const destinationId = typeof req.body?.destinationId === "string" ? req.body.destinationId : undefined;
+      // An omitted destinationId tests every destination; a present one must be a real id. Reading
+      // a malformed one (42, [], null, "") as "omitted" sent the test to every destination (#3908).
+      const destinationId: unknown = req.body?.destinationId;
+      if (destinationId !== undefined && (typeof destinationId !== "string" || destinationId === ""))
+        return res.status(400).json({ error: "destinationId must be a non-empty text id" });
       const results = await options.auditExporter.test(destinationId, new Date().toISOString());
       if (!results.length) return res.status(404).json({ error: "no matching destination to test" });
       return res.status(200).json({ results });

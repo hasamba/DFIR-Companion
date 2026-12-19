@@ -251,7 +251,8 @@ export function createAuditExporter(deps: AuditExporterDeps): AuditExporter {
   async function test(destinationId: string | undefined, at: string): Promise<AuditTestResult[]> {
     const all = await deps.store.load();
     // A test bypasses the enabled flag so a destination can be verified before it is switched on.
-    const targets = destinationId ? all.filter((d) => d.id === destinationId) : all;
+    // Only an omitted id means "all": an empty one matches nothing rather than fanning out (#3908).
+    const targets = destinationId !== undefined ? all.filter((d) => d.id === destinationId) : all;
     return Promise.all(
       targets.map(async (destination) => {
         const result = await sendAuditBatch(destination, [testAuditEvent(at)], deps.transport);

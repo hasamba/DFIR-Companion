@@ -254,7 +254,8 @@ export function createNotifier(deps: NotifierDeps): Notifier {
   async function test(channelId: string | undefined, at: string): Promise<ChannelResult[]> {
     if (!deps.store) return [];
     const all = await deps.store.load();
-    const channels = channelId ? all.filter((c) => c.id === channelId) : all;
+    // Only an omitted id means "all": an empty one matches nothing rather than fanning out (#3908).
+    const channels = channelId !== undefined ? all.filter((c) => c.id === channelId) : all;
     const event = testEvent(at);
     // A test bypasses enable/threshold/kind filters so the analyst can verify a disabled or
     // high-threshold channel directly.
