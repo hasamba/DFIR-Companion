@@ -36,10 +36,15 @@ export const HUNT_REFUSAL_WORDING: RefusalWording = {
   retry: "press Collect now on this hunt",
 };
 
-/** An external import refusal: the analyst pasted a link, so pasting it again is the retry. */
+/**
+ * An external import refusal: the analyst pasted a link, so pasting it again is the retry. A hunt or
+ * flow then meets the "already pulled into this case" answer with its import plan (#2700), whose
+ * buttons are Import those and Re-read everything (#3926); an Uploaded Files link imports at once.
+ */
 export const EXTERNAL_REFUSAL_WORDING: RefusalWording = {
   saved: "What Velociraptor returned is saved in the case as evidence",
-  retry: "paste the hunt or flow link again and choose Re-import anyway",
+  retry:
+    "paste the hunt or flow link again; if it says the hunt or flow was already pulled in, choose Import those or Re-read everything",
 };
 
 /**

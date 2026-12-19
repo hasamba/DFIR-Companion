@@ -294,17 +294,24 @@ describe("the external Velociraptor import asks the guard only after its rows ar
   });
 
   // The audit line is written before the guard can refuse, so the paste-again retry meets the
-  // "already pulled into this case" answer (#1965). The refusal says to choose Re-import anyway,
-  // and that choice goes through.
-  it("points the retry at Re-import anyway, and that retry imports", async () => {
+  // "already pulled into this case" answer (#1965), which carries an import plan (#2700), so the
+  // dashboard shows Import those and Re-read everything. The refusal names those two buttons, never
+  // the old Re-import anyway the plan replaced (#3926), and both choices go through.
+  it("points the retry at the buttons the plan shows, and that retry imports", async () => {
     const { app, stateStore, admission } = await makeExternalApp();
     const refused = await request(app).post("/cases/c1/velociraptor/import-external").send({ ref: "H.EXT" });
     expect(refused.status).toBe(503);
-    expect(refused.body.error).toMatch(/Re-import anyway/);
+    expect(refused.body.error).toMatch(/Import those/);
+    expect(refused.body.error).toMatch(/Re-read everything/);
+    expect(refused.body.error).not.toMatch(/Re-import anyway/);
     admission.refuse = false;
     const again = await request(app).post("/cases/c1/velociraptor/import-external").send({ ref: "H.EXT" });
     expect(again.status).toBe(409);
     expect(again.body.alreadyImported).toMatchObject({ kind: "hunt", huntId: "H.EXT" });
+    // The refused artifact is in the plan, so Import those reads it.
+    expect(again.body.alreadyImported.toImport).toEqual([
+      expect.objectContaining({ name: "Windows.NTFS.MFT" }),
+    ]);
     const forced = await request(app)
       .post("/cases/c1/velociraptor/import-external")
       .send({ ref: "H.EXT", reimport: true });
