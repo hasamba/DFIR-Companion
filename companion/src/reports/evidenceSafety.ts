@@ -226,6 +226,15 @@ export function checkEvidenceSafety(
   ]);
 }
 
+// Every character a Markdown renderer or a log reader takes as a line end (#3906). A flagged fragment
+// can span lines, and a break inside one ended the banner's blockquote and forged a heading or list.
+const LINE_BREAKS = /[\r\n\v\f\u0085\u2028\u2029]+/g;
+
+/** The text on one line, for display only — a finding's own value stays raw so detection is unchanged. */
+function oneLine(text: string): string {
+  return text.replace(LINE_BREAKS, " ");
+}
+
 // The banner must not itself be the leak it reports: a live value is defanged before it is named.
 function summarise(findings: EvidenceSafetyFinding[], kind: EvidenceSafetyKind): string | null {
   const values = findings.filter((f) => f.kind === kind).map((f) => f.value);
@@ -234,7 +243,7 @@ function summarise(findings: EvidenceSafetyFinding[], kind: EvidenceSafetyKind):
     .slice(0, EVIDENCE_SAFETY_BANNER_MAX)
     // The value is passed as its own known domain: a bare domain is otherwise not one the pass
     // rewrites, and the banner would name it live (#1909).
-    .map((v) => (kind === "live-indicator" ? defangIndicators(v, [v]) : v));
+    .map((v) => oneLine(kind === "live-indicator" ? defangIndicators(v, [v]) : v));
   const more = values.length - shown.length;
   const label =
     kind === "live-indicator"
@@ -301,6 +310,6 @@ export function withEvidenceSafetyMarkdownBanner(
   findings: EvidenceSafetyFinding[],
 ): string {
   if (findings.length === 0) return markdown;
-  const lines = evidenceSafetyLines(findings).map((line) => `> - \`${line.replace(/`/g, "'")}\``);
+  const lines = evidenceSafetyLines(findings).map((line) => `> - \`${oneLine(line).replace(/`/g, "'")}\``);
   return [`> **\u26A0 ${BANNER_TITLE}**`, `>`, ...lines, `>`, `> ${BANNER_ADVICE}`, "", markdown].join("\n");
 }

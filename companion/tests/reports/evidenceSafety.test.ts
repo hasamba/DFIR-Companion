@@ -6,6 +6,7 @@ import {
   withEvidenceSafetyHtmlBanner,
   withEvidenceSafetyMarkdownBanner,
   EVIDENCE_SAFETY_BANNER_MAX,
+  type EvidenceSafetyFinding,
 } from "../../src/reports/evidenceSafety.js";
 import { emptyState, type ForensicEvent, type InvestigationState } from "../../src/analysis/stateTypes.js";
 import { CSP_NONCE_PLACEHOLDER } from "../../src/http/securityHeaders.js";
@@ -236,6 +237,51 @@ describe("the warning", () => {
     expect(entry.category).toBe("export");
     expect(entry.action).toBe("evidence-safety-warning");
     expect(entry.detail).toMatch(/^docx export produced with a warning — 4 live indicator/);
+  });
+});
+
+// #3906: a flagged fragment can span line breaks (the tag matcher crosses them). The Markdown banner
+// put it in one inline-code line, so a newline ended the blockquote and forged a heading or list.
+describe("the warning stays on one line per kind (#3906)", () => {
+  function unescaped(value: string): EvidenceSafetyFinding[] {
+    return [{ kind: "unescaped-evidence", value }];
+  }
+
+  function bannerLines(stamped: string): string[] {
+    return stamped.slice(0, stamped.indexOf("\n\n")).split("\n");
+  }
+
+  it.each([
+    ["LF", "\n"],
+    ["CRLF", "\r\n"],
+    ["U+2028", "\u2028"],
+    ["U+2029", "\u2029"],
+    ["NEL", "\u0085"],
+  ])("keeps a %s inside a fragment from forging a heading in the Markdown banner", (_name, br) => {
+    const stamped = withEvidenceSafetyMarkdownBanner("# R", unescaped(`<b onx=1>\`${br}# Forged${br}- x`));
+    const head = bannerLines(stamped);
+    expect(head.every((line) => line.startsWith(">"))).toBe(true);
+    expect(stamped.split(/\r?\n|\r|\u2028|\u2029|\u0085/)).not.toContain("# Forged");
+    expect(stamped.split(/\r?\n|\r|\u2028|\u2029|\u0085/)).not.toContain("- x");
+    expect(stamped.endsWith("\n# R")).toBe(true);
+  });
+
+  it("returns warning lines with no line break in them", () => {
+    const lines = evidenceSafetyLines([
+      ...unescaped("<img src=x onerror=alert(1)>\r\nfoo\u2028bar"),
+      { kind: "live-indicator", value: "203.0.113.9" },
+    ]);
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line).not.toMatch(/[\r\n\u2028\u2029\u0085\v\f]/);
+    expect(lines[1]).toContain("<img src=x onerror=alert(1)> foo bar");
+  });
+
+  it("still detects a multi-line fragment and keeps its raw value", () => {
+    const state = emptyState("c1");
+    state.forensicTimeline.push(ev("e1", "web log <img src=x onerror=alert(1)>\nfoo"));
+    const out = "<p>web log <img src=x onerror=alert(1)>\nfoo</p>";
+    const values = checkEvidenceSafety(state, out).map((f) => f.value);
+    expect(values.some((v) => v.includes("\n"))).toBe(true);
   });
 });
 
