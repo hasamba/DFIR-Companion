@@ -101,7 +101,8 @@ export interface ServedExposure {
   generated: string;
 }
 
-const hostKey = (h: string): string => h.trim().toLowerCase();
+/** A host compared the way the panel compares it. */
+export const hostKey = (h: string): string => h.trim().toLowerCase();
 
 const ms = (iso: string | undefined): number | null => {
   if (!iso) return null;
@@ -196,7 +197,8 @@ export function relativeUnderRoot(location: ServedLocation, localPath: string): 
   return file.slice(root.length + 1).replace(/\\/g, "/");
 }
 
-const keyOf = (location: ServedLocation, relative: string) =>
+/** A resource's identity under a location, folded by its case policy. */
+export const keyOf = (location: ServedLocation, relative: string) =>
   location.caseInsensitive ? relative.toLowerCase() : relative;
 
 // ───────────────────────────── row readings ─────────────────────────────
@@ -529,6 +531,13 @@ function exposureFor(
       `read bound reached: ${read.fileRowsUnread} file row(s) and ${read.webRowsUnread} web row(s) unread`,
     );
   if (read.undated) gaps.push(`${read.undated} undated row(s) could not be placed`);
+  // #3921: successful fetches of listed resources come up from the super-timeline in a capped
+  // promotion; when it left rows behind or a search limit stopped it, the panel says so.
+  const fp = location.fetchPromotion;
+  if (fp && (fp.eligible > fp.promoted || fp.cut))
+    gaps.push(
+      `successful fetches promoted from the super-timeline: ${fp.promoted} of ${fp.eligible}${fp.cut ? ` (${fp.cut})` : ""} — search the super-timeline for the rest`,
+    );
   return {
     location,
     resources: shown,

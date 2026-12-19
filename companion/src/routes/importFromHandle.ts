@@ -36,6 +36,7 @@ import { beginImportSection, type ImportSection } from "./importSection.js";
 import { gradeArmOf } from "./importSettle.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import { trackRouteImport } from "./importNotify.js";
+import { promoteServedFetchesAfterImport } from "../analysis/servedFetchPromote.js";
 
 /**
  * Import a file the server already holds open, from the head sniff onward: the one flow shared by
@@ -345,6 +346,8 @@ export async function importFromHandle(
         } catch {
           /* non-fatal */
         }
+        // #3921: an access log on a case with served locations brings up its listed fetches at Low.
+        await promoteServedFetchesAfterImport(options, caseId, kind);
         if (job) await options.jobManager?.finish(job.jobId);
         outcome.finished();
         resynthesizeInBackground(caseId);

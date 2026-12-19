@@ -131,6 +131,7 @@ export type PromotionIntent =
   | "remediation-check"
   | "missed-evidence"
   | "watson"
+  | "served-location"
   | "athar";
 
 /** The intents for which a sandbox-produced row is DROPPED rather than normalised. See above. */
@@ -154,9 +155,12 @@ const LAB_REFUSING_INTENTS: ReadonlySet<PromotionIntent> = new Set<PromotionInte
 // gained since (an analyst promotion, a later import) must not be re-graded or marked by the apply.
 // `athar` (#3169): an Athar-matched IP promotes linked raw rows at Medium; a row the case already holds
 // keeps its own grade (it was raised to High in place), so it is never restated here.
+// `served-location` (#3921): a declared web server's fetches come up at Low; a row the case already
+// holds keeps its own grade, and a repeated declaration promotes nothing twice.
 const NEW_ROWS_ONLY_INTENTS: ReadonlySet<PromotionIntent> = new Set<PromotionIntent>([
   "missed-evidence",
   "watson",
+  "served-location",
   "athar",
 ]);
 

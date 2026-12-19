@@ -179,7 +179,7 @@ export function createTextBatchIngest(deps: TextBatchDeps): IngestDiskBatch {
     }
     const done = outcome as DiskBatchResult | null;
     if (done?.results.some((r) => r.ok))
-      await deps.afterImport(caseId).catch((e: unknown) =>
+      await deps.afterImport(caseId, batch.kind).catch((e: unknown) =>
         getServerLogger().warn(`[drop] ${caseId}: post-import marks failed — ${(e as Error).message}`, {
           caseId,
         }),

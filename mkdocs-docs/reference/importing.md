@@ -4114,8 +4114,10 @@ A subfolder named `asset=<HOST>` at the top of `drop/` (for example `drop/asset=
 declares the host every file under it came from — the drop-folder form of the Import button's
 *Which host did this file come from?* prompt (above). It applies to Windows log exports with no
 collector name inside (Chainsaw, Hayabusa, Velociraptor GUI downloads), including a raw `.evtx`
-handed to an external tool; a file that names its own collector is never overridden, and any other
-kind of file ignores it. An invalid host name declares nothing. A KAPE / EZ Tools CSV takes the
+handed to an external tool; a file that names its own collector is never overridden. An
+Apache/nginx/Squid combined access log takes it too: the log names no server, so every row lands on
+the declared host and ends `[host source: … declared for this import]`. Any other kind of file
+ignores it. An invalid host name declares nothing. A KAPE / EZ Tools CSV takes the
 declared host too, and with no `asset=` folder can take its KAPE output folder's name when the case
 already knows that machine — see [KAPE / EZ Tools CSVs](#kape-ez-tools-csvs).
 

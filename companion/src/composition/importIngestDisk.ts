@@ -42,7 +42,8 @@ export interface DiskIngestDeps {
   demoteForensic: (caseId: string, opts?: DemoteOptions) => Promise<ForensicEvent[]>;
   settleDeps: StreamedSettleDeps;
   /** The whitelist / NSRL / deobfuscation auto-marks and the background re-synthesis. */
-  afterImport: (caseId: string) => Promise<void>;
+  /** `kind`: the batch's import kind, when one kind was imported (#3921 reads it). */
+  afterImport: (caseId: string, kind?: string) => Promise<void>;
 }
 
 export interface DiskIngestResult {

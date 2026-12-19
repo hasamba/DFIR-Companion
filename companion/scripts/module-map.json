@@ -1075,6 +1075,8 @@
     "remediationBoundary.ts": "analysis/findings",
     "servedModels.ts": "analysis/case",
     "servedExposure.ts": "analysis/findings",
+    "servedFetchPlan.ts": "analysis/findings",
+    "servedFetchPromote.ts": "analysis/workflow",
     "kerberoastChain.ts": "analysis/findings",
     "sensitiveAccess.ts": "analysis/findings",
     "accessIndexes.ts": "analysis/findings",

@@ -93,6 +93,7 @@ import type { DropIngestBinary } from "./dropRetryCopy.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
 import { extractionProgress, withEvidenceJob } from "./evidenceJob.js";
 import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
+import { promoteServedFetchesAfterImport } from "../analysis/servedFetchPromote.js";
 export type { DropToolRun, ModelCallHooks, StreamedIngestResult } from "../routes/context.js";
 
 export interface ImportIngest {
@@ -545,7 +546,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     withIngestAdmission(store.casesRoot, caseId, () => ingestMacLoginItemAdmitted(caseId, ...rest), statusOf);
 
   // The tail every streamed ingest shares: known-good auto-marks BEFORE re-synthesis, like /import.
-  async function autoMarkAndResynthesize(caseId: string): Promise<void> {
+  async function autoMarkAndResynthesize(caseId: string, kind?: string): Promise<void> {
     try {
       const wl = await applyWhitelistToCase(caseId);
       if (wl.added > 0) logLine(`[whitelist] ${caseId} auto-marked ${wl.added} pushed IOC(s) legitimate`);
@@ -568,6 +569,8 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     } catch {
       /* non-fatal */
     }
+    // #3921: an access log on a case with served locations brings up its listed fetches at Low.
+    await promoteServedFetchesAfterImport(options, caseId, kind);
     resynthesizeInBackground(caseId);
   }
 
@@ -656,7 +659,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         // The one seam (routes/importSettle.ts): dual-write, tag, demote, diff post-demote.
         return settleStreamedImport(settleDeps, { caseId, kind, storedName, baseline, superEvictions });
       }
-      await autoMarkAndResynthesize(caseId);
+      await autoMarkAndResynthesize(caseId, kind);
       return { storedName, ...counts, analyzed: true }; // the settled counts travel on (#2982)
     });
   }
