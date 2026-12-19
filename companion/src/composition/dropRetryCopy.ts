@@ -16,8 +16,11 @@
  * different file is new evidence, and nothing is ever skipped. Nothing under imports/ is deleted or
  * rewritten; the earlier copy is the one kept.
  *
- * Covers the text read whole (the one-file path most drop imports take). A file streamed from disk
- * or imported in a small-file batch still stores a new copy on a retry.
+ * Covers the text read whole (the one-file path most drop imports take), a file streamed from disk
+ * (composition/dropStreamed.ts — hashed by streaming, never read whole, #3894) and a member of a
+ * small-file text batch (its copy is recorded as the batch stores it; a member with an unreturned
+ * start retries one by one, through the text path above, #3894). The gzip CloudTrail disk batch still
+ * stores a new copy on a retry.
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -26,7 +29,9 @@ import { searchLikePattern } from "../analysis/searchFoldPrefilter.js";
 import type { ImportDebugRecorder } from "../analysis/importDebug.js";
 import { logLine } from "../logging/serverLogger.js";
 import type { CaseStore } from "../storage/caseStore.js";
-import { readFileNoFollow } from "../storage/noFollowRead.js";
+import type { FileHandle } from "node:fs/promises";
+import { hashHandle } from "../analysis/custody.js";
+import { openNoFollow, readFileNoFollow } from "../storage/noFollowRead.js";
 import type {
   ImportHostInput,
   ModelCallHooks,
@@ -98,6 +103,44 @@ export async function reusableCopy(
   }
 }
 
+/**
+ * reusableCopy for a file streamed from disk (#3894): both sides are hashed by streaming, never read
+ * whole, and only when the recorded copy is the same size as the file — a multi-GB copy is not
+ * hashed just to learn it differs. The handle is left open, its position untouched.
+ */
+export async function reusableCopyStreamed(
+  store: Pick<CaseStore, "importsDir">,
+  caseId: string,
+  prior: DropStoredCopy | undefined,
+  handle: FileHandle,
+): Promise<DropStoredCopy | undefined> {
+  if (!prior) return undefined;
+  try {
+    const copy = await openNoFollow(join(store.importsDir(caseId), prior.name));
+    try {
+      if ((await copy.stat()).size !== (await handle.stat()).size) return undefined;
+      if ((await hashHandle(handle)) !== prior.sha256) return undefined;
+      return (await hashHandle(copy)) === prior.sha256 ? prior : undefined;
+    } finally {
+      await copy.close().catch(() => undefined);
+    }
+  } catch {
+    return undefined; // gone or unreadable: a new copy, never a skipped import
+  }
+}
+
+/** The server-log line of a retry that reuses its interrupted attempt's copy. */
+export function logDropResumed(
+  caseId: string,
+  name: string,
+  copy: DropStoredCopy,
+  priorEvents: number,
+): void {
+  logLine(
+    `[drop] ${caseId}: ${name} resumed after a restart — reusing stored copy ${copy.name} (${priorEvents} event(s) already in the case)`,
+  );
+}
+
 const COUNT_PAGE = 2000;
 
 /** Forensic events whose source is `storedName`. Best effort: a failed read counts what it saw. */
@@ -164,10 +207,7 @@ export async function ingestDropText(
   const sha256 = f.retry ? sha256OfText(f.text) : "";
   const reuse = f.retry && (await reusableCopy(deps.store, f.caseId, f.retry.prior, sha256));
   const priorEvents = reuse ? await forensicEventsFrom(deps.stateStore, f.caseId, reuse.name) : 0;
-  if (reuse)
-    logLine(
-      `[drop] ${f.caseId}: ${f.name} resumed after a restart — reusing stored copy ${reuse.name} (${priorEvents} event(s) already in the case)`,
-    );
+  if (reuse) logDropResumed(f.caseId, f.name, reuse, priorEvents);
   const record: OnEvidenceStored | undefined = f.retry
     ? ({ storedName, importedAt, seq }) => f.retry!.record({ name: storedName, seq, importedAt, sha256 })
     : undefined;

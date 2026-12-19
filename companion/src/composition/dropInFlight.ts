@@ -26,9 +26,10 @@
  * members one by one so the culprit is found alone. A file that never reaches its import (refused at
  * the sniff, pending for a tool) never writes an entry.
  *
- * A file read whole also records the copy its import stored in imports/ (#3884,
- * composition/dropRetryCopy.ts). That copy is stored before the import holds the section, so the
- * entry can exist with no start counted yet; a retry of the same version re-imports from that copy.
+ * A file read whole or streamed from disk also records the copy its import stored in imports/
+ * (#3884, #3894, composition/dropRetryCopy.ts), and so does each member of a text batch as the batch
+ * stores it (#3894). A single file's copy is stored before the import holds the section, so the entry
+ * can exist with no start counted yet; a retry of the same version re-imports from that copy.
  */
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";

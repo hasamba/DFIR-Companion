@@ -3764,8 +3764,9 @@ imports the file again from the copy it already stored. The case keeps one store
 chain-of-custody record for those bytes. The activity log then says *"resumed after a restart; reused
 stored copy 0001_<name>"*, how many events the interrupted attempt had already added, and what this
 run added. If the file in `drop/` changed, or the stored copy is missing or no longer matches, the
-file is stored again as new evidence. This applies to a file that is read whole. A file streamed from
-disk or imported in a small-file batch still gets a second stored copy.
+file is stored again as new evidence. This applies to a file that is read whole, a large file that is
+streamed from disk (such as a CloudTrail export over the drop size limit), and a small file imported
+together with others in a batch. A batch of small gzip CloudTrail files still gets a second stored copy.
 
 ### Large cloud exports
 

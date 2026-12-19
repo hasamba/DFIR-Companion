@@ -208,7 +208,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
   const { maxBytes: dropMaxBytes, oversizeReason } = dropReadLimitsFromEnv(deps.dropWholeReadSafeBytes);
   const streamDropFile = createDropStreamer({
     ...{ resolveImportKind, ingestDiskFile, dropMaxBytes, admit: deps.admitImport }, // #2336, #3687
-    veloSinkWired: () => !!options.bulkImportSink, // #2705
+    ...{ veloSinkWired: () => !!options.bulkImportSink, store, stateStore: options.stateStore }, // #2705, #3894
   });
   const gzipDropFile = createGzipDropHandler(streamDropFile, deps.dropDiskLimits);
   const heldStore = huntHeldStoreFor(store);
@@ -477,7 +477,8 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
 
       // A gzip file is binary to the classifier below, which would hand it to a tool: it is read here
       // instead, decompressed on read when it holds a cloud export (#2336), else beside itself.
-      if (head && isGzipMagic(head)) return await gzipDropFile(caseId, full, file.relpath, debug); // #3687
+      if (head && isGzipMagic(head))
+        return await gzipDropFile(caseId, full, file.relpath, debug, false, retry);
       // A Velociraptor hunt export zip imports its members (#2714); any other zip routes as before.
       const hunt = isZipCandidate(file.relpath, head)
         ? await handleHuntZip({
@@ -556,7 +557,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
       }
       if (isOversize(file.size, dropMaxBytes)) {
         // A cloud export or Plaso file streams from disk instead (#2336); anything else is refused.
-        const streamed = await streamDropFile(caseId, full, file.relpath, debug);
+        const streamed = await streamDropFile(caseId, full, file.relpath, debug, false, retry); // #3894
         if (streamed) return streamed;
         return { ok: false, reason: oversizeReason(file.size) }; // over the whole-read ceiling (#2813)
       }
@@ -565,7 +566,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         return { ok: true };
       }
       const inParts =
-        file.size >= WINLOG_MIN && (await streamDropFile(caseId, full, file.relpath, debug, true));
+        file.size >= WINLOG_MIN && (await streamDropFile(caseId, full, file.relpath, debug, true, retry));
       if (inParts) return inParts; // a large SIEM JSON Lines / Windows Event XML file reads in parts (#2823)
       const text = await readWholeText(caseId, full, file.size); // guarded before the read (#2785)
       if (!text.trim()) return { ok: false, reason: "empty file" };

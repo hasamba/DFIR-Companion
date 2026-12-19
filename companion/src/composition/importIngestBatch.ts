@@ -23,6 +23,7 @@
  * by one through today's path (after the section is released). Once a file has started, a failure
  * is that file's alone; the tail's failures are warnings (see the tail's header).
  */
+import type { DropStoredCopy } from "./dropRetryCopy.js";
 import type { FileHandle } from "node:fs/promises";
 import { basename } from "node:path";
 import { withIngestAdmission, statusFromStore } from "../analysis/caseIngestAdmission.js";
@@ -108,6 +109,8 @@ export interface DropBatchRequest {
   files: BatchFile[];
   /** Bytes on disk, summed — sizes the import memory guard. */
   bytes: number;
+  /** A text batch member's copy is stored: the drop sweep records it, so a retry reuses it (#3894). */
+  onStored?: (relpath: string, copy: DropStoredCopy) => Promise<void>;
 }
 
 export type IngestDiskBatch = (

@@ -52,6 +52,7 @@ import { readDropFileBounded } from "./dropWholeRead.js";
 import { DROP_BATCH_FILE_MAX_BYTES } from "./dropBatchPlan.js";
 import type { DropBatchMarker } from "./dropBatchMarker.js";
 import { persistTextEvidence, type PersistedText } from "./importEvidence.js";
+import { sha256OfText } from "./dropRetryCopy.js";
 import { dropImportHost, importHostFields } from "./kapeImportHost.js";
 import {
   errorText,
@@ -423,6 +424,9 @@ export function createTextBatchIngest(deps: TextBatchDeps): IngestDiskBatch {
       }
       return { step: failedStep(file, err, debug), rows: 0 };
     }
+    // Recorded on the drop sweep's crash guard: a member retried after a restart reuses this copy (#3894).
+    const { storedName, seq, importedAt } = persisted;
+    await batch.onStored?.(file.relpath, { name: storedName, seq, importedAt, sha256: sha256OfText(text) });
     return importStored(caseId, batch, file, text, persisted, session, debug);
   }
 
