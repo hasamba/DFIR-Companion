@@ -1075,7 +1075,7 @@ export function mapWindows(
     // srv-a stay one host); a host-less export keys on "". pid keeps process creations distinct; a
     // Sysmon 15 stream carries its exact path's digest and the host file's hash (ntfsStreams.ts).
     aggKey:
-      `win|${host}|${channel}|${eid}|${accts.join(",")}${isSysmon && accountName ? `|u=${accountName}` : ""}|${pa ? "" : subject}${pid !== undefined ? `|pid=${pid}` : ""}${defender ? `|${defender.identity}` : ""}${ads?.identity ?? ""}${pa?.identity ?? ""}${dq?.identity ?? ""}${regWriteIdentity(channel, eid, ed)}${objectAccessIdentity(channel, eid, ed)}`.toLowerCase(),
+      `win|${host}|${channel}|${eid}|${accts.join(",")}${isSysmon && accountName ? `|u=${accountName}` : ""}|${pa ? "" : subject}${pid !== undefined ? `|pid=${pid}` : ""}${defender ? `|${defender.identity}` : ""}${ads?.identity ?? ""}${pa?.identity ?? ""}${dq?.identity ?? ""}${regWriteIdentity(channel, eid, ed)}${objectAccessIdentity(channel, eid, ed, normalizedTimestamp)}`.toLowerCase(),
     ...(sha256 ? { sha256 } : {}),
     ...(md5 ? { md5 } : {}),
     ...(imagePath ? { path: imagePath } : regWritePath(channel, eid, ed)), // 4657: the written key (#1670)

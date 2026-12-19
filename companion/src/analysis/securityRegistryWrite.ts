@@ -7,6 +7,8 @@
 // carried by 4656 / 4658 / 4660 / 4663 / 5145 and more; adding it to the shared list would change
 // the description and the aggregation of every one of them.
 
+import { normaliseId, normalisePid } from "./canonicalObjectAccess.js";
+
 type Row = Record<string, unknown>;
 
 const REGISTRY_VALUE_MODIFIED = 4657;
@@ -50,15 +52,46 @@ export function regWriteIdentity(channel: string, eid: number, ed: Row): string 
   return key || value ? `|reg=${JSON.stringify([key, value])}` : "";
 }
 
-// Security 4663 ("An attempt was made to access an object") names the object in ObjectName. With no
-// object in the fold key, reads of a.docx, b.xlsx and c.pdf by one process folded into one counted
-// row that kept only a.docx, and the Sensitive Access panel showed one access (#3919). Repeated
-// reads of the same object still fold.
-const OBJECT_ACCESS = 4663;
+// Security object-access records name the object in ObjectName. With no object in the fold key,
+// reads of a.docx, b.xlsx and c.pdf by one process folded into one counted row that kept only a.docx,
+// and the Sensitive Access panel showed one access (#3919). The handle-request (4656), handle-closed
+// (4658) and object-deleted (4660) records folded the same way, so a real import kept one handle and
+// one delete per account and the panel almost never showed a deletion candidate (#3920). The key now
+// carries what one access is: the object, the process (pid + image), the logon session, the handle
+// and the requested rights — a read and a delete of one object stay apart, and an identical repeat
+// on the same object, handle and process still folds. A 4660 names no object, and one process that
+// deletes several files in a row usually gets the same handle value back each time, so a 4660 also
+// carries its time: separate deletes stay apart, a duplicate of one record still folds.
+// A 5145 share check has no process or handle; it carries the uncapped share path and its rights.
+const OBJECT_ACCESS = new Set([4656, 4658, 4660, 4663]);
+const OBJECT_DELETED = 4660;
+const OBJECT_READ = 4663;
+const DELETE_ACCESS = 0x10000;
+function isDeleteMask(mask: string): boolean {
+  const n = Number.parseInt(mask, mask.trim().toLowerCase().startsWith("0x") ? 16 : 10);
+  return Number.isFinite(n) && (n & DELETE_ACCESS) !== 0;
+}
+const SHARE_OBJECT_CHECK = 5145;
 
-/** Uncapped object identity for a Security 4663's aggregation key; "" for any other event. */
-export function objectAccessIdentity(channel: string, eid: number, ed: Row): string {
-  if (eid !== OBJECT_ACCESS || !SECURITY_LOG.test(channel.trim())) return "";
-  const name = field(ed, "ObjectName");
-  return name ? `|obj=${JSON.stringify(name)}` : "";
+/** Uncapped identity of one object access for the aggregation key; "" for any other event. */
+export function objectAccessIdentity(channel: string, eid: number, ed: Row, at = ""): string {
+  if (!SECURITY_LOG.test(channel.trim())) return "";
+  const mask = normaliseId(field(ed, "AccessMask")) ?? field(ed, "AccessMask");
+  const logon = normaliseId(field(ed, "SubjectLogonId")) ?? "";
+  if (eid === SHARE_OBJECT_CHECK) {
+    const share = [field(ed, "ShareName"), field(ed, "ShareLocalPath"), field(ed, "RelativeTargetName")];
+    return `|share=${JSON.stringify([...share, mask, logon])}`;
+  }
+  if (!OBJECT_ACCESS.has(eid)) return "";
+  const pid = normalisePid(field(ed, "ProcessId"));
+  // A non-delete 4663 leaves the handle out: every open of a file gets a new handle, and keying on it
+  // would give one forensic row per open. A DELETE access keeps it, so the deletion pairing can join
+  // its 4656 / 4660 (#3920).
+  const handle =
+    eid === OBJECT_READ && !isDeleteMask(mask)
+      ? ""
+      : (normaliseId(field(ed, "HandleId")) ?? field(ed, "HandleId"));
+  const parts = [field(ed, "ObjectName"), pid ?? "", field(ed, "ProcessName"), logon, handle, mask];
+  // JSON-encoded so an object name holding the delimiter cannot make two accesses collide.
+  return `|obj=${JSON.stringify(eid === OBJECT_DELETED ? [...parts, at] : parts)}`;
 }

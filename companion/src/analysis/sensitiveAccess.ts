@@ -24,7 +24,8 @@ import {
 export const OBJECTS_PER_LOCATION_MAX = 500;
 export const NAMED_MAX = 20;
 const PIVOT_WINDOW_MS = 60 * 60_000;
-const DELETE_WINDOW_MS = 5 * 60_000;
+/** How long after a DELETE access a 4660 on the same handle still reads as its deletion (no 4658 held). */
+export const DELETE_WINDOW_MS = 5 * 60_000;
 const COLLECTION_OBJECTS = 10;
 const COLLECTION_WINDOW_MS = 15 * 60_000;
 const ARCHIVE = /\.(zip|7z|rar|cab|tar|gz|tgz)$/i;

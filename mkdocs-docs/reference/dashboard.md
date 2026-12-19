@@ -2105,6 +2105,14 @@ rows by the same process GUID within 60 minutes after a data read — subsequent
 process, never "staged" or "transferred". A *deletion candidate* is a 4660 with the same host,
 pid, logon id and handle within five minutes of a DELETE access.
 
+**Which handle rows reach the panel.** A 4656 or 4660 is graded Info on its own, so it stays in the
+super-timeline. On import, the 4656 and 4660 that share host, pid, logon id and handle with a
+DELETE access (access mask holds `0x10000`) from the same import are graded Low, and so reach the
+forensic timeline: the last 4656 before the access, and each 4660 up to five minutes after it,
+until the handle is opened or closed again (a reused handle value is not paired). Every other 4656
+and 4660 stays Info. Each object access is kept as its own row by object, process, logon session,
+handle and access mask; only an identical repeat is counted on one row.
+
 **Collection shapes.** One candidate instance reading ten or more distinct evidenced files within
 15 minutes — an indexer, a backup, an AV scan or a collection: the record does not say which,
 and no image name is trusted to decide. The facet reads *indeterminate* when unread rows overlap

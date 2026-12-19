@@ -127,13 +127,15 @@ describe("Security 4657 with no rendered message (#1670)", () => {
 });
 
 describe("other events that carry ObjectName are unchanged (#1670)", () => {
-  it("a 4663 keeps its description and its aggregation key", () => {
+  it("a 4663 keeps its description and takes no registry identity", () => {
     const one = mapped(security(4663, { ...ACCOUNT, ObjectName: `${RUN}`, AccessMask: "0x2" }));
     const two = mapped(security(4663, { ...ACCOUNT, ObjectName: "C:\\secret.txt", AccessMask: "0x2" }));
     expect(one.description).not.toContain("ObjectName");
     expect(one.path).toBeUndefined();
-    expect(one.aggKey).toBe(two.aggKey);
+    // #3919 / #3920: the object-access identity, not the 4657 one, keeps two objects apart.
+    expect(one.aggKey).not.toBe(two.aggKey);
     expect(one.aggKey).not.toContain("|reg=");
+    expect(one.aggKey).toContain("|obj=");
   });
 
   it("the helpers are inert off Security 4657", () => {

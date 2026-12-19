@@ -1078,6 +1078,7 @@
     "kerberoastChain.ts": "analysis/findings",
     "sensitiveAccess.ts": "analysis/findings",
     "accessIndexes.ts": "analysis/findings",
+    "deletionHandleGrade.ts": "analysis/findings",
     "sensitiveLocation.ts": "analysis/findings",
     "servedLocation.ts": "analysis/findings",
     "remediationRun.ts": "analysis/workflow",
