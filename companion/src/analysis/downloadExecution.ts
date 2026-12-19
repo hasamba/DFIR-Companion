@@ -461,10 +461,10 @@ function preface<T extends TimelineEventShape>(mark: Indexed<T>, matches: Match<
 // ───────────────────────────── the stream → command line pass ─────────────────────────────
 
 // A `file.ext:stream` token: the part before the colon is a path or file name ending in an
-// extension — never a lone drive letter — and the part after is a stream name. Linear: each
-// class is distinct from its neighbours.
+// extension — never a lone drive letter — and the part after is a stream name. Linear: the
+// name is one atomic run (`(?=(…+))\2`) whose `.ext` tail a lookbehind checks (#3879).
 const STREAM_REF =
-  /(?:^|[\s"'=,(])((?:[A-Za-z]:\\|\\\\|\.{1,2}\\)?[^\s"'<>|:*?]*?[^\s"'<>|:*?\\]+\.[A-Za-z0-9]{1,8}):([A-Za-z0-9_$.\-{}]{1,255})(?=[\s"',)]|$)/g;
+  /(?:^|[\s"'=,(])((?:[A-Za-z]:\\|\\\\|\.{1,2}\\)?(?!\.[A-Za-z0-9]{1,8}:)(?=([^\s"'<>|:*?]+))\2(?<=[^\s"'<>|:*?\\]\.[A-Za-z0-9]{1,8})):([A-Za-z0-9_$.\-{}]{1,255})(?=[\s"',)]|$)/g;
 
 export interface StreamReference {
   file: string;
@@ -481,7 +481,7 @@ export function streamReferences(commandLine: string): StreamReference[] {
   let m: RegExpExecArray | null;
   while ((m = STREAM_REF.exec(text)) && out.length < REFERENCES_PER_COMMAND_MAX) {
     const file = m[1];
-    const stream = m[2].replace(/[.,;]+$/, "");
+    const stream = m[3].replace(/[.,;]+$/, "");
     if (!stream || /^[A-Za-z]$/.test(file)) continue;
     out.push({ file, stream, absolute: /^(?:[A-Za-z]:\\|\\\\)/.test(file) });
   }
