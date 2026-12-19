@@ -32,7 +32,7 @@ async function fakeIris(): Promise<FakeIris> {
 }
 
 // Calls one push makes against the fake IRIS below before it stops.
-const IRIS_CALLS_PER_PUSH = 7;
+const IRIS_CALLS_PER_PUSH = 4;
 
 let dir: string;
 let sets: ServerSetStore;
@@ -79,9 +79,10 @@ describe("IRIS and Timesketch routes use the case's own server set", () => {
       request(app).post("/cases/c1/push/iris").send({}),
       request(app).post("/cases/c2/push/iris").send({}),
     ]);
-    // One push makes exactly 7 IRIS calls against this fake (the legacy-name lookup, case
-    // create/lookup and the type maps) before the fake's empty answers stop it with a 502. Each
-    // server must see exactly its own push's calls, all carrying its own key.
+    // One push makes exactly 4 IRIS calls against this fake (the legacy-name lookup and case
+    // create/lookup) before the fake's answer with no case id stops it with a 502 (#3900: a create
+    // that returns no id is an error, not a push to case NaN). Each server must see exactly its own
+    // push's calls, all carrying its own key.
     await vi.waitFor(() => {
       expect(a.auths).toHaveLength(IRIS_CALLS_PER_PUSH);
       expect(b.auths).toHaveLength(IRIS_CALLS_PER_PUSH);
