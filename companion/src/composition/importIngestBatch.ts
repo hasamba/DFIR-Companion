@@ -109,7 +109,7 @@ export interface DropBatchRequest {
   files: BatchFile[];
   /** Bytes on disk, summed — sizes the import memory guard. */
   bytes: number;
-  /** A text batch member's copy is stored: the drop sweep records it, so a retry reuses it (#3894). */
+  /** A batch member's copy is stored (text #3894, gzip #3895): the drop sweep records it, so a retry reuses it. */
   onStored?: (relpath: string, copy: DropStoredCopy) => Promise<void>;
 }
 
@@ -398,6 +398,8 @@ export function createDiskBatchIngest(deps: DiskBatchDeps): DiskBatchIngest {
         rows: 0,
         bytes: saved.bytes,
       });
+      // Recorded on the drop sweep's crash guard: a member retried after a restart reuses this copy (#3895).
+      await batch.onStored?.(file.relpath, { name: storedName, seq, importedAt, sha256: saved.sha256 });
       const hooks = batchHooks(caseId, storedName, own, collect);
       await runDiskImport(diskCtx, batch.kind, caseId, saved.path, storedName, {
         label: storedName,

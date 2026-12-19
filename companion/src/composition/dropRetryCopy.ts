@@ -18,9 +18,9 @@
  *
  * Covers the text read whole (the one-file path most drop imports take), a file streamed from disk
  * (composition/dropStreamed.ts — hashed by streaming, never read whole, #3894) and a member of a
- * small-file text batch (its copy is recorded as the batch stores it; a member with an unreturned
- * start retries one by one, through the text path above, #3894). The gzip CloudTrail disk batch still
- * stores a new copy on a retry.
+ * small-file batch (its copy is recorded as the batch stores it; a member with an unreturned start
+ * retries one by one — a text member through the text path above, #3894, a gzip CloudTrail member
+ * through the streamed path, #3895).
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";

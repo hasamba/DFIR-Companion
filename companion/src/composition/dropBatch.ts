@@ -173,11 +173,11 @@ export async function runDropSweep(ready: readonly DropFileStat[], deps: DropSwe
       work.unshift(...head.files.map((file): DropWorkItem => ({ type: "solo", file })));
       continue;
     }
-    if (head.mode === "text" && (await textBatchHasUnreturnedStart(d, head.files))) {
+    if (await batchHasUnreturnedStart(d, head.files)) {
       work.unshift(...head.files.map((file): DropWorkItem => ({ type: "solo", file })));
       continue;
     }
-    const guard = head.mode === "text" ? d.inFlight : undefined;
+    const guard = d.inFlight;
     let started = false;
     let recorded = false;
     const request: DropBatchRequest = {
@@ -197,8 +197,9 @@ export async function runDropSweep(ready: readonly DropFileStat[], deps: DropSwe
     };
     let r: DiskBatchResult;
     try {
-      // A text batch's members count their starts once the batch holds the case's import section
-      // (#3685), like a single file: a batch queued behind an import that kills the server is not blamed.
+      // A batch's members (text and gzip, #3895) count their starts once the batch holds the case's
+      // import section (#3685), like a single file: a batch queued behind an import that kills the
+      // server is not blamed.
       r = guard
         ? await runImportAttempt(
             async () => {
@@ -243,15 +244,12 @@ export async function runDropSweep(ready: readonly DropFileStat[], deps: DropSwe
 }
 
 /**
- * The crash-loop guard for a text batch (#3676, composition/dropInFlight.ts): true when a member
- * has a start that never returned — the run then imports one by one, where the guard refuses only
- * the file that keeps stopping the server. The members' starts are counted once the batch is
- * granted the import section (#3685).
+ * The crash-loop guard for a batch, text (#3676) or gzip (#3895) (composition/dropInFlight.ts): true
+ * when a member has a start that never returned — the run then imports one by one, where the guard
+ * refuses only the file that keeps stopping the server. The members' starts are counted once the
+ * batch is granted the import section (#3685).
  */
-async function textBatchHasUnreturnedStart(
-  d: DropSweepDeps,
-  files: readonly DropFileStat[],
-): Promise<boolean> {
+async function batchHasUnreturnedStart(d: DropSweepDeps, files: readonly DropFileStat[]): Promise<boolean> {
   const guard = d.inFlight;
   if (!guard?.started) return false;
   for (const f of files) if (await guard.started(d.caseId, f.relpath, f)) return true;

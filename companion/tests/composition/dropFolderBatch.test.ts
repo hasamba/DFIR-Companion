@@ -63,17 +63,18 @@ async function seed(
   const textLock = opts.lock ?? new ImportLock();
   const batches: DropBatchRequest[] = [];
   const dropBatch: DiskBatchIngest = {
-    ingestDiskBatch: vi.fn(
-      async (_caseId: string, req: DropBatchRequest, onFileDone: (r: string) => void) => {
-        batches.push(req);
+    ingestDiskBatch: vi.fn(async (caseId: string, req: DropBatchRequest, onFileDone: (r: string) => void) => {
+      batches.push(req);
+      // Like the real disk batch: its work runs inside the case's import section (#3895).
+      return textLock.runSized(caseId, { incomingBytes: req.bytes }, async () => {
         const r = behaviour(req);
         for (const x of r.results) {
           order.push(`batch:${x.relpath}`);
           onFileDone(x.relpath);
         }
         return r;
-      },
-    ),
+      });
+    }),
     recoverDropBatch: vi.fn(async () => {}),
     ...(opts.text
       ? {
@@ -309,6 +310,40 @@ describe("drop folder hands runs of small uncompressed text files to a text batc
       },
     });
     expect([...s.order].sort()).toEqual(["solo:a1.jsonl", "solo:a2.jsonl", "solo:a3.jsonl"]);
+  });
+
+  it("a gzip batch with a member whose earlier import never returned imports one by one (#3895)", async () => {
+    const s = await seed({ "b1.json.gz": ct(1), "b2.json.gz": ct(2), "b3.json.gz": ct(3) }, allOk, {
+      before: async (store, dropDir) => {
+        const st = await stat(join(dropDir, "b2.json.gz"));
+        await mkdir(store.stateDir("c1"), { recursive: true });
+        await writeFile(
+          join(store.stateDir("c1"), "drop-inflight.json"),
+          JSON.stringify({
+            entries: [{ relpath: "b2.json.gz", size: st.size, mtimeMs: st.mtimeMs, starts: 1 }],
+          }),
+        );
+      },
+    });
+    expect(s.batches).toHaveLength(0);
+    expect([...s.order].sort()).toEqual(["solo:b1.json.gz", "solo:b2.json.gz", "solo:b3.json.gz"]);
+  });
+
+  it("a gzip batch counts a start for each member and clears it when the batch returns (#3895)", async () => {
+    let during = "";
+    let stateDir = "";
+    const s = await seed(
+      { "b1.json.gz": ct(1), "b2.json.gz": ct(2) },
+      (req) => {
+        during = readFileSync(join(stateDir, "drop-inflight.json"), "utf8");
+        return allOk(req);
+      },
+      { before: async (store) => void (stateDir = store.stateDir("c1")) },
+    );
+    expect(s.order).toEqual(["batch:b1.json.gz", "batch:b2.json.gz"]);
+    expect(during).toContain("b1.json.gz");
+    expect(during).toContain("b2.json.gz");
+    expect(existsSync(join(stateDir, "drop-inflight.json"))).toBe(false);
   });
 
   it("a text batch that fails after it started is never started again: finished files stay imported, the rest goes one by one (#3715)", async () => {
