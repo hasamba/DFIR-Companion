@@ -157,14 +157,28 @@ describe("velo-temp-artifacts routes", () => {
     expect(server.programs.some((p) => p.includes("artifact_delete"))).toBe(false);
   });
 
-  it("501 without Velociraptor in the set, 409 for an unknown set, 501 without the registry", async () => {
+  it("501 without Velociraptor in the set, 404 for an unknown set, 501 without the registry", async () => {
     const noVelo = sets.create({ name: "IrisOnly", iris: { url: "https://iris.example.com", apiKey: "k" } });
     const a = app();
     expect((await request(a).get(`/server-sets/${noVelo.id}/velo-temp-artifacts`)).status).toBe(501);
-    expect((await request(a).get(`/server-sets/nope/velo-temp-artifacts`)).status).toBe(409);
+    const unknown = await request(a).get(`/server-sets/nope/velo-temp-artifacts`);
+    expect(unknown.status).toBe(404);
+    expect(unknown.body).toEqual({ error: "Server set not found." });
     const set = veloSet();
     const bare = createApp(cases, { serverClients: clients(), serverSetStore: sets });
     expect((await request(bare).get(`/server-sets/${set.id}/velo-temp-artifacts`)).status).toBe(501);
+  });
+
+  it("answers 404 for an unknown set on the cleanup too, and deletes nothing (#3874)", async () => {
+    const set = veloSet();
+    const name = await launchFinished(set.id);
+    later();
+    const res = await request(app())
+      .post(`/server-sets/nope/velo-temp-artifacts/cleanup`)
+      .send({ names: [name] });
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "Server set not found." });
+    expect(server.programs.some((p) => p.includes("artifact_delete"))).toBe(false);
   });
 
   it("is global-admin only: policy, and a team-mode member gets 403 (AC 7)", async () => {
