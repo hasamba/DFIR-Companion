@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CrowdStrike search timeout wording** — sub-minute timeouts read in seconds on the server and the Run in Falcon card (closes #3925, closes #3928)
 - **Velociraptor import refusal** — names the buttons the dashboard actually shows (closes #3926)
 - **Audit-log export** — an API edit that omits the name keeps the saved name (closes #3927)
+- **Web Data Exposure, any import order** — file evidence imported after the access log and the served location now promotes the matching fetch (closes #3931)
 - **Support bundle no longer freezes the server** — log redaction yields while it works, and a second request waits for the first (closes #3904)
 - **Cancelled hunts** — a cancelled or deleted bundle hunt shows as cancelled, not pending, in the hunt outcomes (closes #3905)
 - **Evidence-safety banner** — a flagged fragment with a line break can no longer forge a heading in the report (closes #3906)
