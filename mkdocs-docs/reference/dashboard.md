@@ -1835,7 +1835,7 @@ the push. The status line says how many — `2 undated row(s) left out` before a
 
 ## False Positives (Excluded from Analysis)
 
-Everything you have marked as a false positive or known-good. Shows findings, events, and IOCs with their exclusion reason and analyst attribution. Click any item to reinstate it.
+Everything you have marked as a false positive or known-good. Shows findings, events, and IOCs with their exclusion reason and analyst attribution. Click any item to reinstate it. If someone else already reinstated it (another tab or a second analyst), the list refreshes and the status bar says "already un-marked" — nothing is logged and the conclusions are not marked out of date.
 
 Marking an item asks for a **structured reason** (known-good tool / authorized test / detection misfire / duplicate / other) and offers ranked **"find similar items"** suggestions (shared MITRE technique, process, hash, asset, or IOCs) so the same recurring pattern can be dismissed in one pass — deterministic by default, or AI-assisted for less obvious matches. Marking a single IOC can also **one-click-promote** it to the global IOC whitelist so future imports auto-exclude it.
 

@@ -130,7 +130,13 @@ describe("former synthesis triggers only mark the conclusions out of date (#1599
   });
 
   it("undo a dismissal", async () => {
-    const res = await request(app).post("/cases/c1/false-positive/remove").send({ id: "nope" });
+    const mark = await request(app)
+      .post("/cases/c1/false-positive")
+      .send({ kind: "event", ref: "e1", reason: "known-good-tool" });
+    // #3882: remove a marker that exists — an unknown id is now a 404 with no side effect. The
+    // newest reason wins, so the mark's own "false positive marked" is replaced below.
+    const id = (mark.body as Array<{ id: string }>)[0].id;
+    const res = await request(app).post("/cases/c1/false-positive/remove").send({ id });
     expect(res.status).toBe(200);
     await expectOutOfDateAndNoRun("false positive removed");
   });
