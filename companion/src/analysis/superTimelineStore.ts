@@ -2,10 +2,10 @@ import { basename, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { getServerLogger } from "../logging/serverLogger.js";
 import type { CaseStore } from "../storage/caseStore.js";
-import type { EntityPage, EntityQuery } from "./stateStore.js";
 import type { ForensicEvent } from "./stateTypes.js";
 import { caseSqliteWorker, entityFieldFilters, entityIndexName } from "./caseSqliteWorker.js";
-import { INVESTIGATION_DB_FILENAME } from "./stateStore.js";
+import { INVESTIGATION_DB_FILENAME, type EntityPage, type EntityQuery } from "./stateStore.js";
+import { superMigrateDue } from "./superMigrateGate.js";
 import { SuperScanMemo } from "./superTimelineMemo.js";
 import { readSuperWindowPage, type SuperWindowPage, type SuperWindowPageQuery } from "./superWindowPage.js";
 import { abortError } from "./abortable.js";
@@ -264,7 +264,7 @@ export class SuperTimelineStore {
       setAsideMarkers: SET_ASIDE_NOTE_MARKERS,
       setAsideVersion: SET_ASIDE_REGISTRY_VERSION,
     };
-    if (!(await caseSqliteWorker.request<boolean>({ ...message, op: "superMigrateNeeded" }))) return;
+    if (!(await superMigrateDue(message))) return; // #3902: never due in a preview of a fresh case
     const result = await caseSqliteWorker.request<MigrateSuperResult | undefined>({
       ...message,
       held: noCap || this.held(caseId),
