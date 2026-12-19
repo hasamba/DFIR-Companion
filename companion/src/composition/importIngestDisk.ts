@@ -32,6 +32,7 @@ import { streamedImportHint } from "../routes/importWindowsLogStream.js";
 import type { AppOptions } from "./appOptions.js";
 import type { ImportCounts } from "../analysis/importNotification.js";
 import { settleStreamedImport, type StreamedSettleDeps } from "./importIngestSettle.js";
+import type { SettledImport } from "../analysis/servedFetchPromote.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
 
 export interface DiskIngestDeps {
@@ -42,8 +43,8 @@ export interface DiskIngestDeps {
   demoteForensic: (caseId: string, opts?: DemoteOptions) => Promise<ForensicEvent[]>;
   settleDeps: StreamedSettleDeps;
   /** The whitelist / NSRL / deobfuscation auto-marks and the background re-synthesis. */
-  /** `kind`: the batch's import kind, when one kind was imported (#3921 reads it). */
-  afterImport: (caseId: string, kind?: string) => Promise<void>;
+  /** What the import was and added, when known (#3921 reads the kind, #3931 the added rows). */
+  afterImport: (caseId: string, imported?: SettledImport) => Promise<void>;
 }
 
 export interface DiskIngestResult {
@@ -128,6 +129,8 @@ export function createDiskIngest(deps: DiskIngestDeps): IngestDiskFile {
       ...(assetHost ? { assetHost } : {}),
     };
     let disclosure: string[] = [];
+    let added: SettledImport["added"]; // #3931: the settle's added rows, for the served-fetch trigger
+    const sink = (a: SettledImport["added"]) => (added = a);
     const counts = await importLock.runSized(caseId, streamedImportHint(kind, saved.bytes), async () => {
       const baseline = await baselineOf(caseId);
       try {
@@ -143,12 +146,13 @@ export function createDiskIngest(deps: DiskIngestDeps): IngestDiskFile {
           baseline,
           streamMeta,
           superEvictions: base.superEvictions,
+          sink,
         });
       } finally {
         if (options.stateStore) await releaseImportBaseline(options.stateStore, baseline);
       }
     });
-    await deps.afterImport(caseId);
+    await deps.afterImport(caseId, { kind, added });
     return { storedName, ...counts, disclosure };
   }
 

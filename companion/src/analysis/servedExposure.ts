@@ -197,6 +197,18 @@ export function relativeUnderRoot(location: ServedLocation, localPath: string): 
   return file.slice(root.length + 1).replace(/\\/g, "/");
 }
 
+/**
+ * The relative path a row is file evidence for under the location's root, or null: a file reading
+ * (not a web row) on the location's host whose path is below the root. The panel's own test, also
+ * used to decide whether an import added anything the fetch promotion could join (#3931).
+ */
+export function fileEvidenceUnder(location: ServedLocation, e: ForensicEvent): string | null {
+  if (e.canonical?.web || hostKey(e.asset ?? "") !== hostKey(location.host)) return null;
+  const path = e.path ?? e.canonical?.file?.path;
+  if (!path || !isFileReading(e)) return null;
+  return relativeUnderRoot(location, path);
+}
+
 /** A resource's identity under a location, folded by its case policy. */
 export const keyOf = (location: ServedLocation, relative: string) =>
   location.caseInsensitive ? relative.toLowerCase() : relative;
@@ -333,10 +345,8 @@ function exposureFor(
 
   // File rows under the root: a row is charged to the bound only when it IS a file reading.
   for (const e of events) {
-    if (!onHost(e) || e.canonical?.web) continue;
-    const path = e.path ?? e.canonical?.file?.path;
-    if (!path || !isFileReading(e)) continue;
-    const relative = relativeUnderRoot(location, path);
+    if (!onHost(e)) continue;
+    const relative = fileEvidenceUnder(location, e);
     if (relative === null) continue;
     anyFileRow = true;
     if (read.fileRows >= FILE_ROWS_PER_LOCATION_MAX) {

@@ -70,6 +70,8 @@ export async function settleStreamedImport(
     streamMeta?: { linesIn?: number; streamDisclosure?: string[] };
     /** What this import's batched runs said the cap dropped (#2816) — the same tally its base carried. */
     superEvictions?: SuperEvictionTally;
+    /** Handed the settle's added-rows reader, for the served-location fetch trigger (#3931). */
+    sink?: (added: () => Promise<readonly ForensicEvent[]>) => void;
   },
 ): Promise<StreamedSettled> {
   const { options } = deps;
@@ -79,6 +81,7 @@ export async function settleStreamedImport(
   const settled = await settleImportOrRecover(settleDeps, target, args.baseline, args.storedName);
   if (!settled) return counts;
   counts.counts = countsFromSettled(settled); // the post-tagger, post-demote diff (#2982)
+  args.sink?.(settled.addedEvents);
   try {
     const { timelineDiff: tDiff, iocsDiff: iDiff } = settled;
     counts.addedEvents = tDiff.added.length;

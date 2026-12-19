@@ -93,7 +93,7 @@ import type { DropIngestBinary } from "./dropRetryCopy.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
 import { extractionProgress, withEvidenceJob } from "./evidenceJob.js";
 import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
-import { promoteServedFetchesAfterImport } from "../analysis/servedFetchPromote.js";
+import { promoteServedFetchesAfterImport, type SettledImport } from "../analysis/servedFetchPromote.js";
 export type { DropToolRun, ModelCallHooks, StreamedIngestResult } from "../routes/context.js";
 
 export interface ImportIngest {
@@ -546,7 +546,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     withIngestAdmission(store.casesRoot, caseId, () => ingestMacLoginItemAdmitted(caseId, ...rest), statusOf);
 
   // The tail every streamed ingest shares: known-good auto-marks BEFORE re-synthesis, like /import.
-  async function autoMarkAndResynthesize(caseId: string, kind?: string): Promise<void> {
+  async function autoMarkAndResynthesize(caseId: string, imported: SettledImport = {}): Promise<void> {
     try {
       const wl = await applyWhitelistToCase(caseId);
       if (wl.added > 0) logLine(`[whitelist] ${caseId} auto-marked ${wl.added} pushed IOC(s) legitimate`);
@@ -569,8 +569,8 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     } catch {
       /* non-fatal */
     }
-    // #3921: an access log on a case with served locations brings up its listed fetches at Low.
-    await promoteServedFetchesAfterImport(options, caseId, kind);
+    // #3921/#3931: an access log, or file evidence under a declared root, brings up listed fetches at Low.
+    await promoteServedFetchesAfterImport(options, caseId, imported);
     resynthesizeInBackground(caseId);
   }
 
@@ -627,6 +627,8 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
       // ingest and the Velociraptor monitors all land here, none of them passes through the job queue,
       // and any of them writing inside another import's section would be counted as that import's own
       // work (and swept into its undo checkpoint). See analysis/importLock.ts.
+      let added: SettledImport["added"]; // #3931: the settle's added rows, for the served-fetch trigger
+      const sink = (a: SettledImport["added"]) => (added = a);
       const sized = windowsLogWholeReadHint(kind, text.length); // a whole SIEM / EVTX XML text: charged by size (#2823)
       const counts = await importLock.runSized(caseId, sized, async () => {
         const baseline = await baselineOf(caseId);
@@ -657,9 +659,9 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         await recordImportRows(store, caseId, seq, debug.summary().counts); // #2790
         options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
         // The one seam (routes/importSettle.ts): dual-write, tag, demote, diff post-demote.
-        return settleStreamedImport(settleDeps, { caseId, kind, storedName, baseline, superEvictions });
+        return settleStreamedImport(settleDeps, { caseId, kind, storedName, baseline, superEvictions, sink });
       }
-      await autoMarkAndResynthesize(caseId, kind);
+      await autoMarkAndResynthesize(caseId, { kind, added });
       return { storedName, ...counts, analyzed: true }; // the settled counts travel on (#2982)
     });
   }

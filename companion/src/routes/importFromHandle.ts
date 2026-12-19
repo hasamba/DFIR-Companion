@@ -346,8 +346,8 @@ export async function importFromHandle(
         } catch {
           /* non-fatal */
         }
-        // #3921: an access log on a case with served locations brings up its listed fetches at Low.
-        await promoteServedFetchesAfterImport(options, caseId, kind);
+        // #3921/#3931: an access log, or file evidence under a declared root, brings up listed fetches at Low.
+        await promoteServedFetchesAfterImport(options, caseId, { kind, added: settled?.addedEvents });
         if (job) await options.jobManager?.finish(job.jobId);
         outcome.finished();
         resynthesizeInBackground(caseId);

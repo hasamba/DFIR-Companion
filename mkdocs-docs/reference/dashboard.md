@@ -1998,18 +1998,18 @@ import it with the web server declared as its host (the `assetHost` field of the
 
 **Successful fetches of listed resources are brought up for you.** An access log grades a 200 as
 Info, so it lands in the super-timeline only and this panel, which reads the forensic timeline,
-would never see it. When you declare a served location — and again whenever an access log is
-imported on a case that has one — the declared host's successful fetches (2xx) of the resources this panel
+would never see it. When you declare a served location — and again whenever an access log, or
+file evidence under the declared root on that host, is imported on a case that has one — the declared host's successful fetches (2xx) of the resources this panel
 lists (paths with file evidence under the root) are promoted into the forensic timeline at Low.
 Each one carries `[served location: <host> <prefix>]`, and the case timeline gets a note saying how
 many were promoted. Nothing else comes up: a request for a path with no file evidence, a directory
 request, an error or a 304 stays in the super-timeline, so declaring `/` does not pull in ordinary
 site traffic. At most 200 rows come up per declaration or import (one fetch of every resource
 before a second of any); when that cap or a search limit left fetches behind, the location says
-"promoted N of M" with the reason, and the next access-log import or a re-declaration brings up
-the rest. Declaring the same location again promotes nothing twice. File evidence imported after the
-log and the declaration does not trigger it: delete the location and declare it again to bring
-those fetches up.
+"promoted N of M" with the reason, and the next such import or a re-declaration brings up the rest.
+Declaring the same location again, or importing again, promotes nothing twice. The order does not
+matter: file evidence imported after the access log and the declaration brings up those fetches
+when it is imported.
 
 **What the rows establish, per resource under the root, stage by stage:**
 
