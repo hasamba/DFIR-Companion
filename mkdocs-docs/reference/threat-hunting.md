@@ -329,7 +329,10 @@ first 20 matches into the timeline. It tests the fields the stored events keep: 
 Every field the rule reads gets one line: how many events carry it, "no event in this case keeps
 it" (for example `ParentImage` on rows that keep only the parent's name), or "not checkable here"
 for a field the stored events do not keep. A row that depends on a field that is not checkable is
-counted as undecided, never as a match or a miss. Keyword lists and other categories are refused.
+counted as undecided, never as a match or a miss. A row is also counted as undecided when one of
+the rule's regular expressions or wildcard values takes too long on its long text (for example
+`*temp*x*evil.exe` against a 16 KB command line); after three such rows the rule stops trying its slow
+expressions on long text for a while. Keyword lists and other categories are refused.
 The scan stops at 200,000 events and says so when it does.
 
 **A live-only rule is a snapshot, and the Hunting Profile knows it.** The network, file and

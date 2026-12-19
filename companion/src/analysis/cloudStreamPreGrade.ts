@@ -11,7 +11,8 @@
 // tagger, exactly as for any other import. Raise-only, union-only: applyToForensicEvent's rules.
 
 import type { CompiledRuleset } from "./taggerRules.js";
-import { matchEvent } from "./taggerRules.js";
+import { createRegexTimeoutTracker } from "./guardedRegex.js";
+import { matchEventGuarded } from "./taggerRules.js";
 import { raiseSeverity } from "./tagger.js";
 import { SEVERITY_RANK, type ForensicEvent, type Severity } from "./stateTypes.js";
 import type { MappedEvent } from "./siemImport.js";
@@ -67,6 +68,8 @@ export function createPreGrader(ruleset: CompiledRuleset | null): PreGrader {
   // The most severe grade any rule sets: a row already at or above it cannot be raised.
   const topRank = Math.min(...rules.map((r) => SEVERITY_RANK[r.severity!]));
   const labPaths = labSetupPaths();
+  // A rule whose regex keeps running out of time on long rows stops grading this stream (#3903).
+  const timeouts = createRegexTimeoutTracker();
   const gradeOne = (m: MappedEvent): MappedEvent => {
     if (!rules.length || SEVERITY_RANK[m.severity] <= topRank) return m;
     if (m.origin === "collector" || keepsVendorGrade(m)) return m;
@@ -75,7 +78,10 @@ export function createPreGrader(ruleset: CompiledRuleset | null): PreGrader {
     const mitre = [...m.mitre];
     for (const rule of rules) {
       if (SEVERITY_RANK[rule.severity!] >= SEVERITY_RANK[severity]) continue;
-      if (!matchEvent(event, rule)) continue;
+      if (timeouts.skipped(rule.id)) continue;
+      const verdict = matchEventGuarded(event, rule);
+      if (verdict === "timeout") timeouts.record(rule.id);
+      if (verdict !== true) continue;
       severity = raiseSeverity(severity, rule.severity);
       for (const t of rule.mitre) if (!mitre.includes(t)) mitre.push(t);
     }

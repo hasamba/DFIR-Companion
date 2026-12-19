@@ -14,6 +14,7 @@
 import { createHash } from "node:crypto";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { stringTest, type SigmaFieldResolver } from "./sigmaMatch.js";
+import { isRegexTimeout, newRegexStrikes } from "./guardedRegex.js";
 
 type Row = Record<string, unknown>;
 
@@ -115,8 +116,22 @@ export function compileSigmaExclusions(
   byRule: ReadonlyMap<string, readonly SigmaExclusionSpec[]>,
 ): Map<string, CompiledSigmaExclusion[]> {
   return new Map(
-    [...byRule].map(([id, specs]) => [id, specs.map((s) => ({ ...s, test: stringTest(s.value, "exact") }))]),
+    [...byRule].map(([id, specs]) => [
+      id,
+      specs.map((s) => ({ ...s, test: stringTest(s.value, "exact", newRegexStrikes()) })),
+    ]),
   );
+}
+
+// A wildcard exclusion whose regex runs out of time on a long value does not exclude: the hit stays,
+// as it does for a truncated lookup (#3903).
+function excludes(x: CompiledSigmaExclusion, value: string): boolean {
+  try {
+    return x.test(value);
+  } catch (error) {
+    if (isRegexTimeout(error)) return false;
+    throw error;
+  }
 }
 
 /** True only when a retained, complete value of some exclusion's field passes its test. */
@@ -129,6 +144,6 @@ export function isSigmaExcluded(
   return exclusions.some((x) => {
     const lookup = resolve(record, x.field);
     if (lookup.incomplete) return false;
-    return lookup.values.some((v) => v !== null && x.test(v));
+    return lookup.values.some((v) => v !== null && excludes(x, v));
   });
 }

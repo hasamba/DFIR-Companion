@@ -12,6 +12,7 @@
 // Import-time Sigma rewrites a matched row's description to start with its own head; matchEvent()
 // also judges the row with that head removed, so importer-anchored rules still fire (#2350).
 
+import { createGuardedRegex, isRegexTimeout, type GuardedRegex } from "./guardedRegex.js";
 import { checkRegexSafety } from "./regexSafety.js";
 import { splitSigmaOverlay } from "./sigmaOverlay.js";
 import { z } from "zod";
@@ -48,8 +49,9 @@ const ARRAY_SET = new Set<string>(ARRAY_FIELDS);
 const NUMBER_SET = new Set<string>(NUMBER_FIELDS);
 
 // Per-field character cap on the text a condition scans. `message` can hold an entire PowerShell
-// ScriptBlock; capping bounds both regex cost (ReDoS safety, alongside the "no nested quantifiers"
-// discipline in tradecraftRules.ts) and needless work on pathological inputs.
+// ScriptBlock; capping bounds needless work on pathological inputs. It does NOT bound regex cost:
+// two inner wildcards backtrack polynomially and take seconds on 16 KB, so regex conditions run
+// under the time guard in guardedRegex.ts (#3903).
 export const FIELD_SCAN_CAP = 16_384;
 
 export const SEVERITIES: readonly Severity[] = ["Critical", "High", "Medium", "Low", "Info"];
@@ -140,7 +142,7 @@ export type RawRuleset = z.infer<typeof rawRulesetSchema>;
 type Operator =
   | { kind: "contains"; needles: string[] } // lowercased
   | { kind: "equals"; needles: string[] } // lowercased
-  | { kind: "regex"; re: RegExp }
+  | { kind: "regex"; re: GuardedRegex }
   | { kind: "exists"; want: boolean };
 
 interface CompiledCondition {
@@ -174,7 +176,7 @@ function compileCondition(c: z.infer<typeof rawConditionSchema>): CompiledCondit
     op = { kind: "contains", needles: asList(c.contains).map((s) => s.toLowerCase()) };
   else if (c.equals !== undefined)
     op = { kind: "equals", needles: asList(c.equals).map((s) => s.toLowerCase()) };
-  else if (c.regex !== undefined) op = { kind: "regex", re: new RegExp(c.regex, c.flags) };
+  else if (c.regex !== undefined) op = { kind: "regex", re: createGuardedRegex(c.regex, c.flags) };
   else op = { kind: "exists", want: c.exists ?? true };
   return { field: c.field, op };
 }
@@ -252,9 +254,9 @@ function conditionMatches(event: ForensicEvent, cond: CompiledCondition): boolea
       });
     }
     case "regex": {
+      // The guard resets lastIndex before each test and throws RegexTimeoutError when a long
+      // value runs out of time; matchEventGuarded catches it for the whole rule (#3903).
       const re = cond.op.re;
-      // Reset lastIndex defensively in case a global flag was supplied.
-      re.lastIndex = 0;
       return values.some((v) => re.test(v));
     }
   }
@@ -290,9 +292,23 @@ function sigmaBaseView(event: ForensicEvent): ForensicEvent | null {
  * (`^AWS …`, `^Entra audit:`) keep matching; a rule anchored on `^Sigma` still matches the stored row.
  */
 export function matchEvent(event: ForensicEvent, rule: CompiledRule): boolean {
-  if (matchesView(event, rule)) return true;
-  const base = sigmaBaseView(event);
-  return base !== null && matchesView(base, rule);
+  return matchEventGuarded(event, rule) === true;
+}
+
+/**
+ * matchEvent, telling a regex that ran out of time apart from a plain non-match (#3903). A timeout
+ * makes the WHOLE rule not fire for this event — it is never read as a `false` condition, which
+ * inside `none:` would turn it into a match — and the other view is not tried.
+ */
+export function matchEventGuarded(event: ForensicEvent, rule: CompiledRule): boolean | "timeout" {
+  try {
+    if (matchesView(event, rule)) return true;
+    const base = sigmaBaseView(event);
+    return base !== null && matchesView(base, rule);
+  } catch (error) {
+    if (isRegexTimeout(error)) return "timeout";
+    throw error;
+  }
 }
 
 /** Every field a rule's conditions reference, once each, in first-seen order (all → any → none). */

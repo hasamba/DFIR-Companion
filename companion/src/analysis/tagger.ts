@@ -8,7 +8,14 @@
 // a tagger rule can never remove a technique or downgrade a severity the AI assigned.
 
 import type { ForensicEvent, Severity } from "./stateTypes.js";
-import { hasFieldValue, matchEvent, ruleFields, SEVERITIES, type CompiledRuleset } from "./taggerRules.js";
+import { createRegexTimeoutTracker } from "./guardedRegex.js";
+import {
+  hasFieldValue,
+  matchEventGuarded,
+  ruleFields,
+  SEVERITIES,
+  type CompiledRuleset,
+} from "./taggerRules.js";
 import { withClrUsageLogNote } from "./clrUsageLogNote.js";
 import { capLabSetupSeverity, labSetupOf } from "./labSetupTransfer.js";
 import { keepsVendorGrade } from "./vendorGrade.js";
@@ -24,6 +31,11 @@ export interface RuleMatch {
   severity?: Severity;
   eventIds: string[];
   matched: number;
+  /**
+   * Events on which the rule's regex ran out of time (#3903), set only when > 0. The rule did not
+   * fire on them; at GUARDED_REGEX_MAX_TIMEOUTS it was skipped for the rest of the pass.
+   */
+  timedOut?: number;
 }
 
 /** Aggregated proposal for one event across every rule that matched it. */
@@ -101,10 +113,16 @@ export function createTaggerAccumulator(ruleset: CompiledRuleset, sampleSize = 0
   const byEvent = new Map<string, { res: EventTagResult; tagSeen: Set<string>; mitreSeen: Set<string> }>();
   const idsByRule = ruleset.rules.map((): string[] => []);
   const sample: ForensicEvent[] = [];
+  // Per pass, never on the rule: the compiled ruleset is cached across loads (taggerStore.ts).
+  const timeouts = createRegexTimeoutTracker();
 
   // One rule against one event: the whole per-pair step, shared by add and addYielding.
   const visit = (rule: CompiledRuleset["rules"][number], ruleIndex: number, event: ForensicEvent): void => {
-    if (!matchEvent(event, rule)) return;
+    const key = String(ruleIndex);
+    if (timeouts.skipped(key)) return;
+    const verdict = matchEventGuarded(event, rule);
+    if (verdict === "timeout") timeouts.record(key);
+    if (verdict !== true) return;
     idsByRule[ruleIndex].push(event.id);
     let slot = byEvent.get(event.id);
     if (!slot) {
@@ -143,16 +161,21 @@ export function createTaggerAccumulator(ruleset: CompiledRuleset, sampleSize = 0
       }
     },
     finish() {
-      const perRule: RuleMatch[] = ruleset.rules.map((rule, ruleIndex) => ({
-        id: rule.id,
-        description: rule.description,
-        view: rule.view,
-        tags: rule.tags,
-        mitre: rule.mitre,
-        severity: rule.severity,
-        eventIds: idsByRule[ruleIndex],
-        matched: idsByRule[ruleIndex].length,
-      }));
+      const timedOut = timeouts.counts();
+      const perRule: RuleMatch[] = ruleset.rules.map((rule, ruleIndex) => {
+        const slow = timedOut.get(String(ruleIndex)) ?? 0;
+        return {
+          id: rule.id,
+          description: rule.description,
+          view: rule.view,
+          tags: rule.tags,
+          mitre: rule.mitre,
+          severity: rule.severity,
+          eventIds: idsByRule[ruleIndex],
+          matched: idsByRule[ruleIndex].length,
+          ...(slow ? { timedOut: slow } : {}),
+        };
+      });
       const perEvent = [...byEvent.values()].map((s) => s.res);
       return { perRule, perEvent, totalMatched: perEvent.length };
     },
