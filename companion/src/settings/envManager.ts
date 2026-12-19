@@ -463,6 +463,9 @@ export async function reloadEnvPrefix(prefix: string): Promise<string[]> {
   return applied;
 }
 
+/** What GET /settings/env shows in place of a set secret. Written back, it means "unchanged" (#3891). */
+export const ENV_SECRET_SENTINEL = "••••••••";
+
 /** Return all .env values; secrets are replaced with the sentinel string. */
 export async function getEnvForSettings(): Promise<Record<string, string>> {
   // Surface legacy DFIR_AI_* vision values under the renamed DFIR_VISION_* keys so an existing
@@ -470,7 +473,7 @@ export async function getEnvForSettings(): Promise<Record<string, string>> {
   const raw = withVisionEnvAliases(parseLines(await readRaw())) as Record<string, string>;
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw)) {
-    out[k] = isSecretKey(k) && v ? "••••••••" : v;
+    out[k] = isSecretKey(k) && v ? ENV_SECRET_SENTINEL : v;
   }
   return out;
 }
@@ -512,9 +515,14 @@ function withEnvWriteLock<T>(run: () => Promise<T>): Promise<T> {
 }
 
 export async function updateEnv(
-  updates: Record<string, string>,
+  requested: Record<string, string>,
   unset: readonly string[] = [],
 ): Promise<void> {
+  // A secret posted back as GET's masked placeholder is the caller echoing what it was shown, not a
+  // new value: keep the stored secret, as the server-set editor does with its own placeholder (#3891).
+  const updates = Object.fromEntries(
+    Object.entries(requested).filter(([key, value]) => !(isSecretKey(key) && value === ENV_SECRET_SENTINEL)),
+  );
   // Fail closed on the record syntax even though the route validates first (#422). This function
   // is exported, and the cost of a caller forgetting is an attacker-authored line in the file the
   // server reads its security configuration from. The allowlist stays the route's business — this
