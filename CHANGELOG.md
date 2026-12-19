@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **False-positive removal** — removing a marker that does not exist answers 404 and changes nothing (closes #3882)
 - **Resumed streamed imports** — the import summary keeps its line count and its truncation disclosure (closes #3883)
 - **Drop-folder retry reuses its copy** — a file retried after a restart reuses the stored copy and the activity line says it resumed (closes #3884)
+- **Drop-folder retry for large and batched files** — streamed files, text batches and compressed cloud-log batches also reuse their stored copy after a restart (closes #3894, closes #3895)
 - **Jira and ServiceNow push** — a non-JSON success page is reported as a failure, never as a ticket with an empty key (closes #3885)
 - **One server per cases folder** — a second server on a cases folder another live server holds refuses to start, in single-user mode too (closes #3886)
 - **Bundle hunt auto-collect after restart** — the collect timer is re-armed from the stored time (closes #3887)
