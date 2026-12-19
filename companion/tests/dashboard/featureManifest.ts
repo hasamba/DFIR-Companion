@@ -766,6 +766,13 @@ export const FEATURES: Feature[] = [
     private: [],
   },
   {
+    // Section height reserve (#3917). Started by restoreCaseFromUrl (dashboard-case-connect.js), not
+    // by the inline script, so it names no initializer.
+    file: "dashboard-section-reserve.js",
+    publish: ["initSectionReserve"],
+    private: ["started"],
+  },
+  {
     // Save as Template. Both controls were bound by assigning the function as a value.
     file: "dashboard-save-template.js",
     initializer: "initSaveTemplate",

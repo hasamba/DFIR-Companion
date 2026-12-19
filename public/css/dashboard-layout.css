@@ -131,6 +131,12 @@ main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; 
   #findings { overflow-x: auto; }
 }
 section { background: var(--bg-elevated); border-radius: 8px; padding: 12px; }
+/* #3917: while a reloaded case fills in, each open section holds the height it settled at last
+   time (dashboard-section-reserve.js), so a section growing late does not move the ones under it.
+   Border-box, because that is the height the script stored. The reserve stands in for the
+   cockpit's viewport-tall loading placeholder (#1791), which would otherwise shrink. */
+main > section[data-height-reserved]:not(.collapsed) { box-sizing: border-box; min-height: var(--section-reserve, 0px); }
+section[data-height-reserved] .now-state.now-loading { min-height: 0; }
 /* Click a section's header to collapse/expand it; state persists across reloads. */
 h2 { margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted);
   cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px; }
