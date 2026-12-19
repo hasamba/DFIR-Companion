@@ -7,7 +7,13 @@ import {
   fieldCoverageHint,
 } from "../analysis/tagger.js";
 import { compileText, TaggerRulesConflictError } from "../analysis/taggerStore.js";
-import { runAndApplyTagger, readTaggerSettings, TAGGER_AUTHOR_PREFIX } from "../analysis/taggerRun.js";
+import {
+  regexTimeoutLines,
+  regexTimeoutSummary,
+  runAndApplyTagger,
+  readTaggerSettings,
+  TAGGER_AUTHOR_PREFIX,
+} from "../analysis/taggerRun.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
 import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
@@ -186,7 +192,7 @@ export function registerTaggerRoutes(app: Express, ctx: RouteContext): void {
         category: "triage",
         action: "tagger-run",
         actor: "tagger",
-        detail: `tagged ${summary.result.totalMatched} event(s), ${summary.tagsWritten} tag(s), ${summary.mutatedCount} severity/MITRE update(s)`,
+        detail: `tagged ${summary.result.totalMatched} event(s), ${summary.tagsWritten} tag(s), ${summary.mutatedCount} severity/MITRE update(s)${regexTimeoutSummary(summary.result)}`,
       });
       await retagTrusted(caseId); // a run can raise a trusted row out of eligibility (#2561)
       return res.status(200).json({
@@ -199,6 +205,7 @@ export function registerTaggerRoutes(app: Express, ctx: RouteContext): void {
           description: r.description,
           matched: r.matched,
           view: r.view,
+          ...(r.timedOut ? { timedOut: r.timedOut } : {}),
         })),
       });
     } catch (err) {
@@ -287,12 +294,20 @@ export function registerTaggerRoutes(app: Express, ctx: RouteContext): void {
         asset: e.asset ?? "",
         description: e.description.slice(0, 200),
       }));
+      // A regex that ran out of time is stated per rule (#3903): those events were not graded by it.
+      const slow = result.perRule.filter((r) => r.timedOut);
+      const timedOut = slow.length
+        ? {
+            timedOut: slow.reduce((n, r) => n + (r.timedOut ?? 0), 0),
+            timedOutNote: regexTimeoutLines(result).join("; "),
+          }
+        : {};
       if (result.totalMatched > 0)
-        return res.status(200).json({ matched: result.totalMatched, scope, sample });
+        return res.status(200).json({ matched: result.totalMatched, scope, sample, ...timedOut });
       const fieldCoverage = coverage.counts();
       const scanned = coverage.scanned();
       const hint = fieldCoverageHint(fieldCoverage, scanned);
-      return res.status(200).json({ matched: 0, scope, sample, fieldCoverage, scanned, hint });
+      return res.status(200).json({ matched: 0, scope, sample, fieldCoverage, scanned, hint, ...timedOut });
     } catch (err) {
       return res.status(400).json({ error: (err as Error).message });
     }

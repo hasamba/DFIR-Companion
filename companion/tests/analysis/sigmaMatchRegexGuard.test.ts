@@ -2,11 +2,18 @@
 // adversary-controlled command lines in the dry-run and the import pass. A slow one is interrupted
 // and answers "incomplete" — never a match, never a non-match — so the dry-run counts the row as
 // undecided and the import pass never grades on it.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseSigmaRule } from "../../src/analysis/sigmaRule.js";
 import { compileSigmaRule, lookupPath, type SigmaTri } from "../../src/analysis/sigmaMatch.js";
 import { compileSigmaExclusions, isSigmaExcluded } from "../../src/analysis/sigmaExclusions.js";
 import { dryRunSigmaText } from "../../src/analysis/sigmaDryRun.js";
+import { buildSigmaRuleSet } from "../../src/analysis/sigmaRuleSet.js";
+import {
+  createSigmaImportGrader,
+  sigmaImportNote,
+  sigmaMatchesFor,
+} from "../../src/analysis/sigmaImportGrade.js";
+import * as serverLogger from "../../src/logging/serverLogger.js";
 import type { HuntEventSource, HuntSourceRequest } from "../../src/analysis/huntQueryExecutor.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { CANONICAL_EVENT_SCHEMA_VERSION, upgradeForensicEvent } from "../../src/analysis/canonicalEvent.js";
@@ -124,5 +131,56 @@ describe("Sigma regex guard (#3903)", () => {
     expect(out.matched).toBe(1);
     expect(out.undecided).toBe(1);
     expect(out.sampleIds).toEqual(["hit"]);
+  });
+});
+
+// #3903 follow-up: on the import pass a slow Sigma regex must never switch a rule off for short
+// rows, and every row it could not decide must be counted where the analyst reads the import.
+describe("Sigma regex guard on the import pass (#3903 follow-up)", () => {
+  const ruleFile = {
+    path: "rules/cloud/aws/cloudtrail/slow.yml",
+    text: [
+      "title: Slow agent rule",
+      "id: 00000000-0000-4000-8000-00000000s10w",
+      "status: test",
+      "author: Example Author",
+      "logsource:",
+      "  product: aws",
+      "  service: cloudtrail",
+      "detection:",
+      "  sel:",
+      "    userAgent|contains: '*temp*x*evil.exe'",
+      "  condition: sel",
+      "level: high",
+      "",
+    ].join("\n"),
+  };
+  const set = () => buildSigmaRuleSet([ruleFile], { release: "r-test", commit: "abc123" });
+
+  it("after three slow long rows a short matching row is still graded", () => {
+    const snapshot = createSigmaImportGrader(set()).snapshot()!;
+    for (let i = 0; i < 4; i++)
+      expect(sigmaMatchesFor(snapshot, "aws-cloudtrail", { userAgent: LONG })).toEqual([]);
+    const hit = sigmaMatchesFor(snapshot, "aws-cloudtrail", { userAgent: "c:\\temp\\a\\x\\evil.exe" });
+    expect(hit.map((r) => r.title)).toEqual(["Slow agent rule"]);
+  });
+
+  it("counts the undecided rows per rule and states them in the import note and the server log", () => {
+    const warn = vi.spyOn(serverLogger, "warnLine").mockImplementation(() => {});
+    try {
+      const snapshot = createSigmaImportGrader(set()).snapshot()!;
+      for (let i = 0; i < 5; i++) sigmaMatchesFor(snapshot, "aws-cloudtrail", { userAgent: LONG });
+      sigmaMatchesFor(snapshot, "aws-cloudtrail", { userAgent: "short and harmless" });
+      const note = sigmaImportNote(snapshot, 0);
+      expect(note).toContain(
+        'Sigma rule "Slow agent rule" [00000000-0000-4000-8000-00000000s10w] stopped on 5 long value(s) (regex too slow) — those rows were not graded by it',
+      );
+      const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("regex too slow"));
+      expect(lines).toHaveLength(1);
+      // A fresh import starts its own count.
+      expect(sigmaImportNote(createSigmaImportGrader(set()).snapshot(), 0)).not.toContain("regex too slow");
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

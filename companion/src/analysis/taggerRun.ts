@@ -10,7 +10,6 @@ import type { NewTag, TagsStore } from "./tags.js";
 import { TAGGER_AUTHOR_PREFIX } from "./superTimeline.js";
 import { runTagger, applyToForensicEvent, type TaggerResult } from "./tagger.js";
 import type { CompiledRuleset } from "./taggerRules.js";
-import { GUARDED_REGEX_MAX_TIMEOUTS } from "./guardedRegex.js";
 import { warnLine } from "../logging/serverLogger.js";
 
 /** Author prefix stamped on every tagger-written tag; `<ruleId>` follows. Defined in superTimeline.ts (#958). */
@@ -56,15 +55,29 @@ export interface RunAndApplyResult {
   mutatedCount: number; // forensic events whose severity/MITRE changed
 }
 
+/**
+ * One plain sentence per rule whose regex ran out of time in this pass (#3903): the events it names
+ * were not graded by that rule, so the analyst must know. Empty when nothing timed out.
+ */
+export function regexTimeoutLines(result: Pick<TaggerResult, "perRule">): string[] {
+  return result.perRule
+    .filter((rule) => rule.timedOut)
+    .map(
+      (rule) =>
+        `rule "${rule.id}" stopped on ${rule.timedOut} long event(s) (regex too slow) — those events were not graded by it`,
+    );
+}
+
+/** The same sentences as a suffix for a run summary / activity line ("" when none). */
+export function regexTimeoutSummary(result: Pick<TaggerResult, "perRule">): string {
+  return regexTimeoutLines(result)
+    .map((line) => `; ${line}`)
+    .join("");
+}
+
 /** One server log line per rule whose regex ran out of time in this pass (#3903). */
 function logRegexTimeouts(caseId: string, result: TaggerResult): void {
-  for (const rule of result.perRule) {
-    if (!rule.timedOut) continue;
-    const skipped = rule.timedOut >= GUARDED_REGEX_MAX_TIMEOUTS ? "; skipped for the rest of this pass" : "";
-    warnLine(
-      `[tagger] ${caseId} rule "${rule.id}" stopped on ${rule.timedOut} event(s): its regex is too slow on long text${skipped}`,
-    );
-  }
+  for (const line of regexTimeoutLines(result)) warnLine(`[tagger] ${caseId} ${line}`);
 }
 
 /**

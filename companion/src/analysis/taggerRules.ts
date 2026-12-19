@@ -12,7 +12,12 @@
 // Import-time Sigma rewrites a matched row's description to start with its own head; matchEvent()
 // also judges the row with that head removed, so importer-anchored rules still fire (#2350).
 
-import { createGuardedRegex, isRegexTimeout, type GuardedRegex } from "./guardedRegex.js";
+import {
+  createGuardedRegex,
+  isRegexTimeout,
+  type GuardedRegex,
+  type GuardedTestOptions,
+} from "./guardedRegex.js";
 import { checkRegexSafety } from "./regexSafety.js";
 import { splitSigmaOverlay } from "./sigmaOverlay.js";
 import { z } from "zod";
@@ -234,7 +239,11 @@ function fieldValues(event: ForensicEvent, field: string): string[] {
   return s.length > 0 ? [s] : [];
 }
 
-function conditionMatches(event: ForensicEvent, cond: CompiledCondition): boolean {
+function conditionMatches(
+  event: ForensicEvent,
+  cond: CompiledCondition,
+  guard?: GuardedTestOptions,
+): boolean {
   const values = fieldValues(event, cond.field);
   switch (cond.op.kind) {
     case "exists":
@@ -257,15 +266,15 @@ function conditionMatches(event: ForensicEvent, cond: CompiledCondition): boolea
       // The guard resets lastIndex before each test and throws RegexTimeoutError when a long
       // value runs out of time; matchEventGuarded catches it for the whole rule (#3903).
       const re = cond.op.re;
-      return values.some((v) => re.test(v));
+      return values.some((v) => re.test(v, guard));
     }
   }
 }
 
-function matchesView(event: ForensicEvent, rule: CompiledRule): boolean {
-  if (!rule.all.every((c) => conditionMatches(event, c))) return false;
-  if (rule.any.length > 0 && !rule.any.some((c) => conditionMatches(event, c))) return false;
-  if (rule.none.some((c) => conditionMatches(event, c))) return false;
+function matchesView(event: ForensicEvent, rule: CompiledRule, guard?: GuardedTestOptions): boolean {
+  if (!rule.all.every((c) => conditionMatches(event, c, guard))) return false;
+  if (rule.any.length > 0 && !rule.any.some((c) => conditionMatches(event, c, guard))) return false;
+  if (rule.none.some((c) => conditionMatches(event, c, guard))) return false;
   return true;
 }
 
@@ -298,13 +307,19 @@ export function matchEvent(event: ForensicEvent, rule: CompiledRule): boolean {
 /**
  * matchEvent, telling a regex that ran out of time apart from a plain non-match (#3903). A timeout
  * makes the WHOLE rule not fire for this event — it is never read as a `false` condition, which
- * inside `none:` would turn it into a match — and the other view is not tried.
+ * inside `none:` would turn it into a match — and the other view is not tried. With `skipLong` (a
+ * rule that struck out this pass) a value long enough to be time-boxed answers "timeout" without
+ * running, while short values are evaluated as always.
  */
-export function matchEventGuarded(event: ForensicEvent, rule: CompiledRule): boolean | "timeout" {
+export function matchEventGuarded(
+  event: ForensicEvent,
+  rule: CompiledRule,
+  guard?: GuardedTestOptions,
+): boolean | "timeout" {
   try {
-    if (matchesView(event, rule)) return true;
+    if (matchesView(event, rule, guard)) return true;
     const base = sigmaBaseView(event);
-    return base !== null && matchesView(base, rule);
+    return base !== null && matchesView(base, rule, guard);
   } catch (error) {
     if (isRegexTimeout(error)) return "timeout";
     throw error;

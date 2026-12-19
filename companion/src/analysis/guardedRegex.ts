@@ -4,9 +4,10 @@ import vm from "node:vm";
  * #3880 / #3903: keep one analyst- or rule-pack-authored regex from blocking the server while it
  * runs against long, adversary-controlled event text (Hunt Workbench, tagger rules, Sigma).
  *
- *  - `compileGuardedRegex` drops a redundant leading/trailing `.*`. For a boolean `test()` on an
- *    unanchored end it changes no result (`.*` can match zero characters), but a leading `.*` adds a
- *    full power of n to the backtracking cost of the rest of the pattern.
+ *  - `compileGuardedRegex` drops a redundant leading/trailing `.*` and shortens a leading/trailing
+ *    `.+` to one `.`. For a boolean `test()` on an unanchored end neither changes a result (`.*` can
+ *    match zero characters; `.+X` matches exactly where `.X` does), but a leading open-ended `.`
+ *    adds a full power of n to the backtracking cost of the rest of the pattern.
  *  - `runRegexWithTimeout` runs one match inside a `vm` script with a timeout, so a slow backtrack is
  *    interrupted instead of running unbounded on the event loop.
  *  - `createGuardedRegex` decides per value whether the vm path is needed. The vm watchdog costs
@@ -18,9 +19,17 @@ import vm from "node:vm";
 export const GUARDED_REGEX_LENGTH = 2_000;
 /** A single-repeat pattern is at worst quadratic: guard it only past this length. */
 export const GUARDED_SINGLE_REPEAT_LENGTH = 4_096;
-/** Time budget for one guarded test (tagger condition / Sigma value). */
+/** Time budget for one guarded test of a pattern with 2+ unbounded repeats (tagger / Sigma). */
 export const GUARDED_REGEX_BUDGET_MS = 50;
-/** A rule whose regex timed out this many times is skipped for the rest of the pass. */
+/**
+ * Time budget for a pattern with ONE unbounded repeat: at worst quadratic, so a realistic long
+ * value must never run out of it, or grading depends on machine load. Measured on an 8-core Linux
+ * machine: the slowest bundled tagger rule takes ~28 ms on a 16 KB encoded ScriptBlock (~5x
+ * headroom), while the pathological `a.*b` takes ~260 ms on 16 KB (the tagger's field cap) and must
+ * still time out, or a rule that never strikes out costs that on every long event of a pass.
+ */
+export const GUARDED_SINGLE_REPEAT_BUDGET_MS = 150;
+/** A rule whose regex timed out this many times skips its LONG values for the rest of the pass. */
 export const GUARDED_REGEX_MAX_TIMEOUTS = 3;
 /**
  * Long values a struck-out regex answers "timed out" without running before it is tried again.
@@ -43,6 +52,8 @@ export function isRegexTimeout(error: unknown): error is RegexTimeoutError {
 
 const LEADING_WILDCARD = /^\.\*\??/;
 const TRAILING_WILDCARD = /\.\*\??$/;
+const LEADING_ONE_OR_MORE = /^\.\+\??/;
+const TRAILING_ONE_OR_MORE = /\.\+\??$/;
 
 /** True when the character at `index` is escaped by an odd run of backslashes before it. */
 function isEscaped(pattern: string, index: number): boolean {
@@ -60,11 +71,17 @@ function stripRedundantWildcards(pattern: string): string {
     if (isEscaped(result, match.index)) break;
     result = result.slice(0, match.index);
   }
+  // `.+X` / `X.+` → `.X` / `X.`: one character is all an unanchored test needs from them.
+  const lead = LEADING_ONE_OR_MORE.exec(result);
+  if (lead) result = `.${result.slice(lead[0].length)}`;
+  const trail = TRAILING_ONE_OR_MORE.exec(result);
+  if (trail && trail.index > 0 && !isEscaped(result, trail.index))
+    result = `${result.slice(0, trail.index)}.`;
   return result;
 }
 
 /**
- * Compiles a regex for boolean `test()`, minus any redundant leading/trailing `.*`. The rewrite is
+ * Compiles a regex for boolean `test()`, minus any redundant leading/trailing `.*` / `.+`. The rewrite is
  * skipped when the flags hold g or y (lastIndex makes the position matter). Falls back to the
  * original pattern if the rewrite does not compile; an invalid original throws as `new RegExp` does.
  */
@@ -131,10 +148,18 @@ export function runRegexWithTimeout(regex: RegExp, value: string, budgetMs: numb
   }
 }
 
+export interface GuardedTestOptions {
+  /**
+   * Answer a value that would take the time-boxed path by throwing RegexTimeoutError at once,
+   * without running it — for a rule that already struck out this pass. A short value still runs.
+   */
+  skipLong?: boolean;
+}
+
 /** A compiled regex whose `test` is bounded in time on long values; a timeout throws RegexTimeoutError. */
 export interface GuardedRegex {
   readonly regex: RegExp;
-  test(value: string): boolean;
+  test(value: string, options?: GuardedTestOptions): boolean;
 }
 
 /** Timeouts shared by every regex of one compiled rule (a Sigma rule has no "pass", #3903). */
@@ -142,9 +167,11 @@ export interface RegexStrikes {
   count: number;
   /** Long values answered without running since the count reached the limit. */
   skipped?: number;
+  /** Every value left undecided, timed out or skipped, since the rule was compiled (never reset). */
+  undecided?: number;
 }
 
-export const newRegexStrikes = (): RegexStrikes => ({ count: 0, skipped: 0 });
+export const newRegexStrikes = (): RegexStrikes => ({ count: 0, skipped: 0, undecided: 0 });
 
 /** True when a struck-out regex should answer without running; resets after RETRY_AFTER skips. */
 function struckOut(strikes: RegexStrikes): boolean {
@@ -172,43 +199,61 @@ export function createGuardedRegex(
   flags?: string,
   options: GuardedRegexOptions = {},
 ): GuardedRegex {
-  const { budgetMs = GUARDED_REGEX_BUDGET_MS, strikes } = options;
+  const { strikes } = options;
   const regex = compileGuardedRegex(pattern, flags);
   const repeats = countUnboundedRepeats(regex.source);
   const guardAbove =
     repeats >= 2 ? GUARDED_REGEX_LENGTH : repeats === 1 ? GUARDED_SINGLE_REPEAT_LENGTH : Infinity;
+  const budgetMs =
+    options.budgetMs ?? (repeats >= 2 ? GUARDED_REGEX_BUDGET_MS : GUARDED_SINGLE_REPEAT_BUDGET_MS);
+  const undecided = (): RegexTimeoutError => {
+    if (strikes) strikes.undecided = (strikes.undecided ?? 0) + 1;
+    return new RegexTimeoutError(0);
+  };
   return {
     regex,
-    test(value) {
+    test(value, testOptions) {
       if (value.length <= guardAbove) {
         regex.lastIndex = 0;
         return regex.test(value);
       }
-      if (strikes && struckOut(strikes)) throw new RegexTimeoutError(0);
+      if (testOptions?.skipLong || (strikes && struckOut(strikes))) throw undecided();
       try {
         return runRegexWithTimeout(regex, value, budgetMs);
       } catch (error) {
-        if (strikes && isRegexTimeout(error)) strikes.count++;
+        if (strikes && isRegexTimeout(error)) {
+          strikes.count++;
+          strikes.undecided = (strikes.undecided ?? 0) + 1;
+        }
         throw error;
       }
     },
   };
 }
 
-/** Per-pass bookkeeping: how often each rule's regex timed out, and whether it is now skipped. */
+/**
+ * Per-pass bookkeeping (#3903): how many events each rule could not grade because its regex ran out
+ * of time, and whether it has struck out. A struck-out rule skips only its LONG values for the rest
+ * of the pass (GuardedTestOptions.skipLong); a short value is always evaluated.
+ */
 export interface RegexTimeoutTracker {
-  skipped(key: string): boolean;
-  record(key: string): void;
+  /** True once `max` real timeouts were recorded for `key`. */
+  struckOut(key: string): boolean;
+  /** One event left ungraded; `skipped` says it was skipped (struck out), not a real timeout. */
+  record(key: string, skipped: boolean): void;
+  /** Events left ungraded per key, timed out or skipped. */
   counts(): ReadonlyMap<string, number>;
 }
 
 export function createRegexTimeoutTracker(max: number = GUARDED_REGEX_MAX_TIMEOUTS): RegexTimeoutTracker {
-  const byKey = new Map<string, number>();
+  const strikes = new Map<string, number>();
+  const ungraded = new Map<string, number>();
   return {
-    skipped: (key) => (byKey.get(key) ?? 0) >= max,
-    record: (key) => {
-      byKey.set(key, (byKey.get(key) ?? 0) + 1);
+    struckOut: (key) => (strikes.get(key) ?? 0) >= max,
+    record: (key, skipped) => {
+      ungraded.set(key, (ungraded.get(key) ?? 0) + 1);
+      if (!skipped) strikes.set(key, (strikes.get(key) ?? 0) + 1);
     },
-    counts: () => new Map(byKey),
+    counts: () => new Map(ungraded),
   };
 }

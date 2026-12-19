@@ -42,6 +42,12 @@ async function runTagger() {
     msg.textContent = `Tagged ${d.totalMatched} event(s), +${d.tagsWritten} tag(s)`
       + (d.mutatedCount ? `, ${d.mutatedCount} severity/MITRE update(s)` : "")
       + ` [scope: ${d.scope}]` + (top ? " — " + top + (hits.length > 6 ? ", …" : "") : "");
+    // A rule whose regex ran out of time left those events ungraded (#3903): say so.
+    const slow = (d.perRule || []).filter(x => x.timedOut > 0);
+    if (slow.length) {
+      msg.style.color = "var(--warning-bg-strong)";
+      msg.textContent += ". " + slow.map(x => `Rule "${x.id}" stopped on ${x.timedOut} long event(s) (regex too slow) — those events were not graded by it`).join("; ");
+    }
     if (typeof loadTags === "function") loadTags(caseId);
     if (typeof loadSuperTimeline === "function") loadSuperTimeline(caseId);
   } catch (e) { msg.style.color = "var(--badge-danger-text)"; msg.textContent = "Tagger failed: " + e.message; }
@@ -106,6 +112,8 @@ async function previewTaggerRule() {
     msg.textContent = `Would match ${d.matched} event(s) in this case${d.scope ? " (scope: " + d.scope + ")" : ""}.`;
     // A 0-match preview says WHY when the server can tell: e.g. no event fills "message" (#12).
     if (!d.matched && d.hint) msg.textContent += ` ${d.hint}.`;
+    // A regex that ran out of time on long events did not grade them (#3903).
+    if (d.timedOut) { msg.style.color = "var(--warning-bg-strong)"; msg.textContent += ` Note: ${d.timedOutNote}.`; }
     // Show the actual matching events (a capped sample) so the analyst can see WHAT it covers.
     const sample = d.sample || [];
     if (sample.length) {

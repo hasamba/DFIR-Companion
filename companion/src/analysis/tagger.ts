@@ -32,8 +32,9 @@ export interface RuleMatch {
   eventIds: string[];
   matched: number;
   /**
-   * Events on which the rule's regex ran out of time (#3903), set only when > 0. The rule did not
-   * fire on them; at GUARDED_REGEX_MAX_TIMEOUTS it was skipped for the rest of the pass.
+   * Long events the rule could not grade because its regex ran out of time (#3903), set only when
+   * > 0. The rule did not fire on them. After GUARDED_REGEX_MAX_TIMEOUTS real timeouts its long
+   * values are skipped (and counted here) for the rest of the pass; short events still run.
    */
   timedOut?: number;
 }
@@ -119,9 +120,10 @@ export function createTaggerAccumulator(ruleset: CompiledRuleset, sampleSize = 0
   // One rule against one event: the whole per-pair step, shared by add and addYielding.
   const visit = (rule: CompiledRuleset["rules"][number], ruleIndex: number, event: ForensicEvent): void => {
     const key = String(ruleIndex);
-    if (timeouts.skipped(key)) return;
-    const verdict = matchEventGuarded(event, rule);
-    if (verdict === "timeout") timeouts.record(key);
+    // A struck-out rule skips only its long values: a short event is always graded (#3903).
+    const struck = timeouts.struckOut(key);
+    const verdict = matchEventGuarded(event, rule, struck ? { skipLong: true } : undefined);
+    if (verdict === "timeout") timeouts.record(key, struck);
     if (verdict !== true) return;
     idsByRule[ruleIndex].push(event.id);
     let slot = byEvent.get(event.id);

@@ -12,6 +12,7 @@
 
 import type { CompiledRuleset } from "./taggerRules.js";
 import { createRegexTimeoutTracker } from "./guardedRegex.js";
+import { warnLine } from "../logging/serverLogger.js";
 import { matchEventGuarded } from "./taggerRules.js";
 import { raiseSeverity } from "./tagger.js";
 import { SEVERITY_RANK, type ForensicEvent, type Severity } from "./stateTypes.js";
@@ -24,6 +25,22 @@ import type { RowPreGrader } from "./importPreGradeScope.js";
 export interface PreGrader extends RowPreGrader {
   /** Graded copies of the rows (a raised row is a new object), and how many a rule raised. */
   grade(rows: readonly MappedEvent[]): { rows: MappedEvent[]; raised: number };
+  /** Rows each rule could not grade because its regex ran out of time, rule id → count (#3903). */
+  regexTimeouts(): ReadonlyMap<string, number>;
+}
+
+/**
+ * #3903: one server log line per rule whose regex ran out of time in this import's pre-grade, and
+ * the same sentences as a note suffix ("" when none). Those rows were not raised by the rule before
+ * the import's floor and cap, so the analyst must be told.
+ */
+export function preGradeTimeoutNote(grader: Pick<PreGrader, "regexTimeouts">): string {
+  const lines = [...grader.regexTimeouts()].map(
+    ([id, n]) =>
+      `pre-grade rule "${id}" stopped on ${n} long event(s) (regex too slow) — those events were not graded by it`,
+  );
+  for (const line of lines) warnLine(`[tagger] import ${line}`);
+  return lines.map((line) => `; ${line}`).join("");
 }
 
 /** The row as the tagger reads it — the ForensicEvent fields a rule can match. */
@@ -68,7 +85,9 @@ export function createPreGrader(ruleset: CompiledRuleset | null): PreGrader {
   // The most severe grade any rule sets: a row already at or above it cannot be raised.
   const topRank = Math.min(...rules.map((r) => SEVERITY_RANK[r.severity!]));
   const labPaths = labSetupPaths();
-  // A rule whose regex keeps running out of time on long rows stops grading this stream (#3903).
+  // A rule whose regex keeps running out of time on long rows stops running on LONG rows of this
+  // import (#3903); a short row is always graded. Every row left ungraded is counted and stated
+  // at the end of the import (preGradeTimeoutNote).
   const timeouts = createRegexTimeoutTracker();
   const gradeOne = (m: MappedEvent): MappedEvent => {
     if (!rules.length || SEVERITY_RANK[m.severity] <= topRank) return m;
@@ -78,9 +97,9 @@ export function createPreGrader(ruleset: CompiledRuleset | null): PreGrader {
     const mitre = [...m.mitre];
     for (const rule of rules) {
       if (SEVERITY_RANK[rule.severity!] >= SEVERITY_RANK[severity]) continue;
-      if (timeouts.skipped(rule.id)) continue;
-      const verdict = matchEventGuarded(event, rule);
-      if (verdict === "timeout") timeouts.record(rule.id);
+      const struck = timeouts.struckOut(rule.id);
+      const verdict = matchEventGuarded(event, rule, struck ? { skipLong: true } : undefined);
+      if (verdict === "timeout") timeouts.record(rule.id, struck);
       if (verdict !== true) continue;
       severity = raiseSeverity(severity, rule.severity);
       for (const t of rule.mitre) if (!mitre.includes(t)) mitre.push(t);
@@ -92,6 +111,7 @@ export function createPreGrader(ruleset: CompiledRuleset | null): PreGrader {
   };
   return {
     gradeOne,
+    regexTimeouts: () => timeouts.counts(),
     // The rules read no time (taggerRules.ts), so a row's grade is its matcher view without one.
     gradeKey: (m) => JSON.stringify([{ ...asEvent(m), timestamp: "" }, m.origin ?? ""]),
     grade(rows) {

@@ -40,6 +40,11 @@ export type SigmaFieldResolver = (record: Row, field: string) => SigmaFieldLooku
 export interface CompiledSigmaRule {
   readonly rule: SigmaRule;
   evaluate(record: Row, resolve: SigmaFieldResolver): SigmaTri;
+  /**
+   * Values this rule's regexes left undecided (timed out, or long and skipped after striking out)
+   * since it was compiled (#3903). Never reset: read it before and after `evaluate` for one record.
+   */
+  regexUndecided(): number;
 }
 
 type ValueTest = (text: string) => boolean;
@@ -278,6 +283,7 @@ export function compileSigmaRule(rule: SigmaRule): CompiledSigmaRule {
   const selections = new Map(rule.detection.selections.map((s) => [s.name, compileSelection(s, strikes)]));
   return {
     rule,
+    regexUndecided: () => strikes.undecided ?? 0,
     evaluate(record, resolve) {
       const memo = new Map<string, SigmaTri>();
       const sel = (name: string): SigmaTri => {

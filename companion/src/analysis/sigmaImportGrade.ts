@@ -23,6 +23,7 @@ import type { MappedEvent } from "./siemImport.js";
 import { clipKeepingClientHint } from "./awsClientHint.js";
 import { extractCveIds } from "./kev.js";
 import type { SigmaMatchEntry } from "./sigmaMatchRecord.js";
+import { warnLine } from "../logging/serverLogger.js";
 
 type Row = Record<string, unknown>;
 
@@ -53,6 +54,11 @@ export interface SigmaGradingSnapshot {
    * exclusions apart; one trailing part per extra rule source (#2499, Suzaku) keeps its own statuses.
    */
   token: string;
+  /**
+   * Rows each rule could not decide because a regex ran out of time on a long value, `"title" [id]`
+   * → count (#3903). A fresh tally per snapshot, so per import; sigmaImportNote states it.
+   */
+  regexTimeouts?: Map<string, number>;
 }
 
 export interface SigmaImportGrader {
@@ -97,7 +103,12 @@ export function createSigmaImportGrader(
       if (opts.enabled && !opts.enabled()) return undefined;
       const current = ruleSet();
       const minLevel = opts.minLevel?.() ?? DEFAULT_SIGMA_MIN_LEVEL;
-      return { ruleSet: current, minLevel, token: sigmaProvenanceToken(current, minLevel) };
+      return {
+        ruleSet: current,
+        minLevel,
+        token: sigmaProvenanceToken(current, minLevel),
+        regexTimeouts: new Map(),
+      };
     },
   };
 }
@@ -110,8 +121,14 @@ export function sigmaMatchesFor(
   onIncomplete?: (n: number) => void,
 ): SigmaRuleRef[] {
   if (!snapshot) return [];
-  const { matches, incomplete } = matchSigmaRecord(snapshot.ruleSet, sourceId, record);
+  const { matches, incomplete, regexTimedOut } = matchSigmaRecord(snapshot.ruleSet, sourceId, record);
   if (incomplete) onIncomplete?.(incomplete);
+  const tally = snapshot.regexTimeouts;
+  if (tally)
+    for (const r of regexTimedOut) {
+      const label = `"${r.ref.title}" [${r.ref.id}]`;
+      tally.set(label, (tally.get(label) ?? 0) + 1);
+    }
   return matches.map((m) => m.ref);
 }
 
@@ -270,6 +287,26 @@ export function applySigmaToRecordRows(
   return [applySigmaMatches(stamped[0], matches, snapshot, note), ...stamped.slice(1)];
 }
 
+/** Most slow rules named in one import note; the rest are counted. */
+const MAX_SLOW_RULES_NAMED = 5;
+
+/**
+ * #3903: one sentence per Sigma rule whose regex ran out of time on long values in this import —
+ * those rows were not graded by it. Each is also written to the server log, once per import.
+ */
+function sigmaRegexTimeoutNote(snapshot: SigmaGradingSnapshot): string {
+  const slow = [...(snapshot.regexTimeouts ?? new Map<string, number>())];
+  if (!slow.length) return "";
+  const lines = slow.map(
+    ([label, n]) =>
+      `Sigma rule ${label} stopped on ${n} long value(s) (regex too slow) — those rows were not graded by it`,
+  );
+  for (const line of lines) warnLine(`[sigma] ${line}`); // the import builds its note once
+  const more =
+    lines.length > MAX_SLOW_RULES_NAMED ? `; ${lines.length - MAX_SLOW_RULES_NAMED} more such rule(s)` : "";
+  return `; ${lines.slice(0, MAX_SLOW_RULES_NAMED).join("; ")}${more}`;
+}
+
 /** The import-note sentence for one snapshot, e.g. "; Sigma: SigmaHQ r2026-07-01 …, 3 row(s) matched". */
 export function sigmaImportNote(snapshot: SigmaGradingSnapshot | undefined, rowsMatched = 0): string {
   if (!snapshot) return "";
@@ -284,6 +321,7 @@ export function sigmaImportNote(snapshot: SigmaGradingSnapshot | undefined, rows
   return (
     `; Sigma: SigmaHQ ${set.release} (content ${set.contentSha}), statuses ${set.statuses.join(", ")}, ` +
     `raises at ${snapshot.minLevel} and above${extra}, disabled list ${set.disabledHash}, ` +
-    `exclusions ${set.exclusionsHash}, ${rowsMatched} row(s) matched`
+    `exclusions ${set.exclusionsHash}, ${rowsMatched} row(s) matched` +
+    sigmaRegexTimeoutNote(snapshot)
   );
 }

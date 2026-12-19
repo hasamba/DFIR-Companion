@@ -27,7 +27,7 @@ import type { CloudCoverageDraft, CloudCoverageStore } from "../cloudCoverage.js
 import type { WeaknessFile } from "../awsAccountWeakness.js";
 import { openCloudRecordStream, type CloudStreamStats } from "../cloudStreamReader.js";
 import { createOutputBudget, defaultBudgets } from "../cloudOutputBudget.js";
-import { createPreGrader } from "../cloudStreamPreGrade.js";
+import { createPreGrader, preGradeTimeoutNote } from "../cloudStreamPreGrade.js";
 import { sigmaImportNote } from "../sigmaImportGrade.js";
 import { undatedRowsNote } from "../m365ExportAdapters.js";
 import { undatedTimeNote } from "../undatedTime.js";
@@ -364,6 +364,7 @@ async function finish(
     timelineNote:
       `${provider.source} import (${format}): ${events.length} event(s) from ${stats.records} record(s), ${acc.iocs.size} IOC(s)` +
       sigmaImportNote(deps.sigma, acc.sigmaRows) +
+      preGradeTimeoutNote(deps.grader) +
       `; ${clauses.join("; ")}` +
       undated +
       precursorPromotionNote(promoted),

@@ -397,6 +397,27 @@ describe("POST /cases/:id/tagger/preview", () => {
     expect(res.body.fieldCoverage).toBeUndefined();
   });
 
+  it("reports a rule whose regex ran out of time on long events, with a plain-words note (#3903)", async () => {
+    const state = await stateStore.load("c1");
+    const long = "powershell -x ".repeat(1_000);
+    await stateStore.save({
+      ...state,
+      forensicTimeline: [
+        ...[1, 2, 3, 4].map((i) => ev({ id: `l${i}`, description: long })),
+        ev({ id: "s1", description: "powershell -x y -enc Z" }),
+      ],
+    });
+    const ruleYaml =
+      "slow:\n  any:\n    - { field: description, regex: 'powershell.*-x.*-enc' }\n  tags: ['t']\n";
+    const res = await request(app()).post("/cases/c1/tagger/preview").send({ ruleYaml });
+    expect(res.status).toBe(200);
+    expect(res.body.matched).toBe(1);
+    expect(res.body.timedOut).toBe(4);
+    expect(res.body.timedOutNote).toBe(
+      'rule "slow" stopped on 4 long event(s) (regex too slow) — those events were not graded by it',
+    );
+  });
+
   it("400s on an invalid rule YAML", async () => {
     const res = await request(app())
       .post("/cases/c1/tagger/preview")

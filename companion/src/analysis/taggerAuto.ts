@@ -17,7 +17,7 @@ import type { ForensicEvent, InvestigationState } from "./stateTypes.js";
 import type { TagsStore } from "./tags.js";
 import type { TaggerStore } from "./taggerStore.js";
 import type { StateStore } from "./stateStore.js";
-import { runAndApplyTagger, readTaggerSettings } from "./taggerRun.js";
+import { runAndApplyTagger, readTaggerSettings, regexTimeoutSummary } from "./taggerRun.js";
 import { applyToForensicEvent, runTaggerYielding, type EventTagResult } from "./tagger.js";
 import { rewriteRows } from "./forensicRowRewrite.js";
 import type { AnalysisRunStore } from "./analysisRunStore.js";
@@ -157,9 +157,11 @@ async function reportTagging(
     deps.onState(await stateStore!.load(caseId)); // a caller that asked for a state broadcast
   }
   if (applied.tagsWritten > 0) deps.onTags?.(caseId);
-  if (applied.result.totalMatched > 0) {
+  // A rule that timed out is stated even when nothing matched (#3903): those events went ungraded.
+  const slow = regexTimeoutSummary(applied.result);
+  if (applied.result.totalMatched > 0 || slow) {
     deps.logLine?.(
-      `[tagger] ${caseId} auto-tagged ${applied.result.totalMatched} event(s), +${applied.tagsWritten} tag(s), ${written.length} severity/MITRE update(s)`,
+      `[tagger] ${caseId} auto-tagged ${applied.result.totalMatched} event(s), +${applied.tagsWritten} tag(s), ${written.length} severity/MITRE update(s)${slow}`,
     );
   }
   await deps.analysisRunStore?.record(caseId, {
