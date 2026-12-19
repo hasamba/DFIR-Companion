@@ -25,7 +25,8 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
-import { compileRuleset, type CompiledRuleset } from "./taggerRules.js";
+import { compileRuleset, type CompiledRuleset, type CompileRulesetOptions } from "./taggerRules.js";
+import { shippedPatternsOf } from "./taggerShippedPatterns.js";
 import {
   applyRuleUpdates,
   diffRuleSets,
@@ -87,8 +88,17 @@ export type RulesSource = "env" | "user" | "pack" | "default";
 
 /** The installed rule pack, as the store sees it (#2349). Injected, so this file knows no downloads. */
 export interface PackRulesProvider {
-  /** The pack's rules while one is installed and in use; null otherwise. */
-  activeRules(): Promise<{ text: string; path: string; id: string; label: string } | null>;
+  /**
+   * The pack's rules while one is installed and in use; null otherwise. `verified` = a download
+   * checked against GitHub's published digest: its regexes ship with the product (#3914).
+   */
+  activeRules(): Promise<{
+    text: string;
+    path: string;
+    id: string;
+    label: string;
+    verified?: boolean;
+  } | null>;
 }
 
 interface Upstream {
@@ -225,19 +235,28 @@ export class TaggerStore {
   }
 
   private async readActiveText(): Promise<Omit<ActiveRules, "revision">> {
-    const { packLabel: _packLabel, ...active } = await this.readActiveSource();
+    const { packLabel: _packLabel, packVerified: _packVerified, ...active } = await this.readActiveSource();
     return active;
   }
 
   // The active text with, for a pack, the label from the same read (#3583).
-  private async readActiveSource(): Promise<Omit<ActiveRules, "revision"> & { packLabel?: string }> {
+  private async readActiveSource(): Promise<
+    Omit<ActiveRules, "revision"> & { packLabel?: string; packVerified?: boolean }
+  > {
     const env = this.envPath();
     if (env) return { text: await readFile(env, "utf8"), source: "env", path: env };
     if (await exists(this.userRulesPath)) {
       return { text: await readFile(this.userRulesPath, "utf8"), source: "user", path: this.userRulesPath };
     }
     const pack = await this.activePack();
-    if (pack) return { text: pack.text, source: "pack", path: pack.path, packLabel: pack.label };
+    if (pack)
+      return {
+        text: pack.text,
+        source: "pack",
+        path: pack.path,
+        packLabel: pack.label,
+        packVerified: pack.verified === true,
+      };
     const def = this.resolveDefaultPath();
     if (def) return { text: await readFile(def, "utf8"), source: "default", path: def };
     return { text: "", source: "default", path: this.userRulesPath };
@@ -254,16 +273,42 @@ export class TaggerStore {
     label: string | undefined;
   }> {
     const active = await this.readActiveSource();
-    const ruleset = { ...compileTextCached(active.text), source: active.source };
+    const shipped = await this.shippedPatterns(active);
+    const ruleset = { ...compileTextCached(active.text, shipped), source: active.source };
     const label = await this.labelFor(active.source, active.packLabel).catch(() => undefined);
     return { text: active.text, ruleset, label };
   }
 
   /** Load + compile the active ruleset. Throws (YAML/validation error) rather than partially load. */
   async load(): Promise<CompiledRuleset & { source: RulesSource }> {
-    const active = await this.readActiveText();
-    const compiled = compileTextCached(active.text);
+    const active = await this.readActiveSource();
+    const compiled = compileTextCached(active.text, await this.shippedPatterns(active));
     return { ...compiled, source: active.source };
+  }
+
+  /**
+   * The regexes that ship with the product (#3914): every pattern of the bundled default, plus a
+   * GitHub-verified pack's. A pack chosen from a file is not vetted — its new patterns stay tight.
+   * Pass the active source when it is already read, so an active pack is not read twice.
+   */
+  async shippedPatterns(active?: {
+    source: RulesSource;
+    text: string;
+    packVerified?: boolean;
+  }): Promise<ReadonlySet<string>> {
+    const texts: string[] = [];
+    // The bundled default as just read when it is the active source, so a hand edit of it while
+    // the server runs is judged on its new text.
+    const def = active?.source === "default" ? undefined : this.resolveDefaultPath();
+    if (active?.source === "default") texts.push(active.text);
+    else if (def) texts.push(await bundledText(def));
+    if (active?.source === "pack") {
+      if (active.packVerified) texts.push(active.text);
+    } else if (active?.source !== "default") {
+      const pack = await this.activePack();
+      if (pack?.verified) texts.push(pack.text);
+    }
+    return shippedPatternsOf(texts);
   }
 
   /**
@@ -565,19 +610,35 @@ export class TaggerStore {
  * text that fails to compile is never stored (it throws every time). The rules are read-only to
  * every caller; a regex condition resets its lastIndex before each use (taggerRules.ts).
  */
-let lastCompiled: { text: string; ruleset: CompiledRuleset } | undefined;
+let lastCompiled: { text: string; shipped: ReadonlySet<string>; ruleset: CompiledRuleset } | undefined;
 
-function compileTextCached(text: string): CompiledRuleset {
-  if (lastCompiled?.text === text) return lastCompiled.ruleset;
-  const ruleset = compileText(text);
-  lastCompiled = { text, ruleset };
+// Keyed by the shipped-pattern Set too (#3914): shippedPatternsOf returns the same Set object while
+// the shipped texts are unchanged, so a changed pack recompiles with the right budgets.
+function compileTextCached(text: string, shipped: ReadonlySet<string>): CompiledRuleset {
+  if (lastCompiled?.text === text && lastCompiled.shipped === shipped) return lastCompiled.ruleset;
+  const ruleset = compileText(text, { shippedPatterns: shipped });
+  lastCompiled = { text, shipped, ruleset };
   return ruleset;
 }
 
-/** Parse YAML text and compile it into a ruleset. Empty/whitespace text → an empty ruleset. */
-export function compileText(text: string): CompiledRuleset {
+// The bundled default does not change while the server runs (an upgrade restarts it): read it once.
+const bundledTexts = new Map<string, string>();
+async function bundledText(path: string): Promise<string> {
+  const known = bundledTexts.get(path);
+  if (known !== undefined) return known;
+  const text = await readFile(path, "utf8");
+  bundledTexts.set(path, text);
+  return text;
+}
+
+/**
+ * Parse YAML text and compile it into a ruleset. Empty/whitespace text → an empty ruleset. With no
+ * options every regex is treated as analyst-written and keeps the tight budget (#3914) — the rule
+ * preview relies on that.
+ */
+export function compileText(text: string, options: CompileRulesetOptions = {}): CompiledRuleset {
   if (!text.trim()) return { rules: [] };
   const doc = parseYaml(text);
   if (doc === null || doc === undefined) return { rules: [] };
-  return compileRuleset(doc);
+  return compileRuleset(doc, options);
 }

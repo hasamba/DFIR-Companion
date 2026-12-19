@@ -241,10 +241,22 @@ export class RulePackStore implements PackRulesProvider {
   }
 
   /** PackRulesProvider: the installed pack's rules while it is in use. */
-  async activeRules(): Promise<{ text: string; path: string; id: string; label: string } | null> {
+  async activeRules(): Promise<{
+    text: string;
+    path: string;
+    id: string;
+    label: string;
+    verified: boolean;
+  } | null> {
     const { current } = await this.resolve();
     if (!current || this.unusable(current)) return null;
-    return { text: current.text, path: current.path, id: RULE_PACK_UPSTREAM, label: packLabel(current.pack) };
+    return {
+      text: current.text,
+      path: current.path,
+      id: RULE_PACK_UPSTREAM,
+      label: packLabel(current.pack),
+      verified: current.pack.verifiedByGitHub,
+    };
   }
 
   /** A missing pointer beside pack folders is a lost record, not "no pack" — say so, never silently. */

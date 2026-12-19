@@ -118,7 +118,7 @@ export function compileSigmaExclusions(
   return new Map(
     [...byRule].map(([id, specs]) => [
       id,
-      specs.map((s) => ({ ...s, test: stringTest(s.value, "exact", newRegexStrikes()) })),
+      specs.map((s) => ({ ...s, test: stringTest(s.value, "exact", { strikes: newRegexStrikes() }) })),
     ]),
   );
 }

@@ -353,6 +353,7 @@ export class SigmaRuleStore {
         disabled: this.effectiveDisabled(),
         exclusions: exclusionsByRule(this.exclusions),
         origins: suzaku.origins,
+        analystRelease: release.source === "file",
       },
     );
     return suzaku.problems.length ? { ...set, problems: [...set.problems, ...suzaku.problems] } : set;

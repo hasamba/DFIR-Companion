@@ -203,9 +203,15 @@ export function registerRulePackRoutes(app: Express, ctx: RouteContext): void {
       const superBatches = options.superTimelineStore
         ? options.superTimelineStore.eventBatches(body.data.caseId)
         : null;
+      // The candidate's regexes get the budget they would have once installed (#3914).
+      const shippedPatterns = await options.taggerStore.shippedPatterns({
+        source: "pack",
+        text: staged.rulesText,
+        packVerified: staged.pack.verifiedByGitHub,
+      });
       const result = await measurePack(
         await options.taggerStore.load(),
-        compileText(staged.rulesText),
+        compileText(staged.rulesText, { shippedPatterns }),
         readTaggerSettings().scope,
         state.forensicTimeline,
         superBatches,

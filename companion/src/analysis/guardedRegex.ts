@@ -29,6 +29,17 @@ export const GUARDED_REGEX_BUDGET_MS = 50;
  * still time out, or a rule that never strikes out costs that on every long event of a pass.
  */
 export const GUARDED_SINGLE_REPEAT_BUDGET_MS = 150;
+/**
+ * Time budget for a regex from a rule that SHIPS with the product (#3914): the bundled tags.yaml, a
+ * GitHub-verified rule pack, the bundled or a GitHub-downloaded Sigma release, the bundled Suzaku
+ * rules. The tight budgets above protect the server from analyst-written patterns; a vetted shipped
+ * rule must never lose a grade because the machine is slow. Measured on an 8-core Linux machine:
+ * the slowest shipped regex takes ~21 ms on a 16 KB value (win_av_product_discovery; the
+ * win_ads_stream_exec rule that timed out on a Windows CI runner takes ~16 ms), so this leaves ~70x
+ * headroom. Still a bound: a pathological shipped rule strikes out after GUARDED_REGEX_MAX_TIMEOUTS
+ * timeouts (~4.5 s) and then skips its long values like any other rule.
+ */
+export const GUARDED_SHIPPED_BUDGET_MS = 1_500;
 /** A rule whose regex timed out this many times skips its LONG values for the rest of the pass. */
 export const GUARDED_REGEX_MAX_TIMEOUTS = 3;
 /**
@@ -159,6 +170,8 @@ export interface GuardedTestOptions {
 /** A compiled regex whose `test` is bounded in time on long values; a timeout throws RegexTimeoutError. */
 export interface GuardedRegex {
   readonly regex: RegExp;
+  /** The time budget a long value runs under. */
+  readonly budgetMs: number;
   test(value: string, options?: GuardedTestOptions): boolean;
 }
 
@@ -184,7 +197,10 @@ function struckOut(strikes: RegexStrikes): boolean {
 }
 
 export interface GuardedRegexOptions {
+  /** An explicit budget; wins over `shipped`. */
   budgetMs?: number;
+  /** The pattern ships with the product (#3914): GUARDED_SHIPPED_BUDGET_MS instead of the tight budget. */
+  shipped?: boolean;
   /**
    * When set, each timeout adds one; at GUARDED_REGEX_MAX_TIMEOUTS a value that would take the vm
    * path throws RegexTimeoutError at once instead of running, for the next GUARDED_REGEX_RETRY_AFTER
@@ -204,14 +220,15 @@ export function createGuardedRegex(
   const repeats = countUnboundedRepeats(regex.source);
   const guardAbove =
     repeats >= 2 ? GUARDED_REGEX_LENGTH : repeats === 1 ? GUARDED_SINGLE_REPEAT_LENGTH : Infinity;
-  const budgetMs =
-    options.budgetMs ?? (repeats >= 2 ? GUARDED_REGEX_BUDGET_MS : GUARDED_SINGLE_REPEAT_BUDGET_MS);
+  const tight = repeats >= 2 ? GUARDED_REGEX_BUDGET_MS : GUARDED_SINGLE_REPEAT_BUDGET_MS;
+  const budgetMs = options.budgetMs ?? (options.shipped ? GUARDED_SHIPPED_BUDGET_MS : tight);
   const undecided = (): RegexTimeoutError => {
     if (strikes) strikes.undecided = (strikes.undecided ?? 0) + 1;
     return new RegexTimeoutError(0);
   };
   return {
     regex,
+    budgetMs,
     test(value, testOptions) {
       if (value.length <= guardAbove) {
         regex.lastIndex = 0;

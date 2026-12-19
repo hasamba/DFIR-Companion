@@ -173,6 +173,12 @@ export interface SigmaRuleSetOptions {
   sources?: readonly SigmaLogSourceDef[];
   /** Origin key → the extra source it names (#2499). */
   origins?: ReadonlyMap<string, SigmaRuleOrigin>;
+  /**
+   * The SigmaHQ-release files came from a zip the analyst chose (#3914), not the bundle or a GitHub
+   * download: their regexes keep the tight analyst budget. Every other file — the bundled or a
+   * downloaded release, the bundled Suzaku rules — ships with the product and gets the generous one.
+   */
+  analystRelease?: boolean;
 }
 
 // ── Building ──────────────────────────────────────────────────────────────────────────────────
@@ -285,7 +291,7 @@ function classify(
   }
   let compiled: CompiledSigmaRule | undefined;
   try {
-    compiled = compileSigmaRule(rule);
+    compiled = compileSigmaRule(rule, { shipped: origin !== undefined || !opts.analystRelease });
   } catch (error) {
     reasons.push(
       `a regular expression does not compile: ${error instanceof Error ? error.message : String(error)}`,
@@ -380,6 +386,7 @@ export function buildSigmaRuleSet(
     exclusions: options.exclusions ?? new Map(),
     sources: options.sources ?? SIGMA_LOG_SOURCES,
     origins: options.origins ?? new Map(),
+    analystRelease: options.analystRelease ?? false,
   };
   const sources = new Map<string, SourceRules>();
   const inventory: SigmaInventoryEntry[] = [];
