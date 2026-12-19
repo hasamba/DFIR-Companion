@@ -99,13 +99,19 @@ describe("tagger regex guard (#3903)", () => {
     expect(GUARDED_REGEX_MAX_TIMEOUTS).toBe(3);
   });
 
-  it("bounds a pathological one-repeat rule over many long events (it still strikes out)", () => {
+  it("bounds a pathological one-repeat rule over many long events", () => {
     const quad = compileRuleset({ quad: { any: [{ field: "description", regex: "a.*b" }], tags: ["q"] } });
     const events = Array.from({ length: 20 }, (_, i) => ev(`a${i}`, "a".repeat(16_384)));
     const started = performance.now();
     const result = runTagger(events, quad);
     expect(performance.now() - started).toBeLessThan(2_500);
-    expect(result.perRule[0].timedOut).toBe(20);
+    // Whether a quadratic one-repeat test on a 16 KB value exceeds its 150 ms budget depends on the
+    // machine (a fast CI runner finishes it in time), so only the bound is asserted here. When it does
+    // time out, every event it could not grade is counted. The strike-out itself is pinned by the
+    // two-repeat tests above, which cannot finish inside their budget on any machine.
+    const timedOut = result.perRule[0].timedOut ?? 0;
+    expect(timedOut).toBeLessThanOrEqual(20);
+    expect(result.perRule[0].matched).toBe(0);
   });
 
   it("the cloud-stream pre-grader keeps grading short rows after a rule struck out", () => {
