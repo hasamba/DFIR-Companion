@@ -14,7 +14,12 @@
 // Falcon events (groupBy totals, an unfinished aggregate) stay in the evidence file only.
 
 import { preGradedPipeline } from "../analysis/importPreGrade.js";
-import { inferredEventName, siemSearchText, type SiemSearchOutcome } from "../analysis/siemSearch.js";
+import {
+  inferredEventName,
+  siemSearchText,
+  siemTimeoutText,
+  type SiemSearchOutcome,
+} from "../analysis/siemSearch.js";
 import { crowdstrikeTime } from "../analysis/crowdstrikeTime.js";
 import { eventName } from "../analysis/crowdstrikeFields.js";
 import type { ImportBaseline } from "../analysis/importBaseline.js";
@@ -188,7 +193,7 @@ export async function landSearchResult(
     if (result.timedOut) {
       return {
         ...base,
-        failed: `it timed out after ${Math.round(spec.timeoutMs / 60_000)} minutes before Falcon returned any rows`,
+        failed: `it timed out after ${siemTimeoutText(spec.timeoutMs)} before Falcon returned any rows`,
       };
     }
     if (result.aggregate && !result.finished) return { ...base, failed: "the search did not finish" };
