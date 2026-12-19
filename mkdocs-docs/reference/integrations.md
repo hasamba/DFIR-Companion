@@ -174,6 +174,11 @@ and the new one given the normal name, and only then does the status line say "(
 
 - If the upload fails part-way, the old timeline stays as it was, and the partial staging timeline
   is removed.
+- If something other than Timesketch answers the push (a proxy, sign-in gateway or maintenance
+  page), the push fails with "retry once Timesketch is healthy" and the old timeline stays as it
+  was. The push also fails, and keeps the old timeline, when the new timeline is not in the sketch.
+- If the new timeline cannot be confirmed in the sketch, it stays under the "(staging …)" name, the
+  old timeline is kept, and the push reports a warning.
 - If the old timeline cannot be removed, or the final rename fails, the new events stay under the
   "(staging …)" name and the push reports a warning. The next push removes leftover staging
   timelines.

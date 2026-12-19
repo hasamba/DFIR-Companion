@@ -14,6 +14,7 @@ import {
   readBoundedJson,
   readBoundedText,
   RESPONSE_SIZE_LIMITS,
+  ResponseTooLargeError,
   rethrowIfTooLarge,
 } from "../../providers/boundedResponse.js";
 import { describeFetchError, serverSetFetchError } from "../tlsTrustHint.js";
@@ -161,6 +162,21 @@ export class TimesketchClient {
     return new TimesketchApiError(`Timesketch ${what} failed: ${detail}`, res.status, kind);
   }
 
+  // A success reply the caller acts on must be Timesketch JSON. A proxy, SSO gateway or maintenance
+  // page answering 200 is an error, never an empty success (#3899, as #3885 for Jira).
+  private async readApiJson(res: Response, what: string): Promise<unknown> {
+    try {
+      return await readBoundedJson(res, { maxBytes: RESPONSE_SIZE_LIMITS.json, context: "Timesketch" });
+    } catch (err) {
+      if (err instanceof ResponseTooLargeError) throw err;
+      throw new TimesketchApiError(
+        `Timesketch ${what}: the server answered ${res.status} with a reply that is not Timesketch JSON (a proxy or maintenance page?) — retry once Timesketch is healthy`,
+        res.status,
+        "http",
+      );
+    }
+  }
+
   // ---- auth ----------------------------------------------------------------
 
   // Establish a session: GET the login page (cookie + CSRF token), POST the credentials, then
@@ -219,11 +235,7 @@ export class TimesketchClient {
     for (let page = 1; page <= 50; page += 1) {
       const res = await this.send("GET", `${this.apiRoot}/sketches/?per_page=100&page=${page}`);
       if (!res.ok) throw await this.errorFor(res, "list sketches");
-      const rows = objectList(
-        await readBoundedJson(res, { maxBytes: RESPONSE_SIZE_LIMITS.json, context: "Timesketch" }).catch(
-          (err) => rethrowIfTooLarge(err, {}),
-        ),
-      );
+      const rows = objectList(await this.readApiJson(res, "list sketches"));
       const hit = rows.find(
         (r) =>
           String(r.name ?? "")
@@ -256,11 +268,7 @@ export class TimesketchClient {
   async listTimelines(sketchId: number): Promise<TimesketchTimelineRef[]> {
     const res = await this.send("GET", `${this.apiRoot}/sketches/${sketchId}/`);
     if (!res.ok) throw await this.errorFor(res, "get sketch");
-    const sketch = firstObject(
-      await readBoundedJson(res, { maxBytes: RESPONSE_SIZE_LIMITS.json, context: "Timesketch" }).catch(
-        (err) => rethrowIfTooLarge(err, {}),
-      ),
-    );
+    const sketch = firstObject(await this.readApiJson(res, "get sketch"));
     const timelines = Array.isArray(sketch?.timelines)
       ? (sketch.timelines as Array<Record<string, unknown>>)
       : [];
@@ -283,9 +291,9 @@ export class TimesketchClient {
   // "Unable to upload data without supplying a sketch to associate it with".
   //
   // Returns the created timeline's id and colour from the 201 body (Timesketch answers with the
-  // timeline object) — the upload-first swap (#2414) renames that timeline afterwards. The upload
-  // already succeeded when the body is unreadable, so that is not an error: the caller falls back to
-  // finding the timeline by name.
+  // timeline object) — the upload-first swap (#2414) renames that timeline afterwards. A reply that is
+  // not JSON at all (a proxy or maintenance page answering 200) is an error: the upload may never have
+  // reached Timesketch (#3899). A JSON reply without an id leaves the caller to find it by name.
   async uploadEvents(
     sketchId: number,
     timelineName: string,
@@ -296,11 +304,7 @@ export class TimesketchClient {
       body: uploadForm(sketchId, timelineName, jsonl, { last: true, dataLabel: opts.dataLabel }),
     });
     if (!res.ok) throw await this.errorFor(res, "upload events");
-    const body = await readBoundedJson(res, {
-      maxBytes: RESPONSE_SIZE_LIMITS.json,
-      context: "Timesketch",
-    }).catch(() => undefined);
-    return uploadedTimeline(firstObject(body));
+    return uploadedTimeline(firstObject(await this.readApiJson(res, "upload events")));
   }
 
   // Rename a timeline in place (#2414 — the last step of the upload-first swap). Upstream
@@ -354,11 +358,9 @@ export class TimesketchClient {
       body: uploadForm(sketchId, timelineName, jsonl, chunk),
     });
     if (!res.ok) throw await this.errorFor(res, "upload events (chunk)");
-    const obj = firstObject(
-      await readBoundedJson(res, { maxBytes: RESPONSE_SIZE_LIMITS.json, context: "Timesketch" }).catch(
-        (err) => rethrowIfTooLarge(err, {}),
-      ),
-    );
+    // A non-JSON reply is never counted as an accepted chunk (#3899); a JSON one without an index
+    // name keeps the stream's index.
+    const obj = firstObject(await this.readApiJson(res, "upload events (chunk)"));
     const searchindex = obj?.searchindex as Record<string, unknown> | undefined;
     const indexName = typeof searchindex?.index_name === "string" ? searchindex.index_name : chunk.indexName;
     if (!indexName)
