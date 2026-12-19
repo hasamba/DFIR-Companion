@@ -8,6 +8,7 @@ import { emptyState, type ForensicEvent, type IOC } from "../../src/analysis/sta
 import { buildAssetGraph } from "../../src/analysis/assetGraph.js";
 import { applyFalsePositive, type FalsePositiveMarker } from "../../src/analysis/falsePositive.js";
 import { renderMarkdownReport } from "../../src/reports/markdown.js";
+import { ReadOnlyScopeWriteError, runReadOnly } from "../../src/storage/readOnlyScope.js";
 import {
   CANONICAL_EVENT_SCHEMA_VERSION,
   canonicalConformanceIssues,
@@ -35,6 +36,19 @@ describe("StateStore", () => {
       name: "AbortError",
     });
     expect(reads).not.toHaveBeenCalled();
+  });
+
+  // #3867: a fresh case (no database, no legacy JSON) loads empty inside a preview's read-only
+  // scope instead of posting a migration write the scope refuses.
+  it("a read-only load of a fresh case returns empty state and creates no database (#3867)", async () => {
+    expect(await runReadOnly(() => stateStore.load("c1"))).toEqual(emptyState("c1"));
+    await expect(access(stateStore.databasePath("c1"))).rejects.toThrow();
+  });
+
+  it("a read-only load with a pending legacy upgrade is still refused (#3867)", async () => {
+    await writeFile(join(caseStore.stateDir("c1"), "investigation.json"), JSON.stringify(emptyState("c1")));
+    await expect(runReadOnly(() => stateStore.load("c1"))).rejects.toBeInstanceOf(ReadOnlyScopeWriteError);
+    await expect(access(stateStore.databasePath("c1"))).rejects.toThrow();
   });
 
   it("a stored IOC with a non-string value loads as a string and readers do not throw (#2178)", async () => {
