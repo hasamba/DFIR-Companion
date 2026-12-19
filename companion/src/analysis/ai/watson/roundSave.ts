@@ -12,7 +12,7 @@ import {
   type WatsonSpend,
 } from "./roundContext.js";
 import { mergeOutcome, type Outcome } from "./roundOutcome.js";
-import { reactionFailed, withReactionResult } from "./reactionState.js";
+import { reactionFailed, reactionWillPause, withReactionResult } from "./reactionState.js";
 import { newWatsonId } from "./roundProposals.js";
 import type { WatsonChat, WatsonTurn } from "./types.js";
 
@@ -59,7 +59,10 @@ export async function saveRound(
     final = frozenCheck(frozen, commitCheck(ctx, outcome));
     // D9b: an undo of the promotion while the round ran drops what rested on it before it is added.
     const checked = revalidatePromotion(fresh, final);
-    const merged = mergeOutcome(fresh, { ...checked, turnId: i.turnId }, spent, i.calls, i.usage, i.reaction);
+    // #3889: a reaction failure that pauses the reactions promises no retry (the pause turn follows).
+    const reaction =
+      i.reaction && reactionWillPause(fresh, checked.reply, checked.error) ? "pause" : i.reaction;
+    const merged = mergeOutcome(fresh, { ...checked, turnId: i.turnId }, spent, i.calls, i.usage, reaction);
     // A stopped reaction neither counts as a failure nor resets the count; a timed-out one counts (#2639).
     const stopped = final.error instanceof WatsonCancelled && !(final.error instanceof WatsonRoundTimedOut);
     if (!i.reaction || stopped) return merged;

@@ -5,7 +5,7 @@ import { AiReplyUnreadableError } from "../aiReplyUnreadable.js";
 import { AiAnswerParseError } from "../providerCall.js";
 import type { RawRefs } from "./rawReferences.js";
 import type { WatsonReply } from "./replySchema.js";
-import { WatsonCancelled, type WatsonSpend } from "./roundContext.js";
+import { WatsonCancelled, WatsonRoundTimedOut, type WatsonSpend } from "./roundContext.js";
 import type { WatsonWriteInputs } from "./roundWrites.js";
 import { buildProposals, newWatsonId } from "./roundProposals.js";
 import { WATSON_MAX_SUPER_SEARCHES } from "./toolMode.js";
@@ -121,20 +121,38 @@ const RESEND = " Send your message again.";
 /** #3875: a reaction has no analyst message behind it, so its error turn never asks for a resend. */
 const REACTION_RETRY = "Watson tries again at the next case event.";
 
-function errorText(err: unknown, reaction: boolean): string {
+/**
+ * Whose round failed: an analyst's (false), a reaction that retries at the next case event (true),
+ * or a reaction whose failure pauses the reactions ("pause", #3889): the pause turn that follows says
+ * what to do, so the error turn promises no retry.
+ */
+export type ReactionError = boolean | "pause";
+
+function timedOutReactionText(err: WatsonRoundTimedOut): string {
+  const unit = `minute${err.minutes === 1 ? "" : "s"}`;
+  return (
+    `Watson stopped its reaction to the case update after ${err.minutes} ${unit}, because the round did not finish in time. ` +
+    "The AI provider may not answer. Check the provider in Settings."
+  );
+}
+
+function errorText(err: unknown, reaction: ReactionError): string {
+  const retry = reaction === "pause" ? "" : ` ${REACTION_RETRY}`;
+  if (reaction && err instanceof WatsonRoundTimedOut) return `${timedOutReactionText(err)}${retry}`;
   if (err instanceof WatsonCancelled) return err.message;
   if (err instanceof PresidioApprovalRequired) {
-    return "This message waits for your approval. Presidio found values that you must approve before they go to the AI.";
+    const held = reaction ? "Watson's reaction to the case update waits" : "This message waits";
+    return `${held} for your approval. Presidio found values that you must approve before they go to the AI.`;
   }
   if (err instanceof AiAnswerParseError || err instanceof AiReplyUnreadableError) {
     return reaction
-      ? `The companion cannot read Watson's reply to the case update. ${REACTION_RETRY}`
+      ? `The companion cannot read Watson's reply to the case update.${retry}`
       : `The companion cannot read Watson's reply.${RESEND}`;
   }
   const msg = err instanceof Error ? err.message : String(err);
   if (!reaction) return `Watson could not answer: ${msg}`.slice(0, 600);
   const bare = msg.endsWith(RESEND) ? msg.slice(0, -RESEND.length) : msg;
-  return `Watson could not answer: ${bare}`.slice(0, 550) + ` ${REACTION_RETRY}`;
+  return `Watson could not answer: ${bare}`.slice(0, 550) + retry;
 }
 
 /** H1: the answer's canonical raw evidence, stamped on the question "Add to open questions" makes. */
@@ -156,7 +174,7 @@ export function mergeOutcome(
   calls: number,
   usage?: UsageTally,
   /** The round is an automatic reaction (#3875): its error turn does not ask the analyst to resend. */
-  reaction = false,
+  reaction: ReactionError = false,
 ): WatsonChat {
   const at = new Date().toISOString();
   // #2663: what the round's calls read, counted as they happened (usageScope.ts).

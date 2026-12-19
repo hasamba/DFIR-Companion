@@ -80,3 +80,14 @@ export function withReactionResult(chat: WatsonChat, failed: boolean): WatsonCha
   if (failures < WATSON_REACTION_FAILURES_MAX || chat.reactionsPaused) return counted;
   return pausedReactions(counted, "errors", ERRORS_PAUSE_TEXT);
 }
+
+/**
+ * #3889: this reaction's failure pauses the reactions: a cost limit or a Presidio hold (the reactor
+ * pauses), or the failure that reaches WATSON_REACTION_FAILURES_MAX (withReactionResult pauses).
+ */
+export function reactionWillPause(chat: WatsonChat, reply: unknown, error: unknown): boolean {
+  if (reply) return false;
+  if (error instanceof WatsonCostLimitReached || error instanceof PresidioApprovalRequired) return true;
+  if (!reactionFailed(reply, error) || chat.reactionsPaused) return false;
+  return (chat.reactionFailures ?? 0) + 1 >= WATSON_REACTION_FAILURES_MAX;
+}
