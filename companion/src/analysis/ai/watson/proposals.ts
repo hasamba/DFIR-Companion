@@ -1,4 +1,5 @@
 import type { InvestigationState } from "../../stateTypes.js";
+import { pendingRecordOf, writePendingRecord, type WatsonRecordFields } from "./decisionMarker.js";
 import {
   WatsonProposalConflict,
   WatsonProposalNotFoundError,
@@ -85,6 +86,8 @@ export interface WatsonApplyOptions {
    * written then.
    */
   authorize?: (p: WatsonProposal) => Promise<void>;
+  /** #3945: a Telegram press. Its chat note is marked owed with the decision, so a stop cannot lose it. */
+  telegramNote?: boolean;
 }
 
 const TARGET_TYPE: Record<WatsonProposalKind, WatsonTargetType> = {
@@ -220,29 +223,48 @@ export async function applyWatsonProposal(
     if (action === "apply") await checkRawEvidence(deps, caseId, p);
     const result = action === "reject" ? {} : await runWriter(deps, caseId, p, action, actor, opts.authorize);
     state = result.state;
-    const next = decided(p, action, result.proposal, actor);
+    const next = withMarkers(decided(p, action, result.proposal, actor), action, actor, opts);
     done = next;
     return { ...c, proposals: c.proposals.map((x) => (x.id === proposalId ? next : x)) };
   });
-  if (done) await recordWatsonActivity(deps, caseId, action, done, actor, opts.detailSuffix);
-  return state ? { chat, state } : { chat };
+  if (!done?.pendingRecord) return state ? { chat, state } : { chat };
+  const cleared = (await writePendingRecord(deps, caseId, done)) ?? chat;
+  return state ? { chat: cleared, state } : { chat: cleared };
 }
 
-/** The activity entry an analyst's decision writes; the round's own promotion writes the same one. */
-export async function recordWatsonActivity(
-  deps: Pick<WriterDeps, "activity">,
-  caseId: string,
+/** #3945: the decision saves what it still has to write, in the same chat write as its status. */
+function withMarkers(
+  p: WatsonProposal,
+  action: WatsonProposalAction,
+  actor: string | undefined,
+  opts: WatsonApplyOptions,
+): WatsonProposal {
+  const pendingRecord = pendingRecordOf({ ...activityFields(action, p, actor, opts.detailSuffix), action });
+  const { at, boot } = pendingRecord;
+  return {
+    ...p,
+    pendingRecord,
+    ...(opts.telegramNote ? { pendingNote: { action, actor: actor ?? "", at, boot } } : {}),
+  };
+}
+
+function activityFields(
   action: WatsonProposalAction,
   p: WatsonProposal,
   actor?: string,
   suffix?: string,
-): Promise<void> {
-  await deps.activity.add(caseId, {
+): Omit<WatsonRecordFields, "action"> {
+  return {
     ...(actor ? { actor } : {}),
-    category: "ai",
-    action: `watson.${action}`,
     detail: decisionDetail(action, p) + (suffix ?? ""),
     targetType: TARGET_TYPE[p.kind],
     targetId: proposalTargetId(p),
-  });
+  };
 }
+
+/** The activity record of a decision; the round's own promotion records the same one (#3946). */
+export const watsonDecisionRecord = (
+  action: WatsonProposalAction,
+  p: WatsonProposal,
+  actor?: string,
+): WatsonRecordFields => ({ ...activityFields(action, p, actor), action });

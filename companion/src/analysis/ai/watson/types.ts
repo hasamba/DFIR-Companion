@@ -1,3 +1,4 @@
+import type { WatsonPendingNote, WatsonPendingRecord } from "./decisionMarker.js";
 import type { WatsonMaskRoster } from "./superRoster.js";
 import type {
   Finding,
@@ -144,6 +145,10 @@ interface WatsonProposalCommon {
   status: WatsonProposalStatus;
   appliedBy?: string;
   appliedAt?: string;
+  /** #3945: the decision's activity record, not yet written (decisionMarker.ts). */
+  pendingRecord?: WatsonPendingRecord;
+  /** #3945: a Telegram decision's chat note, not yet written. */
+  pendingNote?: WatsonPendingNote;
 }
 
 /** What an applied proposal wrote into the forensic timeline: undo removes exactly these rows. */

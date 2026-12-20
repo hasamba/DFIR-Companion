@@ -413,6 +413,7 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     ...app.locals, // + result watches, + reactions (#2774)
     acceptedQuestions: options.watsonMirrorStore, // #3938
     onChatChange: options.onWatson,
+    activity: options.activityLogStore, // #3945
   });
   // #3941: Telegram button presses accepted before a hard stop are decided once, as a live press.
   app.locals.watsonPressRecovery = decideLeftoverPresses(ctx);

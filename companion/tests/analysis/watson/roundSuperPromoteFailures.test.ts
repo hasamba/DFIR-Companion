@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { ActivityLogStore, NewActivityEntry } from "../../../src/analysis/activityLog.js";
+import { restoreDecisionRecords } from "../../../src/analysis/ai/watson/decisionRestore.js";
 import { applyWatsonProposal, WatsonProposalStateError } from "../../../src/analysis/ai/watson/proposals.js";
 import type { WatsonChat } from "../../../src/analysis/ai/watson/types.js";
 import {
@@ -288,5 +290,66 @@ describe("Watson's promotion when something fails", () => {
     await expect(reject).rejects.toThrow("Press Apply to finish this promotion. Then you can use Undo");
     await applyWatsonProposal(h.deps, CASE, p.id, "apply", "Ana");
     expect(promotionOf(await h.chatStore.load(CASE))?.createdEventIds).toEqual(["raw1"]);
+  });
+});
+
+describe("the promotion's record lost to a hard stop (#3946)", () => {
+  /** Restore with the harness's own entries list as the log the restore reads and writes. */
+  const restoreIn = (h: Awaited<ReturnType<typeof harness>>, boot = "next-process") =>
+    restoreDecisionRecords(
+      {
+        chatStore: h.chatStore,
+        activity: {
+          add: async (_c: string, e: NewActivityEntry) => {
+            h.entries.push(e);
+            return { ...e, id: "a", timestamp: new Date().toISOString(), actor: e.actor ?? "x" };
+          },
+          load: async () =>
+            h.entries.map((e, i) => ({
+              ...e,
+              id: `a${i}`,
+              timestamp: new Date().toISOString(),
+              actor: e.actor ?? "x",
+              outcome: e.outcome ?? "success",
+            })),
+        } as unknown as ActivityLogStore,
+      },
+      CASE,
+      boot,
+    );
+
+  it("a record that never landed is written once after the restart, and not again", async () => {
+    const h = await harness([reply(superLookup()), SECOND]);
+    h.flags.activityThrows = true;
+    const chat = await h.run();
+    expect(status(chat)).toBe("applied");
+    expect(promotionOf(await h.chatStore.load(CASE))?.pendingRecord).toBeDefined();
+    h.flags.activityThrows = false;
+    expect(await restoreIn(h)).toEqual({ records: 1, notes: 0 });
+    expect(h.entries).toHaveLength(1);
+    expect(h.entries[0]).toMatchObject({ action: "watson.apply", actor: "Watson", targetType: "event" });
+    expect(h.entries[0]?.detail).toMatch(
+      /^Applied Watson's promotion of 1 super-timeline row\(s\) Watson cited \(restored/,
+    );
+    expect(await restoreIn(h, "third-process")).toEqual({ records: 0, notes: 0 });
+    expect(h.entries).toHaveLength(1);
+  });
+
+  it("a written record leaves no marker and nothing to restore", async () => {
+    const h = await harness([reply(superLookup()), SECOND]);
+    await h.run();
+    expect(promotionOf(await h.chatStore.load(CASE))?.pendingRecord).toBeUndefined();
+    expect(await restoreIn(h)).toEqual({ records: 0, notes: 0 });
+    expect(h.entries).toHaveLength(1);
+  });
+
+  it("this process's marker is skipped", async () => {
+    const h = await harness([reply(superLookup()), SECOND]);
+    h.flags.activityThrows = true;
+    await h.run();
+    h.flags.activityThrows = false;
+    const boot = promotionOf(await h.chatStore.load(CASE))?.pendingRecord?.boot;
+    expect(await restoreIn(h, boot)).toEqual({ records: 0, notes: 0 });
+    expect(h.entries).toHaveLength(0);
   });
 });
