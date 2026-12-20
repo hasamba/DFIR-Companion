@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { ActivityLogStore } from "../../../../src/analysis/activityLog.js";
 import { autoApply } from "../../../../src/analysis/ai/watson/autoApply.js";
 import { WatsonChatStore } from "../../../../src/analysis/ai/watson/chatStore.js";
+import { restoreDecisionRecords } from "../../../../src/analysis/ai/watson/decisionRestore.js";
 import {
   checkCsSearch,
   csSearchKey,
@@ -389,5 +390,46 @@ describe("Auto mode", () => {
     expect(chat.turns.at(-1)?.text).toContain("only from a message in the Watson panel");
     await autoApply(deps(), CASE, { turnId: TURN, reaction: false, source: "slash" }, AUTO_ON);
     expect(started).toHaveLength(0);
+  });
+});
+
+describe("a CrowdStrike search record lost to a hard stop (#3946)", () => {
+  const stopped = { add: () => Promise.reject(new Error("process stopped")) } as unknown as ActivityLogStore;
+  const restore = (boot = "next-process") => restoreDecisionRecords({ chatStore, activity }, CASE, boot);
+  const applies = async () => (await activity.load(CASE)).filter((e) => e.action === "watson.apply");
+
+  it("an applied search gets exactly one record after the restart, and none twice", async () => {
+    await seed([card()]);
+    await applyWatsonProposal({ ...deps(), activity: stopped }, CASE, "wp-cs", "apply", "Dana").catch(
+      () => undefined,
+    );
+    expect(started).toHaveLength(1);
+    expect(await applies()).toHaveLength(0);
+    expect(await restore()).toEqual({ records: 1, notes: 0 });
+    const [row] = await applies();
+    expect(row).toMatchObject({ actor: "Dana", targetType: "hunt", targetId: card().targetId });
+    expect(row?.detail).toMatch(
+      /^Applied Watson's CrowdStrike NG-SIEM search: Encoded PowerShell \(restored/,
+    );
+    expect(await restore("third-process")).toEqual({ records: 0, notes: 0 });
+    expect(await applies()).toHaveLength(1);
+  });
+
+  it("a written record leaves no marker and nothing to restore", async () => {
+    await seed([card()]);
+    const { chat } = await applyWatsonProposal(deps(), CASE, "wp-cs", "apply", "Dana");
+    expect(chat.proposals[0]?.pendingRecord).toBeUndefined();
+    expect(await restore()).toEqual({ records: 0, notes: 0 });
+    expect(await applies()).toHaveLength(1);
+  });
+
+  it("a running process's marker is skipped", async () => {
+    await seed([card()]);
+    await applyWatsonProposal({ ...deps(), activity: stopped }, CASE, "wp-cs", "apply", "Dana").catch(
+      () => undefined,
+    );
+    const boot = (await chatStore.load(CASE)).proposals[0]?.pendingRecord?.boot;
+    expect(await restore(boot)).toEqual({ records: 0, notes: 0 });
+    expect(await applies()).toHaveLength(0);
   });
 });

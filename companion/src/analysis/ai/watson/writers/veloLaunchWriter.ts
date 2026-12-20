@@ -15,6 +15,7 @@ import { initialWatch } from "../velo/launchWatch.js";
 import { loadVeloFleet } from "../velo/veloFleet.js";
 import { steReason, steReasons } from "../velo/vqlReasonSte.js";
 import { riskAcceptedText } from "../velo/vqlRiskClass.js";
+import { pendingRecordOf, writePendingRecord } from "../decisionMarker.js";
 import type { WatsonWriter, WriterDeps } from "./writerTypes.js";
 
 // Applying a velo_launch proposal launches a Velociraptor hunt or collection through the existing
@@ -259,18 +260,11 @@ async function runLaunch(
 const nothingRan = (o: VeloLaunchOutcome): boolean =>
   !o.launched && (o.phase === "invalid" || o.phase === "before-launch");
 
-async function audit(
-  deps: WriterDeps,
-  caseId: string,
-  p: WatsonVeloLaunchProposal,
-  actor: string,
-  ok: boolean,
-  suffix = "",
-) {
-  await deps.activity.add(caseId, {
+/** #3946: the launch's record, marked in the chat write that saves its outcome, so a stop cannot lose it. */
+function launchRecord(p: WatsonVeloLaunchProposal, actor: string, ok: boolean, suffix = "") {
+  return pendingRecordOf({
+    action: "apply",
     actor,
-    category: "ai",
-    action: "watson.apply",
     detail:
       (ok
         ? `Applied Watson's Velociraptor ${p.mode}: ${p.title}`
@@ -337,6 +331,7 @@ async function settle(
     const accepted = p.launching?.riskAccepted;
     const launched = { ...outcome.launched, at, by: actor, ...(accepted ? { riskAccepted: accepted } : {}) };
     const watch = initialWatch(p, launched, at); // saved WITH the ids: no applied collection goes unwatched
+    const pendingRecord = launchRecord(p, actor, true, auditSuffix);
     const chat = await saveOutcome(deps, caseId, p.id, (s) => ({
       ...s,
       status: "applied",
@@ -344,10 +339,10 @@ async function settle(
       ...(watch ? { watch } : {}),
       appliedAt: at,
       appliedBy: actor,
+      pendingRecord,
     }));
     if (watch) v.onLaunched?.(caseId, p.id);
-    await audit(deps, caseId, p, actor, true, auditSuffix);
-    return { chat };
+    return { chat: (await writePendingRecord(deps, caseId, { id: p.id, pendingRecord })) ?? chat };
   }
   const why = outcome.error ?? "the launch did not complete";
   if (nothingRan(outcome)) {
@@ -357,6 +352,7 @@ async function settle(
       throw new WatsonProposalConflict(`Velociraptor refused the launch. Nothing ran: ${why}`);
     }
   }
+  const pendingRecord = launchRecord(p, actor, false, auditSuffix);
   await saveOutcome(deps, caseId, p.id, (s) => ({
     ...s,
     status: "uncertain",
@@ -364,8 +360,9 @@ async function settle(
       ...(s.launching ?? { at, by: actor, fingerprint: s.fingerprint, reserved: added }),
       error: why,
     },
+    pendingRecord,
   }));
-  await audit(deps, caseId, p, actor, false, auditSuffix);
+  await writePendingRecord(deps, caseId, { id: p.id, pendingRecord });
   throw new WatsonLaunchUncertain(
     `Watson could not confirm the launch (${why}). Check Velociraptor. Then mark it as launched or try again.`,
   );

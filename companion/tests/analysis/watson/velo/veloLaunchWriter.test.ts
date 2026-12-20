@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ActivityLogStore } from "../../../../src/analysis/activityLog.js";
 import { WatsonChatStore } from "../../../../src/analysis/ai/watson/chatStore.js";
+import { restoreDecisionRecords } from "../../../../src/analysis/ai/watson/decisionRestore.js";
 import {
   applyWatsonProposal,
   WatsonProposalConflict,
@@ -442,5 +443,57 @@ describe("resolving an uncertain launch", () => {
     await expect(resolveVeloLaunch(resolveDeps(), CASE, "wp-hunt", "launched")).rejects.toBeInstanceOf(
       WatsonProposalStateError,
     );
+  });
+});
+
+describe("a launch record lost to a hard stop (#3946)", () => {
+  /** The process "stops" before the activity write: it never lands. */
+  const stopped = { add: () => Promise.reject(new Error("process stopped")) } as unknown as ActivityLogStore;
+  const restore = (boot = "next-process") => restoreDecisionRecords({ chatStore, activity }, CASE, boot);
+  const applies = async () => (await activity.load(CASE)).filter((e) => e.action === "watson.apply");
+
+  it("an applied launch gets exactly one record after the restart, and none twice", async () => {
+    await seed(huntProposal());
+    await applyWatsonProposal({ ...deps(), activity: stopped }, CASE, "wp-hunt", "apply", "Dana").catch(
+      () => undefined,
+    );
+    expect((await stored("wp-hunt")).status).toBe("applied");
+    expect(await applies()).toHaveLength(0);
+    expect(await restore()).toEqual({ records: 1, notes: 0 });
+    const [row] = await applies();
+    expect(row).toMatchObject({ actor: "Dana", targetType: "hunt", outcome: "success" });
+    expect(row?.detail).toMatch(
+      /^Applied Watson's Velociraptor hunt: Process listing \(restored after a restart/,
+    );
+    expect(await restore("third-process")).toEqual({ records: 0, notes: 0 });
+    expect(await applies()).toHaveLength(1);
+  });
+
+  it("an uncertain launch's error record is restored as an error", async () => {
+    await seed(huntProposal());
+    const unknown: Launch = async () => {
+      throw new Error("socket hang up");
+    };
+    await applyWatsonProposal(
+      { ...deps(unknown), activity: stopped },
+      CASE,
+      "wp-hunt",
+      "apply",
+      "Dana",
+    ).catch(() => undefined);
+    expect((await stored("wp-hunt")).status).toBe("uncertain");
+    expect(await restore()).toEqual({ records: 1, notes: 0 });
+    expect((await applies())[0]).toMatchObject({ outcome: "error" });
+  });
+
+  it("a written record leaves no marker; a running process's marker is skipped", async () => {
+    await seed(huntProposal("wp-a"), huntProposal("wp-b", "SELECT * FROM info()"));
+    await applyWatsonProposal(deps(), CASE, "wp-a", "apply", "Dana");
+    expect((await stored("wp-a")).pendingRecord).toBeUndefined();
+    await applyWatsonProposal({ ...deps(), activity: stopped }, CASE, "wp-b", "apply", "Dana").catch(
+      () => undefined,
+    );
+    expect(await restore((await stored("wp-b")).pendingRecord?.boot)).toEqual({ records: 0, notes: 0 });
+    expect(await applies()).toHaveLength(1);
   });
 });

@@ -1,8 +1,13 @@
 import type { ActivityLogEntry, ActivityLogStore } from "../../activityLog.js";
 import type { WatsonChatStore } from "./chatStore.js";
-import { WATSON_DECISION_BOOT, withoutMarker, type WatsonPendingRecord } from "./decisionMarker.js";
+import {
+  activityEntry,
+  WATSON_DECISION_BOOT,
+  withoutMarker,
+  type WatsonPendingRecord,
+} from "./decisionMarker.js";
 import type { WatsonProposalAction } from "./proposalErrors.js";
-import { activityEntry, decisionDetail } from "./proposals.js";
+import { decisionDetail } from "./proposals.js";
 import { newWatsonId } from "./roundProposals.js";
 import type { WatsonChat, WatsonProposal, WatsonTurn } from "./types.js";
 

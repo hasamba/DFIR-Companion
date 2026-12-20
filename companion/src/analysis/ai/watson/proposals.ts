@@ -1,6 +1,5 @@
-import type { NewActivityEntry } from "../../activityLog.js";
 import type { InvestigationState } from "../../stateTypes.js";
-import { WATSON_DECISION_BOOT, withoutMarker, type WatsonPendingRecord } from "./decisionMarker.js";
+import { pendingRecordOf, writePendingRecord, type WatsonRecordFields } from "./decisionMarker.js";
 import {
   WatsonProposalConflict,
   WatsonProposalNotFoundError,
@@ -229,8 +228,7 @@ export async function applyWatsonProposal(
     return { ...c, proposals: c.proposals.map((x) => (x.id === proposalId ? next : x)) };
   });
   if (!done?.pendingRecord) return state ? { chat, state } : { chat };
-  await deps.activity.add(caseId, activityEntry(done.pendingRecord));
-  const cleared = await clearPendingRecord(deps, caseId, done).catch(() => chat);
+  const cleared = (await writePendingRecord(deps, caseId, done)) ?? chat;
   return state ? { chat: cleared, state } : { chat: cleared };
 }
 
@@ -241,29 +239,13 @@ function withMarkers(
   actor: string | undefined,
   opts: WatsonApplyOptions,
 ): WatsonProposal {
-  const at = new Date().toISOString();
-  const boot = WATSON_DECISION_BOOT;
-  const entry = activityFields(action, p, actor, opts.detailSuffix);
+  const pendingRecord = pendingRecordOf({ ...activityFields(action, p, actor, opts.detailSuffix), action });
+  const { at, boot } = pendingRecord;
   return {
     ...p,
-    pendingRecord: { ...entry, action, at, boot },
+    pendingRecord,
     ...(opts.telegramNote ? { pendingNote: { action, actor: actor ?? "", at, boot } } : {}),
   };
-}
-
-/** The record is written: drop its marker (only that decision's — a later one keeps its own). */
-async function clearPendingRecord(
-  deps: WriterDeps,
-  caseId: string,
-  done: WatsonProposal,
-): Promise<WatsonChat> {
-  const at = done.pendingRecord?.at;
-  return deps.chatStore.update(caseId, (c) => ({
-    ...c,
-    proposals: c.proposals.map((x) =>
-      x.id === done.id && x.pendingRecord?.at === at ? withoutMarker(x, "pendingRecord") : x,
-    ),
-  }));
 }
 
 function activityFields(
@@ -271,7 +253,7 @@ function activityFields(
   p: WatsonProposal,
   actor?: string,
   suffix?: string,
-): Omit<WatsonPendingRecord, "action" | "at" | "boot"> {
+): Omit<WatsonRecordFields, "action"> {
   return {
     ...(actor ? { actor } : {}),
     detail: decisionDetail(action, p) + (suffix ?? ""),
@@ -280,30 +262,9 @@ function activityFields(
   };
 }
 
-/** The activity entry for a decision's record (live, or restored with `extra` on the detail). */
-export function activityEntry(r: WatsonPendingRecord, extra = ""): NewActivityEntry {
-  return {
-    ...(r.actor ? { actor: r.actor } : {}),
-    category: "ai",
-    action: `watson.${r.action}`,
-    detail: r.detail + extra,
-    targetType: r.targetType,
-    targetId: r.targetId,
-  };
-}
-
-/** The activity entry an analyst's decision writes; the round's own promotion writes the same one. */
-export async function recordWatsonActivity(
-  deps: Pick<WriterDeps, "activity">,
-  caseId: string,
+/** The activity record of a decision; the round's own promotion records the same one (#3946). */
+export const watsonDecisionRecord = (
   action: WatsonProposalAction,
   p: WatsonProposal,
   actor?: string,
-  suffix?: string,
-): Promise<void> {
-  await deps.activity.add(caseId, {
-    ...activityFields(action, p, actor, suffix),
-    category: "ai",
-    action: `watson.${action}`,
-  });
-}
+): WatsonRecordFields => ({ ...activityFields(action, p, actor), action });

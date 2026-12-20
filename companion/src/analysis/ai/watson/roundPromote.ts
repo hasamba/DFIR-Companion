@@ -1,6 +1,7 @@
 import { stateEventResolver } from "../../eventAliasLookup.js";
 import type { ForensicEvent, InvestigationState } from "../../stateTypes.js";
-import { recordWatsonActivity } from "./proposals.js";
+import { pendingRecordOf, writePendingRecord } from "./decisionMarker.js";
+import { watsonDecisionRecord } from "./proposals.js";
 import { collectRawRefs, earlierShownIds, settleRawRefs, type RawRefs } from "./rawReferences.js";
 import { evidenceStanding, watsonLandedRows } from "./rawEvidence.js";
 import type { WatsonReply } from "./replySchema.js";
@@ -248,6 +249,8 @@ async function recordApplied(
     status: "applied",
     appliedAt: new Date().toISOString(),
     appliedBy: WATSON_PROMOTION_ACTOR,
+    // #3946: the activity record, marked with `applied` so a stop before it is written cannot lose it.
+    pendingRecord: pendingRecordOf(watsonDecisionRecord("apply", done, WATSON_PROMOTION_ACTOR)),
   };
   try {
     await ctx.chatStore.update(caseId, (c) => ({
@@ -308,7 +311,7 @@ async function sideEffects(
       ctx,
       caseId,
       "log the promotion",
-      () => recordWatsonActivity(writer, caseId, "apply", saved, WATSON_PROMOTION_ACTOR),
+      () => writePendingRecord({ activity: writer.activity, chatStore: ctx.chatStore }, caseId, saved),
       1,
     );
     if (!logged) notes.push(SIDE_EFFECT_NOTE.log);

@@ -7,6 +7,7 @@ import {
 import type { WatsonChat, WatsonCsSearchProposal, WatsonProposal } from "../types.js";
 import type { HuntFingerprintStore } from "../velo/huntFingerprintStore.js";
 import { checkCsSearch, CS_ALREADY_RAN } from "../crowdstrike/csLaunchCheck.js";
+import { pendingRecordOf, writePendingRecord } from "../decisionMarker.js";
 import type { WatsonWriter, WriterDeps } from "./writerTypes.js";
 
 // Running a cs_search card (#2666) starts the same `siem-search` job as the analyst's Run on a CQL
@@ -111,6 +112,18 @@ export async function applyCsSearch(
   const cs = deps.csSearch;
   if (!cs) throw new WatsonProposalConflict("CrowdStrike Next-Gen SIEM search is not set up on this server");
   let done: WatsonCsSearchProposal | undefined;
+  // #3946: the record is marked in the same chat write as `applied`, so a stop cannot lose it.
+  const marked = (q: WatsonCsSearchProposal): WatsonCsSearchProposal => ({
+    ...q,
+    pendingRecord: pendingRecordOf({
+      action: "apply",
+      actor,
+      detail:
+        `Applied Watson's CrowdStrike NG-SIEM search: ${q.title}`.slice(0, 200) + (opts.auditSuffix ?? ""),
+      targetType: "hunt",
+      targetId: q.targetId,
+    }),
+  });
   const chat = await deps.chatStore.update(caseId, async (c) => {
     const p = find(c, proposalId);
     if (p.status !== "pending") throw new WatsonProposalStateError("apply", p.status);
@@ -118,14 +131,14 @@ export async function applyCsSearch(
     // A job this card already started (its save was lost): record it, never start a second search.
     const prior = cs.jobFor?.(caseId, p.id);
     if (prior) {
-      done = {
+      done = marked({
         ...p,
         status: "applied",
         launched: { jobId: prior.jobId, at, by: actor },
         watch: watchOfJob(prior),
         appliedAt: at,
         appliedBy: actor,
-      };
+      });
       return replace(c, done);
     }
     await recheck(cs, caseId, p);
@@ -139,26 +152,16 @@ export async function applyCsSearch(
       await cs.fingerprints.release(caseId, reserved.added).catch(() => undefined);
       throw new WatsonProposalConflict(`The search did not start: ${(err as Error).message}`);
     }
-    done = {
+    done = marked({
       ...p,
       status: "applied",
       launched: { jobId, at, by: actor },
       watch: { state: "running" },
       appliedAt: at,
       appliedBy: actor,
-    };
+    });
     return replace(c, done);
   });
-  if (done) {
-    await deps.activity.add(caseId, {
-      actor,
-      category: "ai",
-      action: "watson.apply",
-      detail:
-        `Applied Watson's CrowdStrike NG-SIEM search: ${done.title}`.slice(0, 200) + (opts.auditSuffix ?? ""),
-      targetType: "hunt",
-      targetId: done.targetId,
-    });
-  }
-  return { chat };
+  const cleared = done ? await writePendingRecord(deps, caseId, done) : undefined;
+  return { chat: cleared ?? chat };
 }
