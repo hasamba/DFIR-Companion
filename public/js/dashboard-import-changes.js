@@ -151,6 +151,13 @@
     if (!el) return;
     // GET /cases/:id/drop-status wraps the record as { enabled, pollSeconds, dropPath, status }.
     const st = (d && d.status) || d || {};
+    // A closed case never imports its drop files: say they wait, and offer nothing to run (#3957).
+    const closed = d && d.closedCase;
+    if (closed && closed.waitingCount > 0 && closed.warning) {
+      el.style.display = "block";
+      el.innerHTML = `<div class="rb-head">📥 ${esc(String(closed.warning))}</div>`;
+      return;
+    }
     const pending = st.pendingRawInputs || [];
     const names = pending.map((p) => p.relpath);
     // Forget files that left drop/, so one dropped again later raises the banner again.
