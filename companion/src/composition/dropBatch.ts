@@ -357,19 +357,21 @@ async function runSolo(file: DropFileStat, d: DropSweepDeps, tally: SweepTally):
       await guard.recordStored?.(d.caseId, file.relpath, file, copy);
     },
   };
-  let outcome: DropOutcome;
+  // The entry is cleared only after the move (#3933): a stop between the import's return and the move
+  // leaves the file in drop/ with its entry, so the retry reuses the stored copy. A failed move is
+  // remembered as stuck and retried as a move, never re-imported, so the entry is cleared then too.
   try {
-    outcome = await runImportAttempt(
+    const outcome = await runImportAttempt(
       async () => {
         marked = true;
         await guard.begin(d.caseId, file.relpath, file);
       },
       () => processOrFail(file, d, retry),
     );
+    await recordOutcome(file, outcome, d, tally);
   } finally {
     if (marked) await guard.end(d.caseId, file.relpath);
   }
-  await recordOutcome(file, outcome, d, tally);
 }
 
 async function recordBatchResult(

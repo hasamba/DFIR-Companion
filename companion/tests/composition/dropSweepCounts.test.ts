@@ -296,6 +296,30 @@ describe("a file whose import rejects (#3687)", () => {
     expect(ended).toEqual(["sub/bad.gz"]);
   });
 
+  it("the guard's entry is ended after the move, and after a failed move too (#3933)", async () => {
+    for (const fails of [false, true]) {
+      const steps: string[] = [];
+      await runDropSweep([stat("a.btm")], {
+        ...base,
+        processFile: async () => {
+          await noteImportSectionStart();
+          return { ok: true };
+        },
+        moveDropFile: async (_d, relpath) => {
+          steps.push(`move ${relpath}`);
+          if (fails) throw new Error("locked");
+        },
+        recordImportFailure: () => undefined,
+        inFlight: {
+          refusal: async () => null,
+          begin: async () => undefined,
+          end: async (_c, relpath) => void steps.push(`end ${relpath}`),
+        },
+      });
+      expect(steps).toEqual(["move a.btm", "end a.btm"]);
+    }
+  });
+
   it("a guard failure still fails the sweep, but only after the rest of the group has settled", async () => {
     let siblingDone = false;
     const run = runDropSweep([stat("a.json"), stat("b.json")], {
