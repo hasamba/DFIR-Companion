@@ -75,21 +75,55 @@ export function pairedHandleRows(
   const out = new Set<string>();
   for (const [key, times] of accesses) {
     const rows = [...(lifecycles.get(key) ?? [])].sort((a, b) => a.at - b.at);
-    for (const at of times) for (const id of pairedWith(rows, at)) out.add(id);
+    pairHandle(rows, times, out);
   }
   return out;
 }
 
-function pairedWith(rows: readonly HandleLifecycleRow[], at: number): string[] {
-  const ids: string[] = [];
-  const open = rows.filter((r) => r.kind === "open" && r.at <= at).pop();
-  if (open?.info) ids.push(open.id);
-  // The next open or close strictly after the access ends the lifecycle; a 4660 at that same instant
-  // still pairs (same-second exports), anything later belongs to the next use of the handle value.
-  const end = rows.find((r) => r.kind !== "delete" && r.at > at);
-  const to = Math.min(at + DELETE_WINDOW_MS, end ? end.at : Infinity);
-  for (const r of rows) if (r.kind === "delete" && r.info && r.at >= at && r.at <= to) ids.push(r.id);
-  return ids;
+// One handle's accesses, in time order, against its rows indexed once (#3949): binary search finds
+// each access's open and lifecycle end, and the delete cursor only moves forward — both the window
+// start and its end grow with the access time — so a 4660 is visited once however many accesses
+// share it. The ids are the ones a per-access rescan of every row gives.
+function pairHandle(rows: readonly HandleLifecycleRow[], times: readonly number[], out: Set<string>): void {
+  const opens = rows.filter((r) => r.kind === "open");
+  const bounds = rows.filter((r) => r.kind !== "delete");
+  const deletes = rows.filter((r) => r.kind === "delete" && r.info);
+  let next = 0; // the first delete not yet added
+  for (const at of [...times].sort((a, b) => a - b)) {
+    // The LATEST open at or before the access (the last of any tied at the same instant).
+    const open = opens[firstAfter(opens, at) - 1];
+    if (open?.info) out.add(open.id);
+    // The next open or close strictly after the access ends the lifecycle; a 4660 at that same
+    // instant still pairs (same-second exports), anything later belongs to the next use of the handle.
+    const end = bounds[firstAfter(bounds, at)];
+    const to = Math.min(at + DELETE_WINDOW_MS, end ? end.at : Infinity);
+    next = Math.max(next, firstAtOrAfter(deletes, at));
+    while (next < deletes.length && deletes[next].at <= to) out.add(deletes[next++].id);
+  }
+}
+
+/** Index of the first row strictly after `at` in rows sorted by time (rows.length when none). */
+function firstAfter(rows: readonly HandleLifecycleRow[], at: number): number {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (rows[mid].at <= at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Index of the first row at or after `at` in rows sorted by time (rows.length when none). */
+function firstAtOrAfter(rows: readonly HandleLifecycleRow[], at: number): number {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (rows[mid].at < at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
 }
 
 /** `e` raised from Info to Low; any other grade is kept (this never lowers one). */
