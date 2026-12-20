@@ -12,6 +12,7 @@ import { getAiLimiter, resetLimiters } from "../../src/http/rateLimiter.js";
 import { sharedTelegramLimiters } from "../../src/analysis/notify/telegramRateLimiter.js";
 import { createApp } from "../../src/server.js";
 import { WatsonChatStore } from "../../src/analysis/ai/watson/chatStore.js";
+import { WATSON_LOST_TO_RESTART_TEXT } from "../../src/analysis/ai/watson/strandedTurns.js";
 import type { WatsonChat } from "../../src/analysis/ai/watson/types.js";
 import type { WatsonRoundInput } from "../../src/analysis/ai/watson/pipelineRound.js";
 import { WatsonMirrorStore } from "../../src/integrations/telegram/watsonMirrorStore.js";
@@ -43,7 +44,14 @@ const fakeRound = async (caseId: string, input: WatsonRoundInput): Promise<Watso
     ...c,
     turns: [
       ...c.turns,
-      { id: `wt-a${asked.length}`, at, role: "analyst", text: input.text, actor: input.actor },
+      {
+        id: `wt-a${asked.length}`,
+        at,
+        role: "analyst",
+        text: input.text,
+        actor: input.actor,
+        ...(input.inboundId ? { inboundId: input.inboundId } : {}), // as round.ts stamps it (#3934)
+      },
       { id: `wt-w${asked.length}`, at, role: "watson", text: `answer about ${caseId}` },
     ],
   }));
@@ -272,6 +280,113 @@ describe("plain-text questions", () => {
     await vi.waitFor(() => expect(asked).toHaveLength(1));
     await settle();
     expect(asked).toHaveLength(1);
+  });
+
+  // #3934: a hard stop between "seen" and Watson's turn. The seen mark is pre-seeded, as a restarted
+  // server reads it from disk; this process has never claimed the message.
+  const delivery = (message_id: number, text: string) => ({
+    update_id: message_id,
+    message: { message_id, chat: { id: PRIVATE, type: "private" }, from: { id: 555 }, text },
+  });
+  const deliver = (body: ReturnType<typeof delivery>) =>
+    request(app)
+      .post("/integrations/telegram/command")
+      .set("x-telegram-bot-api-secret-token", SECRET)
+      .send(body);
+
+  it("answers once a question redelivered after a restart that left it seen but unanswered (#3934)", async () => {
+    await mirrorOn();
+    expect(await mirrors.markInbound(`${PRIVATE}:60`)).toBe(true);
+    const before = toChat(PRIVATE).length;
+    expect((await deliver(delivery(60, "lost question?"))).body.text).toBe("Asking Watson…");
+    await vi.waitFor(() => expect(toChat(PRIVATE).length).toBe(before + 1), SPACED);
+    expect((await deliver(delivery(60, "lost question?"))).body).toEqual({});
+    await settle();
+    expect(asked).toEqual([{ caseId: "c1", text: "lost question?" }]);
+    expect(toChat(PRIVATE).at(-1)?.text).toContain("answer about c1");
+  });
+
+  it("ignores a redelivery after a restart when Watson already has a turn for it (#3934)", async () => {
+    await mirrorOn();
+    await mirrors.markInbound(`${PRIVATE}:61`);
+    const at = new Date().toISOString();
+    await chatStore.update("c1", (c) => ({
+      ...c,
+      turns: [
+        ...c.turns,
+        { id: "wt-x1", at, role: "analyst", text: "done?", actor: "555 via telegram", inboundId: "555:61" },
+        { id: "wt-x2", at, role: "watson", text: "already answered" },
+      ],
+    }));
+    const before = sent.length;
+    expect((await deliver(delivery(61, "done?"))).body).toEqual({});
+    await settle();
+    expect(asked).toEqual([]);
+    expect(sent.length).toBe(before);
+  });
+
+  const stamped = (id: string, key: string, text: string) => ({
+    id,
+    at: new Date().toISOString(),
+    role: "analyst" as const,
+    text,
+    actor: "555 via telegram",
+    inboundId: key,
+  });
+
+  it("answers once a question whose round was killed mid-answer, past the lost-answer note (#3934)", async () => {
+    await mirrorOn();
+    await mirrors.markInbound(`${PRIVATE}:64`);
+    const at = new Date().toISOString();
+    await chatStore.update("c1", (c) => ({
+      ...c,
+      turns: [
+        ...c.turns,
+        stamped("wt-y1", "555:64", "cut off?"),
+        { id: "wt-y2", at, role: "system", text: WATSON_LOST_TO_RESTART_TEXT, error: true }, // #3790 sweep
+      ],
+    }));
+    expect((await deliver(delivery(64, "cut off?"))).body.text).toBe("Asking Watson…");
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    expect((await deliver(delivery(64, "cut off?"))).body).toEqual({});
+    await settle();
+    expect(asked).toEqual([{ caseId: "c1", text: "cut off?" }]);
+  });
+
+  it("ignores a later redelivery once the re-asked question was answered (#3934)", async () => {
+    await mirrorOn();
+    await mirrors.markInbound(`${PRIVATE}:65`);
+    const at = new Date().toISOString();
+    await chatStore.update("c1", (c) => ({
+      ...c,
+      turns: [
+        ...c.turns,
+        stamped("wt-z1", "555:65", "asked twice?"),
+        { id: "wt-z2", at, role: "system", text: WATSON_LOST_TO_RESTART_TEXT, error: true },
+        stamped("wt-z3", "555:65", "asked twice?"),
+        { id: "wt-z4", at, role: "watson", text: "answered on the second try" },
+      ],
+    }));
+    expect((await deliver(delivery(65, "asked twice?"))).body).toEqual({});
+    await settle();
+    expect(asked).toEqual([]);
+  });
+
+  it("runs one round for two deliveries of the same message that arrive together (#3934)", async () => {
+    await mirrorOn();
+    await Promise.all([deliver(delivery(62, "twice?")), deliver(delivery(62, "twice?"))]);
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await settle();
+    expect(asked).toEqual([{ caseId: "c1", text: "twice?" }]);
+  });
+
+  it("runs one round for a concurrent redelivery of a seen, unanswered message (#3934)", async () => {
+    await mirrorOn();
+    await mirrors.markInbound(`${PRIVATE}:63`);
+    await Promise.all([deliver(delivery(63, "again?")), deliver(delivery(63, "again?"))]);
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await settle();
+    expect(asked).toEqual([{ caseId: "c1", text: "again?" }]);
   });
 
   it("runs a question whose first delivery was rate-limited when Telegram retries it", async () => {

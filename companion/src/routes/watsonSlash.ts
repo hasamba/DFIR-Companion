@@ -41,6 +41,7 @@ export async function runWatsonSlash(
   caseId: string,
   question: string,
   actor: string,
+  inboundId?: string, // #3934: the Telegram mirror's `<chat>:<message_id>`
 ): Promise<WatsonSlashResult> {
   const frozen = await frozenCaseRefusal(ctx.store, caseId, "changing it");
   if (frozen) return refusal(frozen);
@@ -50,7 +51,11 @@ export async function runWatsonSlash(
   if (!(await deps.isAiEnabled(caseId))) return refusal(new WatsonAiOff().message);
   const text = question.slice(0, WATSON_TURN_TEXT_MAX); // the round stores at most this much
   try {
-    const chat = await pipeline.watsonRound(caseId, { text, actor, source: "slash" }, deps);
+    const chat = await pipeline.watsonRound(
+      caseId,
+      { text, actor, source: "slash", ...(inboundId ? { inboundId } : {}) },
+      deps,
+    );
     const turn = roundTurn(chat, text, actor);
     if (!turn || turn.error) {
       // The stored error turn already reads "Watson could not answer: …"; it goes to chat, so no paths.

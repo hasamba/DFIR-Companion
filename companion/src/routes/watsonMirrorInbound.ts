@@ -1,4 +1,6 @@
 import { WATSON_TURN_TEXT_MAX } from "../analysis/ai/watson/chatStore.js";
+import { WATSON_LOST_TO_RESTART_TEXT } from "../analysis/ai/watson/strandedTurns.js";
+import type { WatsonTurn } from "../analysis/ai/watson/types.js";
 import type { SlashCommandResponse } from "../analysis/slashCommand.js";
 import { bindingKey } from "../analysis/slashCommandStore.js";
 import { sendTelegramMessage, type TelegramMessage } from "../analysis/telegramPoller.js";
@@ -29,7 +31,7 @@ export type MirrorInbound =
   | { kind: "command" }
   /** Group chatter or a replayed update: no reply, no AI call, no rate-limit spend. */
   | { kind: "ignore" }
-  /** `seenKey` is committed only once the question is accepted (after the rate limit), see askFromMirror. */
+  /** `seenKey` is claimed only once the question is accepted (after the rate limit), see askFromMirror. */
   | { kind: "question"; caseId: string; text: string; seenKey?: string };
 
 const usernames = new Map<string, Promise<string | undefined>>();
@@ -93,8 +95,46 @@ export async function classifyMirrorInbound(
   // A replay of an update already accepted is ignored here, before any rate limit. It is NOT marked
   // seen yet: a question the rate limit refuses must still run when Telegram delivers it again.
   const seenKey = typeof message.message_id === "number" ? `${chatId}:${message.message_id}` : undefined;
-  if (seenKey && (await store.hasInbound(seenKey))) return { kind: "ignore" };
+  if (seenKey && (await alreadyTaken(ctx, entry.caseId, seenKey))) return { kind: "ignore" };
   return { kind: "question", caseId: entry.caseId, text: question, ...(seenKey ? { seenKey } : {}) };
+}
+
+/**
+ * #3934: a replay is skipped when this process took the message on already, or when it was seen before
+ * a restart AND Watson's chat holds an answer to it (a Watson or error turn after the analyst turn the
+ * round stamped with this key). Seen with no answer — the server stopped between the two — runs once.
+ */
+async function alreadyTaken(ctx: RouteContext, caseId: string, key: string): Promise<boolean> {
+  const store = ctx.options.watsonMirrorStore;
+  if (!store || store.isClaimed(key)) return true;
+  if (!(await store.hasInbound(key))) return false;
+  const chatStore = ctx.options.watsonChatStore;
+  if (!chatStore) return false; // no Watson chat at all: the round refuses, and says so
+  try {
+    return hasAnswer((await chatStore.load(caseId)).turns, key);
+  } catch (err) {
+    // Unreadable chat: skip, as before #3934 — a second answer costs more than a lost replay.
+    ctx.serverLogger.warn(
+      `[watson-mirror] ${caseId}: replay ${key} skipped, chat unreadable: ${(err as Error).message}`,
+    );
+    return true;
+  }
+}
+
+/**
+ * Did a round stamped `key` end with Watson's reply or error? Its outcome is the first Watson or error
+ * turn after it (rounds run one at a time), before the next analyst turn. The startup sweep's
+ * lost-answer note (#3790) is not an answer: the question still runs once. A question run again after
+ * such a note has a second stamped turn, so every stamped turn counts.
+ */
+function hasAnswer(turns: readonly WatsonTurn[], key: string): boolean {
+  return turns.some((t, i) => {
+    if (t.role !== "analyst" || t.inboundId !== key) return false;
+    const rest = turns.slice(i + 1);
+    const end = rest.findIndex((r) => r.role === "analyst");
+    const outcome = rest.slice(0, end < 0 ? undefined : end).find((r) => r.role === "watson" || r.error);
+    return !!outcome && outcome.text !== WATSON_LOST_TO_RESTART_TEXT;
+  });
 }
 
 const card = (title: string): SlashCommandResponse => ({ title, lines: [] });
@@ -103,15 +143,25 @@ const flat = (r: SlashCommandResponse): string =>
 
 /**
  * Run a plain-text question: "Asking Watson…" now, the answer later through the mirror. Called after
- * the rate limit accepted it; the update is marked seen first (persisted), so a replay runs no second
- * round. undefined = that replay: answer nothing.
+ * the rate limit accepted it. The update is claimed in memory first (synchronously, so a concurrent
+ * redelivery runs no second round) and marked seen on disk; the round stamps its key on the analyst
+ * turn, which is how a replay after a restart knows it was answered (#3934). undefined = a replay.
  */
 export async function askFromMirror(
   input: DispatchInput,
   q: { caseId: string; text: string; seenKey?: string },
 ): Promise<DispatchResult | undefined> {
   const { ctx, channelId, userId, channelStore } = input;
-  if (q.seenKey && !(await ctx.options.watsonMirrorStore?.markInbound(q.seenKey))) return undefined;
+  const mirrors = ctx.options.watsonMirrorStore;
+  if (q.seenKey && !mirrors?.claimInbound(q.seenKey)) return undefined;
+  // false on a replay after a restart that this process has now claimed: it runs once (#3934).
+  if (q.seenKey && mirrors) {
+    const key = q.seenKey;
+    await mirrors.markInbound(key).catch((err: unknown) => {
+      mirrors.releaseInbound(key); // not taken on after all: a redelivery may run it
+      throw err;
+    });
+  }
   const refuse = (title: string): DispatchResult => ({ reply: card(title), ephemeral: true });
   if (!onTelegramAllowlist(userId)) {
     mirrorAudit(ctx, `telegram:${userId}`)(
@@ -136,7 +186,7 @@ export async function askFromMirror(
     ephemeral: true,
     background: () =>
       inCase(async () => {
-        const result = await runWatsonSlash(ctx, q.caseId, text, actor);
+        const result = await runWatsonSlash(ctx, q.caseId, text, actor, q.seenKey);
         // A refusal never becomes a Watson turn, so the mirror would stay silent: say it here.
         if (!result.ok) {
           await sendTelegramMessage({

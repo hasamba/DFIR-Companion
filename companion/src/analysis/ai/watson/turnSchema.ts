@@ -59,6 +59,7 @@ export const turnSchema = z.object({
   request: requestSchema.optional(),
   proposalIds: z.array(z.string()).optional(),
   pasteId: z.string().optional(),
+  inboundId: z.string().optional().catch(undefined),
   error: z.boolean().optional(),
   costUSD: z.number().optional(),
   inputTokens: z.number().nonnegative().optional().catch(undefined),
