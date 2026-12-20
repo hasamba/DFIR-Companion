@@ -18,7 +18,7 @@ import { readBoundedJson, RESPONSE_SIZE_LIMITS } from "../providers/boundedRespo
 // TEMPLATE (DFIR_GEOIP_URL): a `{ip}` placeholder is substituted, otherwise the IP is appended
 // as `/{ip}`. An optional DFIR_GEOIP_KEY is substituted for a `{key}` placeholder, else appended
 // as `?token=` (ipinfo's param). The parser is tolerant of the common keyless backends
-// (ipinfo.io, ip-api.com, ipwho.is field names) so swapping the URL usually "just works".
+// (ipinfo.io, ip-api.com, ipwho.is, api.ip2location.io field names) so swapping the URL usually "just works".
 // Injectable fetchFn so tests never hit the network.
 export interface GeoIpOptions {
   baseUrl?: string; // default https://ipinfo.io/{ip}/json
@@ -27,7 +27,7 @@ export interface GeoIpOptions {
   timeoutMs?: number;
 }
 
-// Union of the fields the supported keyless backends use (ipinfo.io + ip-api.com + ipwho.is).
+// Union of the fields the supported keyless backends use (ipinfo.io + ip-api.com + ipwho.is + ip2location.io).
 interface GeoResponse {
   success?: boolean; // ipwho.is: false on a reserved/invalid IP (still HTTP 200)
   status?: string; // ip-api.com: "success" | "fail"
@@ -39,10 +39,13 @@ interface GeoResponse {
   countryCode?: string; // ip-api.com
   region?: string; // ipwho.is / ipinfo
   regionName?: string; // ip-api.com
+  region_name?: string; // ip2location.io
   city?: string;
+  city_name?: string; // ip2location.io
   connection?: { asn?: number; org?: string; isp?: string; domain?: string }; // ipwho.is
-  asn?: number;
-  as?: string; // ip-api.com, e.g. "AS15169 Google LLC"
+  asn?: number | string; // ipwho.is (number) | ip2location.io (numeric string)
+  as?: string; // ip-api.com ("AS15169 Google LLC") | ip2location.io ("Google LLC")
+  is_proxy?: boolean; // ip2location.io
   org?: string; // ip-api ("Google Public DNS") | ipinfo ("AS15169 Google LLC")
   isp?: string;
   loc?: string; // ipinfo: "lat,lon"
@@ -53,7 +56,12 @@ interface GeoResponse {
 }
 
 function firstStr(...vals: Array<string | undefined>): string | undefined {
-  for (const v of vals) if (typeof v === "string" && v.trim()) return v.trim();
+  for (const v of vals) {
+    if (typeof v === "string") {
+      const t = v.trim();
+      if (t && t !== "-") return t;
+    }
+  }
   return undefined;
 }
 
@@ -100,13 +108,23 @@ export class GeoIpProvider implements EnrichmentProvider {
   // Build the request URL from the template + the optional key.
   private buildUrl(value: string): string {
     const ip = encodeURIComponent(value);
-    let url = this.template.includes("{ip}")
-      ? this.template.replace("{ip}", ip)
-      : `${this.template.replace(/\/+$/, "")}/${ip}`;
+    const isIp2Location = /api\.ip2location\.io/i.test(this.template);
+    let url: string;
+    if (this.template.includes("{ip}")) {
+      url = this.template.replace("{ip}", ip);
+    } else if (isIp2Location) {
+      const base = this.template.replace(/\/+$/, "");
+      url = `${base}${base.includes("?") ? "&" : "/?"}ip=${ip}`;
+    } else {
+      url = `${this.template.replace(/\/+$/, "")}/${ip}`;
+    }
     const key = this.opts.apiKey;
     if (key) {
       if (url.includes("{key}")) url = url.replace("{key}", encodeURIComponent(key));
-      else url += `${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(key)}`;
+      else {
+        const param = isIp2Location ? "key" : "token";
+        url += `${url.includes("?") ? "&" : "?"}${param}=${encodeURIComponent(key)}`;
+      }
     }
     return url;
   }
@@ -144,16 +162,17 @@ export class GeoIpProvider implements EnrichmentProvider {
     let asn: string | undefined;
     if (typeof json.connection?.asn === "number") asn = `AS${json.connection.asn}`;
     else if (typeof json.asn === "number") asn = `AS${json.asn}`;
+    else if (typeof json.asn === "string" && /^\d+$/.test(json.asn.trim())) asn = `AS${json.asn.trim()}`;
     else {
       const m = /^(AS\d+)/i.exec(asString ?? "");
       if (m) asn = m[1].toUpperCase();
     }
 
     // Org name: prefer an explicit org/isp; strip a leading "AS\d+ " prefix (ipinfo bakes it in).
-    let org = firstStr(json.connection?.org, json.connection?.isp, json.org, json.isp);
+    let org = firstStr(json.connection?.org, json.connection?.isp, json.org, json.isp, json.as);
     if (org) org = org.replace(/^AS\d+\s+/i, "").trim() || undefined;
 
-    const place = firstStr(json.city, json.region, json.regionName);
+    const place = firstStr(json.city, json.city_name, json.region, json.regionName, json.region_name);
     if (!country && !code && !asn && !org) return null;
 
     const tags: string[] = [];
@@ -161,11 +180,12 @@ export class GeoIpProvider implements EnrichmentProvider {
     if (place) tags.push(place);
     if (asn) tags.push(asn);
     if (org) tags.push(org);
+    if (json.is_proxy === true) tags.push("proxy");
 
     const countryLabel = country ? (code ? `${country} (${code})` : country) : code;
     const scoreParts = [countryLabel, asn && org ? `${asn} ${org}` : (asn ?? org)].filter(Boolean);
     const coords = parseGeoCoords(json);
-    const cityName = firstStr(json.city);
+    const cityName = firstStr(json.city, json.city_name);
     const countryField = country ?? code; // human name if present, else 2-letter code
     return {
       source: this.name,

@@ -82,3 +82,84 @@ describe("GeoIpProvider coordinates (#133)", () => {
     expect(r!.lon).toBeUndefined();
   });
 });
+
+describe("GeoIpProvider IP2Location.io support", () => {
+  it("parses IP2Location.io response fields, numeric string ASN, and org", async () => {
+    const p = new GeoIpProvider({
+      baseUrl: "https://api.ip2location.io",
+      fetchFn: mockFetch({
+        ip: "8.8.8.8",
+        country_code: "US",
+        country_name: "United States of America",
+        region_name: "California",
+        city_name: "Mountain View",
+        latitude: 37.38605,
+        longitude: -122.08385,
+        zip_code: "94043",
+        time_zone: "-08:00",
+        asn: "15169",
+        as: "Google LLC",
+        is_proxy: false,
+      }),
+    });
+    const r = await p.lookup("ip", "8.8.8.8");
+    expect(r).not.toBeNull();
+    expect(r!.country).toBe("United States of America");
+    expect(r!.city).toBe("Mountain View");
+    expect(r!.lat).toBeCloseTo(37.38605, 4);
+    expect(r!.lon).toBeCloseTo(-122.08385, 4);
+    expect(r!.tags).toEqual(["US", "Mountain View", "AS15169", "Google LLC"]);
+    expect(r!.score).toBe("United States of America (US) · AS15169 Google LLC");
+  });
+
+  it("tags proxy when is_proxy is true and ignores '-' placeholders", async () => {
+    const p = new GeoIpProvider({
+      baseUrl: "https://api.ip2location.io",
+      fetchFn: mockFetch({
+        country_code: "DE",
+        country_name: "Germany",
+        region_name: "-",
+        city_name: "-",
+        asn: "-",
+        as: "-",
+        is_proxy: true,
+      }),
+    });
+    const r = await p.lookup("ip", "203.0.113.10");
+    expect(r).not.toBeNull();
+    expect(r!.country).toBe("Germany");
+    expect(r!.city).toBeUndefined();
+    expect(r!.tags).toEqual(["DE", "proxy"]);
+  });
+
+  it("builds api.ip2location.io URL with ip and optional key query params", async () => {
+    const seen: string[] = [];
+    const fetchFn = async (input: string | URL | Request) => {
+      seen.push(typeof input === "string" ? input : input.toString());
+      return new Response(JSON.stringify({ country_code: "US", country_name: "United States of America" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const keyless = new GeoIpProvider({ baseUrl: "https://api.ip2location.io", fetchFn });
+    await keyless.lookup("ip", "8.8.8.8");
+    const keyed = new GeoIpProvider({
+      baseUrl: "https://api.ip2location.io",
+      apiKey: "test-key",
+      fetchFn,
+    });
+    await keyed.lookup("ip", "8.8.8.8");
+    expect(seen).toEqual([
+      "https://api.ip2location.io/?ip=8.8.8.8",
+      "https://api.ip2location.io/?ip=8.8.8.8&key=test-key",
+    ]);
+  });
+
+  it("returns null on IP2Location.io error payload", async () => {
+    const p = new GeoIpProvider({
+      baseUrl: "https://api.ip2location.io",
+      fetchFn: mockFetch({ error: { error_code: 10000, error_message: "Invalid API key." } }),
+    });
+    expect(await p.lookup("ip", "8.8.8.8")).toBeNull();
+  });
+});
