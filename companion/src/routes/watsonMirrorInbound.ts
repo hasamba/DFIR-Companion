@@ -1,5 +1,5 @@
 import { WATSON_TURN_TEXT_MAX } from "../analysis/ai/watson/chatStore.js";
-import { WATSON_LOST_TO_RESTART_TEXT } from "../analysis/ai/watson/strandedTurns.js";
+import { turnOutcome, WATSON_LOST_TO_RESTART_TEXT } from "../analysis/ai/watson/strandedTurns.js";
 import type { WatsonTurn } from "../analysis/ai/watson/types.js";
 import type { SlashCommandResponse } from "../analysis/slashCommand.js";
 import { bindingKey } from "../analysis/slashCommandStore.js";
@@ -130,9 +130,7 @@ async function alreadyTaken(ctx: RouteContext, caseId: string, key: string): Pro
 function hasAnswer(turns: readonly WatsonTurn[], key: string): boolean {
   return turns.some((t, i) => {
     if (t.role !== "analyst" || t.inboundId !== key) return false;
-    const rest = turns.slice(i + 1);
-    const end = rest.findIndex((r) => r.role === "analyst");
-    const outcome = rest.slice(0, end < 0 ? undefined : end).find((r) => r.role === "watson" || r.error);
+    const outcome = turnOutcome(turns, i);
     return !!outcome && outcome.text !== WATSON_LOST_TO_RESTART_TEXT;
   });
 }
@@ -181,29 +179,67 @@ export async function askFromMirror(
   const text = q.text.slice(0, WATSON_TURN_TEXT_MAX);
   ctx.watsonMirror?.()?.expectEcho(channelId, q.caseId, actor, text);
   const inCase = captureCaseScope(ctx.store.casesRoot, q.caseId);
+  const settle = await acceptQuestion(ctx, { caseId: q.caseId, text, actor, key: q.seenKey });
   return {
     reply: card("Asking Watson…"),
     ephemeral: true,
     background: () =>
       inCase(async () => {
-        const result = await runWatsonSlash(ctx, q.caseId, text, actor, q.seenKey);
-        // A refusal never becomes a Watson turn, so the mirror would stay silent: say it here.
-        if (!result.ok) {
-          await sendTelegramMessage({
-            botToken: telegramBotToken,
-            apiBase: telegramApiBase(),
-            chatId: channelId,
-            text: flat(result.reply),
-            log: ctx.serverLogger,
-            limiters: sharedTelegramLimiters, // #2711
-          });
+        try {
+          await runQuestion(input, q.caseId, text, actor, q.seenKey);
+        } finally {
+          await settle();
         }
-        mirrorAudit(ctx, `telegram:${userId}`)(
-          q.caseId,
-          "slash-command-ask",
-          `Watson question from Telegram chat ${channelId} → ${result.ok ? "Watson answered" : result.reply.title.slice(0, 200)}`,
-          ...(result.ok ? [] : (["error"] as const)),
-        );
       }),
   };
+}
+
+/**
+ * #3938: the accepted question is saved before Telegram is told it was delivered. Rounds on a case
+ * run one at a time, so in a batch most questions wait; a hard stop meanwhile would lose them
+ * silently. The startup sweep writes any still on disk into the chat with the lost-answer note. The
+ * returned function clears the record once the round ended, however it ended (a refusal included).
+ */
+async function acceptQuestion(
+  ctx: RouteContext,
+  q: { caseId: string; text: string; actor: string; key?: string },
+): Promise<() => Promise<void>> {
+  const mirrors = ctx.options.watsonMirrorStore;
+  const key = q.key;
+  if (!mirrors || !key) return async () => {};
+  const warn = (what: string) => (err: unknown) =>
+    ctx.serverLogger.warn(`[watson-mirror] ${q.caseId}: could not ${what} ${key}: ${(err as Error).message}`);
+  const at = new Date().toISOString();
+  await mirrors
+    .acceptInbound({ key, caseId: q.caseId, text: q.text, actor: q.actor, at })
+    .catch(warn("save accepted question"));
+  return () => mirrors.settleInbound(key).catch(warn("clear accepted question"));
+}
+
+/** One accepted question's round, and a refusal said in the chat (it never becomes a Watson turn). */
+async function runQuestion(
+  input: DispatchInput,
+  caseId: string,
+  text: string,
+  actor: string,
+  seenKey: string | undefined,
+): Promise<void> {
+  const { ctx, channelId, userId } = input;
+  const result = await runWatsonSlash(ctx, caseId, text, actor, seenKey);
+  if (!result.ok) {
+    await sendTelegramMessage({
+      botToken: telegramBotToken,
+      apiBase: telegramApiBase(),
+      chatId: channelId,
+      text: flat(result.reply),
+      log: ctx.serverLogger,
+      limiters: sharedTelegramLimiters, // #2711
+    });
+  }
+  mirrorAudit(ctx, `telegram:${userId}`)(
+    caseId,
+    "slash-command-ask",
+    `Watson question from Telegram chat ${channelId} → ${result.ok ? "Watson answered" : result.reply.title.slice(0, 200)}`,
+    ...(result.ok ? [] : (["error"] as const)),
+  );
 }

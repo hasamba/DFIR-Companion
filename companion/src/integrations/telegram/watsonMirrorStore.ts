@@ -61,17 +61,30 @@ const chatSchema = z.object({
 export type WatsonMirrorChat = z.infer<typeof chatSchema>;
 export type WatsonMirrorEntry = WatsonMirrorChat & { chatId: string };
 
+/** #3938: a question accepted from Telegram whose round has not ended yet. */
+const acceptedSchema = z.object({
+  key: z.string().min(1),
+  caseId: z.string().min(1),
+  text: z.string(),
+  actor: z.string(),
+  at: z.string(),
+});
+
+export type AcceptedInbound = z.infer<typeof acceptedSchema>;
+
 const fileSchema = z.object({
   chats: z.record(z.string(), z.unknown()).catch({}),
   seen: z.array(z.string()).catch([]),
+  accepted: z.array(z.unknown()).catch([]),
 });
 
 interface MirrorFile {
   chats: Record<string, WatsonMirrorChat>;
   seen: string[];
+  accepted: AcceptedInbound[];
 }
 
-const EMPTY: MirrorFile = { chats: {}, seen: [] };
+const EMPTY: MirrorFile = { chats: {}, seen: [], accepted: [] };
 
 function parseFile(raw: unknown): MirrorFile {
   const f = fileSchema.safeParse(raw);
@@ -81,7 +94,11 @@ function parseFile(raw: unknown): MirrorFile {
     const c = chatSchema.safeParse(v);
     if (c.success) chats[id] = c.data;
   }
-  return { chats, seen: f.data.seen };
+  const accepted = f.data.accepted.flatMap((a) => {
+    const r = acceptedSchema.safeParse(a);
+    return r.success ? [r.data] : [];
+  });
+  return { chats, seen: f.data.seen, accepted };
 }
 
 const tail = <T>(list: readonly T[], max: number): T[] => list.slice(Math.max(0, list.length - max));
@@ -308,6 +325,31 @@ export class WatsonMirrorStore {
     return this.mutate((f) => {
       if (f.seen.includes(key)) return { out: false };
       return { next: { ...f, seen: tail([...f.seen, key], MIRROR_SEEN_MAX) }, out: true };
+    });
+  }
+
+  /**
+   * #3938: save a question accepted from Telegram before the update is confirmed, so a hard stop
+   * before its round ends leaves a record the startup sweep can turn into a lost-answer note.
+   */
+  acceptInbound(record: AcceptedInbound): Promise<void> {
+    return this.mutate((f) => {
+      const rest = f.accepted.filter((a) => a.key !== record.key);
+      return { next: { ...f, accepted: tail([...rest, record], MIRROR_SEEN_MAX) }, out: undefined };
+    });
+  }
+
+  /** #3938: the accepted questions whose round has not ended, oldest first. */
+  async acceptedInbound(): Promise<AcceptedInbound[]> {
+    return (await this.read()).accepted;
+  }
+
+  /** #3938: forget accepted questions (their round ended, or the startup sweep wrote them). */
+  settleInbound(...keys: string[]): Promise<void> {
+    const drop = new Set(keys);
+    return this.mutate((f) => {
+      if (!f.accepted.some((a) => drop.has(a.key))) return { out: undefined };
+      return { next: { ...f, accepted: f.accepted.filter((a) => !drop.has(a.key)) }, out: undefined };
     });
   }
 }

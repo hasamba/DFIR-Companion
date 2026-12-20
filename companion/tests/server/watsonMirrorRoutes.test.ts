@@ -17,6 +17,7 @@ import type { WatsonChat } from "../../src/analysis/ai/watson/types.js";
 import type { WatsonRoundInput } from "../../src/analysis/ai/watson/pipelineRound.js";
 import { WatsonMirrorStore } from "../../src/integrations/telegram/watsonMirrorStore.js";
 import { createWatsonMirrorLink } from "../../src/composition/watsonMirrorWiring.js";
+import { recoverWatsonLaunches } from "../../src/composition/watsonVeloRecovery.js";
 import { hashCasePassword } from "../../src/analysis/casePassword.js";
 
 // #2647 end to end through createApp and a mock Bot API (stubbed fetch): `/dfir mirror on|off`, plain-
@@ -36,8 +37,10 @@ let app: ReturnType<typeof createApp>;
 let asked: Array<{ caseId: string; text: string }>;
 let sent: Array<{ chat_id: string; text: string; message_id: number; preview?: unknown }>;
 let updateId = 0;
+let roundGate: Promise<void> | undefined; // #3938: holds a round back, as a busy case would
 
 const fakeRound = async (caseId: string, input: WatsonRoundInput): Promise<WatsonChat> => {
+  await roundGate;
   asked.push({ caseId, text: input.text });
   const at = new Date().toISOString();
   return chatStore.update(caseId, (c) => ({
@@ -72,6 +75,7 @@ beforeEach(async () => {
   mirrors = new WatsonMirrorStore(join(root, "notifications", "watson-mirror.json"));
   asked = [];
   sent = [];
+  roundGate = undefined;
   vi.stubGlobal("fetch", async (url: string, init?: { body?: string }) => {
     if (url.endsWith("/getMe")) return Response.json({ ok: true, result: { username: "DfirBot" } });
     const body = JSON.parse(init?.body ?? "{}");
@@ -370,6 +374,64 @@ describe("plain-text questions", () => {
     expect((await deliver(delivery(65, "asked twice?"))).body).toEqual({});
     await settle();
     expect(asked).toEqual([]);
+  });
+
+  it("saves an accepted question before the ack and clears it once its round ends (#3938)", async () => {
+    await mirrorOn();
+    let release = () => {};
+    roundGate = new Promise((r) => (release = r));
+    expect((await deliver(delivery(66, "queued?"))).body.text).toBe("Asking Watson…");
+    expect(await mirrors.acceptedInbound()).toMatchObject([
+      { key: "555:66", caseId: "c1", text: "queued?", actor: "555 via telegram" },
+    ]);
+    release();
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await vi.waitFor(async () => expect(await mirrors.acceptedInbound()).toEqual([]));
+  });
+
+  it("answers once a question the startup sweep marked lost, and a later sweep adds no note (#3938)", async () => {
+    await mirrorOn();
+    await mirrors.markInbound(`${PRIVATE}:67`);
+    await mirrors.acceptInbound({
+      key: "555:67",
+      caseId: "c1",
+      text: "lost in a batch?",
+      actor: "555 via telegram",
+      at: new Date().toISOString(),
+    });
+    const restarted = new WatsonMirrorStore(mirrors.file); // nothing claimed, as after a restart
+    const before = toChat(PRIVATE).length;
+    await recoverWatsonLaunches(store, chatStore, () => undefined, {
+      acceptedQuestions: restarted,
+      onChatChange: (id) => void app.locals.watsonMirror?.notify(id),
+    });
+    const marked = (await chatStore.load("c1")).turns;
+    expect(marked.at(-1)).toMatchObject({ text: WATSON_LOST_TO_RESTART_TEXT });
+    expect(asked).toEqual([]); // the sweep never starts a round
+    // The mirror tells the Telegram chat: the question and its lost note (sent HTML-escaped).
+    await vi.waitFor(
+      () =>
+        expect(
+          toChat(PRIVATE)
+            .slice(before)
+            .some(
+              (m) =>
+                m.text.includes("lost in a batch?") && m.text.includes("answer to this message was lost"),
+            ),
+        ).toBe(true),
+      SPACED,
+    );
+
+    expect((await deliver(delivery(67, "lost in a batch?"))).body.text).toBe("Asking Watson…");
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    expect((await deliver(delivery(67, "lost in a batch?"))).body).toEqual({});
+    await settle();
+    expect(asked).toEqual([{ caseId: "c1", text: "lost in a batch?" }]);
+    const answered = (await chatStore.load("c1")).turns.length;
+    await recoverWatsonLaunches(store, chatStore, () => undefined, {
+      acceptedQuestions: new WatsonMirrorStore(mirrors.file),
+    });
+    expect((await chatStore.load("c1")).turns).toHaveLength(answered);
   });
 
   it("runs one round for two deliveries of the same message that arrive together (#3934)", async () => {
