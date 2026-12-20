@@ -316,6 +316,48 @@ describe("Telegram proposal buttons (#2712)", () => {
     expect(applies).toHaveLength(1);
   });
 
+  it("records the press only after the decision is saved (#3935)", async () => {
+    const { "wp-s": token } = await mirroredProposals([step()]);
+    const original = mirrors.markInbound.bind(mirrors);
+    const atMark: Array<string | undefined> = [];
+    vi.spyOn(mirrors, "markInbound").mockImplementation(async (key) => {
+      if (key.startsWith("cb:")) atMark.push((await proposalOf("wp-s"))?.status);
+      return original(key);
+    });
+    expect(toast(await press(`wm:a:${token}`, { id: "ordered" }))).toBe(TOAST.applied);
+    expect(atMark).toEqual(["applied"]);
+  });
+
+  it("a press redelivered after a stop before it was recorded answers from the proposal, applied once (#3935)", async () => {
+    const { "wp-s": token } = await mirroredProposals([step()]);
+    // The hard stop lands on the record: the decision is saved, the press is not marked.
+    vi.spyOn(mirrors, "markInbound").mockRejectedValueOnce(new Error("stopped"));
+    expect(toast(await press(`wm:a:${token}`, { id: "again" }))).toBe(TOAST.applied);
+    expect(toast(await press(`wm:a:${token}`, { id: "again" }))).toBe(TOAST.decided);
+    expect((await proposalOf("wp-s"))?.status).toBe("applied");
+    const applies = (await activity.load("c1")).filter((e) => e.action === "watson.apply");
+    expect(applies).toHaveLength(1);
+  });
+
+  it("records a handled press, so a later delivery of it is a replay (#3935)", async () => {
+    const { "wp-s": token } = await mirroredProposals([step()]);
+    expect(await mirrors.hasInbound("cb:early")).toBe(false);
+    expect(toast(await press(`wm:a:${token}`, { id: "early" }))).toBe(TOAST.applied);
+    expect(await mirrors.hasInbound("cb:early")).toBe(true);
+    expect(toast(await press(`wm:a:${token}`, { id: "early" }))).toBe(TOAST.replay);
+  });
+
+  it("decides once for two concurrent deliveries of the same press (#3935)", async () => {
+    const { "wp-s": token } = await mirroredProposals([step()]);
+    const answers = await Promise.all([
+      press(`wm:a:${token}`, { id: "twin" }),
+      press(`wm:a:${token}`, { id: "twin" }),
+    ]);
+    expect(answers.map(toast).sort()).toEqual([TOAST.applied, TOAST.replay].sort());
+    const applies = (await activity.load("c1")).filter((e) => e.action === "watson.apply");
+    expect(applies).toHaveLength(1);
+  });
+
   it("answers nothing for a callback with no id, and refuses an unauthenticated webhook", async () => {
     const res = await post({ callback_query: { data: "wm:a:AAAAAAAAAAAAAAAA" } });
     expect(res.status).toBe(200);
