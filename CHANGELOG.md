@@ -66,6 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **KEV and NSRL import-file** — a device or over-size file is refused instead of stalling the server (closes #3955)
 - **AI reports on a case closed mid-run** — executive summary, remediation plan, hypothesis review, starred report, view summary and memory next steps write nothing into a case closed while they ran (closes #3956, closes #3959)
 - **Drop folder on a closed case** — the drop status says files are waiting because the case is closed (closes #3957)
+- **Narrative kept on an empty AI reply** — Generate no longer replaces the saved narrative with nothing, and says the model returned no narrative (closes #3961)
+- **Manual view table** — the Lead, Executive, Report and Deep-Dive rows list the Data leaving panel (closes #3962)
 - **Support bundle no longer freezes the server** — log redaction yields while it works, and a second request waits for the first (closes #3904)
 - **Cancelled hunts** — a cancelled or deleted bundle hunt shows as cancelled, not pending, in the hunt outcomes (closes #3905)
 - **Evidence-safety banner** — a flagged fragment with a line break can no longer forge a heading in the report (closes #3906)
