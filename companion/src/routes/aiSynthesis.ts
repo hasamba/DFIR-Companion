@@ -22,7 +22,7 @@ import {
 import type { InvestigationQuestion, QuestionStatus } from "../analysis/stateTypes.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import { bodyTextList } from "./bodyTextList.js";
-import { CaseClosedDuringRunError, assertStillOpen } from "./caseCloseJobs.js";
+import { CaseClosedDuringRunError, assertStillOpen, openAtPress } from "./caseCloseJobs.js";
 import { sendSynthesisRouteFailure } from "./analystGate.js";
 import {
   loadEventTagLabelMap,
@@ -294,9 +294,10 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
         section: "executiveSummary",
       });
     try {
+      // #3956/#3959: closed while the model ran — no activity line in the closed case, as for #3837.
+      const stillOpen = await openAtPress(ctx.store, req.params.id, "executive summary");
       const result = await options.pipeline.executiveSummary(req.params.id);
-      // #3956: closed while the model ran — no activity line in the closed case, as for #3837.
-      await assertStillOpen(ctx.store, req.params.id, "executive summary");
+      await stillOpen();
       void logActivity(options.activityLogStore, options.onActivity, req.params.id, {
         category: "ai",
         action: "executive-summary",
@@ -323,7 +324,10 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       const starredIds = await loadStarredEventIds(options, req.params.id);
       if (!starredIds.length)
         return res.status(400).json({ error: "no starred events — star rows (☆) in the timeline first" });
+      // #3959: the promotion lands before the model call, while the case is open (CLAUDE.md §7).
+      const stillOpen = await openAtPress(ctx.store, req.params.id, "starred events report");
       const result = await options.pipeline.starredReport(req.params.id, starredIds);
+      await stillOpen();
       void logActivity(options.activityLogStore, options.onActivity, req.params.id, {
         category: "ai",
         action: "starred-report",
@@ -331,6 +335,7 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       });
       return res.status(200).json(result);
     } catch (err) {
+      if (err instanceof CaseClosedDuringRunError) return res.status(409).json({ error: err.message });
       const msg = (err as Error).message;
       if (msg === "no starred events") return res.status(400).json({ error: msg });
       errLine(`[starred-report] case=${req.params.id}: ${msg}`);
@@ -390,7 +395,9 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       // Tag label map — same construction as the GET /super-timeline route, so labels=/starred
       // filter by the case's analyst tags here too.
       const tagLabelMap = await loadEventTagLabelMap(options, req.params.id);
+      const stillOpen = await openAtPress(ctx.store, req.params.id, "view summary"); // #3959
       const result = await options.pipeline.viewSummary(req.params.id, filters, tagLabelMap);
+      await stillOpen();
       void logActivity(options.activityLogStore, options.onActivity, req.params.id, {
         category: "ai",
         action: "view-summary",
@@ -398,6 +405,7 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       });
       return res.status(200).json(result);
     } catch (err) {
+      if (err instanceof CaseClosedDuringRunError) return res.status(409).json({ error: err.message });
       const msg = (err as Error).message;
       if (msg === "no events match the current filters") return res.status(400).json({ error: msg });
       errLine(`[view-summary] case=${req.params.id}: ${msg}`);
@@ -412,7 +420,9 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
     if (!options.pipeline || !options.pipeline.hasSynthesisProvider())
       return res.status(501).json({ error: "AI provider not configured for remediation plan" });
     try {
+      const stillOpen = await openAtPress(ctx.store, req.params.id, "remediation plan"); // #3959
       const result = await options.pipeline.remediationPlan(req.params.id);
+      await stillOpen();
       void logActivity(options.activityLogStore, options.onActivity, req.params.id, {
         category: "ai",
         action: "remediation-plan",
@@ -420,6 +430,7 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       });
       return res.status(200).json(result);
     } catch (err) {
+      if (err instanceof CaseClosedDuringRunError) return res.status(409).json({ error: err.message });
       return sendPipelineError(res, err, { caseId: req.params.id, onAiStatus: options.onAiStatus });
     }
   });
@@ -432,7 +443,9 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       return res.status(501).json({ error: "AI provider not configured for hypothesis review" });
     if (!options.hypothesisStore) return res.status(501).json({ error: "hypotheses not configured" });
     try {
+      const stillOpen = await openAtPress(ctx.store, req.params.id, "hypothesis review"); // #3959
       const result = await options.pipeline.hypothesisReview(req.params.id);
+      await stillOpen();
       void logActivity(options.activityLogStore, options.onActivity, req.params.id, {
         category: "ai",
         action: "hypothesis-review",
@@ -440,6 +453,7 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       });
       return res.status(200).json(result);
     } catch (err) {
+      if (err instanceof CaseClosedDuringRunError) return res.status(409).json({ error: err.message });
       return sendPipelineError(res, err, { caseId: req.params.id, onAiStatus: options.onAiStatus });
     }
   });
@@ -678,7 +692,9 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
     if (!options.pipeline || !options.pipeline.hasSynthesisProvider())
       return res.status(501).json({ error: "AI provider not configured for memory next-step suggestions" });
     try {
+      const stillOpen = await openAtPress(ctx.store, req.params.id, "memory next-step suggestions"); // #3959
       const suggestions = await options.pipeline.suggestMemoryNextSteps(req.params.id);
+      await stillOpen();
       logLine(`[memory] suggested ${suggestions.length} next step(s) for ${req.params.id}`);
       void logActivity(options.activityLogStore, options.onActivity, req.params.id, {
         category: "ai",
@@ -687,6 +703,7 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       });
       return res.status(200).json({ suggestions });
     } catch (err) {
+      if (err instanceof CaseClosedDuringRunError) return res.status(409).json({ error: err.message });
       return sendPipelineError(res, err, { caseId: req.params.id, onAiStatus: options.onAiStatus });
     }
   });
