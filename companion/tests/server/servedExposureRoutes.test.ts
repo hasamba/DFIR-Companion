@@ -58,6 +58,23 @@ async function harness() {
 }
 
 describe("served exposure routes", () => {
+  it("a wrong-typed field answers 400 by name and stores nothing (#3952)", async () => {
+    const { app } = await harness();
+    const body = { host: "web1.example.com", urlPrefix: "/files", localRoot: "/var/www/files" };
+    const bad = await request(app)
+      .post("/cases/c1/served-locations")
+      .send({ ...body, indexFiles: "index.html" });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toBe("indexFiles must be a list of strings");
+    const badHost = await request(app)
+      .post("/cases/c1/served-locations")
+      .send({ ...body, host: { a: 1 } });
+    expect(badHost.status).toBe(400);
+    expect(badHost.body.error).toBe("host must be a string");
+    const list = await request(app).get("/cases/c1/served-locations");
+    expect(list.body.locations).toEqual([]);
+  });
+
   it("declare → exposure → report; a bad prefix or root is refused by name; delete", async () => {
     const { app, store, stateStore } = await harness();
     expect(

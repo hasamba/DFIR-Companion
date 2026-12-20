@@ -80,11 +80,31 @@ export function normalisePrefix(raw: string): string | null {
   return collapsed;
 }
 
+const STRING_FIELDS = ["host", "vhost", "urlPrefix", "localRoot", "note"] as const;
+const LIST_FIELDS = ["indexFiles", "sensitive", "sensitiveDigests"] as const;
+
+/** The request body is untrusted JSON (#3952): a wrong-typed field is named, never coerced. */
+function wrongTypedField(input: ServedLocationInput): string | null {
+  const raw = input as unknown as Record<string, unknown>;
+  for (const field of STRING_FIELDS) {
+    const v = raw[field];
+    if (v != null && typeof v !== "string") return `${field} must be a string`;
+  }
+  for (const field of LIST_FIELDS) {
+    const v = raw[field];
+    if (v != null && !(Array.isArray(v) && v.every((x) => typeof x === "string")))
+      return `${field} must be a list of strings`;
+  }
+  return null;
+}
+
 /** Validate a declaration; every failure is named. */
 export function validateServedLocation(
   input: ServedLocationInput,
   now: string,
 ): { ok: true; location: ServedLocation } | { ok: false; error: string } {
+  const typeError = wrongTypedField(input);
+  if (typeError) return { ok: false, error: typeError };
   const host = String(input.host ?? "").trim();
   if (!host) return { ok: false, error: "host is required" };
   if (host.length > HOST_MAX) return { ok: false, error: `host is longer than ${HOST_MAX}` };
@@ -130,7 +150,7 @@ export function validateServedLocation(
     return { ok: false, error: "a sensitive digest is a sha256 hex string" };
   if (sensitiveDigests.length > SENSITIVE_PER_LOCATION_MAX)
     return { ok: false, error: `at most ${SENSITIVE_PER_LOCATION_MAX} sensitive digests` };
-  const note = input.note === undefined ? undefined : String(input.note);
+  const note = input.note == null ? undefined : input.note;
   if (note !== undefined && note.length > NOTE_MAX)
     return { ok: false, error: `note is longer than ${NOTE_MAX}` };
   return {

@@ -81,3 +81,46 @@ describe("validateServedLocation / servedLocationSchema parity", () => {
     expect(validateServedLocation({ ...base, indexFiles: tooManyIndex }, NOW).ok).toBe(false);
   });
 });
+
+// #3952: a wrong-typed field answered 500 (`.map` on a string) or was stored as "[object Object]".
+describe("validateServedLocation rejects wrong-typed fields by name", () => {
+  const rejected = (over: Record<string, unknown>) => {
+    const v = validateServedLocation({ ...base, ...over }, NOW);
+    expect(v.ok).toBe(false);
+    return v.ok ? "" : v.error;
+  };
+
+  it.each([
+    ["host", { a: 1 }],
+    ["host", 123],
+    ["vhost", { a: 1 }],
+    ["urlPrefix", ["/files"]],
+    ["localRoot", { a: 1 }],
+    ["note", { a: 1 }],
+  ])("%s of the wrong type is a named error", (field, value) => {
+    expect(rejected({ [field]: value })).toBe(`${field} must be a string`);
+  });
+
+  it.each([
+    ["indexFiles", "index.html"],
+    ["indexFiles", { a: 1 }],
+    ["indexFiles", [{ a: 1 }]],
+    ["sensitive", "a.txt"],
+    ["sensitive", [1]],
+    ["sensitiveDigests", "ab"],
+    ["sensitiveDigests", { a: 1 }],
+  ])("%s that is not a list of strings is a named error", (field, value) => {
+    expect(rejected({ [field]: value })).toBe(`${field} must be a list of strings`);
+  });
+
+  it("an absent or null optional field is still accepted", () => {
+    const location = accepted({ vhost: null, note: null, indexFiles: null, sensitive: undefined });
+    expect(location.vhost).toBeUndefined();
+    expect(location.note).toBeUndefined();
+    expect(location.indexFiles).toEqual([]);
+  });
+
+  it("a missing host is still reported as required", () => {
+    expect(rejected({ host: undefined })).toBe("host is required");
+  });
+});
