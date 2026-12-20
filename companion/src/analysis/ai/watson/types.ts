@@ -102,6 +102,8 @@ export interface WatsonTurn {
   request?: WatsonRequest;
   proposalIds?: string[];
   pasteId?: string;
+  /** #3934: the chat message an analyst turn answers (`<chat>:<message_id>`), so a redelivery is not lost. */
+  inboundId?: string;
   error?: boolean;
   costUSD?: number;
   /** #2663: all input this round's model calls read, and how much of it came from the provider's cache. */

@@ -217,6 +217,14 @@ describe("runWatsonRound", () => {
     expect(await h.chatStore.load(CASE)).toEqual(chat);
   });
 
+  it("stamps the inbound chat message id on the analyst turn, and it survives a reload (#3934)", async () => {
+    const h = await harness([reply()]);
+    await runWatsonRound(h.ctx, CASE, { text: "q", actor: "555 via telegram", inboundId: "555:42" });
+    const saved = await h.chatStore.load(CASE);
+    expect(saved.turns[0]).toMatchObject({ role: "analyst", inboundId: "555:42" });
+    expect(saved.turns[1].inboundId).toBeUndefined();
+  });
+
   it("seeds the standard questions once, and new questions get a wq-<8 hex> id", async () => {
     const h = await harness([
       reply({ newQuestions: [{ question: "Was data staged?", why: "rar.exe ran" }] }),

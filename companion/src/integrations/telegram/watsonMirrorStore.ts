@@ -93,6 +93,8 @@ export type WatsonMirrorPatch = Partial<
 
 export class WatsonMirrorStore {
   private readonly lock = new StateLock();
+  /** #3934: inbound keys this process has taken on. Memory only and never released; bounded like `seen`. */
+  private readonly claimed = new Set<string>();
 
   constructor(readonly file: string) {}
 
@@ -276,6 +278,29 @@ export class WatsonMirrorStore {
   /** Has this inbound update been accepted already? Read-only: a replay is ignored before any rate limit. */
   async hasInbound(key: string): Promise<boolean> {
     return (await this.read()).seen.includes(key);
+  }
+
+  /** #3934: has this process already taken on this inbound update (running, or done)? */
+  isClaimed(key: string): boolean {
+    return this.claimed.has(key);
+  }
+
+  /**
+   * #3934: true the first time this process takes on `key`, false for any repeat. Synchronous, so two
+   * concurrent deliveries of one message cannot both win. Unlike `seen` it is not persisted: after a
+   * restart only the Watson chat says whether a seen question was answered.
+   */
+  claimInbound(key: string): boolean {
+    if (this.claimed.has(key)) return false;
+    this.claimed.add(key);
+    if (this.claimed.size > MIRROR_SEEN_MAX)
+      this.claimed.delete(this.claimed.values().next().value as string);
+    return true;
+  }
+
+  /** #3934: undo a claim whose question was never taken on (its seen mark could not be saved). */
+  releaseInbound(key: string): void {
+    this.claimed.delete(key);
   }
 
   /** Inbound dedup by `<chat>:<message_id>`: true the first time, false for a replay. Persisted. */

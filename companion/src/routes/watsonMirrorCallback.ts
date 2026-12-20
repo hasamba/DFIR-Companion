@@ -17,7 +17,7 @@ import {
   type TelegramPresser,
 } from "../integrations/telegram/watsonMirrorActions.js";
 import { answerCallbackQuery } from "../integrations/telegram/watsonMirrorSender.js";
-import type { WatsonMirrorEntry } from "../integrations/telegram/watsonMirrorStore.js";
+import type { WatsonMirrorEntry, WatsonMirrorStore } from "../integrations/telegram/watsonMirrorStore.js";
 import { captureCaseScope } from "../storage/caseIncarnation.js";
 import type { RouteContext } from "./context.js";
 import { watsonProposalDeps } from "./watsonDeps.js";
@@ -70,6 +70,8 @@ export const TOAST = {
 const PRESSES_PER_MINUTE = 20;
 const newPressLimiter = (): SlidingWindowLimiter => new SlidingWindowLimiter(PRESSES_PER_MINUTE, 60_000);
 let pressLimiter = newPressLimiter();
+/** Callback ids being handled right now: a concurrent redelivery answers as a replay (#3935). */
+const pressesInFlight = new Set<string>();
 
 /** A refusal raised under the chat lock: nothing was written. */
 class PressRefused extends Error {
@@ -236,10 +238,37 @@ export async function handleMirrorCallback(
   // Limited per (chat, user) BEFORE the durable dedup write: one member cannot lock others out, and
   // a flood cannot push accepted messages out of the shared dedup list.
   if (!pressLimiter.tryAcquire(`${chatId}:${userId}`)) return TOAST.busy;
-  if (!(await store.markInbound(`cb:${id}`))) return TOAST.replay;
-  const press: Press = { chatId, userId, token: parsed.token };
+  // #3935: the press is recorded only AFTER it is handled, so a hard stop before the decision is saved
+  // leaves it unrecorded and a redelivery decides it. A stop between the decision and the record makes
+  // the redelivery answer from the proposal (deciding is pending-only). A concurrent duplicate is held
+  // off in memory meanwhile.
+  const key = `cb:${id}`;
+  if (pressesInFlight.has(key)) return TOAST.replay;
+  pressesInFlight.add(key);
+  try {
+    if (await store.hasInbound(key)) return TOAST.replay;
+    const press: Press = { chatId, userId, token: parsed.token };
+    const answer = await handlePress(ctx, store, press, parsed.action, cq.from);
+    await store.markInbound(key).catch((err: unknown) => {
+      ctx.serverLogger.warn(`[telegram-mirror] could not record a button press: ${(err as Error).message}`);
+    });
+    return answer;
+  } finally {
+    pressesInFlight.delete(key);
+  }
+}
+
+/** An unrecorded press: refuse a user off the allowlist (audited), otherwise decide. The toast. */
+async function handlePress(
+  ctx: RouteContext,
+  store: WatsonMirrorStore,
+  press: Press,
+  action: MirrorButtonAction,
+  from: TelegramPresser | undefined,
+): Promise<string> {
+  const { chatId, userId } = press;
   if (!onTelegramAllowlist(userId)) {
-    const found = await store.findAction(parsed.token).catch(() => undefined);
+    const found = await store.findAction(press.token).catch(() => undefined);
     if (found && found.entry.chatId === chatId)
       mirrorAudit(ctx, `telegram:${userId}`)(
         found.entry.caseId,
@@ -250,7 +279,7 @@ export async function handleMirrorCallback(
     return TOAST.notAllowed;
   }
   try {
-    return await decide(ctx, press, parsed.action, cq.from ?? {});
+    return await decide(ctx, press, action, from ?? {});
   } catch (err) {
     ctx.serverLogger.warn(`[telegram-mirror] a button press failed: ${(err as Error).message}`);
     return TOAST.failed;

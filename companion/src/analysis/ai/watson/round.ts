@@ -59,6 +59,8 @@ export interface WatsonRoundInput {
   text: string;
   actor?: string;
   pasteId?: string;
+  /** #3934: the chat message this question came from (`<chat>:<message_id>`), stamped on the analyst turn. */
+  inboundId?: string;
   /** Spec §4.4 door rule: false drops the reply's writes (question proposals stay). Default true. */
   allowWrites?: boolean;
   /**
@@ -175,6 +177,7 @@ async function runRound(
         text: input.text.slice(0, WATSON_TURN_TEXT_MAX),
         ...(input.actor ? { actor: input.actor } : {}),
         ...(paste && input.pasteId ? { pasteId: paste.id } : {}),
+        ...(input.inboundId ? { inboundId: input.inboundId } : {}),
       };
   const promptTurn = { id: analystTurn.id, text: input.reaction ? WATSON_REACTION_PROMPT : analystTurn.text };
   // Saved BEFORE the model call: the analyst's words survive any failure below.
