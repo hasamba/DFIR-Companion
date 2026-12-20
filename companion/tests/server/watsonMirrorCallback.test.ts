@@ -366,13 +366,13 @@ describe("Telegram proposal buttons (#2712)", () => {
     expect(toast(await press(`wm:a:${token}`, { id: "early" }))).toBe(TOAST.replay);
   });
 
-  it("decides once for two concurrent deliveries of the same press (#3935)", async () => {
+  it("decides once for two concurrent deliveries of the same press, the second told it is in progress (#3935, #3943)", async () => {
     const { "wp-s": token } = await mirroredProposals([step()]);
     const answers = await Promise.all([
       press(`wm:a:${token}`, { id: "twin" }),
       press(`wm:a:${token}`, { id: "twin" }),
     ]);
-    expect(answers.map(toast).sort()).toEqual([TOAST.applied, TOAST.replay].sort());
+    expect(answers.map(toast).sort()).toEqual([TOAST.applied, TOAST.inProgress].sort());
     const applies = (await activity.load("c1")).filter((e) => e.action === "watson.apply");
     expect(applies).toHaveLength(1);
   });
