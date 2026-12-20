@@ -15,7 +15,7 @@
   // The import analog of the synthesis what-changed view above: banners (above the Forensic
   // Timeline and above the IOCs) showing when the last import ran and how many events / IOCs it
   // added, plus per-row "new" highlights keyed the SAME way the server computed each diff (events
-  // by normalized time+description — see timelineDiff.ts; IOCs by exact value — see iocsDiff.ts).
+  // by normalized time+description+short host — see timelineDiff.ts; IOCs by exact value — see iocsDiff.ts).
   // The key sets are rebuilt whenever import-meta loads, then both lists are re-rendered.
   const CAP_IMPORT_LIST = 50; // how many added items to list in a banner detail
   let newEventKeys = new Set();
@@ -25,7 +25,18 @@
       .trim()
       .toLowerCase()
       .replace(/\s+/g, " ");
-  const evKey = (e) => `${evNorm(e.timestamp)}|${evNorm(e.description)}`;
+  // #3951: the short host joins the key as the server's keyOf adds it (analysis/hostShortKey.ts): an
+  // address whole, a name by its first DNS label; a row with no host keeps the two-part key.
+  const evHost = (asset) => {
+    const s = typeof asset === "string" ? asset.trim().toLowerCase() : "";
+    if (!s || s.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(s)) return s;
+    return s.split(".")[0].trim();
+  };
+  const evKey = (e) => {
+    const base = `${evNorm(e.timestamp)}|${evNorm(e.description)}`;
+    const host = evHost(e.asset);
+    return host && base !== "|" ? `${base}|${host}` : base;
+  };
   // #2904: is `caseId` still the case on screen? Fails open when there is no #caseId to read.
   function icOnScreen(caseId) {
     const el = document.getElementById("caseId");

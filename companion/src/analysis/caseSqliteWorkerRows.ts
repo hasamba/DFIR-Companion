@@ -37,14 +37,14 @@ export const ROWS_WORKER_SOURCE =
   JSON.stringify(ENTITY_ROWS_SQL) +
   ";\n" +
   String.raw`
-// One multi-path json_extract returns the three fields as a JSON array, so each keeps its JSON type
+// One multi-path json_extract returns the four key fields as a JSON array, so each keeps its JSON type
 // (a string stays a string, an object an object) exactly as a full load would parse it. A missing
 // field and a JSON null both read as null. Without keys, only ids and row ids are read. Array rows
 // ([row_id, entity_id, k]), not objects: about twice as fast on a 20k-row timeline (#1887).
 function outlineRows(db, withKeys) {
-  const out = { rowIds: [], ids: [], timestamps: [], descriptions: [], severities: [] };
+  const out = { rowIds: [], ids: [], timestamps: [], descriptions: [], severities: [], assets: [] };
   const sql = withKeys
-    ? "SELECT row_id, entity_id, json_extract(payload, '$.timestamp', '$.description', '$.severity') AS k " +
+    ? "SELECT row_id, entity_id, json_extract(payload, '$.timestamp', '$.description', '$.severity', '$.asset') AS k " +
       "FROM entities WHERE kind='forensicTimeline' ORDER BY ordinal"
     : "SELECT row_id, entity_id FROM entities WHERE kind='forensicTimeline' ORDER BY ordinal";
   const stmt = db.prepare(sql);
@@ -57,6 +57,7 @@ function outlineRows(db, withKeys) {
     out.timestamps.push(k[0]);
     out.descriptions.push(k[1]);
     out.severities.push(k[2]);
+    out.assets.push(k[3]);
   }
   return out;
 }

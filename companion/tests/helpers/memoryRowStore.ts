@@ -55,6 +55,7 @@ export function memoryRowStore(initial: InvestigationState): MemoryRowStore {
         timestamps: withKeys ? rows.map((r) => r.event.timestamp) : [],
         descriptions: withKeys ? rows.map((r) => r.event.description) : [],
         severities: withKeys ? rows.map((r) => r.event.severity) : [],
+        assets: withKeys ? rows.map((r) => r.event.asset) : [],
       };
     },
     async forensicRowsById(_caseId, ids) {

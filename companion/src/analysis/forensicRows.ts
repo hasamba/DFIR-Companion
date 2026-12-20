@@ -24,6 +24,8 @@ export interface ForensicOutline {
   timestamps: unknown[];
   descriptions: unknown[];
   severities: unknown[];
+  /** The rows' hosts (#3951): part of the diff key. */
+  assets: unknown[];
 }
 
 /** One journaled pre-import image: the row as it was stored before the import first changed it. */
@@ -78,17 +80,19 @@ export const EMPTY_OUTLINE: ForensicOutline = {
   timestamps: [],
   descriptions: [],
   severities: [],
+  assets: [],
 };
 
-/** A row-shaped view of an outline for diffTimeline, which reads only these three fields. */
+/** A row-shaped view of an outline for diffTimeline, which reads only these four fields. */
 export function outlineEvents(
   outline: ForensicOutline,
-): Array<Pick<ForensicEvent, "timestamp" | "description" | "severity">> {
+): Array<Pick<ForensicEvent, "timestamp" | "description" | "severity" | "asset">> {
   // SQL NULL stands for a missing field, which a loaded row carries as undefined.
   const field = (v: unknown): unknown => (v === null ? undefined : v);
   return outline.rowIds.map((_, i) => ({
     timestamp: field(outline.timestamps[i]) as string,
     description: field(outline.descriptions[i]) as string,
     severity: field(outline.severities[i]) as ForensicEvent["severity"],
+    asset: field(outline.assets?.[i]) as string | undefined,
   }));
 }

@@ -289,13 +289,13 @@ function factsCandidates(dbPath, stamp, mode) {
   }
 }
 
-// The timeline diff's three fields of the named forensic rows, read like the keyed outline reads them.
+// The timeline diff's four fields of the named forensic rows, read like the keyed outline reads them.
 function forensicKeyFields(dbPath, rowIds) {
   if (!existsSync(dbPath) || !Array.isArray(rowIds) || !rowIds.length) return [];
   const db = openDatabase(dbPath);
   try {
     return db.prepare(
-      "SELECT row_id, json_extract(payload, '$.timestamp', '$.description', '$.severity') AS k FROM entities " +
+      "SELECT row_id, json_extract(payload, '$.timestamp', '$.description', '$.severity', '$.asset') AS k FROM entities " +
       "WHERE kind='forensicTimeline' AND row_id IN (SELECT value FROM json_each(?))"
     ).all(JSON.stringify(rowIds)).map((row) => ({ rowId: Number(row.row_id), fields: JSON.parse(row.k) }));
   } finally {
@@ -303,7 +303,7 @@ function forensicKeyFields(dbPath, rowIds) {
   }
 }
 
-// Forensic rows outside 'exclude' whose known diff key is one of 'keys', with their three fields so
+// Forensic rows outside 'exclude' whose known diff key is one of 'keys', with their four fields so
 // the caller checks the real key. Null when the stamp differs (no fact is trusted).
 function factsKeyHolders(dbPath, stamp, keys, exclude) {
   if (!existsSync(dbPath)) return [];
@@ -313,7 +313,7 @@ function factsKeyHolders(dbPath, stamp, keys, exclude) {
       if (!factsStampOk(db, stamp)) return null;
       if (!Array.isArray(keys) || !keys.length) return [];
       return db.prepare(
-        "SELECT f.row_id, json_extract(e.payload, '$.timestamp', '$.description', '$.severity') AS k " +
+        "SELECT f.row_id, json_extract(e.payload, '$.timestamp', '$.description', '$.severity', '$.asset') AS k " +
         "FROM row_facts f JOIN entities e ON e.row_id=f.row_id " +
         "WHERE f.diff_key IN (SELECT value FROM json_each(?)) AND e.kind='forensicTimeline' " +
         "AND NOT EXISTS (SELECT 1 FROM row_facts_pending p WHERE p.row_id=f.row_id) " +
@@ -402,8 +402,8 @@ export interface FactCandidate {
   payload?: unknown;
 }
 
-/** A row's three timeline-diff fields, as the keyed outline reads them ([timestamp, description, severity]). */
+/** A row's timeline-diff fields, as the keyed outline reads them ([timestamp, description, severity, asset]). */
 export interface KeyFieldsRow {
   rowId: number;
-  fields: [unknown, unknown, unknown];
+  fields: [unknown, unknown, unknown, unknown]; // time, description, severity, asset (#3951)
 }
