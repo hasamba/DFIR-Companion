@@ -13,20 +13,22 @@ export interface ClosedCaseDropNote {
 }
 
 // Files the sweep would import: the same skip rule as its walk. A symlink is never imported, so it
-// is not counted (the sweep reports links itself once the case is open).
-async function countWaiting(dropDir: string): Promise<number> {
-  let count = 0;
+// is not listed (the sweep reports links itself once the case is open). The sweep's closed-case push
+// (#3968) reads the same list, so the push and the note always agree.
+export async function listWaitingDropFiles(dropDir: string): Promise<string[]> {
+  const out: string[] = [];
   const walk = async (dir: string): Promise<void> => {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const e of entries) {
       const full = join(dir, e.name);
-      if (shouldIgnoreDropFile(relative(dropDir, full))) continue;
+      const rel = relative(dropDir, full);
+      if (shouldIgnoreDropFile(rel)) continue;
       if (e.isDirectory()) await walk(full);
-      else if (e.isFile()) count++;
+      else if (e.isFile()) out.push(rel);
     }
   };
   await walk(dropDir);
-  return count;
+  return out;
 }
 
 /** The closed-case note for drop-status, or null when the case is open or nothing waits. */
@@ -35,7 +37,7 @@ export async function closedCaseDropNote(
   dropDir: string,
 ): Promise<ClosedCaseDropNote | null> {
   if (status !== "closed" && status !== "archived") return null;
-  const waitingCount = await countWaiting(dropDir);
+  const waitingCount = (await listWaitingDropFiles(dropDir)).length;
   if (waitingCount === 0) return null;
   const files = waitingCount === 1 ? "1 file waits" : `${waitingCount} files wait`;
   const action = status === "archived" ? "restore the case" : "reopen the case";

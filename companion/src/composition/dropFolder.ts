@@ -89,6 +89,7 @@ import { createDropLinkReporter, type DropLink } from "./dropLinkReport.js";
 import { dropImportHost } from "./kapeImportHost.js";
 import type { NotificationEvent } from "../analysis/notifications.js";
 import { dropActivityHook, notifyDropSweep, notifyDropSweepFailed } from "./dropImportNotify.js";
+import { createDropClosedWaiting } from "./dropClosedWaiting.js";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
 import { logSiemFallback } from "../routes/importDebugEmit.js";
 import { siemFallbackWarning } from "../routes/importNotes.js";
@@ -238,6 +239,7 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
   const stuck = stuckFiles.stuck;
   const inFlight = createDropInFlight(store); // crash-loop guard (#2713)
   const linkReporter = createDropLinkReporter({ casesRoot: () => store.casesRoot, log: logLine }); // #2788
+  const closedWaiting = createDropClosedWaiting(() => store.casesRoot, options.onDropStatus); // #3968
   const readWholeText = createDropWholeReader({
     maxBytes: dropMaxBytes,
     admit: deps.admitImport,
@@ -627,8 +629,9 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
     let job: RegisteredJob | undefined;
     try {
       const meta = await store.getCaseMeta(caseId).catch(() => null);
-      if (meta?.status === "closed" || meta?.status === "archived") return; // don't auto-import into a closed or archived case (parity with /import)
       const dropDir = dropDirOf(store, caseId);
+      // Never auto-import into a closed or archived case (parity with /import); dashboards hear when its waiting files change (#3968)
+      if (await closedWaiting.holds(caseId, meta?.status, dropDir)) return;
       await ensureDropFolders(caseId);
       const links: DropLink[] = [];
       const listing = await listDropFiles(dropDir, links);
