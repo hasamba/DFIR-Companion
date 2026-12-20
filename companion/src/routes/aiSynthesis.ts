@@ -295,6 +295,8 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       });
     try {
       const result = await options.pipeline.executiveSummary(req.params.id);
+      // #3956: closed while the model ran — no activity line in the closed case, as for #3837.
+      await assertStillOpen(ctx.store, req.params.id, "executive summary");
       void logActivity(options.activityLogStore, options.onActivity, req.params.id, {
         category: "ai",
         action: "executive-summary",
@@ -302,6 +304,7 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       });
       return res.status(200).json(result);
     } catch (err) {
+      if (err instanceof CaseClosedDuringRunError) return res.status(409).json({ error: err.message });
       return sendPipelineError(res, err, { caseId: req.params.id, onAiStatus: options.onAiStatus });
     }
   });
