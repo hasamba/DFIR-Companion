@@ -56,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Telegram proposal buttons after a crash** — a press is recorded only after its decision is saved, so a replay no longer says "Already handled." for a pending proposal (closes #3935)
 - **Telegram questions queued at a crash** — every accepted question is kept; after a restart each unanswered one shows with the "answer was lost" note in the dashboard and Telegram (closes #3938)
 - **Watson Apply after a crash** — a proposal whose change is already in the case completes instead of refusing with "case changed" (closes #3939)
+- **Telegram button presses at a crash** — an Apply/Reject press accepted just before a hard stop is decided once after the restart instead of being dropped (closes #3941)
 - **Support bundle no longer freezes the server** — log redaction yields while it works, and a second request waits for the first (closes #3904)
 - **Cancelled hunts** — a cancelled or deleted bundle hunt shows as cancelled, not pending, in the hunt outcomes (closes #3905)
 - **Evidence-safety banner** — a flagged fragment with a line break can no longer forge a heading in the report (closes #3906)
