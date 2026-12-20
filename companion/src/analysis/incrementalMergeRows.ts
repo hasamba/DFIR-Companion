@@ -9,6 +9,7 @@ import { correlationKeys } from "./mergeIndex.js";
 import { groupBulkReadsWithDropped } from "./cloudBulkRead.js";
 import { storageKeyJoinsForm } from "./azureStorageKeyToRead.js";
 import { windowNoteContradicted } from "./objectLoggingWindow.js";
+import { SLICE_BUDGET_MS, mapYielding, yieldToEventLoop } from "./yieldToEventLoop.js";
 
 /**
  * The row-level helpers of the incremental importer merge (#1874): reading stored rows, the
@@ -169,12 +170,16 @@ export async function foldsNextTime(
   heldRowIds: ReadonlySet<number>,
   limit: number,
   distinctBareHosts?: ReadonlySet<string>,
+  budgetMs = SLICE_BUDGET_MS, // #3964: the per-row steps run in slices
 ): Promise<boolean | null> {
   const keys = new Set<string>(extraKeys);
-  for (const e of outputs) for (const k of correlationKeys(e)) keys.add(k);
+  const keysOf = await mapYielding(outputs, (e) => correlationKeys(e), budgetMs);
+  for (const ks of keysOf) for (const k of ks) keys.add(k);
   const around = await correlationClosure(store, caseId, keys, heldRowIds, limit);
   if (!around) return null;
+  const aroundEvents = await mapYielding(around, (r) => eventOf(r), budgetMs);
+  await yieldToEventLoop();
   // A fold, not a raw group: a collector split (#3764) leaves a correlated pair as two rows for good.
-  const next = correlateEventsTracked([...around.map(eventOf), ...outputs], { distinctBareHosts }); // #3248
+  const next = correlateEventsTracked([...aroundEvents, ...outputs], { distinctBareHosts }); // #3248
   return next.absorbedInto.size > 0;
 }

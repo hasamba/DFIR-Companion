@@ -11,7 +11,6 @@ import {
   copyTimeline,
   iocMatchKey,
   mergeIocs,
-  runTimelineChain,
   upsertForensicEvents,
   type WindowContext,
 } from "./stateMerge.js";
@@ -30,13 +29,21 @@ import { COVERAGE_EVENT_ID } from "./cloudMetadataAccess.js";
 import { placeCoverage } from "./incrementalMergeCoverage.js";
 import { placeBulkTail, tailIdsFree } from "./incrementalMergeBulkTail.js";
 import { selectsObjects } from "./objectLoggingWindow.js";
+import { fixedPointsYielding, runTimelineChainYielding } from "./mergeYielding.js";
+import {
+  SLICE_BUDGET_MS,
+  createItemSliceClock,
+  createSliceClock,
+  mapYielding,
+  yieldIfDue,
+  yieldSlice,
+} from "./yieldToEventLoop.js";
 import {
   NEW_ROW_BASE,
   cloudPassWork,
   compareFinal,
   correlationClosure,
   eventOf,
-  fixedPoints,
   foldsNextTime,
   timeKey,
   type HeldRow,
@@ -58,6 +65,12 @@ import {
  * or carries lab intel, duplicate event ids, a timeline not in time order, a correlation bucket
  * spanning most of the case, a cloud coverage row due with no readable cloud time, or a write that
  * raced it.
+ *
+ * The per-row steps run in slices and the whole-batch passes one by one, with a turn of the event loop
+ * whenever a slice of `budgetMs` has run (#3964): other requests no longer wait for the whole merge.
+ * The values and their order are the same; the caller holds the case's state lock across every await,
+ * so a turn lets readers in (they see the case as stored before the merge, as during the store's own
+ * reads) but never another writer of this case.
  */
 
 /** Bump when the merge's semantics or the index's contents change: every case re-indexes once. */
@@ -118,7 +131,9 @@ export async function mergeIncrementally(
   incoming: AnalysisDelta,
   ctx: WindowContext,
   stamp: string,
+  budgetMs = SLICE_BUDGET_MS,
 ): Promise<IncrementalResult> {
+  const clock = createSliceClock(budgetMs);
   const snap = await store.mergeSnapshot(caseId);
   const gate = snapshotGate(snap, stamp);
   if (gate || !snap) return fallback(gate ?? "no snapshot");
@@ -134,15 +149,17 @@ export async function mergeIncrementally(
   const held = await readHeld(store, caseId, snap, delta);
   if (typeof held === "string") return fallback(held);
   const clamped = await clampHeld(store, caseId, snap, held, delta, ctx);
-  const chained = chainHeld(snap, held, clamped.working, clamped.year, ctx);
+  await yieldIfDue(clock);
+  const chained = await chainHeld(snap, held, clamped.working, clamped.year, ctx, budgetMs);
   if (typeof chained === "string") return fallback(chained);
   const taken = await tailIdsFree(store, caseId, chained.rows);
   if (taken) return fallback(taken);
   const rows = chained.coverageDue ? await placeCoverage(store, caseId, held, chained.rows) : chained.rows;
   if (typeof rows === "string") return fallback(rows);
   const limit = Math.max(5000, Math.floor(snap.rowCount / 2));
-  const corr = await correlateHeld(store, caseId, snap, held, rows, limit, ctx.distinctBareHosts);
+  const corr = await correlateHeld(store, caseId, snap, held, rows, limit, ctx.distinctBareHosts, budgetMs);
   if (typeof corr === "string") return fallback(corr);
+  await yieldIfDue(clock);
 
   const iocPart = await mergeIocPart(store, caseId, delta, ctx, overview, [...corr.absorbedInto.keys()]);
   const merged = assembleMerge(
@@ -156,7 +173,8 @@ export async function mergeIncrementally(
     },
   );
 
-  const writes = await describeWrites(store, caseId, corr, held, limit, ctx);
+  await yieldIfDue(clock);
+  const writes = await describeWrites(store, caseId, corr, held, limit, ctx, budgetMs);
   if (typeof writes === "string") return fallback(writes);
   const applied = await applyOrExplain(
     store,
@@ -304,20 +322,23 @@ function upsert(rows: readonly MergeStoredRow[], delta: AnalysisDelta, ctx: Wind
  * after the chain; the clean rows' flags were checked by the snapshot) every pass is the identity or
  * a per-row rewrite, and the subset-safe passes see every row they read.
  */
-function chainHeld(
+async function chainHeld(
   snap: MergeSnapshot,
   held: ReadonlyMap<number, MergeStoredRow>,
   working: readonly HeldRow[],
   year: number | null,
   ctx: WindowContext,
-): { rows: HeldRow[]; coverageDue: boolean } | string {
+  budgetMs: number,
+): Promise<{ rows: HeldRow[]; coverageDue: boolean } | string> {
+  const rowClock = createItemSliceClock(budgetMs);
   for (const h of working) {
     const why = mergeTrigger(h.event);
     if (why) return `a correlation pass has work: ${why}`;
+    if (rowClock.due()) await yieldSlice(rowClock);
   }
   const bulk = cloudPassWork(working.map((h) => h.event));
   if (bulk) return bulk;
-  const chained = runTimelineChain(
+  const chained = await runTimelineChainYielding(
     working.map((h) => h.event),
     [],
     ctx.timestamp,
@@ -343,6 +364,7 @@ function chainHeld(
     if (stored & MERGE_FLAG_AWS_LAUNCH) launch--;
     if (stored & MERGE_FLAG_AWS_FLOW) flow--;
   }
+  rowClock.restart();
   for (const h of rows) {
     const flags = mergeIndexEntry(h.event).flags;
     if (flags & MERGE_FLAG_TRIGGER) return `a correlation pass has work: ${mergeTrigger(h.event)}`;
@@ -350,6 +372,7 @@ function chainHeld(
     if (flags & MERGE_FLAG_CLOUD_AUDIT) cloud++;
     if (flags & MERGE_FLAG_AWS_LAUNCH) launch++;
     if (flags & MERGE_FLAG_AWS_FLOW) flow++;
+    if (rowClock.due()) await yieldSlice(rowClock);
   }
   // With no flow the attribution passes map nothing; with no launch the attribution index is empty.
   if (launch > 0 && flow > 0) return "a correlation pass has work: AWS compute record and VPC flow";
@@ -379,14 +402,18 @@ async function correlateHeld(
   held: ReadonlyMap<number, MergeStoredRow>,
   rows: readonly HeldRow[],
   limit: number,
-  distinctBareHosts?: ReadonlySet<string>,
+  distinctBareHosts: ReadonlySet<string> | undefined,
+  budgetMs: number,
 ): Promise<Correlated | string> {
+  const clock = createSliceClock(budgetMs);
   const seed = new Set<string>(snap.dirtyKeys);
-  for (const h of rows) for (const k of correlationKeys(h.event)) seed.add(k);
+  const keysOf = await mapYielding(rows, (h) => correlationKeys(h.event), budgetMs);
+  for (const keys of keysOf) for (const k of keys) seed.add(k);
   for (const r of held.values()) for (const k of r.index?.keys ?? []) seed.add(k);
   const aroundRows = await correlationClosure(store, caseId, seed, new Set(held.keys()), limit);
   if (!aroundRows) return "a correlation bucket spans most of the case, or a row changed";
-  const around = new Map(aroundRows.map((r) => [r.rowId, eventOf(r)]));
+  const aroundEvents = await mapYielding(aroundRows, (r) => eventOf(r), budgetMs);
+  const around = new Map(aroundRows.map((r, i) => [r.rowId, aroundEvents[i]]));
   const input: HeldRow[] = [
     ...rows,
     ...aroundRows.map((r) => ({ stored: r, event: around.get(r.rowId)!, pre: r.ordinal })),
@@ -397,10 +424,12 @@ async function correlateHeld(
   const counts = await store.mergeIdCounts(caseId, storedIds);
   if (storedIds.some((id) => counts[id] !== 1)) return "an event id is stored more than once";
 
+  await yieldIfDue(clock);
   const { events: folded, absorbedInto } = correlateEventsTracked(
     input.map((h) => h.event),
     distinctBareHosts?.size ? { distinctBareHosts } : {},
   );
+  await yieldIfDue(clock);
   const preOf = new Map(input.map((h) => [h.event.id, h.pre]));
   const firstPre = new Map<string, number>();
   for (const [from, to] of absorbedInto) {
@@ -431,12 +460,17 @@ async function describeWrites(
   held: ReadonlyMap<number, MergeStoredRow>,
   limit: number,
   ctx: Pick<WindowContext, "timestamp" | "distinctBareHosts">,
+  budgetMs: number,
 ): Promise<{ placed: MergePlacedRow[]; folds: boolean } | string> {
   const at = ctx.timestamp;
-  const stored = corr.outputs.map((o) => storedForm(o.event));
+  const stored = await mapYielding(corr.outputs, (o) => storedForm(o.event), budgetMs);
   // As the next merge will read each row back: its stored form, parsed and upgraded.
-  const values = stored.map((s) => upgradeForensicEvent(JSON.parse(JSON.stringify(s)) as ForensicEvent));
-  const clean = fixedPoints(values, at, ctx.distinctBareHosts);
+  const values = await mapYielding(
+    stored,
+    (s) => upgradeForensicEvent(JSON.parse(JSON.stringify(s)) as ForensicEvent),
+    budgetMs,
+  );
+  const clean = await fixedPointsYielding(values, at, ctx.distinctBareHosts, budgetMs);
   const oldKeys = new Set<string>(corr.seed);
   for (const r of corr.deletes) for (const k of r.index?.keys ?? correlationKeys(eventOf(r))) oldKeys.add(k);
   const inputRowIds = new Set(corr.input.filter((h) => h.stored).map((h) => h.stored!.rowId));
@@ -448,20 +482,25 @@ async function describeWrites(
     inputRowIds,
     limit,
     ctx.distinctBareHosts,
+    budgetMs,
   );
   if (folds === null) return "a correlation bucket spans most of the case, or a row changed";
-  const placed = corr.outputs.map((o, i): MergePlacedRow => {
-    const row = corr.storedOf.get(o.event.id);
-    const before = row && !held.has(row.rowId) ? corr.around.get(row.rowId) : undefined;
-    const unchanged = !!before && isDeepStrictEqual(before, o.event);
-    return {
-      ...(row ? { rowId: row.rowId, version: row.version } : {}),
-      entity: stored[i],
-      timeMs: o.t,
-      pre: o.pre,
-      ...(unchanged ? {} : { index: { ...mergeIndexEntry(values[i]), clean: clean[i] } }),
-    };
-  });
+  const placed = await mapYielding(
+    corr.outputs,
+    (o, i): MergePlacedRow => {
+      const row = corr.storedOf.get(o.event.id);
+      const before = row && !held.has(row.rowId) ? corr.around.get(row.rowId) : undefined;
+      const unchanged = !!before && isDeepStrictEqual(before, o.event);
+      return {
+        ...(row ? { rowId: row.rowId, version: row.version } : {}),
+        entity: stored[i],
+        timeMs: o.t,
+        pre: o.pre,
+        ...(unchanged ? {} : { index: { ...mergeIndexEntry(values[i]), clean: clean[i] } }),
+      };
+    },
+    budgetMs,
+  );
   return { placed, folds };
 }
 

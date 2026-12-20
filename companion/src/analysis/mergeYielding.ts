@@ -81,8 +81,9 @@ export async function fixedPointsYielding(
   values: readonly ForensicEvent[],
   at: string,
   distinctBareHosts?: ReadonlySet<string>,
+  budgetMs?: number, // #3964: the incremental merge's slice budget (tests pass 0 or Infinity)
 ): Promise<boolean[]> {
   const chain = await runTimelineChainYielding(values, [], at, FIXED_POINT_CLAMP, false, distinctBareHosts);
   const chained = byIdLastWins(chain);
-  return mapYielding(values, (v) => isFixedPoint(chained, v));
+  return mapYielding(values, (v) => isFixedPoint(chained, v), budgetMs);
 }
