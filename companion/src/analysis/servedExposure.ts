@@ -183,18 +183,37 @@ export function mapRequestPath(
   return { ok: true, relative: relative.join("/"), directory };
 }
 
-/** A local file path's relative form below the location's root, or null when outside it. */
+/**
+ * A path's segments with "." dropped and ".." resolved, either separator, or null when a ".."
+ * climbs above the start. The leading "" marks an absolute posix path, so "/a" and "a" differ.
+ */
+function pathSegments(p: string): string[] | null {
+  const out: string[] = [];
+  for (const [i, seg] of p.split(/[\\/]+/).entries()) {
+    if (seg === "" && i > 0) continue;
+    if (seg === ".") continue;
+    if (seg === "..") {
+      if (out.length <= 1) return null;
+      out.pop();
+      continue;
+    }
+    out.push(seg);
+  }
+  return out;
+}
+
+/**
+ * A local file path's relative form below the location's root, or null when outside it. Dot
+ * segments are resolved first, so a path that climbs out of the root through ".." is not under
+ * it (#3950).
+ */
 export function relativeUnderRoot(location: ServedLocation, localPath: string): string | null {
-  const norm = (p: string) =>
-    p
-      .replace(/\//g, "\\")
-      .replace(/\\{2,}/g, "\\")
-      .replace(/\\+$/, "");
-  const root = norm(location.localRoot);
-  const file = norm(localPath);
+  const root = pathSegments(location.localRoot);
+  const file = pathSegments(localPath);
+  if (!root || !file || file.length <= root.length) return null;
   const fold = (s: string) => (location.caseInsensitive ? s.toLowerCase() : s);
-  if (!fold(file).startsWith(fold(root) + "\\")) return null;
-  return file.slice(root.length + 1).replace(/\\/g, "/");
+  if (root.some((seg, i) => fold(seg) !== fold(file[i]))) return null;
+  return file.slice(root.length).join("/");
 }
 
 /**

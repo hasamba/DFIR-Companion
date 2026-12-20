@@ -200,6 +200,32 @@ describe("the path contract — fail closed", () => {
     expect(relativeUnderRoot(l, "C:/inetpub//wwwroot//backup/db.sql")).toBe("backup/db.sql");
     expect(relativeUnderRoot(loc({ localRoot: "/var/www" }), "/var/WWW/x")).toBeNull();
   });
+
+  it("resolves dot segments before the root test: a path escaping the root is not under it (#3950)", () => {
+    const win = loc({ localRoot: "C:\\inetpub\\wwwroot" });
+    expect(relativeUnderRoot(win, "C:\\inetpub\\wwwroot\\..\\..\\Windows\\Temp\\evil.dll")).toBeNull();
+    expect(relativeUnderRoot(win, "C:\\inetpub\\wwwroot\\..\\wwwroot2\\x")).toBeNull();
+    expect(relativeUnderRoot(win, "C:\\inetpub\\wwwroot\\.\\a\\..\\b\\db.sql")).toBe("b/db.sql");
+    expect(relativeUnderRoot(win, "C:\\inetpub\\x\\..\\WWWROOT\\db.sql")).toBe("db.sql");
+    expect(relativeUnderRoot(win, "C:\\inetpub\\wwwroot\\sub\\..")).toBeNull();
+    expect(relativeUnderRoot(win, "C:\\..\\..\\inetpub\\wwwroot\\x")).toBeNull();
+    const posix = loc({ localRoot: "/var/www/html" });
+    expect(relativeUnderRoot(posix, "/var/www/html/../../../etc/shadow")).toBeNull();
+    expect(relativeUnderRoot(posix, "/var/www/html/./css/../app.js")).toBe("app.js");
+    expect(relativeUnderRoot(posix, "var/www/html/app.js")).toBeNull();
+    expect(relativeUnderRoot(posix, "/var/www/html/..hidden")).toBe("..hidden");
+  });
+
+  it("does not list a file written outside the root through .. as a resource (#3950)", () => {
+    for (const [root, path] of [
+      ["C:\\inetpub\\wwwroot", "C:\\inetpub\\wwwroot\\..\\..\\Windows\\Temp\\evil.dll"],
+      ["/var/www/html", "/var/www/html/../../../etc/shadow"],
+    ] as const) {
+      const st = { ...emptyState("c1"), forensicTimeline: [create(path, at(1))] };
+      const out = servedExposure(st, [loc({ localRoot: root })], NOW);
+      expect(out.locations[0].resources).toEqual([]);
+    }
+  });
 });
 
 describe("servedExposure — stages over versions", () => {
