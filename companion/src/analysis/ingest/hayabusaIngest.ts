@@ -22,6 +22,7 @@ import {
 import { readHayabusaJsonLinesFile } from "../hayabusaJsonLinesFile.js";
 import type { LineRecordLedger } from "../lineRecordGate.js";
 import { deltaSchema } from "../responseSchema.js";
+import { yieldFullTurn } from "../yieldToEventLoop.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import { type InvestigationState, type Severity } from "../stateTypes.js";
 import type { VelociraptorImportOptions } from "../velociraptorImport.js";
@@ -141,6 +142,7 @@ async function importHayabusaParsed(
       clauses,
     summary: "",
   };
+  await yieldFullTurn(); // #3964: the delta's validation is its own block, not the tail of the parse
   return commitAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 

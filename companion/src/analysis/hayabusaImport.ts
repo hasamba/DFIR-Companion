@@ -67,7 +67,7 @@ import {
   type DecisionTally,
   type ImportDebugRecorder,
 } from "./rowDecisionDebug.js";
-import { createItemSliceClock, yieldSlice, yieldToEventLoop } from "./yieldToEventLoop.js";
+import { createItemSliceClock, yieldFullTurn, yieldSlice, yieldToEventLoop } from "./yieldToEventLoop.js";
 import { titleSafe } from "./velociraptorTitle.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
@@ -577,7 +577,9 @@ export async function parseHayabusaTimelineYielding(
   text: string,
   opts: HayabusaImportOptions & { recordLedger?: LineRecordLedger } = {},
 ): Promise<HayabusaParseResult> {
-  return parseHayabusaRecordsYielding(extractHayabusaRecords(text), opts);
+  const extracted = extractHayabusaRecords(text);
+  await yieldFullTurn(); // #3964: extraction and the rename evidence are two blocks, not one
+  return parseHayabusaRecordsYielding(extracted, opts);
 }
 
 /** The yielding parse from records already extracted — by the text path or from disk (#3594). */
@@ -593,12 +595,14 @@ export async function parseHayabusaRecordsYielding(
     mapOne(run, item);
     if (clock.due()) await yieldSlice(clock);
   }
+  // finishParse, with a turn between its two whole-file passes (#3964).
+  prepareRows(run);
+  await yieldToEventLoop();
   const ledger = opts.recordLedger;
-  if (!ledger) return finishParse(run);
+  if (!ledger) return aggregateRun(run, run.mapped);
   // #3361: every row is mapped first — the rename evidence and the OS-behaviour rules read the whole
   // file, overlap included — and then classified against the case's record ledger, so a row an
   // earlier, overlapping export already brought in is not counted again.
-  prepareRows(run);
   const identify = createLineIdentifier("hayabusa");
   const gated = await gateMappedRecords(
     ledger,

@@ -10,6 +10,16 @@ export function yieldToEventLoop(): Promise<void> {
   return new Promise<void>((resolve) => setImmediate(resolve));
 }
 
+/**
+ * A turn that lets timers and newly arrived requests run even when the caller resumed from I/O
+ * (#3964). Called from an I/O callback, `setImmediate` fires in the same loop iteration's check
+ * phase, before any timer or new connection is serviced; the second one fires an iteration later.
+ */
+export async function yieldFullTurn(): Promise<void> {
+  await yieldToEventLoop();
+  await yieldToEventLoop();
+}
+
 /** How long one slice of a sliced loop may run before it hands the event loop a turn (#2716). */
 export const SLICE_BUDGET_MS = 25;
 

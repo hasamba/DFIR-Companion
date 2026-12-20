@@ -5,7 +5,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { compileRuleset, matchEvent, matchEventGuarded } from "../../src/analysis/taggerRules.js";
 import { runTagger } from "../../src/analysis/tagger.js";
-import { GUARDED_REGEX_MAX_TIMEOUTS } from "../../src/analysis/guardedRegex.js";
+import {
+  countUnboundedRepeats,
+  GUARDED_REGEX_MAX_TIMEOUTS,
+  GUARDED_SINGLE_REPEAT_BUDGET_MS,
+  GUARDED_SINGLE_REPEAT_LENGTH,
+  type GuardedRegex,
+} from "../../src/analysis/guardedRegex.js";
 import { createPreGrader, preGradeTimeoutNote } from "../../src/analysis/cloudStreamPreGrade.js";
 import { regexTimeoutLines, regexTimeoutSummary, runAndApplyTagger } from "../../src/analysis/taggerRun.js";
 import * as serverLogger from "../../src/logging/serverLogger.js";
@@ -100,18 +106,33 @@ describe("tagger regex guard (#3903)", () => {
   });
 
   it("bounds a pathological one-repeat rule over many long events", () => {
-    const quad = compileRuleset({ quad: { any: [{ field: "description", regex: "a.*b" }], tags: ["q"] } });
+    // One unbounded repeat (`{0,4}` is bounded), so it takes the one-repeat path and its 150 ms
+    // budget. Unlike `a.*b`, which a fast machine can finish inside that budget (#3963), this pattern
+    // needs seconds per 16 KB value on any machine, so the guard's behaviour is the same everywhere.
+    const quad = compileRuleset({
+      quad: { any: [{ field: "description", regex: "a.*a{0,4}b" }], tags: ["q"] },
+    });
+    const guarded = (quad.rules[0].any[0] as unknown as { op: { re: GuardedRegex } }).op.re;
+    expect(countUnboundedRepeats(guarded.regex.source)).toBe(1);
+    expect(guarded.budgetMs).toBe(GUARDED_SINGLE_REPEAT_BUDGET_MS);
+    // Count the long values the regex actually ran on: the work the guard is meant to bound.
+    let longRuns = 0;
+    const realTest = guarded.regex.test.bind(guarded.regex);
+    guarded.regex.test = (value: string) => {
+      if (value.length > GUARDED_SINGLE_REPEAT_LENGTH) longRuns++;
+      return realTest(value);
+    };
     const events = Array.from({ length: 20 }, (_, i) => ev(`a${i}`, "a".repeat(16_384)));
     const started = performance.now();
     const result = runTagger(events, quad);
-    expect(performance.now() - started).toBeLessThan(2_500);
-    // Whether a quadratic one-repeat test on a 16 KB value exceeds its 150 ms budget depends on the
-    // machine (a fast CI runner finishes it in time), so only the bound is asserted here. When it does
-    // time out, every event it could not grade is counted. The strike-out itself is pinned by the
-    // two-repeat tests above, which cannot finish inside their budget on any machine.
-    const timedOut = result.perRule[0].timedOut ?? 0;
-    expect(timedOut).toBeLessThanOrEqual(20);
+    const elapsed = performance.now() - started;
+    // Only GUARDED_REGEX_MAX_TIMEOUTS long values ran (each stopped at its budget); the rest were
+    // skipped without running, and every event the rule did not grade is counted.
+    expect(longRuns).toBe(GUARDED_REGEX_MAX_TIMEOUTS);
+    expect(result.perRule[0].timedOut).toBe(20);
     expect(result.perRule[0].matched).toBe(0);
+    // ~3 x 150 ms of work; the wall-clock bound only backs that up, with headroom for a loaded runner.
+    expect(elapsed).toBeLessThan(BOUND_MS);
   });
 
   it("the cloud-stream pre-grader keeps grading short rows after a rule struck out", () => {
