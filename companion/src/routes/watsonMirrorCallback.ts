@@ -63,6 +63,7 @@ export const TOAST = {
   gone: "This proposal is gone.",
   failed: "Could not do that. Open the dashboard.",
   replay: "Already handled.",
+  inProgress: "Still being handled. Wait a moment.",
   busy: "Too many presses. Try again in a minute.",
   notConfigured: "Watson is not set up on the Companion.",
   applied: "Applied.",
@@ -73,7 +74,7 @@ export const TOAST = {
 const PRESSES_PER_MINUTE = 20;
 const newPressLimiter = (): SlidingWindowLimiter => new SlidingWindowLimiter(PRESSES_PER_MINUTE, 60_000);
 let pressLimiter = newPressLimiter();
-/** Callback ids being handled right now: a concurrent redelivery answers as a replay (#3935). */
+/** Callback ids being handled right now: a concurrent duplicate is told it is in progress (#3935, #3943). */
 const pressesInFlight = new Set<string>();
 
 /** A refusal raised under the chat lock: nothing was written. */
@@ -235,7 +236,7 @@ async function takePress(ctx: RouteContext, cq: TelegramCallbackQuery | undefine
   // a flood cannot push accepted messages out of the shared dedup list.
   if (!pressLimiter.tryAcquire(`${chatId}:${userId}`)) return { toast: TOAST.busy };
   const key = `cb:${id}`;
-  if (pressesInFlight.has(key)) return { toast: TOAST.replay };
+  if (pressesInFlight.has(key)) return { toast: TOAST.inProgress };
   pressesInFlight.add(key);
   let handedOff = false;
   try {
