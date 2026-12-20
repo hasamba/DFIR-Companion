@@ -75,8 +75,21 @@ function verdictFor(stored: Finding, p: WatsonFindingReviewProposal, actor?: str
   };
 }
 
+/**
+ * #3939: this proposal's verdict is already in the case (it carries the proposal id; a re-synthesis
+ * may have moved the finding's mark) — the same apply, cut short by a stop before the chat mark.
+ * Apply completes it instead of refusing.
+ */
+const writtenVerdict = (overview: InvestigationState, p: WatsonFindingReviewProposal) =>
+  (overview.watsonFindingVerdicts ?? []).find((v) => v.proposalId === p.id);
+
 async function apply(deps: WriterDeps, caseId: string, p: WatsonFindingReviewProposal, actor?: string) {
   const overview = await deps.stateStore.loadOverview(caseId);
+  const done = writtenVerdict(overview, p);
+  if (done) {
+    await deps.markConclusionsOutOfDate(caseId, OUT_OF_DATE);
+    return { state: overview, proposal: { ...p, key: done.key } };
+  }
   const stored = checkTarget(
     overview.findings.find((f) => f.id === p.targetId),
     p,

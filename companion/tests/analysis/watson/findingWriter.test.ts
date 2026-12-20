@@ -10,6 +10,7 @@ import {
   type WriterDeps,
 } from "../../../src/analysis/ai/watson/proposals.js";
 import type { WatsonFindingProposal, WatsonPaste } from "../../../src/analysis/ai/watson/types.js";
+import { findingWriter } from "../../../src/analysis/ai/watson/writers/findingWriter.js";
 import { pasteLineEvent } from "../../../src/analysis/ai/watson/writers/pasteLineEvents.js";
 import { StateLock } from "../../../src/analysis/stateLock.js";
 import { StateStore } from "../../../src/analysis/stateStore.js";
@@ -371,6 +372,42 @@ describe("Watson finding writer", () => {
     expect(await findings()).toEqual([]);
   });
 
+  // #3939: a stop after the finding was saved but before the chat mark leaves the proposal pending.
+  it("re-apply after a stop between the write and the mark completes it once, and undo still works", async () => {
+    await findingWriter.apply(deps, CASE, findingNew(), "alice"); // the case writes landed; the chat mark did not
+    const stamp = (await row(PASTE_EV))?.promotedAt;
+    expect((await proposal()).status).toBe("pending");
+
+    await applyWatsonProposal(deps, CASE, "wp-f", "apply", "alice");
+    const p = await proposal();
+    expect(p).toMatchObject({ status: "applied", createdEventIds: [PASTE_EV], promotedAt: stamp });
+    expect((await findings()).filter((f) => f.id === FID)).toHaveLength(1);
+    expect((await row(PASTE_EV))?.relatedFindingIds).toEqual([FID]);
+    expect(entries.filter((e) => e.action === "watson.apply")).toHaveLength(1);
+
+    await applyWatsonProposal(deps, CASE, "wp-f", "undo");
+    expect(await findings()).toEqual([]);
+    expect(await row(PASTE_EV)).toBeUndefined();
+    expect((await row("e1"))?.relatedFindingIds).toEqual([]);
+  });
+
+  it("re-apply still refuses when a different Watson finding holds the id", async () => {
+    const other = {
+      ...draft,
+      author: "watson" as const,
+      title: "Something else",
+      citedPasteLines: undefined,
+    };
+    await stateStore.saveOverview({ ...(await stateStore.loadOverview(CASE)), findings: [other] });
+    await expect(applyWatsonProposal(deps, CASE, "wp-f", "apply")).rejects.toBeInstanceOf(
+      WatsonProposalConflict,
+    );
+    expect((await proposal()).status).toBe("pending");
+    expect(entries).toEqual([]);
+    expect(await findings()).toEqual([other]);
+    expect(await row(PASTE_EV)).toBeUndefined();
+  });
+
   describe("finding_update", () => {
     const watsonFinding: Finding = { ...draft, author: "watson", citedPasteLines: undefined };
     const update = (before: Finding): WatsonFindingProposal => ({
@@ -392,6 +429,30 @@ describe("Watson finding writer", () => {
       expect((await row("e1"))?.relatedFindingIds).toEqual([FID]);
       await applyWatsonProposal(deps, CASE, "wp-u", "undo");
       expect((await findings())[0]).toEqual(watsonFinding);
+    });
+
+    it("re-apply after a stop between the write and the mark completes it, and undo restores the old one", async () => {
+      await stateStore.saveOverview({ ...(await stateStore.loadOverview(CASE)), findings: [watsonFinding] });
+      // The applied proposal that created the finding shares its target, but wrote different content.
+      const created = { ...findingNew(watsonFinding), id: "wp-created", status: "applied" as const };
+      await seedChat(created, update(watsonFinding));
+      await findingWriter.apply(deps, CASE, update(watsonFinding));
+      await applyWatsonProposal(deps, CASE, "wp-u", "apply");
+      expect((await proposal("wp-u")).status).toBe("applied");
+      expect(entries.filter((e) => e.action === "watson.apply")).toHaveLength(1);
+      await applyWatsonProposal(deps, CASE, "wp-u", "undo");
+      expect((await findings())[0]).toEqual(watsonFinding);
+    });
+
+    it("re-apply refuses when another applied proposal wrote the same finding", async () => {
+      await stateStore.saveOverview({ ...(await stateStore.loadOverview(CASE)), findings: [watsonFinding] });
+      const done = { ...update(watsonFinding), id: "wp-done", status: "applied" as const };
+      await seedChat(done, update(watsonFinding));
+      await findingWriter.apply(deps, CASE, done);
+      await expect(applyWatsonProposal(deps, CASE, "wp-u", "apply")).rejects.toBeInstanceOf(
+        WatsonProposalConflict,
+      );
+      expect((await proposal("wp-u")).status).toBe("pending");
     });
 
     it("refuses a finding the analyst or synthesis wrote", async () => {

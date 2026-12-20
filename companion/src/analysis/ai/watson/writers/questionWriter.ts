@@ -2,7 +2,7 @@ import type { InvestigationQuestion } from "../../../stateTypes.js";
 import { sameAnswer } from "../../../timeline/watsonQuestions.js";
 import { WatsonProposalConflict } from "../proposalErrors.js";
 import type { WatsonQuestionProposal } from "../types.js";
-import type { WatsonWriter } from "./writerTypes.js";
+import type { WatsonWriter, WriterDeps } from "./writerTypes.js";
 
 // Phase 1's only write: a key question Watson answered or added. Overview only — a key-question
 // edit never rewrites the forensic timeline.
@@ -54,10 +54,47 @@ export function nextQuestions(
     : questions.filter((x) => x.id !== p.questionId);
 }
 
+/**
+ * #3939: the question already holds exactly the answer this proposal writes, Watson's, with no
+ * analyst edit, and no other applied proposal wrote that same answer — the same apply, cut short by a stop before
+ * the chat mark. Apply completes it instead of refusing.
+ */
+async function writtenBefore(
+  deps: WriterDeps,
+  caseId: string,
+  questions: readonly InvestigationQuestion[],
+  p: WatsonQuestionProposal,
+): Promise<boolean> {
+  const current = questions.find((q) => q.id === p.questionId);
+  if (!current || current.author !== "watson" || current.analystEdit) return false;
+  if (!sameAnswer(current, applied(p.after))) return false;
+  // A plain read: the dispatcher holds this case's chat update, which load() does not queue behind.
+  const { proposals } = await deps.chatStore.load(caseId);
+  return !proposals.some(
+    (x) =>
+      x.id !== p.id &&
+      x.status === "applied" &&
+      (x.kind === "question_new" || x.kind === "question_update") &&
+      x.questionId === p.questionId &&
+      sameAnswer(applied(x.after), current),
+  );
+}
+
 function write(action: "apply" | "undo"): WatsonWriter<WatsonQuestionProposal>["apply"] {
   return async (deps, caseId, p) => {
     const loaded = await deps.stateStore.loadOverview(caseId);
-    const saved = { ...loaded, keyQuestions: nextQuestions(loaded.keyQuestions, p, action) };
+    let keyQuestions: InvestigationQuestion[];
+    try {
+      keyQuestions = nextQuestions(loaded.keyQuestions, p, action);
+    } catch (err) {
+      const done =
+        action === "apply" &&
+        err instanceof WatsonProposalConflict &&
+        (await writtenBefore(deps, caseId, loaded.keyQuestions, p));
+      if (done) return { state: loaded };
+      throw err;
+    }
+    const saved = { ...loaded, keyQuestions };
     await deps.stateStore.saveOverview(saved);
     return { state: saved };
   };

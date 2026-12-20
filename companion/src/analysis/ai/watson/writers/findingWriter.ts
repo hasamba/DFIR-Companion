@@ -10,7 +10,9 @@ import type { WatsonWriter, WriterDeps } from "./writerTypes.js";
 // the row APIs, never through mergeDelta (assembleMerge keeps Watson items from the base state only).
 // Every check runs before the first write, so a conflict leaves the case exactly as it was. Undo
 // removes only what the apply created, and only while it is still exactly what Watson wrote; a
-// created row another finding now cites stays in the timeline (recorded as `keptEventIds`).
+// created row another finding now cites stays in the timeline (recorded as `keptEventIds`). #3939: a
+// stored Watson finding that is exactly what this apply writes is the same apply cut short by a stop
+// before the chat mark; apply runs again over it (every write is idempotent) and completes it.
 
 const OUT_OF_DATE = "Watson wrote a finding";
 
@@ -21,7 +23,7 @@ const gone = (id: string): WatsonProposalConflict =>
     `Finding ${id} or the rows that it added are no longer in the case. Watson changed nothing`,
   );
 
-function checkApplyTarget(p: WatsonFindingProposal, stored: Finding | undefined): void {
+function checkApplyTarget(p: WatsonFindingProposal, stored: Finding | undefined, finished: boolean): void {
   if (p.kind === "finding_new") {
     // Defence in depth: a new Watson finding wears the reserved prefix and is the finding it names.
     if (!p.targetId.startsWith("f-watson-") || p.after.id !== p.targetId) {
@@ -29,9 +31,10 @@ function checkApplyTarget(p: WatsonFindingProposal, stored: Finding | undefined)
         `Finding ${p.targetId} is not a Watson finding id. Watson wrote nothing`,
       );
     }
-    if (stored) throw unchanged(p.targetId);
+    if (stored && !finished) throw unchanged(p.targetId);
     return;
   }
+  if (finished) return;
   if (!stored || !p.before || !isWatsonItem(stored) || !sameFinding(stored, p.before))
     throw unchanged(p.targetId);
 }
@@ -61,14 +64,38 @@ const withFinding = (state: InvestigationState, f: Finding): InvestigationState 
     : [...state.findings, f],
 });
 
+/**
+ * #3939: the stored finding is Watson's and exactly what this apply writes, and no other applied
+ * proposal wrote that same content.
+ */
+async function writtenBefore(
+  deps: WriterDeps,
+  caseId: string,
+  p: WatsonFindingProposal,
+  stored: Finding | undefined,
+  finding: Finding,
+): Promise<boolean> {
+  if (!stored || !isWatsonItem(stored) || !sameFinding(stored, finding)) return false;
+  // A plain read: the dispatcher holds this case's chat update, which load() does not queue behind.
+  const { proposals } = await deps.chatStore.load(caseId);
+  return !proposals.some(
+    (x) =>
+      x.id !== p.id &&
+      x.status === "applied" &&
+      (x.kind === "finding_new" || x.kind === "finding_update") &&
+      x.targetId === p.targetId &&
+      sameFinding(x.after, stored),
+  );
+}
+
 async function apply(deps: WriterDeps, caseId: string, p: WatsonFindingProposal, actor?: string) {
   const overview = await deps.stateStore.loadOverview(caseId);
-  checkApplyTarget(
-    p,
-    overview.findings.find((f) => f.id === p.targetId),
-  );
+  const stored = overview.findings.find((f) => f.id === p.targetId);
   const promotedAt = new Date().toISOString();
   const live = await liveCitations(deps, caseId, p, promotedAt);
+  const ids = [...live.eventIds, ...live.pasteEvents.map((e) => e.id)];
+  const finished = await writtenBefore(deps, caseId, p, stored, written(p, ids, live.pasteLines, actor));
+  checkApplyTarget(p, stored, finished);
   if (!live.eventIds.length && !live.pasteEvents.length) {
     throw new WatsonProposalConflict("the cited evidence is no longer in the case");
   }
@@ -82,12 +109,8 @@ async function apply(deps: WriterDeps, caseId: string, p: WatsonFindingProposal,
   const pasteEvents = live.pasteEvents.map((e) => ({ ...e, promotedAt: stamp }));
   const created = pasteEvents.filter((e) => !existing.has(e.id));
   const createdIds = new Set([...created, ...recovered].map((e) => e.id));
-  const finding = written(
-    p,
-    [...live.eventIds, ...live.pasteEvents.map((e) => e.id)],
-    live.pasteLines,
-    actor,
-  );
+  // A finished apply keeps the finding as stored (who approved it, fields undo does not compare).
+  const finding = finished && stored ? stored : written(p, ids, live.pasteLines, actor);
   const now = new Set(finding.relatedEventIds);
   // Writes: the new rows, the links on rows that already existed, then the finding.
   await deps.stateStore.appendForensicEvents(caseId, created);
