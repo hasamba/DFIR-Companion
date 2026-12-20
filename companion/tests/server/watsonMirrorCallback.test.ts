@@ -208,6 +208,25 @@ describe("Telegram proposal buttons (#2712)", () => {
     expect(note?.text).not.toContain("alice");
   });
 
+  it("saves the record and note markers with the decision and clears both once written (#3945)", async () => {
+    const { "wp-s": token } = await mirroredProposals([step()]);
+    const add = activity.add.bind(activity);
+    let atRecord: WatsonProposal | undefined;
+    vi.spyOn(activity, "add").mockImplementation(async (caseId, e) => {
+      if (e.action === "watson.apply") atRecord = await proposalOf("wp-s");
+      return add(caseId, e);
+    });
+    expect(toast(await press(`wm:a:${token}`))).toBe(TOAST.applied);
+    // A stop here would leave both markers for the next start (decisionRestore.ts).
+    expect(atRecord?.pendingRecord?.action).toBe("apply");
+    expect(atRecord?.pendingNote?.action).toBe("apply");
+    const p = await proposalOf("wp-s");
+    expect(p?.pendingRecord).toBeUndefined();
+    expect(p?.pendingNote).toBeUndefined();
+    expect((await activity.load("c1")).filter((e) => e.action === "watson.apply")).toHaveLength(1);
+    expect((await chatStore.load("c1")).turns.filter((t) => t.role === "system")).toHaveLength(1);
+  });
+
   it("answers 'the case changed' when the writer refuses (a finding whose evidence is gone)", async () => {
     const { "wp-f": token } = await mirroredProposals([finding()]);
     expect(toast(await press(`wm:a:${token}`))).toBe(TOAST.changed);

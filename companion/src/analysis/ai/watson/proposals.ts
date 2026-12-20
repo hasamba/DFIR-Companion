@@ -1,4 +1,6 @@
+import type { NewActivityEntry } from "../../activityLog.js";
 import type { InvestigationState } from "../../stateTypes.js";
+import { WATSON_DECISION_BOOT, withoutMarker, type WatsonPendingRecord } from "./decisionMarker.js";
 import {
   WatsonProposalConflict,
   WatsonProposalNotFoundError,
@@ -85,6 +87,8 @@ export interface WatsonApplyOptions {
    * written then.
    */
   authorize?: (p: WatsonProposal) => Promise<void>;
+  /** #3945: a Telegram press. Its chat note is marked owed with the decision, so a stop cannot lose it. */
+  telegramNote?: boolean;
 }
 
 const TARGET_TYPE: Record<WatsonProposalKind, WatsonTargetType> = {
@@ -220,12 +224,72 @@ export async function applyWatsonProposal(
     if (action === "apply") await checkRawEvidence(deps, caseId, p);
     const result = action === "reject" ? {} : await runWriter(deps, caseId, p, action, actor, opts.authorize);
     state = result.state;
-    const next = decided(p, action, result.proposal, actor);
+    const next = withMarkers(decided(p, action, result.proposal, actor), action, actor, opts);
     done = next;
     return { ...c, proposals: c.proposals.map((x) => (x.id === proposalId ? next : x)) };
   });
-  if (done) await recordWatsonActivity(deps, caseId, action, done, actor, opts.detailSuffix);
-  return state ? { chat, state } : { chat };
+  if (!done?.pendingRecord) return state ? { chat, state } : { chat };
+  await deps.activity.add(caseId, activityEntry(done.pendingRecord));
+  const cleared = await clearPendingRecord(deps, caseId, done).catch(() => chat);
+  return state ? { chat: cleared, state } : { chat: cleared };
+}
+
+/** #3945: the decision saves what it still has to write, in the same chat write as its status. */
+function withMarkers(
+  p: WatsonProposal,
+  action: WatsonProposalAction,
+  actor: string | undefined,
+  opts: WatsonApplyOptions,
+): WatsonProposal {
+  const at = new Date().toISOString();
+  const boot = WATSON_DECISION_BOOT;
+  const entry = activityFields(action, p, actor, opts.detailSuffix);
+  return {
+    ...p,
+    pendingRecord: { ...entry, action, at, boot },
+    ...(opts.telegramNote ? { pendingNote: { action, actor: actor ?? "", at, boot } } : {}),
+  };
+}
+
+/** The record is written: drop its marker (only that decision's — a later one keeps its own). */
+async function clearPendingRecord(
+  deps: WriterDeps,
+  caseId: string,
+  done: WatsonProposal,
+): Promise<WatsonChat> {
+  const at = done.pendingRecord?.at;
+  return deps.chatStore.update(caseId, (c) => ({
+    ...c,
+    proposals: c.proposals.map((x) =>
+      x.id === done.id && x.pendingRecord?.at === at ? withoutMarker(x, "pendingRecord") : x,
+    ),
+  }));
+}
+
+function activityFields(
+  action: WatsonProposalAction,
+  p: WatsonProposal,
+  actor?: string,
+  suffix?: string,
+): Omit<WatsonPendingRecord, "action" | "at" | "boot"> {
+  return {
+    ...(actor ? { actor } : {}),
+    detail: decisionDetail(action, p) + (suffix ?? ""),
+    targetType: TARGET_TYPE[p.kind],
+    targetId: proposalTargetId(p),
+  };
+}
+
+/** The activity entry for a decision's record (live, or restored with `extra` on the detail). */
+export function activityEntry(r: WatsonPendingRecord, extra = ""): NewActivityEntry {
+  return {
+    ...(r.actor ? { actor: r.actor } : {}),
+    category: "ai",
+    action: `watson.${r.action}`,
+    detail: r.detail + extra,
+    targetType: r.targetType,
+    targetId: r.targetId,
+  };
 }
 
 /** The activity entry an analyst's decision writes; the round's own promotion writes the same one. */
@@ -238,11 +302,8 @@ export async function recordWatsonActivity(
   suffix?: string,
 ): Promise<void> {
   await deps.activity.add(caseId, {
-    ...(actor ? { actor } : {}),
+    ...activityFields(action, p, actor, suffix),
     category: "ai",
     action: `watson.${action}`,
-    detail: decisionDetail(action, p) + (suffix ?? ""),
-    targetType: TARGET_TYPE[p.kind],
-    targetId: proposalTargetId(p),
   });
 }

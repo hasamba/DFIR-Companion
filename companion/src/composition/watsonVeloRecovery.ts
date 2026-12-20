@@ -1,4 +1,5 @@
 import type { WatsonChatStore } from "../analysis/ai/watson/chatStore.js";
+import { type DecisionRestoreDeps, restoreDecisionRecords } from "../analysis/ai/watson/decisionRestore.js";
 import type { WatsonReactor } from "../analysis/ai/watson/reactor.js";
 import { markStrandedLaunches } from "../analysis/ai/watson/velo/launchResolve.js";
 import { generationOf, runInCaseScope } from "../storage/caseIncarnation.js";
@@ -22,6 +23,7 @@ import type { WatsonFlowWatcher } from "./watsonVeloResults.js";
 // gets one error note saying the answer was lost. A closed or archived case is not written to.
 // #3938: every unanswered analyst message is marked, and Telegram questions accepted before the stop
 // whose round never ran are written into the chat first; the dashboard and the mirror are told.
+// #3945: a decision's activity record (and a Telegram decision's chat note) a stop lost is written.
 /** What resumes per case after the launch sweep (the app's `locals` carry both). */
 export interface WatsonStartupResumers {
   watsonFlowWatcher?: Pick<WatsonFlowWatcher, "resume">;
@@ -30,6 +32,30 @@ export interface WatsonStartupResumers {
   acceptedQuestions?: AcceptedQuestionSource;
   /** Tells the dashboard and the Telegram mirror a chat changed (the app's onWatson). */
   onChatChange?: (caseId: string) => void;
+  /** #3945: the activity log, for decision records a hard stop lost. */
+  activity?: DecisionRestoreDeps["activity"];
+}
+
+/** #3945: one open case's decision records and Telegram notes a hard stop lost, written once. */
+async function restoreDecisions(
+  chatStore: WatsonChatStore,
+  caseId: string,
+  log: (line: string) => void,
+  resumers: WatsonStartupResumers,
+): Promise<void> {
+  if (!resumers.activity) return;
+  const restored = await restoreDecisionRecords({ chatStore, activity: resumers.activity }, caseId).catch(
+    (err: unknown) => {
+      log(`[watson] could not restore decision records in ${caseId}: ${(err as Error).message}`);
+      return { records: 0, notes: 0 };
+    },
+  );
+  const { records, notes } = restored;
+  if (records) log(`[watson] ${records} decision record(s) in ${caseId} restored after restart`);
+  if (notes) {
+    log(`[watson] ${notes} Telegram decision note(s) in ${caseId} restored after restart`);
+    resumers.onChatChange?.(caseId);
+  }
 }
 
 export async function recoverWatsonLaunches(
@@ -62,6 +88,8 @@ export async function recoverWatsonLaunches(
           generationOf(listed),
         );
         handled.push(...lost.written);
+        const restore = () => restoreDecisions(chatStore, caseId, log, resumers);
+        await runInCaseScope(store.casesRoot, caseId, restore, generationOf(listed));
         if (lost.notes) {
           log(`[watson] ${lost.notes} unanswered message(s) in ${caseId} marked lost after restart`);
           resumers.onChatChange?.(caseId);

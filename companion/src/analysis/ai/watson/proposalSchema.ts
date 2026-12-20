@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Finding, ForensicEvent, InvestigationQuestion, NextStep } from "../../stateTypes.js";
+import { pendingMarkerSchema } from "./decisionMarker.js";
 import type { WatsonProposal } from "./types.js";
 
 // The persisted shape of one Watson proposal: a lenient parse for the chat file. A proposal that
@@ -20,6 +21,7 @@ const common = {
   status: z.enum(["pending", "applied", "rejected", "undone", "launching", "uncertain"]),
   appliedBy: z.string().optional(),
   appliedAt: z.string().optional(),
+  ...pendingMarkerSchema,
 };
 
 const createdRows = {

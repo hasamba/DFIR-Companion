@@ -1,11 +1,10 @@
 import {
   applyWatsonProposal,
-  decisionDetail,
   WatsonProposalConflict,
   WatsonProposalNotFoundError,
   WatsonProposalStateError,
 } from "../analysis/ai/watson/proposals.js";
-import { newWatsonId } from "../analysis/ai/watson/roundProposals.js";
+import { noteTelegramDecision } from "../analysis/ai/watson/decisionRestore.js";
 import type { WatsonProposal } from "../analysis/ai/watson/types.js";
 import { SlidingWindowLimiter } from "../http/rateLimiter.js";
 import {
@@ -155,14 +154,7 @@ async function noteDecision(
   const chatStore = ctx.options.watsonChatStore;
   if (!chatStore) return;
   try {
-    const turn = {
-      id: newWatsonId("wt"),
-      at: new Date().toISOString(),
-      role: "system" as const,
-      actor,
-      text: `${decisionDetail(action, p)} from Telegram.`,
-    };
-    await chatStore.update(caseId, (c) => ({ ...c, turns: [...c.turns, turn] }));
+    await noteTelegramDecision(chatStore, caseId, action, p, actor); // + clears its #3945 marker
   } catch (err) {
     ctx.serverLogger.warn(`[telegram-mirror] could not note a Telegram decision: ${(err as Error).message}`, {
       caseId,
@@ -199,6 +191,7 @@ async function decide(ctx: RouteContext, press: Press, action: MirrorButtonActio
           pendingOnly: true,
           detailSuffix: ` (Telegram user ${press.userId}, chat ${press.chatId})`,
           authorize,
+          telegramNote: true,
         }),
       );
       if (result.state) ctx.options.onStateChanged?.(caseId);
