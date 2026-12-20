@@ -17,7 +17,11 @@ import {
   type TelegramPresser,
 } from "../integrations/telegram/watsonMirrorActions.js";
 import { answerCallbackQuery } from "../integrations/telegram/watsonMirrorSender.js";
-import type { WatsonMirrorEntry, WatsonMirrorStore } from "../integrations/telegram/watsonMirrorStore.js";
+import type {
+  AcceptedPress,
+  WatsonMirrorEntry,
+  WatsonMirrorStore,
+} from "../integrations/telegram/watsonMirrorStore.js";
 import { captureCaseScope } from "../storage/caseIncarnation.js";
 import type { RouteContext } from "./context.js";
 import { watsonProposalDeps } from "./watsonDeps.js";
@@ -167,7 +171,7 @@ async function noteDecision(
 }
 
 /** Decide the proposal behind an authorized press. The toast to answer with. */
-async function decide(ctx: RouteContext, press: Press, action: MirrorButtonAction, from: TelegramPresser) {
+async function decide(ctx: RouteContext, press: Press, action: MirrorButtonAction, actor: string) {
   const deps = watsonProposalDeps(ctx);
   if (!deps) return TOAST.notConfigured;
   const auth = await authority(ctx, press);
@@ -179,7 +183,6 @@ async function decide(ctx: RouteContext, press: Press, action: MirrorButtonActio
   if (stored.status !== "pending") return TOAST.decided;
   // Kind from storage, never from the callback: a launch or a promotion is never decided here.
   if (!telegramApprovable(stored)) return TOAST.dashboardOnly;
-  const actor = telegramActor(from);
   const authorize = async (p: WatsonProposal): Promise<void> => {
     const again = await authority(ctx, press);
     if (typeof again === "string") throw new PressRefused(again);
@@ -219,6 +222,95 @@ async function decide(ctx: RouteContext, press: Press, action: MirrorButtonActio
   }
 }
 
+/** A press taken on: answer at once (`toast`), or handle it in the background (`run`). */
+type Taken = { toast: string | undefined } | { run: () => Promise<string> };
+
+/**
+ * Validate a press, take it on and save it (#3941). The save is awaited, so the poller confirms the
+ * batch to Telegram only after every press in it is on disk; `run` then decides it and clears it.
+ */
+async function takePress(ctx: RouteContext, cq: TelegramCallbackQuery | undefined): Promise<Taken> {
+  const id = typeof cq?.id === "string" && cq.id ? cq.id : undefined;
+  if (!cq || !id) return { toast: undefined };
+  const store = ctx.options.watsonMirrorStore;
+  if (!store || !ctx.watsonMirror?.()) return { toast: TOAST.notConfigured };
+  const chatId = String(cq.message?.chat?.id ?? "");
+  const userId = presserId(cq.from);
+  const parsed = parseMirrorCallback(cq.data);
+  if (!/^-?\d{1,20}$/.test(chatId) || !userId || !parsed) return { toast: TOAST.invalid };
+  // Limited per (chat, user) BEFORE the durable dedup write: one member cannot lock others out, and
+  // a flood cannot push accepted messages out of the shared dedup list.
+  if (!pressLimiter.tryAcquire(`${chatId}:${userId}`)) return { toast: TOAST.busy };
+  const key = `cb:${id}`;
+  if (pressesInFlight.has(key)) return { toast: TOAST.replay };
+  pressesInFlight.add(key);
+  let handedOff = false;
+  try {
+    if (await store.hasInbound(key)) return { toast: TOAST.replay };
+    const press: Press = { chatId, userId, token: parsed.token };
+    const actor = telegramActor(cq.from);
+    await savePress(ctx, store, { key, press, action: parsed.action, actor });
+    handedOff = true;
+    return {
+      run: () => finishPress(ctx, store, key, () => handlePress(ctx, store, press, parsed.action, actor)),
+    };
+  } finally {
+    if (!handedOff) pressesInFlight.delete(key);
+  }
+}
+
+/**
+ * #3941: save the accepted press, so a hard stop before it is handled leaves a record the next start
+ * decides. A token that names no proposal in this chat is not saved: it can only be refused.
+ */
+async function savePress(
+  ctx: RouteContext,
+  store: WatsonMirrorStore,
+  p: { key: string; press: Press; action: MirrorButtonAction; actor: string },
+): Promise<void> {
+  try {
+    const found = await store.findAction(p.press.token);
+    if (!found || found.entry.chatId !== p.press.chatId) return;
+    await store.acceptPress({
+      key: p.key,
+      ...p.press,
+      action: p.action,
+      caseId: found.entry.caseId,
+      proposalId: found.proposalId,
+      actor: p.actor,
+      at: new Date().toISOString(),
+    });
+  } catch (err) {
+    ctx.serverLogger.warn(`[telegram-mirror] could not save a button press: ${(err as Error).message}`);
+  }
+}
+
+/**
+ * Handle a taken-on press, record it, then clear its saved copy whatever the outcome (a refusal
+ * included). #3935: the press is recorded only AFTER it is handled, so a hard stop before the decision
+ * is saved leaves it unrecorded and a redelivery (or the next start) decides it. A stop between the
+ * decision and the record makes either answer from the proposal (deciding is pending-only).
+ */
+async function finishPress(
+  ctx: RouteContext,
+  store: WatsonMirrorStore,
+  key: string,
+  handle: () => Promise<string>,
+): Promise<string> {
+  try {
+    const answer = await handle();
+    await store.markInbound(key).catch((err: unknown) => {
+      ctx.serverLogger.warn(`[telegram-mirror] could not record a button press: ${(err as Error).message}`);
+    });
+    return answer;
+  } finally {
+    await store.settlePress(key).catch((err: unknown) => {
+      ctx.serverLogger.warn(`[telegram-mirror] could not clear a button press: ${(err as Error).message}`);
+    });
+    pressesInFlight.delete(key);
+  }
+}
+
 /**
  * Handle one button press. The toast to answer with, or undefined when the callback has no id (there
  * is nothing to answer).
@@ -227,35 +319,8 @@ export async function handleMirrorCallback(
   ctx: RouteContext,
   cq: TelegramCallbackQuery | undefined,
 ): Promise<string | undefined> {
-  const id = typeof cq?.id === "string" && cq.id ? cq.id : undefined;
-  if (!cq || !id) return undefined;
-  const store = ctx.options.watsonMirrorStore;
-  if (!store || !ctx.watsonMirror?.()) return TOAST.notConfigured;
-  const chatId = String(cq.message?.chat?.id ?? "");
-  const userId = presserId(cq.from);
-  const parsed = parseMirrorCallback(cq.data);
-  if (!/^-?\d{1,20}$/.test(chatId) || !userId || !parsed) return TOAST.invalid;
-  // Limited per (chat, user) BEFORE the durable dedup write: one member cannot lock others out, and
-  // a flood cannot push accepted messages out of the shared dedup list.
-  if (!pressLimiter.tryAcquire(`${chatId}:${userId}`)) return TOAST.busy;
-  // #3935: the press is recorded only AFTER it is handled, so a hard stop before the decision is saved
-  // leaves it unrecorded and a redelivery decides it. A stop between the decision and the record makes
-  // the redelivery answer from the proposal (deciding is pending-only). A concurrent duplicate is held
-  // off in memory meanwhile.
-  const key = `cb:${id}`;
-  if (pressesInFlight.has(key)) return TOAST.replay;
-  pressesInFlight.add(key);
-  try {
-    if (await store.hasInbound(key)) return TOAST.replay;
-    const press: Press = { chatId, userId, token: parsed.token };
-    const answer = await handlePress(ctx, store, press, parsed.action, cq.from);
-    await store.markInbound(key).catch((err: unknown) => {
-      ctx.serverLogger.warn(`[telegram-mirror] could not record a button press: ${(err as Error).message}`);
-    });
-    return answer;
-  } finally {
-    pressesInFlight.delete(key);
-  }
+  const taken = await takePress(ctx, cq);
+  return "run" in taken ? taken.run() : taken.toast;
 }
 
 /** An unrecorded press: refuse a user off the allowlist (audited), otherwise decide. The toast. */
@@ -264,7 +329,7 @@ async function handlePress(
   store: WatsonMirrorStore,
   press: Press,
   action: MirrorButtonAction,
-  from: TelegramPresser | undefined,
+  actor: string,
 ): Promise<string> {
   const { chatId, userId } = press;
   if (!onTelegramAllowlist(userId)) {
@@ -279,7 +344,7 @@ async function handlePress(
     return TOAST.notAllowed;
   }
   try {
-    return await decide(ctx, press, action, from ?? {});
+    return await decide(ctx, press, action, actor);
   } catch (err) {
     ctx.serverLogger.warn(`[telegram-mirror] a button press failed: ${(err as Error).message}`);
     return TOAST.failed;
@@ -304,19 +369,63 @@ export async function mirrorCallbackWebhookReply(
   return { method: "answerCallbackQuery", callback_query_id: String(cq?.id), text: toast };
 }
 
-/** The poller's path: decide, then answer through the Bot API. Never rejects. */
+/**
+ * The poller's path. Resolves once the press is taken on and saved (#3941), so the poller confirms
+ * the batch only then; the decision and the Bot API answer run in the background. Never rejects.
+ */
 export async function answerMirrorCallback(
   ctx: RouteContext,
   cq: TelegramCallbackQuery | undefined,
 ): Promise<void> {
-  const toast = await safeHandle(ctx, cq);
-  if (toast === undefined) return;
-  await answerCallbackQuery({
-    botToken: telegramBotToken,
-    apiBase: telegramApiBase(),
-    callbackQueryId: String(cq?.id),
-    text: toast,
-  });
+  const fail = (err: unknown) => {
+    ctx.serverLogger.warn(`[telegram-mirror] a button press failed: ${(err as Error).message}`);
+    return TOAST.failed;
+  };
+  const taken = await takePress(ctx, cq).catch((err: unknown): Taken => ({ toast: fail(err) }));
+  const answer = async (toast: string | undefined): Promise<void> => {
+    if (toast === undefined) return;
+    await answerCallbackQuery({
+      botToken: telegramBotToken,
+      apiBase: telegramApiBase(),
+      callbackQueryId: String(cq?.id),
+      text: toast,
+    });
+  };
+  // Not awaited past the save: a decision may wait for the case's locks; the next update must not.
+  if ("run" in taken) void taken.run().catch(fail).then(answer);
+  else await answer(taken.toast);
+}
+
+/**
+ * #3941: at startup, decide each press the previous process accepted but never handled — once, through
+ * the live path (allowlist, binding, mirroring, case and pending checks all run again). Its rate limit
+ * was passed before it was saved. The result reaches the chat as the usual decision note (the Bot API
+ * toast has expired). A refused press, a closed or missing case, or a decided proposal changes nothing
+ * and is cleared. A press this process is already handling (a redelivery) is left to it.
+ */
+export async function decideLeftoverPresses(ctx: RouteContext): Promise<void> {
+  const store = ctx.options.watsonMirrorStore;
+  if (!store) return;
+  let leftovers: AcceptedPress[];
+  try {
+    leftovers = await store.acceptedPresses();
+  } catch (err) {
+    ctx.serverLogger.warn(
+      `[telegram-mirror] could not read accepted button presses: ${(err as Error).message}`,
+    );
+    return;
+  }
+  for (const r of leftovers) {
+    if (pressesInFlight.has(r.key)) continue;
+    pressesInFlight.add(r.key);
+    const press: Press = { chatId: r.chatId, userId: r.userId, token: r.token };
+    const toast = await finishPress(ctx, store, r.key, async () =>
+      (await store.hasInbound(r.key)) ? TOAST.replay : handlePress(ctx, store, press, r.action, r.actor),
+    ).catch((err: unknown) => `error: ${(err as Error).message}`);
+    ctx.serverLogger.info(`[telegram-mirror] a button press accepted before the restart: ${toast}`, {
+      caseId: r.caseId,
+    });
+  }
 }
 
 /** Tests: a fresh press budget. */

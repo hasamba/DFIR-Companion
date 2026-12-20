@@ -38,6 +38,7 @@ import { logLine, warnLine, getServerLogger } from "./logging/serverLogger.js";
 import { buildStartupBanner } from "./logging/startupBanner.js";
 import { withFingerprintIndex, fingerprintStoreFor } from "./analysis/ai/watson/velo/fingerprintIndex.js";
 import { recoverWatsonLaunches } from "./composition/watsonVeloRecovery.js";
+import { decideLeftoverPresses } from "./routes/watsonMirrorCallback.js";
 import { createAppWatsonFlowWatcher } from "./composition/watsonVeloResultsWiring.js";
 import { setCaseWriteRefusalReporter } from "./storage/caseIncarnation.js";
 import { installUnhandledRejectionNet } from "./logging/unhandledRejectionNet.js";
@@ -413,6 +414,8 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     acceptedQuestions: options.watsonMirrorStore, // #3938
     onChatChange: options.onWatson,
   });
+  // #3941: Telegram button presses accepted before a hard stop are decided once, as a live press.
+  app.locals.watsonPressRecovery = decideLeftoverPresses(ctx);
 
   // Arm the evidence drop-folder watcher (auto-import inbox). Gated on the status store being wired
   // (startServer), so createApp-only unit tests never start a filesystem poller.

@@ -72,19 +72,45 @@ const acceptedSchema = z.object({
 
 export type AcceptedInbound = z.infer<typeof acceptedSchema>;
 
+/**
+ * #3941: an Apply / Reject press accepted from Telegram that has not been handled yet. It keeps what
+ * the live checks need (token, chat, user), so a restart decides it through the same path.
+ */
+const pressSchema = z.object({
+  key: z.string().min(1),
+  chatId: z.string().min(1),
+  userId: z.string().min(1),
+  token: z.string().min(1),
+  action: z.enum(["apply", "reject"]),
+  caseId: z.string().min(1),
+  proposalId: z.string().min(1),
+  actor: z.string(),
+  at: z.string(),
+});
+
+export type AcceptedPress = z.infer<typeof pressSchema>;
+
 const fileSchema = z.object({
   chats: z.record(z.string(), z.unknown()).catch({}),
   seen: z.array(z.string()).catch([]),
   accepted: z.array(z.unknown()).catch([]),
+  presses: z.array(z.unknown()).catch([]),
 });
 
 interface MirrorFile {
   chats: Record<string, WatsonMirrorChat>;
   seen: string[];
   accepted: AcceptedInbound[];
+  presses: AcceptedPress[];
 }
 
-const EMPTY: MirrorFile = { chats: {}, seen: [], accepted: [] };
+const EMPTY: MirrorFile = { chats: {}, seen: [], accepted: [], presses: [] };
+
+const validOnly = <T>(schema: z.ZodType<T>, list: readonly unknown[]): T[] =>
+  list.flatMap((a) => {
+    const r = schema.safeParse(a);
+    return r.success ? [r.data] : [];
+  });
 
 function parseFile(raw: unknown): MirrorFile {
   const f = fileSchema.safeParse(raw);
@@ -94,11 +120,9 @@ function parseFile(raw: unknown): MirrorFile {
     const c = chatSchema.safeParse(v);
     if (c.success) chats[id] = c.data;
   }
-  const accepted = f.data.accepted.flatMap((a) => {
-    const r = acceptedSchema.safeParse(a);
-    return r.success ? [r.data] : [];
-  });
-  return { chats, seen: f.data.seen, accepted };
+  const accepted = validOnly(acceptedSchema, f.data.accepted);
+  const presses = validOnly(pressSchema, f.data.presses);
+  return { chats, seen: f.data.seen, accepted, presses };
 }
 
 const tail = <T>(list: readonly T[], max: number): T[] => list.slice(Math.max(0, list.length - max));
@@ -350,6 +374,28 @@ export class WatsonMirrorStore {
     return this.mutate((f) => {
       if (!f.accepted.some((a) => drop.has(a.key))) return { out: undefined };
       return { next: { ...f, accepted: f.accepted.filter((a) => !drop.has(a.key)) }, out: undefined };
+    });
+  }
+
+  /** #3941: save a press accepted from Telegram before the update is confirmed (cleared once handled). */
+  acceptPress(record: AcceptedPress): Promise<void> {
+    return this.mutate((f) => {
+      const rest = f.presses.filter((p) => p.key !== record.key);
+      return { next: { ...f, presses: tail([...rest, record], MIRROR_SEEN_MAX) }, out: undefined };
+    });
+  }
+
+  /** #3941: the accepted presses not handled yet, oldest first. */
+  async acceptedPresses(): Promise<AcceptedPress[]> {
+    return (await this.read()).presses;
+  }
+
+  /** #3941: forget accepted presses (handled, whatever the outcome). */
+  settlePress(...keys: string[]): Promise<void> {
+    const drop = new Set(keys);
+    return this.mutate((f) => {
+      if (!f.presses.some((p) => drop.has(p.key))) return { out: undefined };
+      return { next: { ...f, presses: f.presses.filter((p) => !drop.has(p.key)) }, out: undefined };
     });
   }
 }

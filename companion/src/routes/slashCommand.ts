@@ -287,8 +287,8 @@ export function startTelegramPolling(ctx: RouteContext): TelegramPoller | undefi
     apiBase,
     log: ctx.serverLogger,
     onUpdate: async (update: TelegramUpdate) => {
-      // #2712: not awaited — a decision may wait for the case's locks; the next update must not.
-      if (update.callback_query) return void answerMirrorCallback(ctx, update.callback_query);
+      // #2712/#3941: awaited only until the press is saved; the decision runs in the background.
+      if (update.callback_query) return answerMirrorCallback(ctx, update.callback_query);
       const message = update.message ?? update.edited_message ?? update.channel_post ?? {};
       const chatId = String(message.chat?.id ?? "");
       const text = String(message.text ?? message.caption ?? "");
