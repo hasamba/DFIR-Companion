@@ -11,6 +11,12 @@ import {
   type FactsStore,
 } from "../analysis/rowFacts.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
+import {
+  SLICE_BUDGET_MS,
+  forEachYielding,
+  mapYielding,
+  yieldFullTurn,
+} from "../analysis/yieldToEventLoop.js";
 
 /**
  * The settle's post-demote timeline diff against the import's baseline (#1874) — diffTimeline over the
@@ -28,11 +34,15 @@ import type { ForensicEvent } from "../analysis/stateTypes.js";
  *
  * A legacy full-state baseline (it carries the keyed outline) and a store without row facts keep the
  * full diff. So does a stamp that stopped matching mid-import, from the untouched rows' current keys.
+ *
+ * The per-row loops run in slices of `budgetMs` that hand the event loop a turn (#3965), so a large
+ * case's receipt does not hold every other request; the receipt is the same.
  */
 export async function settleTimelineDiff(
   store: ForensicRowStore,
   caseId: string,
   baseline: ImportBaseline,
+  budgetMs = SLICE_BUDGET_MS,
 ): Promise<{ timelineDiff: TimelineDiff; forensicCount: number }> {
   if (baseline.unfresh === undefined || !hasRowFacts(store)) {
     const outline = await store.forensicOutline(caseId);
@@ -48,7 +58,7 @@ export async function settleTimelineDiff(
   // Without the journal the rows the import changed or removed have lost their old keys: no diff
   // can be shown honestly, so the settle fails rather than report a partial one.
   if (!journal) throw new ImportJournalLostError(caseId);
-  const timelineDiff = await diffFromRows(store, caseId, baseline, after.rowIds, journal);
+  const timelineDiff = await diffFromRows(store, caseId, baseline, after.rowIds, journal, budgetMs);
   return { timelineDiff, forensicCount: after.ids.length };
 }
 
@@ -96,9 +106,11 @@ async function diffFromRows(
   baseline: ImportBaseline,
   afterRowIds: readonly number[],
   journal: readonly JournalEntry[],
+  budgetMs: number,
 ): Promise<TimelineDiff> {
   const beforePos = new Map(baseline.outline.rowIds.map((rowId, i) => [rowId, i]));
   const afterPos = new Map(afterRowIds.map((rowId, i) => [rowId, i]));
+  await yieldFullTurn();
   // Journaled baseline rows, whatever their row id holds now (a removed row's id can be reused).
   const images = new Map<number, ForensicEvent>();
   for (const j of journal) if (beforePos.has(j.rowId) && !images.has(j.rowId)) images.set(j.rowId, j.event);
@@ -107,27 +119,52 @@ async function diffFromRows(
   );
   const inserted = afterRowIds.filter((rowId) => !beforePos.has(rowId));
   const current = [...inserted, ...[...images.keys()].filter((rowId) => afterPos.has(rowId)), ...unfresh];
-  const fields = new Map(
-    (await store.forensicKeyFields(caseId, current)).map((r) => [r.rowId, rowOf(r.fields)]),
+  const keyFields = await store.forensicKeyFields(caseId, current);
+  await yieldFullTurn(); // decoding the reply was one block; the first slice after I/O would join it
+  const fieldRows = await mapYielding(keyFields, (r) => rowOf(r.fields), budgetMs);
+  const fields = new Map(keyFields.map((r, i) => [r.rowId, fieldRows[i]]));
+  const before: Entry[] = await mapYielding(
+    [...images],
+    ([rowId, e]) => entry(beforePos.get(rowId)!, rowOf([e.timestamp, e.description, e.severity, e.asset])),
+    budgetMs,
   );
-  const before: Entry[] = [...images].map(([rowId, e]) =>
-    entry(beforePos.get(rowId)!, rowOf([e.timestamp, e.description, e.severity, e.asset])),
+  await forEachYielding(
+    unfresh,
+    (rowId) => {
+      const row = fields.get(rowId);
+      if (row) before.push(entry(beforePos.get(rowId)!, row));
+    },
+    budgetMs,
   );
-  for (const rowId of unfresh) {
-    const row = fields.get(rowId);
-    if (row) before.push(entry(beforePos.get(rowId)!, row));
-  }
-  const after: Entry[] = current.flatMap((rowId) => {
-    const row = fields.get(rowId);
-    return row ? [entry(afterPos.get(rowId)!, row)] : [];
-  });
+  const after: Entry[] = [];
+  await forEachYielding(
+    current,
+    (rowId) => {
+      const row = fields.get(rowId);
+      if (row) after.push(entry(afterPos.get(rowId)!, row));
+    },
+    budgetMs,
+  );
   const explicit = [...new Set([...inserted, ...images.keys(), ...unfresh])];
-  const held = await heldByOthers(store, caseId, candidateKeys(before, after), explicit);
+  const candidates = await candidateKeys(before, after, budgetMs);
+  const held = await heldByOthers(store, caseId, candidates, explicit, budgetMs);
+  await yieldFullTurn();
   return diffEntries(before, after, held);
 }
 
-const candidateKeys = (before: readonly Entry[], after: readonly Entry[]): Set<string> =>
-  new Set([...before, ...after].map((e) => e.key).filter((key) => key !== "|"));
+async function candidateKeys(
+  before: readonly Entry[],
+  after: readonly Entry[],
+  budgetMs: number,
+): Promise<Set<string>> {
+  const keys = new Set<string>();
+  const add = (e: Entry): void => {
+    if (e.key !== "|") keys.add(e.key);
+  };
+  await forEachYielding(before, add, budgetMs);
+  await forEachYielding(after, add, budgetMs);
+  return keys;
+}
 
 // The candidate keys some row outside `explicit` holds. Those rows were not written since capture and
 // their facts were known then, so the key index answers; a stamp that no longer matches reads them all.
@@ -136,29 +173,39 @@ async function heldByOthers(
   caseId: string,
   candidates: Set<string>,
   explicit: readonly number[],
+  budgetMs: number,
 ): Promise<Set<string>> {
   if (!candidates.size) return new Set();
-  const digests = [...candidates].map(diffKeyDigest);
+  const digests = await mapYielding([...candidates], (k) => diffKeyDigest(k), budgetMs);
   const holders = await store.factsKeyHolders(caseId, rowFactsStamp(), digests, explicit);
   const held = new Set<string>();
   if (holders) {
-    for (const h of holders) {
-      const key = keyOfRow(rowOf(h.fields));
-      if (candidates.has(key)) held.add(key);
-    }
+    await forEachYielding(
+      holders,
+      (h) => {
+        const key = keyOfRow(rowOf(h.fields));
+        if (candidates.has(key)) held.add(key);
+      },
+      budgetMs,
+    );
     return held;
   }
   const outline = await store.forensicOutline(caseId);
+  await yieldFullTurn(); // as after forensicKeyFields
   const skip = new Set(explicit);
-  outline.rowIds.forEach((rowId, i) => {
-    if (skip.has(rowId)) return;
-    const key = diffKeyOfFields(
-      field(outline.timestamps[i]),
-      field(outline.descriptions[i]),
-      field(outline.assets[i]),
-    );
-    if (candidates.has(key)) held.add(key);
-  });
+  await forEachYielding(
+    outline.rowIds,
+    (rowId, i) => {
+      if (skip.has(rowId)) return;
+      const key = diffKeyOfFields(
+        field(outline.timestamps[i]),
+        field(outline.descriptions[i]),
+        field(outline.assets[i]),
+      );
+      if (candidates.has(key)) held.add(key);
+    },
+    budgetMs,
+  );
   return held;
 }
 
