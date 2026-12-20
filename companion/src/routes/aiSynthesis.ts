@@ -37,6 +37,9 @@ import { logEvidenceSafety } from "./evidenceSafetyLog.js";
 import { flagHuntArtifacts } from "./huntArtifactFlags.js";
 import { PRE_SYNTH_BACKUP_DETAIL, preSynthesisBackup } from "./preSynthesisBackup.js";
 
+/** #3961: the Generate reply and activity line when the model returned no narrative text. */
+const NARRATIVE_NOTHING_GENERATED = "the model returned no narrative — the saved narrative is unchanged";
+
 /**
  * AI synthesis / Q&A / summary domain: the large cluster of LLM-backed (and LLM-adjacent) endpoints
  * that read the synthesized case and either derive fresh conclusions, answer questions, or project
@@ -477,12 +480,15 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       const result = await options.pipeline.generateNarrative(req.params.id, {
         stillOpen: () => assertStillOpen(ctx.store, req.params.id, "narrative generation"),
       });
+      // #3961: a reply with no narrative text saved nothing. Say so, as the synthesis skip does —
+      // never "generated". The model call was made, so its cost line stands.
+      const message = result.nothingGenerated ? NARRATIVE_NOTHING_GENERATED : undefined;
       void logActivity(options.activityLogStore, options.onActivity, req.params.id, {
         category: "ai",
         action: "narrative",
-        detail: "narrative timeline generated",
+        detail: message ?? "narrative timeline generated",
       });
-      return res.status(200).json(result);
+      return res.status(200).json(message ? { ...result, message } : result);
     } catch (err) {
       // #3837: closed while the model ran — nothing saved, no activity line.
       if (err instanceof CaseClosedDuringRunError) return res.status(409).json({ error: err.message });

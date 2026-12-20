@@ -69,6 +69,8 @@ export interface CaseReportContext extends AiCallContext {
 export interface GeneratedNarrative {
   narrativeTimeline: string;
   aiVersionPending: boolean;
+  /** #3961: the model's reply held no narrative text, so nothing was written. Absent otherwise. */
+  nothingGenerated?: true;
 }
 
 /** `[timestamp] [severity] description` — the row shape for the two audience-facing reports. */
@@ -139,6 +141,11 @@ export async function generateNarrative(
   const write = async (): Promise<void> => {
     await opts.stillOpen?.(); // #3837: a case closed while the model ran keeps its narrative
     const fresh = await ctx.opts.stateStore.load(caseId);
+    // #3961: an empty or malformed reply parses to "" — it must never replace the saved narrative.
+    if (!result.narrativeTimeline.trim()) {
+      out = { narrativeTimeline: fresh.narrativeTimeline, aiVersionPending: false, nothingGenerated: true };
+      return;
+    }
     const { state, aiVersionPending } = withGeneratedNarrative(fresh, result.narrativeTimeline);
     await ctx.opts.stateStore.save(state);
     out = { narrativeTimeline: state.narrativeTimeline, aiVersionPending };
