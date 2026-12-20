@@ -216,11 +216,10 @@ export async function runDropSweep(ready: readonly DropFileStat[], deps: DropSwe
       logLine(
         `[drop] ${d.caseId}: batch failed — ${(e as Error).message}; the rest waits for the next sweep`,
       );
-      break;
-    } finally {
       if (guard && (started || recorded)) for (const f of head.files) await guard.end(d.caseId, f.relpath);
+      break;
     }
-    for (const res of r.results) await recordBatchResult(stats.get(res.relpath)!, res, d, tally);
+    await recordBatch(head.files, r, stats, d, tally, guard && (started || recorded) ? guard : undefined);
     noteBatchCounts(tally, r);
     const done = r.results.filter((res) => res.ok).length;
     if (done) d.onSettledImport?.(`drop batch (${done} file${done === 1 ? "" : "s"})`, r.counts);
@@ -371,6 +370,37 @@ async function runSolo(file: DropFileStat, d: DropSweepDeps, tally: SweepTally):
     await recordOutcome(file, outcome, d, tally);
   } finally {
     if (marked) await guard.end(d.caseId, file.relpath);
+  }
+}
+
+/**
+ * A batch's results recorded, each member's in-flight entry cleared only after that member's move
+ * (#3936), as a single file's is (#3933): a stop between the batch's return and a member's move leaves
+ * that member in drop/ with its entry, so the retry reuses its stored copy. A failed move is retried
+ * as a move, never re-imported, so it clears the entry too. The members that never started (`rest`,
+ * imported one by one next) and any left when recording throws are cleared last.
+ */
+async function recordBatch(
+  files: readonly DropFileStat[],
+  r: DiskBatchResult,
+  stats: ReadonlyMap<string, DropFileStat>,
+  d: DropSweepDeps,
+  tally: SweepTally,
+  guard: DropInFlight | undefined,
+): Promise<void> {
+  const ended = new Set<string>();
+  const end = async (relpath: string): Promise<void> => {
+    if (!guard || ended.has(relpath)) return;
+    ended.add(relpath);
+    await guard.end(d.caseId, relpath);
+  };
+  try {
+    for (const res of r.results) {
+      await recordBatchResult(stats.get(res.relpath)!, res, d, tally);
+      await end(res.relpath);
+    }
+  } finally {
+    for (const f of files) await end(f.relpath);
   }
 }
 
