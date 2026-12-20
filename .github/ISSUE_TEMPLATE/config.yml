@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://hasamba.github.io/DFIR-Companion/manual/
+    about: Check the user manual before opening an issue.
