@@ -50,6 +50,7 @@ import { createToolRunCache } from "../integrations/tools/toolProvenance.js";
 import { registerImportUndoRoutes } from "./importUndoRoutes.js";
 import type { Severity, InvestigationState } from "../analysis/stateTypes.js";
 import type { PendingRawInput } from "../analysis/dropStatus.js";
+import { closedCaseDropNote } from "./dropClosedCase.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
 import { recordImportRun } from "./importRunRecorder.js";
@@ -2501,9 +2502,18 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
       }
       const status = await options.dropStatusStore.load(req.params.id);
       const dropPath = status.dropPath || dropDirOf(req.params.id);
-      return res
-        .status(200)
-        .json({ enabled: ctx.dropWatchEnabled(), pollSeconds: dropPollMs / 1000, dropPath, status });
+      // A closed case's drop files wait, never imported: say so (#3957).
+      const meta = await store.getCaseMeta(req.params.id).catch(() => null);
+      const closedCase = ctx.dropWatchEnabled()
+        ? await closedCaseDropNote(meta?.status, dropDirOf(req.params.id))
+        : null; // watcher off: nothing would import on reopen either
+      return res.status(200).json({
+        enabled: ctx.dropWatchEnabled(),
+        pollSeconds: dropPollMs / 1000,
+        dropPath,
+        status,
+        ...(closedCase ? { closedCase } : {}),
+      });
     } catch (err) {
       return sendPipelineError(res, err);
     }

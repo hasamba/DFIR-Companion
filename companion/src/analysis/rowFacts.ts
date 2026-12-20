@@ -22,7 +22,7 @@ import type { PendingFactRow, RowFactRecord } from "./caseSqliteWorkerFacts.js";
  * reads. Bump ROW_FACTS_VERSION whenever what a fact means changes; the stamp also carries the build
  * and the versions of the two pieces of code the facts lean on, so an upgrade recomputes them.
  */
-export const ROW_FACTS_VERSION = 1;
+export const ROW_FACTS_VERSION = 2; // 2: the diff key carries the host (#3951)
 const FACTS_PAGE = 2000;
 const MAX_REFRESH_ROUNDS = 5000;
 
@@ -42,9 +42,9 @@ export function diffKeyDigest(key: string): string {
   return sha256(key);
 }
 
-/** The timeline diff key of a row's three raw fields, exactly as diffTimeline keys an outline row. */
-export function diffKeyOfFields(timestamp: unknown, description: unknown): string {
-  return keyOf({ timestamp: timestamp as string, description: description as string });
+/** The timeline diff key of a row's raw fields, exactly as diffTimeline keys an outline row. */
+export function diffKeyOfFields(timestamp: unknown, description: unknown, asset: unknown): string {
+  return keyOf({ timestamp: timestamp as string, description: description as string, asset });
 }
 
 const idOf = (value: unknown): string | null => {
@@ -59,7 +59,7 @@ export function forensicFacts(payload: unknown): Omit<RowFactRecord, "rowId" | "
   return {
     id: idOf(event),
     digest: itemDigest(event),
-    diffKey: diffKeyDigest(diffKeyOfFields(raw?.timestamp, raw?.description)),
+    diffKey: diffKeyDigest(diffKeyOfFields(raw?.timestamp, raw?.description, raw?.asset)),
     deob: wouldDeobfuscate(event),
     sha: normalizeHash(event.sha256 ?? ""),
     md5: normalizeHash(event.md5 ?? ""),

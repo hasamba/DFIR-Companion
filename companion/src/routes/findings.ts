@@ -15,7 +15,7 @@ import { DEFAULT_SOURCE_TRUST } from "../analysis/sourceTrust.js";
 import { parseSimilarKind, similarCandidates, similarLabel } from "./aiActionArgs.js";
 import { ScopeStore, type ScopeWindow } from "../analysis/scope.js";
 import { PinLimitError } from "../analysis/pinnedFindings.js";
-import { FINDING_WORKFLOW_STATUSES, type FindingWorkflowStatus } from "../analysis/findingWorkflow.js";
+import { findingMissing, parseFindingWorkflowPatch } from "./findingWorkflowInput.js";
 import { type NotebookEntryType, NOTEBOOK_ENTRY_TYPES } from "../analysis/notebookStore.js";
 import { mentionEvent } from "../analysis/notifications.js";
 import { sanitizeRuleInput } from "../analysis/iocWhitelist.js";
@@ -655,26 +655,11 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
   app.patch("/cases/:id/findings/:findingId/workflow", async (req: Request, res: Response) => {
     if (!options.findingWorkflowStore)
       return res.status(501).json({ error: "finding workflow not configured" });
-    // Only apply fields the caller actually sent, so a status-only PATCH leaves the assignee intact
-    // (and vice versa). `status: ""`/null clears the status; an empty assignee clears the owner.
-    const patch: { assignee?: string; status?: FindingWorkflowStatus | null; updatedBy?: string } = {};
-    if (req.body?.assignee !== undefined) patch.assignee = String(req.body.assignee);
-    if (req.body?.status !== undefined) {
-      const raw = req.body.status;
-      if (raw === null || raw === "") {
-        patch.status = null;
-      } else if ((FINDING_WORKFLOW_STATUSES as readonly string[]).includes(String(raw))) {
-        patch.status = String(raw) as FindingWorkflowStatus;
-      } else {
-        return res.status(400).json({
-          error: `status must be one of ${FINDING_WORKFLOW_STATUSES.join(", ")} (or empty to clear)`,
-        });
-      }
-    }
-    if (typeof req.body?.updatedBy === "string") patch.updatedBy = req.body.updatedBy;
-    if (patch.assignee === undefined && patch.status === undefined) {
-      return res.status(400).json({ error: "provide assignee and/or status to update" });
-    }
+    const parsed = parseFindingWorkflowPatch(req.body); // #3953: typed fields only
+    if ("problem" in parsed) return res.status(400).json({ error: parsed.problem });
+    const { patch } = parsed;
+    const missing = await findingMissing(options.stateStore, req.params.id, req.params.findingId);
+    if (missing) return res.status(missing.status).json({ error: missing.error });
     try {
       const record = await options.findingWorkflowStore.patch(req.params.id, req.params.findingId, patch);
       options.onFindingWorkflow?.(req.params.id);

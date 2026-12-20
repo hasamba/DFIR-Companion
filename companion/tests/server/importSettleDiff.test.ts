@@ -49,15 +49,19 @@ const TIMES = [
 ];
 const TEXTS = ["svchost started", "SVCHOST  started", "cmd.exe /c whoami", "", "net user x /add", "dup"];
 const SEVERITIES: Severity[] = ["Info", "Low", "Medium", "High"];
+// #3951: hosts are part of the key — same and different short names, spellings and no host at all.
+const ASSETS = [undefined, "APP-01", "app-01.corp.example.test", "APP-02", " app-10 ", ""];
 
 let serial = 0;
 function randomEvent(r: () => number, id?: string): ForensicEvent {
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)];
+  const asset = pick(ASSETS);
   return {
     id: id ?? `x${serial++}`,
     timestamp: pick(TIMES),
     description: pick(TEXTS),
     severity: pick(SEVERITIES),
+    ...(asset === undefined ? {} : { asset }),
     mitreTechniques: [],
     relatedFindingIds: [],
     sourceScreenshots: [],
@@ -77,7 +81,15 @@ async function mutate(r: () => number, steps: number): Promise<void> {
       if (row) {
         const other = randomEvent(r);
         await store.updateForensicRows("c1", [
-          { ...row, event: { ...row.event, description: other.description, severity: other.severity } },
+          {
+            ...row,
+            event: {
+              ...row.event,
+              description: other.description,
+              severity: other.severity,
+              asset: other.asset,
+            },
+          },
         ]);
       }
     } else if (op < 0.6 && rows.length) {
@@ -163,6 +175,30 @@ describe("settleTimelineDiff (#1874)", () => {
     const got = await settleTimelineDiff(store, "c1", baseline);
     await releaseImportBaseline(store, baseline);
     expect(got.timelineDiff).toStrictEqual({ added: [], removed: [] });
+  });
+
+  // #3951: syslog from three hosts, one message at one second each — three rows land, three are counted.
+  it("counts one row per host when hosts share a time and message", async () => {
+    const at = "2026-01-01T00:00:00Z";
+    const msg = "sshd Failed password for alice from 203.0.113.9";
+    const row = (id: string, asset: string): ForensicEvent => ({
+      id,
+      timestamp: at,
+      description: msg,
+      severity: "Medium",
+      asset,
+      mitreTechniques: [],
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+    });
+    await store.save({ ...emptyState("c1"), forensicTimeline: [row("old", "APP-01")] });
+    await refreshRowFacts(store, "c1");
+    const baseline = await captureImportBaseline(store, "c1");
+    await store.appendForensicEvents("c1", [row("n2", "APP-02"), row("n10", "APP-10")]);
+    const got = await settleTimelineDiff(store, "c1", baseline);
+    await releaseImportBaseline(store, baseline);
+    expect(got.timelineDiff.added.map((e) => e.asset)).toEqual(["APP-02", "APP-10"]);
+    expect(got.timelineDiff.removed).toEqual([]);
   });
 
   it("fails, rather than report a partial diff, when the journal is gone", async () => {

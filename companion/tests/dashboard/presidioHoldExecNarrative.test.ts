@@ -172,3 +172,23 @@ describe("Narrative editor on an empty case", () => {
     }
   });
 });
+
+// #3961: a model reply with no narrative text keeps the saved narrative; the status line says so
+// instead of "generated and saved ✓".
+describe("Narrative ✨ Generate when the model returned nothing", () => {
+  it("shows the server's nothing-generated message and keeps the saved narrative on screen", async () => {
+    const message = "the model returned no narrative — the saved narrative is unchanged";
+    const g = page(
+      { narrativeTimeline: "Saved story", aiVersionPending: false, nothingGenerated: true, message },
+      200,
+    );
+    const api = loadWith<NarrativeApi>("dashboard-narrative.js", g);
+    g.get("narrativeView").dataset.raw = "Saved story";
+    api.genNarrative();
+    await settle();
+    expect(g.get("genNarrativeMsg").textContent).toBe(message);
+    expect(g.get("genNarrativeMsg").textContent).not.toMatch(/generated and saved/);
+    expect(g.get("narrativeView").dataset.raw).toBe("Saved story");
+    expect(g.get("genNarrativeBtn").disabled).toBe(false);
+  });
+});

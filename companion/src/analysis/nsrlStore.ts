@@ -2,6 +2,8 @@ import { readFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { readOperatorTextFile } from "../storage/operatorTextFile.js";
+import { DROP_WHOLE_READ_SAFE_BYTES } from "./dropScan.js";
 import { StateLock } from "./stateLock.js";
 import { normalizeHash, parseNsrlText } from "./nsrl.js";
 
@@ -105,14 +107,17 @@ export interface NsrlFileIngestResult {
 // CSV), a hashdeep CSV, or a plain hash list. Shared by the DFIR_NSRL_FILE startup pre-load and the
 // Settings → NSRL "Load from file" action, so both behave identically. A file that can't be read or
 // parsed yields an `error` result instead of throwing, so one bad path doesn't abort the rest.
+// A hash file is read whole into one string, so the engine's string limit is the real ceiling;
+// a device or an over-limit file is refused before it is read (#3955).
 export async function ingestNsrlFiles(
   store: NsrlStore,
   paths: readonly string[],
+  maxBytes: number = DROP_WHOLE_READ_SAFE_BYTES,
 ): Promise<NsrlFileIngestResult[]> {
   const out: NsrlFileIngestResult[] = [];
   for (const file of paths) {
     try {
-      const { added, total } = await store.addMany(parseNsrlText(await readFile(file, "utf8")));
+      const { added, total } = await store.addMany(parseNsrlText(await readOperatorTextFile(file, maxBytes)));
       out.push({ file, added, total });
     } catch (err) {
       let total = 0;

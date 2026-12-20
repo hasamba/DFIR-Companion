@@ -23,6 +23,7 @@ const diffEventSchema = z.object({
   timestamp: z.string().catch(""),
   description: z.string().catch(""),
   severity: z.string().catch("Info"),
+  asset: z.string().optional().catch(undefined), // #3951: the host is part of the dashboard's NEW-row key
 });
 
 const diffIocSchema = z.object({

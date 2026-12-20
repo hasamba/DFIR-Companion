@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NsrlStore, ingestNsrlFiles, splitNsrlPaths } from "../../src/analysis/nsrlStore.js";
@@ -82,5 +82,25 @@ describe("ingestNsrlFiles", () => {
     expect(results[1].error).toBeTruthy(); // missing file → error result, not a throw
     expect(results[1].added).toBe(0);
     expect(await s.count()).toBe(2); // the good file still loaded
+  });
+});
+
+describe("ingestNsrlFiles — a path that is not a readable hash file (#3955)", () => {
+  it("refuses a device instead of reading it", async () => {
+    if (process.platform === "win32") return;
+    const s = new NsrlStore(join(await mkdtemp(join(tmpdir(), "dfir-nsrl-dev-")), "known.txt"));
+    const [result] = await ingestNsrlFiles(s, ["/dev/null"]);
+    expect(result.added).toBe(0);
+    expect(result.error).toMatch(/not a regular file/);
+  });
+
+  it("refuses a file over the size cap before reading it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "dfir-nsrl-big-"));
+    const big = join(dir, "rds.txt");
+    await writeFile(big, "");
+    await truncate(big, 2048);
+    const [result] = await ingestNsrlFiles(new NsrlStore(join(dir, "known.txt")), [big], 1024);
+    expect(result.added).toBe(0);
+    expect(result.error).toMatch(/over the 1024-byte limit/);
   });
 });

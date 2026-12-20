@@ -206,9 +206,11 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
+    // Capped at the safe-integer range: a larger offset reached SQLite's OFFSET as a non-integer and
+    // the page answered 500 "datatype mismatch" (#3954). Past the end is an empty page.
     const num = (v: unknown): number | undefined => {
       const n = Number(v);
-      return Number.isFinite(n) ? n : undefined;
+      return Number.isFinite(n) ? Math.min(n, Number.MAX_SAFE_INTEGER) : undefined;
     };
     try {
       // The Labels filter + labelsAvailable facet come from the case's event TAGS (unifying the

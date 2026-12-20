@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises";
 import type { Express, Request, Response } from "express";
 import { KevFeedShapeError } from "../analysis/kevStore.js";
+import { OperatorFileRefusedError, readOperatorTextFile } from "../storage/operatorTextFile.js";
 import {
   ResponseTooLargeError,
   RESPONSE_SIZE_LIMITS,
@@ -108,7 +108,7 @@ export function registerKevRoutes(app: Express, ctx: RouteContext): void {
     const path = typeof req.body?.path === "string" ? req.body.path.trim() : "";
     if (!path) return res.status(400).json({ error: "path is required (a local copy of the CISA KEV JSON)" });
     try {
-      const raw = JSON.parse(await readFile(path, "utf8")) as unknown;
+      const raw = JSON.parse(await readOperatorTextFile(path, RESPONSE_SIZE_LIMITS.json)) as unknown;
       const { total } = await options.kevStore.ingestRaw(raw);
       if (options.pipeline) options.pipeline.invalidateKevCache();
       logLine(`[kev] loaded ${total} entries from file ${path}`);
@@ -118,7 +118,12 @@ export function registerKevRoutes(app: Express, ctx: RouteContext): void {
       // KEV feed is a 400 they can act on, not a 500 (issue #760 — the same shape check that stops
       // import-url overwriting the catalog with a fetched body).
       // A path that names no readable file, or a file that is not JSON, is the operator's to fix too (#3794).
-      const bad = err instanceof KevFeedShapeError || err instanceof SyntaxError || isBadPathError(err);
+      // A device or an over-size file is refused before it is read, and is theirs to fix as well (#3955).
+      const bad =
+        err instanceof KevFeedShapeError ||
+        err instanceof SyntaxError ||
+        err instanceof OperatorFileRefusedError ||
+        isBadPathError(err);
       return res.status(bad ? 400 : 500).json({ error: (err as Error).message });
     }
   });

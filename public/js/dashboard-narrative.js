@@ -91,6 +91,11 @@
           msg.textContent = "error: " + d.error;
           return;
         }
+        // #3961: the model returned no narrative text — the saved one stays, and the line says so.
+        if (d.nothingGenerated) {
+          msg.textContent = d.message || "the model returned no narrative — the saved narrative is unchanged";
+          return;
+        }
         // #3215: an edited narrative keeps the analyst's text; the generated one waits beside it.
         msg.textContent = d.aiVersionPending
           ? "kept your edited narrative — the AI version is waiting below it"

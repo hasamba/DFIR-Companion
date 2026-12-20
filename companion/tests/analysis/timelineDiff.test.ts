@@ -67,6 +67,40 @@ describe("diffTimeline", () => {
     expect(d.removed).toHaveLength(0);
   });
 
+  // #3951: one message at one second on three hosts is three rows (correlate keeps them apart), so
+  // the receipt must count three, not one.
+  it("keeps rows with the same time and description on different hosts apart", () => {
+    const at = "2026-01-01T00:00:00Z";
+    const msg = "sshd Failed password for alice from 203.0.113.9";
+    const after = ["APP-01", "APP-02", "APP-10"].map((asset, i) => ({
+      ...e(at, msg, "Medium", `r${i}`),
+      asset,
+    }));
+    const d = diffTimeline([], after);
+    expect(d.added).toEqual(
+      after.map((x) => ({ timestamp: at, description: msg, severity: "Medium", asset: x.asset })),
+    );
+    expect(addedForensicEvents(after, d).map((x) => x.id)).toEqual(["r0", "r1", "r2"]);
+    // A twin of an existing row on a NEW host is new; the existing host's row is not.
+    const twin = diffTimeline([after[0]], after);
+    expect(twin.added.map((x) => x.asset)).toEqual(["APP-02", "APP-10"]);
+    expect(twin.removed).toEqual([]);
+  });
+
+  it("keys the host by its short name, so a row whose host gains its FQDN is unchanged", () => {
+    const at = "2026-01-01T00:00:00Z";
+    const before = [{ ...e(at, "logon 4624"), asset: "WS01" }];
+    const after = [{ ...e(at, "logon 4624"), asset: " ws01.corp.example.test " }];
+    expect(isEmptyTimelineDiff(diffTimeline(before, after))).toBe(true);
+    // An IP literal is a host of its own, never cut at its first dot.
+    const ips = ["203.0.113.8", "203.0.113.77"].map((asset) => ({ ...e(at, "deny"), asset }));
+    expect(diffTimeline([], ips).added).toHaveLength(2);
+  });
+
+  it("still skips a row with no time and no description, whatever its host", () => {
+    expect(diffTimeline([], [{ ...e("", ""), asset: "APP-01" }]).added).toEqual([]);
+  });
+
   it("returns an empty diff for identical timelines", () => {
     const set = [e("2026-01-01T00:00:00Z", "a", "High"), e("2026-01-01T00:01:00Z", "b", "Low")];
     expect(isEmptyTimelineDiff(diffTimeline(set, set))).toBe(true);

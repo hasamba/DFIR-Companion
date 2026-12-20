@@ -194,6 +194,27 @@ describe("ImportMetaStore", () => {
     expect(meta.iocsDiff).toEqual(IOCS);
   });
 
+  // #3951: one message at one second on three hosts is three added rows; each keeps its host, so the
+  // dashboard's NEW badge (keyed by host too) still finds them after a reload.
+  it("keeps each added row's host when it records and loads the diff", async () => {
+    const at = "2026-01-01T00:00:00Z";
+    const msg = "sshd Failed password for alice from 203.0.113.9";
+    const added = ["APP-01", "APP-02", "APP-10"].map((asset) => ({
+      timestamp: at,
+      description: msg,
+      severity: "Medium" as const,
+      asset,
+    }));
+    const diff: TimelineDiff = {
+      added: [...added, { timestamp: at, description: "no host", severity: "Low" }],
+      removed: [],
+    };
+    await store.record("c1", { kind: "syslog", file: "sl-hosts.log", diff, iocsDiff: NO_IOCS });
+    const meta = await store.load("c1");
+    expect(meta.addedCount).toBe(4);
+    expect(meta.lastDiff).toStrictEqual(diff); // a host-less row gains no asset key
+  });
+
   it("overwrites the previous record on the next import", async () => {
     await store.record(
       "c1",

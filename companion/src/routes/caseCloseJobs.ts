@@ -127,3 +127,17 @@ export function stopInFlightAiRuns(caseId: string): number {
   for (const c of live) c.abort();
   return live.length + watsonRuns.cancel(caseId, () => new WatsonCancelled(WATSON_CASE_CLOSED_TEXT));
 }
+
+/**
+ * The post-model check for an analyst-pressed AI read (#3959). It refuses only a case that was open at
+ * the press and is closed now: a case already closed at the press may still run these reads (#2437
+ * allowlist), so their activity line stands. Call this BEFORE the model; call what it returns after.
+ */
+export async function openAtPress(
+  store: CaseStore,
+  caseId: string,
+  what: string,
+): Promise<() => Promise<void>> {
+  if (await frozenOrGone(store, caseId)) return async () => undefined;
+  return () => assertStillOpen(store, caseId, what);
+}

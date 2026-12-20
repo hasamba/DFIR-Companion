@@ -2,7 +2,7 @@ import { outlineEvents, type ForensicRowStore, type JournalEntry } from "../anal
 import { iocJournalRef, type ImportBaseline } from "../analysis/importBaseline.js";
 import { diffIocs, type IocsDiff } from "../analysis/iocsDiff.js";
 import { iocsDiffFromJournal } from "../analysis/iocJournalDiff.js";
-import { diffTimeline, type DiffEvent, type TimelineDiff } from "../analysis/timelineDiff.js";
+import { diffEventOf, diffTimeline, type DiffEvent, type TimelineDiff } from "../analysis/timelineDiff.js";
 import {
   diffKeyDigest,
   diffKeyOfFields,
@@ -16,8 +16,8 @@ import type { ForensicEvent } from "../analysis/stateTypes.js";
  * The settle's post-demote timeline diff against the import's baseline (#1874) — diffTimeline over the
  * whole timeline before and after, computed from the rows that can change it.
  *
- * diffTimeline keys every row by normalized time + description and reports the keys present on one
- * side only, each shown as its first row in timeline order. A row that nothing wrote while the import
+ * diffTimeline keys every row by normalized time + description + short host (#3951) and reports the
+ * keys present on one side only, each shown as its first row in timeline order. A row that nothing wrote while the import
  * held the case has the same key before and after, so a key such a row holds is on both sides and in
  * neither list. Every other row is one of: a row the import section inserted (after only), a baseline
  * row it changed or removed (its journaled image before, its current row after if still present), or
@@ -69,7 +69,7 @@ export async function settleIocsDiff(
   return diff;
 }
 
-type Row = { timestamp: unknown; description: unknown; severity: unknown };
+type Row = { timestamp: unknown; description: unknown; severity: unknown; asset: unknown };
 type Entry = { pos: number; row: Row; key: string };
 
 // SQL NULL and a JSON null read as a missing field, as outlineEvents maps them.
@@ -78,14 +78,17 @@ const rowOf = (f: readonly unknown[]): Row => ({
   timestamp: field(f[0]),
   description: field(f[1]),
   severity: field(f[2]),
+  asset: field(f[3]),
 });
-const keyOfRow = (row: Row): string => diffKeyOfFields(row.timestamp, row.description);
+const keyOfRow = (row: Row): string => diffKeyOfFields(row.timestamp, row.description, row.asset);
 const entry = (pos: number, row: Row): Entry => ({ pos, row, key: keyOfRow(row) });
-const shown = (row: Row): DiffEvent => ({
-  timestamp: row.timestamp as string,
-  description: row.description as string,
-  severity: row.severity as ForensicEvent["severity"],
-});
+const shown = (row: Row): DiffEvent =>
+  diffEventOf({
+    timestamp: row.timestamp as string,
+    description: row.description as string,
+    severity: row.severity as ForensicEvent["severity"],
+    asset: row.asset as string | undefined,
+  });
 
 async function diffFromRows(
   store: ForensicRowStore & FactsStore,
@@ -108,7 +111,7 @@ async function diffFromRows(
     (await store.forensicKeyFields(caseId, current)).map((r) => [r.rowId, rowOf(r.fields)]),
   );
   const before: Entry[] = [...images].map(([rowId, e]) =>
-    entry(beforePos.get(rowId)!, rowOf([e.timestamp, e.description, e.severity])),
+    entry(beforePos.get(rowId)!, rowOf([e.timestamp, e.description, e.severity, e.asset])),
   );
   for (const rowId of unfresh) {
     const row = fields.get(rowId);
@@ -149,7 +152,11 @@ async function heldByOthers(
   const skip = new Set(explicit);
   outline.rowIds.forEach((rowId, i) => {
     if (skip.has(rowId)) return;
-    const key = diffKeyOfFields(field(outline.timestamps[i]), field(outline.descriptions[i]));
+    const key = diffKeyOfFields(
+      field(outline.timestamps[i]),
+      field(outline.descriptions[i]),
+      field(outline.assets[i]),
+    );
     if (candidates.has(key)) held.add(key);
   });
   return held;

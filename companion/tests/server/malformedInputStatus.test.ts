@@ -4,7 +4,7 @@
  * 4xx contract for bad input; these tests pin the status codes.
  */
 import { describe, expect, it } from "vitest";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -67,6 +67,24 @@ describe("POST /kev/import-file — a path that cannot be read as a feed (#3794)
     await writeFile(join(root, "notkev.json"), JSON.stringify({ hello: "world" }));
     expect((await importFile(app, join(root, "notjson.json"))).status).toBe(400);
     expect((await importFile(app, join(root, "notkev.json"))).status).toBe(400);
+  });
+
+  it("refuses a device with a 400 before reading it (#3955)", async () => {
+    if (process.platform === "win32") return;
+    const { app } = await makeApp();
+    const res = await importFile(app, "/dev/null");
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/not a regular file/);
+  });
+
+  it("refuses a file larger than a KEV feed can be with a 400 (#3955)", async () => {
+    const { app, root } = await makeApp();
+    const big = join(root, "huge.json");
+    await writeFile(big, "");
+    await truncate(big, 10 * 1024 * 1024 + 1);
+    const res = await importFile(app, big);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/byte limit/);
   });
 });
 

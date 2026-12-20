@@ -136,6 +136,7 @@ export function baselineFromState(state: InvestigationState): ImportBaseline {
       timestamps: rows.map((e) => e.timestamp),
       descriptions: rows.map((e) => e.description),
       severities: rows.map((e) => e.severity),
+      assets: rows.map((e) => e.asset),
     },
     journalToken: null,
     empty: false,

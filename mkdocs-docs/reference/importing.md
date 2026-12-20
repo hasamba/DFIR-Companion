@@ -4141,6 +4141,10 @@ severity Low. Its `IMPORTED` line in `drop-log.txt` carries a warning that says 
 guess, and the case log gets a WARN line. Velociraptor uploaded reports get the same warning: in the
 `warnings` list of an uploads-only import, and in the case log for a hunt collect.
 
+A closed or archived case does not import from its drop folder, the same as the **Import** button.
+Files you drop into it stay in `drop/`, and the dashboard **📥 Drop** banner says how many wait and
+that the case is closed. Reopen (or restore) the case and the next poll imports them.
+
 Enabled by default. Configure via `DFIR_DROP_ENABLED`, `DFIR_DROP_POLL_S` (poll interval), `DFIR_DROP_MAX_BYTES` (size cap).
 Raising the cap above about 448 MB does not raise the whole-file limit: a text file is never read
 whole past it, because the server cannot hold a single string that large. A bigger Velociraptor JSON
