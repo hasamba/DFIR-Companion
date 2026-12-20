@@ -304,6 +304,8 @@ Otherwise Telegram shows a short note ("Already decided…", "This button has ex
 
 A press goes through the same checks as the dashboard's Apply, so a finding that changed since Watson proposed it is refused the same way. The badge and the report say "approved by @name (via Telegram)" (the Telegram username, or the display name when there is none), and the case's activity log also records the numeric Telegram user id and the chat. The decision then appears in the Watson chat as a note, which reaches the Telegram chat like any other turn.
 
+If the companion stops after it received a press but before it decided it (for example, several presses sent together and then a crash), the press is not lost. At the next start-up, each such press is decided once, with the same checks as above, and its note appears in the Watson chat and the Telegram chat. Telegram does not show the short note for these presses. A press that a check refuses, or whose proposal was already decided, changes nothing.
+
 !!! warning "Trust"
     A Telegram account on the allowlist can now write findings, next steps and report text into the case. Keep `DFIR_TELEGRAM_ACTION_USERS` to people you would give that right in the dashboard. A Telegram display name is chosen by its owner; the activity log's numeric id is the reliable record.
 
