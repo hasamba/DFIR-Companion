@@ -726,6 +726,7 @@
     "absorbedHighRows.ts": "analysis/findings",
     "highSeverityFindings.ts": "analysis/findings",
     "autoFindingFollow.ts": "analysis/findings",
+    "autoFindingFollowRows.ts": "analysis/findings",
     "ruleFindingReasons.ts": "shared",
     "dismissedClusterFold.ts": "analysis/findings",
     "hijackLibImport.ts": "analysis/ingest",

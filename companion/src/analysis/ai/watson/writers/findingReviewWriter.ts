@@ -1,4 +1,5 @@
 import type { Finding, InvestigationState } from "../../../stateTypes.js";
+import { followWithStoredLinks } from "../../../autoFindingFollowRows.js";
 import { isWatsonItem } from "../../../timeline/watsonItems.js";
 import { findingVerdictKey, reviewFinding, withoutReview } from "../../../timeline/watsonVerdicts.js";
 import type { WatsonFindingVerdict } from "../../../watsonItemTypes.js";
@@ -83,6 +84,13 @@ function verdictFor(stored: Finding, p: WatsonFindingReviewProposal, actor?: str
 const writtenVerdict = (overview: InvestigationState, p: WatsonFindingReviewProposal) =>
   (overview.watsonFindingVerdicts ?? []).find((v) => v.proposalId === p.id);
 
+/** #3832: auto findings follow Watson's call (or its undo) at once, not at the next synthesis. */
+async function save(deps: WriterDeps, state: InvestigationState): Promise<InvestigationState> {
+  const followed = await followWithStoredLinks(deps.stateStore, state);
+  await deps.stateStore.saveOverview(followed);
+  return followed;
+}
+
 async function apply(deps: WriterDeps, caseId: string, p: WatsonFindingReviewProposal, actor?: string) {
   const overview = await deps.stateStore.loadOverview(caseId);
   const done = writtenVerdict(overview, p);
@@ -102,9 +110,9 @@ async function apply(deps: WriterDeps, caseId: string, p: WatsonFindingReviewPro
     findings: overview.findings.map((f) => (f.id === stored.id ? reviewFinding(f, verdict, asWritten) : f)),
     watsonFindingVerdicts: [...others, verdict],
   };
-  await deps.stateStore.saveOverview(state);
+  const saved = await save(deps, state);
   await deps.markConclusionsOutOfDate(caseId, OUT_OF_DATE);
-  return { state, proposal: { ...p, key: verdict.key } };
+  return { state: saved, proposal: { ...p, key: verdict.key } };
 }
 
 async function undo(deps: WriterDeps, caseId: string, p: WatsonFindingReviewProposal) {
@@ -123,9 +131,9 @@ async function undo(deps: WriterDeps, caseId: string, p: WatsonFindingReviewProp
     findings: overview.findings.map((f) => (f.watsonReview?.proposalId === p.id ? withoutReview(f) : f)),
     ...(left.length ? { watsonFindingVerdicts: left } : {}),
   };
-  await deps.stateStore.saveOverview(state);
+  const saved = await save(deps, state);
   await deps.markConclusionsOutOfDate(caseId, OUT_OF_DATE);
-  return { state };
+  return { state: saved };
 }
 
 export const findingReviewWriter: WatsonWriter<WatsonFindingReviewProposal> = { apply, undo };
