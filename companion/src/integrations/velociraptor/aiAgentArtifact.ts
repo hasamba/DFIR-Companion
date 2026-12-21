@@ -45,8 +45,9 @@ const MODEL_SCAN_MAX_BYTES = 2 * 1024 * 1024 * 1024;
  *   4 — #2907: whole-disk compiled Sigma rules are opt-in; a SigmaSkipped source reports the rest.
  *   5 — #2912: YARA matched bytes as hex (MatchedHex + MatchedLength), not %s debris.
  *   6 — #2924: YARA coverage counts files with count(), not len() of a subquery (always 0).
+ *   7 — #3976: a hit in a location the server's preservation target may lack is uploaded by the scan.
  */
-export const AI_AGENT_VQL_TEMPLATE_VERSION = 6;
+export const AI_AGENT_VQL_TEMPLATE_VERSION = 7;
 const SYSMON_LOG = "C:/Windows/System32/winevt/Logs/Microsoft-Windows-Sysmon%4Operational.evtx";
 
 export interface AiAgentRunOptions {
@@ -91,6 +92,19 @@ function globToRegex(glob: string): string {
     })
     .join("");
   return body;
+}
+
+/**
+ * #3976: one case-insensitive regex matching every path a glob list can reach, `**` included (a glob
+ * is cut at its first `**`, which then matches any depth). Used for the direct-upload locations.
+ */
+export function reachRegex(globs: string[]): string {
+  if (globs.length === 0) return "^$";
+  const one = (g: string): string => {
+    const i = g.indexOf("**");
+    return i < 0 ? globToRegex(g) : `${globToRegex(g.slice(0, i))}.*`;
+  };
+  return `(?i)^(${globs.map(one).join("|")})$`;
 }
 
 /** One case-insensitive regex matching every credential glob — excluded from scans and uploads. */
@@ -145,6 +159,8 @@ function buildConfig(set: AiAgentRuleSet, scopes: AiAgentScope[], uploadMaxBytes
     UploadMaxBytes: uploadMaxBytes,
     CredentialRegex: credentialRegex(set.credentials),
     CredentialGlobs: set.credentials,
+    // Hits here are uploaded even when the triage collection preserves the agent home (#3976).
+    DirectUploadRegex: preserve ? reachRegex(set.directUploadGlobs) : "^$",
     Disabled: set.yara.flatMap((f) => f.rules.filter((r) => r.disabled).map((r) => r.name)),
     RuleMeta: ruleMeta,
     Tools: set.tools,

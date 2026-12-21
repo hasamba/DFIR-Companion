@@ -91,6 +91,9 @@ credentials:
   - "C:/Users/*/AppData/Roaming/Block/goose/config/secrets.yaml"
   - "C:/Users/*/.config/goose/secrets.yaml"
   - "C:/Users/*/.local/share/amp/secrets.json"
+  # OpenClaw keeps channel credentials and model auth profiles under its home (OpenClaw docs).
+  - "C:/Users/*/.openclaw/credentials/*"
+  - "C:/Users/*/.openclaw/agents/*/agent/auth-profiles.json"
   - "C:/Users/*/.cache/huggingface/token"
   - "C:/Users/*/.huggingface/token"
   - "C:/Users/*/.ollama/id_ed25519"

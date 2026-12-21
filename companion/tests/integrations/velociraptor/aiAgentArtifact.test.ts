@@ -122,6 +122,22 @@ describe("AI Agent Forensics artifact: shape", () => {
     expect(buildAiAgentArtifact(set, { preserve: true }).name).toBe(b.name); // preserving runs keep their name
   });
 
+  it("uploads a hit itself where a server's preservation target may not reach yet (#3976)", () => {
+    const cfg = decodeConfig(b);
+    expect((cfg.S0 as { Upload: boolean }).Upload).toBe(false); // the nine original tools: triage keeps them
+    const re = new RegExp(String(cfg.DirectUploadRegex).replace("(?i)", ""), "i");
+    expect(re.test("C:\\Users\\dev\\.openclaw\\agents\\main\\sessions\\s1.jsonl")).toBe(true);
+    expect(re.test("C:/Users/dev/.codeium/windsurf/mcp_config.json")).toBe(true);
+    expect(re.test("C:/Users/dev/.aider.chat.history.md")).toBe(true);
+    expect(re.test("C:/Users/dev/.claude/projects/p1/s1.jsonl")).toBe(false);
+    expect(re.test("C:/Users/dev/.codex/sessions/s1.jsonl")).toBe(false);
+    const vql = yaraScopeVql("S0");
+    expect(vql.lets).toContain(
+      "(cfg.S0.Upload OR HitPath =~ cfg.DirectUploadRegex) AND HitSize <= cfg.UploadMaxBytes",
+    );
+    expect(vql.hits).toContain("NOT cfg.S0.Upload AND NOT HitPath =~ cfg.DirectUploadRegex");
+  });
+
   it("raises the scan cap only when local model files are scanned", () => {
     const m = buildAiAgentArtifact(set, { scopes: ["model-files"] });
     expect(decodeConfig(m).ScanMaxBytes).toBeGreaterThan(1024 * 1024 * 1024);
@@ -196,6 +212,8 @@ describe("AI Agent Forensics artifact: shape", () => {
       "C:/Users/dev/AppData/Roaming/Block/goose/config/secrets.yaml",
       "C:/Users/dev/.config/goose/secrets.yaml",
       "C:/Users/dev/.local/share/amp/secrets.json",
+      "C:/Users/dev/.openclaw/credentials/whatsapp.json",
+      "C:/Users/dev/.openclaw/agents/main/agent/auth-profiles.json",
     ])
       expect(re.test(p), p).toBe(true);
     for (const p of [

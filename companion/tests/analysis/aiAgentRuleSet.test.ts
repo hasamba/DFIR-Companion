@@ -188,6 +188,14 @@ describe("AI-agent rule set: self-scan hashes and inventory paths", () => {
     expect(globs).toContain("C:/Users/*/.openclaw/**/*");
     expect(globs).toContain("C:/Users/*/AppData/Roaming/Block/goose/**/*");
     expect(new Set(globs).size).toBe(globs.length);
+    // A Velociraptor server's preservation target may predate these eight: their hits are uploaded.
+    expect(set.directUploadGlobs).toContain("C:/Users/*/.openclaw/**/*");
+    expect(set.directUploadGlobs).not.toContain("C:/Users/*/.claude/projects/**/*");
+    expect(set.directUploadGlobs.length).toBe(
+      set.triageGlobs.filter((g) =>
+        ["Aider", "Windsurf", "Zed", "Amp", "Kiro", "Goose", "Continue", "OpenClaw"].includes(g.tool),
+      ).length,
+    );
   });
 
   it("grades the #3976 tools' history and logs as working data, but not their live config", () => {

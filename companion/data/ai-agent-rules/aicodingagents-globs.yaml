@@ -14,6 +14,12 @@
 # AICodingAgents.tkape last changed in: 04be7cdfe129b85c4a2e04367b40530c9b03e878 (2026-12-21)
 # The weekly upstream rules check compares these lines and opens an issue when either moves.
 schema: 1
+# Tools whose locations a Velociraptor server's Windows.Triage.Targets may not know yet: the server
+# runs its OWN copy of the AICodingAgents target, and one older than v1.5 has only the first nine. A
+# YARA hit in these tools' locations is uploaded by the scan itself rather than left to the triage
+# collection, so it is kept whatever the server's version (#3976). A tool can leave this list once
+# the supported Velociraptor releases all ship it.
+directUploadTools: [Aider, Windsurf, Zed, Amp, Kiro, Goose, Continue, OpenClaw]
 globs:
   - tool: Claude Code
     name: "Claude Code Global State"
