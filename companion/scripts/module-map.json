@@ -280,6 +280,7 @@
     "azureSourceHistory.ts": "analysis/ingest",
     "azureUploadHistory.ts": "analysis/ingest",
     "azureKeyVaultRead.ts": "analysis/ingest",
+    "azureCallerNetwork.ts": "analysis/ingest",
     "uploadProbeBurst.ts": "analysis/ingest",
     "azureStorageLogImport.ts": "analysis/ingest",
     "azureStorageLogRecord.ts": "analysis/ingest",

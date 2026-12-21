@@ -12,6 +12,7 @@
 // tool the application never used. The address is compared by network (/24, IPv6 /64): Azure's own
 // services call from a pool of neighbouring addresses.
 
+import { addressNetwork } from "./azureCallerNetwork.js";
 import { getCI, getPath, str } from "./siemFieldPick.js";
 import type { SourceHistory, SourceSighting } from "./azureSourceHistory.js";
 
@@ -91,12 +92,7 @@ export function keyVaultFacts(rec: Row, op: string, resource: string): KeyVaultF
   };
 }
 
-/** The network an address belongs to for this check: IPv4 /24, IPv6 /64. */
-export function addressNetwork(ip: string): string {
-  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(ip)) return `${ip.split(".").slice(0, 3).join(".")}.0/24`;
-  if (ip.includes(":")) return `${ip.toLowerCase().split(":").slice(0, 4).join(":")}::/64`;
-  return ip.toLowerCase();
-}
+export { addressNetwork };
 
 const ADDRESS = "kv-address";
 const CLIENT = "kv-client";

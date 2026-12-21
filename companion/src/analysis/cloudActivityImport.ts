@@ -30,6 +30,7 @@ import {
   createAzureUploadHistory,
   type AzureUploadHistory,
 } from "./azureUploadHistory.js";
+import { isFirstPartySecurityCaller } from "./azureCallerNetwork.js";
 import { keyVaultFacts, keyVaultNoveltyWords, keyVaultReadNovelty } from "./azureKeyVaultRead.js";
 import { gcpComputeLifecycles, GCP_COMPUTE_MAX } from "./gcpCompute.js";
 import { classifyAzureFailure, decodeAzureLogging } from "./loggingChangeCloud.js";
@@ -329,7 +330,13 @@ function mapAzure(
   // #3707/#3827: an extension write from an IP that is not this caller's usual one is Medium.
   const extWrite = AZURE_VM_EXTENSION_WRITE_RE.test(op);
   const sighting = extWrite || vault ? azureSighting(rec) : null; // only the two checks read it
-  const newSource = !!sighting && extWrite && !history?.callers.familiar(sighting);
+  // #3836: Microsoft's first-party security provider rolls an agent out from rotating addresses, so
+  // its application id (never its display name) keeps the write Low.
+  const newSource =
+    !!sighting &&
+    extWrite &&
+    !isFirstPartySecurityCaller(sighting.caller) &&
+    !history?.callers.familiar(sighting);
   // #3827: a workload identity reading secrets from an unusual network or with an unusual client.
   const kvNovel =
     vault &&

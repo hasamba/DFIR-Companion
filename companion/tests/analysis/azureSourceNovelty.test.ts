@@ -1,6 +1,18 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { parseCloudActivity } from "../../src/analysis/cloudActivityImport.js";
 import { streamProvider } from "../../src/analysis/ingest/cloudStreamProviders.js";
+
+// Synthetic first-party id: no documented one is listed in the product yet (#3836), so the test
+// wires one in by replacing the constant.
+const FIRST_PARTY = "0f0f0f0f-aaaa-bbbb-cccc-111111111111";
+vi.mock("../../src/analysis/azureCallerNetwork.js", async (orig) => {
+  const real = await orig<typeof import("../../src/analysis/azureCallerNetwork.js")>();
+  return {
+    ...real,
+    isFirstPartySecurityCaller: (c: string) =>
+      real.isFirstPartySecurityCaller(c, new Set(["0f0f0f0f-aaaa-bbbb-cccc-111111111111"])),
+  };
+});
 
 // #3827: where an Azure identity usually calls from, per upload. Synthetic ids, names and RFC 5737
 // addresses only.
@@ -240,5 +252,40 @@ describe("a streamed upload judges novelty over the whole file (#3827)", () => {
     const pre = learner.finish();
     const mapped = provider.map(batch2, { base: 1 }, pre).mapped;
     expect(mapped.map((m) => m.severity)).toEqual(["Low"]);
+  });
+});
+
+describe("VM extension rollout from a rotating address pool (#3836)", () => {
+  const pool = ["192.0.2.10", "192.0.2.11", "192.0.2.12", "198.51.100.20", "198.51.100.21"];
+  const rollout = (caller: string) =>
+    Array.from({ length: 10 }, (_, i) =>
+      activity(EXT, `2023-07-05T10:00:${String(i).padStart(2, "0")}Z`, pool[i % 5], `r-${i}`, {
+        caller,
+        resourceId: `${VM.replace("vm-syn-01", `vm-syn-${i}`)}/extensions/SecAgent`,
+      }),
+    );
+
+  it("keeps every write by the first-party security app Low, and prints the raw address", () => {
+    const rows = extRows(rollout(FIRST_PARTY));
+    expect(rows).toHaveLength(10);
+    expect(rows.every((r) => r.severity === "Low")).toBe(true);
+    expect(rows.some((r) => r.description.includes("is not this caller's usual address"))).toBe(false);
+  });
+
+  it("still grades a tenant app Medium when it arrives from a new network", () => {
+    const rows = extRows([
+      activity(RUN, "2023-07-05T08:00:00Z", "192.0.2.10", "t-1"),
+      extWrite("2023-07-05T13:00:00Z", "198.51.100.20", "t-2"),
+    ]);
+    expect(rows[0].severity).toBe("Medium");
+    expect(rows[0].description).toContain("198.51.100.20");
+  });
+
+  it("reads a second address in the caller's known /24 as familiar", () => {
+    const rows = extRows([
+      activity(RUN, "2023-07-05T08:00:00Z", "192.0.2.10", "n-1"),
+      extWrite("2023-07-05T13:00:00Z", "192.0.2.77", "n-2"),
+    ]);
+    expect(rows[0].severity).toBe("Low");
   });
 });
