@@ -137,7 +137,12 @@ describe("auto findings follow a Watson finding review", () => {
         ev("e3", ["f-auto-e3"]),
         ev("e9", []),
       ],
-      findings: [ai, finding("f-auto-e1", "High"), finding("f-auto-e2", "High"), finding("f-auto-e3", "High")],
+      findings: [
+        ai,
+        finding("f-auto-e1", "High"),
+        finding("f-auto-e2", "High"),
+        finding("f-auto-e3", "High"),
+      ],
       eventAliases: { e9: "e3" },
     };
     await stateStore.save(state);
