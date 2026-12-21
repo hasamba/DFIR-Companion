@@ -219,11 +219,25 @@ agentWorkingData:
   - /.local/state/opencode/
   - /appdata/roaming/code/logs/
   - /appdata/roaming/cursor/logs/
+  # #3976 re-sync: the same kinds of folder for the tools KapeFiles added (Windsurf and Kiro use the VS
+  # Code layout; Windsurf's Cascade stores are serialized session state; Aider writes its home-folder
+  # transcripts when launched outside a repository).
+  - /appdata/roaming/windsurf/logs/
+  - /appdata/roaming/kiro/logs/
+  - /appdata/local/zed/logs/
+  - /.codeium/windsurf/cascade/
+  - /.continue/sessions/
+  - /.aider.chat.history.md
+  - /.aider.input.history
   # editors' local edit history (a copy of every file you edit)
   - /appdata/roaming/code/user/history/
   - /appdata/roaming/cursor/user/history/
+  - /appdata/roaming/windsurf/user/history/
+  - /appdata/roaming/kiro/user/history/
   - /appdata/roaming/code/backups/
   - /appdata/roaming/cursor/backups/
+  - /appdata/roaming/windsurf/backups/
+  - /appdata/roaming/kiro/backups/
 
 # Files every agent session rewrites. A hit dated by one of these has a low-information time: the
 # file's modified time is the last session, not the moment the content was planted.

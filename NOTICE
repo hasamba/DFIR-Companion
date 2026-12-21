@@ -279,9 +279,9 @@ KapeFiles AICodingAgents target — Eric Zimmerman and contributors
 Used in: companion/data/ai-agent-rules/aicodingagents-globs.yaml (#2690)
 
 The file and folder locations in that file are converted from the KapeFiles
-targets Targets/Compound/AICodingAgents.tkape and the nine app targets it names
+targets Targets/Compound/AICodingAgents.tkape and the 17 app targets it names
 (https://github.com/EricZimmerman/KapeFiles), at upstream commit
-fee80dafa89d80818084337f70e03ad983772cf1 (2026-11-14). KapeFiles is licensed under
+04be7cdfe129b85c4a2e04367b40530c9b03e878 (2026-12-21). KapeFiles is licensed under
 the MIT License:
 
     Copyright (c) 2023 Eric Zimmerman

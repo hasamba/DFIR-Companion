@@ -12,6 +12,7 @@ import {
   loadAiAgentRuleSet,
 } from "../../src/analysis/aiAgentRuleSet.js";
 import { NOT_RUN_REASONS, classifySigmaFile, parseYaraRules } from "../../src/analysis/aiAgentRuleParse.js";
+import { isAgentWorkingData } from "../../src/analysis/aiAgentImport.js";
 
 const set = loadAiAgentRuleSet();
 const FIXTURES = join(import.meta.dirname, "..", "fixtures", "aiAgent", "toolkit");
@@ -176,5 +177,47 @@ describe("AI-agent rule set: self-scan hashes and inventory paths", () => {
     expect(set.mcpConfigs.map((m) => m.glob)).toContain("C:/Users/*/.cursor/mcp.json");
     expect(set.credentials).toContain("C:/Users/*/.claude/.credentials.json");
     expect(set.lowInformationTimeFiles).toContain(".claude.json");
+  });
+
+  it("carries the eight tools the #3976 re-sync added", () => {
+    const tools = new Set(set.triageGlobs.map((g) => g.tool));
+    for (const t of ["Aider", "Windsurf", "Zed", "Amp", "Kiro", "Goose", "Continue", "OpenClaw"])
+      expect(tools.has(t), t).toBe(true);
+    const globs = set.triageGlobs.map((g) => g.glob);
+    expect(globs).toContain("C:/Users/*/.codeium/windsurf/mcp_config.json");
+    expect(globs).toContain("C:/Users/*/.openclaw/**/*");
+    expect(globs).toContain("C:/Users/*/AppData/Roaming/Block/goose/**/*");
+    expect(new Set(globs).size).toBe(globs.length);
+    // A Velociraptor server's preservation target may predate these eight: their hits are uploaded.
+    expect(set.directUploadGlobs).toContain("C:/Users/*/.openclaw/**/*");
+    expect(set.directUploadGlobs).not.toContain("C:/Users/*/.claude/projects/**/*");
+    expect(set.directUploadGlobs.length).toBe(
+      set.triageGlobs.filter((g) =>
+        ["Aider", "Windsurf", "Zed", "Amp", "Kiro", "Goose", "Continue", "OpenClaw"].includes(g.tool),
+      ).length,
+    );
+  });
+
+  it("grades the #3976 tools' history and logs as working data, but not their live config", () => {
+    for (const p of [
+      "C:\\Users\\dev\\AppData\\Roaming\\Windsurf\\User\\History\\-1a2b\\entries.json",
+      "C:/Users/dev/AppData/Roaming/Kiro/User/History/x/a.ts",
+      "C:/Users/dev/AppData/Roaming/Kiro/logs/20261201/main.log",
+      "C:/Users/dev/AppData/Local/Zed/logs/Zed.log",
+      "C:/Users/dev/.codeium/windsurf/cascade/ab12.pb",
+      "C:/Users/dev/.continue/sessions/s1.json",
+      "C:/Users/dev/.aider.chat.history.md",
+      "C:/Users/dev/.aider.input.history",
+    ])
+      expect(isAgentWorkingData(set, p), p).toBe(true);
+    for (const p of [
+      "C:/Users/dev/.codeium/windsurf/mcp_config.json",
+      "C:/Users/dev/.codeium/windsurf/memories/global_rules.md",
+      "C:/Users/dev/.kiro/settings/mcp.json",
+      "C:/Users/dev/AppData/Roaming/Zed/AGENTS.md",
+      "C:/Users/dev/.continue/config.yaml",
+      "C:/Users/dev/.aider.conf.yml",
+    ])
+      expect(isAgentWorkingData(set, p), p).toBe(false);
   });
 });

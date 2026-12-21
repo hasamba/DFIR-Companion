@@ -38,7 +38,8 @@ export function yaraScopeVql(key: string): { lets: string; hits: string; coverag
     `          FROM yara(files=OSPath, rules=${s}.Rules, number=1) })`,
     // The ONE upload() per hit (#2722): its result is read twice below — size and hash — so the
     // preserved copy's hash is the hash of the very upload that preserved it.
-    `LET kept_${key} = SELECT *, if(condition=${s}.Upload AND HitSize <= cfg.UploadMaxBytes,`,
+    // #3976: a hit where the server's own preservation target may not reach is uploaded here.
+    `LET kept_${key} = SELECT *, if(condition=(${s}.Upload OR HitPath =~ cfg.DirectUploadRegex) AND HitSize <= cfg.UploadMaxBytes,`,
     `    then=upload(file=HitPath)) AS Up`,
     `  FROM scan_${key} WHERE NOT Rule IN cfg.Disabled`,
     `LET n_in_${key} <= SELECT count() AS N FROM files_${key} WHERE Size <= cfg.ScanMaxBytes GROUP BY 1`,
@@ -53,7 +54,7 @@ export function yaraScopeVql(key: string): { lets: string; hits: string; coverag
     `  hash(path=HitPath).SHA256 AS FileSha256, Up.Sha256 AS PreservedSha256,`,
     // #2912: String.Data is bytes; formatting it with %s printed per-byte debris. Hex is exact.
     `  format(format="%.200x", args=[str(str=String.Data)]) AS MatchedHex, len(list=String.Data) AS MatchedLength,`,
-    `  if(condition=NOT ${s}.Upload, then="kept by the AICodingAgents preservation collection",`,
+    `  if(condition=NOT ${s}.Upload AND NOT HitPath =~ cfg.DirectUploadRegex, then="kept by the AICodingAgents preservation collection",`,
     `     else=if(condition=HitSize > cfg.UploadMaxBytes, then="match observed; file not preserved (over the upload cap)",`,
     `     else=if(condition=Up, then=format(format="uploaded (%v bytes)", args=[Up.Size]),`,
     `     else="match observed; upload result not recorded"))) AS Preserved`,

@@ -64,6 +64,8 @@ export interface AiAgentRuleSet {
   sigmaGrades: Record<string, Severity>;
   notRun: AiAgentNotRun[];
   triageGlobs: { tool: string; name: string; glob: string }[];
+  /** #3976: triage globs of tools a server's preservation target may lack; their hits are uploaded. */
+  directUploadGlobs: string[];
   tools: { name: string; globs: string[] }[];
   mcpConfigs: { tool: string; glob: string }[];
   credentials: string[];
@@ -217,6 +219,11 @@ function selfScanSet(dir: string, yara: AiAgentYaraFile[], sigma: AiAgentSigmaDo
   return set;
 }
 
+function directUploadGlobs(triage: AiAgentRuleSet["triageGlobs"], tools: string[]): string[] {
+  const wanted = new Set(tools);
+  return triage.filter((g) => wanted.has(g.tool)).map((g) => g.glob);
+}
+
 /** Load and validate the rule set in `dir`. Throws AiAgentRuleSetError on a broken set. */
 export function loadAiAgentRuleSet(dir: string = bundledAiAgentRulesDir()): AiAgentRuleSet {
   if (!isDir(dir)) throw new AiAgentRuleSetError(`AI-agent rule folder not found: ${dir}`);
@@ -247,6 +254,7 @@ export function loadAiAgentRuleSet(dir: string = bundledAiAgentRulesDir()): AiAg
     .map((rel) => `${rel}\0${readText(dir, rel)}`)
     .join("\0");
   const [commit, date] = [upstream[1], upstream[2]];
+  const triageGlobs = (Array.isArray(globs.globs) ? globs.globs : []) as AiAgentRuleSet["triageGlobs"];
   return {
     dir,
     upstreamCommit: commit,
@@ -258,7 +266,8 @@ export function loadAiAgentRuleSet(dir: string = bundledAiAgentRulesDir()): AiAg
     sigma,
     sigmaGrades,
     notRun,
-    triageGlobs: (Array.isArray(globs.globs) ? globs.globs : []) as AiAgentRuleSet["triageGlobs"],
+    triageGlobs,
+    directUploadGlobs: directUploadGlobs(triageGlobs, strs(globs.directUploadTools)),
     tools: (Array.isArray(paths.tools) ? paths.tools : []) as AiAgentRuleSet["tools"],
     mcpConfigs: (Array.isArray(paths.mcpConfigs) ? paths.mcpConfigs : []) as AiAgentRuleSet["mcpConfigs"],
     credentials: strs(paths.credentials),
