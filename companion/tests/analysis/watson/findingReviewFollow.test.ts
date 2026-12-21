@@ -124,6 +124,33 @@ describe("auto findings follow a Watson finding review", () => {
     expect(st.forensicTimeline).toHaveLength(3);
   });
 
+  it("a live, unlinked row the AI finding cites is not read as a dead alias of a linked row", async () => {
+    // e9 is a live forensic row with no finding links. A stale alias points e9 at e3. The AI finding
+    // cites e9 directly, so it does NOT cover e3, and e3's auto finding must stay open and High.
+    const ai = finding(AI, "Medium", { relatedEventIds: ["e9"] });
+    const p = review(ai);
+    const state: InvestigationState = {
+      ...emptyState(CASE),
+      forensicTimeline: [
+        ev("e1", [AI, "f-auto-e1"]),
+        ev("e2", [AI, "f-auto-e2"]),
+        ev("e3", ["f-auto-e3"]),
+        ev("e9", []),
+      ],
+      findings: [ai, finding("f-auto-e1", "High"), finding("f-auto-e2", "High"), finding("f-auto-e3", "High")],
+      eventAliases: { e9: "e3" },
+    };
+    await stateStore.save(state);
+    const turns = [
+      { id: p.turnId, at: "2026-03-01T09:00:00Z", role: "watson" as const, text: "t", proposalIds: [p.id] },
+    ];
+    await chatStore.update(CASE, (c) => ({ ...c, turns, proposals: [p] }));
+    await applyWatsonProposal(deps(), CASE, "wp-r1", "apply", "Dana Analyst");
+    const st = await stateStore.load(CASE);
+    expect(byId(st, "f-auto-e1").status).toBe("dismissed");
+    expect(byId(st, "f-auto-e3")).toMatchObject({ status: "open", severity: "High" });
+  });
+
   it("a demotion to Low lowers the covered auto findings; undo puts them back", async () => {
     const ai = finding(AI, "High");
     await seed(review(ai, { action: "demote", severity: "Low" }), ai);

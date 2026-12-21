@@ -235,11 +235,12 @@ function forensicFindingLinks(dbPath) {
   try {
     const stmt = db.prepare(
       "SELECT entity_id, json_extract(payload, '$.relatedFindingIds') AS links FROM entities " +
-      "WHERE kind='forensicTimeline' AND entity_id IS NOT NULL " +
-      "AND json_array_length(json_extract(payload, '$.relatedFindingIds')) > 0 ORDER BY ordinal"
+      "WHERE kind='forensicTimeline' AND entity_id IS NOT NULL ORDER BY ordinal"
     );
     stmt.setReturnArrays(true);
-    return stmt.all().map((row) => [row[0], JSON.parse(row[1])]);
+    // Every forensic row, linked or not: the pass treats a citation of an id missing here as dead and
+    // follows its alias, so an unlinked live row must still be present (#3832 review).
+    return stmt.all().map((row) => [row[0], row[1] ? JSON.parse(row[1]) : []]);
   } finally {
     db.close();
   }

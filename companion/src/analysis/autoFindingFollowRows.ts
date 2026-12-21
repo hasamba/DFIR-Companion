@@ -8,7 +8,8 @@ import type { StateStore } from "./stateStore.js";
  *
  * The pass finds an auto finding's rows through the forensic rows' `relatedFindingIds`, and the
  * overview carries no rows. Loading the whole forensic timeline is what the overview avoids, so this
- * reads only the linked rows' ids and links (one worker query) and hands the pass id-only stubs.
+ * reads only every forensic row's id and links (one worker query) and hands the pass id-only stubs.
+ * Unlinked rows are included so a citation of a live row is never mistaken for a dead one.
  * The stubs are never saved: the caller saves the returned findings through `saveOverview`, which
  * leaves the stored forensic rows exactly as they are. Reads the forensic timeline only.
  */
