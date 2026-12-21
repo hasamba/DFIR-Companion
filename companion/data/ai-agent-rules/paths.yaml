@@ -38,6 +38,20 @@ tools:
     globs: ["C:/Users/*/.ollama", "C:/Users/*/AppData/Local/Ollama"]
   - name: LM Studio
     globs: ["C:/Users/*/.lmstudio"]
+  # Local additions, not from ai-dfir-toolkit: the tools the KapeFiles AICodingAgents v1.5 triage globs
+  # cover (aicodingagents-globs.yaml), so the inventory lists every tool the scan reports on (#3979).
+  - name: Zed
+    globs: ["C:/Users/*/AppData/Roaming/Zed", "C:/Users/*/AppData/Local/Zed"]
+  - name: Amp
+    globs: ["C:/Users/*/.config/amp", "C:/Users/*/.local/share/amp", "C:/Users/*/AppData/Local/amp"]
+  - name: Kiro
+    globs: ["C:/Users/*/.kiro", "C:/Users/*/AppData/Roaming/Kiro"]
+  - name: Goose
+    globs: ["C:/Users/*/AppData/Roaming/Block/goose", "C:/Users/*/AppData/Local/Block/goose", "C:/Users/*/.config/goose"]
+  - name: OpenClaw
+    globs: ["C:/Users/*/.openclaw", "C:/Users/*/.clawdbot", "C:/Users/*/.moltbot"]
+  - name: Visual Studio Code
+    globs: ["C:/Users/*/AppData/Roaming/Code", "C:/Users/*/.vscode"]
 
 # MCP configuration files. The run parses each and emits one inventory row per configured server:
 # its name and executable only. Arguments are reduced to a count and `env` is never read out.

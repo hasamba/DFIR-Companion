@@ -198,6 +198,17 @@ describe("AI-agent rule set: self-scan hashes and inventory paths", () => {
     );
   });
 
+  it("lists every tool the triage globs cover in the presence inventory (#3979)", () => {
+    const norm = (n: string): string => n.replace(/\s+/g, "").toLowerCase();
+    const inventory = new Set(set.tools.map((t) => norm(t.name)));
+    const covered = [...new Set(set.triageGlobs.map((g) => g.tool))];
+    expect(covered.length).toBeGreaterThanOrEqual(8);
+    for (const t of covered) expect(inventory.has(norm(t)), t).toBe(true);
+    // Presence globs never point at a credential file.
+    const creds = new Set(set.credentials);
+    for (const t of set.tools) for (const g of t.globs) expect(creds.has(g), g).toBe(false);
+  });
+
   it("grades the #3976 tools' history and logs as working data, but not their live config", () => {
     for (const p of [
       "C:\\Users\\dev\\AppData\\Roaming\\Windsurf\\User\\History\\-1a2b\\entries.json",
