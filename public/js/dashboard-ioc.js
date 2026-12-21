@@ -83,7 +83,10 @@ function intelWhenChip(e) {
   if (t.queryWindow && day(t.queryWindow.from) && day(t.queryWindow.to)) facts.push(`reports counted over the window ${day(t.queryWindow.from)} → ${day(t.queryWindow.to)}${typeof t.reportCount === "number" ? ` (${t.reportCount} reports)` : ""}`);
   if (day(t.lastReportAt)) facts.push(`latest report: ${day(t.lastReportAt)}`);
   const fetched = day(e.fetchedAt) ? `lookup ran ${day(e.fetchedAt)}` : "";
-  const title = [...facts, fetched, facts.length ? "" : "the provider reports no dates: current reputation, not evidence about the time of the case"].filter(Boolean).join("; ");
+  if (day(e.validity && e.validity.until)) facts.push(`valid until ${day(e.validity.until)}`);
+  // The credit the provider's data licence asks for (CC BY 4.0 needs one, with a link).
+  const licence = typeof e.licence === "string" ? e.licence.trim() : "";
+  const title = [...facts, fetched, facts.length ? "" : "the provider reports no dates: current reputation, not evidence about the time of the case", licence].filter(Boolean).join("; ");
   const chip = day(t.verdictMeasuredAt)
     ? ` · scan ${esc(day(t.verdictMeasuredAt))}`
     : t.queryWindow && day(t.queryWindow.from)
@@ -131,9 +134,22 @@ function fingerprintLines(e, atharEvents) {
     + `<span data-safe-style="display:block">From Shodan's stored record of this IP — not a live check.</span>${lines.join("")}${more}${e.verdict === "suspicious" ? atharEventsLine(atharEvents) : ""}</span>`;
 }
 
+// Providers whose last check of this IOC did not complete (an error, or a provider paused on its
+// daily quota): named with the reason, which says when a paused provider resumes. At most three.
+function notCheckedLine(ioc) {
+  const errs = Object.entries(ioc.intelChecks || {}).filter(([, c]) => c && c.outcome === "error").slice(0, 3);
+  if (!errs.length) return "";
+  const parts = errs.map(([k, c]) => `${esc(String(k).replace("|", " / "))} not checked${c.detail ? ` (${esc(String(c.detail).slice(0, 160))})` : ""}`);
+  return ` <span class="intel-not-checked" data-safe-style="color:var(--text-faint);font-size:11px">· ${parts.join("; ")}</span>`;
+}
+
 function enrichBadges(ioc) {
-  if (!ioc.enrichments) return ""; // not enriched yet
-  if (!ioc.enrichments.length) return ` <span data-safe-style="color:var(--text-faint);font-size:11px">· checked, no intel</span>`;
+  const notChecked = notCheckedLine(ioc);
+  if (!ioc.enrichments) return notChecked; // not enriched yet (only a provider that could not check it is named)
+  if (!ioc.enrichments.length)
+    return (ioc.enrichedBy || []).length || !notChecked
+      ? ` <span data-safe-style="color:var(--text-faint);font-size:11px">· checked, no intel</span>${notChecked}`
+      : notChecked;
   return " " + ioc.enrichments.map(e => {
     const c = verdictColor(e.verdict);
     const score = e.score ? String(e.score) : "";
@@ -153,7 +169,7 @@ function enrichBadges(ioc) {
     const inner = `<span title="${escAttr(when.title)}" data-safe-style="display:inline-block;vertical-align:middle;color:${c};border:1px solid ${c};border-radius:4px;padding:0 6px;font-size:11px;white-space:normal;word-break:break-word">${label}</span>`;
     const badge = e.link ? `<a href="${escAttr(e.link)}" target="_blank" rel="noopener" data-safe-style="text-decoration:none">${inner}</a>` : inner;
     return badge + fingerprintLines(e, ioc.atharEvents);
-  }).join(" ");
+  }).join(" ") + notChecked;
 }
 
 // Render the IOC list. Extracted from render() so paintIocImportMeta() can re-render it to paint
@@ -215,7 +231,10 @@ function applyIocNoiseFilters(list, opts) {
   const corroboration = o.corroboration || (() => 0);
   const isSystemPath = o.isSystemPath || (() => false);
   const enriched = (i) => Array.isArray(i.enrichments) && i.enrichments.length > 0;
-  const neverEnriched = (i) => Array.isArray(i.enrichments) && i.enrichments.length === 0;
+  // "No intel" is a finished check: an IOC a provider could not check (an error, a quota pause) stays
+  // visible, so the row that says when that provider resumes is not hidden by the default filter.
+  const checkPending = (i) => Object.values(i.intelChecks || {}).some((c) => c && c.outcome === "error");
+  const neverEnriched = (i) => Array.isArray(i.enrichments) && i.enrichments.length === 0 && !checkPending(i);
 
   // The floor: exclusions that survive the fallback because they are not about how far the case has
   // got. A false-positive mark is a judgement the analyst made about THAT IOC — no amount of
@@ -340,4 +359,5 @@ window.DfirIoc = {
   atharHref,
   atharEventsLine,
   fingerprintLines,
+  notCheckedLine,
 };

@@ -296,7 +296,7 @@ export function createEnrichmentEngine({
         ? `; chains ${chainSummary.anomalies} anomalous/${chainSummary.checked}`
         : "";
       const skipNote = summary.unavailable.length
-        ? `; skipped ${summary.unavailable.join(", ")} (unreachable — will retry)`
+        ? `; skipped ${summary.unavailable.join(", ")} (unreachable or paused — will retry)`
         : "";
       const aborted = job?.signal?.aborted === true;
       // Chain the next batch when the cap left real work behind. Three things must hold:

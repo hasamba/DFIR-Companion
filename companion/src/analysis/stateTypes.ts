@@ -124,8 +124,8 @@ export interface IocEnrichment extends ServiceFingerprintFields {
   stateAt?: string;
   lastMissAt?: string; // the last successful check of this provider that did not return the assertion
   note?: string; // a provider-specific reading rule the row must carry (ThreatFox's six-month API expiry)
-  // Geo coordinates (#133): set by the GeoIP provider so the map can plot the IOC. Optional —
-  // older enrichments without them still validate; nothing else needs wiring.
+  licence?: string; // the licence and attribution the provider's data requires, shown in the badge's hover text
+  // Geo coordinates (#133): set by the GeoIP provider so the map can plot the IOC; optional.
   lat?: number;
   lon?: number;
   country?: string;
