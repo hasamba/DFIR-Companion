@@ -1140,8 +1140,8 @@ Add a key to enable that provider. All external providers are opt-in per case fr
 | `DFIR_OPENCTI_INSECURE` | - | `=1` to skip TLS verification (lab only) |
 | `DFIR_OPENCTI_MALICIOUS_SCORE` | `75` | `x_opencti_score` threshold for malicious verdict |
 | `DFIR_RDAP_URL` | `https://rdap.org` | WHOIS-over-RDAP base (keyless; IANA bootstrap to the owning RIR) |
-| `DFIR_GEOIP_URL` | `https://ipinfo.io/{ip}/json` | GeoIP URL template (keyless HTTPS; `{ip}` substituted; parser also tolerates ip-api.com + ipwho.is) |
-| `DFIR_GEOIP_KEY` | - | Optional GeoIP key (fills `{key}`, else appended as `?token=`) for a paid/self-hosted backend |
+| `DFIR_GEOIP_URL` | `https://ipinfo.io/{ip}/json` | GeoIP URL template (keyless HTTPS; `{ip}` substituted; parser also tolerates ip-api.com + ipwho.is). Also supports `https://api.ip2location.io/`; enabling it sends the case's IP addresses to IP2Location |
+| `DFIR_GEOIP_KEY` | - | Optional GeoIP key (fills `{key}`, else appended as `?token=`) for a paid/self-hosted backend. Optional for IP2Location.io: keyless use allows 1,000 lookups a day, a free key from https://www.ip2location.io/sign-up allows 50,000 a month |
 | `DFIR_SHODAN_KEY` | - | Shodan API key - also powers the Shodan host-lookup IP enricher (shared with customer exposure) |
 | `DFIR_HASHLOOKUP_URL` | `https://hashlookup.circl.lu` | CIRCL hashlookup base (keyless known-file lookup for hash IOCs); override for a self-hosted / air-gapped mirror |
 | `DFIR_ENRICH_DELAY_MS` | `1500` | Throttle between lookups (ms) |
