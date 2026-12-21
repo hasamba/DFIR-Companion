@@ -1,16 +1,17 @@
 # The AICodingAgents preservation globs, pinned (#2690).
 #
-# Converted from the KapeFiles `Targets/Compound/AICodingAgents.tkape` compound target and the nine
+# Converted from the KapeFiles `Targets/Compound/AICodingAgents.tkape` compound target and the 17
 # app targets it names (ClaudeCode, OpenAICodex, GitHubCopilot, GeminiCLI, OpenCode, Cursor, Cline,
-# RooCode, VisualStudioCode). KapeFiles is MIT-licensed (see NOTICE). Velociraptor's
+# RooCode, Aider, Windsurf, Zed, Amp, Kiro, Goose, Continue, OpenClaw, VisualStudioCode; the eight from
+# Aider on were added in the #3976 re-sync). KapeFiles is MIT-licensed (see NOTICE). Velociraptor's
 # `Windows.Triage.Targets` is generated from the same KapeFiles targets, so the AI Agent Forensics
 # agent-home YARA scope scans the files that preservation keeps.
 #
 # Conversion: `%user%` -> `*`, `Recursive: true` -> `/**/`, FileMask appended (default `*`),
 # backslashes written as `/` (Velociraptor's glob() accepts both on Windows).
 #
-# KapeFiles upstream commit: fee80dafa89d80818084337f70e03ad983772cf1 (2026-11-14)
-# AICodingAgents.tkape last changed in: d544862a7a64dcb27ecbf55e6526606dd7fb29fc (2026-09-02)
+# KapeFiles upstream commit: 04be7cdfe129b85c4a2e04367b40530c9b03e878 (2026-12-21)
+# AICodingAgents.tkape last changed in: 04be7cdfe129b85c4a2e04367b40530c9b03e878 (2026-12-21)
 # The weekly upstream rules check compares these lines and opens an issue when either moves.
 schema: 1
 globs:
@@ -428,6 +429,132 @@ globs:
   - tool: Roo Code
     name: "Roo Code Cache"
     glob: "C:/Users/*/AppData/Roaming/Code/User/globalStorage/rooveterinaryinc.roo-cline/cache/**/*"
+  - tool: Aider
+    name: "Aider Configuration"
+    glob: "C:/Users/*/.aider.conf.yml"
+  - tool: Aider
+    name: "Aider Model Settings"
+    glob: "C:/Users/*/.aider.model.settings.yml"
+  - tool: Aider
+    name: "Aider Model Metadata"
+    glob: "C:/Users/*/.aider.model.metadata.json"
+  - tool: Aider
+    name: "Aider Home Chat History"
+    glob: "C:/Users/*/.aider.chat.history.md"
+  - tool: Aider
+    name: "Aider Home Input History"
+    glob: "C:/Users/*/.aider.input.history"
+  - tool: Aider
+    name: "Aider Analytics State"
+    glob: "C:/Users/*/.aider/analytics.json"
+  - tool: Aider
+    name: "Aider Installation Metadata"
+    glob: "C:/Users/*/.aider/installs.json"
+  - tool: Aider
+    name: "Aider Version Check Cache"
+    glob: "C:/Users/*/.aider/caches/versioncheck"
+  - tool: Windsurf
+    name: "Windsurf Cascade MCP Configuration"
+    glob: "C:/Users/*/.codeium/windsurf/mcp_config.json"
+  - tool: Windsurf
+    name: "Windsurf Cascade Memories and Rules"
+    glob: "C:/Users/*/.codeium/windsurf/memories/**/*"
+  - tool: Windsurf
+    name: "Windsurf Cascade Session Stores"
+    glob: "C:/Users/*/.codeium/windsurf/cascade/**/*"
+  - tool: Windsurf
+    name: "Windsurf Global State Database"
+    glob: "C:/Users/*/AppData/Roaming/Windsurf/User/globalStorage/state.vscdb*"
+  - tool: Windsurf
+    name: "Windsurf Global Storage JSON"
+    glob: "C:/Users/*/AppData/Roaming/Windsurf/User/globalStorage/storage.json"
+  - tool: Windsurf
+    name: "Windsurf Workspace State Databases"
+    glob: "C:/Users/*/AppData/Roaming/Windsurf/User/workspaceStorage/*/state.vscdb*"
+  - tool: Windsurf
+    name: "Windsurf Workspace Mapping"
+    glob: "C:/Users/*/AppData/Roaming/Windsurf/User/workspaceStorage/*/workspace.json"
+  - tool: Windsurf
+    name: "Windsurf Local File History"
+    glob: "C:/Users/*/AppData/Roaming/Windsurf/User/History/**/*"
+  - tool: Windsurf
+    name: "Windsurf User Settings"
+    glob: "C:/Users/*/AppData/Roaming/Windsurf/User/settings.json"
+  - tool: Zed
+    name: "Zed User Configuration"
+    glob: "C:/Users/*/AppData/Roaming/Zed/settings*.json"
+  - tool: Zed
+    name: "Zed Keymap Tasks and Debug Configuration"
+    glob: "C:/Users/*/AppData/Roaming/Zed/*.json"
+  - tool: Zed
+    name: "Zed Personal Agent Instructions"
+    glob: "C:/Users/*/AppData/Roaming/Zed/AGENTS.md"
+  - tool: Zed
+    name: "Zed Prompts"
+    glob: "C:/Users/*/AppData/Roaming/Zed/prompts/**/*"
+  - tool: Zed
+    name: "Zed Databases"
+    glob: "C:/Users/*/AppData/Local/Zed/db/**/*"
+  - tool: Zed
+    name: "Zed Logs"
+    glob: "C:/Users/*/AppData/Local/Zed/logs/**/*"
+  - tool: Zed
+    name: "Zed External Agents Inventory"
+    glob: "C:/Users/*/AppData/Local/Zed/external_agents/**/*"
+  - tool: Amp
+    name: "Amp CLI Configuration"
+    glob: "C:/Users/*/.config/amp/**/*"
+  - tool: Amp
+    name: "Amp CLI Local Share Data"
+    glob: "C:/Users/*/.local/share/amp/**/*"
+  - tool: Amp
+    name: "Amp CLI LocalAppData"
+    glob: "C:/Users/*/AppData/Local/amp/**/*"
+  - tool: Kiro
+    name: "Kiro Global Configuration and MCP"
+    glob: "C:/Users/*/.kiro/**/*"
+  - tool: Kiro
+    name: "Kiro IDE User Settings"
+    glob: "C:/Users/*/AppData/Roaming/Kiro/User/settings.json"
+  - tool: Kiro
+    name: "Kiro IDE Keybindings"
+    glob: "C:/Users/*/AppData/Roaming/Kiro/User/keybindings.json"
+  - tool: Kiro
+    name: "Kiro IDE Global Storage"
+    glob: "C:/Users/*/AppData/Roaming/Kiro/User/globalStorage/**/*"
+  - tool: Kiro
+    name: "Kiro IDE Workspace Storage"
+    glob: "C:/Users/*/AppData/Roaming/Kiro/User/workspaceStorage/**/*"
+  - tool: Kiro
+    name: "Kiro IDE Local File History"
+    glob: "C:/Users/*/AppData/Roaming/Kiro/User/History/**/*"
+  - tool: Kiro
+    name: "Kiro IDE Logs"
+    glob: "C:/Users/*/AppData/Roaming/Kiro/logs/**/*"
+  - tool: Goose
+    name: "Goose AppData Roaming"
+    glob: "C:/Users/*/AppData/Roaming/Block/goose/**/*"
+  - tool: Goose
+    name: "Goose AppData Local"
+    glob: "C:/Users/*/AppData/Local/Block/goose/**/*"
+  - tool: Goose
+    name: "Goose User Dot Config"
+    glob: "C:/Users/*/.config/goose/**/*"
+  - tool: Continue
+    name: "Continue User Directory"
+    glob: "C:/Users/*/.continue/**/*"
+  - tool: OpenClaw
+    name: "OpenClaw Home Directory"
+    glob: "C:/Users/*/.openclaw/**/*"
+  - tool: OpenClaw
+    name: "OpenClaw Legacy Clawdbot Directory"
+    glob: "C:/Users/*/.clawdbot/**/*"
+  - tool: OpenClaw
+    name: "OpenClaw Legacy Moltbot Directory"
+    glob: "C:/Users/*/.moltbot/**/*"
+  - tool: OpenClaw
+    name: "OpenClaw Legacy Moldbot Directory"
+    glob: "C:/Users/*/.moldbot/**/*"
   - tool: Visual Studio Code
     name: "VSCode Opened Files"
     glob: "C:/Users/*/AppData/Roaming/Code/User/History/*/**/*"

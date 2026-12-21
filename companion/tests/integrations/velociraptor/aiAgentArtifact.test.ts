@@ -187,6 +187,24 @@ describe("AI Agent Forensics artifact: shape", () => {
     expect(re.test("C:/Users/dev/AppData/Roaming/Cursor/User/globalStorage/state.vscdb")).toBe(true);
     expect(re.test("C:\\Users\\dev\\.claude\\CLAUDE.md")).toBe(false);
   });
+
+  it("keeps the #3976 tools' secret stores and the editors' database sidecars out of the scan", () => {
+    const re = new RegExp(credentialRegex(set.credentials).replace("(?i)", ""), "i");
+    for (const p of [
+      "C:/Users/dev/AppData/Roaming/Cursor/User/globalStorage/state.vscdb-wal",
+      "C:/Users/dev/AppData/Roaming/Windsurf/User/globalStorage/state.vscdb-journal",
+      "C:/Users/dev/AppData/Roaming/Block/goose/config/secrets.yaml",
+      "C:/Users/dev/.config/goose/secrets.yaml",
+      "C:/Users/dev/.local/share/amp/secrets.json",
+    ])
+      expect(re.test(p), p).toBe(true);
+    for (const p of [
+      "C:/Users/dev/AppData/Roaming/Block/goose/config/config.yaml",
+      "C:/Users/dev/.local/share/amp/threads.json",
+      "C:/Users/dev/AppData/Roaming/Windsurf/User/workspaceStorage/ab12/state.vscdb",
+    ])
+      expect(re.test(p), p).toBe(false);
+  });
 });
 
 describe("AI Agent Forensics artifact: naming and safety", () => {

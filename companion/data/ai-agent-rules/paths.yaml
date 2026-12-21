@@ -79,12 +79,18 @@ credentials:
   - "C:/Users/*/.copilot/mcp-secrets/*"
   - "C:/Users/*/.copilot/mcp-oauth-config/*"
   - "C:/Users/*/AppData/Local/github-copilot/apps.json"
-  - "C:/Users/*/AppData/Roaming/Cursor/User/globalStorage/state.vscdb"
-  - "C:/Users/*/AppData/Roaming/Windsurf/User/globalStorage/state.vscdb"
+  # `*` also covers the -wal / -journal sidecars, which hold the same rows until checkpointed (#3976).
+  - "C:/Users/*/AppData/Roaming/Cursor/User/globalStorage/state.vscdb*"
+  - "C:/Users/*/AppData/Roaming/Windsurf/User/globalStorage/state.vscdb*"
   - "C:/Users/*/.codeium/config.json"
   - "C:/Users/*/.continue/auth.json"
   - "C:/Users/*/.continue/.env"
   - "C:/Users/*/.aider/oauth-keys.env"
+  # #3976: secret stores inside folders the KapeFiles re-sync added to the agent-home scan
+  # (Goose: block.github.io/goose config-files guide; Amp: KapeFiles Amp.tkape notes).
+  - "C:/Users/*/AppData/Roaming/Block/goose/config/secrets.yaml"
+  - "C:/Users/*/.config/goose/secrets.yaml"
+  - "C:/Users/*/.local/share/amp/secrets.json"
   - "C:/Users/*/.cache/huggingface/token"
   - "C:/Users/*/.huggingface/token"
   - "C:/Users/*/.ollama/id_ed25519"

@@ -328,13 +328,13 @@ describe("rule-file groups — Panther and Sentinel GCP (#2346)", () => {
   });
 });
 
-// #2723: the nine KapeFiles app targets the AICodingAgents globs were converted from sit in
-// Targets/Apps beside ~190 unrelated apps. `onlyFiles` keeps the diff to those nine, so an edit to
-// an unrelated app target never opens the re-sync issue.
+// #2723: the KapeFiles app targets the AICodingAgents globs were converted from (nine at first, 17
+// since the #3976 re-sync) sit in Targets/Apps beside ~190 unrelated apps. `onlyFiles` keeps the diff
+// to those, so an edit to an unrelated app target never opens the re-sync issue.
 describe("rule-files groups with an onlyFiles filter (KapeFiles Targets/Apps, #2723)", () => {
   const sha = (c: string) => c.repeat(40);
   const APPS = "Targets/Apps";
-  const NINE = [
+  const WATCHED = [
     "ClaudeCode",
     "Cline",
     "Cursor",
@@ -344,15 +344,24 @@ describe("rule-files groups with an onlyFiles filter (KapeFiles Targets/Apps, #2
     "OpenCode",
     "RooCode",
     "VisualStudioCode",
+    // #3976: the eight the compound target added in v1.5.
+    "Aider",
+    "Windsurf",
+    "Zed",
+    "Amp",
+    "Kiro",
+    "Goose",
+    "Continue",
+    "OpenClaw",
   ].map((n) => `${APPS}/${n}.tkape`);
   const apps = UPSTREAM_GROUPS.find((g) => g.id === "kapefiles-aicodingagents-apps")!;
   const noFetch: FetchFile = async () => {
     throw new Error("a rule-files group never fetches file content");
   };
   const listing = (extra: [string, string][] = []) =>
-    new Map<string, string>([...NINE.map((p): [string, string] => [p, `h-${p}`]), ...extra]);
+    new Map<string, string>([...WATCHED.map((p): [string, string] => [p, `h-${p}`]), ...extra]);
 
-  it("watches Targets/Apps against the recorded KapeFiles commit, filtered to the nine app targets", () => {
+  it("watches Targets/Apps against the recorded KapeFiles commit, filtered to the watched app targets", () => {
     expect(apps).toMatchObject({
       kind: "rule-files",
       repo: "EricZimmerman/KapeFiles",
@@ -360,7 +369,7 @@ describe("rule-files groups with an onlyFiles filter (KapeFiles Targets/Apps, #2
       markerFile: "data/ai-agent-rules/aicodingagents-globs.yaml",
       watchPath: APPS,
     });
-    expect([...(apps.onlyFiles ?? [])].sort()).toEqual([...NINE].sort());
+    expect([...(apps.onlyFiles ?? [])].sort()).toEqual([...WATCHED].sort());
   });
 
   it("reports no change when only an app target outside the filter changed", async () => {
@@ -375,7 +384,7 @@ describe("rule-files groups with an onlyFiles filter (KapeFiles Targets/Apps, #2
     expect(groupChanged(result)).toBe(false);
   });
 
-  it("reports a change to, or the removal of, one of the nine", async () => {
+  it("reports a change to, or the removal of, one of the watched targets", async () => {
     const claude = `${APPS}/ClaudeCode.tkape`;
     const cline = `${APPS}/Cline.tkape`;
     const listDir: ListDir = async (_r, _d, ref) => {
@@ -392,11 +401,20 @@ describe("rule-files groups with an onlyFiles filter (KapeFiles Targets/Apps, #2
     expect(groupChanged(result)).toBe(true);
   });
 
-  it("fails loudly when none of the nine is in the listing, even if the folder is not empty", async () => {
+  it("reports a change to one of the targets the #3976 re-sync added", async () => {
+    const goose = `${APPS}/Goose.tkape`;
+    const listDir: ListDir = async (_r, _d, ref) =>
+      ref === sha("a") ? listing() : listing([[goose, "h-edited"]]);
+    const result = await compareGroup(apps, sha("a"), sha("b"), noFetch, undefined, listDir);
+    expect(result.lists[0].diff.changed.map((c) => c.key)).toEqual([goose]);
+    expect(groupChanged(result)).toBe(true);
+  });
+
+  it("fails loudly when none of the watched targets is in the listing, even if the folder is not empty", async () => {
     const listDir: ListDir = async (_r, _d, ref) =>
       ref === sha("a") ? listing() : new Map([[`${APPS}/Unrelated.tkape`, "u1"]]);
     await expect(compareGroup(apps, sha("a"), sha("b"), noFetch, undefined, listDir)).rejects.toThrow(
-      /none of the 9 watched files in "Targets\/Apps\/" — were they moved\?/,
+      /none of the 17 watched files in "Targets\/Apps\/" — were they moved\?/,
     );
   });
 });
