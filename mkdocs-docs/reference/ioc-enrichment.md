@@ -37,8 +37,10 @@ The IOC panel's enrichment system checks indicators against external and interna
 |----------|-------------|--------------|
 | Reverse DNS | PTR hostnames for IPs | No |
 | WHOIS/RDAP | Netblock, ASN, country, abuse contact | No |
-| GeoIP | Country, city, ASN, org (ipinfo.io) | No |
+| GeoIP | Country, city, ASN, org (ipinfo.io by default; also `https://api.ip2location.io/` via `DFIR_GEOIP_URL`) | No (IP2Location.io: `DFIR_GEOIP_KEY` optional; keyless 1,000 lookups/day, free key from [ip2location.io](https://www.ip2location.io/sign-up) 50,000/month) |
 | Shodan | Hosted domains, ports, CVEs | Yes (reuses Shodan key) |
+
+Using `https://api.ip2location.io/` as the GeoIP backend sends the case's IP addresses to IP2Location.
 
 ### Service fingerprints from Shodan data (Athar rules)
 

@@ -105,28 +105,45 @@ export class GeoIpProvider implements EnrichmentProvider {
     return kind === "ip";
   }
 
+  // True when the template's host is api.ip2location.io. Checked on the parsed hostname, so the
+  // vendor's domain in another backend's path or query does not count. Placeholders are replaced
+  // first so a template like "https://{ip}.example/" still parses.
+  private isIp2Location(): boolean {
+    try {
+      const probe = this.template.replaceAll("{ip}", "ip").replaceAll("{key}", "key");
+      return new URL(probe).hostname === "api.ip2location.io";
+    } catch {
+      return false;
+    }
+  }
+
   // Build the request URL from the template + the optional key.
   private buildUrl(value: string): string {
     const ip = encodeURIComponent(value);
-    const isIp2Location = /api\.ip2location\.io/i.test(this.template);
-    let url: string;
-    if (this.template.includes("{ip}")) {
-      url = this.template.replace("{ip}", ip);
-    } else if (isIp2Location) {
-      const base = this.template.replace(/\/+$/, "");
-      url = `${base}${base.includes("?") ? "&" : "/?"}ip=${ip}`;
-    } else {
-      url = `${this.template.replace(/\/+$/, "")}/${ip}`;
-    }
     const key = this.opts.apiKey;
+    if (this.isIp2Location()) return this.buildIp2LocationUrl(value, ip, key);
+    let url = this.template.includes("{ip}")
+      ? this.template.replace("{ip}", ip)
+      : `${this.template.replace(/\/+$/, "")}/${ip}`;
     if (key) {
       if (url.includes("{key}")) url = url.replace("{key}", encodeURIComponent(key));
-      else {
-        const param = isIp2Location ? "key" : "token";
-        url += `${url.includes("?") ? "&" : "?"}${param}=${encodeURIComponent(key)}`;
-      }
+      else url += `${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(key)}`;
     }
     return url;
+  }
+
+  // IP2Location.io: explicit {ip} / {key} placeholders are substituted; otherwise ip and the
+  // optional key are added as query parameters (?ip=, &key=) via URLSearchParams.
+  private buildIp2LocationUrl(value: string, ip: string, key: string | undefined): string {
+    let raw = this.template;
+    const hasIp = raw.includes("{ip}");
+    const hasKey = raw.includes("{key}");
+    if (hasIp) raw = raw.replace("{ip}", ip);
+    if (key && hasKey) raw = raw.replace("{key}", encodeURIComponent(key));
+    const url = new URL(raw);
+    if (!hasIp) url.searchParams.set("ip", value);
+    if (key && !hasKey) url.searchParams.set("key", key);
+    return url.toString();
   }
 
   async lookup(kind: IocKind, value: string): Promise<EnrichmentResult | null> {
@@ -171,6 +188,8 @@ export class GeoIpProvider implements EnrichmentProvider {
     // Org name: prefer an explicit org/isp; strip a leading "AS\d+ " prefix (ipinfo bakes it in).
     let org = firstStr(json.connection?.org, json.connection?.isp, json.org, json.isp, json.as);
     if (org) org = org.replace(/^AS\d+\s+/i, "").trim() || undefined;
+    // An "as" value that is only an ASN (e.g. "AS15169") is not an org name.
+    if (org && /^AS\d+$/i.test(org)) org = undefined;
 
     const place = firstStr(json.city, json.city_name, json.region, json.regionName, json.region_name);
     if (!country && !code && !asn && !org) return null;
