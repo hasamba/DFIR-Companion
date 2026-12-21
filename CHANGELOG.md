@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **Telegram mirror refuses before saving** — a button press from a user off the allowlist is refused and audited before anything is written, and saved mirror records get length caps (closes #3971)
+- **Auto findings follow Watson at once** — when Watson dismisses or demotes an AI finding, the auto findings it covers follow immediately, and undo puts them back (closes #3832)
+- **Extension pushes compared by network** — an Azure VM extension write from a new address in a network the caller already uses is no longer graded Medium; a first-party caller list is wired but empty (part of #3836)
+- **NEW badge host key pinned** — a test keeps the dashboard's NEW-event host key in step with the server's (closes #3972)
 - **Word report is complete** — the .docx carries chain-of-custody records, the notebook, hypotheses, playbook tasks and the other report.md sections, and never claims "no custody records" when they exist (closes #3897)
 - **HTML report parity** — report.html applies the compliance framework filter and carries second-look leads, coverage, model performance and lateral-path dismissals (closes #3898)
 - **Timesketch re-push is safe** — a non-JSON upload reply fails the push, and the old timeline is deleted only after the new one is confirmed (closes #3899)
