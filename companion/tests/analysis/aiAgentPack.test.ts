@@ -2,7 +2,7 @@
 // back. GitHub is mocked; nothing here touches the network.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -55,6 +55,26 @@ describe("AI-agent pack: build", () => {
     expect(manifest.ruleCount).toBe(26);
     expect(manifest.contents).toHaveLength(files.length);
     expect(manifest.files[0]).toMatchObject({ name: "ai-agent-rules.json", sha256: sha(bundle) });
+  });
+
+  it("carries the KapeFiles MIT notice in the bundle (#3978)", () => {
+    const { bundle } = pack();
+    const notice = (JSON.parse(bundle) as { files: { path: string; text: string }[] }).files.find(
+      (f) => f.path === "NOTICE-KapeFiles",
+    );
+    expect(notice?.text).toContain("Copyright (c) 2023 Eric Zimmerman");
+    expect(notice?.text).toContain("Permission is hereby granted, free of charge");
+    // The whole licence, not a few snippets: it must match the repo-root NOTICE section word for word.
+    const mit = (t: string) => {
+      const m = /Copyright \(c\) 2023 Eric Zimmerman[\s\S]*?DEALINGS IN THE\s+SOFTWARE\./.exec(t);
+      return (m?.[0] ?? "").replace(/\s+/g, " ");
+    };
+    const rootNotice = readFileSync(join(__dirname, "..", "..", "..", "NOTICE"), "utf8");
+    expect(mit(notice?.text ?? "")).not.toBe("");
+    expect(mit(notice?.text ?? "")).toBe(
+      mit(rootNotice.slice(rootNotice.indexOf("KapeFiles AICodingAgents target"))),
+    );
+    expect(pack().manifest.contents.map((c) => c.path)).toContain("NOTICE-KapeFiles");
   });
 
   it("numbers a second pack on one day and skips an unchanged one", () => {
