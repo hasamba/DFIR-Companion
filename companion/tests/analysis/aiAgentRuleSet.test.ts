@@ -204,6 +204,17 @@ describe("AI-agent rule set: self-scan hashes and inventory paths", () => {
     const covered = [...new Set(set.triageGlobs.map((g) => g.tool))];
     expect(covered.length).toBeGreaterThanOrEqual(8);
     for (const t of covered) expect(inventory.has(norm(t)), t).toBe(true);
+    // Each of these tools' triage globs sits under one of its presence folders, so a host with
+    // only a legacy folder still lists the tool.
+    const presence = new Map(set.tools.map((t) => [norm(t.name), t.globs]));
+    for (const t of ["Zed", "Amp", "Kiro", "Goose", "OpenClaw"])
+      for (const g of set.triageGlobs.filter((x) => x.tool === t)) {
+        const roots = presence.get(norm(t)) ?? [];
+        expect(
+          roots.some((r) => g.glob === r || g.glob.startsWith(`${r}/`)),
+          g.glob,
+        ).toBe(true);
+      }
     // Presence globs never point at a credential file.
     const creds = new Set(set.credentials);
     for (const t of set.tools) for (const g of t.globs) expect(creds.has(g), g).toBe(false);

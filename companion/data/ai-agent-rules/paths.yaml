@@ -49,7 +49,7 @@ tools:
   - name: Goose
     globs: ["C:/Users/*/AppData/Roaming/Block/goose", "C:/Users/*/AppData/Local/Block/goose", "C:/Users/*/.config/goose"]
   - name: OpenClaw
-    globs: ["C:/Users/*/.openclaw", "C:/Users/*/.clawdbot", "C:/Users/*/.moltbot"]
+    globs: ["C:/Users/*/.openclaw", "C:/Users/*/.clawdbot", "C:/Users/*/.moltbot", "C:/Users/*/.moldbot"]
   - name: Visual Studio Code
     globs: ["C:/Users/*/AppData/Roaming/Code", "C:/Users/*/.vscode"]
 
