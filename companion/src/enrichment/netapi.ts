@@ -27,7 +27,10 @@ import { readBoundedJson, RESPONSE_SIZE_LIMITS } from "../providers/boundedRespo
 //   - IP: context only, verdict "unknown". The addresses are honeypot hits, often shared or dynamic.
 //   - domain: "malicious" only for a CURRENT listing of the exact queried name; a parent-domain match
 //     or a past-only listing is context ("unknown").
-//   - not listed: null. A malformed answer or a spent quota is an error, never a verdict.
+//   - not listed: null. A malformed answer or a spent quota is an error, never a verdict; so is a
+//     contradictory one (listed now but never listed, or a listing without matched_value).
+// Configuration errors (a key with a control character or other non-printable byte, a base URL that is
+// not https:// outside loopback) send nothing: every lookup reports the setting by name, never its value.
 // Every hit carries a validity (default 24 hours, DFIR_NETAPI_VALIDITY_HOURS), after which it is no
 // longer actionable and the IOC is due for a fresh check.
 export interface NetApiOptions {
@@ -44,6 +47,10 @@ const DEFAULT_VALIDITY_HOURS = 24;
 const LICENCE = "Data: NetAPI (https://netapi.com), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)";
 // A Retry-After longer than this (seconds) on a 429 is the daily limit, not the per-minute one.
 const DAILY_RETRY_AFTER_S = 120;
+// An API key is a token: printable ASCII, no spaces. Anything else (a newline from a hand-edited .env)
+// would make fetch reject the header and quote the whole "Bearer ..." value in its error.
+const KEY_PATTERN = /^[\x21-\x7e]+$/;
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 // Pauses by (base URL, key fingerprint), kept at module level so a provider rebuilt by a settings
 // reload does not forget that today's quota is spent. Only a hash of the key is held.
@@ -89,10 +96,16 @@ export class NetApiProvider implements EnrichmentProvider {
   private readonly validityMs: number;
   private readonly now: () => number;
   private readonly pauseKey: string;
+  // Set when DFIR_NETAPI_KEY or DFIR_NETAPI_URL is unusable: no request is sent, every lookup fails with it.
+  private readonly configError: string | undefined;
 
   constructor(private readonly opts: NetApiOptions = {}) {
     this.base = (opts.baseUrl?.trim() || DEFAULT_BASE).replace(/\/+$/, "");
-    this.apiKey = opts.apiKey?.trim() ?? "";
+    const key = opts.apiKey?.trim() ?? "";
+    // An unusable key is dropped at once (never sent, never quoted) and named in the error instead.
+    const keyOk = key === "" || KEY_PATTERN.test(key);
+    this.apiKey = keyOk ? key : "";
+    this.configError = keyOk ? NetApiProvider.urlProblem(this.base) : "DFIR_NETAPI_KEY is not valid";
     this.fetchFn = opts.fetchFn ?? fetch;
     const hours = Number(opts.validityHours);
     this.validityMs =
@@ -100,6 +113,19 @@ export class NetApiProvider implements EnrichmentProvider {
     this.now = opts.now ?? (() => Date.now());
     const who = this.apiKey ? createHash("sha256").update(this.apiKey).digest("hex").slice(0, 16) : "anon";
     this.pauseKey = `${this.base}|${who}`;
+  }
+
+  // The key travels in a header, so the base must be https:// unless it is this machine (a local mock).
+  private static urlProblem(base: string): string | undefined {
+    let u: URL;
+    try {
+      u = new URL(base);
+    } catch {
+      return "DFIR_NETAPI_URL is not a valid URL";
+    }
+    if (u.protocol === "https:") return undefined;
+    if (u.protocol === "http:" && LOOPBACK_HOSTS.has(u.hostname)) return undefined;
+    return "DFIR_NETAPI_URL must use https:// (http:// only for localhost)";
   }
 
   /** Forget every pause (tests). */
@@ -138,6 +164,7 @@ export class NetApiProvider implements EnrichmentProvider {
     if (!this.supports(kind)) return null;
     const v = value.trim();
     if (!v) return null;
+    if (this.configError) throw new Error(`NetAPI not checked: ${this.configError}`);
     const pausedUntil = this.pausedUntil();
     if (pausedUntil !== undefined)
       throw new ProviderPausedError(pausedText(pausedUntil), new Date(pausedUntil).toISOString());
@@ -145,10 +172,21 @@ export class NetApiProvider implements EnrichmentProvider {
     const url = `${this.base}/api-json/?method=compromised-check&value=${encodeURIComponent(v)}`;
     const headers: Record<string, string> = { Accept: "application/json", "User-Agent": "DFIR-Companion" };
     if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
-    const res = await this.fetchFn(url, {
-      headers,
-      signal: AbortSignal.timeout(this.opts.timeoutMs ?? 20_000),
-    });
+    let res: Response;
+    try {
+      res = await this.fetchFn(url, {
+        headers,
+        // A redirect would forward the key to another origin (or over http): it is an error instead.
+        redirect: "error",
+        signal: AbortSignal.timeout(this.opts.timeoutMs ?? 20_000),
+      });
+    } catch (err) {
+      // Never pass a transport error's own text on: it can quote the request headers.
+      const timedOut = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+      throw new Error(
+        timedOut ? "NetAPI request timed out" : "NetAPI request failed (network error or redirect)",
+      );
+    }
 
     // Not a valid IP / domain for the feed → a clean miss. A 404 is not an answer of this API (a wrong
     // DFIR_NETAPI_URL, a proxy): an error, so no IOC is stamped as checked.
@@ -166,12 +204,17 @@ export class NetApiProvider implements EnrichmentProvider {
       throw new Error("NetAPI: malformed response (no listed_now / listed_ever)");
     const listedNow = json.listed_now;
     if (!listedNow && !json.listed_ever) return null; // checked, not in the feed
+    // Only a consistent answer becomes a hit: listed now implies listed ever, and a listing names the
+    // entry it matched.
+    if (listedNow && !json.listed_ever)
+      throw new Error("NetAPI: malformed response (listed_now without listed_ever)");
+    const matched = str(json.matched_value).toLowerCase().replace(/\.+$/, "");
+    if (!matched) throw new Error("NetAPI: malformed response (a listing without matched_value)");
 
     // Exact = the listed name is the name this IOC asked for (our own normalisation of it, so a parent
     // listing never counts as the queried name whatever the answer echoes).
     const queried = v.toLowerCase().replace(/\.+$/, "");
-    const matched = str(json.matched_value).toLowerCase().replace(/\.+$/, "");
-    const exact = matched !== "" && matched === queried;
+    const exact = matched === queried;
     const malicious = kind === "domain" && listedNow && exact;
 
     const reason = str(json.block_reason);
@@ -185,8 +228,7 @@ export class NetApiProvider implements EnrichmentProvider {
       score = listedNow
         ? "attacked NetAPI sensors in the last 48 h"
         : "attacked NetAPI sensors in the last 30 days";
-    else if (!exact && matched)
-      score = `parent domain ${matched} ${listedNow ? "listed now" : "listed in the past"}`;
+    else if (!exact) score = `parent domain ${matched} ${listedNow ? "listed now" : "listed in the past"}`;
     else score = listedNow ? "listed now" : "listed in the past";
 
     const temporal: IocEnrichmentTemporal = {};

@@ -288,4 +288,75 @@ describe("NetApiProvider", () => {
     );
     expect(r!.validity!.until).toBe("2026-12-21T16:00:00.000Z");
   });
+
+  it("drops a key with a control character, sends nothing and names the setting, never the value", async () => {
+    const fetchFn = fetchMock(async () => jsonResponse(LISTED_IP));
+    const err = await new NetApiProvider({ apiKey: "abc\ndef", fetchFn })
+      .lookup("ip", "203.0.113.7")
+      .catch((e: Error) => e);
+    expect(String(err)).toMatch(/DFIR_NETAPI_KEY is not valid/);
+    expect(String(err)).not.toMatch(/abc|def/);
+    expect(fetchFn).not.toHaveBeenCalled();
+    // a space inside the key is not a token either
+    const spaced = await new NetApiProvider({ apiKey: "nk test", fetchFn })
+      .lookup("ip", "203.0.113.7")
+      .catch((e: Error) => e);
+    expect(String(spaced)).toMatch(/DFIR_NETAPI_KEY is not valid/);
+  });
+
+  it("never passes a transport error's own text on (it can quote the headers)", async () => {
+    const fetchFn = fetchMock(async () => {
+      throw new TypeError('Headers.append: "Bearer nk_secret_123" is an invalid header value');
+    });
+    const err = await new NetApiProvider({ apiKey: "nk_secret_123", fetchFn })
+      .lookup("domain", "example.com")
+      .catch((e: Error) => e);
+    expect(String(err)).toMatch(/NetAPI request failed/);
+    expect(String(err)).not.toMatch(/nk_secret_123|Bearer/);
+    const timeout = fetchMock(async () => {
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    });
+    const t = await new NetApiProvider({ fetchFn: timeout })
+      .lookup("ip", "203.0.113.7")
+      .catch((e: Error) => e);
+    expect(String(t)).toMatch(/NetAPI request timed out/);
+  });
+
+  it("asks fetch to refuse redirects, so the key never follows one", async () => {
+    const fetchFn = fetchMock(async () => jsonResponse(NOT_LISTED));
+    await new NetApiProvider({ apiKey: "nk_test", fetchFn }).lookup("domain", "example.com");
+    expect((fetchFn.mock.calls[0][1] as RequestInit).redirect).toBe("error");
+  });
+
+  it("requires https:// for DFIR_NETAPI_URL except on loopback", async () => {
+    const fetchFn = fetchMock(async () => jsonResponse(NOT_LISTED));
+    const plain = await new NetApiProvider({ baseUrl: "http://netapi.example", fetchFn })
+      .lookup("domain", "example.com")
+      .catch((e: Error) => e);
+    expect(String(plain)).toMatch(/DFIR_NETAPI_URL must use https/);
+    const bad = await new NetApiProvider({ baseUrl: "not a url", fetchFn })
+      .lookup("domain", "example.com")
+      .catch((e: Error) => e);
+    expect(String(bad)).toMatch(/DFIR_NETAPI_URL is not a valid URL/);
+    expect(fetchFn).not.toHaveBeenCalled();
+    for (const local of ["http://localhost:8080", "http://127.0.0.1:9000/", "http://[::1]:8000"]) {
+      await new NetApiProvider({ baseUrl: local, fetchFn }).lookup("domain", "example.com");
+    }
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+  });
+
+  it("treats a contradictory or incomplete listing as a malformed answer, never a verdict", async () => {
+    for (const body of [
+      { ...CERT_PL_DOMAIN, listed_now: true, listed_ever: false },
+      { ...CERT_PL_DOMAIN, matched_value: null },
+      { ...CERT_PL_DOMAIN, matched_value: "" },
+      { ...LISTED_IP, listed_now: false, matched_value: undefined },
+    ]) {
+      const fetchFn = fetchMock(async () => jsonResponse(body));
+      const kind = body.type === "ip" ? "ip" : "domain";
+      await expect(new NetApiProvider({ fetchFn }).lookup(kind, String(body.value))).rejects.toThrow(
+        /malformed response/,
+      );
+    }
+  });
 });

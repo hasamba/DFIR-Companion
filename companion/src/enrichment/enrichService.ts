@@ -173,11 +173,17 @@ export async function enrichIocs(
   const random = opts.random ?? Math.random;
   const maxIocs = opts.maxIocs ?? 100;
 
+  // A provider paused before the run starts (a spent daily quota) sends nothing this run. It is left
+  // out of the work that decides which IOCs fill the cap, so a paused provider can never take the
+  // cap's slots from IOCs other providers still have to check; its "not checked" record is still
+  // written (below), without a request.
+  const pausedAtStart = new Set(opts.providers.filter((p) => p.pausedReason?.()).map((p) => p.name));
+
   // For each enrichable IOC, work out which of the given providers still need to query it:
   // the supporting providers NOT already in `enrichedBy` (or ALL of them when force). So a
   // newly-enabled provider re-checks every IOC, while already-checked providers are skipped —
   // even ones that returned no hit (tracked via enrichedBy, not just the enrichments hits).
-  const candidates = iocs
+  const due = iocs
     .map((ioc, idx) => ({ ioc, idx, kind: iocKind(ioc.type) }))
     .filter((c): c is { ioc: IOC; idx: number; kind: IocKind } => c.kind !== undefined)
     // SSRF guard: never enrich an IOC whose value points at a private/internal target
@@ -201,10 +207,14 @@ export async function enrichIocs(
                 p.refreshOnValidityEnd === true,
               ),
           );
-      return { ...c, todo };
+      return { ...c, todo, active: todo.filter((p) => !pausedAtStart.has(p.name)) };
     })
-    .filter((c) => c.todo.length > 0)
+    .filter((c) => c.todo.length > 0);
+  const candidates = due
+    .filter((c) => c.active.length > 0)
     .sort((a, b) => KIND_PRIORITY[a.kind] - KIND_PRIORITY[b.kind]);
+  // IOCs whose only due providers are paused: no request, only the "not checked" record, outside the cap.
+  const pausedOnly = due.filter((c) => c.active.length === 0);
 
   const enrichable = iocs.filter((i) => iocKind(i.type) !== undefined).length;
   const toQuery = candidates.slice(0, maxIocs);
@@ -212,9 +222,9 @@ export async function enrichIocs(
     enrichable,
     queried: 0,
     withHits: 0,
-    skipped: enrichable - toQuery.length,
+    skipped: enrichable - toQuery.length - pausedOnly.length, // record-only IOCs are taken on too
     capped: candidates.length - toQuery.length,
-    attemptedValues: toQuery.map((c) => c.ioc.value),
+    attemptedValues: [...toQuery, ...pausedOnly].map((c) => c.ioc.value),
     errors: 0,
     unavailable: [],
   };
@@ -241,7 +251,11 @@ export async function enrichIocs(
     }
   };
 
-  for (const { ioc, idx, kind, todo } of toQuery) {
+  const work = [
+    ...toQuery.map((c) => ({ ...c, recordOnly: false })),
+    ...pausedOnly.map((c) => ({ ...c, recordOnly: true })),
+  ];
+  for (const { ioc, idx, kind, todo, recordOnly } of work) {
     if (opts.signal?.aborted) break; // #225: analyst cancelled — stop before the next IOC, keep what's done
     const succeeded = new Set<string>(); // providers whose call returned (hit OR miss) — NOT errors
     const fresh: IocEnrichment[] = [];
@@ -256,6 +270,8 @@ export async function enrichIocs(
       // Self-imposed pause (a spent daily quota): no request. The IOC records the provider as NOT
       // checked, with the reason and the time it resumes, so the analyst sees what is missing.
       const pause = provider.pausedReason?.();
+      // A record-only IOC (beyond the cap's reach) never gets a request, even if the pause just ended.
+      if (recordOnly && !pause) continue;
       if (pause) {
         await notePaused(provider, kind, ioc.value, pause);
         checks.push({

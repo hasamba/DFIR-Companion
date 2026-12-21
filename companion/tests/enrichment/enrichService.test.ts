@@ -894,6 +894,58 @@ describe("enrichIocs — a provider that pauses on its daily quota", () => {
   });
 });
 
+describe("enrichIocs — a provider paused before the run does not take the cap", () => {
+  it("fills the cap with IOCs other providers still need, and records the paused one as not checked", async () => {
+    const calls: string[] = [];
+    const { provider: quota, state } = quotaProvider("NetAPI", calls);
+    state.paused = true;
+    const other = fakeProvider("AbuseIPDB", ["ip", "domain"], null, calls);
+    // 100 IOCs only NetAPI still has to check (AbuseIPDB already did), then 50 AbuseIPDB still needs.
+    const onlyNetApi = Array.from({ length: 100 }, (_, i) =>
+      ioc({
+        value: `198.51.100.${i}`,
+        type: "ip",
+        enrichedBy: ["AbuseIPDB"],
+        enrichments: [],
+        intelChecks: { AbuseIPDB: { outcome: "miss", at: "t" } },
+      }),
+    );
+    const needsOther = Array.from({ length: 50 }, (_, i) => ioc({ value: `203.0.113.${i}`, type: "ip" }));
+    const { iocs: out, summary } = await enrichIocs([...onlyNetApi, ...needsOther], {
+      providers: [quota, other],
+      sleep: noSleep,
+      now,
+      maxIocs: 100,
+    });
+    expect(calls.filter((c) => c.startsWith("NetAPI:"))).toEqual([]);
+    expect(calls.filter((c) => c.startsWith("AbuseIPDB:"))).toHaveLength(50);
+    expect(summary.queried).toBe(50);
+    expect(summary.capped).toBe(0);
+    expect(summary.skipped).toBe(0);
+    expect(summary.attemptedValues).toHaveLength(150);
+    // every IOC NetAPI had to check carries its "not checked" record, inside and outside the cap
+    for (const o of out) expect(o.intelChecks?.["NetAPI"]?.detail).toMatch(/not checked/);
+    expect(out.slice(100).every((o) => o.enrichedBy?.includes("AbuseIPDB"))).toBe(true);
+  });
+
+  it("still caps the IOCs other providers need", async () => {
+    const calls: string[] = [];
+    const { provider: quota, state } = quotaProvider("NetAPI", calls);
+    state.paused = true;
+    const other = fakeProvider("AbuseIPDB", ["ip", "domain"], null, calls);
+    const iocs = Array.from({ length: 150 }, (_, i) => ioc({ value: `203.0.113.${i}`, type: "ip" }));
+    const { summary } = await enrichIocs(iocs, {
+      providers: [quota, other],
+      sleep: noSleep,
+      now,
+      maxIocs: 100,
+    });
+    expect(calls.filter((c) => c.startsWith("AbuseIPDB:"))).toHaveLength(100);
+    expect(summary.capped).toBe(50);
+    expect(calls.filter((c) => c.startsWith("NetAPI:"))).toEqual([]);
+  });
+});
+
 describe("providerChecked — a hit whose validity has ended", () => {
   const listedFor = (calls: string[], refresh: boolean): EnrichmentProvider => ({
     ...fakeProvider(

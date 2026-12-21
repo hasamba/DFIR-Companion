@@ -2533,7 +2533,7 @@
         <p class="rm-hint" data-safe-style="font-size:11px;color:var(--text-muted);margin:2px 0 8px">Keyless by default (30 lookups a minute, 1,000 a day per IP address). An optional key raises these to your plan's limits; it is sent as a Bearer header, never in the URL or the logs.</p>
         <div class="sfield-row">
           <div class="sfield"><label for="env-DFIR_NETAPI_KEY">API key<span class="sfield-hint">DFIR_NETAPI_KEY — optional</span></label><input id="env-DFIR_NETAPI_KEY" type="password" placeholder="(optional)" autocomplete="new-password" /></div>
-          <div class="sfield"><label for="env-DFIR_NETAPI_URL">Base URL<span class="sfield-hint">DFIR_NETAPI_URL — default https://netapi.com</span></label><input id="env-DFIR_NETAPI_URL" placeholder="https://netapi.com" /></div>
+          <div class="sfield"><label for="env-DFIR_NETAPI_URL">Base URL<span class="sfield-hint">DFIR_NETAPI_URL — default https://netapi.com; https:// only (http:// for localhost)</span></label><input id="env-DFIR_NETAPI_URL" placeholder="https://netapi.com" /></div>
         </div>
         <div class="sfield-row">
           <div class="sfield"><label for="env-DFIR_NETAPI_VALIDITY_HOURS">Hit validity (hours)<span class="sfield-hint">DFIR_NETAPI_VALIDITY_HOURS — how long a NetAPI hit stays actionable before it is re-checked (default 24, 1–168)</span></label><input id="env-DFIR_NETAPI_VALIDITY_HOURS" placeholder="24" /></div>
