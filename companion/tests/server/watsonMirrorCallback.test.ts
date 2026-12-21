@@ -270,6 +270,26 @@ describe("Telegram proposal buttons (#2712)", () => {
     POLL_TIMEOUT_MS * 2,
   ); // above the sum of its polls (tests/helpers/poll.ts)
 
+  it("a press from a user off the allowlist is never saved, but is still audited and not replayable (#3971)", async () => {
+    const { "wp-s": token } = await mirroredProposals([step()]);
+    const save = vi.spyOn(mirrors, "acceptPress");
+    const outsider = { id: 999, username: "mallory" };
+    expect(toast(await press(`wm:a:${token}`, { from: outsider, id: "cb-outsider" }))).toBe(TOAST.notAllowed);
+    expect(save).not.toHaveBeenCalled();
+    expect(await mirrors.hasInbound("cb:cb-outsider")).toBe(true);
+    expect(toast(await press(`wm:a:${token}`, { from: outsider, id: "cb-outsider" }))).toBe(TOAST.replay);
+    await vi.waitFor(
+      async () => {
+        const log = await activity.load("c1");
+        expect(log.some((e) => e.action === "slash-command-denied" && e.actor === "telegram:999")).toBe(true);
+      },
+      { timeout: POLL_TIMEOUT_MS },
+    );
+    // An allowlisted press is still saved before it is handled.
+    expect(toast(await press(`wm:a:${token}`))).toBe(TOAST.applied);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses once the chat is unbound or stops mirroring", async () => {
     const { "wp-f": token } = await mirroredProposals([finding()]);
     await say("/dfir mirror off");
