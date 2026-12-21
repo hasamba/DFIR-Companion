@@ -232,7 +232,7 @@ describe("Telegram presses accepted before a hard stop (#3941)", () => {
     await vi.waitFor(async () => expect(await mirrors.acceptedPresses()).toEqual([]));
   });
 
-  it("clears a saved press once it is handled, also when the allowlist refuses it", async () => {
+  it("clears a saved press once it is handled; the allowlist refuses before anything is saved (#3971)", async () => {
     const { app, mirrors } = start();
     const { "wp-1": token } = await mirroredProposals(app, mirrors, [step("wp-1")]);
     const original = mirrors.markInbound.bind(mirrors);
@@ -243,7 +243,7 @@ describe("Telegram presses accepted before a hard stop (#3941)", () => {
     });
     const res = await post(app, pressUpdate("denied", `wm:a:${token}`, { id: 999, username: "mallory" }));
     expect(res.body.text).toBe(TOAST.notAllowed);
-    expect(savedAtMark).toEqual([["cb:denied"]]);
+    expect(savedAtMark).toEqual([[]]); // refused before it was saved
     expect(await mirrors.acceptedPresses()).toEqual([]);
     expect((await proposalOf("wp-1"))?.status).toBe("pending");
   });
@@ -293,6 +293,15 @@ describe("Telegram presses accepted before a hard stop (#3941)", () => {
     expect((await proposalOf("wp-1"))?.status).toBe("pending");
     expect(await applies()).toHaveLength(0);
     expect(await second.mirrors.acceptedPresses()).toEqual([]);
+  });
+
+  it("a saved record with an oversized field is dropped on read (#3971)", async () => {
+    const first = start();
+    const { "wp-1": token } = await mirroredProposals(first.app, first.mirrors, [step("wp-1")]);
+    await first.mirrors.acceptPress(accepted("ok", token, "wp-1"));
+    await first.mirrors.acceptPress({ ...accepted("big", token, "wp-1"), actor: "x".repeat(5000) });
+    expect((await first.mirrors.acceptedPresses()).map((p) => p.key)).toEqual(["cb:ok"]);
+    await stop(first.app);
   });
 
   it("a press for a proposal decided meanwhile, or a closed case, changes nothing", async () => {

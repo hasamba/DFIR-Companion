@@ -1,7 +1,7 @@
 // Azure VM extension writes (#3707). An extension write pushes an agent or a script (Custom Script
 // Extension and friends) into a VM's guest — a deployment pipeline does it every release, and so does
 // an attacker holding a stolen service-principal secret. What tells them apart in the Activity Log is
-// WHERE the call came from: the pipeline calls from the same address every time; the attacker from
+// WHERE the call came from (by network, IPv4 /24 or IPv6 /64, #3836): the pipeline calls from the same address every time; the attacker from
 // an address that identity has never used.
 //
 // So a write is Medium unless the caller's IP is usual for it in this upload, by the baseline rule
@@ -10,6 +10,7 @@
 // of this upload" is the history available at import time: a case-wide history is not kept (user
 // decision, 2026-12-17). A call's own lifecycle records (same correlation id) never count as history.
 
+import { addressNetwork } from "./azureCallerNetwork.js";
 import { createSourceHistory, type SourceSighting } from "./azureSourceHistory.js";
 
 /** The operation, on a VM or a scale set. Matched against the lowercased operation name. */
@@ -37,7 +38,7 @@ function callOf(s: AzureCallSighting): string {
 function toSighting(s: AzureCallSighting): SourceSighting {
   return {
     identity: s.caller,
-    source: s.ip,
+    source: addressNetwork(s.ip), // by network: a rotating pool of addresses is one source (#3836)
     time: s.time,
     call: callOf(s),
     ...(AZURE_VM_EXTENSION_WRITE_RE.test(s.op) ? { mark: EXT_MARK } : {}),

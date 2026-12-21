@@ -216,6 +216,9 @@ async function decide(ctx: RouteContext, press: Press, action: MirrorButtonActio
   }
 }
 
+/** Longest callback id taken on; real ones are short numbers, and the saved key must stay under its cap. */
+const CALLBACK_ID_MAX = 200;
+
 /** A press taken on: answer at once (`toast`), or handle it in the background (`run`). */
 type Taken = { toast: string | undefined } | { run: () => Promise<string> };
 
@@ -226,6 +229,7 @@ type Taken = { toast: string | undefined } | { run: () => Promise<string> };
 async function takePress(ctx: RouteContext, cq: TelegramCallbackQuery | undefined): Promise<Taken> {
   const id = typeof cq?.id === "string" && cq.id ? cq.id : undefined;
   if (!cq || !id) return { toast: undefined };
+  if (id.length > CALLBACK_ID_MAX) return { toast: TOAST.invalid };
   const store = ctx.options.watsonMirrorStore;
   if (!store || !ctx.watsonMirror?.()) return { toast: TOAST.notConfigured };
   const chatId = String(cq.message?.chat?.id ?? "");
@@ -242,6 +246,14 @@ async function takePress(ctx: RouteContext, cq: TelegramCallbackQuery | undefine
   try {
     if (await store.hasInbound(key)) return { toast: TOAST.replay };
     const press: Press = { chatId, userId, token: parsed.token };
+    // #3971: a user off the allowlist is refused (audited, replay-marked) before anything is saved.
+    if (!onTelegramAllowlist(userId)) {
+      const refusal = await refuseUnlisted(ctx, store, press);
+      await store.markInbound(key).catch((err: unknown) => {
+        ctx.serverLogger.warn(`[telegram-mirror] could not record a button press: ${(err as Error).message}`);
+      });
+      return { toast: refusal };
+    }
     const actor = telegramActor(cq.from);
     await savePress(ctx, store, { key, press, action: parsed.action, actor });
     handedOff = true;
@@ -317,6 +329,20 @@ export async function handleMirrorCallback(
   return "run" in taken ? taken.run() : taken.toast;
 }
 
+/** Refuse a press from a user off the allowlist and audit the denial. The toast. */
+async function refuseUnlisted(ctx: RouteContext, store: WatsonMirrorStore, press: Press): Promise<string> {
+  const { chatId, userId } = press;
+  const found = await store.findAction(press.token).catch(() => undefined);
+  if (found && found.entry.chatId === chatId)
+    mirrorAudit(ctx, `telegram:${userId}`)(
+      found.entry.caseId,
+      "slash-command-denied",
+      `Watson proposal button from Telegram chat ${chatId}: user not on the allowlist`,
+      "error",
+    );
+  return TOAST.notAllowed;
+}
+
 /** An unrecorded press: refuse a user off the allowlist (audited), otherwise decide. The toast. */
 async function handlePress(
   ctx: RouteContext,
@@ -325,18 +351,7 @@ async function handlePress(
   action: MirrorButtonAction,
   actor: string,
 ): Promise<string> {
-  const { chatId, userId } = press;
-  if (!onTelegramAllowlist(userId)) {
-    const found = await store.findAction(press.token).catch(() => undefined);
-    if (found && found.entry.chatId === chatId)
-      mirrorAudit(ctx, `telegram:${userId}`)(
-        found.entry.caseId,
-        "slash-command-denied",
-        `Watson proposal button from Telegram chat ${chatId}: user not on the allowlist`,
-        "error",
-      );
-    return TOAST.notAllowed;
-  }
+  if (!onTelegramAllowlist(press.userId)) return refuseUnlisted(ctx, store, press);
   try {
     return await decide(ctx, press, action, actor);
   } catch (err) {

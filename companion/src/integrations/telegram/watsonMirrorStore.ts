@@ -61,13 +61,25 @@ const chatSchema = z.object({
 export type WatsonMirrorChat = z.infer<typeof chatSchema>;
 export type WatsonMirrorEntry = WatsonMirrorChat & { chatId: string };
 
+// #3971: generous caps on the saved records, far above anything the writers produce (a record over a
+// cap would be dropped at read). Defence in depth against a corrupted or hand-edited file.
+const KEY_MAX = 256;
+const ID_MAX = 64;
+const TOKEN_MAX = 64;
+const CASE_ID_MAX = 128;
+const PROPOSAL_ID_MAX = 256;
+const ACTOR_MAX = 256;
+const AT_MAX = 64;
+/** Matches WATSON_TURN_TEXT_MAX, the length a question is cut to before it is saved. */
+const QUESTION_TEXT_MAX = 8000;
+
 /** #3938: a question accepted from Telegram whose round has not ended yet. */
 const acceptedSchema = z.object({
-  key: z.string().min(1),
-  caseId: z.string().min(1),
-  text: z.string(),
-  actor: z.string(),
-  at: z.string(),
+  key: z.string().min(1).max(KEY_MAX),
+  caseId: z.string().min(1).max(CASE_ID_MAX),
+  text: z.string().max(QUESTION_TEXT_MAX),
+  actor: z.string().max(ACTOR_MAX),
+  at: z.string().max(AT_MAX),
 });
 
 export type AcceptedInbound = z.infer<typeof acceptedSchema>;
@@ -77,15 +89,15 @@ export type AcceptedInbound = z.infer<typeof acceptedSchema>;
  * the live checks need (token, chat, user), so a restart decides it through the same path.
  */
 const pressSchema = z.object({
-  key: z.string().min(1),
-  chatId: z.string().min(1),
-  userId: z.string().min(1),
-  token: z.string().min(1),
+  key: z.string().min(1).max(KEY_MAX),
+  chatId: z.string().min(1).max(ID_MAX),
+  userId: z.string().min(1).max(ID_MAX),
+  token: z.string().min(1).max(TOKEN_MAX),
   action: z.enum(["apply", "reject"]),
-  caseId: z.string().min(1),
-  proposalId: z.string().min(1),
-  actor: z.string(),
-  at: z.string(),
+  caseId: z.string().min(1).max(CASE_ID_MAX),
+  proposalId: z.string().min(1).max(PROPOSAL_ID_MAX),
+  actor: z.string().max(ACTOR_MAX),
+  at: z.string().max(AT_MAX),
 });
 
 export type AcceptedPress = z.infer<typeof pressSchema>;

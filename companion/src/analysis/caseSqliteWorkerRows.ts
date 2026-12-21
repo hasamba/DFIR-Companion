@@ -227,6 +227,25 @@ function forensicLogonRows(dbPath, trustedVersion) {
   }
 }
 
+// #3832: the forensic rows that carry a finding link, as [entity_id, relatedFindingIds] pairs and
+// nothing else — the auto-finding follow pass needs only these, never the rows' payloads.
+function forensicFindingLinks(dbPath) {
+  if (!existsSync(dbPath)) return [];
+  const db = openDatabase(dbPath);
+  try {
+    const stmt = db.prepare(
+      "SELECT entity_id, json_extract(payload, '$.relatedFindingIds') AS links FROM entities " +
+      "WHERE kind='forensicTimeline' AND entity_id IS NOT NULL ORDER BY ordinal"
+    );
+    stmt.setReturnArrays(true);
+    // Every forensic row, linked or not: the pass treats a citation of an id missing here as dead and
+    // follows its alias, so an unlinked live row must still be present (#3832 review).
+    return stmt.all().map((row) => [row[0], row[1] ? JSON.parse(row[1]) : []]);
+  } finally {
+    db.close();
+  }
+}
+
 function updateEntityRows(dbPath, kind, rows) {
   refuseSuperRows("updateEntityRows", kind);
   const out = { updated: 0, missing: [], conflicts: [] };
@@ -409,6 +428,7 @@ function dispatchRows(message) {
     case "forensicRowsGradePending": return forensicRowsGradePending(message.dbPath);
     case "distinctHosts": return distinctHosts(message.dbPath, message.kind);
     case "forensicHostsInOrder": return forensicHostsInOrder(message.dbPath);
+    case "forensicFindingLinks": return forensicFindingLinks(message.dbPath);
     case "forensicLogonRows": return forensicLogonRows(message.dbPath, message.trustedVersion);
     case "updateEntityRows": return updateEntityRows(message.dbPath, message.kind, message.rows);
     case "deleteEntityRows": return deleteEntityRows(message.dbPath, message.kind, message.rowIds);
