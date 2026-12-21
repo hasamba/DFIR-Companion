@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **AI Agent Forensics covers 17 coding tools** — the scan adds Aider, Windsurf, Zed, Amp, Kiro, Goose, Continue and OpenClaw from KapeFiles AICodingAgents v1.5, keeps their secret stores out, and uploads hits an older server would not preserve (closes #3976)
+- **AI Agent Forensics inventory lists every scanned tool** — Zed, Amp, Kiro, Goose, OpenClaw and Visual Studio Code now show as installed when present (closes #3979)
+- **AI-agent rule pack carries the KapeFiles MIT notice** — the standalone pack now ships the licence of the globs it bundles (closes #3978)
 - **IP2Location as a GeoIP backend** — setting the GeoIP URL to IP2Location.io looks IPs up there, with an optional key, and flags known proxies (#3942)
 - **Key Vault reads, upload probing, GPP passwords and extension pushes graded** — secret reads by an app or managed identity from an unusual network or client, bursts of rejected script uploads, SYSVOL GPP password reads, and an extension push from an address the caller only just started using are graded above Low (closes #3827)
 - **App Gateway WAF join across uploads** — access and WAF logs imported as separate files are joined in either order, with an "N of M" verdict note (closes #3718)
