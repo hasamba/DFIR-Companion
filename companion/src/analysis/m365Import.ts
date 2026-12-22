@@ -42,6 +42,7 @@ import {
   ualLogonUserAgent,
 } from "./ualLogon.js";
 import { ENTRA_RISK_HIDDEN_MARKER } from "./cloudRowWording.js";
+import { ualSignInObservation } from "./ualSignInObservation.js";
 import { sprayPatternRows, SPRAY_PATTERNS_MAX, type SprayCandidate } from "./passwordSprayFanout.js";
 import { createCanonicalEvent, sourceArtifactHash, stampSourceArtifactHash } from "./canonicalEvent.js";
 import { m365Coverage } from "./cloudCoverageBuilders.js";
@@ -626,6 +627,8 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
         ...gradeUal([exchange ?? gradeComplianceCmdlet(rec, mapUal(rec, iocSink, at, opts.debug))], rec),
       );
       sawUal = true;
+      const logon = ualSignInObservation(rec, `record:${at}`, gate?.identities[index]?.key);
+      if (logon) signInObservations.push(logon);
     } else if (kind === "signin") {
       const row = mapSignIn(rec, iocSink, at, opts.debug);
       mapped.push(snapshot ? applySigmaMatches(row, sigmaFor("azure-signinlogs", rec), snapshot) : row);

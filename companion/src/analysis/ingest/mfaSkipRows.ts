@@ -40,7 +40,8 @@ async function read(
   let after: AuthObservationCursor | undefined;
   for (;;) {
     const page = await store.queryPage(caseId, { ...range, after, limit: PAGE });
-    seen += page.observations.length;
+    // UAL logon copies (#4010) are never read here, so they do not count against the cap.
+    seen += page.observations.filter((o) => o.importer !== "m365-ual").length;
     out.push(...page.observations.filter(relevant));
     if (!page.next) return out;
     if (seen >= AUTH_OBSERVATION_QUERY_MAX) {
@@ -83,7 +84,8 @@ export async function mfaSkipRows(
           until: new Date(Date.parse(input.span.latest) + windowMs).toISOString(),
         };
   const stored = await read(ctx, caseId, range);
-  const observations = stored ?? input.own.map((o) => ({ ...o, importBatch: idPrefix }));
+  const observations =
+    stored ?? input.own.filter((o) => o.importer === "m365").map((o) => ({ ...o, importBatch: idPrefix }));
   const rows = mfaSkipRowsFor(mfaSkips(observations, ledger));
   return rows.length ? aggregateEvents(rows, { maxEvents: MFA_SKIP_ROWS_MAX }).events : [];
 }
