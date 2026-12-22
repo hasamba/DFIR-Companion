@@ -8,6 +8,7 @@ import { OBSERVED_WORDING } from "./cloudSnapshotModel.js";
 import { ENTRA_RISK_DETECTION_SUBJECT, ENTRA_RISK_USER_SUBJECT } from "./entraRiskRows.js";
 import { applyFalsePositive, falsePositiveEventIds, type FalsePositiveMarker } from "./falsePositive.js";
 import { ENTRA_RISK_FINDING_ID_PREFIX } from "./responseSchema.js";
+import { ENTRA_RISK_FINDING_REASON } from "./ruleFindingReasons.js";
 import type { Finding, ForensicEvent, InvestigationState } from "./stateTypes.js";
 
 /** The analyst's scope window (scope.ts), by shape: the importer layer cannot import it. */
@@ -211,8 +212,7 @@ function leadFinding(a: EntraAccountRisk, seen: EntraRiskRow, timestamp: string)
     id: entraRiskFindingId(a.account),
     severity: "Medium",
     confidence: 40,
-    confidenceReason:
-      "Microsoft's risk rating from an Entra ID Protection export; nothing in this case confirms or clears it.",
+    confidenceReason: ENTRA_RISK_FINDING_REASON,
     title,
     description:
       `Entra ID Protection marks ${a.account} as ${a.state} (${a.level}) inside the case window, and no ` +
