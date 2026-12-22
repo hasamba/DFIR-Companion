@@ -315,7 +315,7 @@ describe("createAuditExporter — enabling forwards only what happens next", () 
       cursors,
       activity: fakeActivity(entries),
       listCaseIds: async () => Object.keys(entries),
-      transport: { fetchFn: fetchFn as never, syslogSend: async () => {}, hostname: "h" },
+      transport: { fetchFn: fetchFn, syslogSend: async () => {}, hostname: "h" },
     });
     await exporter.seed(destination.id);
     entries["case-1"].push(entry("e3"));
