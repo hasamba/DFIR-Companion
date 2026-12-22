@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **AI-agent direct uploads** — a `**` inside a location pattern no longer drops the file mask after it or widens the upload to every file (closes #3986)
 - **KEV coverage list updated** — the 2026.12.22 snapshot is reviewed and 13 more server products are on the watch list (closes #4028)
 - **Flaky cloud collection resume test** — the test waits for the first job to end before it resumes (closes #4013)
-- **Routine VM extension completions** — a completion record takes its own start record's grade instead of always Medium (closes #4014)
+- **Routine VM extension completions** — a completion record takes the grade of its own operation's start record instead of always Medium; a failed one keeps its own row in the AI prompt (closes #4014)
 - **Defender for Cloud alerts keep their name and VM** — Azure Activity Log alert rows import as their own High or Medium events, and a rejected Run Command keeps its script text (closes #4006)
 
 ### Added
@@ -52,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Collection-time rows are not incident activity** — MES snapshot rows and the collector's own PowerShell transcript no longer set the busiest period, a second wave or a dwell gap, and the collecting machine is not proposed for collection (closes #4007)
-- **Synthesis sends an extension write's start row** — a completion row with no caller address now hands its seat to the start row, which states the completion time and outcome (closes #4009)
+- **Synthesis sends an extension write's start row** — a successful completion row with no caller address now hands its seat to the start row, which states the completion time and outcome (closes #4009)
 - **App sign-in right after a new secret is graded** — a secret or certificate sign-in from an address new for the app, within 24 hours of the credential add, is Medium (High for an attacker address) and names the add (closes #4008)
 - **Request item limit** — a request with more than 250,000 list items is refused before it can exhaust memory; evidence imports and `/push` are exempt.
 - **Server package security updates** — 12 packages with known holes updated, including `cross-spawn` and `proxy-addr`.
