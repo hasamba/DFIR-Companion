@@ -1,4 +1,5 @@
 import { flagContradictedAnswers } from "../answerContradiction.js";
+import { backfillEntraRiskLeads, stampEntraRisk } from "../entraRisk.js";
 import { applyBurstGapQuestions } from "../burstGapQuestions.js";
 import type { CollectionInventory } from "../collectionInventory.js";
 import type { MainSourceResult } from "../caseMainSource.js";
@@ -38,6 +39,7 @@ import {
 import { autoFindingSupport, coveredEventIds, dropAutoCoveredByDismissal } from "./groupedCitation.js";
 import { recoverProseCitations, type ProseRecovery } from "./findingCitations.js";
 import { inheritPriorCitations, type CitationCarry } from "./synthesisCitationCarry.js";
+import type { ScopeWindow } from "../scope.js";
 import type { SourceTrustMap } from "../sourceTrust.js";
 import type { StateStore } from "../stateStore.js";
 import type { ForensicEvent, InvestigationQuestion, InvestigationState } from "../stateTypes.js";
@@ -174,8 +176,11 @@ export interface DeltaFoldInput {
   cloudOnly?: boolean;
   /** The case's main evidence source (#2559): which tool the coverage backstop's steps name. */
   mainSource?: Pick<MainSourceResult, "effective">;
-  /** The case scope window's end (#3204): an empty hunt launched before it settles no negative answer. */
-  windowEnd?: string;
+  /**
+   * The case scope window. Its end (#3204): an empty hunt launched before it settles no negative
+   * answer. The window itself bounds the Entra at-risk leads (#4012).
+   */
+  scope?: ScopeWindow;
 }
 
 export interface DeltaFoldResult {
@@ -276,12 +281,15 @@ export async function foldSynthesisDelta(
   // The backfills are restricted to the events synthesis actually considered.
   const eligibleIds = new Set(scopedEvents.map((e) => e.id));
   const netted = applyBackfills(linked, scopedEvents, eligibleIds, ts, state);
+  // #4012: an account Entra rates at risk that no finding above names gets its own lead.
+  const leadInput = { scope: input.scope ?? {}, markers, prior: state.findings, timestamp: ts };
+  const withRiskLeads = backfillEntraRiskLeads(netted.state, leadInput);
   await yieldToEventLoop();
   const {
     state: pinnedQs,
     latestQuestions,
     latest,
-  } = await preservePinnedQuestions(ctx, caseId, netted.state);
+  } = await preservePinnedQuestions(ctx, caseId, withRiskLeads);
   const pinned = preserveAcceptedTechniques(state, withCloudSeedQuestions(pinnedQs, !!input.cloudOnly));
   let next = correctKeyQuestions(pinned, state, scopedEvents);
   // A grouped row that hid distinct command lines gets a system-made Key Question (#2681).
@@ -313,7 +321,7 @@ export async function foldSynthesisDelta(
       scopedEvents,
       ...(hostOf ? { hostOf } : {}),
       ...(input.mainSource ? { mainSource: input.mainSource } : {}),
-      ...(input.windowEnd ? { windowEnd: input.windowEnd } : {}),
+      ...(input.scope?.end ? { windowEnd: input.scope.end } : {}),
     });
   // A negative data-access answer resting on a permission-unknown cloud collection is not settled (#3231).
   const coverage = await loadCloudCoverageSummary(ctx.opts.cloudCoverageStore, caseId);
@@ -324,6 +332,7 @@ export async function foldSynthesisDelta(
   // Watson findings and next steps as stored now (applies and undos during the call), annotated.
   next = annotateWatsonFindings(keepWatsonItems(next, latest), disagreements, benign);
   next = dropUndoneWatsonLinks(clearWatsonStepBadges(next), state.findings);
+  next = stampEntraRisk(next, markers); // #4012: after every pass that rewrites an answer
 
   return {
     next,

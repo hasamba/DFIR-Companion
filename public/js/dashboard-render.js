@@ -44,6 +44,13 @@
     );
   }
 
+  // #4012: the Entra ID Protection risk of the accounts a finding or an answer names, set by synthesis.
+  function identityRiskHtml(item) {
+    return (item.identityRisk || [])
+      .map((l) => `<span class="identity-risk" data-safe-style="display:block;font-size:11px;color:var(--text-muted)">${esc(l)}</span>`)
+      .join("");
+  }
+
   // #3620: the collection plan and the KEV entry points read the server on EVERY render(), and ~25
   // panels call render() when their data lands — a case open put four copies of each read on the
   // wire at once, outside the page's four-lane cap, and an analyst's click waited behind them. They
@@ -218,6 +225,7 @@
                 ? questionEditHtml(q)
                 : `<span class="q-answer">${esc(q.answer || "unknown")}</span>`) +
               (typeof questionEditNoteHtml === "function" ? questionEditNoteHtml(q) : "") +
+              identityRiskHtml(q) +
               // Contradiction badge (investigation-guidance #3): the negative answer conflicts with
               // ATT&CK-tagged events in the timeline — flag it so a wrong "no" is never read as settled.
               (q.contradicted &&
@@ -500,6 +508,7 @@
               `<span class="finding-main-cell">` +
               `<span class="finding-title"><strong>${esc(f.title)}</strong>${auto}${relChip}${watsonMarkHtml("finding", f.id, f) || ""}</span>` +
               `<span class="finding-desc" title="${escAttr(f.description)}">${esc(f.description)}</span>` +
+              identityRiskHtml(f) +
               sessionCommandsLine(f, ftIds) +
               (tagPillsHtml
                 ? `<span class="finding-tagline">${tagPillsHtml}</span>`

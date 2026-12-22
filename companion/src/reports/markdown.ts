@@ -36,7 +36,7 @@ import {
 } from "./mdText.js";
 import { watsonFindingLines } from "./watsonFindingMd.js";
 import { ANALYST_ANSWER_NOTE, analystProseMd } from "./analystTextMd.js";
-import { aiAnalysisRan, findingOriginLines } from "./findingOrigin.js";
+import { answerRiskNote, aiAnalysisRan, findingOriginLines } from "./findingOrigin.js";
 import { disclaimer } from "./reportDisclaimer.js";
 import { buildAssetGraph, type AssetGraph } from "../analysis/assetGraph.js";
 import { buildEvidenceGraph, buildLateralPaths, type LateralPath } from "../analysis/evidenceGraph.js";
@@ -839,7 +839,8 @@ function investigation(
       const contra = q.contradicted?.techniques?.length
         ? ` ⚠️ contradicted by timeline (${q.contradicted.techniques.join(", ")})`
         : "";
-      const answerCell = (q.answer || "_unknown_") + (q.analystEdit ? ANALYST_ANSWER_NOTE : "") + contra;
+      const answerCell =
+        (q.answer || "_unknown_") + (q.analystEdit ? ANALYST_ANSWER_NOTE : "") + contra + answerRiskNote(q);
       // Prefer the structured collect directive (investigation-guidance #8) as the "where to find it"
       // for an open question — it names the exact host + log source to collect to answer it.
       const where = collectSummary(q.collect) || q.pointer || "—";

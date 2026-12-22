@@ -22,6 +22,7 @@ import type { LearnedPatternStore } from "../learnedPatternStore.js";
 import { loadDistinctBareHosts, type HostDuplicateDismissalStore } from "../hostDuplicateDismissals.js";
 import { buildLearnedPatternsBlock } from "../learnedPatterns.js";
 import { buildHostSpikeBlock } from "../hostSpikeLeads.js";
+import { buildEntraRiskBlock } from "../entraRisk.js";
 import { hasScope, type ScopeWindow } from "../scope.js";
 import { SEVERITY_RANK, type Finding, type ForensicEvent, type InvestigationState } from "../stateTypes.js";
 import { buildBeaconDigest, buildAttackPhaseDigest } from "../synthEvidence.js";
@@ -74,6 +75,8 @@ export interface SynthesisBlocks {
   beaconBlock: string;
   /** Hosts far busier than their peers or their own usual rate, as leads to verify. */
   hostSpikeBlock: string;
+  /** Accounts an Entra ID Protection export rates at risk (#4012). */
+  entraRiskBlock?: string;
   attackPhaseBlock: string;
   unknownsBlock: string;
   /** What this case holds per source and host, and the rules for negative answers (#1588). */
@@ -160,6 +163,8 @@ export async function buildSynthesisBlocks(
     beaconBlock: buildBeaconDigest(caseBeacons(scopedEvents, state.iocs), undefined, aliasIndex),
     // The report's host-activity spikes, over the SCOPED forensic timeline, as leads (hostSpikeLeads.ts).
     hostSpikeBlock: buildHostSpikeBlock(scopedEvents),
+    // The whole forensic timeline: a risk state can be dated after the scope window it speaks about.
+    entraRiskBlock: buildEntraRiskBlock(state.forensicTimeline, markers),
     // A hunt case (#2670) has no incident to phase: the digest would push the model toward a kill chain.
     attackPhaseBlock: preloaded.huntMode ? "" : buildAttackPhaseDigest(buildAttackPhases(scopedEvents)),
     // Known unknowns (#165): the gaps in the story (silent windows, uncovered ATT&CK phases,
@@ -403,6 +408,7 @@ function leadingBlocks(b: SynthesisBlocks): string {
     b.graphBlock +
     b.beaconBlock +
     b.hostSpikeBlock +
+    (b.entraRiskBlock ?? "") +
     b.attackPhaseBlock +
     b.unknownsBlock +
     b.collectionInventoryBlock +

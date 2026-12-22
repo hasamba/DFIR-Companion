@@ -75,6 +75,8 @@ export interface FindingCard {
   mitreTechniques: string[];
   relatedIocs: string[];
   firstSeen: string;
+  /** #4012: Entra ID Protection risk of the accounts the finding names, defanged. */
+  identityRisk?: string[];
   status: FindingStatus;
   /** "Other commands in this session" (#1594), one defanged line each. */
   sessionCommands?: string[];
@@ -168,6 +170,7 @@ function toFindingCard(f: Finding, domains: string[], keptIds: ReadonlySet<strin
     mitreTechniques: f.mitreTechniques,
     relatedIocs: f.relatedIocs,
     firstSeen: f.firstSeen,
+    identityRisk: f.identityRisk?.map((l) => defangIndicators(l, domains)),
     status: f.status,
     ...(notes.length ? { sessionCommands: notes } : {}),
     ...(origin ? { origin } : {}),
@@ -430,6 +433,7 @@ const SCRIPT = `
         el("p", { text: f.description }),
         f.sessionCommands && f.sessionCommands.length ? el("p", null, [el("b", { text: "Other commands in this session: " }), el("span", { text: f.sessionCommands.join(" | ") })]) : null,
         f.confidenceReason ? el("p", null, [el("b", { text: "Confidence reason: " }), el("span", { text: f.confidenceReason })]) : null,
+        f.identityRisk && f.identityRisk.length ? el("p", null, [el("b", { text: "Identity risk: " }), el("span", { text: f.identityRisk.join("; ") })]) : null,
         el("p", null, [el("b", { text: "MITRE: " }), el("span", { text: (f.mitreTechniques || []).join(", ") || "—" })]),
         el("p", null, [el("b", { text: "Related IOCs: " }), el("span", { text: (f.relatedIocs || []).join(", ") || "—" })]),
       ]);

@@ -1,4 +1,5 @@
 import { applyFalsePositive, falsePositiveEventIds, type FalsePositiveMarker } from "../falsePositive.js";
+import { ENTRA_RISK_FINDING_ID_PREFIX } from "../responseSchema.js";
 import { deriveSemanticKey } from "../semanticKey.js";
 import type { Finding, InvestigationState } from "../stateTypes.js";
 import { supportingEventIds } from "./synthesisMerge.js";
@@ -48,7 +49,8 @@ export function carryUnshownFindings(
 
   const candidates = prior.findings.filter((f) => {
     if (echoedIds.has(f.id) || ids.has(f.id) || f.author === "watson") return false; // Watson: watsonItems.ts
-    if (titles.has(titleKey(f))) return false;
+    // #4012: an Entra at-risk lead is re-derived every run; a carried one could outlive its reason.
+    if (f.id.startsWith(ENTRA_RISK_FINDING_ID_PREFIX) || titles.has(titleKey(f))) return false;
     const key = semanticOf(f);
     return !(key && keys.has(key));
   });
