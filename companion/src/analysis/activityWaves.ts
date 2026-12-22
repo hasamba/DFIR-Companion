@@ -15,6 +15,7 @@ import {
   collectionClosesSilence,
   severeAssetsOf,
 } from "./gapEdgeClass.js";
+import { withoutCollectionTimeRows } from "./collectionTimeRows.js";
 import { hostHistoryIds } from "./gapHostHistory.js";
 import { crossScopeInterval, scopeSetBoundaryLabel, severeCloudScopesOf } from "./gapScope.js";
 
@@ -275,10 +276,12 @@ export function detectGapsWithWaves(
   gapOpts?: GapOptions,
   waveOpts?: WaveOptions,
 ): { gaps: TimelineGap[]; pattern: WavePattern | null } {
-  const raw = detectTimelineGaps(events, gapOpts);
-  const pattern = detectActivityWaves(events, raw, waveOpts ?? waveEnvOptions());
-  const history = hostHistoryIds(events, gapOpts?.hostHistory);
-  const classified = classifyGapEdges(markWaveBoundaries(raw, pattern), events, pattern, history);
+  // Rows dated at collection are not activity: they make no wave and no gap (#4007).
+  const rows = withoutCollectionTimeRows(events);
+  const raw = detectTimelineGaps(rows, gapOpts);
+  const pattern = detectActivityWaves(rows, raw, waveOpts ?? waveEnvOptions());
+  const history = hostHistoryIds(rows, gapOpts?.hostHistory);
+  const classified = classifyGapEdges(markWaveBoundaries(raw, pattern), rows, pattern, history);
   return { gaps: classified.filter((g) => !g.provisioningEdges && !g.hostHistory), pattern };
 }
 

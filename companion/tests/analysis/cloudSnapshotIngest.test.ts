@@ -11,6 +11,7 @@ import { CloudRecordStore } from "../../src/analysis/cloudRecordStore.js";
 import { createImportIngest, type ImportIngestDeps } from "../../src/composition/importIngest.js";
 import { ImportLock } from "../../src/analysis/importLock.js";
 import type { InvestigationState } from "../../src/analysis/stateTypes.js";
+import { isSnapshotRow } from "../../src/analysis/collectionTimeRows.js";
 import {
   ImportUndoStore,
   applyRedo,
@@ -136,6 +137,8 @@ describe("snapshot import — observations, idempotence, order (#2305)", () => {
     const fwd = rows.find((e) => e.description.includes("x@example.net"));
     expect(fwd?.severity).toBe("High");
     expect(fwd?.mitreTechniques).toContain("T1114.003");
+    // #4007: the merged rows still read as dated at collection.
+    expect(rows.every(isSnapshotRow)).toBe(true);
   });
 
   it("re-importing an unchanged snapshot adds 0 events — same file, and a copy with no file-name time", async () => {

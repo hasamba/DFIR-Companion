@@ -13,6 +13,7 @@
 // label set are exported, so a source classifier can call or replace them without re-deriving them.
 // Pure, no I/O.
 
+import { collectionHostKey, collectorRunHosts } from "./collectionTimeRows.js";
 import { CLOUD_AUDIT_RE, isGeneratedCoverageRow } from "./cloudMetadataAccess.js";
 import type { ForensicEvent } from "./stateTypes.js";
 
@@ -55,12 +56,17 @@ export interface CloudOnlyInput {
   hosts?: readonly string[];
 }
 
-/** No host, at least one cloud row, no host telemetry. The generated coverage row is ignored. */
+/**
+ * No host, at least one cloud row, no host telemetry. The generated coverage row and the rows of the
+ * collecting machine's own run (#4007) are ignored.
+ */
 export function isCloudOnlyCase({ events, hosts = [] }: CloudOnlyInput): boolean {
   if (hosts.length) return false;
   let cloud = false;
+  const collectors = collectorRunHosts(events);
   for (const e of events) {
     if (isGeneratedCoverageRow(e)) continue;
+    if (collectors.size && collectors.has(collectionHostKey(e.asset))) continue;
     if (hasHostTelemetry(e)) return false;
     if (!cloud && hasCloudProvenance(e)) cloud = true;
   }
