@@ -8,6 +8,7 @@ import { annotateSightingsWithLabIntel, upsertLabIntel } from "../labIntel.js";
 import { mergeHostRenameRecords } from "../hostRenameRecord.js";
 import { carryHostRenames } from "../hostRenameCarry.js";
 import { nameCallers } from "../principalNameCarry.js";
+import { labelNamedAddresses } from "../namedLocationCarry.js";
 import { recordEventAliases } from "../eventAliases.js";
 import { remapAbsorbedEventIds } from "../absorbedCitations.js";
 import { concurrentRejections } from "../rejectedTechniques.js";
@@ -189,7 +190,9 @@ export function mergeConcurrentAdditions(
   // included: synthesis never writes names (a model delta cannot carry them), and a union with the
   // snapshot would bring back a name an Undo took away while the model was thinking.
   const principalNames = latest.principalNames ?? [];
-  const { principalNames: _snapshotNames, ...nextWithoutNames } = next;
+  // Named locations likewise (#4011): the latest ledger is authoritative.
+  const namedLocations = latest.namedLocations ?? [];
+  const { principalNames: _snapshotNames, namedLocations: _snapshotLocations, ...nextWithoutNames } = next;
   const renamed = carryHostRenames(
     annotateSightingsWithLabIntel({
       ...nextWithoutNames,
@@ -221,9 +224,10 @@ export function mergeConcurrentAdditions(
       // The correlation lineage an import recorded while synthesis ran is kept (#1715): it only grows.
       ...mergedLineage(next, latest),
       ...(principalNames.length ? { principalNames } : {}),
+      ...(namedLocations.length ? { namedLocations } : {}),
     }),
   ).state;
-  const merged = nameCallers(renamed).state;
+  const merged = labelNamedAddresses(nameCallers(renamed).state);
   // A technique removal the analyst accepted or reversed while synthesis ran is kept (#1742). Watson
   // findings, next steps and Watson-marked events applied or undone meanwhile: the store's copy wins.
   return keepWatsonItems(

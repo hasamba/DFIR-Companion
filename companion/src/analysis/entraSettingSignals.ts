@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Severity } from "./stateTypes.js";
 import type { EntraAuditRecord, EntraProp, EntraTarget } from "./entraAuditRecord.js";
 import { additionalDetailUpdates, parseLicence, type Licence } from "./entraLicenceDetail.js";
+import { gradeNamedLocationChange, namedLocationChange } from "./entraNamedLocation.js";
 
 // Entra directory changes graded by the property delta the record itself holds (#2604). The
 // operation name says nothing ("Update user" is the most common change in any tenant), so only a
@@ -192,12 +193,37 @@ function signal(r: EntraAuditRecord, g: Group, x: Reading): EntraSettingSignal {
   };
 }
 
+// A named-location change (#4011) keeps its own grade on an attempt that did not loosen anything.
+function namedLocationSignal(
+  r: EntraAuditRecord,
+  x: ReturnType<typeof gradeNamedLocationChange>,
+): EntraSettingSignal {
+  const attempted = r.outcome !== "success";
+  const { record, id } = x.change;
+  return {
+    posture: attempted ? `attempted to ${x.infinitive}` : x.posture,
+    object: x.object,
+    words: x.words,
+    qualifiers: attempted ? [ATTEMPT_NOTE] : [],
+    severity: x.severity,
+    mitre: attempted ? [] : x.mitre,
+    aggKey:
+      `entra-setting|${r.tenant}|${r.operation}|${r.outcome}|${r.initiator.id || r.initiator.appId || r.initiator.upn}|${record.key}|${digest(JSON.stringify([record.before, record.after]))}`.toLowerCase(),
+    subject: { id: "", name: "" },
+    resource: { id: "", name: "", api: "" },
+    role: null,
+    target: { kind: "other", id, name: (record.after ?? record.before)?.name ?? "" },
+  };
+}
+
 /** Every graded setting change one Entra audit record establishes; empty when none does. */
 export function decodeEntraSettingSignals(
   r: EntraAuditRecord,
   rec: Record<string, unknown>,
 ): EntraSettingSignal[] {
   const op = r.operation.toLowerCase();
+  const location = namedLocationChange(r, rec);
+  if (location) return [namedLocationSignal(r, gradeNamedLocationChange(location))];
   if (!["update user", "change user license", "update authorization policy"].includes(op)) return [];
   // The additionalDetails licence detail is record-level: a UAL record names one target.
   const details =
