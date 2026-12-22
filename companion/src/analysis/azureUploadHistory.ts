@@ -20,6 +20,7 @@ export const AZURE_IP_KEYS = [
 ];
 export const AZURE_TIME_KEYS = ["eventTimestamp", "time", "TimeGenerated", "timeStamp"];
 export const AZURE_RESOURCE_KEYS = ["resourceId", "ResourceId", "resourceGroupName", "ResourceGroup"];
+const AZURE_STATUS_KEYS = ["status.value", "status", "ActivityStatusValue", "resultType", "ResultType"];
 const CALLER_KEYS = ["caller", "Caller", "identity.claims.name"];
 const KEY_VAULT_RE = /\/microsoft\.keyvault\/vaults\//i;
 const AZURE_CALL_ID_KEYS = ["correlationId", "CorrelationId", "operationId", "OperationId"];
@@ -33,7 +34,7 @@ function pick(rec: Row, keys: string[]): string {
   return "";
 }
 
-/** The caller, IP, time and call id of one Azure record — what the extension-write check reads. */
+/** The caller, IP, time, call id and outcome of one Azure record — what the extension-write check reads. */
 export function azureSighting(rec: Row): AzureCallSighting {
   return {
     caller: pick(rec, CALLER_KEYS),
@@ -42,6 +43,7 @@ export function azureSighting(rec: Row): AzureCallSighting {
     callId: pick(rec, AZURE_CALL_ID_KEYS),
     op: pick(rec, AZURE_OP_KEYS),
     resource: pick(rec, AZURE_RESOURCE_KEYS),
+    failed: /fail/i.test(pick(rec, AZURE_STATUS_KEYS)),
   };
 }
 

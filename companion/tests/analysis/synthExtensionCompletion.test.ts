@@ -201,3 +201,100 @@ describe("pairExtensionCompletions (#4009)", () => {
     expect(paired(start({ op }), done({ op }))).toEqual([]);
   });
 });
+
+// #4014: repeated routine installs stay merged — one start row and one completion row with counts.
+describe("pairing merged rows of repeated installs (#4014)", () => {
+  const rowsOf = (records: Record<string, unknown>[]): ForensicEvent[] =>
+    parseCloudActivity(JSON.stringify(records)).events.map((row, i) => ({
+      ...row,
+      id: `row${i}`,
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+    }));
+  const release = (day: string, o: { ip?: string; id?: string; status?: string; at?: string } = {}) => {
+    const id = o.id ?? `c-${day}`;
+    const at = o.at ?? "10";
+    return [
+      { ...record({ time: `2026-04-${day}T${at}:00:00Z`, ip: o.ip ?? "198.51.100.7" }), correlationId: id },
+      {
+        ...record({ time: `2026-04-${day}T${at}:05:00Z`, status: o.status ?? "Succeeded" }),
+        correlationId: id,
+      },
+    ];
+  };
+  const byId = (rows: ForensicEvent[]) => new Map(rows.map((r) => [r.id, r]));
+  /** [completion, start] as "severity count first-day" strings. */
+  const pairsOf = (rows: ForensicEvent[]): string[][] => {
+    const map = byId(rows);
+    const say = (e: ForensicEvent) => `${e.severity} x${e.count ?? 1} ${e.timestamp.slice(8, 10)}`;
+    return [...pairExtensionCompletions(rows)]
+      .map(([done, start]) => [say(map.get(done) as ForensicEvent), say(start)])
+      .sort();
+  };
+
+  it("pairs every completion row of three releases, in both record orders", () => {
+    const records = [...release("01"), ...release("03"), ...release("05")];
+    for (const list of [records, [...records].reverse()]) {
+      const rows = rowsOf(list);
+      expect(rows).toHaveLength(4);
+      expect(pairsOf(rows)).toEqual([
+        ["Low x2 03", "Low x2 03"],
+        ["Medium x1 01", "Medium x1 01"],
+      ]);
+    }
+  });
+
+  it("keeps a suspicious call apart from the routine ones on the same extension", () => {
+    const rows = rowsOf([
+      ...release("01"),
+      ...release("03"),
+      ...release("04", { ip: "203.0.113.50" }),
+      ...release("05"),
+    ]);
+    expect(rows).toHaveLength(6);
+    expect(pairsOf(rows)).toEqual([
+      ["Low x2 03", "Low x2 03"],
+      ["Medium x1 01", "Medium x1 01"],
+      ["Medium x1 04", "Medium x1 04"],
+    ]);
+  });
+
+  it("never swaps a suspicious completion for a routine start minutes away", () => {
+    const rows = rowsOf([
+      ...release("01"),
+      ...release("03"),
+      ...release("03", { ip: "203.0.113.50", id: "c-bad", at: "10" }),
+    ]);
+    const map = byId(rows);
+    expect(pairExtensionCompletions(rows).size).toBe(3);
+    for (const [done, start] of pairExtensionCompletions(rows)) {
+      const from = start.canonical?.network?.source?.address as string;
+      expect(map.get(done)?.description).toContain(`call started from ${from}`);
+      expect(start.severity).toBe(map.get(done)?.severity);
+    }
+  });
+
+  it("pairs the successful completions when the last release failed", () => {
+    const rows = rowsOf([
+      ...release("01"),
+      ...release("03"),
+      ...release("05"),
+      ...release("07", { status: "Failed" }),
+    ]);
+    // The failed completion (Medium) stays on its own row; the start row also counts its start.
+    expect(pairsOf(rows)).toEqual([
+      ["Low x2 03", "Low x3 03"],
+      ["Medium x1 01", "Medium x1 01"],
+    ]);
+  });
+
+  it("does not pair a completion more than two hours after the last start", () => {
+    const rows = rowsOf([...release("01"), ...release("03"), ...release("05")]);
+    const late = rows.map((r) =>
+      r.severity === "Low" && !r.canonical?.network?.source?.address
+        ? { ...r, endTimestamp: "2026-04-05T13:00:00Z" }
+        : r,
+    );
+    expect(pairsOf(late)).toEqual([["Medium x1 01", "Medium x1 01"]]);
+  });
+});

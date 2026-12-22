@@ -25,14 +25,13 @@ import { VMSS_MEMBER_RESOURCE_ID } from "./azureVmssComputeState.js";
 import { AZURE_RUN_COMMAND_RE } from "./azureComputeState.js";
 import { mapAzureDefenderAlert } from "./azureDefenderAlert.js";
 import { azureFailedScript } from "./azureRunCommandScript.js";
-import { AZURE_VM_EXTENSION_WRITE_RE, extensionTarget } from "./azureVmExtension.js";
+import { AZURE_VM_EXTENSION_WRITE_RE, extensionSource, extensionTarget } from "./azureVmExtension.js";
 import {
   azureKeyVaultSightings,
   azureSighting,
   createAzureUploadHistory,
   type AzureUploadHistory,
 } from "./azureUploadHistory.js";
-import { isFirstPartySecurityCaller } from "./azureCallerNetwork.js";
 import { keyVaultFacts, keyVaultNoveltyWords, keyVaultReadNovelty } from "./azureKeyVaultRead.js";
 import { gcpComputeLifecycles, GCP_COMPUTE_MAX } from "./gcpCompute.js";
 import { classifyAzureFailure, decodeAzureLogging } from "./loggingChangeCloud.js";
@@ -251,13 +250,6 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
 
 // ───────────────────────────── Azure ─────────────────────────────
 
-function extensionNoveltyWords(ip: string, seenBefore: boolean): string {
-  if (!ip) return " — no caller IP to compare with this caller's usual source";
-  return seenBefore
-    ? ` — ${ip} is not this caller's usual address in this upload (first extension write from it)`
-    : ` — first time this caller is seen from ${ip} in this upload`;
-}
-
 /** A caller, a token's claims, or a Key Vault resource — the only records the history keeps. */
 function mayHoldHistory(rec: Row): boolean {
   for (const k in rec) {
@@ -341,19 +333,14 @@ function mapAzure(
   // #3707/#3827: an extension write from an IP that is not this caller's usual one is Medium.
   const extWrite = AZURE_VM_EXTENSION_WRITE_RE.test(op);
   const sighting = extWrite || vault ? azureSighting(rec) : null; // only the two checks read it
-  // #3836: Microsoft's first-party security provider rolls an agent out from rotating addresses, so
-  // its application id (never its display name) keeps the write Low.
-  const newSource =
-    !!sighting &&
-    extWrite &&
-    !isFirstPartySecurityCaller(sighting.caller) &&
-    !history?.callers.familiar(sighting);
+  // #4014: a completion record has no address, so it takes the verdict of its own call's start.
+  const ext = extWrite && sighting ? extensionSource(sighting, history?.callers) : null;
   // #3827: a workload identity reading secrets from an unusual network or with an unusual client.
   const kvNovel =
     vault &&
     sighting &&
     keyVaultReadNovelty(vault, op, azureKeyVaultSightings(rec, sighting), history?.keyVault);
-  if (newSource || kvNovel) severity = worst(severity, "Medium");
+  if (ext?.newSource || kvNovel) severity = worst(severity, "Medium");
   if (kvNovel) mitre.push("T1555.006");
 
   const shortRes = extWrite ? extensionTarget(resource) : resource.split("/").slice(-2).join("/");
@@ -398,8 +385,7 @@ function mapAzure(
   else if (roleGrant?.titleSuffix) description += roleGrant.titleSuffix;
   else if (vault) description += ` on vault ${vault.vault}${vault.secret ? `, secret ${vault.secret}` : ""}`;
   else if (shortRes && !logging) description += ` on ${shortRes}`;
-  if (newSource && sighting)
-    description += extensionNoveltyWords(ip, history?.callers.seenBefore(sighting) ?? false);
+  if (ext) description += ext.words;
   if (kvNovel && vault) description += keyVaultNoveltyWords(kvNovel, ip, vault.client);
   if (failed) description += ` [${status}]`;
   // A logging row goes through the logging renderer: every slot neutralised, the qualifiers reserved.
@@ -434,7 +420,7 @@ function mapAzure(
     // it, listings of DIFFERENT storage accounts by the same caller/IP collapse into one row, and
     // the key→read correlator can only ever see the first account.
     aggKey: boundedAggKey(
-      `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}${script ? `|${script.key}` : ""}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${extWrite ? `|ext:${resource}|${newSource ? "new" : "usual"}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}` : ""}`.toLowerCase(),
+      `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}${script ? `|${script.key}` : ""}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${ext ? `|ext:${resource}|${ext.keyPart}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}` : ""}`.toLowerCase(),
     ),
     sources: ["Azure Activity"],
     ...(logging

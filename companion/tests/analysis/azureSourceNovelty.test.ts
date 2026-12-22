@@ -289,3 +289,141 @@ describe("VM extension rollout from a rotating address pool (#3836)", () => {
     expect(rows[0].severity).toBe("Low");
   });
 });
+
+// #4014: a completion record has no caller address. It takes the grade of its own call's start.
+describe("VM extension write: the completion record (#4014)", () => {
+  const TARGET = `${VM}/extensions/Agent`;
+  const SCOPE = { resourceId: TARGET };
+  const start = (day: string, id: string, ip = USUAL, over: object = {}) =>
+    activity(EXT, `2026-04-${day}T10:00:00Z`, ip, id, { ...SCOPE, status: { value: "Started" }, ...over });
+  const done = (day: string, id: string, over: object = {}, time = "10:05") =>
+    activity(EXT, `2026-04-${day}T${time}:00Z`, "", id, { ...SCOPE, httpRequest: undefined, ...over });
+  /** The completion rows, unaggregated, in time order. */
+  const completions = (records: object[]) =>
+    parseCloudActivity(JSON.stringify(records), { aggregate: false })
+      .events.filter((e) => !e.canonical?.network?.source?.address)
+      .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  const grades = (records: object[]) => completions(records).map((e) => e.severity);
+  const issue = [start("01", "c-1"), done("01", "c-1"), start("03", "c-2"), done("03", "c-2")];
+
+  it("takes the grade of its own start, in either record order, in four rows", () => {
+    for (const records of [issue, [...issue].reverse()]) {
+      const rows = parseCloudActivity(JSON.stringify(records)).events.sort((a, b) =>
+        a.timestamp.localeCompare(b.timestamp),
+      );
+      expect(rows.map((r) => r.severity)).toEqual(["Medium", "Medium", "Low", "Low"]);
+      expect(rows[3].description).toContain(`call started from ${USUAL}`);
+      expect(rows[3].description).not.toContain("no caller IP");
+    }
+  });
+
+  it("keeps repeated routine completions on one row with a count", () => {
+    const records = [...issue, start("05", "c-3"), done("05", "c-3")];
+    const rows = parseCloudActivity(JSON.stringify(records)).events;
+    expect(rows.map((r) => [r.severity, r.count ?? 1]).sort()).toEqual([
+      ["Low", 2],
+      ["Low", 2],
+      ["Medium", 1],
+      ["Medium", 1],
+    ]);
+  });
+
+  it("never merges a suspicious call with the routine ones on the same extension", () => {
+    const records = [
+      ...issue,
+      start("04", "c-bad", OTHER),
+      done("04", "c-bad"),
+      start("05", "c-3"),
+      done("05", "c-3"),
+      start("07", "c-4"),
+      done("07", "c-4"),
+    ];
+    for (const list of [records, [...records].reverse()]) {
+      const rows = parseCloudActivity(JSON.stringify(list)).events.filter(
+        (e) => !e.canonical?.network?.source?.address,
+      );
+      const seen = rows.map((r) => [r.severity, r.count ?? 1, r.description.includes(OTHER)]).sort();
+      expect(seen).toEqual([
+        ["Low", 3, false],
+        ["Medium", 1, false],
+        ["Medium", 1, true],
+      ]);
+    }
+  });
+
+  it.each([
+    ["no start in the upload", [done("03", "c-2")]],
+    ["no correlation id", [start("03", ""), done("03", "")]],
+    ["another correlation id", [start("03", "c-9"), done("03", "c-2")]],
+    [
+      "another VM",
+      [start("03", "c-2", USUAL, { resourceId: TARGET.replace("syn-01", "syn-02") }), done("03", "c-2")],
+    ],
+    ["another extension", [start("03", "c-2", USUAL, { resourceId: `${TARGET}2` }), done("03", "c-2")]],
+    ["another caller", [start("03", "c-2", USUAL, { caller: "other-app" }), done("03", "c-2")]],
+    ["a start more than two hours before", [start("03", "c-2"), done("03", "c-2", {}, "12:01")]],
+    ["a start after the completion", [start("03", "c-2"), done("03", "c-2", {}, "09:59")]],
+  ])("stays Medium with %s", (_name, records) => {
+    const [row] = completions([start("01", "c-1"), ...records]);
+    expect(row.severity).toBe("Medium");
+    expect(row.description).toContain("no caller IP to compare");
+  });
+
+  it("stays Medium and on its own row when it failed", () => {
+    const failed = done("05", "c-3", { status: { value: "Failed" } });
+    const records = [...issue, start("05", "c-3"), failed];
+    const rows = parseCloudActivity(JSON.stringify(records)).events.filter((e) =>
+      /\[Failed\]/.test(e.description),
+    );
+    expect(rows.map((r) => [r.severity, r.count ?? 1])).toEqual([["Medium", 1]]);
+    expect(rows[0].description).toContain(`call started from ${USUAL}`);
+  });
+
+  it.each([
+    ["from a new network", start("03", "c-2", OTHER)],
+    ["that failed", start("03", "c-2", USUAL, { status: { value: "Failed" } })],
+  ])("is not lowered when one of the call's starts is %s", (_name, bad) => {
+    const good = start("03", "c-2");
+    for (const pair of [
+      [good, bad],
+      [bad, good],
+    ]) {
+      const rows = completions([start("01", "c-1"), ...pair, done("03", "c-2")]);
+      expect(rows.map((r) => r.severity)).toEqual(["Medium"]);
+    }
+  });
+
+  it("reads the diagnostic-settings shape", () => {
+    const pt1h = (day: string, minute: string, type: string, ip?: string) => ({
+      time: `2026-04-${day}T10:${minute}:00Z`,
+      resourceId: TARGET.toUpperCase(),
+      operationName: EXT.toUpperCase(),
+      category: "Administrative",
+      resultType: type,
+      correlationId: `pt-${day}`,
+      ...(ip ? { callerIpAddress: ip } : {}),
+      identity: { claims: { appid: APP } },
+    });
+    const records = [
+      pt1h("01", "00", "Start", USUAL),
+      pt1h("01", "05", "Success"),
+      pt1h("03", "00", "Start", USUAL),
+      pt1h("03", "05", "Success"),
+    ];
+    expect(grades(records)).toEqual(["Medium", "Low"]);
+  });
+
+  it("finds its start in another batch of a streamed import, in either order", () => {
+    const provider = streamProvider("cloud");
+    for (const batches of [
+      [issue.slice(0, 3), issue.slice(3)],
+      [issue.slice(3), issue.slice(0, 3)],
+    ]) {
+      const learner = provider.preliminary!({});
+      for (const batch of batches) learner.add!(batch as Record<string, unknown>[]);
+      const pre = learner.finish();
+      const mapped = provider.map([done("03", "c-2") as Record<string, unknown>], { base: 1 }, pre).mapped;
+      expect(mapped.map((m) => m.severity)).toEqual(["Low"]);
+    }
+  });
+});

@@ -9,12 +9,23 @@
 // in the upload, a day or more before, or the address of an earlier extension write. "Earlier record
 // of this upload" is the history available at import time: a case-wide history is not kept (user
 // decision, 2026-12-17). A call's own lifecycle records (same correlation id) never count as history.
+//
+// A completion record has no caller address (#4014). It takes the grade of its own call's start: a
+// record of this upload with an address and the same correlation id, operation, full resource id and
+// caller, 0 to COMPLETION_WINDOW_MS earlier. The id alone is not enough — one template deployment
+// gives many writes one id. No such start (no id, or the start is only in another upload): Medium.
 
-import { addressNetwork } from "./azureCallerNetwork.js";
+import { addressNetwork, isFirstPartySecurityCaller } from "./azureCallerNetwork.js";
 import { createSourceHistory, type SourceSighting } from "./azureSourceHistory.js";
 
 /** The operation, on a VM or a scale set. Matched against the lowercased operation name. */
 export const AZURE_VM_EXTENSION_WRITE_RE = /virtualmachine(?:scaleset)?s\/extensions\/write$/i;
+
+/** An extension may run for 90 minutes before Azure times it out; the rest is slack. */
+export const COMPLETION_WINDOW_MS = 2 * 3_600_000;
+
+/** More address records than this on one call: no start is picked, so the completion stays Medium. */
+const MAX_STARTS_PER_CALL = 64;
 
 /** The fields of one Azure record this check reads, as the importer extracted them. */
 export interface AzureCallSighting {
@@ -26,6 +37,8 @@ export interface AzureCallSighting {
   callId: string;
   op: string;
   resource: string;
+  /** The record states a failure. */
+  failed?: boolean;
 }
 
 const EXT_MARK = "extension-write";
@@ -51,17 +64,105 @@ export interface CallerHistory {
   familiar(s: AzureCallSighting): boolean;
   /** True when the caller used this IP on any earlier, different call. */
   seenBefore(s: AzureCallSighting): boolean;
+  /** The start records (with an address) of this record's own call, within the window before it. */
+  startsOf(s: AzureCallSighting): AzureCallSighting[];
+}
+
+/** One write call on one target by one caller; null without a correlation id or a caller. */
+function writeCallKey(s: AzureCallSighting): string | null {
+  if (!s.callId || !s.caller.trim() || !AZURE_VM_EXTENSION_WRITE_RE.test(s.op)) return null;
+  return [s.callId, s.op, s.resource, s.caller].map((v) => v.trim().toLowerCase()).join("\u0000");
+}
+
+function createStartIndex() {
+  // Value: the call's address records by time, address and outcome; null once over the bound.
+  const calls = new Map<string, Map<string, AzureCallSighting> | null>();
+  return {
+    add(s: AzureCallSighting): void {
+      const key = s.ip ? writeCallKey(s) : null;
+      if (key === null) return;
+      const starts = calls.has(key) ? calls.get(key) : new Map<string, AzureCallSighting>();
+      if (!starts) return;
+      starts.set(`${s.time}|${s.ip}|${!!s.failed}`, s);
+      calls.set(key, starts.size > MAX_STARTS_PER_CALL ? null : starts);
+    },
+    startsOf(s: AzureCallSighting): AzureCallSighting[] {
+      const key = writeCallKey(s);
+      const done = Date.parse(s.time);
+      const starts = key === null ? undefined : calls.get(key);
+      return [...(starts?.values() ?? [])].filter((start) => {
+        const gap = done - Date.parse(start.time);
+        return gap >= 0 && gap <= COMPLETION_WINDOW_MS;
+      });
+    },
+  };
 }
 
 export function callerHistory(sightings: Iterable<AzureCallSighting> = []): CallerHistory {
   const history = createSourceHistory();
+  const index = createStartIndex();
   const out: CallerHistory = {
-    add: (s) => history.add(toSighting(s)),
+    add: (s) => {
+      history.add(toSighting(s));
+      index.add(s);
+    },
+    startsOf: (s) => index.startsOf(s),
     familiar: (s) => history.familiar(toSighting(s)),
     seenBefore: (s) => history.seenBefore(toSighting(s)),
   };
   for (const s of sightings) out.add(s);
   return out;
+}
+
+/** How one extension write's source reads: its grade, its words and its aggregation key part. */
+export interface ExtensionSource {
+  /** Not from the caller's usual source, or not shown to be: at least Medium. */
+  newSource: boolean;
+  /** What the description adds; "" when nothing. */
+  words: string;
+  /** Keeps unlike writes apart: "usual" or "new", plus the start address a completion was matched to. */
+  keyPart: string;
+}
+
+const verdict = (newSource: boolean, words: string, from = ""): ExtensionSource => ({
+  newSource,
+  words,
+  keyPart: `${newSource ? "new" : "usual"}${from ? `|from:${from}` : ""}`,
+});
+
+function noveltyWords(ip: string, seenBefore: boolean): string {
+  return seenBefore
+    ? ` — ${ip} is not this caller's usual address in this upload (first extension write from it)`
+    : ` — first time this caller is seen from ${ip} in this upload`;
+}
+
+const byTimeThenIp = (a: AzureCallSighting, b: AzureCallSighting): number =>
+  a.time.localeCompare(b.time) || a.ip.localeCompare(b.ip);
+
+export function extensionSource(s: AzureCallSighting, history?: CallerHistory): ExtensionSource {
+  // #3836: Microsoft's first-party security provider rolls an agent out from rotating addresses, so
+  // its application id (never its display name) keeps the write Low.
+  const firstParty = isFirstPartySecurityCaller(s.caller);
+  const unusual = (x: AzureCallSighting): boolean => !firstParty && !history?.familiar(x);
+  if (s.ip) {
+    const isNew = unusual(s);
+    return verdict(isNew, isNew ? noveltyWords(s.ip, history?.seenBefore(s) ?? false) : "");
+  }
+  const starts = [...(history?.startsOf(s) ?? [])].sort(byTimeThenIp);
+  if (!starts.length) {
+    const words = " — no caller IP to compare with this caller's usual source";
+    return verdict(!firstParty, firstParty ? "" : words);
+  }
+  // One suspicious start is enough: its completion is never lowered.
+  const failedStart = starts.find((x) => x.failed);
+  const unusualStart = starts.find(unusual);
+  const start = unusualStart ?? failedStart ?? starts[0];
+  const why = unusualStart
+    ? ", not this caller's usual address in this upload"
+    : failedStart
+      ? ", and that start record reports a failure"
+      : "";
+  return verdict(!!why, ` — call started from ${start.ip}${why}`, start.ip);
 }
 
 /** `<vm>/<extension>` from an extension resource id; the last two segments otherwise. */

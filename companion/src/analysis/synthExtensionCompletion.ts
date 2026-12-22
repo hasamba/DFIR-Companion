@@ -1,6 +1,6 @@
 import { SEVERITY_RANK, type ForensicEvent } from "./stateTypes.js";
 import { byEventTime } from "./forensicSort.js";
-import { AZURE_VM_EXTENSION_WRITE_RE } from "./azureVmExtension.js";
+import { AZURE_VM_EXTENSION_WRITE_RE, COMPLETION_WINDOW_MS } from "./azureVmExtension.js";
 import type { SelectionClass } from "./ai/synthSelectClass.js";
 
 /**
@@ -16,12 +16,9 @@ import type { SelectionClass } from "./ai/synthSelectClass.js";
  *
  * CONSERVATIVE, like synthExportCopies.ts: the canonical envelope carries no correlation id, so a
  * pair needs the same operation, full resource id and caller, an address on the start only, the
- * whole completion row (its records can aggregate) within COMPLETION_WINDOW_MS after it, one
+ * start address the completion names (#4014) when it names one, times that fit (isStartOf), one
  * candidate on each side, and a start graded at least as high.
  */
-
-/** An extension may run for 90 minutes before Azure times it out; the rest is slack. */
-export const COMPLETION_WINDOW_MS = 2 * 3_600_000;
 
 const lower = (s: string | undefined): string => (s ?? "").trim().toLowerCase();
 const sevRank = (e: ForensicEvent): number => (SEVERITY_RANK as Record<string, number>)[e.severity] ?? 9;
@@ -37,13 +34,30 @@ function writeKey(e: ForensicEvent): string | null {
   return Number.isNaN(Date.parse(e.timestamp)) ? null : [action, resource, caller].join("|");
 }
 
+const gradedAsHigh = (start: ForensicEvent, done: ForensicEvent): boolean => sevRank(start) <= sevRank(done);
+
 const hasAddress = (e: ForensicEvent): boolean => !!e.canonical?.network?.source?.address;
 
 const endOf = (e: ForensicEvent): string => e.endTimestamp || e.timestamp;
 
+/**
+ * Both rows can stand for repeated calls (#4014), so the times are compared end to end. The
+ * completion row never begins before the start row or ends more than the window after its last
+ * start; and it begins within the window of the first start (a later completion may be missing or
+ * on its own row) or ends at or after the last one (an earlier one may be).
+ */
 function isStartOf(start: ForensicEvent, done: ForensicEvent): boolean {
-  const from = Date.parse(start.timestamp);
-  return Date.parse(done.timestamp) >= from && Date.parse(endOf(done)) - from <= COMPLETION_WINDOW_MS;
+  const lead = Date.parse(done.timestamp) - Date.parse(start.timestamp);
+  const trail = Date.parse(endOf(done)) - Date.parse(endOf(start));
+  return lead >= 0 && trail <= COMPLETION_WINDOW_MS && (lead <= COMPLETION_WINDOW_MS || trail >= 0);
+}
+
+const STARTED_FROM_RE = /— call started from ([^\s,]+)/g;
+
+/** The start row's address is the one the completion's own words name, when they name one. */
+function fromNamedAddress(start: ForensicEvent, done: ForensicEvent): boolean {
+  const named = [...done.description.matchAll(STARTED_FROM_RE)].at(-1)?.[1];
+  return !named || named === start.canonical?.network?.source?.address;
 }
 
 /** Completion row id -> its start row, for every unambiguous pair in `events`. */
@@ -61,11 +75,14 @@ export function pairExtensionCompletions(events: readonly ForensicEvent[]): Map<
     const starts = rows.filter(hasAddress);
     const found = rows
       .filter((e) => !hasAddress(e))
-      .map((done) => ({ done, from: starts.filter((s) => isStartOf(s, done)) }));
+      .map((done) => ({ done, from: starts.filter((s) => isStartOf(s, done) && fromNamedAddress(s, done)) }));
     for (const { done, from } of found) {
       const [start] = from;
-      if (from.length !== 1 || sevRank(start) > sevRank(done)) continue;
-      if (found.filter((f) => f.from.includes(start)).length === 1) pairs.set(done.id, start);
+      if (from.length !== 1 || !gradedAsHigh(start, done)) continue;
+      // Only a completion this start could stand for competes for it: a failed one, graded above a
+      // routine start, keeps its own row and leaves the successful ones paired.
+      const rivals = found.filter((f) => f.from.includes(start) && gradedAsHigh(start, f.done));
+      if (rivals.length === 1) pairs.set(done.id, start);
     }
   }
   return pairs;
