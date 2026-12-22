@@ -5,8 +5,13 @@
 // Each adapter returns a NEW row in the Graph / UAL shape and leaves any other record untouched.
 
 import { getCI, isObject, str } from "./siemFieldPick.js";
-import { isLogAnalyticsAudit, isLogAnalyticsSignIn } from "./cloudExportDetect.js";
+import {
+  isLogAnalyticsAudit,
+  isLogAnalyticsSignIn,
+  isLogAnalyticsWorkloadSignIn,
+} from "./cloudExportDetect.js";
 import { adaptGraphAuditRecord, isGraphAuditLogRecord } from "./graphAuditRecord.js";
+import { workloadSignInStatus } from "./m365WorkloadOutcome.js";
 import { adaptAzureDiagnosticEntra, isAzureDiagnosticEntra } from "./azureDiagnosticRecord.js";
 
 type Row = Record<string, unknown>;
@@ -66,6 +71,22 @@ function adaptLogAnalytics(rec: Row, signIn: boolean): Row {
     ...row,
     ...(status ? { status } : {}),
     ...(created ? { createdDateTime: created } : {}),
+  };
+}
+
+// A service principal / managed identity row (#4023). Its `ResourceId` is the ARM path of the log,
+// not the resource application (that is `ResourceIdentity`); the tenant is `AADTenantId`, never
+// `TenantId`, which is the Log Analytics workspace.
+function adaptLogAnalyticsWorkload(rec: Row): Row {
+  const base = adaptLogAnalytics(rec, true);
+  const row = Object.fromEntries(Object.entries(base).filter(([k]) => k.toLowerCase() !== "resourceid"));
+  const resource = str(getCI(rec, "ResourceIdentity")).trim();
+  const tenant = str(getCI(rec, "ResourceTenantId")).trim() || str(getCI(rec, "AADTenantId")).trim();
+  return {
+    ...row,
+    status: workloadSignInStatus(graphKeys(rec).status, rec),
+    ...(resource ? { resourceId: resource } : {}),
+    ...(tenant ? { resourceTenantId: tenant } : {}),
   };
 }
 
@@ -213,6 +234,7 @@ function isUndated(rec: Row, order: DateOrder | null): boolean {
 export function adaptM365ExportRow(rec: Row, order: DateOrder | null = null): Row {
   if (getCI(rec, "TimeGenerated") !== undefined) {
     if (isLogAnalyticsSignIn(rec)) return adaptLogAnalytics(rec, true);
+    if (isLogAnalyticsWorkloadSignIn(rec)) return adaptLogAnalyticsWorkload(rec);
     if (isLogAnalyticsAudit(rec)) return adaptLogAnalytics(rec, false);
   }
   if (isGraphAuditLogRecord(rec)) return adaptGraphAuditRecord(rec);

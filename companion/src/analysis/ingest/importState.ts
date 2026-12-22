@@ -361,6 +361,8 @@ export interface CrossUploadSprayResult {
   // them. Non-empty only when that condition holds, so a caller can fold it into the timeline
   // note it already emits; empty string otherwise.
   retentionNote: string;
+  /** The stored history read was capped, so its oldest sign-ins were not matched (#4018). */
+  truncated: boolean;
 }
 
 export async function crossUploadSprayRows(
@@ -374,11 +376,11 @@ export async function crossUploadSprayRows(
   observations?: ReadonlyArray<Omit<StoredAuthObservation, "importBatch">>,
 ): Promise<CrossUploadSprayResult> {
   const store = ctx.opts.authObservationStore;
-  if (!store) return { events: [], retentionNote: "" };
+  if (!store) return { events: [], retentionNote: "", truncated: false };
   const stamped = observations?.map((o) => ({ ...o, importBatch: opts.idPrefix }));
   if (!sprayCandidates.length) {
     if (stamped?.length) await store.append(caseId, stamped);
-    return { events: [], retentionNote: "" };
+    return { events: [], retentionNote: "", truncated: false };
   }
 
   const withBatch: SprayCandidate[] = sprayCandidates.map((c) => ({ ...c, importBatch: opts.idPrefix }));
@@ -468,5 +470,5 @@ export async function crossUploadSprayRows(
   }));
   await store.append(caseId, stamped ?? toStore);
 
-  return { events: crossRows, retentionNote };
+  return { events: crossRows, retentionNote, truncated };
 }

@@ -7,6 +7,7 @@
 // Pure-ish + testable: the only impurity is the provider's own probe() (already injectable
 // via the provider's fetchFn) and the clock, which is injected.
 
+import { redactTextSecrets } from "../analysis/destinationFacts.js";
 import type { EnrichmentProvider } from "./provider.js";
 
 export interface ProviderHealth {
@@ -56,7 +57,9 @@ export class ProviderHealthCache {
         health = {
           ok: false,
           checkedAt: this.monotonic(),
-          detail: err instanceof Error ? err.message : String(err),
+          // A failed probe can echo the provider address, sign-in included; redacted here, where it
+          // is stored, so the log, the status route and the skip line all read the clean text (#4033).
+          detail: redactTextSecrets(err instanceof Error ? err.message : String(err)),
         };
       }
       this.cache.set(provider.name, health);

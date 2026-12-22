@@ -2920,6 +2920,12 @@ records each change to one, with its IP ranges, in both export shapes (#4011).
 Only changes present in the audit export are known. A location defined before the export's window,
 and never changed inside it, gets no label.
 
+**When the sign-in history is too large to read whole.** MFA fatigue, MFA skipped through a
+trusted location and sign-in after failures read the case's stored sign-ins oldest first, up to
+100,000. Past that, the newest sign-ins are not checked. Password spray reads the newest first,
+so past its limit the oldest stored sign-ins are not matched against the upload. The import note
+says so whether or not a finding row was made.
+
 ### Mailbox access and forwarding: what one record says
 
 A mailbox compromise leaves Unified Audit Log records of the Exchange workload: an inbox rule
@@ -3563,10 +3569,18 @@ The command names follow each tool's own documentation; check `Get-Help <command
   note says what was repaired to read a file: a byte-order mark removed, documents joined, or
   unreadable text skipped.
 - **Log Analytics / Microsoft Sentinel** — run the table query (`SigninLogs`,
-  `AADNonInteractiveUserSignInLogs`, `AuditLogs`, `AzureActivity`, `OfficeActivity`) and export the
+  `AADNonInteractiveUserSignInLogs`, `AADServicePrincipalSignInLogs`,
+  `AADManagedIdentitySignInLogs`, `AuditLogs`, `AzureActivity`, `OfficeActivity`) and export the
   result, or `az monitor log-analytics query --workspace <id> --analytics-query "<table> | where TimeGenerated > ago(30d)" -o json > <table>.json`.
   JSON and CSV exports of these tables are both read. In a CSV, the JSON columns (`Status`,
   `InitiatedBy`, `TargetResources`) are read too, so a sign-in grades as its Graph equivalent does.
+  A service principal or managed identity row is read when it keeps `TimeGenerated`, `ResultType`,
+  `AppId` and `ServicePrincipalId` or `ServicePrincipalName`. The outcome comes from
+  `ResultType`: a numeric code, or `Success` / `Failure` with the error code in `ResultSignature` (a
+  failure with no code still reads as failed). If the columns disagree, the row never reads as a
+  success; any other value reads as outcome unknown. The resource application comes from
+  `ResourceIdentity` and the tenant from `AADTenantId`. If you imported such rows with an earlier
+  version, import them into a new case: the same sign-ins are skipped as duplicates in the old one.
 - **Azure diagnostic settings → storage account** — download the `PT1H.json` blobs from the
   `insights-logs-<category>` container (one per hour per resource) and drop them. An Entra
   category (`SignInLogs`, `NonInteractiveUserSignInLogs`, `ServicePrincipalSignInLogs`,
@@ -3776,6 +3790,18 @@ event (sometimes an *Accepted* one too) for one management call. These are count
 entry, so a burst of calls shows as one counted row and not as two or three rows that look the
 same. A *Failed* call is always its own entry, graded Medium as before.
 
+**Azure Activity: VM extension writes.** An extension write on a VM or a scale set is graded by
+where the caller called from. It is Low when the address is usual for that caller in the same
+upload, and Medium when it is not. The completion record of a write often has no caller address.
+It then takes the grade of its own call's start record: the same correlation id, operation, full
+extension resource id and caller, up to two hours earlier. The row says *call started from* with
+that address. The completion stays Medium when the upload holds no such start record (for example,
+the start is only in an earlier file, the record has no correlation id or names only a resource
+group, or the two records state different operation ids), when a matching start is from an unusual
+address or failed, and when the completion itself failed. Repeated routine installs are counted
+together: one row for the starts and one row for the completions. A failed completion is never
+replaced by a start row in the AI prompt.
+
 **Azure Activity: caller names.** The Activity Log names a service principal (an application) by
 its id, a long GUID. When an Entra sign-in export or an Entra directory-audit export in the same
 case names that id, the Azure row shows the name in parentheses after the id:
@@ -3924,6 +3950,10 @@ decompression bomb.
 | Log Analytics export | — | `SigninLogs` (CSV) | `m365` | `m365` | works | Same columns and mapping as the JSON row. |
 | Log Analytics export | — | `AADNonInteractiveUserSignInLogs` (JSON) | `m365` | `m365` | works | As `SigninLogs` (JSON). |
 | Log Analytics export | — | `AADNonInteractiveUserSignInLogs` (CSV) | `m365` | `m365` | works | As `SigninLogs` (CSV). |
+| Log Analytics export | — | `AADServicePrincipalSignInLogs` (JSON) | `m365` | `m365` | works | Claimed by `ResultType` + `AppId` + `TimeGenerated` + a service principal id or name, with no `UserPrincipalName`. |
+| Log Analytics export | — | `AADServicePrincipalSignInLogs` (CSV) | `m365` | `m365` | works | Same columns and mapping as the JSON row. |
+| Log Analytics export | — | `AADManagedIdentitySignInLogs` (JSON) | `m365` | `m365` | works | Claimed by `ResultType` + `AppId` + `TimeGenerated` + a service principal id or name, with no `UserPrincipalName`. |
+| Log Analytics export | — | `AADManagedIdentitySignInLogs` (CSV) | `m365` | `m365` | works | Same columns and mapping as the JSON row. |
 | Log Analytics export | — | `AuditLogs` (JSON) | `m365` | `m365` | works | `ActivityDisplayName` + `InitiatedBy`/`TargetResources` claim it ahead of Azure Activity; the JSON-string columns are read. |
 | Log Analytics export | — | `AuditLogs` (CSV) | `m365` | `m365` | works | Same columns and mapping as the JSON row. |
 | Log Analytics export | — | `AzureActivity` (JSON) | `cloud` | `cloud` | works | — |

@@ -46,8 +46,9 @@ const MODEL_SCAN_MAX_BYTES = 2 * 1024 * 1024 * 1024;
  *   5 — #2912: YARA matched bytes as hex (MatchedHex + MatchedLength), not %s debris.
  *   6 — #2924: YARA coverage counts files with count(), not len() of a subquery (always 0).
  *   7 — #3976: a hit in a location the server's preservation target may lack is uploaded by the scan.
+ *   8 — #3986: `**` in a direct-upload glob keeps what follows it (the config's upload regex changed).
  */
-export const AI_AGENT_VQL_TEMPLATE_VERSION = 7;
+export const AI_AGENT_VQL_TEMPLATE_VERSION = 8;
 const SYSMON_LOG = "C:/Windows/System32/winevt/Logs/Microsoft-Windows-Sysmon%4Operational.evtx";
 
 export interface AiAgentRunOptions {
@@ -95,15 +96,21 @@ function globToRegex(glob: string): string {
 }
 
 /**
- * #3976: one case-insensitive regex matching every path a glob list can reach, `**` included (a glob
- * is cut at its first `**`, which then matches any depth). Used for the direct-upload locations.
+ * #3976: one case-insensitive regex matching every path a glob list can reach. Used for the direct-upload
+ * locations. #3986: `**` is translated where it stands, so what follows it still has to match: `**` before a
+ * slash is any number of folders (none included), a `**` at the end is anything below. A depth limit (`**6`) is
+ * not enforced. The result runs in Velociraptor (Go RE2): no lookaheads, no backreferences.
  */
 export function reachRegex(globs: string[]): string {
   if (globs.length === 0) return "^$";
-  const one = (g: string): string => {
-    const i = g.indexOf("**");
-    return i < 0 ? globToRegex(g) : `${globToRegex(g.slice(0, i))}.*`;
-  };
+  const one = (g: string): string =>
+    g
+      .split(/(\*\*\d*[\\/]?)/)
+      .map((piece, i) => {
+        if (i % 2 === 0) return globToRegex(piece);
+        return /[\\/]$/.test(piece) ? "(?:.*[\\\\/])?" : ".*";
+      })
+      .join("");
   return `(?i)^(${globs.map(one).join("|")})$`;
 }
 

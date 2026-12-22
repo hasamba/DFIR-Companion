@@ -448,15 +448,17 @@ export function registerSystemRoutes(app: Express, ctx: RouteContext): void {
     //    probe() — we verify they're reachable + auth works. External SaaS (VirusTotal, AbuseIPDB,
     //    CrowdStrike, Hunting.ch, Shodan, …) have NO probe(): we deliberately do NOT call them at
     //    startup (OPSEC: no automatic third-party traffic, no wasted API quota) and only confirm
-    //    they're configured.
+    //    they're configured. NetAPI has a probe() that sends no request (it only knows whether its
+    //    daily quota is spent), so it is never reported "reachable" either.
     for (const p of allProviders) {
       if (p.probe) {
         const h = await enrichHealth.check(p).catch(() => ({ ok: false as const, detail: "probe error" }));
+        const upDetail = p.probeSendsNoRequest ? "configured (no live check)" : "reachable";
         items.push({
           name: `Enrichment: ${p.name}`,
           ok: h.ok,
           critical: false,
-          detail: h.detail ?? (h.ok ? "reachable" : "unreachable"),
+          detail: h.detail ?? (h.ok ? upDetail : "unreachable"),
         });
       } else {
         items.push({

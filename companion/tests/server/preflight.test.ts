@@ -8,6 +8,8 @@ import { createApp, setServerLogger } from "../../src/server.js";
 import { createConsoleLogger } from "../../src/logging/logger.js";
 import { ProviderError, type AIProvider } from "../../src/providers/provider.js";
 import type { EnrichmentProvider } from "../../src/enrichment/provider.js";
+import { NetApiProvider } from "../../src/enrichment/netapi.js";
+import { fetchMock } from "../helpers/fetchMock.js";
 
 let store: CaseStore;
 
@@ -149,6 +151,37 @@ describe("GET /diagnostics/preflight", () => {
     expect(item.detail).toContain("configured");
     expect(looked).toBe(false); // no outbound call
     expect(res.body.report.anyFailed).toBe(false);
+  });
+
+  // #4019: NetAPI has a probe() that sends no request, so it must not read as "reachable".
+  it("reports NetAPI as configured with no live check, and as not ok while paused", async () => {
+    NetApiProvider.clearPauses();
+    const fetchFn = fetchMock(
+      async () => new Response("", { status: 429, headers: { "retry-after": "3600" } }),
+    );
+    const netapi = new NetApiProvider({ fetchFn });
+    const run = async () => {
+      const app = createApp(store, {
+        aiTestProvider: () => fakeAi({ ok: true }),
+        enrichmentProviders: [netapi],
+      });
+      const res = await request(app).get("/diagnostics/preflight");
+      expect(res.status).toBe(200);
+      return res.body.report;
+    };
+    const named = (i: { name: string }) => i.name === "Enrichment: NetAPI";
+
+    const up = (await run()).items.find(named);
+    expect(up).toMatchObject({ ok: true, critical: false, detail: "configured (no live check)" });
+    expect(fetchFn).not.toHaveBeenCalled();
+
+    await expect(netapi.lookup("ip", "203.0.113.7")).rejects.toThrow(/daily limit/);
+    const report = await run();
+    const paused = report.items.find(named);
+    expect(paused).toMatchObject({ ok: false, critical: false });
+    expect(paused.detail).toContain("NetAPI daily limit reached");
+    expect(report.anyCriticalFailed).toBe(false);
+    NetApiProvider.clearPauses();
   });
 
   it("caches results within the TTL (second call returns same ranAt)", async () => {

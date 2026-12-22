@@ -443,3 +443,51 @@ describe("streaming cloud import (#2303)", () => {
     expect(skipped.state.forensicTimeline.filter(isSpray)).toHaveLength(0);
   });
 });
+
+// #4023: the flat workload sign-in tables through the streamed entry point, JSON and CSV.
+describe("streamed Log Analytics workload sign-ins (#4023)", () => {
+  const signIn = (table: string, n: number, over: Record<string, string>) => ({
+    TimeGenerated: `2026-11-01T11:0${n}:00Z`,
+    ResultType: "Failure",
+    ResultSignature: "7000215",
+    Id: `${table}-${n}`,
+    ServicePrincipalId: `11111111-0000-4000-8000-00000000000${n}`,
+    ServicePrincipalName: `app-${n}`,
+    AppId: `44444444-0000-4000-8000-00000000000${n}`,
+    IPAddress: "198.51.100.7",
+    ClientCredentialType: "clientSecret",
+    Type: table,
+    ...over,
+  });
+
+  const toCsv = (rows: Record<string, string>[]) => {
+    const keys = Object.keys(rows[0]);
+    return [keys.join(","), ...rows.map((r) => keys.map((k) => `"${r[k]}"`).join(","))].join("\n");
+  };
+
+  describe.each(["AADServicePrincipalSignInLogs", "AADManagedIdentitySignInLogs"])("%s", (table) => {
+    it.each([
+      ["json", (rows: Record<string, string>[]) => JSON.stringify(rows)],
+      ["csv", toCsv],
+    ])("reads the documented outcome words from %s", async (ext, body) => {
+      const { pipeline, write } = await setup();
+      const rows = [
+        signIn(table, 1, {}),
+        signIn(table, 2, { ResultSignature: "None" }),
+        signIn(table, 3, { ResultType: "Success", ResultSignature: "None" }),
+      ];
+      const { state } = await pipeline.importCloudFile(
+        "c1",
+        "m365",
+        await write(`w.${ext}`, body(rows)),
+        opts("w1"),
+      );
+      const row = (name: string) => state.forensicTimeline.find((e) => e.description.includes(name));
+      expect(row("app-1")?.severity).toBe("Medium");
+      expect(row("app-2")?.severity).toBe("Low");
+      expect(row("app-2")?.description).toContain("failed (no error code)");
+      expect(row("app-3")?.severity).toBe("Low");
+      expect(row("app-3")?.description).toContain("token issued");
+    });
+  });
+});

@@ -29,7 +29,12 @@ import {
 import { byEventTime } from "../forensicSort.js";
 import { pinCap, promotedTag, rankPins } from "./promotedEvidence.js";
 import { foldExportCopies } from "../synthExportCopies.js";
-import { completionTag, pairExtensionCompletions, seatStartRows } from "../synthExtensionCompletion.js";
+import {
+  completionTag,
+  matchedFailures,
+  pairExtensionCompletions,
+  seatStartRows,
+} from "../synthExtensionCompletion.js";
 import { findBusyPeriod, type BusyPeriod } from "../synthBusyPeriod.js";
 import { signInPairKeys } from "../synthSignInSeats.js";
 import {
@@ -120,9 +125,9 @@ export function createTimelineSelection(
   const collapsed = collapseBursts(rest, aliasIndex);
   const { omittedInfo, foldedCopies, busyPeriod } = collapsed;
   // #4009: a completion row's seat goes to its start row, which then stands for both.
-  const completions = pairExtensionCompletions(
-    collapsed.grouping.events.filter((e) => !collapsed.grouping.groupById.has(e.id)),
-  );
+  const singleRows = collapsed.grouping.events.filter((e) => !collapsed.grouping.groupById.has(e.id));
+  const completions = pairExtensionCompletions(singleRows);
+  const failures = matchedFailures(singleRows); // #4014: stated on the start only when not sent itself
   const completionOf = new Map(
     collapsed.grouping.events.flatMap((e) => {
       const start = completions.get(e.id);
@@ -197,6 +202,10 @@ export function createTimelineSelection(
   let promptEvents = current.events;
   const isContext = (id: string): boolean => CONTEXT_CLASSES.has(selection.classOf.get(id) as SelectionClass);
   const isNew = (id: string): boolean => newPromotedIds.has(id);
+  const unsentFailure = (startId: string): ForensicEvent | undefined => {
+    const done = failures.get(startId);
+    return done && !promptEvents.some((e) => e.id === done.id) ? done : undefined;
+  };
 
   return {
     grouping,
@@ -220,6 +229,7 @@ export function createTimelineSelection(
         trusted,
         outcomes,
         completionOf,
+        unsentFailure,
       }),
     fitTo(count) {
       if (count >= promptEvents.length) return;
@@ -430,6 +440,8 @@ interface RenderContext {
   outcomes: ReadonlyMap<string, OutcomeCounts>;
   /** Start row id -> the completion row it stands for (#4009). */
   completionOf: ReadonlyMap<string, ForensicEvent>;
+  /** The failed completion matched to this start row, when the cap left that row out (#4014). */
+  unsentFailure: (startId: string) => ForensicEvent | undefined;
 }
 
 /**
@@ -451,7 +463,9 @@ function renderPromptEvent(e: ForensicEvent, ctx: RenderContext): string {
   // anchor), not itself a primary verdict-bearing event — so the model weights it as background.
   const prefix = ctx.isContext(e.id) ? "~" : "";
   const outcomeTag = outcomeCountTag(e, ctx.outcomes);
-  const doneTag = completionTag(ctx.completionOf.get(e.id));
+  const doneTag = [completionTag(ctx.completionOf.get(e.id)), completionTag(ctx.unsentFailure(e.id))]
+    .filter(Boolean)
+    .join("; ");
   const description = promptDescription(e.description);
   return `${prefix}[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${description}${renderStructuredTags(e, ctx.aliasIndex)}${groupTag}${prevTag ? ` ⟨${prevTag}⟩` : ""}${outcomeTag ? ` ⟨${outcomeTag}⟩` : ""}${doneTag ? ` ⟨${doneTag}⟩` : ""}${promotedTag(e, ctx.isNew(e.id))}${trustedPromptTag(trustOf(e.id, ctx))}`;
 }

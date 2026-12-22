@@ -140,6 +140,21 @@ const importPaths = (records: Record<string, unknown>[]) =>
     e.description.startsWith("Entra privilege path:"),
   );
 
+// #4023: a flat Log Analytics row can report a failure without a code.
+describe("a failed sign-in with no error code", () => {
+  it("says so in the path, without a code", () => {
+    const rows = paths([
+      credential(),
+      grant("RoleManagement.ReadWrite.Directory", { activityDateTime: at(120) }),
+      signIn({ status: { failed: true } }),
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].description).toContain("sign-in attempt → Microsoft Graph");
+    expect(rows[0].description).toContain("failed (no error code)");
+    expect(rows[0].description).not.toContain("AADSTSnull");
+  });
+});
+
 describe("the full path", () => {
   it("credential → privileged grant → matched successful sign-in → consistent action: High, every stage named with its record", () => {
     const rows = paths([

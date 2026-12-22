@@ -123,7 +123,8 @@
   }
   const formOpen = (form) => form === enrichForm && form.visit();
   // Colour each provider's ● by reachability. Probed-down (MISP/YETI server off) → red with
-  // the reason; reachable → green; external SaaS (no probe) → muted "no health check".
+  // the reason; reachable → green; nothing contacted (external SaaS, NetAPI) → muted "no health
+  // check", unless the source paused itself (NetAPI's daily quota) → red with that reason.
   function loadEnrichHealth(form) {
     fetch(`/enrich-health`)
       .then((r) => {
@@ -137,7 +138,7 @@
             `.enrich-health[data-prov="${CSS.escape(p.name)}"]`,
           );
           if (!dot) continue;
-          if (!p.probed) {
+          if (p.ok && !p.probed) {
             dot.style.color = "#5b6472";
             dot.title = "no reachability check for this source";
           } else if (p.ok) {
@@ -145,9 +146,10 @@
             dot.title = "reachable";
           } else {
             dot.style.color = "#ff6b6b";
-            dot.title =
-              "unreachable — IOCs are skipped until it's back" +
-              (p.detail ? `: ${p.detail}` : "");
+            dot.title = !p.probed
+              ? p.detail || "not checked"
+              : "unreachable — IOCs are skipped until it's back" +
+                (p.detail ? `: ${p.detail}` : "");
           }
         }
       })

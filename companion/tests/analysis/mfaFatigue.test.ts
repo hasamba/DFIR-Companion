@@ -173,6 +173,8 @@ describe("fatigueRows", () => {
 
   it("discloses a capped history read", () => {
     const eps = mfaFatigueEpisodes([prompt(0), prompt(1), prompt(2), success(3)]);
-    expect(fatigueRows(eps, { truncatedHistory: true })[0].description).toContain("may be a floor");
+    expect(fatigueRows(eps, { truncatedHistory: true })[0].description).toContain(
+      "sign-ins after the query cap were not read",
+    );
   });
 });

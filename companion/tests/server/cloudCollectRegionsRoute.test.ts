@@ -78,6 +78,7 @@ async function makeApp(opts: { aws?: FakeAwsOptions; provider?: CloudCollectProv
       return c;
     },
   });
+  const jobManager = new JobManager();
   const app = createApp(cases, {
     stateStore,
     superTimelineStore,
@@ -85,12 +86,12 @@ async function makeApp(opts: { aws?: FakeAwsOptions; provider?: CloudCollectProv
     pipeline,
     aiConfigured: false,
     cloudAccountVault: vault,
-    jobManager: new JobManager(),
+    jobManager,
     ...(opts.demo ? { demoMode: true } : {}),
     cloudCollectProviders: { aws: opts.provider ?? awsProvider },
   });
   const account = opts.demo ? null : vault.create(awsKeyInput("Lab account", fakeAwsSecret()), "c1").account;
-  return { app, cases, account, sent, scripted };
+  return { app, cases, account, sent, scripted, jobManager };
 }
 
 async function settled(app: ReturnType<typeof createApp>, want: string[]) {
@@ -100,6 +101,20 @@ async function settled(app: ReturnType<typeof createApp>, want: string[]) {
       const res = await request(app).get("/cases/c1/cloud-collect");
       const c = res.body.collections?.[0];
       return c && want.includes(c.checkpoint.status) ? c : null;
+    },
+    { timeoutMs: pollBudget(8_000) },
+  );
+}
+
+// The checkpoint says partial/failed before the job row ends and the worker is released, and the
+// resume route answers 409 until both have happened (#4013). A terminal row implies both.
+async function jobEnded(jobManager: JobManager, jobId: string): Promise<void> {
+  let last: string | undefined;
+  await pollFor(
+    () => `collect job ${jobId} to stop being queued or running (last status: ${last ?? "no such job"})`,
+    async () => {
+      last = jobManager.get(jobId)?.status;
+      return last && last !== "queued" && last !== "running" ? last : null;
     },
     { timeoutMs: pollBudget(8_000) },
   );
@@ -197,7 +212,7 @@ describe("starting with a region choice (#2363)", () => {
   it(
     "walks the ticked regions, records the scope in the header, names what was skipped; resume keeps it",
     async () => {
-      const { app, cases, account, sent, scripted } = await makeApp({
+      const { app, cases, account, sent, scripted, jobManager } = await makeApp({
         aws: {
           trails: [],
           buckets: {},
@@ -228,6 +243,7 @@ describe("starting with a region choice (#2363)", () => {
         "utf8",
       );
       expect(JSON.parse(manifest.split("\n")[0]).filters.regionsSkippedByChoice).toBe("us-east-1");
+      await jobEnded(jobManager, res.body.jobId);
 
       // The account now lists one more region: the resume must not pick it up, nor list again.
       scripted.enabledRegions = [...ENABLED, { RegionName: "us-west-2" }];

@@ -201,6 +201,76 @@
       "vendor": "Microsoft",
       "product": "^sql server$",
       "note": "database server; install folder identifies it"
+    },
+    {
+      "vendor": "Liferay",
+      "product": "^(liferay )?portal( and dxp)?$",
+      "note": "Java web app; install folder identifies it"
+    },
+    {
+      "vendor": "Acronis",
+      "product": "^(acronis )?backup$",
+      "note": "backup plugin on a cPanel/WHM or Plesk web host; plugin folder identifies it"
+    },
+    {
+      "vendor": "Veeam",
+      "product": "^service provider console$",
+      "note": "Windows server product; install folder identifies it"
+    },
+    {
+      "vendor": "Adobe",
+      "product": "^experience manager",
+      "note": "Java content server; install folder identifies it"
+    },
+    {
+      "vendor": "ADOdb",
+      "product": "^adodb$",
+      "note": "PHP library inside a web app: needs the app's path, not ADOdb itself"
+    },
+    {
+      "vendor": "Apache",
+      "product": "^http server$",
+      "note": "web server on a host; a bare httpd is not a product (#3598), only an app path behind it would be"
+    },
+    {
+      "vendor": "Argo Project",
+      "product": "^argo cd$",
+      "note": "deployment server in Kubernetes; its own process or container logs identify it"
+    },
+    {
+      "vendor": "Claris",
+      "product": "^filemaker server$",
+      "note": "database server; install folder identifies it"
+    },
+    {
+      "vendor": "Drupal",
+      "product": "^(drupal )?core$",
+      "note": "PHP web app; web root identifies it"
+    },
+    {
+      "vendor": "Grafana",
+      "product": "^grafana$",
+      "note": "monitoring web server; install folder identifies it"
+    },
+    {
+      "vendor": "Grafana Labs",
+      "product": "^grafana$",
+      "note": "Grafana under KEV's older vendor name; install folder identifies it"
+    },
+    {
+      "vendor": "Ping Identity",
+      "product": "^pingam$",
+      "note": "Java identity server; install folder identifies it"
+    },
+    {
+      "vendor": "SAP",
+      "product": "^netweaver as abap( and abap platform)?$",
+      "note": "ABAP app server, not the Java one; /usr/sap instance folder identifies it"
+    },
+    {
+      "vendor": "Vercel",
+      "product": "^next\\.js$",
+      "note": "framework inside a web app: needs the app's path, not Next.js itself"
     }
   ],
   "exclude": [
@@ -358,7 +428,7 @@
     }
   ],
   "reviewed": {
-    "catalogVersion": "2026.12.15",
+    "catalogVersion": "2026.12.22",
     "cves": [
       "CVE-2002-0367",
       "CVE-2004-0210",
@@ -1282,6 +1352,7 @@
       "CVE-2021-45382",
       "CVE-2022-0028",
       "CVE-2022-0185",
+      "CVE-2022-0342",
       "CVE-2022-0492",
       "CVE-2022-0543",
       "CVE-2022-0609",
@@ -1344,6 +1415,7 @@
       "CVE-2022-26486",
       "CVE-2022-26500",
       "CVE-2022-26501",
+      "CVE-2022-26771",
       "CVE-2022-26871",
       "CVE-2022-26904",
       "CVE-2022-26923",
@@ -1365,6 +1437,7 @@
       "CVE-2022-3075",
       "CVE-2022-31199",
       "CVE-2022-3236",
+      "CVE-2022-32793",
       "CVE-2022-32893",
       "CVE-2022-32894",
       "CVE-2022-32917",
@@ -1553,6 +1626,7 @@
       "CVE-2023-44221",
       "CVE-2023-44487",
       "CVE-2023-45249",
+      "CVE-2023-45648",
       "CVE-2023-45727",
       "CVE-2023-46604",
       "CVE-2023-46747",
@@ -1622,6 +1696,7 @@
       "CVE-2024-23692",
       "CVE-2024-23897",
       "CVE-2024-24919",
+      "CVE-2024-25608",
       "CVE-2024-26169",
       "CVE-2024-27198",
       "CVE-2024-27199",
@@ -1639,6 +1714,7 @@
       "CVE-2024-30040",
       "CVE-2024-30051",
       "CVE-2024-30088",
+      "CVE-2024-3157",
       "CVE-2024-32113",
       "CVE-2024-3272",
       "CVE-2024-3273",
@@ -1651,6 +1727,7 @@
       "CVE-2024-36971",
       "CVE-2024-37079",
       "CVE-2024-37085",
+      "CVE-2024-37152",
       "CVE-2024-37383",
       "CVE-2024-38014",
       "CVE-2024-38080",
@@ -1664,6 +1741,7 @@
       "CVE-2024-38213",
       "CVE-2024-38217",
       "CVE-2024-38226",
+      "CVE-2024-38474",
       "CVE-2024-38475",
       "CVE-2024-38812",
       "CVE-2024-38813",
@@ -1818,6 +1896,7 @@
       "CVE-2025-27920",
       "CVE-2025-29635",
       "CVE-2025-29824",
+      "CVE-2025-29927",
       "CVE-2025-30066",
       "CVE-2025-30154",
       "CVE-2025-30397",
@@ -1854,6 +1933,7 @@
       "CVE-2025-40536",
       "CVE-2025-40551",
       "CVE-2025-40602",
+      "CVE-2025-4123",
       "CVE-2025-41244",
       "CVE-2025-41450",
       "CVE-2025-42599",
@@ -1864,9 +1944,12 @@
       "CVE-2025-43510",
       "CVE-2025-43520",
       "CVE-2025-43529",
+      "CVE-2025-4388",
       "CVE-2025-4427",
       "CVE-2025-4428",
+      "CVE-2025-4576",
       "CVE-2025-4632",
+      "CVE-2025-46337",
       "CVE-2025-47729",
       "CVE-2025-47812",
       "CVE-2025-47813",
@@ -1891,6 +1974,7 @@
       "CVE-2025-54068",
       "CVE-2025-5419",
       "CVE-2025-54236",
+      "CVE-2025-54249",
       "CVE-2025-54253",
       "CVE-2025-54309",
       "CVE-2025-54313",
@@ -1970,6 +2054,7 @@
       "CVE-2026-116779",
       "CVE-2026-118527",
       "CVE-2026-119977",
+      "CVE-2026-120017",
       "CVE-2026-120705",
       "CVE-2026-123039",
       "CVE-2026-123158",
@@ -1983,10 +2068,12 @@
       "CVE-2026-1281",
       "CVE-2026-129243",
       "CVE-2026-129448",
+      "CVE-2026-131524",
       "CVE-2026-131530",
       "CVE-2026-131914",
       "CVE-2026-132165",
       "CVE-2026-132224",
+      "CVE-2026-133146",
       "CVE-2026-133275",
       "CVE-2026-133303",
       "CVE-2026-133311",
@@ -2001,13 +2088,27 @@
       "CVE-2026-139934",
       "CVE-2026-140097",
       "CVE-2026-142119",
+      "CVE-2026-142383",
       "CVE-2026-142748",
       "CVE-2026-144435",
       "CVE-2026-145693",
+      "CVE-2026-145705",
       "CVE-2026-145717",
+      "CVE-2026-146857",
+      "CVE-2026-146859",
+      "CVE-2026-146868",
+      "CVE-2026-146879",
+      "CVE-2026-146888",
       "CVE-2026-147577",
+      "CVE-2026-151754",
+      "CVE-2026-152070",
+      "CVE-2026-152079",
       "CVE-2026-15409",
       "CVE-2026-15410",
+      "CVE-2026-154269",
+      "CVE-2026-155111",
+      "CVE-2026-155112",
+      "CVE-2026-155117",
       "CVE-2026-1603",
       "CVE-2026-16232",
       "CVE-2026-16812",
@@ -2080,6 +2181,7 @@
       "CVE-2026-39987",
       "CVE-2026-40217",
       "CVE-2026-41091",
+      "CVE-2026-41225",
       "CVE-2026-41709",
       "CVE-2026-41940",
       "CVE-2026-42016",
@@ -2117,6 +2219,8 @@
       "CVE-2026-56164",
       "CVE-2026-56290",
       "CVE-2026-56291",
+      "CVE-2026-58072",
+      "CVE-2026-58073",
       "CVE-2026-58644",
       "CVE-2026-58704",
       "CVE-2026-59310",
@@ -2148,8 +2252,6 @@
       "CVE-2026-76466",
       "CVE-2026-76504",
       "CVE-2026-76519",
-      "CVE-2026-80325",
-      "CVE-2026-80326",
       "CVE-2026-8037",
       "CVE-2026-81578",
       "CVE-2026-81963",
@@ -2166,6 +2268,7 @@
       "CVE-2026-85880",
       "CVE-2026-86060",
       "CVE-2026-86218",
+      "CVE-2026-86934",
       "CVE-2026-86950",
       "CVE-2026-87491",
       "CVE-2026-87886",

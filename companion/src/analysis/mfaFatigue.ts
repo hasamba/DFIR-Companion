@@ -170,9 +170,7 @@ function fatigueRow(e: FatigueEpisode, truncatedHistory: boolean): MappedEvent {
     ? `; prompt source IPs: ${e.promptIps.slice(0, IPS_SHOWN_MAX).join(", ")}${e.promptIps.length > IPS_SHOWN_MAX ? ` (+${e.promptIps.length - IPS_SHOWN_MAX} more)` : ""}`
     : "";
   const across = e.batches.length > 1 ? ` (across ${e.batches.length} uploads)` : "";
-  const history = truncatedHistory
-    ? "; prior observations beyond the query cap were not available — this count may be a floor, not a total"
-    : "";
+  const history = truncatedHistory ? "; sign-ins after the query cap were not read" : "";
   const description = boundedTextTo(
     `Possible MFA fatigue: ${e.prompts} rejected or timed-out MFA prompts for ${e.account}, then a successful sign-in` +
       ` — tenant ${e.hostOrTenant}; ${e.denied} denied, ${e.timedOut} timed out between ${e.start} and ${e.end};` +

@@ -152,6 +152,41 @@ export function redactUrlSecrets(u: string): string {
   return out;
 }
 
+// The sign-in of an address inside free text ends at the last @ before the authority ends. The match
+// starts at a literal "://" (no unbounded scheme run before it), so the scan stays linear.
+const TEXT_SIGN_IN_RE = /(:\/\/)([^\s/?#]+)@/gu;
+// fetch's refusal ends with the address exactly as configured, so there the sign-in may hold spaces.
+const REFUSED_SIGN_IN_RE = /(includes credentials: [a-z][a-z0-9+.-]{0,30}:\/\/)([^/?#]+)@/giu;
+
+/** `name:password` keeps the name; a name-only sign-in (`key` or `key:`) is the whole secret. */
+function hideSignIn(_match: string, lead: string, signIn: string): string {
+  const colon = signIn.indexOf(":");
+  const name = colon < 0 || colon === signIn.length - 1 ? "" : signIn.slice(0, colon + 1);
+  return `${lead}${name}${URL_SECRET_PLACEHOLDER}@`;
+}
+
+const UNPARSED_PHRASE_RE = /Failed to parse URL from [a-z][a-z0-9+.-]{0,30}:\/\//iu;
+
+// fetch could not parse the address, so a #, / or ? in the password ends nothing: everything up to
+// the LAST @ of the text is hidden, even when that takes some of a path with it (#4033). Not a
+// greedy regex, which goes quadratic on the phrase repeated.
+function hideUnparsedSignIn(text: string): string {
+  const found = UNPARSED_PHRASE_RE.exec(text);
+  if (!found) return text;
+  const start = found.index + found[0].length;
+  const at = text.lastIndexOf("@");
+  if (at <= start) return text;
+  return hideSignIn("", text.slice(0, start), text.slice(start, at)) + text.slice(at + 1);
+}
+
+/** Free text (an error message) with the sign-in and token parameters of every address redacted (#4030). */
+export function redactTextSecrets(text: string): string {
+  const unparsed = hideUnparsedSignIn(text);
+  return redactUrlSecrets(
+    unparsed.replace(REFUSED_SIGN_IN_RE, hideSignIn).replace(TEXT_SIGN_IN_RE, hideSignIn),
+  );
+}
+
 function urlTags(sources: readonly Source[]): { tags: string[]; urls: string[] } {
   const found: { url: string; kind: Source["kind"] }[] = [];
   for (const s of sources) {

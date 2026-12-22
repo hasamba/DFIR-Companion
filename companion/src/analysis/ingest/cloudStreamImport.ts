@@ -61,9 +61,8 @@ import {
 } from "./cloudStreamProviders.js";
 import { streamSprayRows } from "./cloudStreamSpray.js";
 import { precursorPromotionNote, promoteCrossUploadPrecursors } from "./cloudPrecursorPromote.js";
-import { mfaFatigueRows } from "./mfaFatigueRows.js";
-import { mfaSkipRows } from "./mfaSkipRows.js";
-import { signInEpisodeId, signInAfterFailuresRows } from "./signInAfterFailuresRows.js";
+import { signInPatternRows } from "./signInPatternRows.js";
+import { signInEpisodeId } from "./signInAfterFailuresRows.js";
 import { resolveStreamIocLinks } from "./cloudStreamIocLinks.js";
 import type { CoverageAccessUnknown } from "../cloudCoverage.js";
 
@@ -285,33 +284,18 @@ async function finish(
     provider.kind === "m365" && acc.observations.appended && !opts.skipSummaries
       ? await streamSprayRows(ctx, caseId, opts.idPrefix, acc.observations.earliest)
       : { events: [], truncated: false };
-  // MFA fatigue (#2306) across every batch of this import and earlier imports, from the same store.
-  const fatigue =
-    provider.kind === "m365" && acc.observations.appended
-      ? await mfaFatigueRows(ctx, caseId, opts.idPrefix, [], {
-          earliest: acc.observations.earliest,
-          latest: acc.observations.latest,
-        })
-      : { events: [], truncated: false };
-  const skips =
+  // The stored-sign-in passes across every batch of this import and earlier imports.
+  const signIn =
     provider.kind === "m365"
-      ? await mfaSkipRows(ctx, caseId, opts.idPrefix, {
+      ? await signInPatternRows(ctx, caseId, opts.idPrefix, {
           own: [],
           stated: acc.namedLocations,
           span: acc.observations.appended
             ? { earliest: acc.observations.earliest, latest: acc.observations.latest }
             : null,
         })
-      : [];
-  // Sign-in after failures (#4010), over the same store and the same span.
-  const takeover =
-    provider.kind === "m365" && acc.observations.appended
-      ? await signInAfterFailuresRows(ctx, caseId, opts.idPrefix, [], {
-          earliest: acc.observations.earliest,
-          latest: acc.observations.latest,
-        })
-      : { events: [], truncated: false };
-  const derived = [...summaries, ...spray.events, ...fatigue.events, ...skips, ...takeover.events];
+      : { fatigue: [], skips: [], takeover: [], cut: [] };
+  const derived = [...summaries, ...spray.events, ...signIn.fatigue, ...signIn.skips, ...signIn.takeover];
   const events = [...finished.events, ...applySeverityFloor(derived, opts.minSeverity)];
   const disclosure = buildCloudStreamDisclosure({
     kind: provider.kind,
@@ -337,6 +321,7 @@ async function finish(
       truncated: !opts.skipSummaries && stats.records > acc.windowMax,
     },
     sprayHistoryTruncated: spray.truncated,
+    signInCut: signIn.cut,
   });
   const coverage = acc.coverage.map((d) => ({ ...d, uploadId: stats.textHash || d.uploadId }));
   const clauses = [...describeCloudStreamDisclosure(disclosure), ...finished.clauses];

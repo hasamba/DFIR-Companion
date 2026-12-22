@@ -3,6 +3,7 @@
 import { describe, it, expect } from "vitest";
 import {
   cloudStreamDisclosureSchema,
+  describeCloudStreamDisclosure,
   sumCloudStreamDisclosure,
 } from "../../src/analysis/cloudStreamDisclosure.js";
 import { streamDisclosure } from "../helpers/cloudStreamDisclosureFixture.js";
@@ -70,6 +71,22 @@ describe("sumCloudStreamDisclosure (#2546)", () => {
     expect(s.mediumMerged).toBe(3);
     expect(s.failedReads).toEqual({ folded: 4, toSuper: 1 });
     expect(s.mediumOverflow).toEqual({ ruleActorBudget: 1, importBudget: 2, failedReadBudget: 6 });
+  });
+
+  it("unions the cut sign-in passes and still parses a stored shape without them (#4018)", () => {
+    const old = streamDisclosure();
+    expect(old).not.toHaveProperty("signInCut");
+    expect(cloudStreamDisclosureSchema.safeParse(old).success).toBe(true);
+    expect(sumCloudStreamDisclosure(old, old)).not.toHaveProperty("signInCut");
+    const s = sumCloudStreamDisclosure(
+      sumCloudStreamDisclosure(old, streamDisclosure({ signInCut: ["MFA-fatigue"] })),
+      streamDisclosure({ signInCut: ["MFA-fatigue", "MFA-skip"] }),
+    );
+    expect(s.signInCut).toEqual(["MFA-fatigue", "MFA-skip"]);
+    expect(cloudStreamDisclosureSchema.safeParse(s).success).toBe(true);
+    expect(describeCloudStreamDisclosure(s)).toContain(
+      "MFA-fatigue and MFA-skip detection read a truncated sign-in history: the newest sign-ins were not checked",
+    );
   });
 
   it("never mutates its inputs", () => {
