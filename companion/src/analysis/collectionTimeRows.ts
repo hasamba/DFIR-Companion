@@ -25,6 +25,8 @@ export const SNAPSHOT_SHAPE_LABELS = {
   transportRules: "MES transport rules snapshot",
   oauthGrants: "MES OAuth permissions snapshot",
   mfaState: "MES MFA methods snapshot",
+  riskyUsers: "MES risky users snapshot",
+  riskDetections: "MES risk detections snapshot",
 } as const;
 const COMMAND_HEAD = /^PowerShell transcript command[^:]*: /;
 
@@ -102,10 +104,21 @@ export function collectorRunHosts(events: readonly ForensicEvent[]): ReadonlySet
 }
 
 const SNAPSHOT_LABELS: ReadonlySet<string> = new Set(Object.values(SNAPSHOT_SHAPE_LABELS));
+/** Entra risk rows (#4012) carry Entra's own date when the export gives one. */
+const DATED_LABELS: ReadonlySet<string> = new Set([
+  SNAPSHOT_SHAPE_LABELS.riskyUsers,
+  SNAPSHOT_SHAPE_LABELS.riskDetections,
+]);
 
-/** A configuration snapshot observation: timed when the tenant was read. */
+/**
+ * A snapshot observation timed when the tenant was read. A risk row timed at the export's own date is
+ * not one: that is when the risk was recorded, so it counts. The importer opens every message with
+ * the collection time.
+ */
 export function isSnapshotRow(e: ForensicEvent): boolean {
-  return SNAPSHOT_LABELS.has(e.artifactName ?? "") && e.description.includes(OBSERVED_WORDING);
+  const label = e.artifactName ?? "";
+  if (!SNAPSHOT_LABELS.has(label) || !e.description.includes(OBSERVED_WORDING)) return false;
+  return !DATED_LABELS.has(label) || !!e.message?.startsWith(`Observed at ${e.timestamp} — `);
 }
 
 export interface CollectorMachines {

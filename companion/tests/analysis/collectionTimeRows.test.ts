@@ -3,6 +3,7 @@ import {
   COLLECTOR_RUN_NOTE,
   collectorRunHosts,
   isCollectorRun,
+  isSnapshotRow,
 } from "../../src/analysis/collectionTimeRows.js";
 import { findBusyPeriod } from "../../src/analysis/synthBusyPeriod.js";
 import { backfillActivityWaveFinding, detectGapsWithWaves } from "../../src/analysis/activityWaves.js";
@@ -66,7 +67,32 @@ function snapshotRows(): ForensicEvent[] {
   }));
 }
 
+/** An Entra risky-user export read on day 12: one row with Entra's own date, one with none. */
+function riskRows(): ForensicEvent[] {
+  const csv = [
+    "UserPrincipalName,RiskLevel,RiskState,RiskDetail,RiskLastUpdatedDateTime",
+    '"a@example.com","high","atRisk","none","2099-03-01T09:30:00Z"',
+    '"b@example.com","high","atRisk","none",""',
+  ].join("\n");
+  const parsed = parseCloudSnapshot(csv, {
+    label: "0002_20990312-073000-RiskyUsers.csv",
+    importedAt: "2099-03-12T09:00:00Z",
+  });
+  return parsed.events.map((e, i) => ({
+    ...e,
+    id: `risk${i}`,
+    relatedFindingIds: [],
+    sourceScreenshots: [],
+  }));
+}
+
 describe("snapshot rows (#4007)", () => {
+  it("keep a risk row at Entra's own date, and leave out one dated at collection", () => {
+    const [dated, undated] = riskRows();
+    expect([isSnapshotRow(dated), isSnapshotRow(undated)]).toEqual([false, true]);
+    expect(dated.timestamp.slice(0, 10)).toBe("2099-03-01");
+  });
+
   it("do not move the busiest period off the attack day", () => {
     expect(snapshotRows()).toHaveLength(30);
     const without = findBusyPeriod(attackRows());

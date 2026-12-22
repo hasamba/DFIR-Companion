@@ -1,0 +1,2 @@
+"Id","IsDeleted","IsProcessing","RiskDetail","RiskLastUpdatedDateTime","RiskLevel","RiskState","UserDisplayName","UserPrincipalName","AdditionalProperties"
+"00000000-0000-0000-0000-000000000001","False","False","none","1/11/2026 8:40:00 PM","medium","atRisk","User One","user1@example.com",""

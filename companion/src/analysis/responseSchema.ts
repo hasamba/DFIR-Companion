@@ -55,6 +55,7 @@ export const DEFENDER_FINDING_ID_PREFIX = "f-defender-";
 export const SCRIPT_COMMAND_FINDING_ID_PREFIX = "f-cmd-";
 /** C2 settings defined in a logged PowerShell script record that no finding names (#1959). */
 export const SCRIPT_C2_FINDING_ID_PREFIX = "f-c2cfg-";
+export const ENTRA_RISK_FINDING_ID_PREFIX = "f-entrarisk-";
 
 const RESERVED_FINDING_ID_PREFIXES = [
   AUTO_FINDING_ID_PREFIX,
@@ -62,6 +63,7 @@ const RESERVED_FINDING_ID_PREFIXES = [
   DEFENDER_FINDING_ID_PREFIX,
   SCRIPT_COMMAND_FINDING_ID_PREFIX,
   SCRIPT_C2_FINDING_ID_PREFIX,
+  ENTRA_RISK_FINDING_ID_PREFIX,
 ];
 
 /** True for an id only a deterministic backfill is allowed to mint. */

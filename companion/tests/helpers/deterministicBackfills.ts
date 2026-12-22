@@ -19,6 +19,7 @@ import { backfillHighSeverityFindings } from "../../src/analysis/highSeverityFin
 import { backfillDefenderEpisodeFindings } from "../../src/analysis/defenderEpisodeFindings.js";
 import { backfillScriptCommandFindings } from "../../src/analysis/scriptBlockCommandFindings.js";
 import { backfillScriptC2Findings } from "../../src/analysis/scriptBlockC2Findings.js";
+import { backfillEntraRiskLeads } from "../../src/analysis/entraRisk.js";
 import { corroborateDefenderEpisodes } from "../../src/analysis/defenderEpisodes.js";
 import { emptyState, type ForensicEvent, type InvestigationState } from "../../src/analysis/stateTypes.js";
 
@@ -132,6 +133,19 @@ export const scriptC2Events: ForensicEvent[] = [
 ];
 const scriptC2Seed = (): InvestigationState => ({ ...emptyState("c1"), forensicTimeline: scriptC2Events });
 
+// An account Entra rates at risk during the activity, which no finding names (#4012).
+export const entraRiskEvents: ForensicEvent[] = [
+  event("er0", "2026-01-01T00:00:00.000Z"),
+  {
+    ...event("er1", "2026-01-01T00:30:00.000Z"),
+    severity: "Low",
+    description:
+      "Entra snapshot: risky user r.user@example.test — Entra risk: medium, at risk, last updated " +
+      "2026-01-01T00:30:00Z; state observed at collection; history unknown",
+  },
+];
+const entraRiskSeed = (): InvestigationState => ({ ...emptyState("c1"), forensicTimeline: entraRiskEvents });
+
 /**
  * One entry: the pass itself, plus the arguments to call it with.
  *
@@ -191,4 +205,8 @@ export const BACKFILLS = [
     stamp,
   ]),
   pass(backfillScriptC2Findings)(() => [scriptC2Seed(), new Set(scriptC2Events.map((e) => e.id)), stamp]),
+  pass(backfillEntraRiskLeads)(() => [
+    entraRiskSeed(),
+    { scope: {}, markers: [], prior: [], timestamp: stamp },
+  ]),
 ];

@@ -31,6 +31,9 @@ export const GAP_FINDING_REASON = `${RULE_REASON_MARK}the silence is measured fr
 /** gapHostHistory.ts — f-gap-host-history. */
 export const HOST_HISTORY_FINDING_REASON = `${RULE_REASON_MARK}read from the host's own rename evidence and the event timestamps.`;
 
+/** entraRisk.ts — f-entrarisk-*. */
+export const ENTRA_RISK_FINDING_REASON = `${RULE_REASON_MARK}Microsoft's risk rating from an Entra ID Protection export; nothing in this case confirms or clears it.`;
+
 const RULE_REASON_LEADS: readonly string[] = [
   AUTO_FINDING_REASON_LEAD,
   DEFENDER_FINDING_REASON,
@@ -39,6 +42,7 @@ const RULE_REASON_LEADS: readonly string[] = [
   WAVES_FINDING_REASON,
   GAP_FINDING_REASON,
   HOST_HISTORY_FINDING_REASON,
+  ENTRA_RISK_FINDING_REASON,
 ];
 
 /** Events whose text an AI wrote: a screenshot read (it names its screenshots) or the MCP agent. */

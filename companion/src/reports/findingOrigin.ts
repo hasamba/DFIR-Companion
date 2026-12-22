@@ -3,6 +3,7 @@ import { isDeterministicFindingId } from "../analysis/responseSchema.js";
 import { isRuleFindingReason } from "../analysis/ruleFindingReasons.js";
 import { isWatsonItem } from "../analysis/timeline/watsonItems.js";
 import { WATSON_AUTO_NAME } from "./watsonFindingMd.js";
+import { cellMd } from "./mdText.js";
 
 // Who wrote a finding's text, for a report that leaves the building (#3227). Derived on read — no
 // stored field, so it applies to old cases too. A wrong label is worse than none, so a finding whose
@@ -69,5 +70,11 @@ export function aiAnalysisRan(findings: readonly Finding[]): boolean {
 /** The origin bullet as a list for spreading into the finding block ([] when there is none). */
 export function findingOriginLines(f: Finding): string[] {
   const line = findingOriginLine(f);
-  return line ? [line] : [];
+  // The Entra ID Protection risk of the accounts the finding names (#4012), under the same bullets.
+  const risk = (f.identityRisk ?? []).map((l) => `- ${cellMd(l)}`);
+  return [...(line ? [line] : []), ...risk];
 }
+
+/** The same lines appended to a key-question answer cell (the caller escapes the cell). */
+export const answerRiskNote = (q: { identityRisk?: string[] }): string =>
+  (q.identityRisk ?? []).map((l) => ` — ${l}`).join("");

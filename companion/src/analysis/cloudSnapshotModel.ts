@@ -12,6 +12,7 @@
 // one never announces a change.
 
 import { createHash } from "node:crypto";
+import { OBSERVED_WORDING } from "./collectionTimeRows.js";
 
 export type SnapshotState = Readonly<Record<string, string>>;
 
@@ -107,6 +108,8 @@ export function decide(
   const diff = stateDiff(previous.state, state);
   return diff.length ? { kind: "changed", previous, diff } : { kind: "unchanged" };
 }
+
+export { OBSERVED_WORDING };
 
 // ───────────────────────────── collection time ─────────────────────────────
 
@@ -224,4 +227,6 @@ export interface MappedSnapshot extends SnapshotObservation {
   details: string[];
   severity: "Info" | "Low" | "Medium" | "High";
   mitre: string[];
+  /** The source's own time for this row (#4012); absent, the event is timed at collection. */
+  eventTime?: string;
 }

@@ -7,14 +7,16 @@
 // its description prefix ("M365 snapshot:", "Entra snapshot:") is one the action rules in tags.yaml
 // do not match, so the inbox-rule ACTION rules never fire on observed state.
 
-import { OBSERVED_WORDING, SNAPSHOT_SHAPE_LABELS } from "./collectionTimeRows.js";
+import { SNAPSHOT_SHAPE_LABELS } from "./collectionTimeRows.js";
 import { parseCsv } from "./csvImport.js";
 import { stripBom } from "./tolerantJson.js";
 import { snapshotCsvShape, type SnapshotShape } from "./cloudExportDetect.js";
 import { mapInboxRule, mapTransportRule, mailboxDomains, creatorDomains } from "./cloudSnapshotRules.js";
 import { mapOauthGrant, mapMfaState } from "./cloudSnapshotGrants.js";
+import { mapRiskDetection, mapRiskyUser, monthFirstDates } from "./entraRiskRows.js";
 import {
   collectionTime,
+  OBSERVED_WORDING,
   type CollectionTime,
   type MappedSnapshot,
   type SnapRow,
@@ -30,6 +32,8 @@ const PREFIX: Record<SnapshotShape, string> = {
   transportRules: "M365 snapshot",
   oauthGrants: "Entra snapshot",
   mfaState: "Entra snapshot",
+  riskyUsers: "Entra snapshot",
+  riskDetections: "Entra snapshot",
 };
 
 const SOURCE: Record<SnapshotShape, string> = {
@@ -37,6 +41,8 @@ const SOURCE: Record<SnapshotShape, string> = {
   transportRules: "Microsoft 365",
   oauthGrants: "Entra ID",
   mfaState: "Entra ID",
+  riskyUsers: "Entra ID",
+  riskDetections: "Entra ID",
 };
 
 export interface SnapshotEvent {
@@ -87,6 +93,16 @@ function mapperFor(shape: SnapshotShape, rows: readonly SnapRow[]): (r: SnapRow)
       return mapOauthGrant;
     case "mfaState":
       return mapMfaState;
+    case "riskyUsers":
+    case "riskDetections": {
+      const monthFirst = monthFirstDates(
+        rows.flatMap((r) =>
+          [r.risklastupdateddatetime, r.activitydatetime, r.detecteddatetime].map((v) => v ?? ""),
+        ),
+      );
+      const map = shape === "riskyUsers" ? mapRiskyUser : mapRiskDetection;
+      return (r) => map(r, monthFirst);
+    }
   }
 }
 
@@ -106,7 +122,7 @@ export function snapshotEvent(
   // A change between two collections is worth a look even when the new state is benign.
   const severity = changed && SEVERITY_RANK[m.severity] < SEVERITY_RANK.Low ? "Low" : m.severity;
   return {
-    timestamp: time.observedAt,
+    timestamp: m.eventTime ?? time.observedAt,
     description: `${PREFIX[shape]}: ${m.subject} — ${body}; ${OBSERVED_WORDING}`,
     severity,
     mitreTechniques: m.mitre,
@@ -114,6 +130,7 @@ export function snapshotEvent(
     artifactName: SHAPE_LABEL[shape],
     message: [
       `Observed at ${time.observedAt} — ${time.basis}`,
+      ...(m.eventTime ? [`Timed ${m.eventTime}, the export's own date for this row`] : []),
       ...m.details,
       `${SHAPE_LABEL[shape]}: what the object held when collected, not when it was set or by whom`,
     ].join(". "),
