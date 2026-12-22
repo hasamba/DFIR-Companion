@@ -2873,6 +2873,25 @@ Info or Low and leave the forensic timeline at import; a chain across exports is
   then recency; one row counts the rest. The row's identity is a digest of (tenant, app id), so a
   re-import folds.
 
+### A sign-in right after a new application credential
+
+A successful service principal sign-in with a client secret or certificate is **Medium** when:
+
+- the address is new for that application **in this sign-in upload** (compared by network; the
+  upload's earlier successful sign-ins are the history, never the whole case), and
+- a credential was added to the application within the 24 hours before. The key id the sign-in
+  names must be the added one; a sign-in that names no key id is matched on the application, and the
+  row says so.
+
+It is **High** when the address is labelled *attacker* (set the label before importing the sign-in
+log) or threat intel calls it malicious. The row says which credential add it follows: the time, the
+key and who added it. The audit log and the sign-in log can be separate imports, in either order.
+While it waits for the audit log, a new-address secret sign-in stays Low, and so does a certificate
+one that leaves an address the upload already showed for the application. If the case's forensic cut
+is above Low, a sign-in imported before the audit log is not in the forensic timeline and is not
+raised. Audit and sign-in rows imported by an older version are not joined; import the files into a
+new case to get the grade.
+
 ### Conditional Access named locations
 
 A named location with "trusted" set usually exempts its addresses from MFA. The Entra audit log

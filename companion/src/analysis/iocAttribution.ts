@@ -7,8 +7,9 @@
 // analyst sees (the IOC panel, the report IOC tables), the block-list export (an `ours` or
 // `responder` value is never shipped as a block entry) and, since #2561, which routine forensic rows
 // carry a `trusted-activity` tag (trustedSourceMarks.ts) — which synthesis is told about with a
-// "not proven benign" marker. It never changes a grade, and a marked source's high-impact actions
-// are never tagged, so a wrong label cannot hide an attack.
+// "not proven benign" marker. It never lowers a grade, and a marked source's high-impact actions
+// are never tagged, so a wrong label cannot hide an attack. One rule raises on it: an app sign-in from
+// an `attacker` address right after a new credential is High instead of Medium (#4008).
 //
 // Keyed by the lower-cased IOC value, not the IOC id: ids are re-sequenced and merged, values are
 // what the analyst labelled. A value merged onto another IOC (`aliasValues`) still resolves.
@@ -99,4 +100,13 @@ export function withIocAttribution<T extends IOC>(iocs: readonly T[], map: IocAt
     const label = attributionFor(i, map);
     return label ? { ...i, attribution: label } : i;
   });
+}
+
+/** The values labelled `attacker`, lower-cased (#4008). */
+export function attackerValues(map: IocAttributionMap): ReadonlySet<string> {
+  return new Set(
+    Object.values(map)
+      .filter((e) => e.label === "attacker")
+      .map((e) => attributionKey(e.value)),
+  );
 }
