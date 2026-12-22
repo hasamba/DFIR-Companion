@@ -166,6 +166,10 @@ const READERS: Record<string, { kind: ReaderKind; why: string }> = {
     kind: "gated",
     why: "an analyst-marked friendly IP tags the row trusted-activity (hideable, marked to synthesis); a claimed or unstamped address must never confer trust (#2561)",
   },
+  "synthExtensionCompletion.ts": {
+    kind: "agnostic",
+    why: "prompt-only: reads whether an Azure Activity record carries an address at all, to tell a call's start record from its completion record; the value is not compared or attributed (#4009)",
+  },
   "azureThreatMerge.ts": {
     kind: "agnostic",
     why: "join key: a traffic analytics flow's own addresses against an NTAIpDetails threat address (#3724); the result is a grade on that flow, never a host claim",
