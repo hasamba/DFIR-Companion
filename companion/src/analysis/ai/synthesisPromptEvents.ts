@@ -29,6 +29,7 @@ import {
 import { byEventTime } from "../forensicSort.js";
 import { pinCap, promotedTag, rankPins } from "./promotedEvidence.js";
 import { foldExportCopies } from "../synthExportCopies.js";
+import { completionTag, pairExtensionCompletions, seatStartRows } from "../synthExtensionCompletion.js";
 import { findBusyPeriod, type BusyPeriod } from "../synthBusyPeriod.js";
 import { signInPairKeys } from "../synthSignInSeats.js";
 import {
@@ -116,7 +117,22 @@ export function createTimelineSelection(
   const pinned = rankPins(scopedEvents.filter((e) => newPromotedIds.has(e.id))).slice(0, pinCap(maxEvents));
   const pinnedIds = new Set(pinned.map((e) => e.id));
   const rest = pinned.length ? scopedEvents.filter((e) => !pinnedIds.has(e.id)) : scopedEvents;
-  const { grouping, omittedInfo, foldedCopies, busyPeriod } = collapseBursts(rest, aliasIndex);
+  const collapsed = collapseBursts(rest, aliasIndex);
+  const { omittedInfo, foldedCopies, busyPeriod } = collapsed;
+  // #4009: a completion row's seat goes to its start row, which then stands for both.
+  const completions = pairExtensionCompletions(
+    collapsed.grouping.events.filter((e) => !collapsed.grouping.groupById.has(e.id)),
+  );
+  const completionOf = new Map(
+    collapsed.grouping.events.flatMap((e) => {
+      const start = completions.get(e.id);
+      return start ? [[start.id, e] as const] : [];
+    }),
+  );
+  const grouping = withFoldedCopies(
+    collapsed.grouping,
+    new Map([...completionOf].map(([start, done]) => [start, membersOf(collapsed.grouping, done.id)])),
+  );
   const collapsedEvents = grouping.events;
 
   // Per-case prevalence/baseline (investigation-guidance #15): how common each activity PATTERN is
@@ -166,14 +182,12 @@ export function createTimelineSelection(
         shownSignIns: signInPairKeys(pins), // #3733: a pinned sign-in already shows its pair
       },
     );
-    return {
-      chosen: relabelAccountSeats(
-        chosen,
-        accounts.map((s) => s.event.id),
-      ),
-      pins,
-      events: [...chosen.events, ...pins].sort(byEventTime),
-    };
+    const labelled = relabelAccountSeats(
+      chosen,
+      accounts.map((s) => s.event.id),
+    );
+    const sent = seatStartRows(labelled, completions);
+    return { chosen: sent, pins, events: [...sent.events, ...pins].sort(byEventTime) };
   };
   // #3824: an operation with both outcomes in scope says so on each of its rows, so a seated failure
   // row never reads as the whole story.
@@ -205,6 +219,7 @@ export function createTimelineSelection(
         aliasIndex,
         trusted,
         outcomes,
+        completionOf,
       }),
     fitTo(count) {
       if (count >= promptEvents.length) return;
@@ -218,6 +233,11 @@ export function createTimelineSelection(
     newLeftOut: () => newPromotedIds.size - promptEvents.filter((e) => newPromotedIds.has(e.id)).length,
     pinnedCount: () => current.pins.length,
   };
+}
+
+/** A row's own id plus the copies already folded onto it. */
+function membersOf(grouping: CollapsedPrompt, id: string): string[] {
+  return [...(grouping.memberIdsByRepresentative.get(id) ?? [id])];
 }
 
 /**
@@ -408,6 +428,8 @@ interface RenderContext {
   aliasIndex?: HostAliasIndex;
   trusted: TrustedRows;
   outcomes: ReadonlyMap<string, OutcomeCounts>;
+  /** Start row id -> the completion row it stands for (#4009). */
+  completionOf: ReadonlyMap<string, ForensicEvent>;
 }
 
 /**
@@ -429,8 +451,9 @@ function renderPromptEvent(e: ForensicEvent, ctx: RenderContext): string {
   // anchor), not itself a primary verdict-bearing event — so the model weights it as background.
   const prefix = ctx.isContext(e.id) ? "~" : "";
   const outcomeTag = outcomeCountTag(e, ctx.outcomes);
+  const doneTag = completionTag(ctx.completionOf.get(e.id));
   const description = promptDescription(e.description);
-  return `${prefix}[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${description}${renderStructuredTags(e, ctx.aliasIndex)}${groupTag}${prevTag ? ` ⟨${prevTag}⟩` : ""}${outcomeTag ? ` ⟨${outcomeTag}⟩` : ""}${promotedTag(e, ctx.isNew(e.id))}${trustedPromptTag(trustOf(e.id, ctx))}`;
+  return `${prefix}[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${description}${renderStructuredTags(e, ctx.aliasIndex)}${groupTag}${prevTag ? ` ⟨${prevTag}⟩` : ""}${outcomeTag ? ` ⟨${outcomeTag}⟩` : ""}${doneTag ? ` ⟨${doneTag}⟩` : ""}${promotedTag(e, ctx.isNew(e.id))}${trustedPromptTag(trustOf(e.id, ctx))}`;
 }
 
 /** A row's trusted mark; a collapsed burst carries it only when EVERY member is trusted (#2561). */
