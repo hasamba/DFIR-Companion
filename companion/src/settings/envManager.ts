@@ -239,6 +239,7 @@ const WRITABLE_ENV_PREFIXES = [
   "DFIR_MAX_IMPORT_FILE_MB",
   "DFIR_MAX_UPLOAD_MB", // the dashboard's raw-body upload cap (#2336)
   "DFIR_FORENSIC_",
+  "DFIR_ATTACKER_RAISE_CONFIRM", // ask before an attacker label changes this many events (#4029)
   // Import-time Sigma rules (#2202): the on/off switch, and #2204's status / level settings.
   "DFIR_SIGMA_",
   // The detection-rule pack's startup check (#2349): a notice switch, read once at startup.
