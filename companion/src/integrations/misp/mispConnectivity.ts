@@ -10,7 +10,18 @@
 // name the LIKELY cause, and only when the evidence actually supports it. A 5xx means the URL
 // reached MISP, so it must NOT send the operator editing DFIR_MISP_URL.
 
+import { redactTextSecrets } from "../../analysis/destinationFacts.js";
+
 export const MISP_PING_PATH = "/servers/getVersion";
+
+// The address as a message may show it: without a sign-in held in DFIR_MISP_URL (#4033). Cut up to the
+// LAST "@", because a password may itself hold "#", "/" or "?".
+function shownAddress(url: string): string {
+  return url.replace(/^([a-z][a-z0-9+.-]*:\/\/).*@/iu, "$1");
+}
+
+const originalText = (err: unknown): string =>
+  redactTextSecrets(err instanceof Error ? err.message : String(err));
 
 // undici rejects with TypeError("fetch failed") and puts the actionable reason on `cause` —
 // occasionally one level deeper still. AbortSignal.timeout is the exception: it rejects with a
@@ -56,9 +67,9 @@ function transportReason(code: string, url: string): string {
 // (plus the code, when there is one) so an unrecognised failure still says more than before.
 export function mispTransportMessage(err: unknown, url: string): string {
   const code = mispCauseCode(err);
-  const reason = transportReason(code, url);
+  const reason = transportReason(code, shownAddress(url));
   if (reason) return `MISP connectivity check failed: ${reason}`;
-  const original = err instanceof Error ? err.message : String(err);
+  const original = originalText(err);
   return `MISP request failed: ${original}${code ? ` (${code})` : ""}`;
 }
 
@@ -66,8 +77,8 @@ export function mispTransportMessage(err: unknown, url: string): string {
 // app on that port serving an HTML page. Parsing it raises a bare "Unexpected token '<'", which
 // names neither the URL nor the setting.
 export function mispPingBodyMessage(url: string, err: unknown): string {
-  const original = err instanceof Error ? err.message : String(err);
-  return `MISP connectivity check failed: ${url} answered, but not with MISP JSON (${original}) — DFIR_MISP_URL probably points at another service (a proxy or web app) rather than a MISP API. Check DFIR_MISP_URL.`;
+  const original = originalText(err);
+  return `MISP connectivity check failed: ${shownAddress(url)} answered, but not with MISP JSON (${original}) — DFIR_MISP_URL probably points at another service (a proxy or web app) rather than a MISP API. Check DFIR_MISP_URL.`;
 }
 
 // Message for a ping that DID get a response, but not a usable one.
@@ -77,7 +88,7 @@ export function mispPingBodyMessage(url: string, err: unknown): string {
 // 429, …) means we DID reach MISP — name the URL for context but never blame the setting.
 export function mispPingStatusMessage(status: number, url: string): string {
   if (status === 400 || status === 404 || status === 405) {
-    return `MISP connectivity check failed: HTTP ${status} from ${url} — every MISP serves that endpoint, so this usually means DFIR_MISP_URL has the wrong scheme (an https-only instance reached over http://), an extra path suffix, or points at something that isn't MISP. Check DFIR_MISP_URL.`;
+    return `MISP connectivity check failed: HTTP ${status} from ${shownAddress(url)} — every MISP serves that endpoint, so this usually means DFIR_MISP_URL has the wrong scheme (an https-only instance reached over http://), an extra path suffix, or points at something that isn't MISP. Check DFIR_MISP_URL.`;
   }
-  return `MISP connectivity check failed: HTTP ${status} from ${url}`;
+  return `MISP connectivity check failed: HTTP ${status} from ${shownAddress(url)}`;
 }
