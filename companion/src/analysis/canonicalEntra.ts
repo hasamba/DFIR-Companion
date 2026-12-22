@@ -42,3 +42,37 @@ export const entraPathBlockSchema = z.object({
 
 export type EntraPathBlock = z.infer<typeof entraPathBlockSchema>;
 export type EntraPathStep = z.infer<typeof entraPathStepSchema>;
+
+// The new-credential sign-in join (#4008, entraAppCredentialSignIn.ts): the credential an Entra audit
+// record adds to an application, and an application sign-in that could be the use of one.
+export const entraCredentialAddBlockSchema = z.object({
+  keyId: z.string(),
+  /** The object the record says the credential was added to (service principal or application). */
+  subjectId: z.string(),
+  appId: z.string(),
+  /** The credential's display name and who added it, for the reason text. */
+  keyName: z.string(),
+  by: z.string(),
+});
+
+export const entraAppSignInBlockSchema = z.object({
+  spId: z.string(),
+  appId: z.string(),
+  ip: z.string(),
+  /** The key id the sign-in names; "" when it names none. */
+  keyId: z.string(),
+  /** The analyst had labelled the address `attacker` when the sign-in was imported. */
+  attackerLabelled: z.boolean().optional(),
+  /** The grade the join gave; absent while no credential add has matched. */
+  raised: z.enum(["Medium", "High"]).optional(),
+});
+
+export type EntraCredentialAddBlock = z.infer<typeof entraCredentialAddBlockSchema>;
+export type EntraAppSignInBlock = z.infer<typeof entraAppSignInBlockSchema>;
+
+/** Every Entra block of the envelope, spread into it. */
+export const entraEnvelopeBlocks = {
+  entra: entraPathBlockSchema.optional(), // entraPrivilegePath.ts, #973
+  entraCredentialAdd: entraCredentialAddBlockSchema.optional(), // #4008: a credential added to an application
+  entraAppSignIn: entraAppSignInBlockSchema.optional(), // #4008: an app sign-in from a new address
+};

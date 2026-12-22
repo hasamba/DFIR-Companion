@@ -29,6 +29,7 @@ import {
   planLogRecords,
   saveAndSettle,
 } from "./logRecordIngest.js";
+import { caseAttackerAddresses } from "./caseAttackerAddresses.js";
 import { parseHindsight, type HindsightImportOptions } from "../hindsightImport.js";
 import { parseMacos, type MacosImportOptions } from "../macosImport.js";
 import { parseLeappTsv, type LeappImportOptions } from "../mobileLeappImport.js";
@@ -103,6 +104,7 @@ export async function importM365(
     prepared,
     recordGate: plan.gate,
     provenance: plan.provenance,
+    attackerAddresses: await caseAttackerAddresses(ctx, caseId), // #4008
   });
 
   // Cross-upload password-spray pass (#1104) — see importEcar's identical comment. The sign-in

@@ -31,6 +31,7 @@ import { applyM365Lookalike } from "./m365Lookalike.js";
 import { neutraliseRowNotes } from "./derivedNote.js";
 import { alertDescription, alertMitre, alertSeverity, decodeM365Alert } from "./m365Alert.js";
 import { entraPrivilegePaths, PRIVILEGE_PATHS_MAX } from "./entraPrivilegePath.js";
+import { createSpSignInHistory, type SpSignInHistory } from "./entraSpSignInNovelty.js";
 import { mailboxChains, MAILBOX_CHAINS_MAX } from "./mailboxChain.js";
 import type { SummaryScope } from "./summaryScope.js";
 import {
@@ -114,6 +115,10 @@ export interface M365ImportOptions {
    */
   recordIndexBase?: number;
   resolver?: Resolver;
+  /** #4008: where each application signed in from, over the whole upload (streaming: the preliminary pass). */
+  spHistory?: SpSignInHistory;
+  /** #4008: lowercased addresses the analyst labelled `attacker` in this case. */
+  attackerAddresses?: ReadonlySet<string>;
   rowsOnly?: boolean;
   spraySummary?: boolean;
   /** A live collection's summary step (#2493): the summaries say "this collection". */
@@ -583,6 +588,8 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
   const gradeUal = (rows: MappedEvent[], rec: Row): MappedEvent[] =>
     snapshot && rows.length ? applySigmaToRecordRows(rows, sigmaFor(AZURE_M365.id, rec), snapshot) : rows;
   const indexBase = opts.recordIndexBase ?? 0;
+  // Every record is history, duplicates included (#4008).
+  const spHistory = opts.spHistory ?? createSpSignInHistory(normalized);
   const rowRecords: number[] = [];
   let undatedTimes = 0;
   normalized.forEach((rec, index) => {
@@ -623,7 +630,7 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
       if (evidence.observation) signInObservations.push(evidence.observation);
       if (evidence.sprayCandidate) sprayCandidates.push(evidence.sprayCandidate);
     } else if (kind === "spsignin") {
-      mapped.push(mapSpSignIn(rec, iocSink, at));
+      mapped.push(mapSpSignIn(rec, iocSink, at, spHistory.candidate(rec, opts.attackerAddresses)));
       sawSignin = true;
     } else if (kind === "audit") {
       const rows = mapEntraAuditRows(rec, iocSink, at, resolve, opSeverity);

@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
 
 ### Fixed
+- **App sign-in right after a new secret is graded** — a secret or certificate sign-in from an address new for the app, within 24 hours of the credential add, is Medium (High for an attacker address) and names the add (closes #4008)
 - **Server package security updates** — 12 packages with known holes updated, including `cross-spawn` and `proxy-addr`.
 - **Telegram mirror refuses before saving** — a button press from a user off the allowlist is refused and audited before anything is written, and saved mirror records get length caps (closes #3971)
 - **Auto findings follow Watson at once** — when Watson dismisses or demotes an AI finding, the auto findings it covers follow immediately, and undo puts them back (closes #3832)
