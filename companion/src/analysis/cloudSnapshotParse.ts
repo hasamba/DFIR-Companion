@@ -7,6 +7,7 @@
 // its description prefix ("M365 snapshot:", "Entra snapshot:") is one the action rules in tags.yaml
 // do not match, so the inbox-rule ACTION rules never fire on observed state.
 
+import { SNAPSHOT_SHAPE_LABELS } from "./collectionTimeRows.js";
 import { parseCsv } from "./csvImport.js";
 import { stripBom } from "./tolerantJson.js";
 import { snapshotCsvShape, type SnapshotShape } from "./cloudExportDetect.js";
@@ -24,14 +25,7 @@ import {
 
 export { OBSERVED_WORDING };
 
-export const SHAPE_LABEL: Record<SnapshotShape, string> = {
-  inboxRules: "MES inbox rules snapshot",
-  transportRules: "MES transport rules snapshot",
-  oauthGrants: "MES OAuth permissions snapshot",
-  mfaState: "MES MFA methods snapshot",
-  riskyUsers: "MES risky users snapshot",
-  riskDetections: "MES risk detections snapshot",
-};
+export const SHAPE_LABEL: Record<SnapshotShape, string> = SNAPSHOT_SHAPE_LABELS;
 
 const PREFIX: Record<SnapshotShape, string> = {
   inboxRules: "M365 snapshot",

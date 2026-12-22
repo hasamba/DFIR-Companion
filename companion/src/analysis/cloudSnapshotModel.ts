@@ -12,6 +12,7 @@
 // one never announces a change.
 
 import { createHash } from "node:crypto";
+import { OBSERVED_WORDING } from "./collectionTimeRows.js";
 
 export type SnapshotState = Readonly<Record<string, string>>;
 
@@ -108,8 +109,7 @@ export function decide(
   return diff.length ? { kind: "changed", previous, diff } : { kind: "unchanged" };
 }
 
-/** Every snapshot event's description ends with it. */
-export const OBSERVED_WORDING = "state observed at collection; history unknown";
+export { OBSERVED_WORDING };
 
 // ───────────────────────────── collection time ─────────────────────────────
 

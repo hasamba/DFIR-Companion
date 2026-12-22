@@ -7,6 +7,7 @@ import {
 import { cleanRereadReason } from "./veloRereadReason.js";
 import { tempArtifactLabel } from "./veloTempArtifactName.js";
 import { canonicalHostName, resolveHost, type HostAliasIndex } from "./hostAlias.js";
+import * as runs from "./collectionTimeRows.js";
 import { launchedInTime, launchedOn, launchNote, latestPerHost, type ReachedAt } from "./huntSettleTime.js";
 import {
   DETECTION_FEED_RE,
@@ -126,17 +127,15 @@ export interface HuntArtifactLine {
   reachedAt: ReachedAt;
 }
 
-export interface CollectionInventory {
+export interface CollectionInventory extends runs.CollectorMachines {
   /** Evidence classes collected raw IN FULL, per canonical host. The only coverage that settles. */
   byHost: Map<string, Set<EvidenceClass>>;
   /**
-   * Classes a host holds ONLY from partly read artifacts (#1651), with those artifacts: rows under
-   * their named sources were never read, so the class is qualified, never covered. A class also in
-   * byHost for the host is not listed here.
+   * Classes a host holds ONLY from partly read artifacts (#1651), with those artifacts: their named
+   * sources were never read, so the class is qualified, never covered. None is also in byHost.
    */
   partlyByHost: Map<string, Map<EvidenceClass, Set<string>>>;
-  /** Hosts with any in-window activity, canonical, sorted. */
-  hosts: string[];
+  hosts: string[]; // any in-window activity, canonical, sorted
   sources: SourceLine[];
   cleared: ClearedLog[];
   hunts: HuntArtifactLine[];
@@ -582,8 +581,9 @@ export function buildCollectionInventory(input: {
   const partly = new Map<string, Map<EvidenceClass, Set<string>>>();
   const rows = new Map<string, number>();
   const partlyRows = new Map<string, number>();
+  const collectors = runs.collectorRunHosts(input.caseEvents ?? input.events);
   for (const e of input.events) {
-    const h = host(e);
+    const h = collectors.has(runs.collectionHostKey(e.asset)) ? "" : host(e);
     const name = sourceName(e);
     if (h) {
       const set = byHost.get(h) ?? new Set<EvidenceClass>();
@@ -611,6 +611,7 @@ export function buildCollectionInventory(input: {
     byHost,
     partlyByHost,
     hosts: [...byHost.keys()].sort(),
+    ...(collectors.size ? { collectorHosts: [...collectors].sort() } : {}),
     sources,
     cleared: clearedLogs(input.events, host),
     hunts: huntLines(input.hunts ?? [], inTimeline, input.aliasIndex),
@@ -730,7 +731,7 @@ export function inventorySignature(hunts: readonly VeloHuntJob[]): string {
 
 export function renderCollectionInventory(inv: CollectionInventory): string {
   if (!inv.hosts.length && !inv.sources.length && !inv.hunts.length) return "";
-  const lines: string[] = [];
+  const lines = runs.collectorHostLines(inv.collectorHosts);
   const missingAnywhere = new Set<EvidenceClass>();
   const again = new Map<string, Set<string>>(); // partly read artifact → hosts (#1651)
   for (const h of inv.hosts) {

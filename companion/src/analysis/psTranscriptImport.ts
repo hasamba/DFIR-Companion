@@ -35,6 +35,7 @@ import {
 import { recordMappedAggregation } from "./siemImportDebug.js";
 import { scriptBlockSignal } from "./tradecraftRules.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import { COLLECTOR_RUN_NOTE, PSTRANSCRIPT_SOURCE, isCollectorRun } from "./collectionTimeRows.js";
 import type { Severity } from "./stateTypes.js";
 import {
   isTranscriptFileName,
@@ -47,7 +48,7 @@ import {
 
 export { looksLikePsTranscriptRow } from "./psTranscriptParse.js";
 
-export const PSTRANSCRIPT_SOURCE = "PowerShell transcript";
+export { PSTRANSCRIPT_SOURCE };
 const IMPORTER = "pstranscript";
 const DESCRIPTION_CAP = 600;
 const MESSAGE_CAP = 16_000;
@@ -99,6 +100,7 @@ function contextLines(t: Transcript, h: TranscriptHeader): string[] {
     h.processId ? `Process ID: ${h.processId}` : "",
     t.host ? `Host: ${t.host}` : "",
     `Transcript: ${t.file}`,
+    isCollectorRun(t.commands.map((c) => c.command)) ? COLLECTOR_RUN_NOTE : "",
   ].filter(Boolean);
 }
 

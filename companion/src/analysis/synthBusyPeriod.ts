@@ -1,6 +1,7 @@
 import type { ForensicEvent } from "./stateTypes.js";
 import { byEventTime } from "./forensicSort.js";
 import { hasCloudProvenance } from "./cloudOnlyCase.js";
+import { withoutCollectionTimeRows } from "./collectionTimeRows.js";
 
 /**
  * The busiest period of suspicious activity, for the synthesis prompt budget (#3708).
@@ -28,6 +29,8 @@ import { hasCloudProvenance } from "./cloudOnlyCase.js";
  * outweighs it. Known limit: a one-account attack and a one-account build weigh the same. A case with
  * no such row (an endpoint case) is measured exactly as before. BUSY_MIN_ROWS and the half-span test
  * always count rows and hours.
+ *
+ * Rows dated at collection (snapshots, the collector's own transcript) are not measured (#4007).
  *
  * Reads only the rows it is given — the scoped forensic timeline the prompt is built from, never the
  * super-timeline (CLAUDE.md §7). Pure.
@@ -93,7 +96,7 @@ const REASON_BY_IDENTITY = `the densest hours of suspicious rows, one account co
 function hourBuckets(events: readonly ForensicEvent[]): { buckets: Map<number, Hour>; byIdentity: boolean } {
   const buckets = new Map<number, Hour>();
   let byIdentity = false;
-  for (const e of events) {
+  for (const e of withoutCollectionTimeRows(events)) {
     if (!SUSPICIOUS.has(e.severity)) continue;
     const ms = eventMs(e);
     if (Number.isNaN(ms)) continue;

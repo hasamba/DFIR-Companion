@@ -19,6 +19,7 @@
 // uncertainties get the prompt rule (NEGATIVE_ANSWER_RULES) instead — rewriting their prose would
 // compete with grounding and the second-opinion diff. Running the pass twice changes nothing more.
 
+import { collectionHostKey } from "./collectionTimeRows.js";
 import { assertsAbsence } from "./answerContradiction.js";
 import type { MainSourceResult, SourceFamily } from "./caseMainSource.js";
 import { isCloudOnlyCase } from "./cloudOnlyCase.js";
@@ -535,6 +536,39 @@ function demoteClearedLogSteps(
   });
 }
 
+// ---- C. steps that collect from the collecting machine (#4007) ------------------------------------
+
+const COLLECT_ASK_RE = /^\s*(?:collect|acquire|pull|gather|retrieve|image|hunt)\b/i;
+
+function isCollectorHost(raw: string, inv: CollectionInventory): boolean {
+  return !!inv.collectorHosts?.includes(collectionHostKey(raw));
+}
+
+// A step or directive aimed at the investigator's own machine is not a collection to make.
+function collectsFromCollector(step: NextStep, inv: CollectionInventory): boolean {
+  const host = (step.collect?.host ?? "").trim();
+  if (host) return isCollectorHost(host, inv);
+  if (!COLLECT_ASK_RE.test(step.action)) return false;
+  const text = stepText(step);
+  return !!inv.collectorHosts?.some((h) => namesWord(text, h)) && !inv.hosts.some((h) => namesWord(text, h));
+}
+
+function withoutCollectorTargets(
+  state: Pick<InvestigationState, "keyQuestions" | "nextSteps">,
+  inv: CollectionInventory,
+): Pick<InvestigationState, "keyQuestions" | "nextSteps"> {
+  if (!inv.collectorHosts?.length) return state;
+  return {
+    keyQuestions: state.keyQuestions.map((q) => {
+      if (!q.collect?.host || !isCollectorHost(q.collect.host, inv)) return q;
+      const { collect: _dropped, ...rest } = q;
+      return rest;
+    }),
+    // A Watson step is one the analyst approved: it stays.
+    nextSteps: state.nextSteps.filter((s) => s.author === "watson" || !collectsFromCollector(s, inv)),
+  };
+}
+
 // ---- entry point ---------------------------------------------------------------------------------
 
 export function applyNegativeAnswerCoverage(
@@ -545,7 +579,7 @@ export function applyNegativeAnswerCoverage(
   const hostOf = opts.hostOf ?? ((raw: string) => raw);
   const scoped = opts.scopedEvents ?? state.forensicTimeline;
   const { keyQuestions, nextSteps } = applyUncoveredNegatives(
-    state,
+    { ...state, ...withoutCollectorTargets(state, inv) },
     inv,
     hostOf,
     scoped,
