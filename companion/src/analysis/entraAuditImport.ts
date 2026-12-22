@@ -26,6 +26,8 @@ import {
   type EntraProp,
 } from "./entraAuditRecord.js";
 import { KNOWN_APIS } from "./entraCapabilities.js";
+import type { SpNewAddress } from "./entraSpSignInNovelty.js";
+import type { EntraCredentialAddBlock } from "./canonicalEntra.js";
 import { isMicrosoftFirstPartyService, isSpProvisioningOperation } from "./microsoftFirstPartyApps.js";
 import {
   addIoc,
@@ -404,40 +406,63 @@ export function mapEntraAuditRows(
       },
     ];
   }
-  return changes.map((c) => ({
-    timestamp,
-    description: renderAwsDescription({
-      head: h.head,
-      posture: c.posture,
-      outcome: outcomeWord(r.outcome),
-      object: c.object,
-      optional: [c.words],
-      tail,
-      qualifiers: c.qualifiers,
-    }),
-    severity: c.severity,
-    mitre: [...c.mitre],
-    aggKey: boundedAggKey(c.aggKey),
-    sources: ["Entra ID"],
-    message: details,
-    canonical: envelope(r, index, outcome, {
-      object: { id: c.subject.id, name: c.subject.name },
-      ...("target" in c
-        ? { target: c.target }
-        : c.role
-          ? {
-              target: {
-                kind: /serviceprincipal|application/i.test(c.role.memberType) ? "cloud_principal" : "account",
-                id: c.role.memberId,
-                name: c.role.memberName,
-              },
-            }
-          : c.resource.id || c.resource.name
-            ? { target: { kind: "other", id: c.resource.id, name: c.resource.api || c.resource.name } }
-            : {}),
-      resource: c.resource.id || c.subject.id,
-    }),
-  }));
+  return changes.map((c) => {
+    // #4008: a credential add the sign-in join can read without the description.
+    const added = "credential" in c ? credentialAddBlock(r, c) : undefined;
+    return {
+      timestamp,
+      description: renderAwsDescription({
+        head: h.head,
+        posture: c.posture,
+        outcome: outcomeWord(r.outcome),
+        object: c.object,
+        optional: [c.words],
+        tail,
+        qualifiers: c.qualifiers,
+      }),
+      severity: c.severity,
+      mitre: [...c.mitre],
+      aggKey: boundedAggKey(c.aggKey),
+      sources: ["Entra ID"],
+      message: details,
+      canonical: {
+        ...(added ? { entraCredentialAdd: added } : {}),
+        ...envelope(r, index, outcome, {
+          object: { id: c.subject.id, name: c.subject.name },
+          ...("target" in c
+            ? { target: c.target }
+            : c.role
+              ? {
+                  target: {
+                    kind: /serviceprincipal|application/i.test(c.role.memberType)
+                      ? "cloud_principal"
+                      : "account",
+                    id: c.role.memberId,
+                    name: c.role.memberName,
+                  },
+                }
+              : c.resource.id || c.resource.name
+                ? { target: { kind: "other", id: c.resource.id, name: c.resource.api || c.resource.name } }
+                : {}),
+          resource: c.resource.id || c.subject.id,
+        }),
+      },
+    };
+  });
+}
+
+const lowerId = (s: string): string => s.trim().toLowerCase();
+
+/** The block a successful credential add carries; undefined for every other change. */
+function credentialAddBlock(r: EntraAuditRecord, c: EntraAppChange): EntraCredentialAddBlock | undefined {
+  if (c.kind !== "credential-added" || c.attempted || !c.credential?.keyId) return undefined;
+  return {
+    keyId: lowerId(c.credential.keyId),
+    subjectId: lowerId(c.subject.id),
+    appId: lowerId(c.subject.appId),
+    keyName: c.credential.displayName,
+    by: r.initiator.upn || r.initiator.name || r.initiator.id || r.initiator.appId,
+  };
 }
 
 // ───────────────────────────── service-principal sign-ins ─────────────────────────────
@@ -525,7 +550,12 @@ export function readSpSignIn(rec: Row): SpSignIn {
   };
 }
 
-export function mapSpSignIn(rec: Row, sink: Map<string, SiemIoc>, index: number): MappedEvent {
+export function mapSpSignIn(
+  rec: Row,
+  sink: Map<string, SiemIoc>,
+  index: number,
+  newAddress?: SpNewAddress | null, // #4008: a secret / certificate sign-in from a new address
+): MappedEvent {
   const {
     spId,
     appId,
@@ -548,7 +578,8 @@ export function mapSpSignIn(rec: Row, sink: Map<string, SiemIoc>, index: number)
       ? "Low"
       : outcome === "unknown"
         ? "Info"
-        : isSecret
+        : // A certificate sign-in that leaves the app's address waits for the audit log (#4008).
+          isSecret || newAddress?.departs
           ? "Low"
           : "Info";
   if (ip) addIoc(sink, "ip", ip);
@@ -579,10 +610,11 @@ export function mapSpSignIn(rec: Row, sink: Map<string, SiemIoc>, index: number)
     severity,
     mitre: rejected ? ["T1078.004"] : [],
     aggKey: boundedAggKey(
-      `entra-spsignin|${tenant}|${spId || appId || name}|${resourceSp || resourceAppId}|${credKey || "-"}|${credType}|${outcome}|${code ?? ""}|${ip}`.toLowerCase(),
+      `entra-spsignin|${tenant}|${spId || appId || name}|${resourceSp || resourceAppId}|${credKey || "-"}|${credType}|${outcome}|${code ?? ""}|${ip}${newAddress ? "|new-address" : ""}`.toLowerCase(),
     ),
     sources: ["Entra ID"],
     canonical: createCanonicalEvent({
+      ...(newAddress ? { entraAppSignIn: newAddress.block } : {}),
       event: { category: "authentication", type: "sign-in", action: "service-principal", outcome },
       actor: {
         kind: "cloud_principal",

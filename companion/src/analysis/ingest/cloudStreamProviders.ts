@@ -31,6 +31,7 @@ import { createApiResolverLearner, type Resolver } from "../entraAuditImport.js"
 import { cloudTrailSummaries, parseCloudTrail } from "../awsImport.js";
 import { cloudTrailConsoleRow } from "../cloudRecords.js";
 import { addAzureHistory, parseCloudActivity } from "../cloudActivityImport.js";
+import { createSpSignInHistory, type SpSignInHistory } from "../entraSpSignInNovelty.js";
 import { createAzureUploadHistory, type AzureUploadHistory } from "../azureUploadHistory.js";
 import { guardDutyRemoteIp, parseGuardDuty, GUARDDUTY_SOURCE } from "../guardDutyImport.js";
 import { unwrapGuardDutyRecords } from "../guardDutyRecord.js";
@@ -104,6 +105,10 @@ export interface Preliminary {
   storageReads?: StorageReadGroups;
   /** Graph bulk mailbox / drive reads (#3689): a per-import counter each batch feeds its admitted records. */
   graphBulk?: GraphBulkReadCounter;
+  /** Entra app sign-ins (#4008): where each application signed in from, over the whole file. */
+  spHistory?: SpSignInHistory;
+  /** Addresses the case labels `attacker` (#4008). */
+  attackerAddresses?: ReadonlySet<string>;
   /** Azure Activity / Key Vault (#3827): where each identity called from, over the whole file. */
   azureHistory?: AzureUploadHistory;
 }
@@ -176,12 +181,15 @@ const m365: StreamProvider = {
   preliminary() {
     const resolver = createApiResolverLearner();
     const order = createMailboxDateOrderLearner();
+    const spHistory = createSpSignInHistory();
     return {
       add(raw) {
         order.add(raw);
-        resolver.add(raw.map((r) => normalizeRecord(adaptM365ExportRow(r, null))));
+        const records = raw.map((r) => normalizeRecord(adaptM365ExportRow(r, null)));
+        resolver.add(records);
+        spHistory.add(records);
       },
-      finish: () => ({ resolver: resolver.finish(), dateOrder: order.finish() }),
+      finish: () => ({ resolver: resolver.finish(), dateOrder: order.finish(), spHistory }),
     };
   },
   prepare: (raw, pre) => raw.map((r) => normalizeRecord(adaptM365ExportRow(r, pre.dateOrder?.order ?? null))),
@@ -192,6 +200,8 @@ const m365: StreamProvider = {
       recordGate: ctx.gate,
       recordIndexBase: ctx.base,
       resolver: pre.resolver,
+      spHistory: pre.spHistory,
+      attackerAddresses: pre.attackerAddresses,
       sigma: ctx.sigma,
       debug: ctx.debug,
       rowsOnly: true,
