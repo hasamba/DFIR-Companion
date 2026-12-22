@@ -163,7 +163,7 @@ describe("initTicketIntegrations", () => {
     const { api } = load();
     (api[feat.initializer!] as () => void)();
     for (const name of feat.private) {
-      expect(() => runInContext(name, api as object), `${name} escaped the closure`).toThrow(
+      expect(() => runInContext(name, api), `${name} escaped the closure`).toThrow(
         new RegExp(`${name} is not defined`),
       );
     }

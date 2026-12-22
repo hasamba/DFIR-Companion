@@ -276,9 +276,7 @@ export class CustomerExposureStore {
         ...raw,
         providers: Array.isArray(raw.providers) ? raw.providers.map(String) : [],
         targets: sanitizeTargets(raw.targets),
-        results: Array.isArray(raw.results)
-          ? raw.results.map((r) => safeResult(r as CustomerExposureResult))
-          : [],
+        results: Array.isArray(raw.results) ? raw.results.map((r) => safeResult(r)) : [],
         errors: Array.isArray(raw.errors)
           ? raw.errors.map((e) => ({
               provider: String(e.provider ?? ""),

@@ -63,8 +63,8 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-function okFetch(body: unknown = OPENROUTER_BODY): ReturnType<typeof vi.fn> {
-  return vi.fn(async () => jsonResponse(body));
+function okFetch(body: unknown = OPENROUTER_BODY): ReturnType<typeof vi.fn<typeof fetch>> {
+  return vi.fn<typeof fetch>(async () => jsonResponse(body));
 }
 
 afterEach(() => {
@@ -98,7 +98,7 @@ describe("askJev — request shape", () => {
     const fetchImpl = okFetch();
     const circular: Record<string, unknown> = {};
     circular.self = circular;
-    await expect(askJev(CFG, circular, QUESTIONS, fetchImpl as unknown as typeof fetch)).rejects.toThrow(
+    await expect(askJev(CFG, circular, QUESTIONS, fetchImpl)).rejects.toThrow(
       /state could not be serialized/i,
     );
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -114,8 +114,8 @@ describe("askJev — question validation at the boundary", () => {
     const bad: Record<string, JevQuestion> = {
       severity: { type: "score", instructions: "How bad?", criteria: ["Only one"] },
     };
-    await expect(askJev(CFG, "s", bad, never as unknown as typeof fetch)).rejects.toThrow(/"severity"/);
-    await expect(askJev(CFG, "s", bad, never as unknown as typeof fetch)).rejects.toThrow(/2\.\.10/);
+    await expect(askJev(CFG, "s", bad, never)).rejects.toThrow(/"severity"/);
+    await expect(askJev(CFG, "s", bad, never)).rejects.toThrow(/2\.\.10/);
   });
 
   it("rejects a score with more than 10 levels", async () => {
@@ -126,33 +126,31 @@ describe("askJev — question validation at the boundary", () => {
         criteria: Array.from({ length: 11 }, (_v, i) => `level ${i}`),
       },
     };
-    await expect(askJev(CFG, "s", bad, never as unknown as typeof fetch)).rejects.toThrow(/"severity"/);
+    await expect(askJev(CFG, "s", bad, never)).rejects.toThrow(/"severity"/);
   });
 
   it("rejects a choice with 300 options and names the question id", async () => {
     const criteria: Record<string, string | null> = {};
     for (let i = 0; i < 300; i++) criteria[`opt${i}`] = `option ${i}`;
     const bad: Record<string, JevQuestion> = { bucket: { type: "choice", instructions: "Which?", criteria } };
-    await expect(askJev(CFG, "s", bad, never as unknown as typeof fetch)).rejects.toThrow(/"bucket"/);
-    await expect(askJev(CFG, "s", bad, never as unknown as typeof fetch)).rejects.toThrow(/255/);
+    await expect(askJev(CFG, "s", bad, never)).rejects.toThrow(/"bucket"/);
+    await expect(askJev(CFG, "s", bad, never)).rejects.toThrow(/255/);
   });
 
   it("rejects a choice with no options", async () => {
     const bad: Record<string, JevQuestion> = {
       bucket: { type: "choice", instructions: "Which?", criteria: {} },
     };
-    await expect(askJev(CFG, "s", bad, never as unknown as typeof fetch)).rejects.toThrow(/"bucket"/);
+    await expect(askJev(CFG, "s", bad, never)).rejects.toThrow(/"bucket"/);
   });
 
   it("rejects empty instructions", async () => {
     const bad: Record<string, JevQuestion> = { flag: { type: "noul", instructions: "   " } };
-    await expect(askJev(CFG, "s", bad, never as unknown as typeof fetch)).rejects.toThrow(
-      /"flag".*instructions/is,
-    );
+    await expect(askJev(CFG, "s", bad, never)).rejects.toThrow(/"flag".*instructions/is);
   });
 
   it("rejects an empty question map — a decision call with nothing to decide", async () => {
-    await expect(askJev(CFG, "s", {}, never as unknown as typeof fetch)).rejects.toThrow(/at least one/i);
+    await expect(askJev(CFG, "s", {}, never)).rejects.toThrow(/at least one/i);
   });
 });
 
@@ -180,9 +178,7 @@ describe("askJev — answer parsing", () => {
 
   it("throws, naming the id, when an expected answer is missing", async () => {
     const partial = { model: "m", answers: { severity: ANSWERS.severity }, usage: {} };
-    await expect(askJev(CFG, "s", QUESTIONS, okFetch(partial) as unknown as typeof fetch)).rejects.toThrow(
-      /"category"/,
-    );
+    await expect(askJev(CFG, "s", QUESTIONS, okFetch(partial))).rejects.toThrow(/"category"/);
   });
 
   it("throws when an answer's type does not match the question's type", async () => {
@@ -191,9 +187,7 @@ describe("askJev — answer parsing", () => {
       answers: { ...ANSWERS, needs_analyst: ANSWERS.category },
       usage: {},
     };
-    await expect(askJev(CFG, "s", QUESTIONS, okFetch(mismatched) as unknown as typeof fetch)).rejects.toThrow(
-      /"needs_analyst".*noul/is,
-    );
+    await expect(askJev(CFG, "s", QUESTIONS, okFetch(mismatched))).rejects.toThrow(/"needs_analyst".*noul/is);
   });
 
   it("throws when a noul probability is outside 0..1", async () => {
@@ -202,9 +196,7 @@ describe("askJev — answer parsing", () => {
       answers: { ...ANSWERS, needs_analyst: { type: "noul", noul: 4 } },
       usage: {},
     };
-    await expect(askJev(CFG, "s", QUESTIONS, okFetch(outOfRange) as unknown as typeof fetch)).rejects.toThrow(
-      /"needs_analyst"/,
-    );
+    await expect(askJev(CFG, "s", QUESTIONS, okFetch(outOfRange))).rejects.toThrow(/"needs_analyst"/);
   });
 
   it("throws when a choice lands on an option that was never offered", async () => {
@@ -216,20 +208,16 @@ describe("askJev — answer parsing", () => {
       },
       usage: {},
     };
-    await expect(askJev(CFG, "s", QUESTIONS, okFetch(offMenu) as unknown as typeof fetch)).rejects.toThrow(
-      /"category"/,
-    );
+    await expect(askJev(CFG, "s", QUESTIONS, okFetch(offMenu))).rejects.toThrow(/"category"/);
   });
 
   it("throws when the body carries no answers map at all", async () => {
-    await expect(
-      askJev(CFG, "s", QUESTIONS, okFetch({ model: "m" }) as unknown as typeof fetch),
-    ).rejects.toThrow(/answers/i);
+    await expect(askJev(CFG, "s", QUESTIONS, okFetch({ model: "m" }))).rejects.toThrow(/answers/i);
   });
 
   it("throws a clear error when the body is not JSON", async () => {
     const notJson = vi.fn(async () => new Response("<html>gateway</html>", { status: 200 }));
-    await expect(askJev(CFG, "s", QUESTIONS, notJson as unknown as typeof fetch)).rejects.toThrow(/JSON/i);
+    await expect(askJev(CFG, "s", QUESTIONS, notJson)).rejects.toThrow(/JSON/i);
   });
 });
 
@@ -251,18 +239,14 @@ describe("askJev — retry policy", () => {
     const fetchImpl = vi.fn(async () =>
       jsonResponse({ error: { message: "questions.severity.criteria is invalid" } }, 422),
     );
-    await expect(askJev(CFG, "s", QUESTIONS, fetchImpl as unknown as typeof fetch)).rejects.toThrow(
-      /422.*criteria/is,
-    );
+    await expect(askJev(CFG, "s", QUESTIONS, fetchImpl)).rejects.toThrow(/422.*criteria/is);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   it("does NOT retry a 400 or a 401", async () => {
     for (const status of [400, 401]) {
       const fetchImpl = vi.fn(async () => jsonResponse({ error: "no" }, status));
-      await expect(askJev(CFG, "s", QUESTIONS, fetchImpl as unknown as typeof fetch)).rejects.toThrow(
-        new RegExp(String(status)),
-      );
+      await expect(askJev(CFG, "s", QUESTIONS, fetchImpl)).rejects.toThrow(new RegExp(String(status)));
       expect(fetchImpl).toHaveBeenCalledTimes(1);
     }
   });
@@ -298,7 +282,7 @@ describe("askJev — timeout", () => {
 describe("askJev — the API key never leaks", () => {
   it("keeps the key out of an HTTP error, even when the server echoes it back", async () => {
     const echo = vi.fn(async () => jsonResponse({ error: `bad key ${KEY}` }, 401));
-    const err = await askJev(CFG, "s", QUESTIONS, echo as unknown as typeof fetch).catch((e: unknown) => e);
+    const err = await askJev(CFG, "s", QUESTIONS, echo).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect(String((err as Error).message)).not.toContain(KEY);
     expect(String((err as Error).stack ?? "")).not.toContain(KEY);
@@ -309,12 +293,7 @@ describe("askJev — the API key never leaks", () => {
     const leaky = vi.fn(async () => {
       throw new Error(`connect ECONNREFUSED while sending ${KEY}`);
     });
-    const err = await askJev(
-      { ...CFG, maxRetries: 0 },
-      "s",
-      QUESTIONS,
-      leaky as unknown as typeof fetch,
-    ).catch((e: unknown) => e);
+    const err = await askJev({ ...CFG, maxRetries: 0 }, "s", QUESTIONS, leaky).catch((e: unknown) => e);
     expect(String((err as Error).message)).not.toContain(KEY);
   });
 });
@@ -324,14 +303,14 @@ describe("a rejected question names the decision model that rejected it (#2224)"
 
   it("says which model refused, on an HTTP error", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ error: "unsupported question type" }, 400));
-    await expect(askJev(PPLX, "s", QUESTIONS, fetchImpl as unknown as typeof fetch)).rejects.toThrow(
+    await expect(askJev(PPLX, "s", QUESTIONS, fetchImpl)).rejects.toThrow(
       /^Decision model .*perplexity\/pplx-decider-v1\.2/s,
     );
   });
 
   it("says which model answered wrongly, on a missing answer", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ model: PPLX.model, answers: {} }));
-    await expect(askJev(PPLX, "s", QUESTIONS, fetchImpl as unknown as typeof fetch)).rejects.toThrow(
+    await expect(askJev(PPLX, "s", QUESTIONS, fetchImpl)).rejects.toThrow(
       /^Decision model .*perplexity\/pplx-decider-v1\.2/s,
     );
   });
@@ -345,6 +324,6 @@ describe("a rejected question names the decision model that rejected it (#2224)"
         throw stop;
       },
     };
-    await expect(askJev(cfg, "s", QUESTIONS, fetchImpl as unknown as typeof fetch)).rejects.toBe(stop);
+    await expect(askJev(cfg, "s", QUESTIONS, fetchImpl)).rejects.toBe(stop);
   });
 });

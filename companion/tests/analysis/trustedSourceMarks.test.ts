@@ -303,7 +303,7 @@ describe("matching by key and principal", () => {
   it("a source IP that is not edge-observed confers no trust", () => {
     const c = read.canonical!;
     const claimed = { ...read, canonical: { ...c, network: { source: { address: COMPANY_IP } } } };
-    expect(trustedMarkFor(claimed as ForensicEvent, ipMark)).toBeNull();
+    expect(trustedMarkFor(claimed, ipMark)).toBeNull();
     expect(c.network?.source?.provenance).toBe("edge-observed");
     expect(trustedMarkFor(read, ipMark)).not.toBeNull();
   });
@@ -313,7 +313,7 @@ describe("matching by key and principal", () => {
       ...read,
       canonical: { ...read.canonical!, cloud: { ...read.canonical!.cloud, provider: "azure" } },
     };
-    expect(trustedMarkFor(other as ForensicEvent, ipMark)).toBeNull();
+    expect(trustedMarkFor(other, ipMark)).toBeNull();
   });
 });
 

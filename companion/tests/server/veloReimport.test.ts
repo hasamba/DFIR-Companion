@@ -67,7 +67,7 @@ describe("planVeloReimport", () => {
     ["a host still collecting", { A: entry() }, { A: fp("h1", { live: true }) }, "live"],
     ["new rows since", { A: entry() }, { A: fp("h2") }, "changed"],
   ])("imports an artifact with %s", (_l, e, fps, reason) => {
-    expect(plan(e as Record<string, LedgerEntry>, fps)).toEqual({
+    expect(plan(e, fps)).toEqual({
       toImport: [{ name: "A", reason }],
       upToDate: [],
     });

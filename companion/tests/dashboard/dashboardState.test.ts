@@ -275,10 +275,10 @@ describe("nothing but the namespace escapes", () => {
   it("puts the cell out of reach of a second script on the page", () => {
     const globals = loadDashboardModule<StateApi>("dashboard-state.js");
     globals.DfirState.setActiveView({ id: "legit" });
-    expect(() => runInContext("dfirActiveView.set({ id: 'smuggled' })", globals as object)).toThrow(
+    expect(() => runInContext("dfirActiveView.set({ id: 'smuggled' })", globals)).toThrow(
       /dfirActiveView is not defined/,
     );
-    expect(() => runInContext("dfirCell(0)", globals as object)).toThrow(/dfirCell is not defined/);
+    expect(() => runInContext("dfirCell(0)", globals)).toThrow(/dfirCell is not defined/);
     expect(globals.DfirState.activeView()).toEqual({ id: "legit" });
   });
 });

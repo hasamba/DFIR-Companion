@@ -4,7 +4,6 @@ import {
   familyOfEvent,
   parseMainSourceOverride,
   SOURCE_FAMILIES,
-  type SourceFamily,
 } from "../../src/analysis/caseMainSource.js";
 import {
   HUNT_LANGUAGES,
@@ -111,7 +110,7 @@ describe("the five tools are evidence families (#2667)", () => {
 
 describe("hunt languages for the five tools (#2667)", () => {
   it.each(TOOLS)("$family → $language, platform $platform", ({ family, language, platform }) => {
-    expect(huntLanguageFor(family as SourceFamily, ALL)).toEqual({ language, note: "" });
+    expect(huntLanguageFor(family, ALL)).toEqual({ language, note: "" });
     expect(LANGUAGE_PLATFORM[language]).toBe(platform);
     expect(LANGUAGE_LABELS[language]).toBeTruthy();
   });

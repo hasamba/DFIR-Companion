@@ -26,7 +26,7 @@ describe("auth routes signal access changes (#2449)", () => {
   let authStore: AuthStore;
   let auth: TeamAuth;
   let app: ReturnType<typeof createApp>;
-  let signal: ReturnType<typeof vi.fn>;
+  let signal: ReturnType<typeof vi.fn<() => void>>;
 
   beforeEach(async () => {
     const root = await mkdtemp(join(tmpdir(), "dfir-access-routes-"));

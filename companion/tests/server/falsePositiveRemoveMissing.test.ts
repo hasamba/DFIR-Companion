@@ -19,7 +19,7 @@ let app: ReturnType<typeof createApp>;
 let cases: CaseStore;
 let meta: SynthMetaStore;
 let activity: ActivityLogStore;
-let onFalsePositive: ReturnType<typeof vi.fn>;
+let onFalsePositive: ReturnType<typeof vi.fn<(caseId: string) => void>>;
 let markerId: string;
 
 const fpFile = () => join(cases.stateDir("c1"), "false-positive.json");

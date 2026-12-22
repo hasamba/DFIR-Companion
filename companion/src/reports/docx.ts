@@ -362,7 +362,7 @@ function tableCellsFor(row: Tokens.TableCell[], header: boolean): TableCell[] {
       new TableCell({
         children: [
           new Paragraph({
-            children: inlineRuns((c.tokens ?? []) as Tokens.Generic[], { bold: header }),
+            children: inlineRuns(c.tokens ?? [], { bold: header }),
           }),
         ],
         shading: header ? { type: ShadingType.CLEAR, color: "auto", fill: "F0F3F7" } : undefined,

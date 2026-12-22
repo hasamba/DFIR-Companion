@@ -10,7 +10,7 @@ import {
   satisfactionOf,
   type OpenCollectTarget,
 } from "./collectSatisfaction.js";
-import { formatMissingRange, formatUtcRange, hasWindow, type CollectWindow } from "./collectWindow.js";
+import { formatMissingRange, formatUtcRange, hasWindow } from "./collectWindow.js";
 import { collectRequestText } from "./collectRequestText.js";
 
 export type CollectRequestStatus = "open" | "partial" | "satisfied";
@@ -35,9 +35,7 @@ export function collectRequestsView(
     const windowText = hasWindow(t) ? formatUtcRange(t.windowStart, t.windowEnd) : undefined;
     const missing = got && status === "partial" ? missingText(got) : "";
     const missingRanges =
-      got?.missing && hasWindow(t)
-        ? got.missing.map((r) => formatMissingRange(r, t as Required<CollectWindow>)).join(", ")
-        : undefined;
+      got?.missing && hasWindow(t) ? got.missing.map((r) => formatMissingRange(r, t)).join(", ") : undefined;
     return {
       requestKey: t.requestKey ?? t.key,
       from: t.from,

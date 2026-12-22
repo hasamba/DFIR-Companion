@@ -5,6 +5,7 @@
 // the same derivation import-side, ahead of both early returns, so an AI-disabled install still
 // gets told.
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import type { NotificationEvent } from "../../src/analysis/notifications.js";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,7 +33,7 @@ function ev(id: string, asset: string): ForensicEvent {
 
 let cases: CaseStore;
 let stateStore: StateStore;
-let dispatchNotify: ReturnType<typeof vi.fn>;
+let dispatchNotify: ReturnType<typeof vi.fn<(event: NotificationEvent) => void>>;
 
 async function seed(assets: string[]): Promise<void> {
   const s = emptyState("c1");

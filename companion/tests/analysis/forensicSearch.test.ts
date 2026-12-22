@@ -431,7 +431,7 @@ describe("searchForensicTimeline folding across the ASCII boundary (#928)", () =
     await stateStore.save(state);
     for (const term of ["bacKup", "BACKUP", "backup.exe", "bacÅup", "nope"]) {
       const page = await searchForensicTimeline(stateStore, "c1", term);
-      expect(page.entities.length > 0, JSON.stringify(term)).toBe(eventMatchesSearch(event as never, term));
+      expect(page.entities.length > 0, JSON.stringify(term)).toBe(eventMatchesSearch(event, term));
     }
   });
 });

@@ -444,7 +444,7 @@ describe("nothing but the namespace escapes", () => {
   it("puts the cells out of reach of a second script on the page", () => {
     const api = loadDashboardModule<TimelineViewApi>("dashboard-timeline-view.js", ["dashboard-state.js"]);
     api.DfirTimelineView.setSearch("legit");
-    expect(() => runInContext("search.set('smuggled')", api as object)).toThrow(/search is not defined/);
+    expect(() => runInContext("search.set('smuggled')", api)).toThrow(/search is not defined/);
     expect(api.DfirTimelineView.search()).toBe("legit");
   });
 
