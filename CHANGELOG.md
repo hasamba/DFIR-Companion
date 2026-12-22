@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Synthesis sends an extension write's start row** — a completion row with no caller address now hands its seat to the start row, which states the completion time and outcome (closes #4009)
 - **Request item limit** — a request with more than 250,000 list items is refused before it can exhaust memory; evidence imports and `/push` are exempt.
 - **Server package security updates** — 12 packages with known holes updated, including `cross-spawn` and `proxy-addr`.
+- **Build and docs tool security updates** — small updates with security fixes for `form-data`, `js-yaml`, `postcss`, `source-map-js`, `brace-expansion` and `certifi`.
 - **Telegram mirror refuses before saving** — a button press from a user off the allowlist is refused and audited before anything is written, and saved mirror records get length caps (closes #3971)
 - **Auto findings follow Watson at once** — when Watson dismisses or demotes an AI finding, the auto findings it covers follow immediately, and undo puts them back (closes #3832)
 - **Extension pushes compared by network** — an Azure VM extension write from a new address in a network the caller already uses is no longer graded Medium; a first-party caller list is wired but empty (part of #3836)
