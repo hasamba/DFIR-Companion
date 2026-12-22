@@ -221,6 +221,21 @@ describe("redactTextSecrets", () => {
     );
   });
 
+  // #4033: an unparsable address may hold #, / or ? in its password, so only that fetch phrase
+  // hides everything up to the last @.
+  it.each(["#", "/", "?", " x#", "@p#"])("redacts a password holding %j in fetch's parse failure", (mark) => {
+    const url = at("https", `svc:fake${mark}${secret}`, "h.example.test/x");
+    expect(redactTextSecrets(`request failed: Failed to parse URL from ${url} (ERR_INVALID_URL)`)).toBe(
+      "request failed: Failed to parse URL from https://svc:[redacted]@h.example.test/x (ERR_INVALID_URL)",
+    );
+  });
+
+  it("hides too much, never too little, for an @ in the path of an unparsable address", () => {
+    expect(redactTextSecrets("Failed to parse URL from https://h.example.test:99999/u/a@example.test")).toBe(
+      "Failed to parse URL from https://h.example.test:[redacted]@example.test",
+    );
+  });
+
   it("still redacts a token parameter", () => {
     expect(redactTextSecrets(`bad ${at("https", `svc:${secret}`, "h.example.test/?key=fakekey")}`)).toBe(
       "bad https://svc:[redacted]@h.example.test/?key=[redacted]",
@@ -233,6 +248,8 @@ describe("redactTextSecrets", () => {
     "failed: https://h.example.test/users/analyst@example.test",
     "failed: https://h.example.test/s?q=analyst@example.test",
     "failed: https://h.example.test#analyst@example.test",
+    "Failed to parse URL from https://h.example.test:99999/x",
+    "see analyst@example.test: Failed to parse URL from https://h.example.test:99999/x",
   ])("leaves %s unchanged", (text) => {
     expect(redactTextSecrets(text)).toBe(text);
   });
@@ -245,6 +262,7 @@ describe("redactTextSecrets", () => {
       "://".repeat(100_000),
       "includes credentials: a".repeat(20_000),
       `includes credentials: https://${"a ".repeat(100_000)}`,
+      "Failed to parse URL from a://".repeat(20_000),
     ];
     const started = performance.now();
     for (const text of hostile) redactTextSecrets(text);
