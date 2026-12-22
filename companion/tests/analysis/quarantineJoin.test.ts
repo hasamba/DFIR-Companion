@@ -325,6 +325,7 @@ describe("the join, by the event identifier inside one upload", () => {
     expect(correlateEvents([asEvent(siem, 0), file])).toHaveLength(2);
   });
 
+  // Takes 12-30 s on CI. It is synchronous, so vitest 2 never noticed it passing the default limit.
   it("bounds: attribute records past the retained bound are counted in one overflow row; 257 files on one identifier say 256+", () => {
     const many = Array.from({ length: QUARANTINE_ATTRIBUTES_MAX + 2 }, (_, i) => attr({ path: `/f/${i}` }));
     const r = rowsOf([db(), ...many]);
@@ -334,7 +335,7 @@ describe("the join, by the event identifier inside one upload", () => {
     const d = dbRow(rowsOf([db(), ...names]));
     expect(d.description).toContain("[local files: 256+ — /f/000, /f/001, /f/002");
     expect(d.canonical?.quarantine?.localFile).toMatchObject({ state: "joined", count: 256, atLeast: true });
-  });
+  }, 120_000);
 });
 
 describe("code review round — Codex findings", () => {

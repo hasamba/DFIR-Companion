@@ -4,6 +4,7 @@ import {
   installGracefulShutdown,
   SHUTDOWN_DEADLINE_MS,
   type ShutdownDeps,
+  type ShutdownServer,
 } from "../../src/composition/gracefulShutdown.js";
 import { createChildRegistry, type TreeChild } from "../../src/providers/processTree.js";
 
@@ -20,9 +21,9 @@ class FakeProc extends EventEmitter {
 }
 
 interface FakeServer {
-  close: ReturnType<typeof vi.fn>;
-  closeIdleConnections: ReturnType<typeof vi.fn>;
-  closeAllConnections: ReturnType<typeof vi.fn>;
+  close: ReturnType<typeof vi.fn<ShutdownServer["close"]>>;
+  closeIdleConnections: ReturnType<typeof vi.fn<() => void>>;
+  closeAllConnections: ReturnType<typeof vi.fn<() => void>>;
 }
 
 const fakeServer = (closesCleanly = true): FakeServer => ({

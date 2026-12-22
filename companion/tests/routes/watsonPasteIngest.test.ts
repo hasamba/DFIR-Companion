@@ -133,7 +133,7 @@ async function harness() {
     onTags: (caseId) => events.tagsChanged(caseId),
     onNotebook: (caseId) => events.note(caseId, { kind: "notebook", text: "Analyst edited the notebook" }),
     onWatsonReactorReady: (reactor) => {
-      reactions.note = vi.spyOn(reactor, "note") as unknown as ReturnType<typeof vi.fn>;
+      reactions.note = vi.spyOn(reactor, "note");
       events.attach(reactor);
     },
   });

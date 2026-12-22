@@ -157,7 +157,7 @@ describe("quarantine-marked file ↔ the evidence it ran or was used (#1037 link
   it("a launchd job's quarantine-marked program joins the same way", () => {
     const plist = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>com.vendor.helper</string><key>ProgramArguments</key><array><string>/Users/Shared/.a/agent</string></array><key>RunAtLoad</key><true/></dict></plist>`;
     const text = `==> /Library/LaunchAgents/com.vendor.helper.plist <==\n# mtime: 2020-08-17T05:53:00Z\n# quarantine: 0083;${UNIX_HEX};Safari;${UUID}\n${plist}\n`;
-    const persist = parseMacPersist("mac.txt", text).events.map((e) => asForensic(e as never, e.id));
+    const persist = parseMacPersist("mac.txt", text).events.map((e) => asForensic(e, e.id));
     const out = linkQuarantineExecution([...persist, processStart("/Users/Shared/.a/agent", AFTER, "p1")]);
     const p = out.find((e) => e.description.startsWith("macOS persistence"))!;
     expect(p.description).toContain(`${RAN_MARKED_MARKER} Process start: /Users/Shared/.a/agent`);

@@ -61,9 +61,7 @@ describe("the decision model catalog", () => {
 
   it("fails when the first load fails and nothing is cached", async () => {
     const fetchImpl = vi.fn(async () => new Response("down", { status: 503 }));
-    await expect(createDecisionModelCatalog(fetchImpl as unknown as typeof fetch).list()).rejects.toThrow(
-      /503/,
-    );
+    await expect(createDecisionModelCatalog(fetchImpl).list()).rejects.toThrow(/503/);
   });
 
   it("serves the expired list marked stale when a refresh fails, and backs off before retrying", async () => {
@@ -92,7 +90,7 @@ describe("the decision model catalog", () => {
 
   it("refuses a body that is not a catalog", async () => {
     const fetchImpl = vi.fn(async () => ok({ nope: true }));
-    await expect(createDecisionModelCatalog(fetchImpl as unknown as typeof fetch).list()).rejects.toThrow();
+    await expect(createDecisionModelCatalog(fetchImpl).list()).rejects.toThrow();
   });
 
   it("hides a decision model known to refuse the questions the app sends (#2224 live probe)", async () => {

@@ -13,7 +13,7 @@ const ROOT = "/srv/dfir/cases";
 const AT = "2026-09-20T00:00:00.000Z";
 
 let logger: Logger;
-let broadcast: ReturnType<typeof vi.fn>;
+let broadcast: ReturnType<typeof vi.fn<(caseId: string, event: AiStatusEvent) => void>>;
 let clock: number;
 let handler: (caseId: string, event: AiStatusEvent) => void;
 

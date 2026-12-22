@@ -196,7 +196,7 @@ describe("notebook draft kept per case (#3225)", () => {
     unload(quiet);
     expect(quiet.preventDefault).not.toHaveBeenCalled();
     p.els.nbText.value = "unsaved";
-    const loud: { preventDefault: ReturnType<typeof vi.fn>; returnValue?: unknown } = {
+    const loud: { preventDefault: ReturnType<typeof vi.fn<() => void>>; returnValue?: unknown } = {
       preventDefault: vi.fn(),
     };
     unload(loud);

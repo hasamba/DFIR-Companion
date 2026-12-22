@@ -97,7 +97,7 @@ describe("OpenAIProvider", () => {
     // ~5000-token user prompt (20000 chars / 4) >> 1000-token context.
     await expect(
       p.analyze({ systemPrompt: "s", userPrompt: "x".repeat(20_000), images: [] }),
-    ).rejects.toMatchObject({ kind: "context" } as Partial<ProviderError>);
+    ).rejects.toMatchObject({ kind: "context" });
     expect(fetchFn).not.toHaveBeenCalled(); // failed fast — never hit the upstream API
     await p
       .analyze({ systemPrompt: "s", userPrompt: "x".repeat(20_000), images: [] })
@@ -158,7 +158,7 @@ describe("OpenAIProvider", () => {
     const p = new OpenAIProvider({ apiKey: "k", model: "gpt-4o", fetchFn });
     await expect(p.analyze({ systemPrompt: "s", userPrompt: "u", images: [] })).rejects.toMatchObject({
       kind: "rate_limit",
-    } as Partial<ProviderError>);
+    });
   });
 
   it("maps 402 to a 'billing' ProviderError with an actionable message", async () => {
@@ -168,7 +168,7 @@ describe("OpenAIProvider", () => {
     const p = new OpenAIProvider({ apiKey: "k", model: "gpt-4o", fetchFn });
     await expect(p.analyze({ systemPrompt: "s", userPrompt: "u", images: [] })).rejects.toMatchObject({
       kind: "billing",
-    } as Partial<ProviderError>);
+    });
     await p.analyze({ systemPrompt: "s", userPrompt: "u", images: [] }).catch((e: ProviderError) => {
       expect(e.message).toContain("payment required");
       expect(e.message).toContain("out of credits");
@@ -275,7 +275,7 @@ describe('OpenAIProvider — output limit (finish_reason "length")', () => {
     const p = new OpenAIProvider({ apiKey: "k", model: "m", fetchFn, maxTokens: 16000 });
     await expect(p.analyze({ ...req, rejectTruncated: true })).rejects.toMatchObject({
       kind: "output_limit",
-    } as Partial<ProviderError>);
+    });
   });
 
   it("returns a truncated answer unchanged when the caller does not set rejectTruncated", async () => {
@@ -307,7 +307,7 @@ describe('OpenAIProvider — output limit (finish_reason "length")', () => {
       jsonResponse({ choices: [{ message: { content: "" }, finish_reason: "stop" }] }),
     );
     const p = new OpenAIProvider({ apiKey: "k", model: "m", fetchFn });
-    await expect(p.analyze(req)).rejects.toMatchObject({ kind: "other" } as Partial<ProviderError>);
+    await expect(p.analyze(req)).rejects.toMatchObject({ kind: "other" });
   });
 
   it("sends no reasoning_effort on OpenAI or LiteLLM, whatever the thinking budget", async () => {

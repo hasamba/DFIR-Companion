@@ -422,7 +422,7 @@ describe("nothing but the namespaces escapes", () => {
   it("puts the sets out of reach of a second script on the page", () => {
     const api = load();
     api.DfirSelection.events.toggle("legit", true);
-    expect(() => runInContext("idSet()", api as object)).toThrow(/idSet is not defined/);
+    expect(() => runInContext("idSet()", api)).toThrow(/idSet is not defined/);
     expect(api.DfirSelection.events.has("legit")).toBe(true);
   });
 

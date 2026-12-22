@@ -145,6 +145,6 @@ jobs:
           esac
           echo "BENCH config=$CONFIG run=${{ matrix.run }} RUNNER_TEMP=[$RUNNER_TEMP]"
           case "$CONFIG" in
-            *cap2*) npx vitest run --max-workers=2 --min-workers=2 ;;
+            *cap2*) npx vitest run --max-workers=2 ;;
             *) npm test ;;
           esac

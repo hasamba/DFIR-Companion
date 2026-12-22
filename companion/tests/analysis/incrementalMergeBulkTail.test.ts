@@ -311,7 +311,7 @@ describe("imports stay incremental after a bulk-read group forms (#2544)", () =>
     const [one] = summaries(await expectSame());
     expect(await importBoth(delta([...reads("o", 0, 60, OTHER), mgmt("m1", at(21))]))).toBe(true);
     expect(summaries(await expectSame())).toHaveLength(2);
-    expect(await importBoth(delta([one as Ev, mgmt("m2", at(21, 11))]))).toBe(true);
+    expect(await importBoth(delta([one, mgmt("m2", at(21, 11))]))).toBe(true);
     expect(summaries(await expectSame())).toHaveLength(2);
   });
 

@@ -2,7 +2,7 @@
 // labels file), treated it as "no events" and marked itself done, with nothing in the log. It still
 // degrades rather than breaking the case (the pre-SQLite store's own choice) and keeps the file, but now
 // logs ONE warning naming the case, the file and a short reason — never the file's content.
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from "vitest";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,6 +12,7 @@ import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { INVESTIGATION_DB_FILENAME } from "../../src/analysis/stateStore.js";
 import { loadDatabaseSync } from "../../src/analysis/sqliteRuntime.js";
 import { getServerLogger } from "../../src/logging/serverLogger.js";
+import type { Logger } from "../../src/logging/logger.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 const DatabaseSync = loadDatabaseSync();
@@ -32,7 +33,7 @@ function ev(id: string): ForensicEvent {
 let root: string;
 let cases: CaseStore;
 let store: SuperTimelineStore;
-let warn: ReturnType<typeof vi.spyOn>;
+let warn: MockInstance<Logger["warn"]>;
 
 const stateFile = (name: string) => join(cases.stateDir(CASE), name);
 const eventsFile = () => stateFile("super-timeline.json");
@@ -48,7 +49,7 @@ function migratedMarker(): boolean {
 }
 
 const superWarnings = (): string[] =>
-  warn.mock.calls.map(([m]: unknown[]) => String(m)).filter((m) => m.includes("[super-timeline]"));
+  warn.mock.calls.map(([m]) => m).filter((m) => m.includes("[super-timeline]"));
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "dfir-3185-"));

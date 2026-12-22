@@ -75,7 +75,7 @@ describe("isGcpFlowLogEntry", () => {
         protoPayload: {},
       }),
     ).toBe(false);
-    expect(isGcpFlowLogEntry(entry({}).jsonPayload as Record<string, unknown>)).toBe(false);
+    expect(isGcpFlowLogEntry(entry({}).jsonPayload)).toBe(false);
   });
 });
 

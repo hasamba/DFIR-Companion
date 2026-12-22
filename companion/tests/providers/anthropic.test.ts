@@ -287,7 +287,7 @@ describe("AnthropicProvider", () => {
     const p = new AnthropicProvider({ apiKey: "k", model: "m", fetchFn });
     await expect(p.analyze({ systemPrompt: "s", userPrompt: "u", images: [] })).rejects.toMatchObject({
       kind: "rate_limit",
-    } as Partial<ProviderError>);
+    });
   });
 
   it("exposes the configured model", () => {

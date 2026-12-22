@@ -145,29 +145,21 @@ not copy them anywhere less protected than the server itself.
 
 ## Known dependency advisories (tracked, deferred)
 
-`npm audit` in `companion/` currently reports **5 advisories (4 moderate, 1 critical)**. They
-are **deferred deliberately** — see the rationale below. Last reviewed **2026-06-11**.
+`npm audit` in `companion/` currently reports **1 advisory (high)**, and in `extension/` **none**.
+Last reviewed **2026-12-22**.
 
-All five are in the **`vitest` test toolchain**, which is a **`devDependency`**: it is used
-only by `npm test` / `npm run build` and **does not ship** in the running companion server, the
-Docker image, or the SEA/portable-EXE binary. They are **not** introduced by any runtime
-dependency.
-
-| Package (installed) | Severity | Advisory | Exploit precondition (not met by this project) |
+| Package (installed) | Severity | Advisory | Status |
 | --- | --- | --- | --- |
-| `vitest` 2.1.9 | critical | [GHSA-5xrq-8626-4rwp](https://github.com/advisories/GHSA-5xrq-8626-4rwp) | The **Vitest UI server** is listening (`vitest --ui`). This repo runs `vitest run` — one-shot, no UI/API server. |
-| `esbuild` 0.24.2 | moderate | [GHSA-67mh-4wv8-2f99](https://github.com/advisories/GHSA-67mh-4wv8-2f99) | The esbuild **dev/serve** server is listening **and** you browse a malicious site concurrently. Not used. |
-| `vite` 5.4.21 | moderate | [GHSA-4w7w-66w2-5vf9](https://github.com/advisories/GHSA-4w7w-66w2-5vf9) | The vite **dev server** is listening **and** you browse a malicious site concurrently. Not used. |
-| `@vitest/mocker` | moderate | (transitive via `vite`) | — |
-| `vite-node` | moderate | (transitive via `vite`) | — |
+| `zod` 3.25.76 (runtime) | high | [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) | Validating a huge list can exhaust memory. Limited, not removed. |
 
-**Why deferred:** the only fix `npm audit` offers is `vitest@4.1.8` — a **two-major** upgrade
-(2.x → 4.x, pulling vite 6/7 + esbuild 0.25+ underneath), a breaking change that requires
-re-validating the full test suite and the SEA build. There is **no patched 2.x/3.x** release.
-Given the chain is dev-only and the exploit preconditions (a listening dev/UI server while
-browsing a hostile site) never occur in this project's `npm test` / `npm run dev` workflow, the
-real-world risk on a trusted workstation is low and does not justify a forced breaking upgrade.
+**Why deferred:** the only fix is zod 4, a breaking change. It rejects values that stored case data
+can already hold, such as whole numbers above the safe range, so existing cases could fail to load.
 
-**Revisit when:** upgrading the test toolchain to `vitest@^4` (do it on a branch, run
-`npm test` + `npm run package:sea`, land only if green), or if any of these packages becomes a
-**runtime** dependency.
+**What limits it:** the server refuses a request with more than 250,000 list items before zod sees
+it. Evidence imports and the `/push` route are exempt, because large evidence files are normal
+there. Whether a crafted evidence file can trigger the problem during an import is not tested.
+
+**Revisit when:** moving to zod 4 as its own project, with stored cases checked against it.
+
+The earlier `vitest` / `vite` / `esbuild` / `tinypool` advisories were cleared by upgrading the test
+and build tools (vitest 5, vite 8, esbuild 0.28).

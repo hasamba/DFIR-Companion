@@ -407,10 +407,10 @@ describe("nothing but the namespace escapes", () => {
   it("puts the cell out of reach of a second script on the page", () => {
     const { api } = loadScopeModule();
     api.DfirScope.confirm("2026-05-20T00:00:00.000Z", null);
-    expect(() => runInContext("dfirScope.set({ start: 'smuggled', end: null })", api as object)).toThrow(
+    expect(() => runInContext("dfirScope.set({ start: 'smuggled', end: null })", api)).toThrow(
       /dfirScope is not defined/,
     );
-    expect(() => runInContext("commit('smuggled', null)", api as object)).toThrow(/commit is not defined/);
+    expect(() => runInContext("commit('smuggled', null)", api)).toThrow(/commit is not defined/);
     expect(api.DfirScope.get().start).toBe("2026-05-20T00:00:00.000Z");
   });
 

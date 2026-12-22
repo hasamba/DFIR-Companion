@@ -1,5 +1,9 @@
-import { describe, it, expect, vi } from "vitest";
-import { fetchOutbound, OutboundUrlBlockedError } from "../../src/routes/outboundFetchGuard.js";
+import { describe, it, expect, vi, type Mock } from "vitest";
+import {
+  fetchOutbound,
+  OutboundUrlBlockedError,
+  type GuardedFetch,
+} from "../../src/routes/outboundFetchGuard.js";
 
 // What a followed redirect RE-SENDS (#2269). The guard already checks WHERE each hop goes; these
 // tests pin WHAT goes with it: 303 (and POST on 301/302) become a bodiless GET, 307/308 keep the
@@ -19,18 +23,18 @@ function ok(): Response {
 }
 
 function twoHops(status: number, location: string) {
-  return vi.fn().mockResolvedValueOnce(redirect(status, location)).mockResolvedValueOnce(ok());
+  return vi.fn<GuardedFetch>().mockResolvedValueOnce(redirect(status, location)).mockResolvedValueOnce(ok());
 }
 
 type Init = RequestInit | undefined;
 
-function hopInit(fetchImpl: ReturnType<typeof vi.fn>, index: number): RequestInit {
+function hopInit(fetchImpl: Mock<GuardedFetch>, index: number): RequestInit {
   return (fetchImpl.mock.calls[index] as [URL, Init])[1] ?? {};
 }
 
 async function follow(
   url: string,
-  fetchImpl: ReturnType<typeof vi.fn>,
+  fetchImpl: Mock<GuardedFetch>,
   request: Pick<RequestInit, "method" | "headers" | "body">,
 ): Promise<void> {
   const result = await fetchOutbound(url, { resolveHost: PUBLIC, fetchImpl, request });

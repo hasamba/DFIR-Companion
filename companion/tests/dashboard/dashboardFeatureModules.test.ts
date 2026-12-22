@@ -60,7 +60,7 @@ describe.each(FEATURES)("$file", (feat) => {
   it("puts its state out of reach of another script on the page", () => {
     const api = loadDashboardModule<Record<string, unknown>>(feat.file);
     for (const name of feat.private) {
-      expect(() => runInContext(name, api as object), `${name} escaped the closure`).toThrow(
+      expect(() => runInContext(name, api), `${name} escaped the closure`).toThrow(
         new RegExp(`${name} is not defined`),
       );
     }

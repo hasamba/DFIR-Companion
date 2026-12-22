@@ -189,7 +189,7 @@ describe("the container never escapes", () => {
   it("puts the sets out of reach of a second script on the page", () => {
     const api = load();
     api.DfirFacets.sources.toggle("legit", true);
-    expect(() => runInContext("facet()", api as object)).toThrow(/facet is not defined/);
+    expect(() => runInContext("facet()", api)).toThrow(/facet is not defined/);
     expect(api.DfirFacets.sources.has("legit")).toBe(true);
   });
 });

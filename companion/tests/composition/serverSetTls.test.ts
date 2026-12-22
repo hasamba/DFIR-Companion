@@ -12,7 +12,7 @@ import type { Logger } from "../../src/logging/logger.js";
 const KEYS = ["DFIR_TLS_ALLOW_INSECURE_EXTERNAL", "DFIR_MISP_URL", "DFIR_MISP_INSECURE"];
 const saved: Record<string, string | undefined> = {};
 let original: Logger;
-let warn: ReturnType<typeof vi.fn>;
+let warn: ReturnType<typeof vi.fn<Logger["warn"]>>;
 
 beforeEach(() => {
   original = getServerLogger();
