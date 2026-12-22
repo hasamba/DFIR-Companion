@@ -43,6 +43,8 @@ export const cloudStreamDisclosureSchema = z.object({
   iocsMax: z.number().int().nonnegative(),
   summaryWindow: z.object({ max: z.number(), records: z.number(), truncated: z.boolean() }),
   sprayHistoryTruncated: z.boolean(),
+  /** The sign-in passes whose history read was capped (#4018). Optional: older disclosures lack it. */
+  signInCut: z.array(z.string().max(40)).max(8).optional(),
   budgets: z.object({
     mediumPerRuleActor: z.number(),
     mediumMax: z.number(),
@@ -74,6 +76,7 @@ export interface DisclosureInputs {
   iocsMax: number;
   summaryWindow: { max: number; records: number; truncated: boolean };
   sprayHistoryTruncated: boolean;
+  signInCut?: readonly string[];
 }
 
 export function buildCloudStreamDisclosure(i: DisclosureInputs): CloudStreamDisclosure {
@@ -107,6 +110,7 @@ export function buildCloudStreamDisclosure(i: DisclosureInputs): CloudStreamDisc
     iocsMax: i.iocsMax,
     summaryWindow: { ...i.summaryWindow },
     sprayHistoryTruncated: i.sprayHistoryTruncated,
+    ...(i.signInCut?.length ? { signInCut: [...i.signInCut] } : {}),
     budgets: { ...o.budgets },
   };
 }
@@ -132,6 +136,7 @@ export function sumCloudStreamDisclosure(
 ): CloudStreamDisclosure {
   const formats = [...new Set([...a.format.split("+"), ...b.format.split("+")])];
   const add = (k: NumberKey): number => a[k] + b[k];
+  const signInCut = [...new Set([...(a.signInCut ?? []), ...(b.signInCut ?? [])])];
   return {
     kind: b.kind,
     format: formats.join("+").slice(0, FORMAT_MAX),
@@ -172,11 +177,29 @@ export function sumCloudStreamDisclosure(
       truncated: a.summaryWindow.truncated || b.summaryWindow.truncated,
     },
     sprayHistoryTruncated: a.sprayHistoryTruncated || b.sprayHistoryTruncated,
+    ...(signInCut.length ? { signInCut } : {}),
     budgets: { ...b.budgets },
   };
 }
 
 const n = (x: number): string => x.toLocaleString("en-US");
+
+const andList = (names: readonly string[]): string =>
+  names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : (names[0] ?? "");
+
+/**
+ * The one sentence an import says when a read of the stored sign-in history was capped (#4018), or
+ * "". The `newest` passes read oldest first, so they miss the newest sign-ins; the password-spray
+ * window reads newest first, so it misses the oldest.
+ */
+export function signInCutClause(newest: readonly string[], spray: boolean): string {
+  const names = [...(spray ? ["password-spray"] : []), ...newest];
+  if (!names.length) return "";
+  const head = `${andList(names)} detection read a truncated sign-in history`;
+  if (!newest.length) return head;
+  if (!spray) return `${head}: the newest sign-ins were not checked`;
+  return `${head}: the newest sign-ins were not checked by ${andList(newest)} detection, and the oldest were not matched for password spray`;
+}
 
 /** The disclosure as clauses, for the import note and the coverage panel. Only what happened. */
 export function describeCloudStreamDisclosure(d: CloudStreamDisclosure): string[] {
@@ -232,7 +255,7 @@ export function describeCloudStreamDisclosure(d: CloudStreamDisclosure): string[
     d.summaryWindow.truncated
       ? `whole-export summaries built over the first ${n(d.summaryWindow.max)} of ${n(d.records)} records`
       : "",
-    d.sprayHistoryTruncated ? "password-spray detection read a truncated sign-in history" : "",
+    signInCutClause(d.signInCut ?? [], d.sprayHistoryTruncated),
     repairs,
   ].filter(Boolean);
 }

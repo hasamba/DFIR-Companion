@@ -176,7 +176,7 @@ function describe(e: SignInAfterFailuresEpisode, truncatedHistory: boolean): str
     .join(" and ");
   const more = e.ips.length > IPS_SHOWN_MAX ? ` (+${e.ips.length - IPS_SHOWN_MAX} more)` : "";
   const from = e.ips.length ? ` from ${e.ips.slice(0, IPS_SHOWN_MAX).join(", ")}${more}` : "";
-  const history = truncatedHistory ? "; earlier sign-ins beyond the query cap were not read" : "";
+  const history = truncatedHistory ? "; sign-ins after the query cap were not read" : "";
   return boundedTextTo(
     `Sign-in after failures: ${plain(s.account)} signed in successfully from ${s.sourceIp} at ${s.timestamp}` +
       ` after ${why}${from} between ${e.start} and ${e.end}` +

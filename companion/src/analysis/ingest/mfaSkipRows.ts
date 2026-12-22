@@ -32,7 +32,7 @@ async function read(
   ctx: ImportContext,
   caseId: string,
   range: { since: string; until: string },
-): Promise<StoredAuthObservation[] | null> {
+): Promise<{ observations: StoredAuthObservation[]; truncated: boolean } | null> {
   const store = ctx.opts.authObservationStore;
   if (!store) return null;
   const out: StoredAuthObservation[] = [];
@@ -43,7 +43,7 @@ async function read(
     // UAL logon copies (#4010) are never read here, so they do not count against the cap.
     seen += page.observations.filter((o) => o.importer !== "m365-ual").length;
     out.push(...page.observations.filter(relevant));
-    if (!page.next) return out;
+    if (!page.next) return { observations: out, truncated: false };
     if (seen >= AUTH_OBSERVATION_QUERY_MAX) {
       getServerLogger().warn(
         `[import] ${caseId}: MFA-skip check read only the first ${seen} stored sign-ins`,
@@ -51,7 +51,7 @@ async function read(
           caseId,
         },
       );
-      return out;
+      return { observations: out, truncated: true };
     }
     after = page.next;
   }
@@ -70,11 +70,12 @@ export async function mfaSkipRows(
   caseId: string,
   idPrefix: string,
   input: MfaSkipInput,
-): Promise<SiemEvent[]> {
-  if (!input.span && !input.stated.length) return [];
+): Promise<{ events: SiemEvent[]; truncated: boolean }> {
+  const none = { events: [], truncated: false };
+  if (!input.span && !input.stated.length) return none;
   const held = (await ctx.opts.stateStore.loadOverviewWithoutIocs(caseId)).namedLocations;
   const ledger = mergeNamedLocations(held, input.stated);
-  if (!ledger.some((r) => r.after?.trusted)) return [];
+  if (!ledger.some((r) => r.after?.trusted)) return none;
   const windowMs = MFA_SKIP_WINDOW_HOURS * 3_600_000;
   const range =
     input.stated.length || !input.span
@@ -85,7 +86,9 @@ export async function mfaSkipRows(
         };
   const stored = await read(ctx, caseId, range);
   const observations =
-    stored ?? input.own.filter((o) => o.importer === "m365").map((o) => ({ ...o, importBatch: idPrefix }));
+    stored?.observations ??
+    input.own.filter((o) => o.importer === "m365").map((o) => ({ ...o, importBatch: idPrefix }));
   const rows = mfaSkipRowsFor(mfaSkips(observations, ledger));
-  return rows.length ? aggregateEvents(rows, { maxEvents: MFA_SKIP_ROWS_MAX }).events : [];
+  const events = rows.length ? aggregateEvents(rows, { maxEvents: MFA_SKIP_ROWS_MAX }).events : [];
+  return { events, truncated: stored?.truncated ?? false };
 }

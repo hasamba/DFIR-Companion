@@ -2,6 +2,7 @@ import { overCapNote } from "./overCapNote.js";
 import { ECAR_SOURCE, parseEcarJson, type EcarImportOptions } from "../ecarImport.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
+import { signInCutClause } from "../cloudStreamDisclosure.js";
 import { type InvestigationState, type Severity } from "../stateTypes.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import { recordFloor } from "../parseDebugTally.js";
@@ -38,17 +39,16 @@ export async function importEcar(
   },
 ): Promise<InvestigationState> {
   const parsedRaw = parseEcarJson(text, { ...opts.ecar, debug: opts.debug });
-  const { events: crossRows, retentionNote } = await crossUploadSprayRows(
-    ctx,
-    caseId,
-    opts,
-    parsedRaw.sprayCandidates,
-    {
-      source: ECAR_SOURCE,
-      importer: "ecar",
-      mappingVersion: "ecar-spray-cross-v1",
-    },
-  );
+  const {
+    events: crossRows,
+    retentionNote,
+    truncated,
+  } = await crossUploadSprayRows(ctx, caseId, opts, parsedRaw.sprayCandidates, {
+    source: ECAR_SOURCE,
+    importer: "ecar",
+    mappingVersion: "ecar-spray-cross-v1",
+  });
+  const cutNote = signInCutClause([], truncated);
   const parsed = {
     ...parsedRaw,
     events: applySeverityFloor([...parsedRaw.events, ...crossRows], opts.minSeverity),
@@ -56,7 +56,14 @@ export async function importEcar(
   opts.debug?.counts({ total: parsed.total, kept: parsed.events.length, dropped: parsed.dropped });
   recordFloor(opts.debug, parsedRaw.events.length + crossRows.length, parsed.events.length);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "ECAR", parsed.total, retentionNote || undefined);
+    return noteEmptyImport(
+      ctx,
+      caseId,
+      opts,
+      "ECAR",
+      parsed.total,
+      [retentionNote, cutNote].filter(Boolean).join("; ") || undefined,
+    );
 
   const raw = {
     findings: [],
@@ -74,7 +81,8 @@ export async function importEcar(
       describeFloor(parsedRaw.events.length + crossRows.length, parsed.events.length) +
       overCapNote(parsed) +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
-      (retentionNote ? `; ${retentionNote}` : ""),
+      (retentionNote ? `; ${retentionNote}` : "") +
+      (cutNote ? `; ${cutNote}` : ""),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);

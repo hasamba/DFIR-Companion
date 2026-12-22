@@ -49,10 +49,9 @@ import type { WeaknessFile } from "../awsAccountWeakness.js";
 import { describeJsonRepairs, jsonRepairNote } from "../tolerantJson.js";
 import { undatedRowsNote } from "../m365ExportAdapters.js";
 import { undatedTimeClause, undatedTimeNote } from "../undatedTime.js";
-import { mfaFatigueRows } from "./mfaFatigueRows.js";
-import { mfaSkipRows } from "./mfaSkipRows.js";
-import { fatigueSpan } from "./mfaFatigueRows.js";
-import { signInEpisodeId, signInAfterFailuresRows as takeover } from "./signInAfterFailuresRows.js";
+import { signInCutClause } from "../cloudStreamDisclosure.js";
+import { signInPatternRows } from "./signInPatternRows.js";
+import { signInEpisodeId } from "./signInAfterFailuresRows.js";
 
 /** What the four cloud/identity importers return beside the state (#1063) — coverage lives
  * outside InvestigationState, so it travels beside it rather than inside the delta. */
@@ -111,7 +110,11 @@ export async function importM365(
 
   // Cross-upload password-spray pass (#1104) — see importEcar's identical comment. The sign-in
   // observations (#2301) are what the store keeps, MFA interruptions included.
-  const { events: crossRows, retentionNote } = await crossUploadSprayRows(
+  const {
+    events: crossRows,
+    retentionNote,
+    truncated,
+  } = await crossUploadSprayRows(
     ctx,
     caseId,
     opts,
@@ -123,30 +126,22 @@ export async function importM365(
     },
     parsedRaw.signInObservations,
   );
-  // MFA fatigue (#2306): read back from the store the spray pass just appended to — this import's
-  // sign-ins (Info successes included) joined with earlier imports', never the super-timeline.
-  const { events: fatigueRows } = await mfaFatigueRows(
-    ctx,
-    caseId,
-    opts.idPrefix,
-    parsedRaw.signInObservations,
-  );
-  // MFA skipped through a trusted named location (#4011), over the same store.
-  const skipRows = await mfaSkipRows(ctx, caseId, opts.idPrefix, {
+  // MFA fatigue (#2306), MFA skip (#4011) and sign-in after failures (#4010): read back from the store
+  // the spray pass just appended to, joined with earlier imports' — never the super-timeline.
+  const signIn = await signInPatternRows(ctx, caseId, opts.idPrefix, {
     own: parsedRaw.signInObservations,
     stated: parsedRaw.namedLocations,
-    span: fatigueSpan(parsedRaw.signInObservations),
   });
-  const { events: takeoverRows } = await takeover(ctx, caseId, opts.idPrefix, parsedRaw.signInObservations);
-  const derived = [...crossRows, ...fatigueRows, ...skipRows, ...takeoverRows];
+  const cutNote = signInCutClause(signIn.cut, truncated);
+  const derived = [...crossRows, ...signIn.fatigue, ...signIn.skips, ...signIn.takeover];
   const parsed = {
     ...parsedRaw,
     events: applySeverityFloor([...parsedRaw.events, ...derived], opts.minSeverity),
   };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length + derived.length, parsed.events.length);
   if (crossRows.length > 0) opts.debug?.fallback("cross_upload_spray", crossRows.length);
-  if (fatigueRows.length > 0) opts.debug?.fallback("mfa_fatigue", fatigueRows.length);
-  if (takeoverRows.length > 0) opts.debug?.fallback("signin_after_failures", takeoverRows.length);
+  if (signIn.fatigue.length > 0) opts.debug?.fallback("mfa_fatigue", signIn.fatigue.length);
+  if (signIn.takeover.length > 0) opts.debug?.fallback("signin_after_failures", signIn.takeover.length);
   // An upload whose only output is principal names (#2490: Info sign-ins, re-uploaded records) still saves them.
   if (
     parsed.events.length === 0 &&
@@ -164,6 +159,7 @@ export async function importM365(
         [
           dedupNote,
           retentionNote,
+          cutNote,
           describeJsonRepairs(parsed.repairs),
           undatedRowsNote(parsed.undatedRows).slice(2),
           undatedTimeClause(parsed.undatedTimes ?? 0),
@@ -194,6 +190,7 @@ export async function importM365(
       sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched) +
       (dedupNote ? `, ${dedupNote}` : "") +
       (retentionNote ? `; ${retentionNote}` : "") +
+      (cutNote ? `; ${cutNote}` : "") +
       jsonRepairNote(parsed.repairs) +
       undatedRowsNote(parsed.undatedRows) +
       undatedTimeNote(parsed.undatedTimes),
@@ -314,7 +311,11 @@ export async function importMdeHunting(
   });
   // User sign-ins feed cross-upload spray and MFA fatigue exactly as Graph sign-ins do (#3713):
   // stored as Entra ("m365") observations, so both sources pair in one store.
-  const { events: crossRows, retentionNote } = await crossUploadSprayRows(
+  const {
+    events: crossRows,
+    retentionNote,
+    truncated,
+  } = await crossUploadSprayRows(
     ctx,
     caseId,
     opts,
@@ -322,27 +323,20 @@ export async function importMdeHunting(
     { source: MDE_HUNTING_SOURCE, importer: "mdehunting", mappingVersion: "mde-spray-cross-v1" },
     parsedRaw.signInObservations,
   );
-  const { events: fatigueRows } = await mfaFatigueRows(
-    ctx,
-    caseId,
-    opts.idPrefix,
-    parsedRaw.signInObservations,
-  );
-  const skipRows = await mfaSkipRows(ctx, caseId, opts.idPrefix, {
+  const signIn = await signInPatternRows(ctx, caseId, opts.idPrefix, {
     own: parsedRaw.signInObservations,
     stated: [],
-    span: fatigueSpan(parsedRaw.signInObservations),
   });
-  const { events: takeoverRows } = await takeover(ctx, caseId, opts.idPrefix, parsedRaw.signInObservations);
-  const derived = [...crossRows, ...fatigueRows, ...skipRows, ...takeoverRows];
+  const cutNote = signInCutClause(signIn.cut, truncated);
+  const derived = [...crossRows, ...signIn.fatigue, ...signIn.skips, ...signIn.takeover];
   const parsed = {
     ...parsedRaw,
     events: applySeverityFloor([...parsedRaw.events, ...derived], opts.minSeverity),
   };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length + derived.length, parsed.events.length);
   if (crossRows.length > 0) opts.debug?.fallback("cross_upload_spray", crossRows.length);
-  if (fatigueRows.length > 0) opts.debug?.fallback("mfa_fatigue", fatigueRows.length);
-  if (takeoverRows.length > 0) opts.debug?.fallback("signin_after_failures", takeoverRows.length);
+  if (signIn.fatigue.length > 0) opts.debug?.fallback("mfa_fatigue", signIn.fatigue.length);
+  if (signIn.takeover.length > 0) opts.debug?.fallback("signin_after_failures", signIn.takeover.length);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
     return noteEmptyImport(
       ctx,
@@ -350,7 +344,7 @@ export async function importMdeHunting(
       opts,
       "Defender advanced hunting",
       parsed.total,
-      [dedupNote, retentionNote].filter(Boolean).join("; ") || undefined,
+      [dedupNote, retentionNote, cutNote].filter(Boolean).join("; ") || undefined,
     );
 
   const delta = deltaSchema.parse({
@@ -372,6 +366,7 @@ export async function importMdeHunting(
       `, ${parsed.iocs.length} IOC(s)` +
       (dedupNote ? `, ${dedupNote}` : "") +
       (retentionNote ? `; ${retentionNote}` : "") +
+      (cutNote ? `; ${cutNote}` : "") +
       (timeNote ? `; ${timeNote}` : "") +
       (parsedRaw.undatedTimes ? `; ${undatedTimeClause(parsedRaw.undatedTimes)}` : ""),
     summary: "",
