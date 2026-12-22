@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- **Log Analytics service principal and managed identity sign-ins** — the flat tables are recognised and read their outcome, time, resource and tenant, so a rejected credential is Medium and the new-credential rule can fire (closes #4023)
+- **Log Analytics service principal and managed identity sign-ins** — the flat tables are recognised and read their outcome, time, resource and tenant, so a rejected credential is Medium and the new-credential rule can fire; conflicting columns never read as success (closes #4023)
 - **Capped sign-in history is disclosed** — the import note says when the sign-in checks did not read the stored history in full, even when no row fired (closes #4018)
 - **Provider sign-ins stay out of error text** — a password or key held in a provider address is redacted in enrichment and customer-exposure errors (closes #4030)
 - **Health check errors no longer show a provider sign-in** — also in MISP connection messages, and for a password holding `#`, `/` or `?` (closes #4033)
