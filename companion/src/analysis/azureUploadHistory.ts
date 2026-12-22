@@ -23,7 +23,9 @@ export const AZURE_RESOURCE_KEYS = ["resourceId", "ResourceId", "resourceGroupNa
 const AZURE_STATUS_KEYS = ["status.value", "status", "ActivityStatusValue", "resultType", "ResultType"];
 const CALLER_KEYS = ["caller", "Caller", "identity.claims.name"];
 const KEY_VAULT_RE = /\/microsoft\.keyvault\/vaults\//i;
-const AZURE_CALL_ID_KEYS = ["correlationId", "CorrelationId", "operationId", "OperationId"];
+const AZURE_CORRELATION_ID_KEYS = ["correlationId", "CorrelationId"];
+// Diagnostic settings carry the operation id under `properties`.
+const AZURE_OPERATION_ID_KEYS = ["operationId", "OperationId", "properties.operationId"];
 
 function pick(rec: Row, keys: string[]): string {
   for (const k of keys) {
@@ -36,11 +38,15 @@ function pick(rec: Row, keys: string[]): string {
 
 /** The caller, IP, time, call id and outcome of one Azure record — what the extension-write check reads. */
 export function azureSighting(rec: Row): AzureCallSighting {
+  const correlationId = pick(rec, AZURE_CORRELATION_ID_KEYS);
+  const operationId = pick(rec, AZURE_OPERATION_ID_KEYS);
   return {
     caller: pick(rec, CALLER_KEYS),
     ip: cleanIp(pick(rec, AZURE_IP_KEYS)),
     time: normalizeTime(pick(rec, AZURE_TIME_KEYS)),
-    callId: pick(rec, AZURE_CALL_ID_KEYS),
+    callId: correlationId || pick(rec, ["operationId", "OperationId"]),
+    correlationId,
+    operationId,
     op: pick(rec, AZURE_OP_KEYS),
     resource: pick(rec, AZURE_RESOURCE_KEYS),
     failed: /fail/i.test(pick(rec, AZURE_STATUS_KEYS)),

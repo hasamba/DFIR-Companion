@@ -12,8 +12,10 @@
 //
 // A completion record has no caller address (#4014). It takes the grade of its own call's start: a
 // record of this upload with an address and the same correlation id, operation, full resource id and
-// caller, 0 to COMPLETION_WINDOW_MS earlier. The id alone is not enough — one template deployment
-// gives many writes one id. No such start (no id, or the start is only in another upload): Medium.
+// caller, 0 to COMPLETION_WINDOW_MS earlier. The correlation id alone is not enough — one template
+// deployment gives many writes one id — so two records that state different operation ids are two
+// operations. No such start (no id, no full resource id, or the start is only in another upload):
+// Medium.
 
 import { addressNetwork, isFirstPartySecurityCaller } from "./azureCallerNetwork.js";
 import { createSourceHistory, type SourceSighting } from "./azureSourceHistory.js";
@@ -27,6 +29,10 @@ export const COMPLETION_WINDOW_MS = 2 * 3_600_000;
 /** More address records than this on one call: no start is picked, so the completion stays Medium. */
 const MAX_STARTS_PER_CALL = 64;
 
+/** A whole extension resource id; a VM, a resource group or "" does not say which write it was. */
+const EXTENSION_ID_RE =
+  /^\/subscriptions\/[^/]+\/resourcegroups\/[^/]+\/providers\/microsoft\.compute\/virtualmachine(?:scaleset)?s\/.+\/extensions\/[^/]+$/i;
+
 /** The fields of one Azure record this check reads, as the importer extracted them. */
 export interface AzureCallSighting {
   caller: string;
@@ -37,6 +43,9 @@ export interface AzureCallSighting {
   callId: string;
   op: string;
   resource: string;
+  /** The record's own correlation id and operation id; absent or "" when it states none. */
+  correlationId?: string;
+  operationId?: string;
   /** The record states a failure. */
   failed?: boolean;
 }
@@ -68,14 +77,22 @@ export interface CallerHistory {
   startsOf(s: AzureCallSighting): AzureCallSighting[];
 }
 
-/** One write call on one target by one caller; null without a correlation id or a caller. */
+/** One write call on one target by one caller; null when the record does not identify all four. */
 function writeCallKey(s: AzureCallSighting): string | null {
-  if (!s.callId || !s.caller.trim() || !AZURE_VM_EXTENSION_WRITE_RE.test(s.op)) return null;
-  return [s.callId, s.op, s.resource, s.caller].map((v) => v.trim().toLowerCase()).join("\u0000");
+  const id = s.correlationId?.trim();
+  if (!id || !s.caller.trim() || !AZURE_VM_EXTENSION_WRITE_RE.test(s.op)) return null;
+  if (!EXTENSION_ID_RE.test(s.resource.trim())) return null;
+  return [id, s.op, s.resource, s.caller].map((v) => v.trim().toLowerCase()).join("\u0000");
 }
 
+const operationIdOf = (s: AzureCallSighting): string => (s.operationId ?? "").trim().toLowerCase();
+
+/** False only when both records state an operation id and the ids differ. */
+const mayBeOneOperation = (a: AzureCallSighting, b: AzureCallSighting): boolean =>
+  !operationIdOf(a) || !operationIdOf(b) || operationIdOf(a) === operationIdOf(b);
+
 function createStartIndex() {
-  // Value: the call's address records by time, address and outcome; null once over the bound.
+  // Value: the call's address records by time, address, outcome and operation id; null once over the bound.
   const calls = new Map<string, Map<string, AzureCallSighting> | null>();
   return {
     add(s: AzureCallSighting): void {
@@ -83,7 +100,7 @@ function createStartIndex() {
       if (key === null) return;
       const starts = calls.has(key) ? calls.get(key) : new Map<string, AzureCallSighting>();
       if (!starts) return;
-      starts.set(`${s.time}|${s.ip}|${!!s.failed}`, s);
+      starts.set(`${s.time}|${s.ip}|${!!s.failed}|${operationIdOf(s)}`, s);
       calls.set(key, starts.size > MAX_STARTS_PER_CALL ? null : starts);
     },
     startsOf(s: AzureCallSighting): AzureCallSighting[] {
@@ -92,7 +109,7 @@ function createStartIndex() {
       const starts = key === null ? undefined : calls.get(key);
       return [...(starts?.values() ?? [])].filter((start) => {
         const gap = done - Date.parse(start.time);
-        return gap >= 0 && gap <= COMPLETION_WINDOW_MS;
+        return gap >= 0 && gap <= COMPLETION_WINDOW_MS && mayBeOneOperation(start, s);
       });
     },
   };

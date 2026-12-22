@@ -3791,12 +3791,13 @@ same. A *Failed* call is always its own entry, graded Medium as before.
 **Azure Activity: VM extension writes.** An extension write on a VM or a scale set is graded by
 where the caller called from. It is Low when the address is usual for that caller in the same
 upload, and Medium when it is not. The completion record of a write often has no caller address.
-It then takes the grade of its own call's start record: the same correlation id, operation,
-resource and caller, up to two hours earlier. The row says *call started from* with that
-address. The completion stays Medium when the upload holds no such start record (for example,
-the start is only in an earlier file, or the record has no correlation id), when the start is
-from an unusual address or failed, and when the completion itself failed. Repeated routine
-installs are counted together: one row for the starts and one row for the completions.
+It then takes the grade of its own call's start record: the same correlation id, operation, full
+extension resource id and caller, up to two hours earlier. The row says *call started from* with
+that address. The completion stays Medium when the upload holds no such start record (for example,
+the start is only in an earlier file, the record has no correlation id or names only a resource
+group, or the two records state different operation ids), when a matching start is from an unusual
+address or failed, and when the completion itself failed. Repeated routine installs are counted
+together: one row for the starts and one row for the completions.
 
 **Azure Activity: caller names.** The Activity Log names a service principal (an application) by
 its id, a long GUID. When an Entra sign-in export or an Entra directory-audit export in the same

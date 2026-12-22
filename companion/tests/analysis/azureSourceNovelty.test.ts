@@ -427,3 +427,118 @@ describe("VM extension write: the completion record (#4014)", () => {
     }
   });
 });
+
+// #4014: the correlation id covers a whole "uber action". A completion inherits only from a start of
+// its own call: correlation id, operation, full resource id, caller and, where both state one, the
+// operation id.
+describe("VM extension write: what proves the completion's own call (#4014)", () => {
+  const TARGET = `${VM}/extensions/Agent`;
+  const AT = "2026-04-03T10:00:00Z";
+  const op = (operationId: string) => (operationId ? { operationId } : {});
+  const start = (operationId = "", over: object = {}, ip = USUAL) =>
+    activity(EXT, AT, ip, "c-2", {
+      resourceId: TARGET,
+      status: { value: "Started" },
+      ...op(operationId),
+      ...over,
+    });
+  const done = (operationId = "", over: object = {}) =>
+    activity(EXT, "2026-04-03T10:05:00Z", "", "c-2", {
+      resourceId: TARGET,
+      httpRequest: undefined,
+      ...op(operationId),
+      ...over,
+    });
+  // Makes USUAL the caller's usual address before the call under test.
+  const earlier = activity(RUN, "2026-04-01T08:00:00Z", USUAL, "c-1");
+
+  /** The completion's grade: whole file in both record orders, and streamed in both batch orders. */
+  function gradesOf(records: object[]): string[] {
+    const whole = [records, [...records].reverse()].map((list) => {
+      const rows = parseCloudActivity(JSON.stringify([earlier, ...list]), { aggregate: false }).events;
+      return rows.find((e) => e.timestamp.includes("10:05"))!.severity;
+    });
+    const streamed = [records, [...records].reverse()].map((list) => {
+      const provider = streamProvider("cloud");
+      const learner = provider.preliminary!({});
+      for (const record of [earlier, ...list]) learner.add!([record as Record<string, unknown>]);
+      const completion = records.find((r) => !(r as { httpRequest?: object }).httpRequest);
+      const pre = learner.finish();
+      return provider.map([completion as Record<string, unknown>], { base: 1 }, pre).mapped[0].severity;
+    });
+    return [...whole, ...streamed];
+  }
+  const all = (grade: string) => [grade, grade, grade, grade];
+  const groupOnly = { resourceId: undefined, resourceGroupName: "rg" };
+
+  it.each([
+    ["the operation ids differ", [start("op-a"), done("op-b")]],
+    ["both name only a resource group", [start("", groupOnly), done("", groupOnly)]],
+    ["both have an empty resource", [start("", { resourceId: "" }), done("", { resourceId: "" })]],
+    ["both name only the VM", [start("", { resourceId: VM }), done("", { resourceId: VM })]],
+    [
+      "they share an operation id but no correlation id",
+      [start("op-a", { correlationId: undefined }), done("op-a", { correlationId: undefined })],
+    ],
+    ["one of two fitting starts is from a new network", [start("op-a"), start("op-b", {}, OTHER), done()]],
+  ])("stays Medium when %s", (_name, records) => {
+    expect(gradesOf(records)).toEqual(all("Medium"));
+  });
+
+  it.each([
+    ["the operation ids agree, in any case", [start("OP-A"), done("op-a")]],
+    ["only the start has an operation id", [start("op-a"), done()]],
+    ["only the completion has an operation id", [start(), done("op-a")]],
+    ["every fitting start is usual", [start("op-a"), start("op-b"), done()]],
+    ["another operation id's start is unusual", [start("op-a"), start("op-b", {}, OTHER), done("op-a")]],
+  ])("takes the start's grade when %s", (_name, records) => {
+    expect(gradesOf(records)).toEqual(all("Low"));
+  });
+
+  it("takes the start's grade on a scale set instance", () => {
+    const resourceId = TARGET.replace(
+      "virtualMachines/vm-syn-01",
+      "virtualMachineScaleSets/set/virtualMachines/0",
+    );
+    expect(gradesOf([start("op-a", { resourceId }), done("op-a", { resourceId })])).toEqual(all("Low"));
+  });
+
+  it("reads the Log Analytics table shape", () => {
+    const row = (minute: string, status: string, operationId: string, ip = "") => ({
+      TimeGenerated: `2026-04-03T10:${minute}:00Z`,
+      OperationNameValue: EXT.toUpperCase(),
+      ActivityStatusValue: status,
+      Caller: APP,
+      ResourceId: TARGET,
+      CorrelationId: "c-2",
+      OperationId: operationId,
+      CallerIpAddress: ip,
+    });
+    const grade = (operationId: string) => {
+      const records = [earlier, row("00", "Start", "op-a", USUAL), row("05", "Success", operationId)];
+      const rows = parseCloudActivity(JSON.stringify(records), { aggregate: false }).events;
+      return rows.find((e) => e.timestamp.includes("10:05"))!.severity;
+    };
+    expect([grade("op-a"), grade("op-b")]).toEqual(["Low", "Medium"]);
+  });
+
+  it("reads the operation id of the diagnostic-settings shape", () => {
+    const pt1h = (minute: string, type: string, operationId: string, ip?: string) => ({
+      time: `2026-04-03T10:${minute}:00Z`,
+      resourceId: TARGET.toUpperCase(),
+      operationName: EXT.toUpperCase(),
+      category: "Administrative",
+      resultType: type,
+      correlationId: "c-2",
+      properties: { operationId },
+      ...(ip ? { callerIpAddress: ip } : {}),
+      identity: { claims: { appid: APP } },
+    });
+    const grade = (operationId: string) => {
+      const records = [earlier, pt1h("00", "Start", "op-a", USUAL), pt1h("05", "Success", operationId)];
+      const rows = parseCloudActivity(JSON.stringify(records), { aggregate: false }).events;
+      return rows.find((e) => e.timestamp.includes("10:05"))!.severity;
+    };
+    expect([grade("op-a"), grade("op-b")]).toEqual(["Low", "Medium"]);
+  });
+});
