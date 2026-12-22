@@ -12,7 +12,7 @@ import {
   type RetryPolicy,
 } from "./provider.js";
 import { isInternalTarget } from "../analysis/iocValue.js";
-import { redactUrlSecrets } from "../analysis/destinationFacts.js";
+import { redactTextSecrets } from "../analysis/destinationFacts.js";
 import type { ProviderHealthCache } from "./providerHealth.js";
 import {
   assertionIdFor,
@@ -70,9 +70,9 @@ export interface EnrichOptions {
 }
 
 // A failed request can echo its URL (e.g. "Failed to parse URL from …?key=…"); redact any
-// token-bearing parameter before the text reaches a log, case state or a report (#2208).
+// sign-in and token-bearing parameter before it reaches a log, case state or a report (#2208, #4030).
 function errorMessage(err: unknown): string {
-  return redactUrlSecrets(err instanceof Error ? err.message : String(err));
+  return redactTextSecrets(err instanceof Error ? err.message : String(err));
 }
 
 export interface EnrichSummary {
@@ -277,7 +277,7 @@ export async function enrichIocs(
         checks.push({
           provider: provider.name,
           outcome: "error",
-          detail: redactUrlSecrets(pause).slice(0, 200),
+          detail: redactTextSecrets(pause).slice(0, 200),
         });
         continue;
       }

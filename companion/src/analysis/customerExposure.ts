@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { atomicWrite } from "../storage/atomicWrite.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import { isNoiseDomain } from "./anonymize.js";
-import { redactUrlSecrets } from "./destinationFacts.js";
+import { redactTextSecrets } from "./destinationFacts.js";
 import type { InvestigationState } from "./stateTypes.js";
 import { extractCaseEmails, normalizeEmail, sanitizeTargets, type CustomerTargets } from "./customerStore.js";
 
@@ -65,9 +65,9 @@ function domainOfEmail(email: string): string {
 }
 
 // A failed request can echo its URL (e.g. "Failed to parse URL from …?key=…"); redact any
-// token-bearing parameter before the text reaches a log, case state or a report (#2208).
+// sign-in and token-bearing parameter before it reaches a log, case state or a report (#2208, #4030).
 function errorMessage(err: unknown): string {
-  return redactUrlSecrets(err instanceof Error ? err.message : String(err));
+  return redactTextSecrets(err instanceof Error ? err.message : String(err));
 }
 
 function uniqueSorted(values: Iterable<string>): string[] {

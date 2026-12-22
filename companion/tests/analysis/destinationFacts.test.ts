@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { renderDestinationTags } from "../../src/analysis/destinationFacts.js";
+import { renderDestinationTags, redactTextSecrets } from "../../src/analysis/destinationFacts.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 function ev(p: Partial<ForensicEvent>): ForensicEvent {
@@ -102,6 +102,12 @@ describe("renderDestinationTags — URLs", () => {
     ]);
   });
 
+  // #4030: redactTextSecrets hides a name-only sign-in in error text; the evidence tag keeps it.
+  it("keeps a name-only sign-in in an evidence tag", () => {
+    const url = ["https://reader", "files.example/x"].join("@");
+    expect(renderDestinationTags(ev({ commandLine: `curl ${url}` }))).toEqual([`<url:${url}>`]);
+  });
+
   it("does not also emit an <endpoint:> for the host:port inside a captured URL", () => {
     const tags = renderDestinationTags(ev({ commandLine: "mshta http://203.0.113.22:443/a.hta" }));
     expect(tags.some((t) => t.startsWith("<endpoint:"))).toBe(false);
@@ -175,5 +181,73 @@ describe("renderDestinationTags — integrity", () => {
     const tags = renderDestinationTags(ev({ commandLine: urls }));
     for (const t of tags) expect(t.endsWith(">")).toBe(true);
     expect(tags.join(" ").length).toBeLessThanOrEqual(200);
+  });
+});
+
+// #4030: error text holds addresses in the middle of a message.
+describe("redactTextSecrets", () => {
+  const secret = ["fake", "pass", "example"].join("-");
+  const at = (scheme: string, signIn: string, rest: string): string => `${scheme}://${signIn}@${rest}`;
+
+  it("redacts every address in a message, keeping the user name", () => {
+    const out = redactTextSecrets(
+      `tried ${at("https", `svc:${secret}`, "a.example.test/x")} then ${at("http", secret, "b.example.test")}`,
+    );
+    expect(out).toBe("tried https://svc:[redacted]@a.example.test/x then http://[redacted]@b.example.test");
+  });
+
+  it("treats a sign-in with an empty password as name-only", () => {
+    expect(redactTextSecrets(`bad ${at("https", `${secret}:`, "h.example.test/x")}`)).toBe(
+      "bad https://[redacted]@h.example.test/x",
+    );
+  });
+
+  it("redacts the whole password when it holds an @", () => {
+    expect(redactTextSecrets(`bad ${at("https", `svc:p@${secret}`, "h.example.test")}`)).toBe(
+      "bad https://svc:[redacted]@h.example.test",
+    );
+  });
+
+  // The real refusal (nothing is sent), so the pattern stays tied to fetch's own wording.
+  it("redacts a spaced password in fetch's refusal", async () => {
+    const url = at("https", `svc:fake ${secret}`, "h.example.test/x");
+    const message = await fetch(url).then(
+      () => "",
+      (err: Error) => err.message,
+    );
+    expect(message).toContain(secret);
+    expect(redactTextSecrets(message)).toBe(
+      "Request cannot be constructed from a URL that includes credentials: https://svc:[redacted]@h.example.test/x",
+    );
+  });
+
+  it("still redacts a token parameter", () => {
+    expect(redactTextSecrets(`bad ${at("https", `svc:${secret}`, "h.example.test/?key=fakekey")}`)).toBe(
+      "bad https://svc:[redacted]@h.example.test/?key=[redacted]",
+    );
+  });
+
+  it.each([
+    "GeoIP HTTP 500 from https://h.example.test/{ip}",
+    "no record for analyst@example.test at https://h.example.test",
+    "failed: https://h.example.test/users/analyst@example.test",
+    "failed: https://h.example.test/s?q=analyst@example.test",
+    "failed: https://h.example.test#analyst@example.test",
+  ])("leaves %s unchanged", (text) => {
+    expect(redactTextSecrets(text)).toBe(text);
+  });
+
+  it("stays linear on long hostile text", () => {
+    const hostile = [
+      "a".repeat(200_000),
+      `https://${"a".repeat(200_000)}`,
+      `https://${"@".repeat(200_000)}`,
+      "://".repeat(100_000),
+      "includes credentials: a".repeat(20_000),
+      `includes credentials: https://${"a ".repeat(100_000)}`,
+    ];
+    const started = performance.now();
+    for (const text of hostile) redactTextSecrets(text);
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 });

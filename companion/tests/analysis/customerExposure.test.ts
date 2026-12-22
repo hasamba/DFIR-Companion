@@ -294,6 +294,31 @@ describe("summarizeExposure", () => {
     expect(summary.errors[0].error).toContain("key=[redacted]");
     expect(summary.errors[0].error).not.toContain("fakekey-example");
   });
+
+  // #4030: the message fetch throws for an address with a sign-in, with the address in mid-text.
+  it("redacts the sign-in of an address in mid-text before the error is stored", async () => {
+    const secret = ["fake", "pass", "example"].join("-");
+    const providers: CustomerExposureProvider[] = [
+      {
+        name: "Leaky",
+        lookupEmail: async () => [],
+        lookupDomain: async () => {
+          await fetch(["https://svc", `${secret}@breach.example.test/search`].join(":"));
+          return [];
+        },
+      },
+    ];
+
+    const summary = await summarizeExposure(
+      stateWith([]),
+      { domains: ["example.com"], emails: [] },
+      providers,
+      { now: () => "2026-06-08T12:00:00Z", sleep: async () => {} },
+    );
+
+    expect(summary.errors[0].error).toContain("https://svc:[redacted]@breach.example.test/search");
+    expect(summary.errors[0].error).not.toContain(secret);
+  });
 });
 
 // #3619: every event was checked against every IOC host and parent, so the domain scan grew with
