@@ -852,6 +852,7 @@ export const FEATURES: Feature[] = [
       "loadIocAttribution",
       "iocAttributionOf",
       "iocAttributionChip",
+      "attackerRaiseBadge", // #4029: the raised-row badge the timeline draws
       "iocAttributionSelect",
       "setIocAttribution",
     ],

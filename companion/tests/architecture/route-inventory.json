@@ -388,6 +388,7 @@
     "ROUTE GET /cases/:id/finding-outcome",
     "ROUTE PATCH /cases/:id/findings/:findingId/outcome",
     "ROUTE POST /cases/:id/simulation-override",
+    "ROUTE GET /cases/:id/ioc-attribution/impact",
     "ROUTE GET /cases/:id/ioc-attribution",
     "ROUTE PUT /cases/:id/ioc-attribution",
     "ROUTE GET /cases/:id/trusted-activity",

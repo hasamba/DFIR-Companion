@@ -53,7 +53,10 @@ const NOTHING = (): AttackerSyncResult => ({
 });
 
 /** The rows a sync must look at, a page at a time. With no label and no marked row, no row is read. */
-async function* candidatePages(deps: AttackerSyncDeps, caseId: string): AsyncGenerator<ForensicRow[]> {
+export async function* candidatePages(
+  deps: Pick<AttackerSyncDeps, "store" | "addresses">,
+  caseId: string,
+): AsyncGenerator<ForensicRow[]> {
   const { store, addresses } = deps;
   if (typeof store.databasePath !== "function") {
     // A store without the case database (tests): scan it.
@@ -73,18 +76,24 @@ async function* candidatePages(deps: AttackerSyncDeps, caseId: string): AsyncGen
     yield store.forensicRowsByRowId(caseId, rowIds.slice(i, i + SCAN_PAGE_ROWS));
 }
 
+/** The row as the labels want it: the one decision the sync writes and the count before a label reads. */
+export function wantedRow(
+  e: ForensicEvent,
+  deps: Pick<AttackerSyncDeps, "addresses" | "graded">,
+  malicious: ReadonlySet<string>,
+): ForensicEvent {
+  const clean = withoutOldAttackerStamp(e, malicious);
+  const waits = isGradePending(e) && !deps.graded?.has(e.id) && !e.attackerRaise;
+  return waits ? clean : reconcileRaise(clean, deps.addresses);
+}
+
 /** Run the sync. Call it inside the case's state lock. */
 export async function syncAttackerRows(deps: AttackerSyncDeps, caseId: string): Promise<AttackerSyncResult> {
   const out = NOTHING();
   let malicious: ReadonlySet<string> | undefined;
   for await (const page of candidatePages(deps, caseId)) {
     if (page.some((r) => hasOldAttackerStamp(r.event))) malicious ??= await deps.malicious();
-    const want = (e: ForensicEvent): ForensicEvent => {
-      const clean = withoutOldAttackerStamp(e, malicious ?? new Set());
-      const waits = isGradePending(e) && !deps.graded?.has(e.id) && !e.attackerRaise;
-      return waits ? clean : reconcileRaise(clean, deps.addresses);
-    };
-    await settlePage(deps, caseId, page, want, out);
+    await settlePage(deps, caseId, page, (e) => wantedRow(e, deps, malicious ?? new Set()), out);
   }
   return out;
 }

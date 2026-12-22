@@ -20,6 +20,7 @@ import {
   parseTrustedMarks,
 } from "../analysis/trustedSourceMarks.js";
 import { requestAuthentication } from "../auth/types.js";
+import { registerAttackerImpactRoute } from "./attackerImpactRoute.js";
 import { actorFrom } from "./collectionGenerations.js";
 import type { RouteContext } from "./context.js";
 import { runUnfrozenExclusive } from "./importCaseGuard.js";
@@ -35,13 +36,15 @@ const isFriendly = (l: IocAttributionLabel | null | undefined): boolean =>
 // trusted-source matcher can read (an IP, an AWS key id or principal ARN) also re-tags that source's
 // routine rows `trusted-activity` and writes a custody entry (#2561); synthesis is told which rows are
 // trusted. An `attacker` label on an address raises its Low and Medium rows to High, and taking it off
-// gives them their own grades back (#4029). GET /cases/:id/trusted-activity lists the rows whose trusted tag still holds, reading only
+// gives them their own grades back (#4029); attackerImpactRoute.ts counts them beforehand.
+// GET /cases/:id/trusted-activity lists the rows whose trusted tag still holds, reading only
 // the trusted tags and the rows they name (#3505).
 //
 // Its own module rather than routes/findings.ts because that file sits at its size ledger.
 export function registerIocAttributionRoutes(app: Express, ctx: RouteContext): void {
   const { store, options } = ctx;
   const labels = new IocAttributionStore(store);
+  registerAttackerImpactRoute(app, ctx);
 
   app.get("/cases/:id/ioc-attribution", async (req: Request, res: Response) => {
     try {
@@ -93,10 +96,13 @@ export function registerIocAttributionRoutes(app: Express, ctx: RouteContext): v
             "The label was saved, but its custody entry could not be written. Save the same label again to retry.",
           map,
         });
-      if (!(await applyToRows(req.params.id, value, actor)))
+      const applied = await applyToRows(req.params.id, value, actor);
+      // The body stays the plain label map; what the save did to the events rides beside it.
+      res.setHeader("X-Attacker-Rows", JSON.stringify({ raised: applied.raised, lowered: applied.lowered }));
+      if (!applied.ok)
         return res.status(500).json({
           error:
-            "The label was saved, but the event grades could not be updated. Save the same label again to retry.",
+            "The label was saved, but the event grades could not be updated. Set the label again to retry.",
           map,
         });
       return res.status(200).json(map);
@@ -133,12 +139,14 @@ export function registerIocAttributionRoutes(app: Express, ctx: RouteContext): v
    * or not, so saving the same label again finishes what a failed save left. It never starts a synthesis:
    * the conclusions are marked out of date instead. False when the rows could not be brought in line.
    */
-  async function applyToRows(caseId: string, value: string, actor: string): Promise<boolean> {
-    if (!options.stateStore || !normalizeAddress(value)) return true;
+  async function applyToRows(caseId: string, value: string, actor: string): Promise<AppliedRows> {
+    if (!options.stateStore || !normalizeAddress(value)) return { ...NO_ROWS, ok: true };
     try {
       const done = await ctx.syncAttackerRows(caseId, (id, fn) => runUnfrozenExclusive(ctx, id, fn));
-      if (!done) return false; // the labels could not be read back: nothing was changed
-      if (!done.changed) return !done.kept;
+      if (!done) return NO_ROWS; // the labels could not be read back: nothing was changed
+      // A row that could not be copied out is still raised: setting the label again finishes it.
+      const applied = { ok: !done.kept, raised: done.raised, lowered: done.lowered };
+      if (!done.changed) return applied;
       await ctx.markConclusionsOutOfDate(caseId, "an attacker address label changed event grades");
       const parts = [
         done.raised ? `${done.raised} event(s) raised to High` : "",
@@ -156,12 +164,12 @@ export function registerIocAttributionRoutes(app: Express, ctx: RouteContext): v
       });
       if (options.onStateChanged) options.onStateChanged(caseId);
       else options.onState?.(await options.stateStore.load(caseId));
-      return !done.kept; // a row that could not be copied out is still raised: saving again finishes it
+      return applied;
     } catch (err) {
       ctx.serverLogger.error(
         `[ioc-attribution] case=${caseId} label on ${value} saved, but the event grades were not updated: ${(err as Error).message}`,
       );
-      return false;
+      return NO_ROWS;
     }
   }
 
@@ -219,4 +227,10 @@ export function registerIocAttributionRoutes(app: Express, ctx: RouteContext): v
       return false;
     }
   }
+} /** What a label save did to the forensic rows. */
+interface AppliedRows {
+  ok: boolean;
+  raised: number;
+  lowered: number;
 }
+const NO_ROWS: AppliedRows = { ok: false, raised: 0, lowered: 0 };

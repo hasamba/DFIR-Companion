@@ -1655,3 +1655,35 @@ describe("the login and TLS graphs read the raw record for analyst views only (#
       expect(readFileSync(f, "utf8"), f).not.toMatch(/eventBatchesWithText|loginGraphLoad/);
   });
 });
+
+describe("the count before an attacker label reads the raw record for the analyst only (#4029)", () => {
+  // protects=one bounded reader, no writer, no AI; fails_when=the grading modules read the raw record, or
+  // the count promotes, saves or reaches a model; no_claim=plain text: the numbers themselves
+  // (attackerImpactRoute.test.ts)
+  const code = (rel: string) =>
+    readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8")
+      .split("\n")
+      .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+      .join("\n");
+  const COUNT = "../../src/analysis/attackerAddressImpact.ts";
+  const ROUTE = "../../src/routes/attackerImpactRoute.ts";
+
+  it("is the only part of the feature that reads it, through one capped text-narrowed scan", async () => {
+    for (const name of ["attackerAddressSync", "attackerAddressRaise", "attackerRaiseMerge"])
+      expect(code(`../../src/analysis/${name}.ts`), name).not.toMatch(/superTimeline|superRows/i);
+    const calls = [...code(ROUTE).matchAll(/superTimelineStore\.(\w+)\(/g)].map((m) => m[1]);
+    expect(calls).toEqual(["eventBatchesWithText"]);
+    expect(code(COUNT)).toMatch(/read >= IMPACT_SUPER_ROWS/);
+    expect((await import("../../src/analysis/attackerAddressImpact.js")).IMPACT_SUPER_ROWS).toBe(2000);
+    expect(code(COUNT)).toMatch(/AbortSignal\.timeout\(IMPACT_SUPER_MS\)/);
+  });
+
+  it("promotes nothing, writes nothing and reaches no model", () => {
+    for (const rel of [COUNT, ROUTE]) {
+      const src = code(rel);
+      expect(src, rel).not.toMatch(/promote|\.save\(|updateForensicRows|deleteForensicRows|appendForensic/);
+      for (const [, spec] of src.matchAll(/from "([^"]+)"/g))
+        expect(spec, `${rel} imports ${spec}`).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev|pipeline/i);
+    }
+  });
+});

@@ -342,9 +342,10 @@
 /* "New since last import" highlight on forensic-timeline / IOC rows + its badge (see #importMeta) */
 .ev-row.ev-new { box-shadow: inset 3px 0 0 var(--sev-low); }
 .ioc-new { box-shadow: inset 3px 0 0 var(--sev-low); padding-left: 6px; border-radius: 3px; }
-.ev-new-badge, .ev-badge-count, .ev-badge-corro, .ev-promoted-badge { border-radius:4px; padding:0 5px; font-size:10px; font-weight:bold; }
+.ev-new-badge, .ev-badge-count, .ev-badge-corro, .ev-promoted-badge, .ev-attacker-badge { border-radius:4px; padding:0 5px; font-size:10px; font-weight:bold; }
 .ev-new-badge { background:var(--success-bg); color:var(--sev-low); border:1px solid var(--success-border); }
 .ev-promoted-badge { background:var(--success-bg); color:var(--sev-low); border:1px solid var(--success-border); }
+.ev-attacker-badge { background:var(--danger-bg); color:var(--badge-danger-text); border:1px solid var(--danger-border); }
 .ev-badge-count { background: var(--warning-bg-strong); color: var(--sev-medium); border: 1px solid var(--warning-border); }
 .ev-badge-corro { background: var(--success-bg); color: var(--sev-low); border: 1px solid var(--success-border); }
 /* #3601: a CVE the matched Sigma rule names is on CISA KEV — neutral context, not a severity */
