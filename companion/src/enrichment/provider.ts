@@ -94,6 +94,9 @@ export interface EnrichmentProvider {
   // at a dead self-hosted instance (MISP / YETI). A provider that omits it is treated as
   // always up — so external SaaS keep their existing per-call error handling.
   probe?(): Promise<void>;
+  // OPTIONAL: true when probe() contacts nothing and only reports local state (a spent quota). The
+  // status route and diagnostics then never claim the source was probed or is reachable.
+  readonly probeSendsNoRequest?: boolean;
   // OPTIONAL self-imposed pause (a provider that reached its own daily quota): a reason naming when
   // it resumes, or undefined while it runs. A paused provider is not called; the service records the
   // IOC as not checked with this reason, keeps it unchecked, and the case waits for the health poller,

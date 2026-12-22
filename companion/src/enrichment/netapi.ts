@@ -90,6 +90,7 @@ export class NetApiProvider implements EnrichmentProvider {
   readonly scope = "external" as const;
   // The feeds change daily: a hit is re-checked once its validity has ended.
   readonly refreshOnValidityEnd = true;
+  readonly probeSendsNoRequest = true;
   private readonly base: string;
   private readonly apiKey: string;
   private readonly fetchFn: FetchFn;

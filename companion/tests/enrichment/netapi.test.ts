@@ -178,6 +178,14 @@ describe("NetApiProvider", () => {
     );
   });
 
+  it("probe() sends no request, and the provider says so (#4019)", async () => {
+    const fetchFn = fetchMock(async () => jsonResponse(NOT_LISTED));
+    const p = new NetApiProvider({ fetchFn, now: clock });
+    await p.probe();
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(p.probeSendsNoRequest).toBe(true);
+  });
+
   it("pauses on the daily 429 until 00:00 UTC: no more requests, probe() down, then resumes", async () => {
     let now = NOW;
     const fetchFn = fetchMock(async () => dailyLimit());

@@ -756,13 +756,15 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
   // Reachability of the configured providers (for the dashboard's ●up/down dots). Probes each
   // one (cached ~60s, so opening the modal repeatedly is cheap) and reports its last verdict.
   // Providers without a probe() (external SaaS) report ok:true (no health endpoint to test).
+  // `probed` is true only when the probe sends a request (NetAPI's does not).
   app.get("/enrich-health", async (_req: Request, res: Response) => {
     try {
       const enrichHealth = ctx.enrichHealth();
       const health = await Promise.all(
         allProviders().map(async (p) => {
           const h = p.probe ? await enrichHealth.check(p) : { ok: true, checkedAt: 0 };
-          return { name: p.name, scope: p.scope, probed: Boolean(p.probe), ok: h.ok, detail: h.detail };
+          const probed = Boolean(p.probe) && !p.probeSendsNoRequest;
+          return { name: p.name, scope: p.scope, probed, ok: h.ok, detail: h.detail };
         }),
       );
       return res.status(200).json({ providers: health });
