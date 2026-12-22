@@ -3797,7 +3797,8 @@ that address. The completion stays Medium when the upload holds no such start re
 the start is only in an earlier file, the record has no correlation id or names only a resource
 group, or the two records state different operation ids), when a matching start is from an unusual
 address or failed, and when the completion itself failed. Repeated routine installs are counted
-together: one row for the starts and one row for the completions.
+together: one row for the starts and one row for the completions. A failed completion is never
+replaced by a start row in the AI prompt.
 
 **Azure Activity: caller names.** The Activity Log names a service principal (an application) by
 its id, a long GUID. When an Entra sign-in export or an Entra directory-audit export in the same

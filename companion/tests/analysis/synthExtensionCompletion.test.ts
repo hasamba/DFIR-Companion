@@ -118,11 +118,35 @@ describe("the prompt sends the start row of an extension write (#4009)", () => {
     expect(prompt(busyCase([start()])).promptEvents.map((e) => e.id)).not.toContain("start");
   });
 
-  it("states a failed completion on the start row", () => {
-    const events = [start(), done({ status: "Failed" })];
-    const t = prompt(events);
-    expect(t.promptEvents.map((e) => e.id)).toEqual(["start"]);
-    expect(t.renderEvent(t.promptEvents[0])).toContain(": failure");
+  // A failed completion is never folded: it keeps its own row, so no other call's start can take it.
+  const failedDone = (callId: string): ForensicEvent => {
+    const records = [
+      { ...record({ time: START, ip: "203.0.113.9" }), correlationId: "c-a" },
+      { ...record({ time: DONE, status: "Failed" }), ...(callId ? { correlationId: callId } : {}) },
+    ];
+    const rows = parseCloudActivity(JSON.stringify(records)).events;
+    const row = rows.find((e) => e.timestamp.startsWith("2026-04-02"))!;
+    return { ...row, id: "done", relatedFindingIds: [], sourceScreenshots: [] };
+  };
+
+  it.each([
+    ["of another call", "c-b"],
+    ["with no call id", ""],
+  ])("sends a failed completion beside an equally graded start %s", (_name, callId) => {
+    const failed = failedDone(callId);
+    expect([start().severity, failed.severity]).toEqual(["Medium", "Medium"]);
+    const t = prompt([start(), failed]);
+    expect(t.promptEvents.map((e) => e.id)).toEqual(["start", "done"]);
+    expect(t.renderEvent(t.promptEvents[0])).not.toContain("completion recorded");
+    expect(t.renderEvent(t.promptEvents[1])).toContain("[Failed]");
+  });
+
+  it("keeps a failed completion of the same call visible, naming the start address", () => {
+    const t = prompt([start(), failedDone("c-a")]);
+    expect(t.promptEvents.map((e) => e.id)).toEqual(["start", "done"]);
+    const line = t.renderEvent(t.promptEvents[1]);
+    expect(line).toContain("[Failed]");
+    expect(line).toContain("call started from 203.0.113.9");
   });
 });
 
@@ -172,6 +196,12 @@ describe("pairExtensionCompletions (#4009)", () => {
 
   it("never drops a row graded above its start", () => {
     expect(paired({ ...start(), severity: "Low" }, done())).toEqual([]);
+  });
+
+  it("leaves a failed completion apart, and it does not block a successful one", () => {
+    const failed = { ...done({ status: "Failed", n: 3 }), id: "failed" };
+    expect(paired(start(), failed)).toEqual([]);
+    expect(paired(start(), done(), failed)).toEqual(["done"]);
   });
 
   it("pairs an aggregated completion only when all of it is inside the window", () => {

@@ -17,7 +17,8 @@ import type { SelectionClass } from "./ai/synthSelectClass.js";
  * CONSERVATIVE, like synthExportCopies.ts: the canonical envelope carries no correlation id, so a
  * pair needs the same operation, full resource id and caller, an address on the start only, the
  * start address the completion names (#4014) when it names one, times that fit (isStartOf), one
- * candidate on each side, and a start graded at least as high.
+ * candidate on each side, and a start graded at least as high. A FAILED completion is never paired:
+ * nothing here proves the start row is its own call, and it must stay on its own row.
  */
 
 const lower = (s: string | undefined): string => (s ?? "").trim().toLowerCase();
@@ -34,7 +35,9 @@ function writeKey(e: ForensicEvent): string | null {
   return Number.isNaN(Date.parse(e.timestamp)) ? null : [action, resource, caller].join("|");
 }
 
-const gradedAsHigh = (start: ForensicEvent, done: ForensicEvent): boolean => sevRank(start) <= sevRank(done);
+/** May the start row take this completion's place: it did not fail and is not graded above the start. */
+const mayStandFor = (start: ForensicEvent, done: ForensicEvent): boolean =>
+  done.canonical?.event?.outcome !== "failure" && sevRank(start) <= sevRank(done);
 
 const hasAddress = (e: ForensicEvent): boolean => !!e.canonical?.network?.source?.address;
 
@@ -78,10 +81,10 @@ export function pairExtensionCompletions(events: readonly ForensicEvent[]): Map<
       .map((done) => ({ done, from: starts.filter((s) => isStartOf(s, done) && fromNamedAddress(s, done)) }));
     for (const { done, from } of found) {
       const [start] = from;
-      if (from.length !== 1 || !gradedAsHigh(start, done)) continue;
-      // Only a completion this start could stand for competes for it: a failed one, graded above a
-      // routine start, keeps its own row and leaves the successful ones paired.
-      const rivals = found.filter((f) => f.from.includes(start) && gradedAsHigh(start, f.done));
+      if (from.length !== 1 || !mayStandFor(start, done)) continue;
+      // Only a completion this start could stand for competes for it: a failed one keeps its own
+      // row and leaves the successful ones paired.
+      const rivals = found.filter((f) => f.from.includes(start) && mayStandFor(start, f.done));
       if (rivals.length === 1) pairs.set(done.id, start);
     }
   }
