@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Log Analytics service principal and managed identity sign-ins** — the flat tables are recognised and read their outcome, time, resource and tenant, so a rejected credential is Medium and the new-credential rule can fire (closes #4023)
+- **Capped sign-in history is disclosed** — the import note says when the sign-in checks did not read the stored history in full, even when no row fired (closes #4018)
+- **Provider sign-ins stay out of error text** — a password or key held in a provider address is redacted in enrichment and customer-exposure errors (closes #4030)
+- **Health check errors no longer show a provider sign-in** — also in MISP connection messages, and for a password holding `#`, `/` or `?` (closes #4033)
+- **NetAPI no longer shown as reachable** — its health check sends no request, so the enrichment window and diagnostics say it was not contacted (closes #4019)
+- **AI-agent direct uploads** — a `**` inside a location pattern no longer drops the file mask after it or widens the upload to every file (closes #3986)
+- **KEV coverage list updated** — the 2026.12.22 snapshot is reviewed and 13 more server products are on the watch list (closes #4028)
+- **Flaky cloud collection resume test** — the test waits for the first job to end before it resumes (closes #4013)
+- **Routine VM extension completions** — a completion record takes its own start record's grade instead of always Medium (closes #4014)
 - **Defender for Cloud alerts keep their name and VM** — Azure Activity Log alert rows import as their own High or Medium events, and a rejected Run Command keeps its script text (closes #4006)
 
 ### Added

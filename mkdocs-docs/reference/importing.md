@@ -2920,6 +2920,12 @@ records each change to one, with its IP ranges, in both export shapes (#4011).
 Only changes present in the audit export are known. A location defined before the export's window,
 and never changed inside it, gets no label.
 
+**When the sign-in history is too large to read whole.** MFA fatigue, MFA skipped through a
+trusted location and sign-in after failures read the case's stored sign-ins oldest first, up to
+100,000. Past that, the newest sign-ins are not checked. Password spray reads the newest first,
+so past its limit the oldest stored sign-ins are not matched against the upload. The import note
+says so whether or not a finding row was made.
+
 ### Mailbox access and forwarding: what one record says
 
 A mailbox compromise leaves Unified Audit Log records of the Exchange workload: an inbox rule
@@ -3781,6 +3787,16 @@ super-timeline always streams. Any other file is held in memory whole and refuse
 event (sometimes an *Accepted* one too) for one management call. These are counted together in one
 entry, so a burst of calls shows as one counted row and not as two or three rows that look the
 same. A *Failed* call is always its own entry, graded Medium as before.
+
+**Azure Activity: VM extension writes.** An extension write on a VM or a scale set is graded by
+where the caller called from. It is Low when the address is usual for that caller in the same
+upload, and Medium when it is not. The completion record of a write often has no caller address.
+It then takes the grade of its own call's start record: the same correlation id, operation,
+resource and caller, up to two hours earlier. The row says *call started from* with that
+address. The completion stays Medium when the upload holds no such start record (for example,
+the start is only in an earlier file, or the record has no correlation id), when the start is
+from an unusual address or failed, and when the completion itself failed. Repeated routine
+installs are counted together: one row for the starts and one row for the completions.
 
 **Azure Activity: caller names.** The Activity Log names a service principal (an application) by
 its id, a long GUID. When an Entra sign-in export or an Entra directory-audit export in the same
