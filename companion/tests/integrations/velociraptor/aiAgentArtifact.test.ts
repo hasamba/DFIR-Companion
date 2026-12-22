@@ -14,6 +14,7 @@ import {
   aiAgentNameSegment,
   buildAiAgentArtifact,
   credentialRegex,
+  reachRegex,
 } from "../../../src/integrations/velociraptor/aiAgentArtifact.js";
 
 const set = loadAiAgentRuleSet();
@@ -277,5 +278,68 @@ describe("AI Agent Forensics artifact: naming and safety", () => {
         rmSync(join(d, "sigma", f), { recursive: true, force: true });
     });
     expect(() => buildAiAgentArtifact(empty, { scopes: ["agent-home"] })).toThrow(/no rule that can run/);
+  });
+});
+
+describe("AI Agent Forensics artifact: `**` in the direct-upload globs (#3986)", () => {
+  const compile = (source: string): RegExp => new RegExp(source.replace("(?i)", ""), "i");
+  const both = (path: string): string[] => [path, path.replaceAll("/", "\\")];
+  const matches = (re: RegExp, path: string): boolean => both(path).every((p) => re.test(p));
+  const matchesNone = (re: RegExp, path: string): boolean => both(path).every((p) => !re.test(p));
+
+  it("keeps what follows a leading `**` instead of matching every path", () => {
+    const re = compile(reachRegex(["**/x"]));
+    for (const p of ["x", "C:/x", "C:/Users/dev/a/b/x"]) expect(matches(re, p), p).toBe(true);
+    for (const p of ["C:/Users/dev/notx", "C:/Users/dev/x/other", "C:/Users/dev/Documents/a.txt"])
+      expect(matchesNone(re, p), p).toBe(true);
+  });
+
+  it("keeps the file mask after `**`, at depth 0 and deeper", () => {
+    const re = compile(reachRegex(["C:/Users/*/**/.aider*"]));
+    for (const p of [
+      "C:/Users/dev/.aider.conf.yml",
+      "C:/Users/dev/src/.aider.input.history",
+      "C:/Users/dev/src/a/b/.aider",
+    ])
+      expect(matches(re, p), p).toBe(true);
+    for (const p of [
+      "C:/Users/dev/notes.txt",
+      "C:/Users/dev/src/x.aider",
+      "C:/Users/dev/.aider.d/other.txt",
+      "C:/ProgramData/.aider.conf.yml",
+    ])
+      expect(matchesNone(re, p), p).toBe(true);
+  });
+
+  // One sample per way a glob can be filled: `**/` as no folder and as two, `*` as nothing and as text.
+  const samples = (glob: string): string[] =>
+    ["", "a/b/"].flatMap((dirs) =>
+      ["", "t1"].map((star) =>
+        glob
+          .replace("C:/Users/*/", "C:/Users/dev/")
+          .replaceAll("**/", dirs)
+          .replaceAll("*", star || (glob.endsWith("/**/*") ? "f" : "")),
+      ),
+    );
+
+  it("still matches everything each bundled direct-upload glob collects, and nothing unrelated", () => {
+    const source = String(decodeConfig(buildAiAgentArtifact(set)).DirectUploadRegex);
+    const re = compile(source);
+    expect(set.directUploadGlobs.length).toBeGreaterThan(0);
+    for (const glob of set.directUploadGlobs) {
+      const own = compile(reachRegex([glob]));
+      for (const p of samples(glob)) {
+        expect(matches(own, p), `${glob} -> ${p}`).toBe(true);
+        expect(matches(re, p), `${glob} -> ${p}`).toBe(true);
+      }
+    }
+    for (const p of [
+      "C:/Users/dev/Documents/a.txt",
+      "C:/Users/dev/.openclaw-old/notes.txt",
+      "C:/Windows/System32/drivers/etc/hosts",
+    ])
+      expect(matchesNone(re, p), p).toBe(true);
+    // Go RE2 refuses lookarounds and backreferences, which JavaScript's RegExp would accept.
+    expect(source).not.toMatch(/\(\?[=!<]|\\[1-9]/);
   });
 });
