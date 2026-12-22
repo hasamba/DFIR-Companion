@@ -67,6 +67,7 @@ const SITES: Record<string, number> = {
   "mailboxChain.ts": 1,
   "passwordSprayFanout.ts": 1,
   "mfaFatigue.ts": 1, // #2306 — the success sign-in's IP from the Entra sign-in store, same basis as passwordSprayFanout
+  "namedLocationMfaSkip.ts": 1, // #4011 — the success sign-in's IP from the Entra sign-in store, same basis as mfaFatigue
   // #993/#1156's own Zeek/Squid pair
   "webChainRows.ts": 1,
   "combinedLogImport.ts": 1,
@@ -173,6 +174,10 @@ const READERS: Record<string, { kind: ReaderKind; why: string }> = {
   "dnsCrossUploadConnJoin.ts": {
     kind: "agnostic",
     why: "src|dst address-pair join key against a sensor DNS row's own client|answer; a wrong value yields a spurious pair, never a host claim, and the header already says 'never a proven same-host'",
+  },
+  "namedLocationCarry.ts": {
+    kind: "agnostic",
+    why: "display label: the Conditional Access named location an address falls in (#4011); never a host claim, and a claimed address is labelled only as the address the row already shows",
   },
   "loginGraph.ts": {
     kind: "agnostic",

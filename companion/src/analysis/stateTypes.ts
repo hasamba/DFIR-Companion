@@ -763,6 +763,7 @@ export interface InvestigationState extends WatsonStateMarks {
   hostRenames?: HostRenameRecord[];
   collectorHostnames?: string[];
   principalNames?: import("./principalNames.js").PrincipalNameRecord[];
+  namedLocations?: import("./namedLocations.js").NamedLocationRecord[]; // #4011: Conditional Access
   intelRetirementDecisions?: IntelRetirementDecision[]; // #1024 review decisions by finding id, newest wins
   eventAliases?: Readonly<Record<string, string>>; // #1715 correlation lineage — see eventAliases.ts
   // READ-TIME projection only (#969): the case's remediation boundaries, loaded from their side

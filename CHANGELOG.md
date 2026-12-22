@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Conditional Access named locations** — adding or widening a trusted location is Medium, addresses inside a location are labelled with its name and trusted flag on rows and in the AI prompt, and a sign-in that skips MFA through a trusted location after an MFA block is High (closes #4011)
 - **AI Agent Forensics covers 17 coding tools** — the scan adds Aider, Windsurf, Zed, Amp, Kiro, Goose, Continue and OpenClaw from KapeFiles AICodingAgents v1.5, keeps their secret stores out, and uploads hits an older server would not preserve (closes #3976)
 - **AI Agent Forensics inventory lists every scanned tool** — Zed, Amp, Kiro, Goose, OpenClaw and Visual Studio Code now show as installed when present (closes #3979)
 - **AI-agent rule pack carries the KapeFiles MIT notice** — the standalone pack now ships the licence of the globs it bundles (closes #3978)

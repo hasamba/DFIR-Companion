@@ -17,6 +17,7 @@ import {
 import { lookalikeCandidate } from "./importSettleLookalike.js";
 import { labSetupCandidate } from "./importSettleCap.js";
 import { principalNameCarrier } from "../analysis/principalNameCarry.js";
+import { namedAddressCarrier } from "../analysis/namedLocationCarry.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 import {
   gradedIdsOf,
@@ -149,6 +150,8 @@ export async function carryAndStampPaged(
     mode ? { importedAt, importBatchId, gradePending: stampedMode(e, mode) } : { importedAt, importBatchId };
   const carry = hostRenameCarrier(ledger);
   const collect = collector(ledger);
+  // #4011: before the dual-write, so the super-timeline copy carries the location label too.
+  const label = namedAddressCarrier(ledger);
   const out: StampedImport = { addedIds: [], carried: 0, candidates: emptyCandidates() };
   const counts = { downgraded: 0, genericRegistry: 0, refused: 0 };
   for await (const rows of rowPages(store, caseId, ids)) {
@@ -160,7 +163,7 @@ export async function carryAndStampPaged(
     );
     for (const r of rows) if (carry(r.event) !== r.event) out.carried++;
     const transform = (e: ForensicEvent): ForensicEvent => {
-      const moved = carry(e);
+      const moved = label(carry(e));
       if (!added.has(e.id)) return moved;
       if (!opts.downgrade) return { ...moved, ...stampOf(moved) };
       const egress = downgradeFirstPartyEgress([moved]).events[0];
