@@ -773,11 +773,14 @@ export class SuperTimelineStore {
    * eventBatches puts them. Text only a read-time upgrade adds is not seen, so `term` must be a
    * value the row stores (a login host). A superset — a caller must still test each row exactly.
    */
-  async *eventBatchesWithText(caseId: string, term: string, batchSize = SCAN_BATCH_SIZE) {
+  async *eventBatchesWithText(caseId: string, term: string, signal?: AbortSignal) {
     await this.ensureMigrated(caseId);
     const plan = searchPrefilterPlan(term.toLowerCase());
     const query = { ...searchPrefilterQuery(plan), searchInsidePage: true, searchStoredOnly: true };
-    yield* candidateBatches(superScanPages(this.databasePath(caseId), query, batchSize), batchSize);
+    yield* candidateBatches(
+      superScanPages(this.databasePath(caseId), query, SCAN_BATCH_SIZE, signal),
+      SCAN_BATCH_SIZE,
+    );
   }
 
   private async *scan(

@@ -1675,6 +1675,7 @@ describe("the count before an attacker label reads the raw record for the analys
     expect(calls).toEqual(["eventBatchesWithText"]);
     expect(code(COUNT)).toMatch(/read >= IMPACT_SUPER_ROWS/);
     expect((await import("../../src/analysis/attackerAddressImpact.js")).IMPACT_SUPER_ROWS).toBe(2000);
+    expect(code(COUNT)).toMatch(/AbortSignal\.timeout\(IMPACT_SUPER_MS\)/);
   });
 
   it("promotes nothing, writes nothing and reaches no model", () => {

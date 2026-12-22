@@ -34,8 +34,8 @@ export function registerAttackerImpactRoute(app: Express, { store, options }: Ro
             maliciousAddresses((await stateStore.loadOverview(caseId)).iocs, new Date().toISOString()),
           ...(superTimelineStore
             ? {
-                superRows: (id, address, batch) =>
-                  superTimelineStore.eventBatchesWithText(id, address, batch),
+                superRows: (id, address, signal) =>
+                  superTimelineStore.eventBatchesWithText(id, address, signal),
               }
             : {}),
         },

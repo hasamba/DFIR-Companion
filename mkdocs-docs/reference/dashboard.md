@@ -799,8 +799,8 @@ an **attacker address** badge in the Forensic Timeline; hover over it to see the
   dashboard asks without a number.
 - After the change a message says how many events were raised or returned, how many refused inbound
   connections were left alone, and, when the case minimum is above Low, how many events of the address
-  are only in the super-timeline. That last number reads at most 2,000 rows and shows **+** when there
-  may be more.
+  are only in the super-timeline. That last number comes from at most 2,000 rows and three seconds of search, and
+  shows **+** when there may be more.
 
 - The address must be one the event stores: its source, its destination, or the address an Okta,
   Defender hunting, Kubernetes audit, osquery or email event records. An event that stands for several

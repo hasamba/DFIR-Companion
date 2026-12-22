@@ -4,7 +4,11 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
-import { IMPACT_SUPER_ROWS, readAttackerRaiseConfirm } from "../../src/analysis/attackerAddressImpact.js";
+import {
+  attackerImpact,
+  IMPACT_SUPER_ROWS,
+  readAttackerRaiseConfirm,
+} from "../../src/analysis/attackerAddressImpact.js";
 import { ForensicGateControlStore } from "../../src/analysis/forensicGateControl.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
@@ -75,7 +79,8 @@ describe("GET ioc-attribution/impact (#4029)", () => {
       confirmAbove: 200,
     });
     expect(await t.stateStore.load("c1")).toEqual(before);
-    await t.put(BAD, "attacker");
+    const saved = await t.put(BAD, "attacker");
+    expect(JSON.parse(saved.headers["x-attacker-rows"])).toEqual({ raised: 2, lowered: 0 });
     expect(await t.highs()).toBe(2);
     expect((await t.impact(BAD, "attacker")).body).toMatchObject({ raise: 0, lower: 0 });
     expect((await t.impact(BAD, "ours")).body).toMatchObject({ raise: 0, lower: 2 });
@@ -94,7 +99,8 @@ describe("GET ioc-attribution/impact (#4029)", () => {
   });
 
   // protects=rows only the raw record holds are counted above a Low minimum, by structured address;
-  // fails_when=a text mention, an Info row or a row the forensic timeline holds counts; no_claim=none
+  // fails_when=a text mention, an Info row, a row at the minimum or one the forensic timeline holds
+  // counts; no_claim=none
   // beyond protects
   it("counts the rows the case minimum kept out", async () => {
     const raw = [
@@ -102,9 +108,10 @@ describe("GET ioc-attribution/impact (#4029)", () => {
       row("low2"),
       row("info", { severity: "Info" }),
       row("text", { srcIp: undefined, description: `mentions ${BAD}` }),
-      row("held", { severity: "Medium" }),
+      row("held"),
+      row("atMinimum", { severity: "Medium" }),
     ];
-    const t = await setup([row("held", { severity: "Medium" })], raw);
+    const t = await setup([row("held")], raw);
     expect((await t.impact(BAD, "attacker")).body.belowMinimum).toBe(0);
     await t.forensicGateControlStore.set("c1", { minSeverity: "Medium" });
     expect((await t.impact(BAD, "attacker")).body).toMatchObject({
@@ -124,6 +131,28 @@ describe("GET ioc-attribution/impact (#4029)", () => {
       belowMinimum: IMPACT_SUPER_ROWS,
       belowMinimumIsFloor: true,
     });
+  });
+
+  // protects=a raw read that runs out of time is a lower bound, not an error; fails_when=the count throws
+  // or reads as exact; no_claim=how long the default limit is
+  it("discloses a raw read that was stopped by its time limit", async () => {
+    const stop = new AbortController();
+    async function* superRows() {
+      yield [row("a")];
+      stop.abort();
+      throw new Error("aborted");
+    }
+    const t = await setup([]);
+    const deps = {
+      store: t.stateStore,
+      labels: {},
+      min: "Medium" as const,
+      malicious: async () => new Set<string>(),
+      signal: stop.signal,
+      superRows,
+    };
+    const got = await attackerImpact(deps, "c1", BAD, "attacker");
+    expect(got).toMatchObject({ belowMinimum: 1, belowMinimumIsFloor: true });
   });
 
   // protects=bad input is refused and a non-address counts nothing; fails_when=either throws or counts;

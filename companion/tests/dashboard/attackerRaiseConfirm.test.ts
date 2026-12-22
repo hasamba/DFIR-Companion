@@ -15,6 +15,7 @@ interface Reply {
   ok: boolean;
   status?: number;
   body: unknown;
+  rows?: object;
 }
 const labelled = (label: string) => ({ [BAD]: { value: BAD, label, setAt: "t", setBy: "a" } });
 const impact = (over: object = {}) => ({
@@ -27,7 +28,7 @@ const impact = (over: object = {}) => ({
   ...over,
 });
 
-function load(opts: { stored?: object; count?: Reply | "fails"; saved?: Reply; answer?: boolean }) {
+function load(opts: { stored?: object | "fails"; count?: Reply | "fails"; saved?: Reply; answer?: boolean }) {
   const puts: unknown[] = [];
   const counted: string[] = [];
   const confirm = vi.fn((_text: string) => opts.answer ?? true);
@@ -38,7 +39,12 @@ function load(opts: { stored?: object; count?: Reply | "fails"; saved?: Reply; a
     showToast,
     fetch: (url: string, init?: { method?: string; body?: string }) => {
       const reply = (r: Reply) =>
-        Promise.resolve({ ok: r.ok, status: r.status ?? 200, json: () => Promise.resolve(r.body) });
+        Promise.resolve({
+          ok: r.ok,
+          status: r.status ?? 200,
+          headers: { get: () => (r.rows ? JSON.stringify(r.rows) : null) },
+          json: () => Promise.resolve(r.body),
+        });
       if (init?.method === "PUT") {
         puts.push(JSON.parse(init.body!));
         return reply(opts.saved ?? { ok: true, body: {} });
@@ -47,6 +53,7 @@ function load(opts: { stored?: object; count?: Reply | "fails"; saved?: Reply; a
         counted.push(url);
         return opts.count === "fails" ? Promise.reject(new Error("down")) : reply(opts.count!);
       }
+      if (opts.stored === "fails") return reply({ ok: false, status: 500, body: {} });
       return reply({ ok: true, body: opts.stored ?? {} });
     },
   });
@@ -69,16 +76,42 @@ describe("attacker label: question, message, badge (#4029)", () => {
     expect(above.puts).toEqual([]);
   });
 
-  // protects=0 always asks, but never about nothing; fails_when=0 reads as "no limit"; no_claim=none
-  // beyond protects
-  it("a limit of 0 asks for one event and stays quiet for none", async () => {
-    const one = load({ count: { ok: true, body: impact({ raise: 1, confirmAbove: 0 }) } });
-    await one.api.setIocAttribution(BAD, "attacker");
-    expect(one.confirm.mock.calls[0]?.[0]).toContain("raises 1 event to High");
-    const none = load({ count: { ok: true, body: impact({ confirmAbove: 0 }) } });
-    await none.api.setIocAttribution(BAD, "attacker");
-    expect(none.confirm).not.toHaveBeenCalled();
-    expect(none.puts).toHaveLength(1);
+  // protects=0 asks about every attacker label, one that raises nothing included; fails_when=0 reads as
+  // "no limit", or another label asks; no_claim=none beyond protects
+  it("a limit of 0 always asks about an attacker label", async () => {
+    for (const raise of [1, 0]) {
+      const t = load({ count: { ok: true, body: impact({ raise, confirmAbove: 0 }) } });
+      await t.api.setIocAttribution(BAD, "attacker");
+      expect(t.confirm.mock.calls[0]?.[0]).toContain(
+        `raises ${raise} event${raise === 1 ? "" : "s"} to High`,
+      );
+    }
+    const ours = load({ count: { ok: true, body: impact({ confirmAbove: 0 }) } });
+    await ours.api.setIocAttribution(BAD, "ours");
+    expect(ours.confirm).not.toHaveBeenCalled();
+    expect(ours.showToast).not.toHaveBeenCalled();
+  });
+
+  // protects=unread labels are not "no labels", and the server's count wins over a stale label map;
+  // fails_when=a removal that lowers many events goes through unasked; no_claim=none beyond protects
+  it("asks when the labels could not be read, or another analyst set the label", async () => {
+    const unread = load({ stored: "fails", count: "fails", answer: false });
+    await unread.api.loadIocAttribution("c1");
+    await unread.api.setIocAttribution(BAD, "");
+    expect(unread.confirm).toHaveBeenCalledTimes(1);
+    expect(unread.puts).toEqual([]);
+    const stale = load({ stored: {}, count: { ok: true, body: impact({ lower: 300 }) }, answer: false });
+    await stale.api.setIocAttribution(BAD, "");
+    expect(stale.confirm.mock.calls[0][0]).toContain("returns 300 events");
+    expect(stale.puts).toEqual([]);
+  });
+
+  // protects=the newest choice wins; fails_when=an older choice still being counted is saved after it;
+  // no_claim=none beyond protects
+  it("drops an older choice for the same address that is still being counted", async () => {
+    const t = load({ count: { ok: true, body: impact({ raise: 1 }) } });
+    await Promise.all([t.api.setIocAttribution(BAD, "attacker"), t.api.setIocAttribution(BAD, "ours")]);
+    expect(t.puts.map((p) => (p as { label: string }).label)).toEqual(["ours"]);
   });
 
   // protects=removing or changing the label asks the other way round; fails_when=it is silent or worded
@@ -106,15 +139,13 @@ describe("attacker label: question, message, badge (#4029)", () => {
     }
   });
 
-  // protects=labels that change no grade cost no question and no count; fails_when=a domain or an "ours"
-  // label is counted; no_claim=none beyond protects
-  it("counts nothing for another label or a value that is not an address", async () => {
+  // protects=a value that is not an address costs no question and no count; fails_when=a domain is counted;
+  // no_claim=none beyond protects
+  it("counts nothing for a value that is not an address", async () => {
     const t = load({});
-    await t.api.loadIocAttribution("c1");
     await t.api.setIocAttribution("evil.example", "attacker");
-    await t.api.setIocAttribution(BAD, "ours");
     expect(t.counted).toEqual([]);
-    expect(t.puts).toHaveLength(2);
+    expect(t.puts).toHaveLength(1);
   });
 
   // protects=the message says what happened and what was left; fails_when=a part is missing or a cut
@@ -128,6 +159,17 @@ describe("attacker label: question, message, badge (#4029)", () => {
         "40+ in the super-timeline only, below the case minimum, not raised.",
       "success",
     );
+  });
+
+  // protects=the message gives what the save did, not what was counted before it; fails_when=events that
+  // arrived in between are left out; no_claim=none beyond protects
+  it("reports the server's own numbers when the save returns them", async () => {
+    const t = load({
+      count: { ok: true, body: impact({ raise: 3 }) },
+      saved: { ok: true, body: {}, rows: { raised: 5, lowered: 0 } },
+    });
+    await t.api.setIocAttribution(BAD, "attacker");
+    expect(t.showToast.mock.calls[0][0]).toContain("5 events raised to High");
   });
 
   // protects=a label saved without its grades shows as saved, with the server's reason; fails_when=the

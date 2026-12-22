@@ -232,7 +232,7 @@ as a new High (`analysis/attackerRaiseMerge.ts`). An unreadable label file chang
 
 Before a label is set, `analysis/attackerAddressImpact.ts` counts what it would change, with the sync's
 own decision (`wantedRow`). It also counts the Low and Medium rows of the address that only the
-super-timeline holds, for the analyst's message: at most 2,000 rows read, disclosed when cut, nothing
+super-timeline holds, for the analyst's message: at most 2,000 rows and three seconds, disclosed when cut, nothing
 promoted or written, never a model. `forensicBoundary.test.ts` enforces that.
 
 ### The content tagger's promotion window is the import that collected the event
