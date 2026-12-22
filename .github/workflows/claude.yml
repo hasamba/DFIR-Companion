@@ -38,6 +38,22 @@ jobs:
       id-token: write           # OIDC
       actions: read             # read CI results for context
     steps:
+      # This job can push to the repository, and text in an outside contributor's pull request could
+      # steer it. So it never runs on a pull request whose branch is in another repository. A failed
+      # lookup stops the job too.
+      - name: Refuse pull requests from outside this repository
+        if: github.event.issue.pull_request || github.event.pull_request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          head_repo=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.head.repo.full_name // ""')
+          if [ "$head_repo" != "$REPO" ]; then
+            echo "::error::@claude does not run on pull requests from outside this repository."
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:

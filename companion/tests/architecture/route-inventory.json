@@ -10,6 +10,7 @@
     "USE /^\\/?(?=\\/|$)/i bodyParserUnlessRawUpload/3",
     "USE /^\\/?(?=\\/|$)/i bodyParserUnlessRawUpload/3",
     "USE /^\\/?(?=\\/|$)/i bodyParserErrorHandler/4",
+    "USE /^\\/?(?=\\/|$)/i bodyItemLimit/3",
     "USE /^\\/?(?=\\/|$)/i errorPathRedactor/3",
     "ROUTE GET /auth/me",
     "USE /^\\/cases(?:\\/([^/]+?))\\/?(?=\\/|$)/i caseIdGate/3",

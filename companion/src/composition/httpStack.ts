@@ -19,6 +19,7 @@
  *   preAuthBodyGate      team mode only: 401 before the generous parsers can read a stranger's body
  *   json/text parsers    the body limit; generous because imports arrive as request bodies
  *   bodyParserErrorHandler  4-arg, immediately after the parsers so it catches THEIR errors
+ *   bodyItemLimit        413 for a body with too many items, before any route validates it
  *   errorPathRedactor    wraps res.json ONCE for every route, present and future
  *   teamAuth             its own routes first, then the middleware that guards everything after
  *   caseIdGate           rejects a malformed :id before any handler builds a path from it
@@ -56,6 +57,7 @@ import {
 import { setRequestAuthentication } from "../auth/types.js";
 import { redactPaths } from "../analysis/redactPaths.js";
 import { registerStaticAssets } from "../http/staticAssets.js";
+import { bodyItemLimit } from "../http/bodyItemLimit.js";
 import { closeUnreadRawUploads, skipRawUploads } from "../http/rawUploadPath.js";
 import { CaseNotFoundError } from "../ingest/captureIngest.js";
 import { ZodError } from "zod";
@@ -282,6 +284,9 @@ export function mountRequestPipeline(app: Express, { store, options, instanceSec
     }
     return next(err);
   });
+
+  // Bytes are capped above; this caps how many items they hold (http/bodyItemLimit.ts).
+  app.use(bodyItemLimit);
 
   // ── Absolute-path redaction on every error response (#250) ───────────────────────────
   // ~60 route catch blocks end in `res.status(500).json({ error: (err as Error).message })`, and
