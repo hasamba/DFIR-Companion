@@ -10,7 +10,7 @@ import { IocAttributionStore } from "../../src/analysis/iocAttributionStore.js";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { loadDatabaseSync } from "../../src/analysis/sqliteRuntime.js";
 import { INVESTIGATION_DB_FILENAME, StateStore } from "../../src/analysis/stateStore.js";
-import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { emptyState, type Finding, type ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { buildBulkImportSink } from "../../src/composition/bulkImportSink.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -230,5 +230,33 @@ describe("writers with no import settle behind them (#4029)", () => {
     await sync([]);
     await pipeline.synthesize("c1");
     expect(await citing()).toEqual([]);
+  });
+
+  // protects=the same when no row is left at all; fails_when=the early stop on an empty timeline keeps the
+  // automatic finding, or takes one the analyst dismissed or wrote; no_claim=none beyond protects
+  it("drops it too when removing the label leaves no row", async () => {
+    const finding = (id: string, status: Finding["status"]): Finding => ({
+      id,
+      severity: "High",
+      title: id,
+      description: "d",
+      relatedIocs: [],
+      mitreTechniques: [],
+      sourceScreenshots: [],
+      firstSeen: "",
+      lastUpdated: "",
+      status,
+    });
+    const findings = [finding("f-auto-a", "open"), finding("f-auto-b", "dismissed"), finding("f1", "open")];
+    await store.save({ ...emptyState("c1"), findings });
+    const pipeline = new AnalysisPipeline({
+      stateStore: store,
+      provider: { name: "fake", model: "fake", analyze: () => Promise.reject(new Error("no call")) },
+      imageLoader: async () => ({ base64: "", mimeType: "image/webp" }),
+    });
+    await pipeline.synthesize("c1", { dryRun: true });
+    expect((await store.load("c1")).findings).toHaveLength(3);
+    await pipeline.synthesize("c1");
+    expect((await store.load("c1")).findings.map((f) => f.id)).toEqual(["f-auto-b", "f1"]);
   });
 });

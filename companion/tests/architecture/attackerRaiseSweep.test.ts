@@ -16,9 +16,6 @@ const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
 const READS_ADDRESS = /ip_?addr|(client|caller|source|remote|src|dst)_?ip/i;
 const STORES_ADDRESS = /srcIp\b|dstIp\b|network:|labelAddresses|entraAppSignIn/;
 const NO_ADDRESS_STORED: Record<string, string> = {
-  "analysis/k8sAuditImport.ts":
-    "one row counts requests from several addresses; storing one would misstate it",
-  "analysis/osqueryImport.ts": "one row counts sockets to several addresses; storing one would misstate it",
   "analysis/importShapeColumns.ts": "column names for detection, maps no row",
   "analysis/importDebug.ts": "column names for the import record, maps no row",
   "analysis/mdeHuntingSignIn.ts": "the Entra mapper it hands the row to stores the address",

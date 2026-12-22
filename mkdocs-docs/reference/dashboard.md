@@ -792,8 +792,9 @@ an access key).
 the address and the event's own grade, for example *[attacker address: raised from Low: source address
 203.0.113.7 …]*. Remove the label, or change it, and each event returns to its own grade.
 
-- The address must be one the event stores: its source, its destination, or the client address an Okta,
-  Defender hunting or email event records. An address that appears only in the description never counts.
+- The address must be one the event stores: its source, its destination, or the address an Okta,
+  Defender hunting, Kubernetes audit, osquery or email event records. An event that stands for several
+  records is raised when any of them came from the address. An address that appears only in the description never counts.
   A sender's originating address from an email header can be forged, and the note says so.
 - A connection the attacker address tried to open and a firewall refused is not raised. A failed
   sign-in is, and so is a refused connection *to* the address.
@@ -807,7 +808,7 @@ the address and the event's own grade, for example *[attacker address: raised fr
   you have finished labelling.
 - If the grades cannot be updated, the label is still saved and the dashboard reports the error. Save the
   same label again to retry.
-- Okta, Defender hunting and email events imported by an older version do not store the address in a
+- Okta, Defender hunting, Kubernetes audit, osquery and email events imported by an older version do not store the address in a
   form the label can read. Import those files again to have them raised.
 
 **Trusted sources (ours / responder)** — labelling an IP, an AWS access key id (`AKIA…`/`ASIA…`)

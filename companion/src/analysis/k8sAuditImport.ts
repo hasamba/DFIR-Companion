@@ -159,6 +159,11 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
   const ips = getCI(rec, "sourceIPs");
   const rawIp = Array.isArray(ips) ? str(ips[0]) : str(getCI(rec, "sourceIPs"));
   const ip = cleanIp(rawIp);
+  // Every address the API server recorded: the first can be a forwarded header the caller wrote, the last
+  // is the connection itself (#4029).
+  const callers = [
+    ...new Set((Array.isArray(ips) ? ips : [ips]).map((v) => cleanIp(str(v))).filter(Boolean)),
+  ];
 
   const { severity, mitre } = classify(verb, resource, subresource, username, code, reqObj);
 
@@ -185,6 +190,9 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
     // repeated identical requests against the SAME object still aggregate.
     aggKey: `k8s|${verb}|${resLabel}|${namespace}|${objName}|${username}|${code}`.toLowerCase().slice(0, 400),
     sources: ["Kubernetes Audit"],
+    ...(callers.length
+      ? { labelAddresses: callers.map((address) => ({ address, role: "source" as const })) }
+      : {}),
   };
 }
 

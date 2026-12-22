@@ -73,10 +73,13 @@ export function createImportDemote({ options, runStateExclusive, store }: Import
   }
 
   /** Copy rows to the super-timeline before they leave; false keeps them (the capture failed). */
-  async function capture(caseId: string, rows: ForensicEvent[]): Promise<boolean> {
+  async function capture(caseId: string, rows: ForensicEvent[], refresh = false): Promise<boolean> {
     if (!options.superTimelineStore) return true;
     try {
       await options.superTimelineStore.append(caseId, rows);
+      // Append leaves a copy it already holds alone. A row the label kept here may have been edited since
+      // (an agent update, a fold), and it is about to be deleted: its copy takes the current text (#4029).
+      if (refresh) await options.superTimelineStore.rehome(caseId, rows);
       options.onSuperTimeline?.(caseId);
       return true;
     } catch (err) {
@@ -103,7 +106,7 @@ export function createImportDemote({ options, runStateExclusive, store }: Import
         graded,
         // With no gate configured nothing is ever demoted, so nothing leaves here either.
         leaves: (e) => !!options.forensicGateControlStore && demoteBelowSeverity([e], min).demoted.length > 0,
-        capture: (rows) => capture(caseId, rows),
+        capture: (rows) => capture(caseId, rows, true),
         malicious: async () =>
           maliciousAddresses((await stateStore.loadOverview(caseId)).iocs, new Date().toISOString()),
       },

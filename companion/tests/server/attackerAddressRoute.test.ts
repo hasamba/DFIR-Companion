@@ -123,6 +123,26 @@ describe("PUT ioc-attribution and event grades (#4029)", () => {
     expect(moved?.attackerRaise).toBeUndefined();
   });
 
+  // protects=a row edited while the label kept it leaves with its current text; fails_when=the older raw
+  // copy stays and the edit is lost with the deleted row; no_claim=rows the raw record's own cap drops
+  it("refreshes a copy the super-timeline already holds before the row leaves", async () => {
+    const t = await setup([row("a")]);
+    await t.superTimelineStore.append("c1", [row("a")]);
+    await t.put(BAD, "attacker");
+    const state = await t.stateStore.load("c1");
+    const edited = state.forensicTimeline.map((e) => ({
+      ...e,
+      description: e.description.replace("row a", "row a, corrected"),
+    }));
+    await t.stateStore.save({ ...state, forensicTimeline: edited });
+    await t.forensicGateControlStore.set("c1", { minSeverity: "Medium" });
+    expect((await t.put(BAD, null)).status).toBe(200);
+    expect(await t.superTimelineStore.get("c1", "a")).toMatchObject({
+      severity: "Low",
+      description: "row a, corrected",
+    });
+  });
+
   // protects=no evidence is dropped when the raw copy fails; fails_when=the row is gone or can no longer
   // be found; no_claim=the failure is a stubbed store error
   it("keeps the row raised when the super-timeline copy fails, and the next save finishes", async () => {

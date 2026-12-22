@@ -715,11 +715,13 @@ export async function importK8sAudit(
     findings: [],
     iocs: parsed.iocs.map((c, i) => ({ id: `${opts.idPrefix}i${i + 1}`, type: c.type, value: c.value })),
     mitreTechniques: [],
-    forensicEvents: parsed.events.map((e, i) => ({
-      ...e,
-      id: `${opts.idPrefix}e${i + 1}`,
-      sources: e.sources?.length ? e.sources : ["Kubernetes Audit"],
-    })),
+    forensicEvents: parsed.events.map((e, i) =>
+      stampLabelAddresses({
+        ...e,
+        id: `${opts.idPrefix}e${i + 1}`,
+        sources: e.sources?.length ? e.sources : ["Kubernetes Audit"],
+      }),
+    ),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:
@@ -760,11 +762,13 @@ export async function importOsquery(
     findings: [],
     iocs: parsed.iocs.map((c, i) => ({ id: `${opts.idPrefix}i${i + 1}`, type: c.type, value: c.value })),
     mitreTechniques: [],
-    forensicEvents: parsed.events.map((e, i) => ({
-      ...e,
-      id: `${opts.idPrefix}e${i + 1}`,
-      sources: e.sources?.length ? e.sources : ["osquery"],
-    })),
+    forensicEvents: parsed.events.map((e, i) =>
+      stampLabelAddresses({
+        ...e,
+        id: `${opts.idPrefix}e${i + 1}`,
+        sources: e.sources?.length ? e.sources : ["osquery"],
+      }),
+    ),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:

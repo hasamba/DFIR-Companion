@@ -1,3 +1,4 @@
+import { unionLabelAddresses } from "./canonicalLabelAddresses.js";
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import type { MappedEvent, SiemEvent } from "./siemImport.js";
 import {
@@ -89,8 +90,6 @@ function applyEventIdentity(target: SiemEvent, m: MappedEvent): void {
   else delete target.taggerRaisedFrom;
   if (m.canonical) target.canonical = m.canonical;
   else delete target.canonical;
-  if (m.labelAddresses) target.labelAddresses = m.labelAddresses;
-  else delete target.labelAddresses;
   if (m.sha256) target.sha256 = m.sha256;
   else delete target.sha256;
   if (m.md5) target.md5 = m.md5;
@@ -246,6 +245,9 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
             existing.sources ??= [];
             if (!existing.sources.includes(s)) existing.sources.push(s);
           }
+        // Every collapsed row's address counts, whichever row the text shows (#4029).
+        if (m.labelAddresses)
+          existing.labelAddresses = unionLabelAddresses(existing.labelAddresses ?? [], m.labelAddresses);
         // Combined unconditionally, unlike the severity-gated identity fields below (#933 item
         // 21): a marking is a fact about the underlying intelligence, not "whichever row is
         // currently shown" — every incoming row's own marking must be folded in, including a
@@ -290,6 +292,7 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
           // Sandbox rows must stay recognisable as lab evidence through aggregation — the origin is
           // what keeps them out of host correlation. Rows sharing a key share an origin by construction.
           ...(m.origin ? { origin: m.origin } : {}),
+          ...(m.labelAddresses ? { labelAddresses: m.labelAddresses } : {}),
           ...(m.transfer ? { transfer: m.transfer } : {}), // #3235, folded per row above
         };
         applyEventIdentity(e, m);

@@ -294,9 +294,10 @@ which rows, how many events, how many landed where, how long it took, and the pr
 crash mid-import always says how far it got. The import's timeline note names the path ("bulk path:
 N batches") and the counts.
 
-Addresses labelled *attacker* are read once, when the import starts: a label you set while it runs is
-applied when it ends. A row the import left out of the forensic timeline because of its size limits is
-in the super-timeline only, and a later label does not bring it back.
+Addresses labelled *attacker* are read again for every batch, so a label you set while the import runs
+grades the next batches. Rows of earlier batches that are in the forensic timeline are raised too. A row
+that is already in the super-timeline only — below the case minimum, or over the import's size limits —
+is not brought back by a later label.
 
 Two things differ from a small import, on purpose: repeat collapsing and PowerShell script-block
 re-joining work within a batch, not across the file. A repeat that straddles a batch boundary shows as

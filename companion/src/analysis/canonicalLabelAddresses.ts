@@ -12,11 +12,15 @@ export const labelAddressesSchema = z.array(
 
 export type LabelAddress = z.infer<typeof labelAddressesSchema>[number];
 
+/** A group of rows keeps this many addresses: past it one row would carry a list nobody can read. */
+export const LABEL_ADDRESSES_MAX = 256;
+
 /** Both sides' addresses, the first side's order first, each (address, role) once. */
 export function unionLabelAddresses(a: readonly LabelAddress[], b: readonly LabelAddress[]): LabelAddress[] {
   const seen = new Set<string>();
-  return [...a, ...b].filter((x) => {
+  const all = [...a, ...b].filter((x) => {
     const key = `${x.role}|${x.address}`;
     return seen.has(key) ? false : !!seen.add(key);
   });
+  return all.slice(0, LABEL_ADDRESSES_MAX);
 }

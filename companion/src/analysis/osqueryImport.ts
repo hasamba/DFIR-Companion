@@ -13,6 +13,7 @@
 // columns become IOCs (path/hash → file/hash, remote address → ip, cmdline → scraped indicators) and
 // the query's own `unixTime` is the event time. Tagged osquery.
 
+import type { LabelAddress } from "./canonicalLabelAddresses.js";
 import type { Severity } from "./stateTypes.js";
 import {
   extractRecords,
@@ -69,6 +70,9 @@ const CMD_KEYS = ["cmdline", "command_line", "cmd", "arguments"];
 const PATH_KEYS = ["path", "target_path", "binary_path", "exe", "executable", "source"];
 const HASH_KEYS = ["sha256", "sha1", "md5"];
 const IP_KEYS = ["remote_address", "address", "destination", "remote_ip", "src_ip", "dst_ip"];
+// What a socket column means (#4029). A bare `address` is this host's own on many tables, so it is left out.
+const FAR_END_KEYS = ["remote_address", "remote_ip", "destination", "dst_ip"];
+const NEAR_END_KEYS = ["src_ip"];
 const SUMMARY_KEYS = [
   "name",
   "path",
@@ -156,6 +160,12 @@ function mapRow(
   if (procName) addIoc(sink, "process", procName);
   const ip = cleanIp(firstCol(cols, IP_KEYS));
   if (ip) addIoc(sink, "ip", ip);
+  const farEnd = cleanIp(firstCol(cols, FAR_END_KEYS));
+  const nearEnd = cleanIp(firstCol(cols, NEAR_END_KEYS));
+  const labelAddresses: LabelAddress[] = [
+    ...(farEnd ? [{ address: farEnd, role: "destination" as const }] : []),
+    ...(nearEnd ? [{ address: nearEnd, role: "source" as const }] : []),
+  ];
   const pid = parsePid(str(getCI(cols, "pid")));
 
   // Compact description: the query name + action + a few salient columns.
@@ -181,6 +191,7 @@ function mapRow(
       .replace(/\b\d{3,}\b/g, "#")
       .slice(0, 400),
     sources: ["osquery"],
+    ...(labelAddresses.length ? { labelAddresses } : {}),
     ...(host ? { asset: host } : {}),
     ...(path && /[\\/]/.test(path) ? { path } : {}),
     ...(procName ? { processName: procName } : {}),

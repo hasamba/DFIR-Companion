@@ -1,7 +1,9 @@
 import type { SynthMetaStore } from "../synthMeta.js";
-import type { InvestigationState } from "../stateTypes.js";
+import type { Finding, InvestigationState } from "../stateTypes.js";
 import { SYNTHESIS_OWED_REASON } from "../aiState.js";
 import { activeAiPreview } from "./aiPreviewScope.js";
+import { AUTO_FINDING_ID_PREFIX } from "../responseSchema.js";
+import type { PipelineOptions } from "./pipelineOptions.js";
 
 /** Why a synthesis stopped before any model call (#1676). */
 export type SynthesisSkipReason = "empty-timeline";
@@ -19,10 +21,35 @@ export async function skipEmptyTimeline(
   loaded: InvestigationState,
   startRevision: number,
   opts: { dryRun?: boolean; onSkip?: (reason: SynthesisSkipReason) => void },
+  cases?: Pick<PipelineOptions, "stateStore" | "stateLock">,
 ): Promise<InvestigationState> {
-  if (recordsSkip(opts) && loaded.findings.length === 0) await meta?.clearOutOfDate(caseId, startRevision);
+  const state =
+    cases && recordsSkip(opts) ? await dropUnsupportedAutoFindings(cases, caseId, loaded) : loaded;
+  if (recordsSkip(opts) && state.findings.length === 0) await meta?.clearOutOfDate(caseId, startRevision);
   opts.onSkip?.("empty-timeline");
-  return loaded;
+  return state;
+}
+
+/**
+ * An open automatic finding stands only for the rows it cites, and a run with rows rebuilds them all. With
+ * no row left (the last raised row went when its attacker label was removed, #4029) nothing would ever
+ * take it away. One the analyst dismissed or worked on stays, and so does every other finding.
+ */
+async function dropUnsupportedAutoFindings(
+  cases: Pick<PipelineOptions, "stateStore" | "stateLock">,
+  caseId: string,
+  loaded: InvestigationState,
+): Promise<InvestigationState> {
+  const stale = (f: Finding): boolean => f.id.startsWith(AUTO_FINDING_ID_PREFIX) && f.status === "open";
+  if (!loaded.findings.some(stale)) return loaded;
+  const write = async (): Promise<InvestigationState> => {
+    const latest = await cases.stateStore.load(caseId);
+    if (latest.forensicTimeline.length) return latest; // rows arrived meanwhile: the next run judges them
+    const next = { ...latest, findings: latest.findings.filter((f) => !stale(f)) };
+    await cases.stateStore.save(next);
+    return next;
+  };
+  return cases.stateLock ? cases.stateLock.runExclusive(caseId, write) : write();
 }
 
 /**

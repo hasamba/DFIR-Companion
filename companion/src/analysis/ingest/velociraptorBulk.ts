@@ -131,7 +131,7 @@ export interface BulkImportSink {
    */
   rollback(caseId: string, run: BulkRunHandle): Promise<BulkRollbackSummary>;
   appendForensic(caseId: string, events: ForensicEvent[]): Promise<number>;
-  /** The rows as the case's `attacker` labels grade them, in order; the labels are read once (#4029). */
+  /** The rows as the case's `attacker` labels grade them now, in order; asked per batch (#4029). */
   openAttackerRaise?(caseId: string): Promise<(events: ForensicEvent[]) => ForensicEvent[]>;
   /** Retained rows AND what the cap dropped to make room (#1535) — the bulk path is the one most
    * likely to hit the cap, so it must not be the one that reports nothing. */
@@ -453,7 +453,8 @@ async function runBulk(
     caseId,
   );
 
-  const raiseRows = (await sink.openAttackerRaise?.(caseId)) ?? ((e: ForensicEvent[]) => e);
+  // #4029: the labels are read for every batch, so one saved while the import runs grades the next one.
+  const raiseRows = async (e: ForensicEvent[]) => (await sink.openAttackerRaise?.(caseId))?.(e) ?? e;
   const flush = async (rows: Row[], offset: number, extra?: ForensicEvent[]): Promise<void> => {
     const tb = performance.now();
     const batchIdByAggKey = new Map<string, string>();
@@ -474,7 +475,7 @@ async function runBulk(
     let kept = 0;
     if (mode === "forensic" && events.length && gate) {
       const room = forensicBudget - totals.forensicKept;
-      const shown = raiseRows(events); // #4029: gate and budget read the grade a label gives the row
+      const shown = await raiseRows(events); // #4029: gate and budget read the grade a label gives the row
       const ownOf = new Map(shown.map((e, i) => [e, events[i]]));
       const { kept: graded } = demoteBelowSeverity(shown, gate); // the demote pass's own cut
       totals.gateDemoted += events.length - graded.length;
@@ -521,7 +522,7 @@ async function runBulk(
 
   // After the last batch: the kit rows the tool-folder check raised, through the same gate and cap.
   const releaseToolStores = async (raised: ForensicEvent[]): Promise<void> => {
-    const { kept: graded } = demoteBelowSeverity(raiseRows(raised), gate!);
+    const { kept: graded } = demoteBelowSeverity(await raiseRows(raised), gate!);
     const keep = graded.slice(0, Math.max(0, forensicBudget - totals.forensicKept));
     totals.dropped += graded.length - keep.length;
     totals.gateDemoted -= graded.length;

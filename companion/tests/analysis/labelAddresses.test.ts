@@ -4,6 +4,8 @@ import { withAttackerRaise } from "../../src/analysis/attackerAddressRaise.js";
 import { mergeCanonicalEvents } from "../../src/analysis/canonicalMerge.js";
 import { parseEmail } from "../../src/analysis/emailImport.js";
 import { stampLabelAddresses } from "../../src/analysis/labelAddressStamp.js";
+import { parseK8sAudit } from "../../src/analysis/k8sAuditImport.js";
+import { parseOsqueryLog } from "../../src/analysis/osqueryImport.js";
 import { parseMdeHunting } from "../../src/analysis/mdeHuntingImport.js";
 import { parseOktaSystemLog } from "../../src/analysis/oktaImport.js";
 import type { SiemEvent } from "../../src/analysis/siemImport.js";
@@ -78,5 +80,43 @@ describe("label addresses (#4029)", () => {
     expect(mergeCanonicalEvents(old, a)?.labelAddresses).toEqual(a.labelAddresses);
     const b = { ...a, labelAddresses: [{ address: "198.51.100.9", role: "source" as const }] };
     expect(mergeCanonicalEvents(a, b)?.labelAddresses).toHaveLength(2);
+  });
+
+  // protects=a Kubernetes audit request is raised by any address the API server recorded; fails_when=the
+  // connection's own address is lost behind a forwarded header; no_claim=none beyond protects
+  it("Kubernetes audit: every recorded caller address, over a whole group of requests", () => {
+    const get = (sourceIPs: string[]) => ({
+      kind: "Event",
+      level: "Metadata",
+      stage: "ResponseComplete",
+      requestReceivedTimestamp: "2026-05-02T10:00:00.000000Z",
+      user: { username: "dev@example.invalid" },
+      sourceIPs,
+      verb: "get",
+      objectRef: { resource: "secrets", namespace: "default", name: "s" },
+      responseStatus: { code: 200 },
+    });
+    const { events } = parseK8sAudit(
+      [get(["198.51.100.9"]), get(["198.51.100.7", BAD])].map((e) => JSON.stringify(e)).join("\n"),
+    );
+    expect(events).toHaveLength(1);
+    const e = stamped(events[0]);
+    expect(e.severity).toBe("Medium");
+    expect(e.canonical?.labelAddresses?.map((a) => a.address)).toEqual(["198.51.100.9", "198.51.100.7", BAD]);
+    expect(withAttackerRaise(e, new Set([BAD]))).toMatchObject({
+      severity: "High",
+      attackerRaise: { from: "Medium", address: BAD, basis: "unconfirmed" },
+    });
+  });
+
+  // protects=a socket's far end; fails_when=it is absent, or this host's own address is taken for a peer;
+  // no_claim=custom column names
+  it("osquery: the far end of a socket, never a bare address column", () => {
+    const line = (columns: object) =>
+      JSON.stringify({ name: "q", hostIdentifier: "h", unixTime: 1777716000, action: "added", columns });
+    const of = (columns: object) =>
+      stamped(parseOsqueryLog(line(columns)).events[0]).canonical?.labelAddresses;
+    expect(of({ pid: "1", remote_address: BAD })).toEqual([{ address: BAD, role: "destination" }]);
+    expect(of({ interface: "eth0", address: BAD })).toBeUndefined();
   });
 });

@@ -413,6 +413,24 @@ describe("runVelociraptorBulk — super-only mode", () => {
   });
 });
 
+// protects=a label saved between two batches grades the rest of the file before the gate; fails_when=the
+// labels are read once per run; no_claim=the label store itself (attackerAddressSync.test.ts)
+describe("runVelociraptorBulk — attacker labels (#4029)", () => {
+  it("asks for the labels again for every batch", async () => {
+    let labelled = false;
+    const sink = memorySink({ batchRows: 10, gate: "Medium" });
+    sink.openAttackerRaise = async () => {
+      const asked = labelled;
+      return (events) => (asked ? events.map((e) => ({ ...e, severity: "High" as const })) : events);
+    };
+    const rows = Array.from({ length: 30 }, (_, i) => mftRow(i + 1));
+    const opts = { ...baseOpts(), onProgress: () => (labelled = true) };
+    await runVelociraptorBulk(sink, "c1", artifactMap(rows), opts, "forensic");
+    expect(sink.forensic).toHaveLength(20);
+    expect(sink.superRows.filter((e) => e.severity === "High")).toEqual([]);
+  });
+});
+
 describe("importVelociraptorBulk — the forensic entry", () => {
   it("records the note and IOCs with one small whole-state merge and keeps the appended rows", async () => {
     const { ctx, stateStore } = await contextWithStore();
