@@ -790,7 +790,17 @@ an access key).
 **Attacker addresses raise their events** — label an IP address *attacker* and every **Low** or
 **Medium** forensic event from or to it becomes **High**. The event's text ends with a note that names
 the address and the event's own grade, for example *[attacker address: raised from Low: source address
-203.0.113.7 …]*. Remove the label, or change it, and each event returns to its own grade.
+203.0.113.7 …]*. Remove the label, or change it, and each event returns to its own grade. A raised event shows
+an **attacker address** badge in the Forensic Timeline; hover over it to see the reason and the earlier grade.
+
+- When a label would change more than 200 events, the dashboard first asks, with the number of events.
+  **Cancel** changes nothing. Removing the label asks the same way. Change the limit with
+  `DFIR_ATTACKER_RAISE_CONFIRM` in Settings (`0` = always ask). If the events cannot be counted, the
+  dashboard asks without a number.
+- After the change a message says how many events were raised or returned, how many refused inbound
+  connections were left alone, and, when the case minimum is above Low, how many events of the address
+  are only in the super-timeline. That last number reads at most 2,000 rows and shows **+** when there
+  may be more.
 
 - The address must be one the event stores: its source, its destination, or the address an Okta,
   Defender hunting, Kubernetes audit, osquery or email event records. An event that stands for several
@@ -806,8 +816,8 @@ the address and the event's own grade, for example *[attacker address: raised fr
 - The super-timeline always shows each event's own grade.
 - The change marks the case's conclusions as out of date. It does not start a synthesis: run one when
   you have finished labelling.
-- If the grades cannot be updated, the label is still saved and the dashboard reports the error. Save the
-  same label again to retry.
+- If the grades cannot be updated, the label is still saved and the dashboard reports the error. To
+  retry, choose another label and then the first one again; the next import also finishes the work.
 - Okta, Defender hunting, Kubernetes audit, osquery and email events imported by an older version do not store the address in a
   form the label can read. Import those files again to have them raised.
 

@@ -1802,6 +1802,7 @@
         <div class="settings-group-head">Import / forensic-timeline gate</div>
         <div class="sfield-row">
           <div class="sfield"><label for="env-DFIR_FORENSIC_MIN_SEVERITY">Forensic-timeline min severity<span class="sfield-hint">DFIR_FORENSIC_MIN_SEVERITY — floor for an imported event to enter the forensic timeline (default Low); lower-severity events still land in the super-timeline. Per-case override: GET/PUT /cases/:id/forensic-gate</span></label><input id="env-DFIR_FORENSIC_MIN_SEVERITY" placeholder="Low" /></div>
+          <div class="sfield"><label for="env-DFIR_ATTACKER_RAISE_CONFIRM">Ask before an attacker label changes<span class="sfield-hint">DFIR_ATTACKER_RAISE_CONFIRM — events. An address labelled attacker raises its Low and Medium events to High; above this number the dashboard asks first (default 200; 0 = always ask)</span></label><input id="env-DFIR_ATTACKER_RAISE_CONFIRM" placeholder="200" /></div>
         </div>
         <div class="settings-group-head">Hunt Workbench</div>
         <div class="sfield-row">
@@ -6138,7 +6139,7 @@
           + `</div>`
           + `<div class="ev-col-sev sev-${esc(e.severity)}" title="Severity: ${escAttr(e.severity || "unrated")}"><span class="ev-sq"></span>${esc(e.severity || "")}</div>`
           + `<div class="ev-col-time">${span}</div>`
-          + `<div class="ev-col-content">${promotedBadge(e) || ""}${watsonMarkHtml("event", e.id, e) || ""}`   // #1554: outside the badges toggle and outside [details] — provenance, not decoration; `|| ""` covers the facade stub
+          + `<div class="ev-col-content">${promotedBadge(e) || ""}${typeof attackerRaiseBadge === "function" ? attackerRaiseBadge(e) : ""}${watsonMarkHtml("event", e.id, e) || ""}`   // #1554: outside the badges toggle and outside [details] — provenance, not decoration; `|| ""` covers the facade stub
           + (tlShow("tags", tld) ? tagPills("event", e.id) : "")
           + (tlShow("badges", tld) ? `${newBadge}${badge}${corro}${chain}${typeof kevMatchBadgeHtml === "function" ? kevMatchBadgeHtml(e) : ""}` : "")
           + (showHost ? host : "")

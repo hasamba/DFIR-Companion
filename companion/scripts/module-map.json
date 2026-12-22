@@ -246,6 +246,7 @@
     "wordRunBefore.ts": "analysis/privacy",
     "assetOverrides.ts": "analysis/detect",
     "attack.ts": "analysis/intel",
+    "attackerAddressImpact.ts": "analysis/ingest",
     "attackerAddressRaise.ts": "analysis/timeline",
     "attackerAddressSync.ts": "analysis/ingest",
     "attackerRaiseMerge.ts": "analysis/timeline",

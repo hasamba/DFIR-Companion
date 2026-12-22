@@ -20,6 +20,7 @@ import {
   parseTrustedMarks,
 } from "../analysis/trustedSourceMarks.js";
 import { requestAuthentication } from "../auth/types.js";
+import { registerAttackerImpactRoute } from "./attackerImpactRoute.js";
 import { actorFrom } from "./collectionGenerations.js";
 import type { RouteContext } from "./context.js";
 import { runUnfrozenExclusive } from "./importCaseGuard.js";
@@ -35,13 +36,15 @@ const isFriendly = (l: IocAttributionLabel | null | undefined): boolean =>
 // trusted-source matcher can read (an IP, an AWS key id or principal ARN) also re-tags that source's
 // routine rows `trusted-activity` and writes a custody entry (#2561); synthesis is told which rows are
 // trusted. An `attacker` label on an address raises its Low and Medium rows to High, and taking it off
-// gives them their own grades back (#4029). GET /cases/:id/trusted-activity lists the rows whose trusted tag still holds, reading only
+// gives them their own grades back (#4029); attackerImpactRoute.ts counts them beforehand.
+// GET /cases/:id/trusted-activity lists the rows whose trusted tag still holds, reading only
 // the trusted tags and the rows they name (#3505).
 //
 // Its own module rather than routes/findings.ts because that file sits at its size ledger.
 export function registerIocAttributionRoutes(app: Express, ctx: RouteContext): void {
   const { store, options } = ctx;
   const labels = new IocAttributionStore(store);
+  registerAttackerImpactRoute(app, ctx);
 
   app.get("/cases/:id/ioc-attribution", async (req: Request, res: Response) => {
     try {
