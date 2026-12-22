@@ -39,6 +39,7 @@ import { mergeNamedLocations } from "./namedLocations.js";
 import { byEventTime } from "./forensicSort.js";
 import { correlateEventsTracked } from "./correlate.js";
 import { fqdnOf, sameMachine } from "./correlateHost.js";
+import { liftRaises, relayRaises } from "./attackerAddressRaise.js";
 import { runTimelineChain } from "./timelineChain.js";
 import { mergedSeverity, nextRevisions, revisionSource } from "./eventRevision.js";
 import { mergeAnalystText } from "./analystEdits.js";
@@ -417,7 +418,8 @@ export function mergeDelta(
   const { iocs, remapIocRefs, excludedRefsFor } = mergeIocs(state.iocs, delta, ctx, state.iocExcludeRules);
   // Forensic timeline: dedupe by id, accumulate evidence, run the deterministic correlation chain,
   // fold correlated events and keep sorted by real time (stateMergeEvents.ts).
-  const forensicTimeline = copyTimeline(state.forensicTimeline);
+  const lifted = liftRaises(state.forensicTimeline); // #4029: merge own grades, not label raises
+  const forensicTimeline = copyTimeline(lifted.events);
   upsertForensicEvents(forensicTimeline, delta, ctx);
   const chained = runTimelineChain(
     forensicTimeline,
@@ -432,7 +434,7 @@ export function mergeDelta(
     iocs,
     remapIocRefs,
     excludedRefsFor,
-    forensicTimeline: events,
+    forensicTimeline: relayRaises(events, lifted.marks, absorbedInto),
     absorbedInto,
   });
 }

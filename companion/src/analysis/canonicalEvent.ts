@@ -17,6 +17,7 @@ import { tlsCertificateProvenanceFields, tlsGraphBlockSchema } from "./canonical
 import { quarantineAttributeBlockSchema, quarantineBlockSchema } from "./canonicalQuarantine.js";
 import { defenderBlockSchema } from "./canonicalDefender.js";
 import { mobileBlockSchema } from "./canonicalMobile.js";
+import { labelAddressesSchema } from "./canonicalLabelAddresses.js";
 import { entraEnvelopeBlocks } from "./canonicalEntra.js";
 import { awsLineageBlockSchema } from "./canonicalAwsLineage.js";
 import { awsComputeBlockSchema } from "./canonicalAwsCompute.js";
@@ -182,6 +183,7 @@ const envelopeObjectSchema = z.object({
   powershell: powerShellBlockSchema.optional(), // psSession.ts, #2078: the PowerShell session (engine-stamped host pid)
   tlsGraph: tlsGraphBlockSchema.optional(), // tlsGraphRows.ts, #997: cert/name/client-cert/JA3 node one sensor's upload showed
   ...entraEnvelopeBlocks, // canonicalEntra.ts
+  labelAddresses: labelAddressesSchema.optional(), // canonicalLabelAddresses.ts, #4029: read only by the attacker-address raise
   awsLineage: awsLineageBlockSchema.optional(), // awsLineage.ts, #979; block in canonicalAwsLineage.ts
   awsPrecursor: awsPrecursorBlockSchema.optional(), // awsPrecursorGrade.ts, #2563: one half of the S3 ransomware-precursor join
   m365Bec: m365BecBlockSchema.optional(), // m365BecPairing.ts, #2570: one side of an M365 BEC pairing; block in canonicalMailbox.ts
@@ -576,8 +578,7 @@ export function canonicalConformanceIssues(envelope: unknown): string[] {
   return issues;
 }
 
-// The source-artifact hash helpers live in their own module (#3598 kept this file under its size cap).
-export { sourceArtifactHash, stampSourceArtifactHash } from "./canonicalArtifactHash.js";
+export { sourceArtifactHash, stampSourceArtifactHash } from "./canonicalArtifactHash.js"; // its own module since #3598
 
 interface LegacyLogon {
   account: string;

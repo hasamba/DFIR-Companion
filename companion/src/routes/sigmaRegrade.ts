@@ -22,6 +22,7 @@
 // memory guard the same way — without the import section, since it writes nothing. Its refusal
 // answers 503 too, without the server-busy marker, so the dashboard shows it instead of retrying.
 
+import { resyncAttackerRows } from "./attackerRows.js";
 import type { Express, Request, Response } from "express";
 import type { RouteContext } from "./context.js";
 import { logActivity } from "../analysis/activityLog.js";
@@ -290,6 +291,7 @@ export function registerSigmaRegradeRoutes(app: Express, ctx: RouteContext): voi
         baseline &&
         (await ctx.runStateExclusive(caseId, () => restoreImportBaseline(options.stateStore!, baseline)));
       if (!restored) fail("the forensic timeline could not be put back", "no import journal");
+      else await resyncAttackerRows(ctx, caseId); // #4029: a label may have changed since the journal
     } catch (err) {
       fail("the forensic timeline could not be put back", (err as Error).message);
     }

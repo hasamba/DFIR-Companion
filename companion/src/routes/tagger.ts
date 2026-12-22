@@ -19,6 +19,8 @@ import type { RouteContext } from "./context.js";
 import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 import { syncTrustedActivity } from "../analysis/trustedActivitySync.js";
 import { trustedSyncDeps } from "./trustedActivityDeps.js";
+import { resyncAttackerRows } from "./attackerRows.js";
+import { liftRaises, relayRaises } from "../analysis/attackerAddressRaise.js";
 import { hashManifestValue } from "../analysis/analysisRunHash.js";
 import { investigationOutput } from "../analysis/analysisRunSnapshot.js";
 
@@ -132,7 +134,9 @@ export function registerTaggerRoutes(app: Express, ctx: RouteContext): void {
 
       // #3349: a case closed while the run waited for the lock is refused (423), not re-tagged.
       const summary = await runUnfrozenExclusive(ctx, caseId, async () => {
-        const state = await options.stateStore!.load(caseId);
+        const stored = await options.stateStore!.load(caseId);
+        const own = liftRaises(stored.forensicTimeline); // #4029: rules read the rows' own grades
+        const state = { ...stored, forensicTimeline: own.events };
         // The super side streams in one batch at a time (#1444) — never the whole array.
         const acc = createTaggerAccumulator(ruleset);
         await feedTaggerScope(
@@ -152,7 +156,7 @@ export function registerTaggerRoutes(app: Express, ctx: RouteContext): void {
         if (applied.mutatedCount > 0) {
           await options.stateStore!.save({
             ...state,
-            forensicTimeline: applied.forensicTimeline,
+            forensicTimeline: relayRaises(applied.forensicTimeline, own.marks),
             updatedAt: new Date().toISOString(),
           });
         }
@@ -160,6 +164,7 @@ export function registerTaggerRoutes(app: Express, ctx: RouteContext): void {
       });
 
       options.onTags?.(caseId);
+      if (summary.mutatedCount > 0) await resyncAttackerRows(ctx, caseId);
       if (summary.mutatedCount > 0) options.onState?.(await options.stateStore.load(caseId));
       if (options.analysisRunStore) {
         const state = await options.stateStore.load(caseId);
@@ -284,7 +289,7 @@ export function registerTaggerRoutes(app: Express, ctx: RouteContext): void {
       await feedTaggerScope(
         both,
         scope,
-        state.forensicTimeline,
+        liftRaises(state.forensicTimeline).events,
         options.superTimelineStore ? options.superTimelineStore.eventBatches(req.params.id) : null,
       );
       const result = acc.finish();

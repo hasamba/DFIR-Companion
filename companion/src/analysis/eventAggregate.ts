@@ -89,6 +89,8 @@ function applyEventIdentity(target: SiemEvent, m: MappedEvent): void {
   else delete target.taggerRaisedFrom;
   if (m.canonical) target.canonical = m.canonical;
   else delete target.canonical;
+  if (m.labelAddresses) target.labelAddresses = m.labelAddresses;
+  else delete target.labelAddresses;
   if (m.sha256) target.sha256 = m.sha256;
   else delete target.sha256;
   if (m.md5) target.md5 = m.md5;

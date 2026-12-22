@@ -1,3 +1,4 @@
+import { withoutAttackerRaise } from "./attackerAddressRaise.js";
 import { createHash } from "node:crypto";
 import { huntFieldsOf } from "./huntArtifactFields.js";
 import { buildHuntEntries, HUNT_ENTRY_PREFIX, rankGrades, type HuntGrade } from "./huntEntries.js";
@@ -101,7 +102,8 @@ export async function syncHuntEntries(
   const update: ForensicRow[] = [];
   for (const e of wanted) {
     const cur = byId.get(e.id);
-    if (cur && !sameEntry(cur.event, e)) update.push({ ...cur, event: { ...cur.event, ...e } });
+    const own = cur && withoutAttackerRaise(cur.event); // #4029
+    if (cur && own && !sameEntry(own, e)) update.push({ ...cur, event: { ...own, ...e } });
   }
   const stale = rows.filter((r) => !wantedIds.has(r.event.id) && !r.event.promotedAt).map((r) => r.rowId);
   if (append.length) await store.appendForensicEvents(caseId, append);

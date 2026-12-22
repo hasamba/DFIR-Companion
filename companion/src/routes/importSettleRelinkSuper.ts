@@ -9,6 +9,7 @@
 // so they are not in the forensic timeline and nothing is rewritten. This writes only the raw record
 // (the analyst-only surface) from the forensic rows; nothing here feeds the AI.
 
+import { withoutAttackerRaise } from "../analysis/attackerAddressRaise.js";
 import { SCAN_PAGE_ROWS, type ForensicRowStore } from "../analysis/forensicRows.js";
 import type { SuperRelink, SuperRelinkCandidate } from "../analysis/superTimelineStore.js";
 import type { RunExclusive } from "./importSettleRows.js";
@@ -39,7 +40,7 @@ export async function relinkSuperAfterSettle(
           page.map((c) => c.id),
         ),
       );
-      const severityById = new Map(rows.map((r) => [r.event.id, r.event.severity]));
+      const severityById = new Map(rows.map((r) => [r.event.id, withoutAttackerRaise(r.event).severity]));
       const links = page.flatMap((c) => {
         const severity = severityById.get(c.id);
         return severity ? [{ fromId: c.storedId, toId: c.id, severity }] : [];

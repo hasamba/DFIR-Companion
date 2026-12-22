@@ -210,6 +210,26 @@ caused: unstarring a row releases protection and enforces the cap at once, and a
 super-only direct-append paths (`veloExternalIngest`'s super-only branch, `platformImports`) write
 no import card at all.
 
+### The attacker-address raise is a layer over the row's own grade
+
+An IP address labelled `attacker` raises its Low and Medium forensic rows to High (#4029). The raise is
+never a grade: `analysis/attackerAddressRaise.ts` puts `attackerRaise { from, address, basis }`, one
+derived note and the High severity on top of a row, and takes exactly those three off again. Two rules
+keep "label, do anything, unlabel" equal to "do anything":
+
+- **Every step that grades, folds or compares rows works on the own row.** It lifts the layer, does its
+  work, and lays the layer again (`onOwnGrades`, `liftRaises` / `relayRaises`, `rewriteRows`). A new
+  writer of stored rows does the same; `tests/architecture/attackerRaiseSweep.test.ts` lists the ones
+  that write rows directly. The super-timeline, undo snapshots and tagger revisions never hold the layer.
+- **Only the labels decide.** `analysis/attackerAddressSync.ts` brings a whole case in line with them:
+  after a label change, before every demote (so a raised row survives the case minimum), and after an
+  import Undo. It finds rows through the severity index and a partial index of the marked rows, writes
+  only what changes, and copies a lowered row that falls below the case minimum to the super-timeline
+  before it leaves. It reads the forensic timeline only.
+
+The model and MCP agents see the raised rows, so a row they repeat back is read as the stored one, not
+as a new High (`analysis/attackerRaiseMerge.ts`). An unreadable label file changes no grade.
+
 ### The content tagger's promotion window is the import that collected the event
 
 The deterministic content tagger is what lifts high-value telemetry out of `Info` — but it can only

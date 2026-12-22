@@ -1,4 +1,5 @@
 import { overCapNote } from "./overCapNote.js";
+import { stampLabelAddresses } from "../labelAddressStamp.js";
 import {
   cloudRecordNote,
   planCloudRecords,
@@ -29,7 +30,6 @@ import {
   planLogRecords,
   saveAndSettle,
 } from "./logRecordIngest.js";
-import { caseAttackerAddresses } from "./caseAttackerAddresses.js";
 import { parseHindsight, type HindsightImportOptions } from "../hindsightImport.js";
 import { parseMacos, type MacosImportOptions } from "../macosImport.js";
 import { parseLeappTsv, type LeappImportOptions } from "../mobileLeappImport.js";
@@ -105,7 +105,6 @@ export async function importM365(
     prepared,
     recordGate: plan.gate,
     provenance: plan.provenance,
-    attackerAddresses: await caseAttackerAddresses(ctx, caseId), // #4008
   });
 
   // Cross-upload password-spray pass (#1104) — see importEcar's identical comment. The sign-in
@@ -250,11 +249,13 @@ export async function importOkta(
     findings: [],
     iocs: parsed.iocs.map((c, i) => ({ id: `${opts.idPrefix}i${i + 1}`, type: c.type, value: c.value })),
     mitreTechniques: [],
-    forensicEvents: parsed.events.map((e, i) => ({
-      ...e,
-      id: `${opts.idPrefix}e${i + 1}`,
-      sources: e.sources?.length ? e.sources : ["Okta"],
-    })),
+    forensicEvents: parsed.events.map((e, i) =>
+      stampLabelAddresses({
+        ...e,
+        id: `${opts.idPrefix}e${i + 1}`,
+        sources: e.sources?.length ? e.sources : ["Okta"],
+      }),
+    ),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:
@@ -351,12 +352,14 @@ export async function importMdeHunting(
     findings: [],
     iocs: parsed.iocs.map((c, i) => ({ id: `${opts.idPrefix}i${i + 1}`, type: c.type, value: c.value })),
     mitreTechniques: [],
-    forensicEvents: parsed.events.map((e, i) => ({
-      ...e,
-      // A fatigue row keeps its stable id, so a re-emitted episode upserts its one row (#2306).
-      id: signInEpisodeId(e) ?? `${opts.idPrefix}e${i + 1}`,
-      sources: e.sources?.length ? e.sources : [MDE_HUNTING_SOURCE],
-    })),
+    forensicEvents: parsed.events.map((e, i) =>
+      stampLabelAddresses({
+        ...e,
+        // A fatigue row keeps its stable id, so a re-emitted episode upserts its one row (#2306).
+        id: signInEpisodeId(e) ?? `${opts.idPrefix}e${i + 1}`,
+        sources: e.sources?.length ? e.sources : [MDE_HUNTING_SOURCE],
+      }),
+    ),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:

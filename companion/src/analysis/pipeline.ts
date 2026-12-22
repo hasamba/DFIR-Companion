@@ -59,7 +59,6 @@ import type { DeepPassPreview, DeepPassResult } from "./ai/deepPassRun.js";
 export type { DeepPassResult } from "./ai/deepPassRun.js";
 import * as hunts from "./ai/hunts.js";
 import * as nextSteps from "./ai/nextSteps.js";
-import { type PromptBlockContext } from "./ai/promptBlocks.js";
 import * as promptBlocks from "./ai/promptBlocks.js";
 import { safeAiErrorKind, safeAiPhase } from "./operationalMetrics.js";
 import { type SecondOpinion } from "./secondOpinion.js";
@@ -84,6 +83,7 @@ import {
 } from "./ai/watson/pipelineRound.js";
 import { type HypothesisReviewItem } from "./hypothesis.js";
 import { withDistinctBareHosts } from "./hostDuplicateDismissals.js";
+import { mergeModelDelta } from "./attackerRaiseMerge.js";
 
 export class AnalysisPipeline {
   private readonly log: Logger;
@@ -99,7 +99,7 @@ export class AnalysisPipeline {
     ViewReportContext &
     HuntContext &
     CaseHuntContext &
-    PromptBlockContext &
+    promptBlocks.PromptBlockContext &
     ExtractionContext &
     SynthesisContext &
     SecondOpinionContext;
@@ -119,7 +119,8 @@ export class AnalysisPipeline {
       log: this.log,
       requireProvider: (purpose) => this.requireProvider(purpose),
       withStateLock: (caseId, fn) => this.withStateLock(caseId, fn),
-      mergeWithAliases: (state, delta, c) => this.mergeWithAliases(state, delta, c),
+      mergeWithAliases: (state, delta, c) =>
+        mergeModelDelta(opts.iocAttributionStore, state, delta, (d) => this.mergeWithAliases(state, d, c)), // #4029
       warnOnPromptDrift: () => this.warnOnPromptDrift(),
       lastSynthHash: this.lastSynthHash,
       recordImportTruncation: (caseId, stats) => {

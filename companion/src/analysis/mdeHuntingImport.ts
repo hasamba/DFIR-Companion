@@ -1,4 +1,5 @@
 import type { Severity } from "./stateTypes.js";
+import type { LabelAddress } from "./canonicalLabelAddresses.js";
 import {
   aggregateEvents,
   addIoc,
@@ -361,6 +362,18 @@ function collectIocs(row: Row, sink: Map<string, SiemIoc>): string {
   return firstIp;
 }
 
+/** Both addresses by what their column means: who a sign-in came from, and the far end of a connection. */
+function labelAddressesOf(row: Row): LabelAddress[] {
+  const from = cleanIp(str(row, "IPAddress"));
+  const remote = cleanIp(str(row, "RemoteIP"));
+  // An inbound connection's remote end is who connected to the device.
+  const inbound = /inbound|listening/i.test(str(row, "ActionType"));
+  return [
+    ...(from ? [{ address: from, role: "source" as const }] : []),
+    ...(remote ? [{ address: remote, role: inbound ? ("source" as const) : ("destination" as const) }] : []),
+  ];
+}
+
 function rowTime(row: Row): string {
   return text(readField(row, "Timestamp") ?? readField(row, "TimeGenerated"));
 }
@@ -388,6 +401,7 @@ function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorde
   const actor = actorOf(row);
   if (actor) debug?.field("user", "actor");
   const ip = collectIocs(row, sink);
+  const labelAddresses = labelAddressesOf(row);
   const { severity, mitre } = grade(view, proc);
   const time = rowTime(row);
   const sha256 = str(row, "SHA256").toLowerCase() || undefined;
@@ -400,6 +414,7 @@ function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorde
     description: describe(row, view, proc, actor, ip),
     severity,
     mitre,
+    ...(labelAddresses.length ? { labelAddresses } : {}),
     ...(view.device ? { asset: view.device } : {}),
     ...(proc.processName ? { processName: proc.processName } : {}),
     ...(proc.parentName ? { parentName: proc.parentName } : {}),

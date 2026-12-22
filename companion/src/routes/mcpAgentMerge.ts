@@ -3,6 +3,12 @@ import type { AnalysisDelta } from "../analysis/responseSchema.js";
 import type { IOC } from "../analysis/stateTypes.js";
 import type { McpImportCounts } from "../integrations/mcp/mcpReportStore.js";
 import { withDistinctBareHosts } from "../analysis/hostDuplicateDismissals.js";
+import { IocAttributionStore } from "../analysis/iocAttributionStore.js";
+import {
+  readAttackerAddresses,
+  reconcileRaises,
+  withoutEchoedRaise,
+} from "../analysis/attackerRaiseMerge.js";
 import type { RouteContext } from "./context.js";
 import { runUnfrozenExclusive } from "./importCaseGuard.js";
 
@@ -84,10 +90,16 @@ export async function applyAgentDelta(
         };
         // The analyst's "different hosts" decisions refuse their joins here too (#3248).
         const mergeCtx = await withDistinctBareHosts(options.hostDuplicateDismissalStore, caseId, window);
+        const addresses = await readAttackerAddresses(new IocAttributionStore(deps.store), caseId);
         // No await between these two lines: that is what makes them atomic with a cancel.
         cancel.closeCancel?.();
         if (signal?.aborted) throw new AgentMergeCancelledError();
-        const result = mergeDelta(loaded, delta, mergeCtx);
+        // #4029: what the agent only repeats of a label raise is not a grade it gave.
+        const own = withoutEchoedRaise(delta, loaded.forensicTimeline, "agent");
+        const merged = mergeDelta(loaded, own, mergeCtx);
+        const result = addresses
+          ? { ...merged, forensicTimeline: reconcileRaises(merged.forensicTimeline, addresses) }
+          : merged;
         await stateStore.save(result);
         return { before: loaded, next: result };
       },

@@ -34,7 +34,7 @@ export interface SpNewAddress {
 export interface SpSignInHistory {
   add(records: readonly Row[]): void;
   /** Set when the sign-in is a secret / certificate success from an address new for the app. */
-  candidate(rec: Row, attackerAddresses?: ReadonlySet<string>): SpNewAddress | null;
+  candidate(rec: Row): SpNewAddress | null;
 }
 
 /**
@@ -60,7 +60,7 @@ export function createSpSignInHistory(records: readonly Row[] = []): SpSignInHis
   add(records);
   return {
     add,
-    candidate(rec, attackerAddresses) {
+    candidate(rec) {
       const s = readSpSignIn(rec);
       if (s.outcome !== "success" || !s.ip || !SECRET_OR_CERT_RE.test(s.credType)) return null;
       const seen = sighting(s, rec);
@@ -71,7 +71,6 @@ export function createSpSignInHistory(records: readonly Row[] = []): SpSignInHis
           appId: lower(s.appId),
           ip: s.ip,
           keyId: lower(s.credKeyId),
-          ...(attackerAddresses?.has(lower(s.ip)) ? { attackerLabelled: true } : {}),
         },
         departs: (firstSeen.get(lower(seen.identity)) ?? Infinity) < Date.parse(seen.time),
       };

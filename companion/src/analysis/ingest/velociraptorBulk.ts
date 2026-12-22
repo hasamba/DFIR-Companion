@@ -131,6 +131,8 @@ export interface BulkImportSink {
    */
   rollback(caseId: string, run: BulkRunHandle): Promise<BulkRollbackSummary>;
   appendForensic(caseId: string, events: ForensicEvent[]): Promise<number>;
+  /** The rows as the case's `attacker` labels grade them, in order; the labels are read once (#4029). */
+  openAttackerRaise?(caseId: string): Promise<(events: ForensicEvent[]) => ForensicEvent[]>;
   /** Retained rows AND what the cap dropped to make room (#1535) — the bulk path is the one most
    * likely to hit the cap, so it must not be the one that reports nothing. */
   appendSuper(
@@ -451,6 +453,7 @@ async function runBulk(
     caseId,
   );
 
+  const raiseRows = (await sink.openAttackerRaise?.(caseId)) ?? ((e: ForensicEvent[]) => e);
   const flush = async (rows: Row[], offset: number, extra?: ForensicEvent[]): Promise<void> => {
     const tb = performance.now();
     const batchIdByAggKey = new Map<string, string>();
@@ -471,7 +474,9 @@ async function runBulk(
     let kept = 0;
     if (mode === "forensic" && events.length && gate) {
       const room = forensicBudget - totals.forensicKept;
-      const { kept: graded } = demoteBelowSeverity(events, gate); // the demote pass's own cut
+      const shown = raiseRows(events); // #4029: gate and budget read the grade a label gives the row
+      const ownOf = new Map(shown.map((e, i) => [e, events[i]]));
+      const { kept: graded } = demoteBelowSeverity(shown, gate); // the demote pass's own cut
       totals.gateDemoted += events.length - graded.length;
       const keep = room > 0 ? graded.slice(0, room) : [];
       totals.dropped += graded.length - keep.length;
@@ -481,7 +486,7 @@ async function runBulk(
         memoryCheck?.(totals.forensicKept + keep.length);
         kept = await sink.appendForensic(caseId, keep);
       }
-      toolStores?.observe(events, new Set(keep));
+      toolStores?.observe(events, new Set(keep.map((e) => ownOf.get(e) ?? e)));
     }
     let superAdded = 0;
     const toSuper = events.slice(0, Math.max(0, superBudget - superOffered));
@@ -516,7 +521,7 @@ async function runBulk(
 
   // After the last batch: the kit rows the tool-folder check raised, through the same gate and cap.
   const releaseToolStores = async (raised: ForensicEvent[]): Promise<void> => {
-    const { kept: graded } = demoteBelowSeverity(raised, gate!);
+    const { kept: graded } = demoteBelowSeverity(raiseRows(raised), gate!);
     const keep = graded.slice(0, Math.max(0, forensicBudget - totals.forensicKept));
     totals.dropped += graded.length - keep.length;
     totals.gateDemoted -= graded.length;

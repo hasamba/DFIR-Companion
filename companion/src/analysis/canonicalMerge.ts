@@ -10,6 +10,7 @@ import {
   type FieldProvenance,
 } from "./canonicalProvenanceCompact.js";
 import type { ForensicEvent } from "./stateTypes.js";
+import { unionLabelAddresses } from "./canonicalLabelAddresses.js";
 import { unionAgwAccess, unionAgwWaf } from "./canonicalAgwJoin.js";
 
 // Merging two canonical envelopes that describe one row (#965). Two paths bring a second envelope
@@ -87,8 +88,17 @@ function unionJoinBlocks(
   const access =
     winner.agwAccess && filler.agwAccess ? unionAgwAccess(winner.agwAccess, filler.agwAccess) : undefined;
   const waf = winner.agwWaf && filler.agwWaf ? unionAgwWaf(winner.agwWaf, filler.agwWaf) : undefined;
-  if (!access && !waf) return out;
-  return { ...out, ...(access ? { agwAccess: access } : {}), ...(waf ? { agwWaf: waf } : {}) };
+  const addresses =
+    winner.labelAddresses && filler.labelAddresses
+      ? unionLabelAddresses(winner.labelAddresses, filler.labelAddresses)
+      : undefined; // #4029: a fold keeps both rows' addresses
+  if (!access && !waf && !addresses) return out;
+  return {
+    ...out,
+    ...(access ? { agwAccess: access } : {}),
+    ...(waf ? { agwWaf: waf } : {}),
+    ...(addresses ? { labelAddresses: addresses } : {}),
+  };
 }
 
 /**

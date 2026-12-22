@@ -210,6 +210,7 @@ function mapEvent(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecor
     description,
     severity,
     mitre,
+    ...(ip ? { labelAddresses: [{ address: ip, role: "source" as const }] } : {}),
     aggKey: `okta|${eventType}|${actor}|${ip}|${result}`.toLowerCase().slice(0, 400),
     sources: ["Okta"],
   };

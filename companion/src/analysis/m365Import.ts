@@ -120,8 +120,6 @@ export interface M365ImportOptions {
   resolver?: Resolver;
   /** #4008: where each application signed in from, over the whole upload (streaming: the preliminary pass). */
   spHistory?: SpSignInHistory;
-  /** #4008: lowercased addresses the analyst labelled `attacker` in this case. */
-  attackerAddresses?: ReadonlySet<string>;
   rowsOnly?: boolean;
   spraySummary?: boolean;
   /** A live collection's summary step (#2493): the summaries say "this collection". */
@@ -638,7 +636,7 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
       if (evidence.observation) signInObservations.push(evidence.observation);
       if (evidence.sprayCandidate) sprayCandidates.push(evidence.sprayCandidate);
     } else if (kind === "spsignin") {
-      mapped.push(mapSpSignIn(rec, iocSink, at, spHistory.candidate(rec, opts.attackerAddresses)));
+      mapped.push(mapSpSignIn(rec, iocSink, at, spHistory.candidate(rec)));
       sawSignin = true;
     } else if (kind === "audit") {
       const rows = mapEntraAuditRows(rec, iocSink, at, resolve, opSeverity);

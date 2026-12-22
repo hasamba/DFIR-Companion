@@ -1,0 +1,82 @@
+// #4029: importers whose rows name their address only in the text store it for the attacker label.
+import { describe, expect, it } from "vitest";
+import { withAttackerRaise } from "../../src/analysis/attackerAddressRaise.js";
+import { mergeCanonicalEvents } from "../../src/analysis/canonicalMerge.js";
+import { parseEmail } from "../../src/analysis/emailImport.js";
+import { stampLabelAddresses } from "../../src/analysis/labelAddressStamp.js";
+import { parseMdeHunting } from "../../src/analysis/mdeHuntingImport.js";
+import { parseOktaSystemLog } from "../../src/analysis/oktaImport.js";
+import type { SiemEvent } from "../../src/analysis/siemImport.js";
+import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+
+const BAD = "203.0.113.66";
+const okta = (over: object = {}) => ({
+  uuid: "e1",
+  published: "2026-05-02T10:00:00.000Z",
+  eventType: "user.session.start",
+  severity: "WARN",
+  actor: { id: "u", type: "User", alternateId: "jdoe@example.invalid" },
+  client: { ipAddress: BAD },
+  outcome: { result: "FAILURE" },
+  ...over,
+});
+const mde = (over: object = {}) => ({
+  Timestamp: "2026-05-02T10:00:00Z",
+  ActionType: "ConnectionSuccess",
+  DeviceName: "host1",
+  DeviceId: "d1",
+  RemoteIP: BAD,
+  ...over,
+});
+const stamped = (e: SiemEvent) => stampLabelAddresses({ ...e, id: "i1" }) as unknown as ForensicEvent;
+
+describe("label addresses (#4029)", () => {
+  // protects=the client address of an Okta row; fails_when=it is absent or stated as the network peer;
+  // no_claim=other Okta address fields (the proxy chain)
+  it("Okta: the client address is a source the raise reads, never the network peer", () => {
+    const e = stamped(parseOktaSystemLog(JSON.stringify([okta()])).events[0]);
+    expect(e.canonical?.labelAddresses).toEqual([{ address: BAD, role: "source" }]);
+    expect(e.canonical?.network?.source).toBeUndefined();
+    expect(withAttackerRaise(e, new Set([BAD])).severity).toBe("High");
+  });
+
+  // protects=both hunting addresses by what their column means; fails_when=a direction is swapped or
+  // dropped; no_claim=action names other than the ones tried
+  it("Defender hunting: RemoteIP is the far end, or the caller of an inbound connection", () => {
+    const roles = (over: object) =>
+      stamped(parseMdeHunting(JSON.stringify([mde(over)])).events[0]).canonical?.labelAddresses;
+    expect(roles({})).toEqual([{ address: BAD, role: "destination" }]);
+    expect(roles({ ActionType: "InboundConnectionAccepted" })).toEqual([{ address: BAD, role: "source" }]);
+    expect(roles({ IPAddress: "198.51.100.9" })).toEqual([
+      { address: "198.51.100.9", role: "source" },
+      { address: BAD, role: "destination" },
+    ]);
+  });
+
+  // protects=a forged header cannot read as an observed sender; fails_when=its role is not claimed;
+  // no_claim=none beyond protects
+  it("email: the originating address is only claimed", () => {
+    const eml = [
+      "From: a@example.invalid",
+      "To: b@example.test",
+      "Subject: s",
+      "Date: Fri, 01 May 2026 10:00:00 +0000",
+      `X-Originating-IP: [${BAD}]`,
+      "",
+      "body",
+    ].join("\r\n");
+    const e = parseEmail(eml, {}).events[0] as unknown as ForensicEvent;
+    expect(e.canonical?.labelAddresses).toEqual([{ address: BAD, role: "claimed" }]);
+    expect(e.canonical?.network?.source).toBeUndefined();
+  });
+
+  // protects=re-importing an old file adds the address, and a fold keeps both; fails_when=one is lost;
+  // no_claim=none beyond protects
+  it("a merge keeps the addresses of both rows", () => {
+    const a = stamped(parseOktaSystemLog(JSON.stringify([okta()])).events[0]).canonical!;
+    const { labelAddresses: _none, ...old } = a;
+    expect(mergeCanonicalEvents(old, a)?.labelAddresses).toEqual(a.labelAddresses);
+    const b = { ...a, labelAddresses: [{ address: "198.51.100.9", role: "source" as const }] };
+    expect(mergeCanonicalEvents(a, b)?.labelAddresses).toHaveLength(2);
+  });
+});

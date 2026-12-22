@@ -7,8 +7,8 @@
 //   - comes from an address not usual for the application IN ITS UPLOAD (azureSourceHistory.ts, by
 //     network, the rule the Key Vault and extension checks use; per upload by user decision), and
 //   - follows, within 24 hours, a credential added to that application,
-// is Medium, or High when the address is an attacker indicator of the case (the analyst's `attacker`
-// label at import time, or a malicious threat-intel verdict on the IOC).
+// is Medium, or High when the address carries a malicious threat-intel verdict in the case. The analyst's
+// `attacker` label is not read here (#4029): attackerAddressRaise.ts raises every row of a labelled address.
 //
 // "That application's credential": the key id the sign-in names must be the added key id. Only a
 // sign-in that names no key id is matched on the service principal / app id instead, and says so.
@@ -50,7 +50,7 @@ function addBefore(adds: readonly Add[], s: EntraAppSignInBlock, time: number): 
 }
 
 /** The lowercased addresses the case's IOCs carry a malicious intel verdict for. */
-function maliciousAddresses(iocs: readonly IOC[], at: string): Set<string> {
+export function maliciousAddresses(iocs: readonly IOC[], at: string): Set<string> {
   const out = new Set<string>();
   for (const ioc of iocs) {
     if (ioc.type !== "ip") continue;
@@ -65,6 +65,8 @@ const elapsed = (ms: number): string => {
   return minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
 };
 
+const ATTACKER_CLAUSE = "— the address is an attacker indicator in this case";
+
 function reason(s: EntraAppSignInBlock, add: Add, time: number, attacker: boolean): string {
   const b = add.block;
   return [
@@ -74,7 +76,7 @@ function reason(s: EntraAppSignInBlock, add: Add, time: number, attacker: boolea
     s.keyId
       ? "with that key"
       : "— the sign-in names no key id, so it is matched on the application, not the key",
-    attacker ? "— the address is an attacker indicator in this case" : "",
+    attacker ? ATTACKER_CLAUSE : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -101,7 +103,7 @@ export function raiseAppCredentialSignIns(
     const add = addBefore(adds, s, time);
     if (!add) return e;
     malicious ??= maliciousAddresses(iocs, at);
-    const attacker = !!s.attackerLabelled || malicious.has(lower(s.ip));
+    const attacker = malicious.has(lower(s.ip));
     const grade = attacker ? "High" : "Medium";
     if (s.raised === grade) return e;
     return {
@@ -116,4 +118,38 @@ export function raiseAppCredentialSignIns(
       canonical: { ...e.canonical, entraAppSignIn: { ...s, raised: grade } },
     };
   });
+}
+
+/** The row an import before #4029 stamped: its address was labelled `attacker` at that moment. */
+export const hasOldAttackerStamp = (e: ForensicEvent): boolean =>
+  e.canonical?.entraAppSignIn?.attackerLabelled === true;
+
+/**
+ * Take the old stamp off, once. The High it gave becomes Medium only when nothing else can explain it:
+ * no intel verdict, no tagger or Sigma raise, no recorded grade change, no second source. Any other row
+ * keeps its grade — a High that may have been earned is never lowered on a guess.
+ */
+export function withoutOldAttackerStamp<E extends ForensicEvent>(e: E, malicious: ReadonlySet<string>): E {
+  const s = e.canonical?.entraAppSignIn;
+  if (!e.canonical || !s || !hasOldAttackerStamp(e)) return e;
+  const { attackerLabelled: _stamp, ...block } = s;
+  const labelOnly =
+    s.raised === "High" &&
+    e.severity === "High" &&
+    !malicious.has(lower(s.ip)) &&
+    !e.taggerRaisedFrom &&
+    !e.canonical.producer.sigmaMatches?.length &&
+    !e.revisions?.some((r) => r.severity) &&
+    (e.sources?.length ?? 0) <= 1;
+  const canonical = {
+    ...e.canonical,
+    entraAppSignIn: labelOnly ? { ...block, raised: "Medium" as const } : block,
+  };
+  if (!labelOnly) return { ...e, canonical };
+  return {
+    ...e,
+    severity: "Medium",
+    description: e.description.replace(` ${ATTACKER_CLAUSE}`, ""),
+    canonical,
+  };
 }

@@ -1,3 +1,4 @@
+import { withCaseRaises } from "../attackerRaiseMerge.js";
 import {
   parsePlasoCsv,
   parsePlasoFromLines,
@@ -233,10 +234,10 @@ export async function promoteSuperTimelineWithOutcome(
       timestamp: opts.importedAt,
       sourceScreenshots: [],
     });
-    const stamped = withRecords(
-      stampPromoted(merged, toMerge, marked, opts.importedAt),
-      toMerge,
-      opts.records,
+    // #4029: no settle follows a promotion, so the labels are applied to it here.
+    const stamped = await withCaseRaises(
+      ctx.opts.iocAttributionStore,
+      withRecords(stampPromoted(merged, toMerge, marked, opts.importedAt), toMerge, opts.records),
     );
     const outcome = promotionOutcome(before, stamped, requestedIds);
     const state = withOutcomeNote(stamped, opts, outcome);

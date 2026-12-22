@@ -1,3 +1,4 @@
+import { withoutAttackerRaise } from "../analysis/attackerAddressRaise.js";
 import type { StateStore } from "../analysis/stateStore.js";
 import { SCAN_PAGE_ROWS } from "../analysis/forensicRows.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
@@ -70,7 +71,7 @@ async function candidatesFromScan(
   const decoding: ForensicEvent[] = [];
   const outsideIocIds: string[] = [];
   for await (const batch of stateStore.forensicTimelineBatches(caseId, { limit: SCAN_PAGE_ROWS })) {
-    for (const e of batch) {
+    for (const e of batch.map(withoutAttackerRaise)) {
       if (wouldDeobfuscate(e, options)) decoding.push(e);
       else outsideIocIds.push(...(e.deobfuscated?.iocs ?? []));
     }
@@ -93,7 +94,7 @@ async function candidatesFromFacts(
   await refreshRowFacts(stateStore, caseId);
   const rows = await stateStore.factsCandidates(caseId, rowFactsStamp(), "deob");
   const decoding = rows
-    .map((r) => upgradeForensicEvent(r.payload as ForensicEvent))
+    .map((r) => withoutAttackerRaise(upgradeForensicEvent(r.payload as ForensicEvent)))
     .filter((e) => wouldDeobfuscate(e, options));
   return { decoding, outsideIocIds: [] };
 }

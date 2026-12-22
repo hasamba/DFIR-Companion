@@ -659,6 +659,8 @@ function buildEvent(p: ParsedEmail, severity: Severity): SiemEvent {
           }
         : {}),
     },
+    // The sender wrote this header: claimed, and never the network peer (#1184, #4029).
+    ...(p.originatingIp ? { labelAddresses: [{ address: p.originatingIp, role: "claimed" as const }] } : {}),
     time: { observed: p.rawDate, normalized: p.date },
     evidence: {
       rawRecords: [

@@ -9,6 +9,8 @@ import type { ImportMemoryGuard } from "../analysis/importMemoryGuard.js";
 import { resolveForensicMinSeverity } from "../analysis/forensicGate.js";
 import { readTaggerSettings, runAndApplyTagger } from "../analysis/taggerRun.js";
 import { hashManifestValue } from "../analysis/analysisRunHash.js";
+import { withAttackerRaise } from "../analysis/attackerAddressRaise.js";
+import { readAttackerAddresses, type AttackerLabelReader } from "../analysis/attackerRaiseMerge.js";
 import { isAnalystWorkLog } from "../analysis/workLogFilter.js";
 import {
   readBulkBatchRows,
@@ -47,6 +49,8 @@ export interface BulkImportSinkDeps {
   log: (msg: string, caseId?: string) => void;
   onSuperTimeline?: (caseId: string) => void;
   onTags?: (caseId: string) => void;
+  /** The analyst's IOC labels: a labelled attacker address raises its rows before the gate (#4029). */
+  iocAttributionStore?: AttackerLabelReader;
   env?: NodeJS.ProcessEnv;
   /** The import memory guard: a forensic run re-checks its section's admission as it grows (#2812). */
   importMemory?: Pick<ImportMemoryGuard, "openSectionCheck">;
@@ -220,6 +224,12 @@ export function buildBulkImportSink(deps: BulkImportSinkDeps): BulkImportSink | 
     superMissingOfRun: (caseId: string, run: BulkRunHandle) =>
       superTimelineStore.missingOfRun(caseId, run.fence, run.importBatchId),
     openTagger,
+    openAttackerRaise: async (caseId: string) => {
+      const addresses = await readAttackerAddresses(deps.iocAttributionStore, caseId, (m) =>
+        deps.log(m, caseId),
+      );
+      return (events) => (addresses?.size ? events.map((e) => withAttackerRaise(e, addresses)) : events);
+    },
     forensicMinSeverity,
     log: deps.log,
     onSuperTimeline: deps.onSuperTimeline,

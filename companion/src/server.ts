@@ -56,6 +56,7 @@ import { cloudCollectStartupRecoverers } from "./composition/cloudCollectRecover
 import { ungradedRowRecovery } from "./composition/ungradedRecovery.js";
 import { buildAiRuntime } from "./composition/aiRuntime.js";
 import { buildBulkImportSink } from "./composition/bulkImportSink.js";
+import { IocAttributionStore } from "./analysis/iocAttributionStore.js";
 import { buildAppOptions } from "./composition/appWiring.js";
 import { unavailableServerClients } from "./composition/serverSetClients.js";
 import { createStateBroadcaster } from "./composition/stateBroadcast.js";
@@ -340,6 +341,7 @@ export function createApp(store: CaseStore, options: AppOptions = {}): Express {
     dispatchImport: imports.dispatchImport,
     demoteForensicForCase: imports.demoteForensicForCase,
     demoteForensic: imports.demoteForensic,
+    syncAttackerRows: imports.syncAttackerRows, // #4029
     resynthesizeInBackground: analysis.resynthesizeInBackground,
     markConclusionsOutOfDate,
     refreshAiStatus,
@@ -523,6 +525,7 @@ export function startServer(casesRoot: string, port = 4773, host = "127.0.0.1", 
     tagsStore: rt.tagsStore,
     forensicGateControlStore: rt.forensicGateControlStore,
     analysisRunStore,
+    iocAttributionStore: new IocAttributionStore(store), // #4029
     // With the caseId the batch lines also land in the case's own log (#1438).
     log: (msg, caseId) => getServerLogger().info(msg, caseId ? { caseId } : undefined),
     onSuperTimeline: (caseId) => hub.broadcastTo(caseId, { type: "super_timeline_changed" }),
