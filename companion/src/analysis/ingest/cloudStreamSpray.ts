@@ -55,7 +55,7 @@ const toCandidate = (o: StoredAuthObservation): SprayCandidate => ({
 });
 
 const isSprayAttempt = (o: StoredAuthObservation): boolean =>
-  (o.outcome === "failed" || o.outcome === "success") && !!o.sourceIp;
+  (o.outcome === "failed" || o.outcome === "success") && !!o.sourceIp && o.importer !== "m365-ual";
 
 /** The within-upload rows of `idPrefix`'s own candidates, and the cross-upload rows that include it. */
 function sprayRowsFrom(candidates: SprayCandidate[], idPrefix: string, truncated: boolean): SprayRows {

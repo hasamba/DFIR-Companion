@@ -50,10 +50,9 @@ import { describeJsonRepairs, jsonRepairNote } from "../tolerantJson.js";
 import { undatedRowsNote } from "../m365ExportAdapters.js";
 import { undatedTimeClause, undatedTimeNote } from "../undatedTime.js";
 import { mfaFatigueRows } from "./mfaFatigueRows.js";
-import { fatigueEventId } from "../mfaFatigue.js";
 import { mfaSkipRows } from "./mfaSkipRows.js";
 import { fatigueSpan } from "./mfaFatigueRows.js";
-import { mfaSkipEventId } from "../namedLocationMfaSkip.js";
+import { signInEpisodeId, signInAfterFailuresRows as takeover } from "./signInAfterFailuresRows.js";
 
 /** What the four cloud/identity importers return beside the state (#1063) — coverage lives
  * outside InvestigationState, so it travels beside it rather than inside the delta. */
@@ -138,7 +137,8 @@ export async function importM365(
     stated: parsedRaw.namedLocations,
     span: fatigueSpan(parsedRaw.signInObservations),
   });
-  const derived = [...crossRows, ...fatigueRows, ...skipRows];
+  const { events: takeoverRows } = await takeover(ctx, caseId, opts.idPrefix, parsedRaw.signInObservations);
+  const derived = [...crossRows, ...fatigueRows, ...skipRows, ...takeoverRows];
   const parsed = {
     ...parsedRaw,
     events: applySeverityFloor([...parsedRaw.events, ...derived], opts.minSeverity),
@@ -146,6 +146,7 @@ export async function importM365(
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length + derived.length, parsed.events.length);
   if (crossRows.length > 0) opts.debug?.fallback("cross_upload_spray", crossRows.length);
   if (fatigueRows.length > 0) opts.debug?.fallback("mfa_fatigue", fatigueRows.length);
+  if (takeoverRows.length > 0) opts.debug?.fallback("signin_after_failures", takeoverRows.length);
   // An upload whose only output is principal names (#2490: Info sign-ins, re-uploaded records) still saves them.
   if (
     parsed.events.length === 0 &&
@@ -180,7 +181,7 @@ export async function importM365(
     forensicEvents: parsed.events.map((e, i) => ({
       ...e,
       // A fatigue row keeps its stable id, so a re-emitted episode upserts its one row (#2306).
-      id: fatigueEventId(e) ?? mfaSkipEventId(e) ?? `${opts.idPrefix}e${i + 1}`,
+      id: signInEpisodeId(e) ?? `${opts.idPrefix}e${i + 1}`,
       sources: e.sources?.length ? e.sources : ["Microsoft 365"],
     })),
     threadsOpened: [],
@@ -332,7 +333,8 @@ export async function importMdeHunting(
     stated: [],
     span: fatigueSpan(parsedRaw.signInObservations),
   });
-  const derived = [...crossRows, ...fatigueRows, ...skipRows];
+  const { events: takeoverRows } = await takeover(ctx, caseId, opts.idPrefix, parsedRaw.signInObservations);
+  const derived = [...crossRows, ...fatigueRows, ...skipRows, ...takeoverRows];
   const parsed = {
     ...parsedRaw,
     events: applySeverityFloor([...parsedRaw.events, ...derived], opts.minSeverity),
@@ -340,6 +342,7 @@ export async function importMdeHunting(
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length + derived.length, parsed.events.length);
   if (crossRows.length > 0) opts.debug?.fallback("cross_upload_spray", crossRows.length);
   if (fatigueRows.length > 0) opts.debug?.fallback("mfa_fatigue", fatigueRows.length);
+  if (takeoverRows.length > 0) opts.debug?.fallback("signin_after_failures", takeoverRows.length);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
     return noteEmptyImport(
       ctx,
@@ -357,7 +360,7 @@ export async function importMdeHunting(
     forensicEvents: parsed.events.map((e, i) => ({
       ...e,
       // A fatigue row keeps its stable id, so a re-emitted episode upserts its one row (#2306).
-      id: fatigueEventId(e) ?? mfaSkipEventId(e) ?? `${opts.idPrefix}e${i + 1}`,
+      id: signInEpisodeId(e) ?? `${opts.idPrefix}e${i + 1}`,
       sources: e.sources?.length ? e.sources : [MDE_HUNTING_SOURCE],
     })),
     threadsOpened: [],
