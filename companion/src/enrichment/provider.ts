@@ -41,6 +41,9 @@ export interface EnrichmentResult {
   validity?: { from?: string; until?: string };
   revoked?: boolean;
   note?: string;
+  // The licence and attribution the provider's data requires (CC BY 4.0 asks for a credit with a
+  // link): one line, shown in the badge's hover text with the provider's dated facts.
+  licence?: string;
   // Service fingerprints (#3168): the Athar matches behind an "Athar (via Shodan)" row, one per
   // matched rule and service, each naming the rule author (Detection Rule License 1.1).
   fingerprints?: ServiceFingerprint[];
@@ -91,6 +94,15 @@ export interface EnrichmentProvider {
   // at a dead self-hosted instance (MISP / YETI). A provider that omits it is treated as
   // always up — so external SaaS keep their existing per-call error handling.
   probe?(): Promise<void>;
+  // OPTIONAL self-imposed pause (a provider that reached its own daily quota): a reason naming when
+  // it resumes, or undefined while it runs. A paused provider is not called; the service records the
+  // IOC as not checked with this reason, keeps it unchecked, and the case waits for the health poller,
+  // which resumes it once probe() resolves again. The other providers keep running.
+  pausedReason?(): string | undefined;
+  // OPTIONAL: re-check an IOC once a live hit's stated validity has ended (a feed that changes daily
+  // and states a short validity on purpose). Off by default: a validity that ends otherwise only takes
+  // the hit out of the actionable views, as before.
+  readonly refreshOnValidityEnd?: boolean;
 }
 
 export type FetchFn = typeof fetch;
@@ -123,6 +135,17 @@ export class RateLimitError extends Error {
     super(message);
     this.name = "RateLimitError";
     this.retryAfterMs = retryAfterMs;
+  }
+}
+
+// Thrown by a provider that has just paused itself (its daily quota is spent): not a rate limit to
+// retry per IOC, so withRateLimitRetry lets it through. `resumeAt` is when it runs again (ISO UTC).
+export class ProviderPausedError extends Error {
+  readonly resumeAt: string;
+  constructor(message: string, resumeAt: string) {
+    super(message);
+    this.name = "ProviderPausedError";
+    this.resumeAt = resumeAt;
   }
 }
 

@@ -58,6 +58,8 @@ export interface IocLike {
   }>;
   extractedFrom?: string[];
   atharEvents?: Record<string, unknown>;
+  enrichedBy?: string[];
+  intelChecks?: Record<string, { outcome?: string; at?: string; detail?: string }>;
 }
 
 export interface FindingLike {
@@ -180,6 +182,8 @@ export interface IocApi {
   enrichBadges(ioc: IocLike): string;
   fingerprintLines(e: Record<string, unknown>, atharEvents?: Record<string, unknown>): string;
   atharEventsLine(rec: Record<string, unknown> | undefined): string;
+  /** The providers whose last check of the IOC did not complete, with the reason (a quota pause says when it resumes). */
+  notCheckedLine(ioc: IocLike): string;
   iocFlagged(i: IocLike): boolean;
   dedupeIocsById(iocs: IocLike[]): IocLike[];
   sortIocsForDisplay(iocs: IocLike[]): IocLike[];

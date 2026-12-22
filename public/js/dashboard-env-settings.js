@@ -457,6 +457,7 @@
     "DFIR_OPENCTI_",
     "DFIR_ROCKYRACCOON_",
     "DFIR_GEOIP_",
+    "DFIR_NETAPI_",
     "DFIR_LEAKCHECK_",
     "DFIR_HIBP_",
     "DFIR_DEHASHED_",

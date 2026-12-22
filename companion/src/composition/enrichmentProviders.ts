@@ -28,6 +28,7 @@ import { loadAtharRules } from "../enrichment/athar/ruleLoader.js";
 import type { AtharRuleSet } from "../enrichment/athar/types.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 import { HashlookupProvider } from "../enrichment/hashlookup.js";
+import { NetApiProvider } from "../enrichment/netapi.js";
 import type { CustomerExposureProvider } from "../analysis/customerExposure.js";
 import {
   DeHashedExposureProvider,
@@ -95,6 +96,17 @@ export function buildEnrichmentProviders(): EnrichmentProvider[] {
   // Always available; `external` scope → opt-in per case. Base URL overridable for a self-hosted
   // / air-gapped mirror via DFIR_HASHLOOKUP_URL.
   providers.push(new HashlookupProvider({ baseUrl: process.env.DFIR_HASHLOOKUP_URL }));
+  // NetAPI compromised-check: free, keyless IP / domain lookup against NetAPI's compromised feeds
+  // (honeypot-sensor IPs of the last 48 h, sinkholed / phishing domains). `external` → opt-in per
+  // case. An optional DFIR_NETAPI_KEY raises the free limits to the plan's; DFIR_NETAPI_URL overrides
+  // the base, DFIR_NETAPI_VALIDITY_HOURS how long a hit stays actionable (default 24).
+  providers.push(
+    new NetApiProvider({
+      baseUrl: process.env.DFIR_NETAPI_URL,
+      apiKey: process.env.DFIR_NETAPI_KEY,
+      validityHours: Number(process.env.DFIR_NETAPI_VALIDITY_HOURS) || undefined,
+    }),
+  );
   // IP-infrastructure context providers (#134): reverse DNS, WHOIS-over-RDAP, and GeoIP need
   // NO API key, so they're always available — but, like all `external` providers, they're
   // opt-in per case (default OFF), so nothing is looked up off-box without analyst approval.
@@ -147,13 +159,17 @@ export function buildEnrichProviderDelayMap(): Record<string, number> | undefine
     ["GEOIP", "GeoIP"],
     ["SHODAN", "Shodan"],
     ["HASHLOOKUP", "Hashlookup"],
+    ["NETAPI", "NetAPI"],
   ];
   const map: Record<string, number> = {};
   for (const [suffix, name] of entries) {
     const v = Number(process.env[`DFIR_ENRICH_DELAY_MS_${suffix}`]);
     if (v > 0) map[name] = v;
   }
-  return Object.keys(map).length > 0 ? map : undefined;
+  // NetAPI's own default, below its limits with headroom: keyless 30 requests a minute (2.5 s = 24),
+  // with a key at least 60 a minute on every plan (1.5 s = 40). DFIR_ENRICH_DELAY_MS_NETAPI overrides.
+  map["NetAPI"] ??= process.env.DFIR_NETAPI_KEY?.trim() ? 1500 : 2500;
+  return map;
 }
 
 export function buildCustomerExposureProviders(): CustomerExposureProvider[] {

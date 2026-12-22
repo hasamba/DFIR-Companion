@@ -6,6 +6,7 @@ import type { IOC, IocEnrichment } from "../analysis/stateTypes.js";
 import {
   iocKind,
   withRateLimitRetry,
+  ProviderPausedError,
   type EnrichmentProvider,
   type IocKind,
   type RetryPolicy,
@@ -101,14 +102,34 @@ function needsEnrichment(ioc: IOC, providers: readonly EnrichmentProvider[]): bo
   const kind = iocKind(ioc.type);
   if (!kind) return false;
   if (isInternalTarget(ioc.value, ioc.type)) return false; // SSRF guard
-  return providers.some((p) => p.supports(kind) && !providerChecked(ioc, p.name));
+  return providers.some(
+    (p) => p.supports(kind) && !providerChecked(ioc, p.name, Date.now(), p.refreshOnValidityEnd === true),
+  );
+}
+
+// A hit that was live when it was checked and whose stated validity has ended since: the provider's
+// claim is no longer actionable (intelViews.statusAt), so the IOC is due for a fresh check of it.
+function validityEnded(ioc: IOC, provider: string, atMs: number): boolean {
+  return (ioc.enrichments ?? []).some((e) => {
+    if ((e.provider ?? e.source) !== provider || e.status !== "live") return false;
+    const until = Date.parse(e.validity?.until ?? "");
+    return Number.isFinite(until) && until <= atMs;
+  });
 }
 
 // A provider counts as CHECKED for an IOC only when it is in `enrichedBy` AND none of its backends'
 // last outcomes is an error (#1024): a fan-out provider whose ThreatFox timed out on a hash it had
 // never seen must be retried, even though its other backends answered.
-export function providerChecked(ioc: IOC, provider: string): boolean {
+// For a provider that asks for it (refreshOnValidityEnd: NetAPI's daily feeds), a live hit whose stated
+// validity has ended since its check is due again, so the provider is re-checked within that bound.
+export function providerChecked(
+  ioc: IOC,
+  provider: string,
+  atMs: number = Date.now(),
+  refreshOnValidityEnd = false,
+): boolean {
   if (!(ioc.enrichedBy ?? []).includes(provider)) return false;
+  if (refreshOnValidityEnd && validityEnded(ioc, provider, atMs)) return false;
   // A hit recorded before assertion tracking is not actionable until re-checked: offer the re-check.
   if ((ioc.enrichments ?? []).some((e) => (e.provider ?? e.source) === provider && e.status === undefined))
     return false;
@@ -152,11 +173,17 @@ export async function enrichIocs(
   const random = opts.random ?? Math.random;
   const maxIocs = opts.maxIocs ?? 100;
 
+  // A provider paused before the run starts (a spent daily quota) sends nothing this run. It is left
+  // out of the work that decides which IOCs fill the cap, so a paused provider can never take the
+  // cap's slots from IOCs other providers still have to check; its "not checked" record is still
+  // written (below), without a request.
+  const pausedAtStart = new Set(opts.providers.filter((p) => p.pausedReason?.()).map((p) => p.name));
+
   // For each enrichable IOC, work out which of the given providers still need to query it:
   // the supporting providers NOT already in `enrichedBy` (or ALL of them when force). So a
   // newly-enabled provider re-checks every IOC, while already-checked providers are skipped —
   // even ones that returned no hit (tracked via enrichedBy, not just the enrichments hits).
-  const candidates = iocs
+  const due = iocs
     .map((ioc, idx) => ({ ioc, idx, kind: iocKind(ioc.type) }))
     .filter((c): c is { ioc: IOC; idx: number; kind: IocKind } => c.kind !== undefined)
     // SSRF guard: never enrich an IOC whose value points at a private/internal target
@@ -169,11 +196,25 @@ export async function enrichIocs(
     .filter((c) => !opts.skipValues?.has(c.ioc.value))
     .map((c) => {
       const supporting = opts.providers.filter((p) => p.supports(c.kind));
-      const todo = opts.force ? supporting : supporting.filter((p) => !providerChecked(c.ioc, p.name));
-      return { ...c, todo };
+      const todo = opts.force
+        ? supporting
+        : supporting.filter(
+            (p) =>
+              !providerChecked(
+                c.ioc,
+                p.name,
+                Date.parse(now()) || Date.now(),
+                p.refreshOnValidityEnd === true,
+              ),
+          );
+      return { ...c, todo, active: todo.filter((p) => !pausedAtStart.has(p.name)) };
     })
-    .filter((c) => c.todo.length > 0)
+    .filter((c) => c.todo.length > 0);
+  const candidates = due
+    .filter((c) => c.active.length > 0)
     .sort((a, b) => KIND_PRIORITY[a.kind] - KIND_PRIORITY[b.kind]);
+  // IOCs whose only due providers are paused: no request, only the "not checked" record, outside the cap.
+  const pausedOnly = due.filter((c) => c.active.length === 0);
 
   const enrichable = iocs.filter((i) => iocKind(i.type) !== undefined).length;
   const toQuery = candidates.slice(0, maxIocs);
@@ -181,9 +222,9 @@ export async function enrichIocs(
     enrichable,
     queried: 0,
     withHits: 0,
-    skipped: enrichable - toQuery.length,
+    skipped: enrichable - toQuery.length - pausedOnly.length, // record-only IOCs are taken on too
     capped: candidates.length - toQuery.length,
-    attemptedValues: toQuery.map((c) => c.ioc.value),
+    attemptedValues: [...toQuery, ...pausedOnly].map((c) => c.ioc.value),
     errors: 0,
     unavailable: [],
   };
@@ -196,7 +237,25 @@ export async function enrichIocs(
   const lastCallAt = new Map<string, number>(); // provider name → monotonic timestamp of last call start
   const downReported = new Set<string>(); // providers we've already logged as unreachable this run
 
-  for (const { ioc, idx, kind, todo } of toQuery) {
+  // A provider that paused itself (its daily quota is spent): listed as unavailable once per run, and
+  // its health re-probed so the cache holds it DOWN — the case then waits in `pending` and the health
+  // poller resumes it when probe() resolves again (the quota reset). Other providers keep running.
+  const notePaused = async (provider: EnrichmentProvider, kind: IocKind, value: string, reason: string) => {
+    if (downReported.has(provider.name)) return;
+    downReported.add(provider.name);
+    summary.unavailable.push(provider.name);
+    opts.onLookup?.({ provider: provider.name, kind, value, outcome: "skipped", detail: reason, ms: 0 });
+    if (opts.health) {
+      opts.health.invalidate(provider.name);
+      await opts.health.check(provider);
+    }
+  };
+
+  const work = [
+    ...toQuery.map((c) => ({ ...c, recordOnly: false })),
+    ...pausedOnly.map((c) => ({ ...c, recordOnly: true })),
+  ];
+  for (const { ioc, idx, kind, todo, recordOnly } of work) {
     if (opts.signal?.aborted) break; // #225: analyst cancelled — stop before the next IOC, keep what's done
     const succeeded = new Set<string>(); // providers whose call returned (hit OR miss) — NOT errors
     const fresh: IocEnrichment[] = [];
@@ -208,6 +267,20 @@ export async function enrichIocs(
       // case slot had already gone to the next job while this kept running. What already answered
       // for this IOC is still kept below.
       if (opts.signal?.aborted) break;
+      // Self-imposed pause (a spent daily quota): no request. The IOC records the provider as NOT
+      // checked, with the reason and the time it resumes, so the analyst sees what is missing.
+      const pause = provider.pausedReason?.();
+      // A record-only IOC (beyond the cap's reach) never gets a request, even if the pause just ended.
+      if (recordOnly && !pause) continue;
+      if (pause) {
+        await notePaused(provider, kind, ioc.value, pause);
+        checks.push({
+          provider: provider.name,
+          outcome: "error",
+          detail: redactUrlSecrets(pause).slice(0, 200),
+        });
+        continue;
+      }
       // Reachability gate (cached ~60s): skip a provider probed DOWN before spending a call.
       // It's NOT counted as an error and NOT added to enrichedBy, so a later run retries it
       // once the server is back. Logged once per provider per run (not once per IOC).
@@ -309,6 +382,8 @@ export async function enrichIocs(
         });
       } catch (err) {
         summary.errors += 1;
+        if (err instanceof ProviderPausedError)
+          await notePaused(provider, kind, ioc.value, errorMessage(err));
         if (!checks.some((c) => c.provider === provider.name))
           checks.push({ provider: provider.name, outcome: "error", detail: errorMessage(err).slice(0, 200) });
         opts.onLookup?.({
@@ -323,9 +398,12 @@ export async function enrichIocs(
     }
     // An IOC whose every provider was skipped (all down) was never really queried — don't
     // count it, and fall through to leave it untouched so a later run picks it up.
-    if (!queriedThisIoc) continue;
-    summary.queried += 1;
-    opts.onProgress?.(summary.queried, toQuery.length);
+    // A paused provider still leaves its "not checked" record on the IOC (`checks`), without a call.
+    if (!queriedThisIoc && checks.length === 0) continue;
+    if (queriedThisIoc) {
+      summary.queried += 1;
+      opts.onProgress?.(summary.queried, toQuery.length);
+    }
 
     // Only record providers whose call SUCCEEDED. A provider that threw stays out of
     // `enrichedBy`, so a later run retries it — a transient outage (or a since-fixed URL)

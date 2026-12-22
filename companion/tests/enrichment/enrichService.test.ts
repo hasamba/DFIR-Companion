@@ -3,10 +3,12 @@ import {
   enrichIocs,
   hasEnrichableWork,
   countEnrichableWork,
+  providerChecked,
   type EnrichLookupEvent,
 } from "../../src/enrichment/enrichService.js";
 import { ProviderHealthCache } from "../../src/enrichment/providerHealth.js";
 import {
+  ProviderPausedError,
   RateLimitError,
   type EnrichmentProvider,
   type EnrichmentResult,
@@ -808,5 +810,215 @@ describe("enrichIocs cancel", () => {
 
     expect(calls).toEqual(["First:domain:evil.test"]);
     expect(summary.attemptedValues).toContain("evil.test");
+  });
+});
+
+// A provider that spends its daily quota on the first call: the first lookup throws
+// ProviderPausedError and it stays paused (pausedReason / probe) until `resumed` is set.
+function quotaProvider(name: string, calls: string[]) {
+  const state = { paused: false, resumed: false };
+  const reason = () =>
+    state.paused && !state.resumed
+      ? `${name} daily limit reached: not checked, resumes 00:00 UTC`
+      : undefined;
+  const provider: EnrichmentProvider = {
+    name,
+    scope: "external",
+    supports: (k) => k === "ip" || k === "domain",
+    pausedReason: reason,
+    probe: async () => {
+      const r = reason();
+      if (r) throw new ProviderPausedError(r, "2026-12-22T00:00:00.000Z");
+    },
+    lookup: async (k, v) => {
+      calls.push(`${name}:${k}:${v}`);
+      if (!state.resumed) {
+        state.paused = true;
+        throw new ProviderPausedError(reason()!, "2026-12-22T00:00:00.000Z");
+      }
+      return null;
+    },
+  };
+  return { provider, state };
+}
+
+describe("enrichIocs — a provider that pauses on its daily quota", () => {
+  it("stops calling it, records every skipped IOC as not checked with the resume time, keeps the others running", async () => {
+    const calls: string[] = [];
+    const { provider: quota } = quotaProvider("NetAPI", calls);
+    const other = fakeProvider("AbuseIPDB", ["ip", "domain"], null, calls);
+    const health = new ProviderHealthCache({ monotonic: () => 0 });
+    const events: EnrichLookupEvent[] = [];
+    const iocs = [
+      ioc({ value: "203.0.113.1", type: "ip" }),
+      ioc({ value: "203.0.113.2", type: "ip" }),
+      ioc({ value: "phish.example", type: "domain" }),
+    ];
+    const { iocs: out, summary } = await enrichIocs(iocs, {
+      providers: [quota, other],
+      sleep: noSleep,
+      now,
+      health,
+      onLookup: (e) => events.push(e),
+    });
+    // One NetAPI request (the one that hit the quota), then none; AbuseIPDB checked all three.
+    expect(calls.filter((c) => c.startsWith("NetAPI:"))).toEqual(["NetAPI:ip:203.0.113.1"]);
+    expect(calls.filter((c) => c.startsWith("AbuseIPDB:"))).toHaveLength(3);
+    expect(summary.unavailable).toEqual(["NetAPI"]);
+    expect(events.filter((e) => e.provider === "NetAPI" && e.outcome === "skipped")).toHaveLength(1);
+    // The cache now holds it DOWN, so the health poller resumes the case after the reset.
+    expect(health.peek("NetAPI")?.ok).toBe(false);
+    for (const o of out) {
+      expect(o.enrichedBy).toEqual(["AbuseIPDB"]); // NetAPI not recorded as checked
+      expect(o.intelChecks?.["NetAPI"]).toMatchObject({ outcome: "error" });
+      expect(o.intelChecks?.["NetAPI"]?.detail).toMatch(
+        /daily limit reached: not checked, resumes 00:00 UTC/,
+      );
+    }
+  });
+
+  it("a run started while it is paused sends it nothing and leaves the IOC unchecked by it", async () => {
+    const calls: string[] = [];
+    const { provider: quota, state } = quotaProvider("NetAPI", calls);
+    state.paused = true;
+    const { iocs: out, summary } = await enrichIocs([ioc({ value: "203.0.113.9", type: "ip" })], {
+      providers: [quota],
+      sleep: noSleep,
+      now,
+    });
+    expect(calls).toEqual([]);
+    expect(summary.queried).toBe(0);
+    expect(summary.unavailable).toEqual(["NetAPI"]);
+    expect(out[0].enrichedBy ?? []).not.toContain("NetAPI");
+    expect(out[0].intelChecks?.["NetAPI"]?.detail).toMatch(/not checked/);
+  });
+});
+
+describe("enrichIocs — a provider paused before the run does not take the cap", () => {
+  it("fills the cap with IOCs other providers still need, and records the paused one as not checked", async () => {
+    const calls: string[] = [];
+    const { provider: quota, state } = quotaProvider("NetAPI", calls);
+    state.paused = true;
+    const other = fakeProvider("AbuseIPDB", ["ip", "domain"], null, calls);
+    // 100 IOCs only NetAPI still has to check (AbuseIPDB already did), then 50 AbuseIPDB still needs.
+    const onlyNetApi = Array.from({ length: 100 }, (_, i) =>
+      ioc({
+        value: `198.51.100.${i}`,
+        type: "ip",
+        enrichedBy: ["AbuseIPDB"],
+        enrichments: [],
+        intelChecks: { AbuseIPDB: { outcome: "miss", at: "t" } },
+      }),
+    );
+    const needsOther = Array.from({ length: 50 }, (_, i) => ioc({ value: `203.0.113.${i}`, type: "ip" }));
+    const { iocs: out, summary } = await enrichIocs([...onlyNetApi, ...needsOther], {
+      providers: [quota, other],
+      sleep: noSleep,
+      now,
+      maxIocs: 100,
+    });
+    expect(calls.filter((c) => c.startsWith("NetAPI:"))).toEqual([]);
+    expect(calls.filter((c) => c.startsWith("AbuseIPDB:"))).toHaveLength(50);
+    expect(summary.queried).toBe(50);
+    expect(summary.capped).toBe(0);
+    expect(summary.skipped).toBe(0);
+    expect(summary.attemptedValues).toHaveLength(150);
+    // every IOC NetAPI had to check carries its "not checked" record, inside and outside the cap
+    for (const o of out) expect(o.intelChecks?.["NetAPI"]?.detail).toMatch(/not checked/);
+    expect(out.slice(100).every((o) => o.enrichedBy?.includes("AbuseIPDB"))).toBe(true);
+  });
+
+  it("still caps the IOCs other providers need", async () => {
+    const calls: string[] = [];
+    const { provider: quota, state } = quotaProvider("NetAPI", calls);
+    state.paused = true;
+    const other = fakeProvider("AbuseIPDB", ["ip", "domain"], null, calls);
+    const iocs = Array.from({ length: 150 }, (_, i) => ioc({ value: `203.0.113.${i}`, type: "ip" }));
+    const { summary } = await enrichIocs(iocs, {
+      providers: [quota, other],
+      sleep: noSleep,
+      now,
+      maxIocs: 100,
+    });
+    expect(calls.filter((c) => c.startsWith("AbuseIPDB:"))).toHaveLength(100);
+    expect(summary.capped).toBe(50);
+    expect(calls.filter((c) => c.startsWith("NetAPI:"))).toEqual([]);
+  });
+});
+
+describe("providerChecked — a hit whose validity has ended", () => {
+  const listedFor = (calls: string[], refresh: boolean): EnrichmentProvider => ({
+    ...fakeProvider(
+      "NetAPI",
+      ["domain"],
+      {
+        source: "NetAPI",
+        verdict: "malicious",
+        validity: { from: "2026-12-21T10:00:00.000Z", until: "2026-12-22T10:00:00.000Z" },
+      },
+      calls,
+    ),
+    refreshOnValidityEnd: refresh,
+  });
+
+  it("is due again once its validity ends, for a provider that asks for it", async () => {
+    const calls: string[] = [];
+    const listed = listedFor(calls, true);
+    const first = await enrichIocs([ioc({ value: "phish.example", type: "domain" })], {
+      providers: [listed],
+      sleep: noSleep,
+      now: () => "2026-12-21T10:00:00.000Z",
+    });
+    const checked = first.iocs[0];
+    expect(providerChecked(checked, "NetAPI", Date.parse("2026-12-22T09:59:59Z"), true)).toBe(true);
+    expect(providerChecked(checked, "NetAPI", Date.parse("2026-12-22T10:00:00Z"), true)).toBe(false);
+    await enrichIocs([checked], {
+      providers: [listed],
+      sleep: noSleep,
+      now: () => "2026-12-22T09:00:00.000Z",
+    });
+    expect(calls).toHaveLength(1);
+    await enrichIocs([checked], {
+      providers: [listed],
+      sleep: noSleep,
+      now: () => "2026-12-22T11:00:00.000Z",
+    });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("changes nothing for a provider that does not ask for it (OpenCTI's valid_until)", async () => {
+    const calls: string[] = [];
+    const stated = listedFor(calls, false);
+    const first = await enrichIocs([ioc({ value: "phish.example", type: "domain" })], {
+      providers: [stated],
+      sleep: noSleep,
+      now: () => "2026-12-21T10:00:00.000Z",
+    });
+    expect(providerChecked(first.iocs[0], "NetAPI", Date.parse("2026-12-23T00:00:00Z"))).toBe(true);
+    await enrichIocs(first.iocs, {
+      providers: [stated],
+      sleep: noSleep,
+      now: () => "2026-12-23T00:00:00.000Z",
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("does not re-check a hit that had already expired when it was checked (no loop)", async () => {
+    const calls: string[] = [];
+    const stale: EnrichmentProvider = {
+      ...fakeProvider(
+        "MISP",
+        ["domain"],
+        { source: "MISP", verdict: "malicious", validity: { until: "2026-01-01T00:00:00.000Z" } },
+        calls,
+      ),
+      refreshOnValidityEnd: true,
+    };
+    const first = await enrichIocs([ioc({ value: "old.example", type: "domain" })], {
+      providers: [stale],
+      sleep: noSleep,
+      now: () => "2026-12-21T10:00:00.000Z",
+    });
+    expect(providerChecked(first.iocs[0], "MISP", Date.parse("2026-12-21T11:00:00Z"), true)).toBe(true);
   });
 });

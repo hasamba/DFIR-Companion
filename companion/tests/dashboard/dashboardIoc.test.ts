@@ -267,6 +267,21 @@ describe("applyIocNoiseFilters", () => {
     expect(out.suppressed).toBe(true);
   });
 
+  it("keeps an IOC a provider could not check (a quota pause) out of the no-intel lens", () => {
+    const list = [
+      ...fresh,
+      { id: "i3", value: "bad.test", enrichments: [{ verdict: "malicious" }] },
+      {
+        id: "i4",
+        value: "203.0.113.11",
+        enrichments: [],
+        intelChecks: { NetAPI: { outcome: "error", at: "t", detail: "resumes at 2026-12-22 00:00 UTC" } },
+      },
+    ];
+    const out = ioc.applyIocNoiseFilters(list, { ...allOn, showSignalIocsOnly: false });
+    expect(out.visible.map((i) => i.id)).toEqual(["i3", "i4"]);
+  });
+
   it("filters normally when something survives", () => {
     const mixed = [...fresh, { id: "i3", value: "bad.test", enrichments: [{ verdict: "malicious" }] }];
     const out = ioc.applyIocNoiseFilters(mixed, allOn);
@@ -470,5 +485,64 @@ describe("Signal only keeps IOCs extracted from a High event, and labelled ones 
   it("a pinned IOC the analyst marked false positive stays hidden", () => {
     const out = ioc.applyIocNoiseFilters(list, { ...opts, isFalsePositive: (i) => i.id === "highLinked" });
     expect(out.visible.map((i) => i.id)).not.toContain("highLinked");
+  });
+});
+
+describe("intelWhenChip — validity and the data licence in the hover text", () => {
+  it("names the validity end and the provider's licence credit, escaped in the badge", () => {
+    const e = {
+      source: "NetAPI",
+      verdict: "malicious",
+      fetchedAt: "2026-12-21T10:00:00.000Z",
+      validity: { from: "2026-12-21T10:00:00.000Z", until: "2026-12-22T10:00:00.000Z" },
+      licence:
+        'Data: NetAPI (https://netapi.com), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) "x',
+    };
+    const when = ioc.intelWhenChip(e);
+    expect(when.title).toContain("valid until 2026-12-22");
+    expect(when.title).toContain("CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)");
+    const badge = ioc.enrichBadges({ enrichments: [e] });
+    expect(badge).toContain("CC BY 4.0");
+    expect(badge).not.toContain('/) "x');
+  });
+});
+
+describe("enrichBadges — providers that did not check the IOC", () => {
+  it("names a provider paused on its quota, with the resume time, instead of 'checked, no intel'", () => {
+    const paused = {
+      enrichments: [],
+      intelChecks: {
+        NetAPI: {
+          outcome: "error",
+          at: "2026-12-21T10:00:00Z",
+          detail: "NetAPI daily limit reached: not checked, NetAPI resumes at 2026-12-22 00:00 UTC",
+        },
+      },
+    };
+    const only = ioc.enrichBadges(paused);
+    expect(only).toContain("NetAPI not checked (NetAPI daily limit reached");
+    expect(only).toContain("2026-12-22 00:00 UTC");
+    expect(only).not.toContain("checked, no intel");
+    const withOthers = ioc.enrichBadges({ ...paused, enrichedBy: ["AbuseIPDB"] });
+    expect(withOthers).toContain("checked, no intel");
+    expect(withOthers).toContain("NetAPI not checked");
+    expect(ioc.enrichBadges({ enrichments: [], enrichedBy: ["AbuseIPDB"] })).not.toContain("not checked (");
+  });
+
+  it("names the paused provider on an IOC no provider has answered for yet", () => {
+    const html = ioc.enrichBadges({
+      intelChecks: { NetAPI: { outcome: "error", at: "t", detail: "resumes at 2026-12-22 00:00 UTC" } },
+    });
+    expect(html).toContain("NetAPI not checked (resumes at 2026-12-22 00:00 UTC)");
+    expect(ioc.enrichBadges({})).toBe("");
+  });
+
+  it("escapes the reason", () => {
+    const html = ioc.enrichBadges({
+      enrichments: [],
+      intelChecks: { "X|Y": { outcome: "error", at: "t", detail: "<img src=x onerror=1>" } },
+    });
+    expect(html).toContain("X / Y not checked");
+    expect(html).not.toContain("<img");
   });
 });

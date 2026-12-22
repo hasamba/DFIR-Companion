@@ -25,7 +25,11 @@
  */
 import type { AppOptions } from "./appOptions.js";
 import type { EnrichmentProvider } from "../enrichment/provider.js";
-import { buildEnrichmentProviders, buildCustomerExposureProviders } from "./enrichmentProviders.js";
+import {
+  buildEnrichmentProviders,
+  buildCustomerExposureProviders,
+  buildEnrichProviderDelayMap,
+} from "./enrichmentProviders.js";
 import {
   buildClickUpClient,
   buildMispPushClient,
@@ -48,6 +52,7 @@ const ENRICHMENT_PREFIXES = new Set([
   "DFIR_OPENCTI_",
   "DFIR_ROCKYRACCOON_",
   "DFIR_GEOIP_",
+  "DFIR_NETAPI_",
 ]);
 // Prefixes the per-case server sets are seeded from; a reload drops the cached set clients.
 const SERVER_SET_PREFIXES = new Set(["DFIR_IRIS_", "DFIR_TIMESKETCH_", "DFIR_VELOCIRAPTOR_"]);
@@ -81,6 +86,8 @@ export function createSettingsReload({
       const providers = (options.rebuildEnrichmentProviders ?? buildEnrichmentProviders)();
       setEnrichmentProviders(providers);
       options.enrichmentProviders = providers;
+      // A provider's default pacing can depend on its key (NetAPI): re-read the delays with it.
+      options.enrichProviderDelayMs = buildEnrichProviderDelayMap();
       rebuilt.push("enrichment");
     }
     if (EXPOSURE_PREFIXES.has(prefix)) {

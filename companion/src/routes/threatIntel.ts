@@ -7,6 +7,7 @@ import type { Express, Request, Response } from "express";
 import { logActivity } from "../analysis/activityLog.js";
 import { EnrichControlStore, resolveEnabledProviders } from "../enrichment/enrichControl.js";
 import { enrichIocs } from "../enrichment/enrichService.js";
+import { ALL_KNOWN_PROVIDERS } from "../enrichment/providerCatalog.js";
 import { mergeEnrichedSubset } from "../analysis/iocBulkOps.js";
 import { createIocProvenanceReads, type IocProvenanceReads } from "../analysis/iocProvenanceRead.js";
 import { sendAllIocChains, sendOneIocChain, sendProvenanceFailure } from "./iocProvenanceChainOne.js";
@@ -100,24 +101,6 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
   const customerExposureStore = new CustomerExposureStore(store);
   // Live for the same reason as allProviders above — /settings/reload rebuilds this set too.
   const customerExposureProviders = (): CustomerExposureProvider[] => options.customerExposureProviders ?? [];
-
-  // Full catalogue of every known enrichment provider — shown in the picker regardless of whether
-  // the key is configured, so analysts can see what's available and what env var to add.
-  const ALL_KNOWN_PROVIDERS: Array<{ name: string; scope: "local" | "external"; keyHint: string }> = [
-    { name: "VirusTotal", scope: "external", keyHint: "DFIR_VT_KEY" },
-    { name: "Hunting.ch", scope: "external", keyHint: "DFIR_HUNTINGCH_KEY" },
-    { name: "AbuseIPDB", scope: "external", keyHint: "DFIR_ABUSEIPDB_KEY" },
-    { name: "CrowdStrike", scope: "external", keyHint: "DFIR_CROWDSTRIKE_CLIENT_ID + _SECRET" },
-    { name: "RockyRaccoon", scope: "external", keyHint: "DFIR_ROCKYRACCOON_KEY" },
-    { name: "Shodan", scope: "external", keyHint: "DFIR_SHODAN_KEY" },
-    { name: "Hashlookup", scope: "external", keyHint: "" },
-    { name: "Reverse DNS", scope: "external", keyHint: "" },
-    { name: "WHOIS", scope: "external", keyHint: "" },
-    { name: "GeoIP", scope: "external", keyHint: "" },
-    { name: "MISP", scope: "local", keyHint: "DFIR_MISP_URL + DFIR_MISP_KEY" },
-    { name: "YETI", scope: "local", keyHint: "DFIR_YETI_URL + DFIR_YETI_KEY" },
-    { name: "OpenCTI", scope: "local", keyHint: "DFIR_OPENCTI_URL + DFIR_OPENCTI_KEY" },
-  ];
 
   app.get("/cases/:id/ioc-sources", async (req: Request, res: Response) => {
     if (!options.reportWriter) return res.status(501).json({ error: "report writer not configured" });

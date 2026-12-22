@@ -13,6 +13,7 @@ import { AbuseIpdbProvider } from "../../src/enrichment/abuseipdb.js";
 import { HuntingChProvider } from "../../src/enrichment/huntingch.js";
 import { CrowdStrikeProvider } from "../../src/enrichment/crowdstrike.js";
 import { HashlookupProvider } from "../../src/enrichment/hashlookup.js";
+import { NetApiProvider } from "../../src/enrichment/netapi.js";
 import { RdapProvider } from "../../src/enrichment/rdap.js";
 import { ShodanProvider } from "../../src/enrichment/shodan.js";
 import { GeoIpProvider } from "../../src/enrichment/geoip.js";
@@ -84,6 +85,7 @@ const CASES: Case[] = [
     allowedHosts: ["hashlookup.circl.lu"],
     build: (fetchFn) => new HashlookupProvider({ fetchFn }),
   },
+  { name: "NetAPI", allowedHosts: ["netapi.com"], build: (fetchFn) => new NetApiProvider({ fetchFn }) },
   { name: "RDAP", allowedHosts: ["rdap.org"], build: (fetchFn) => new RdapProvider({ fetchFn }) },
   {
     name: "Shodan",

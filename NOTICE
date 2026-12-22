@@ -324,3 +324,25 @@ them into the analyst's own Velociraptor server.
 
 That project credits Velociraptor (https://github.com/Velocidex/velociraptor,
 AGPL-3.0) for the collector definitions it adapts.
+
+
+================================================================================
+NetAPI compromised feeds — NetAPI
+================================================================================
+
+Used in: companion/src/enrichment/netapi.ts (looked up at run time, not
+         redistributed with this program)
+
+The NetAPI enrichment provider queries the NetAPI compromised-check API
+(https://netapi.com/api-json/?method=compromised-check). The data it returns is
+licensed under the Creative Commons Attribution 4.0 International licence
+(CC BY 4.0, https://creativecommons.org/licenses/by/4.0/):
+
+    NetAPI compromised IP and domain feeds, NetAPI, CC BY 4.0
+    https://netapi.com/compromised-ips/ and https://netapi.com/compromised-urls/
+
+Entries NetAPI relays from CERT Polska's phishing list are credited to CERT
+Polska (https://cert.pl/). Every NetAPI badge carries this credit in its hover
+text. Changes made: the answer is mapped to this program's verdicts (IPs as
+context only, a domain as malicious only when its exact name is listed now) and
+given a validity period. NetAPI does not endorse this program.
