@@ -783,8 +783,9 @@ organisation's own asset), *responder* or *unknown*. The label shows as a chip b
 (attacker in red), is a **Label** column in the Markdown, HTML and CSV reports, and is recorded in
 the case activity log with who changed it and from what. A labelled IOC is always listed in the
 report's IOC table. The **IOC block list** never contains a value labelled *ours* or *responder*;
-its summary counts them as "labelled ours or responder by the analyst". A label never changes a
-grade. The report IOC table also has a **Context**
+its summary counts them as "labelled ours or responder by the analyst". A label never lowers a
+grade. One rule raises on it: an application sign-in from an *attacker* address right after a new
+credential is High instead of Medium (see the importing reference). The report IOC table also has a **Context**
 column with the note an importer recorded beside the value (for example, which CloudTrail call used
 an access key).
 
