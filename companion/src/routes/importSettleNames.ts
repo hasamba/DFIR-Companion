@@ -9,6 +9,7 @@
 import type { ForensicEvent, InvestigationState } from "../analysis/stateTypes.js";
 import { SCAN_PAGE_ROWS, type ForensicRowStore } from "../analysis/forensicRows.js";
 import { principalNameCarrier } from "../analysis/principalNameCarry.js";
+import { namedAddressCarrier } from "../analysis/namedLocationCarry.js";
 import { rewriteByIdInPages } from "./importSettleRows.js";
 
 export async function nameCallersScoped(
@@ -29,4 +30,20 @@ export async function nameCallersScoped(
   if (!ids.size) return 0;
   // Re-read under the caller's lock: a candidate may be stale, or gone after demote.
   return rewriteByIdInPages(store, caseId, [...ids], carry);
+}
+
+/**
+ * A named-location ledger change (#4011) can label any old forensic row, so the whole timeline is
+ * scanned then; this import's own rows were labelled at the stamp (importSettlePaged.ts).
+ */
+export async function labelAddressesScoped(
+  store: ForensicRowStore,
+  caseId: string,
+  ledger: Pick<InvestigationState, "namedLocations">,
+): Promise<number> {
+  const carry = namedAddressCarrier(ledger);
+  const ids: string[] = [];
+  for await (const batch of store.forensicTimelineBatches(caseId, { limit: SCAN_PAGE_ROWS }))
+    for (const e of batch) if (carry(e) !== e) ids.push(e.id);
+  return ids.length ? rewriteByIdInPages(store, caseId, ids, carry) : 0;
 }

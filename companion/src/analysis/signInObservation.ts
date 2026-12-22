@@ -58,6 +58,15 @@ export function mfaDetailOf(rec: Row): MfaDetail | undefined {
   return undefined;
 }
 
+/**
+ * A sign-in stopped at the MFA step (#4011): a second factor was demanded, refused or never
+ * answered. Read from the stored observation, so every consumer agrees on what an "MFA block" is.
+ */
+export function isMfaBlock(o: Pick<StoredAuthObservation, "outcome" | "resultCode">): boolean {
+  const code = Number(o.resultCode);
+  return o.outcome !== "success" && (MFA_REQUIRED_CODES.has(code) || code === MFA_FAILED_CODE);
+}
+
 function authMethodOf(rec: Row): string {
   for (const d of stepDetails(rec)) {
     const method = text(d, "authenticationMethod");
