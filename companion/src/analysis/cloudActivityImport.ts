@@ -23,6 +23,8 @@ import { azureComputeLifecycles, AZURE_COMPUTE_MAX } from "./azureCompute.js";
 import { azureVmssComputeLifecycles, VMSS_COMPUTE_MAX } from "./azureVmssCompute.js";
 import { VMSS_MEMBER_RESOURCE_ID } from "./azureVmssComputeState.js";
 import { AZURE_RUN_COMMAND_RE } from "./azureComputeState.js";
+import { mapAzureDefenderAlert } from "./azureDefenderAlert.js";
+import { azureFailedScript } from "./azureRunCommandScript.js";
 import { AZURE_VM_EXTENSION_WRITE_RE, extensionTarget } from "./azureVmExtension.js";
 import {
   azureKeyVaultSightings,
@@ -293,6 +295,15 @@ function mapAzure(
   if (!op) return null;
 
   const resource = pickStr(rec, ["resourceId", "ResourceId", "resourceGroupName", "ResourceGroup"]);
+  // A Defender for Cloud alert is its own event, graded from the alert, not from the operation.
+  const alert = mapAzureDefenderAlert(rec, {
+    operation: op,
+    resource,
+    observed: pickStr(rec, AZURE_TIME_KEYS),
+    index: recordIndex,
+    recordId: azureActivityRecordId(rec),
+  });
+  if (alert) return alert;
   // A Key Vault data-plane record names its identity in its token claims, not a caller field (#3827).
   const vault = keyVaultFacts(rec, op, resource);
   const caller =
@@ -363,6 +374,7 @@ function mapAzure(
       "OperationId",
     ]),
   );
+  const script = exec && failed ? azureFailedScript(rec) : null;
   // A diagnostic-setting or log-profile operation is read for the state its request body
   // establishes (#931 item 14); the reading's grade replaces the table's blanket High.
   const logging = decodeAzureLogging(
@@ -381,7 +393,8 @@ function mapAzure(
   let description = `Azure ${op}`;
   if (caller) description += ` by ${caller}`;
   if (ip) description += ` from ${ip}`;
-  if (exec) description += ` → ${exec.display} — the script body is not in the Activity Log`;
+  if (script) description += ` → ${exec?.display} — request failed; submitted script: ${script.excerpt}`;
+  else if (exec) description += ` → ${exec.display} — the script body is not in the Activity Log`;
   else if (roleGrant?.titleSuffix) description += roleGrant.titleSuffix;
   else if (vault) description += ` on vault ${vault.vault}${vault.secret ? `, secret ${vault.secret}` : ""}`;
   else if (shortRes && !logging) description += ` on ${shortRes}`;
@@ -400,6 +413,8 @@ function mapAzure(
     timestamp: normalizeTimeOrEmpty(observed),
     description,
     ...(roleGrant ? { message: roleGrant.message } : {}),
+    ...(script ? { message: script.message } : {}),
+    ...(script?.processName ? { processName: script.processName, commandLine: script.commandLine } : {}),
     severity,
     mitre,
     // The RESOURCE is part of the key for an object read. Without it, aggregation folded every
@@ -419,7 +434,7 @@ function mapAzure(
     // it, listings of DIFFERENT storage accounts by the same caller/IP collapse into one row, and
     // the key→read correlator can only ever see the first account.
     aggKey: boundedAggKey(
-      `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${extWrite ? `|ext:${resource}|${newSource ? "new" : "usual"}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}` : ""}`.toLowerCase(),
+      `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}${script ? `|${script.key}` : ""}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${extWrite ? `|ext:${resource}|${newSource ? "new" : "usual"}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}` : ""}`.toLowerCase(),
     ),
     sources: ["Azure Activity"],
     ...(logging
