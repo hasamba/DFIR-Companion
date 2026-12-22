@@ -46,6 +46,18 @@ const start = (o: Partial<RecordOpts> = {}): ForensicEvent =>
 const done = (o: Partial<RecordOpts> = {}): ForensicEvent =>
   imported("done", { time: DONE, status: "Succeeded", ...o });
 
+/** A failed completion as the importer writes it beside a start whose call id is "c-a". */
+const failedRow = (callId: string): ForensicEvent => {
+  const records = [
+    { ...record({ time: START, ip: "203.0.113.9" }), correlationId: "c-a" },
+    { ...record({ time: DONE, status: "Failed" }), ...(callId ? { correlationId: callId } : {}) },
+  ];
+  const row = parseCloudActivity(JSON.stringify(records)).events.find((e) =>
+    e.timestamp.startsWith("2026-04-02"),
+  )!;
+  return { ...row, id: "done", relatedFindingIds: [], sourceScreenshots: [] };
+};
+
 function other(id: string, ms: number, severity: Severity, op: string, resource: string): ForensicEvent {
   const row = imported(id, {
     time: new Date(ms).toISOString(),
@@ -118,22 +130,11 @@ describe("the prompt sends the start row of an extension write (#4009)", () => {
     expect(prompt(busyCase([start()])).promptEvents.map((e) => e.id)).not.toContain("start");
   });
 
-  // A failed completion is never folded: it keeps its own row, so no other call's start can take it.
-  const failedDone = (callId: string): ForensicEvent => {
-    const records = [
-      { ...record({ time: START, ip: "203.0.113.9" }), correlationId: "c-a" },
-      { ...record({ time: DONE, status: "Failed" }), ...(callId ? { correlationId: callId } : {}) },
-    ];
-    const rows = parseCloudActivity(JSON.stringify(records)).events;
-    const row = rows.find((e) => e.timestamp.startsWith("2026-04-02"))!;
-    return { ...row, id: "done", relatedFindingIds: [], sourceScreenshots: [] };
-  };
-
   it.each([
     ["of another call", "c-b"],
     ["with no call id", ""],
   ])("sends a failed completion beside an equally graded start %s", (_name, callId) => {
-    const failed = failedDone(callId);
+    const failed = failedRow(callId);
     expect([start().severity, failed.severity]).toEqual(["Medium", "Medium"]);
     const t = prompt([start(), failed]);
     expect(t.promptEvents.map((e) => e.id)).toEqual(["start", "done"]);
@@ -142,11 +143,64 @@ describe("the prompt sends the start row of an extension write (#4009)", () => {
   });
 
   it("keeps a failed completion of the same call visible, naming the start address", () => {
-    const t = prompt([start(), failedDone("c-a")]);
+    const t = prompt([start(), failedRow("c-a")]);
     expect(t.promptEvents.map((e) => e.id)).toEqual(["start", "done"]);
     const line = t.renderEvent(t.promptEvents[1]);
     expect(line).toContain("[Failed]");
     expect(line).toContain("call started from 203.0.113.9");
+  });
+});
+
+// #4014: a failed completion never gives its seat away, but when the cap leaves no room for it, the
+// start the importer matched it to says so.
+describe("a failed completion the prompt cap drops (#4014)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  // The start holds a seat of its own (High), the failed completion does not.
+  const capped = (callId: string) => {
+    vi.stubEnv("DFIR_AI_SYNTH_MAX_EVENTS", "100");
+    const agentFailed = other("agentFailed", Date.parse(DONE), "High", WRITE, `${EXT}Other`);
+    const failure = {
+      ...agentFailed,
+      canonical: {
+        ...agentFailed.canonical!,
+        event: { ...agentFailed.canonical!.event, outcome: "failure" },
+      },
+    } as ForensicEvent;
+    const first = { ...start(), severity: "High" as const, timestamp: "2026-03-01T00:45:00Z" };
+    const shift = { timestamp: "2026-03-01T01:17:00Z", endTimestamp: undefined };
+    // Rows between the two, so the completion is not one of the earliest rows that are always kept.
+    const between = Array.from({ length: 40 }, (_, i) => ({
+      ...other(
+        `mid${i}`,
+        Date.parse("2026-03-01T00:46:00Z") + i * 30_000,
+        "Low",
+        "Microsoft.Web/sites/write",
+        EXT,
+      ),
+    }));
+    const t = prompt(busyCase([first, ...between, { ...failedRow(callId), ...shift }, failure]));
+    return { t, ids: t.promptEvents.map((e) => e.id) };
+  };
+
+  it("is stated on the start row the importer matched", () => {
+    const { t, ids } = capped("c-a");
+    expect(ids).toContain("start");
+    expect(ids).not.toContain("done");
+    const line = t.renderEvent(t.promptEvents.find((e) => e.id === "start")!);
+    expect(line).toContain("completion recorded 2026-03-01T01:17:00Z: failure");
+  });
+
+  it("is not stated on a start it was not matched to", () => {
+    const { t, ids } = capped("c-b");
+    expect(ids).toContain("start");
+    expect(t.renderEvent(t.promptEvents.find((e) => e.id === "start")!)).not.toContain("completion recorded");
+  });
+
+  it("is not repeated on the start row when both rows are sent", () => {
+    const t = prompt([start(), failedRow("c-a")]);
+    expect(t.promptEvents.map((e) => e.id)).toEqual(["start", "done"]);
+    expect(t.renderEvent(t.promptEvents[0])).not.toContain("completion recorded");
   });
 });
 

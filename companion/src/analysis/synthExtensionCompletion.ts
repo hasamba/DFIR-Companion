@@ -18,7 +18,8 @@ import type { SelectionClass } from "./ai/synthSelectClass.js";
  * pair needs the same operation, full resource id and caller, an address on the start only, the
  * start address the completion names (#4014) when it names one, times that fit (isStartOf), one
  * candidate on each side, and a start graded at least as high. A FAILED completion is never paired:
- * nothing here proves the start row is its own call, and it must stay on its own row.
+ * it must stay on its own row. When the prompt cap leaves that row out, the start the importer matched
+ * it to states the failure instead (matchedFailures).
  */
 
 const lower = (s: string | undefined): string => (s ?? "").trim().toLowerCase();
@@ -57,14 +58,18 @@ function isStartOf(start: ForensicEvent, done: ForensicEvent): boolean {
 
 const STARTED_FROM_RE = /— call started from ([^\s,]+)/g;
 
+/** The start address the importer wrote on a completion it matched to a start by call id (#4014). */
+const namedAddress = (done: ForensicEvent): string | undefined =>
+  [...done.description.matchAll(STARTED_FROM_RE)].at(-1)?.[1];
+
 /** The start row's address is the one the completion's own words name, when they name one. */
 function fromNamedAddress(start: ForensicEvent, done: ForensicEvent): boolean {
-  const named = [...done.description.matchAll(STARTED_FROM_RE)].at(-1)?.[1];
+  const named = namedAddress(done);
   return !named || named === start.canonical?.network?.source?.address;
 }
 
-/** Completion row id -> its start row, for every unambiguous pair in `events`. */
-export function pairExtensionCompletions(events: readonly ForensicEvent[]): Map<string, ForensicEvent> {
+/** The extension-write rows of `events`, grouped by operation, target and caller. */
+function rowsByWrite(events: readonly ForensicEvent[]): ForensicEvent[][] {
   const byKey = new Map<string, ForensicEvent[]>();
   for (const e of events) {
     const key = writeKey(e);
@@ -73,8 +78,33 @@ export function pairExtensionCompletions(events: readonly ForensicEvent[]): Map<
     if (list) list.push(e);
     else byKey.set(key, [e]);
   }
+  return [...byKey.values()];
+}
+
+/**
+ * Start row id -> the latest FAILED completion the importer matched to it (it names that address),
+ * when exactly one start row fits. It never moves a seat: the caller tags the start with it only
+ * when the failed row itself is not sent.
+ */
+export function matchedFailures(events: readonly ForensicEvent[]): Map<string, ForensicEvent> {
+  const failures = new Map<string, ForensicEvent>();
+  for (const rows of rowsByWrite(events)) {
+    const starts = rows.filter(hasAddress);
+    for (const done of rows) {
+      if (hasAddress(done) || done.canonical?.event?.outcome !== "failure" || !namedAddress(done)) continue;
+      const from = starts.filter((s) => isStartOf(s, done) && fromNamedAddress(s, done));
+      if (from.length !== 1) continue;
+      const known = failures.get(from[0].id);
+      if (!known || endOf(known) < endOf(done)) failures.set(from[0].id, done);
+    }
+  }
+  return failures;
+}
+
+/** Completion row id -> its start row, for every unambiguous pair in `events`. */
+export function pairExtensionCompletions(events: readonly ForensicEvent[]): Map<string, ForensicEvent> {
   const pairs = new Map<string, ForensicEvent>();
-  for (const rows of byKey.values()) {
+  for (const rows of rowsByWrite(events)) {
     const starts = rows.filter(hasAddress);
     const found = rows
       .filter((e) => !hasAddress(e))
