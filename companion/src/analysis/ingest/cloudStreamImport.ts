@@ -62,9 +62,8 @@ import {
 import { streamSprayRows } from "./cloudStreamSpray.js";
 import { precursorPromotionNote, promoteCrossUploadPrecursors } from "./cloudPrecursorPromote.js";
 import { mfaFatigueRows } from "./mfaFatigueRows.js";
-import { fatigueEventId } from "../mfaFatigue.js";
 import { mfaSkipRows } from "./mfaSkipRows.js";
-import { mfaSkipEventId } from "../namedLocationMfaSkip.js";
+import { signInEpisodeId, signInAfterFailuresRows } from "./signInAfterFailuresRows.js";
 import { resolveStreamIocLinks } from "./cloudStreamIocLinks.js";
 import type { CoverageAccessUnknown } from "../cloudCoverage.js";
 
@@ -304,10 +303,16 @@ async function finish(
             : null,
         })
       : [];
-  const events = [
-    ...finished.events,
-    ...applySeverityFloor([...summaries, ...spray.events, ...fatigue.events, ...skips], opts.minSeverity),
-  ];
+  // Sign-in after failures (#4010), over the same store and the same span.
+  const takeover =
+    provider.kind === "m365" && acc.observations.appended
+      ? await signInAfterFailuresRows(ctx, caseId, opts.idPrefix, [], {
+          earliest: acc.observations.earliest,
+          latest: acc.observations.latest,
+        })
+      : { events: [], truncated: false };
+  const derived = [...summaries, ...spray.events, ...fatigue.events, ...skips, ...takeover.events];
+  const events = [...finished.events, ...applySeverityFloor(derived, opts.minSeverity)];
   const disclosure = buildCloudStreamDisclosure({
     kind: provider.kind,
     format: stats.format,
@@ -365,7 +370,7 @@ async function finish(
   opts.debug?.counts({ total: stats.records, kept: events.length }); // the import's row count (#2790)
   const forensicEvents = withArtifactHash(events, stats.textHash).map((e, i) => ({
     ...e,
-    id: fatigueEventId(e) ?? mfaSkipEventId(e) ?? `${opts.idPrefix}e${i + 1}`, // stable ids (#2306, #4011)
+    id: signInEpisodeId(e) ?? `${opts.idPrefix}e${i + 1}`, // stable ids (#2306, #4011)
     sources: e.sources?.length ? e.sources : [provider.source],
   }));
   // Each IOC links to the forensic rows that produced it, as the whole-file path does (#2543).
