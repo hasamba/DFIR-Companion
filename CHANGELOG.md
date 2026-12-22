@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Defender for Cloud alerts keep their name and VM** — Azure Activity Log alert rows import as their own High or Medium events, and a rejected Run Command keeps its script text (closes #4006)
+
 ### Added
 - **Sign-in after failures or an MFA block is High** — an interactive Entra or UAL sign-in that follows 3+ failures or an MFA block on the account within 24 hours, from another address or client, gets its own High row naming them, across uploads (closes #4010)
 - **Conditional Access named locations** — adding or widening a trusted location is Medium, addresses inside a location are labelled with its name and trusted flag on rows and in the AI prompt, and a sign-in that skips MFA through a trusted location after an MFA block is High (closes #4011)
