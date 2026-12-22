@@ -278,3 +278,25 @@ describe("other flat exports are routed as before (#4023)", () => {
     expect(adaptM365ExportRow(userRow).ResourceId).toBe(userRow.ResourceId);
   });
 });
+
+// #4023 review: a projected ResultType must not turn Graph request rows into sign-ins.
+describe("Graph request rows with a ResultType column (#4023)", () => {
+  const request = {
+    TimeGenerated: AT,
+    ResultType: "0",
+    AppId: APP,
+    ServicePrincipalId: SP,
+    RequestMethod: "GET",
+    RequestUri: "https://graph.microsoft.com/v1.0/users",
+    ResponseStatusCode: "200",
+    Type: "MicrosoftGraphActivityLogs",
+  };
+
+  it.each(FORMATS)("routes to the Graph importer as %s", (_format, file, write) => {
+    expect(detectImportKind(file, write([request]))).toBe("graph");
+  });
+
+  it("is not adapted as a sign-in", () => {
+    expect(adaptM365ExportRow(request)).toBe(request);
+  });
+});

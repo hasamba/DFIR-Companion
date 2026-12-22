@@ -9,7 +9,7 @@
 // JSON — are pinned in tests/analysis/cloudExportDetect.test.ts.
 
 import { getCI } from "./siemFieldPick.js";
-import { isGraphActivityCsv } from "./graphActivityRecord.js";
+import { isGraphActivityCsv, isGraphActivityRecord } from "./graphActivityRecord.js";
 
 type Row = Record<string, unknown>;
 
@@ -41,10 +41,12 @@ export function isLogAnalyticsAudit(s: Row): boolean {
 
 /**
  * A flat AADServicePrincipalSignInLogs / AADManagedIdentitySignInLogs row (#4023): no user, so the
- * user sign-in signature misses it.
+ * user sign-in signature misses it. A Graph request row has the same identity columns and can
+ * project a ResultType, so the Graph request signature wins.
  */
 export function isLogAnalyticsWorkloadSignIn(s: Row): boolean {
   return (
+    !isGraphActivityRecord(s) &&
     !present(s, "UserPrincipalName") &&
     present(s, "ResultType") &&
     present(s, "AppId") &&
@@ -70,7 +72,8 @@ function m365ExportCsv(h: Set<string>): boolean {
     // Log Analytics SigninLogs / AADNonInteractiveUserSignInLogs
     (all(h, "resulttype", "userprincipalname") && any(h, "appdisplayname", "conditionalaccessstatus")) ||
     // Log Analytics service principal / managed identity sign-ins (#4023): no user column
-    (!h.has("userprincipalname") &&
+    (!isGraphActivityCsv(h) &&
+      !h.has("userprincipalname") &&
       all(h, "resulttype", "appid", "timegenerated") &&
       any(h, "serviceprincipalid", "serviceprincipalname")) ||
     // Log Analytics AuditLogs
