@@ -2892,6 +2892,27 @@ is above Low, a sign-in imported before the audit log is not in the forensic tim
 raised. Audit and sign-in rows imported by an older version are not joined; import the files into a
 new case to get the grade.
 
+### Conditional Access named locations
+
+A named location with "trusted" set usually exempts its addresses from MFA. The Entra audit log
+records each change to one, with its IP ranges, in both export shapes (#4011).
+
+- **The change is graded.** Adding a trusted location, making one trusted or widening one is
+  **Medium** (T1556.009). Any other add, update or delete is Low. Country locations hold no address
+  and are not read.
+- **Addresses are labelled.** A forensic row whose source or destination address is inside a range
+  ends with `[named location: 203.0.113.20 (trusted named location "branch egress")]`, and the AI
+  reads the same text. The label follows the definition in force at the row's time. Upload order
+  does not matter for the forensic timeline; a super-timeline row imported before the audit log
+  keeps its old text.
+- **MFA skipped through a trusted location** — **High**. An account is stopped at MFA from an address
+  outside a trusted location and, within 4 hours, signs in from inside it with no MFA step. It is
+  one extra row that names both sign-ins. It stays quiet when the sign-in records a completed MFA
+  step, or when the blocked address completed MFA afterwards.
+
+Only changes present in the audit export are known. A location defined before the export's window,
+and never changed inside it, gets no label.
+
 ### Mailbox access and forwarding: what one record says
 
 A mailbox compromise leaves Unified Audit Log records of the Exchange workload: an inbox rule

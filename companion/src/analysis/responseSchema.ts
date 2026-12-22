@@ -98,6 +98,12 @@ function isReservedFindingId(id: string): boolean {
   );
 }
 
+const namedLocationDefSchema = z.object({
+  name: z.string(),
+  trusted: z.boolean(),
+  cidrs: z.array(z.string()),
+});
+
 const MAX_CONFIDENCE_REASON = 500;
 
 export const deltaSchema = z.object({
@@ -205,6 +211,17 @@ export const deltaSchema = z.object({
   // never the model (stripped in stripAiExtractedFrom).
   principalNames: z
     .array(z.object({ id: z.string().min(1), names: z.array(z.string().min(1)).min(1) }))
+    .optional(),
+  // Named locations an Entra audit import read (#4011) — deterministic importers only, like the above.
+  namedLocations: z
+    .array(
+      z.object({
+        key: z.string().min(1),
+        at: z.string(),
+        before: namedLocationDefSchema.nullable().optional(),
+        after: namedLocationDefSchema.nullable().optional(),
+      }),
+    )
     .optional(),
   // Real incident events with their actual timestamps, extracted from the evidence.
   forensicEvents: z
@@ -642,7 +659,13 @@ export function citesEvents(delta: AnalysisDelta): boolean {
 // their delta objects field-by-field and set extractedFrom themselves via resolveExtractedFrom).
 export function stripAiExtractedFrom(delta: AnalysisDelta): AnalysisDelta {
   // #1495/#2490: a model never asserts a rename, a collector or a principal's name.
-  const { hostRenames: _renames, collectorHostnames: _collectors, principalNames: _names, ...rest } = delta;
+  const {
+    hostRenames: _renames,
+    collectorHostnames: _collectors,
+    principalNames: _names,
+    namedLocations: _locations,
+    ...rest
+  } = delta;
   return {
     ...rest,
     // #1266: `provenance` is stripped with it. A model can neither MARK an IOC (a false "weak

@@ -63,6 +63,8 @@ import { streamSprayRows } from "./cloudStreamSpray.js";
 import { precursorPromotionNote, promoteCrossUploadPrecursors } from "./cloudPrecursorPromote.js";
 import { mfaFatigueRows } from "./mfaFatigueRows.js";
 import { fatigueEventId } from "../mfaFatigue.js";
+import { mfaSkipRows } from "./mfaSkipRows.js";
+import { mfaSkipEventId } from "../namedLocationMfaSkip.js";
 import { resolveStreamIocLinks } from "./cloudStreamIocLinks.js";
 import type { CoverageAccessUnknown } from "../cloudCoverage.js";
 
@@ -292,9 +294,19 @@ async function finish(
           latest: acc.observations.latest,
         })
       : { events: [], truncated: false };
+  const skips =
+    provider.kind === "m365"
+      ? await mfaSkipRows(ctx, caseId, opts.idPrefix, {
+          own: [],
+          stated: acc.namedLocations,
+          span: acc.observations.appended
+            ? { earliest: acc.observations.earliest, latest: acc.observations.latest }
+            : null,
+        })
+      : [];
   const events = [
     ...finished.events,
-    ...applySeverityFloor([...summaries, ...spray.events, ...fatigue.events], opts.minSeverity),
+    ...applySeverityFloor([...summaries, ...spray.events, ...fatigue.events, ...skips], opts.minSeverity),
   ];
   const disclosure = buildCloudStreamDisclosure({
     kind: provider.kind,
@@ -332,7 +344,13 @@ async function finish(
     caseId,
     acc.precursors,
   );
-  if (!events.length && !promoted.events.length && !acc.iocs.size && !acc.principalNames.length) {
+  if (
+    !events.length &&
+    !promoted.events.length &&
+    !acc.iocs.size &&
+    !acc.principalNames.length &&
+    !acc.namedLocations.length
+  ) {
     const detail = [...clauses, undated.slice(2)].filter(Boolean).join("; ");
     if (opts.batch) {
       opts.debug?.counts({ total: stats.records, kept: 0 });
@@ -347,7 +365,7 @@ async function finish(
   opts.debug?.counts({ total: stats.records, kept: events.length }); // the import's row count (#2790)
   const forensicEvents = withArtifactHash(events, stats.textHash).map((e, i) => ({
     ...e,
-    id: fatigueEventId(e) ?? `${opts.idPrefix}e${i + 1}`, // stable fatigue id (#2306)
+    id: fatigueEventId(e) ?? mfaSkipEventId(e) ?? `${opts.idPrefix}e${i + 1}`, // stable ids (#2306, #4011)
     sources: e.sources?.length ? e.sources : [provider.source],
   }));
   // Each IOC links to the forensic rows that produced it, as the whole-file path does (#2543).
@@ -374,6 +392,7 @@ async function finish(
       precursorPromotionNote(promoted),
     summary: "",
     ...(acc.principalNames.length ? { principalNames: acc.principalNames } : {}),
+    ...(acc.namedLocations.length ? { namedLocations: acc.namedLocations } : {}),
   });
   opts.batch?.deltaRows(forensicEvents.length + promoted.events.length);
   // commitDelta checks the signal INSIDE the lock: a cancel that lands while the import waits for

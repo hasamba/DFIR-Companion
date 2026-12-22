@@ -83,6 +83,7 @@ export const DERIVED_NOTE_NAMES: readonly string[] = [
   "lab-setup",
   "look-alike account",
   "bidi masquerade",
+  "named location", // namedLocationCarry.ts (#4011): the location an address falls in
 ];
 
 /**
