@@ -12,7 +12,8 @@ import { toImportBaseline, type ImportBaseline } from "../analysis/importBaselin
 import { gradeCapsScoped } from "./importSettleCap.js";
 import { flagLookalikeCandidates } from "./importSettleLookalike.js";
 import { gradeDeletionHandles } from "./importSettleDeletion.js";
-import { nameCallersScoped } from "./importSettleNames.js";
+import { nameCallersScoped, labelAddressesScoped } from "./importSettleNames.js";
+import { namedLocationLedgerChanged } from "../analysis/namedLocations.js";
 import { principalLedgerChanged } from "../analysis/principalNames.js";
 import { runUnlocked, settleScope, type RunExclusive } from "./importSettleRows.js";
 import {
@@ -317,6 +318,11 @@ export async function settleForensicImport(
       }),
     );
     changed ||= named > 0;
+    const locationsChanged = namedLocationLedgerChanged(baseline.overview, ledger);
+    const labelled = locationsChanged
+      ? await lock(caseId, () => labelAddressesScoped(store, caseId, ledger))
+      : 0;
+    changed ||= labelled > 0;
     // #1874: from the rows that can change it, not a keyed read of the whole timeline (importSettleDiff.ts).
     const { timelineDiff, forensicCount } = await settleTimelineDiff(store, caseId, baseline);
     debug(
@@ -344,7 +350,8 @@ export async function settleForensicImport(
       addedEvents,
       forensicCount,
       ...(demoted.state ? { state: demoted.state } : {}),
-      ...(namesChanged ? { principalNamesChanged: true } : {}),
+      // Either ledger: an upload that only taught one must still be undoable.
+      ...(namesChanged || locationsChanged ? { principalNamesChanged: true } : {}),
     };
   } catch (err) {
     throw new SettleAfterGradingError(err);

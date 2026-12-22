@@ -31,6 +31,7 @@ import { isLabProduced, PROMOTED_MARKER } from "../labIntel.js";
 import { stateEventResolver } from "../eventAliasLookup.js";
 import { promotionOutcome, type PromotionOutcome } from "./promotionOutcome.js";
 import { principalNameCarrier } from "../principalNameCarry.js";
+import { namedAddressCarrier } from "../namedLocationCarry.js";
 
 /**
  * Whole-timeline sources. Plaso arrives already normalised into timeline rows, and
@@ -275,11 +276,12 @@ function stampPromoted(
   // A promoted Azure row shows its caller's name like every other one (#2490): the super-timeline
   // copy keeps the raw id, so the name is applied here, from the case's ledger.
   const name = principalNameCarrier(merged);
+  const label = namedAddressCarrier(merged); // the location label likewise (#4011)
   let state: InvestigationState = {
     ...merged,
     forensicTimeline: merged.forensicTimeline.map((e) => {
       if (!promotedIds.has(e.id)) return e;
-      const named = name(e);
+      const named = label(name(e));
       return named.promotedAt ? named : { ...named, promotedAt: importedAt };
     }),
   };
