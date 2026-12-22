@@ -10,6 +10,8 @@ import { keepAnalystEdits } from "./importUndoKeepAnalyst.js";
 import { carryHostRenames, renameLedgerChanged, type RenameLedger } from "./hostRenameCarry.js";
 import { principalLedgerChanged } from "./principalNames.js";
 import { nameCallers } from "./principalNameCarry.js";
+import { namedLocationLedgerChanged } from "./namedLocations.js";
+import { labelNamedAddresses } from "./namedLocationCarry.js";
 
 // Per-case UNDO / REDO of imports (#76). A single import can flood the dashboard — it grows the
 // forensic timeline + IOCs, and the synthesis that follows rewrites the findings / MITRE / attacker
@@ -581,7 +583,8 @@ function followLedger(before: InvestigationState, restored: InvestigationState):
   const rehomed = renameLedgerChanged(before, restored)
     ? carryHostRenames(restored, { evenWithoutLedger: true }).state
     : restored;
-  return principalLedgerChanged(before, rehomed) ? nameCallers(rehomed).state : rehomed;
+  const named = principalLedgerChanged(before, rehomed) ? nameCallers(rehomed).state : rehomed;
+  return namedLocationLedgerChanged(before, named) ? labelNamedAddresses(named) : named;
 }
 
 // Non-fatal, like settle's own super re-home: the restore is already committed. A throw may follow a
