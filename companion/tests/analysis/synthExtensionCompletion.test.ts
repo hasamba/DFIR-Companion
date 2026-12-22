@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { parseCloudActivity } from "../../src/analysis/cloudActivityImport.js";
 import { createTimelineSelection } from "../../src/analysis/ai/synthesisPromptEvents.js";
-import { pairExtensionCompletions } from "../../src/analysis/synthExtensionCompletion.js";
+import { pairExtensionCompletions, seatStartRows } from "../../src/analysis/synthExtensionCompletion.js";
+import { emptyCounts } from "../../src/analysis/ai/synthSelectClass.js";
 import { emptyState, type ForensicEvent, type Severity } from "../../src/analysis/stateTypes.js";
 
 // #4009: the Activity Log writes one VM extension write as a start row (caller address) and a later
@@ -125,6 +126,29 @@ describe("the prompt sends the start row of an extension write (#4009)", () => {
   });
 });
 
+describe("seatStartRows (#4009)", () => {
+  const selection = (events: ForensicEvent[]) => ({
+    events,
+    classOf: new Map(events.map((e) => [e.id, "burst" as const])),
+    counts: { ...emptyCounts(), burst: events.length },
+    omitted: 5,
+  });
+  const pairs = () => new Map([["done", start()]]);
+
+  it("gives a seated completion's seat to its start", () => {
+    const out = seatStartRows(selection([done()]), pairs());
+    expect(out.events.map((e) => e.id)).toEqual(["start"]);
+    expect([...out.classOf]).toEqual([["start", "burst"]]);
+    expect([out.counts.burst, out.omitted]).toEqual([1, 5]);
+  });
+
+  it("drops the completion when the start is already seated", () => {
+    const out = seatStartRows(selection([start(), done()]), pairs());
+    expect(out.events.map((e) => e.id)).toEqual(["start"]);
+    expect([out.counts.burst, out.omitted]).toEqual([1, 6]);
+  });
+});
+
 describe("pairExtensionCompletions (#4009)", () => {
   const paired = (...events: ForensicEvent[]): string[] => [...pairExtensionCompletions(events).keys()];
 
@@ -146,9 +170,30 @@ describe("pairExtensionCompletions (#4009)", () => {
     expect(paired(start(), done(), again)).toEqual([]);
   });
 
-  it("never drops a row graded above its start, or an aggregate of several completions", () => {
+  it("never drops a row graded above its start", () => {
     expect(paired({ ...start(), severity: "Low" }, done())).toEqual([]);
-    expect(paired(start(), { ...done(), count: 3 })).toEqual([]);
+  });
+
+  it("pairs an aggregated completion only when all of it is inside the window", () => {
+    const span = (endTimestamp: string): ForensicEvent => ({ ...done(), count: 2, endTimestamp });
+    expect(paired(start(), span("2026-04-02T01:30:00Z"))).toEqual(["done"]);
+    expect(paired(start(), span("2026-04-02T05:00:00Z"))).toEqual([]);
+  });
+
+  it("pairs the rows one upload of a whole call writes", () => {
+    const call = [
+      record({ time: START, ip: "203.0.113.9" }),
+      record({ time: "2026-04-01T23:45:02Z", ip: "203.0.113.9", status: "Accepted" }),
+      record({ time: DONE, status: "Succeeded" }),
+    ];
+    const rows = parseCloudActivity(JSON.stringify(call)).events.map((row, i) => ({
+      ...row,
+      id: `row${i}`,
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+    }));
+    expect(rows).toHaveLength(2);
+    expect(paired(...rows)).toHaveLength(1);
   });
 
   it("leaves other operations alone", () => {

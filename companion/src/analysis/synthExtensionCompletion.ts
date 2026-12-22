@@ -16,8 +16,8 @@ import type { SelectionClass } from "./ai/synthSelectClass.js";
  *
  * CONSERVATIVE, like synthExportCopies.ts: the canonical envelope carries no correlation id, so a
  * pair needs the same operation, full resource id and caller, an address on the start only, the
- * completion at most COMPLETION_WINDOW_MS after it, one candidate on each side, a single (not
- * aggregated) completion, and a start graded at least as high.
+ * whole completion row (its records can aggregate) within COMPLETION_WINDOW_MS after it, one
+ * candidate on each side, and a start graded at least as high.
  */
 
 /** An extension may run for 90 minutes before Azure times it out; the rest is slack. */
@@ -39,9 +39,11 @@ function writeKey(e: ForensicEvent): string | null {
 
 const hasAddress = (e: ForensicEvent): boolean => !!e.canonical?.network?.source?.address;
 
+const endOf = (e: ForensicEvent): string => e.endTimestamp || e.timestamp;
+
 function isStartOf(start: ForensicEvent, done: ForensicEvent): boolean {
-  const gap = Date.parse(done.timestamp) - Date.parse(start.timestamp);
-  return gap >= 0 && gap <= COMPLETION_WINDOW_MS;
+  const from = Date.parse(start.timestamp);
+  return Date.parse(done.timestamp) >= from && Date.parse(endOf(done)) - from <= COMPLETION_WINDOW_MS;
 }
 
 /** Completion row id -> its start row, for every unambiguous pair in `events`. */
@@ -62,7 +64,7 @@ export function pairExtensionCompletions(events: readonly ForensicEvent[]): Map<
       .map((done) => ({ done, from: starts.filter((s) => isStartOf(s, done)) }));
     for (const { done, from } of found) {
       const [start] = from;
-      if (from.length !== 1 || (done.count ?? 1) > 1 || sevRank(start) > sevRank(done)) continue;
+      if (from.length !== 1 || sevRank(start) > sevRank(done)) continue;
       if (found.filter((f) => f.from.includes(start)).length === 1) pairs.set(done.id, start);
     }
   }
@@ -117,5 +119,5 @@ export function seatStartRows<T extends Selected>(
 export function completionTag(done: ForensicEvent | undefined): string {
   if (!done) return "";
   const outcome = done.canonical?.event?.outcome;
-  return `completion recorded ${done.timestamp}${outcome ? `: ${outcome}` : ""}`;
+  return `completion recorded ${endOf(done)}${outcome ? `: ${outcome}` : ""}`;
 }
