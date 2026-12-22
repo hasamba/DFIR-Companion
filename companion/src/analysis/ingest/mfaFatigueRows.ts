@@ -37,13 +37,17 @@ export interface FatigueResult {
 const relevant = (o: StoredAuthObservation): boolean =>
   o.importer === "m365" && (o.outcome === "success" || isFatiguePrompt(o));
 
-/** The span of these observations' evidence time, or null when none carries a readable time. */
+/**
+ * The span of these observations' evidence time, or null when none carries a readable time. UAL logon
+ * copies (#4010) are not part of it: the passes that use this span never read them.
+ */
 export function fatigueSpan(
-  observations: ReadonlyArray<Pick<StoredAuthObservation, "timestamp">>,
+  observations: ReadonlyArray<Pick<StoredAuthObservation, "timestamp"> & { importer?: string }>,
 ): FatigueSpan | null {
   let earliest = "";
   let latest = "";
-  for (const { timestamp } of observations) {
+  for (const { timestamp, importer } of observations) {
+    if (importer === "m365-ual") continue;
     if (!Number.isFinite(Date.parse(timestamp))) continue;
     if (!earliest || timestamp < earliest) earliest = timestamp;
     if (timestamp > latest) latest = timestamp;
@@ -68,7 +72,8 @@ async function readSpan(
   let after: AuthObservationCursor | undefined;
   for (;;) {
     const page = await store.queryPage(caseId, { since, until, after, limit: PAGE });
-    read += page.observations.length;
+    // UAL logon copies (#4010) are never read here, so they do not count against the cap.
+    read += page.observations.filter((o) => o.importer !== "m365-ual").length;
     observations.push(...page.observations.filter(relevant));
     if (!page.next) return { observations, truncated: false };
     if (read >= AUTH_OBSERVATION_QUERY_MAX) return { observations, truncated: true };

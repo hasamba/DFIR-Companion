@@ -44,7 +44,7 @@ export interface StoredAuthObservation {
   hostOrTenant: string;
   outcome: AuthObservationOutcome;
   locator: string; // this observation's own raw-record locator, from its own upload
-  importer: string; // "ecar" | "m365"
+  importer: string; // "ecar" | "m365" | "m365-ual" (UAL logons, #4010: never a spray attempt)
   importBatch: string; // the importing call's own opts.idPrefix
   // Sign-in detail (#2301), set by importers that read it (m365Import.ts via signInObservation.ts).
   resultCode?: string;
@@ -56,6 +56,9 @@ export interface StoredAuthObservation {
   sessionId?: string;
   correlationId?: string;
   app?: string;
+  // #4010: set since sign-in-after-failures detection. A row stored before it says neither.
+  userAgent?: string; // as the row shows it (shownUserAgent)
+  interactive?: boolean; // false only when the record says non-interactive
   recordId?: string; // the record's cloud identity key (cloudRecordIdentity.ts)
 }
 

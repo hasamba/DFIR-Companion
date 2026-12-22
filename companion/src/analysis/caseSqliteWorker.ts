@@ -481,7 +481,9 @@ function queryAuthObservationsWindow(dbPath, sinceMs, limit, sprayOnly) {
     const boundedLimit = Math.max(0, Math.min(200000, Math.floor(limit)));
     // #2301: the spray reader's predicate runs BEFORE the cap, so newer MFA rows never crowd out failures.
     const spray = sprayOnly ? " AND json_extract(payload, '$.outcome') IN ('failed','success') " +
-      "AND coalesce(json_extract(payload, '$.sourceIp'), '')<>''" : "";
+      "AND coalesce(json_extract(payload, '$.sourceIp'), '')<>'' " +
+      // #4010: UAL logon copies are stored for sign-in-after-failures only, never counted as attempts.
+      "AND coalesce(json_extract(payload, '$.importer'), '')<>'m365-ual'" : "";
     const countRow = db.prepare(
       "SELECT count(*) AS n FROM entities WHERE kind='authObservation' AND timestamp_ms>=?" + spray
     ).get(sinceMs);

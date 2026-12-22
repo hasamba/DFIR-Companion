@@ -10,6 +10,7 @@
 
 import { getCI, getPath, isObject, str } from "./siemFieldPick.js";
 import { normalizeTime } from "./siemImport.js";
+import { readEntraSignIn, shownUserAgent } from "./ualLogon.js";
 import type { SprayOutcome } from "./passwordSprayFanout.js";
 import type { AuthObservationOutcome, MfaDetail, StoredAuthObservation } from "./authObservationStore.js";
 
@@ -105,6 +106,8 @@ export function signInObservation(i: SignInObservationInput): Omit<StoredAuthObs
     sessionId: text(i.rec, "sessionId") || undefined,
     correlationId: text(i.rec, "correlationId") || undefined,
     app: text(i.rec, "appDisplayName") || undefined,
+    userAgent: shownUserAgent(text(i.rec, "userAgent")) || undefined,
+    interactive: readEntraSignIn(i.rec).interactive,
     recordId: i.recordId,
   };
   return {
