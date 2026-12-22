@@ -2,6 +2,7 @@
 // reads the case's forensic rows, its super-timeline rows and the stored import files, and writes
 // nothing. The pure diff is analysis/sigmaRegrade.ts.
 
+import { withoutAttackerRaise } from "../analysis/attackerAddressRaise.js";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
@@ -99,7 +100,7 @@ function addRow(
   const file = storedFileOf(e, files) ?? MISSING;
   const group = groups.get(file) ?? { importer, rows: new Map<string, StoredRow>() };
   groups.set(file, group);
-  group.rows.set(e.id, { ...group.rows.get(e.id), [copy]: e });
+  group.rows.set(e.id, { ...group.rows.get(e.id), [copy]: withoutAttackerRaise(e) }); // #4029: own grade
 }
 
 async function fileInput(

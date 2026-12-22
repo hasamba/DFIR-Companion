@@ -107,8 +107,6 @@ export interface Preliminary {
   graphBulk?: GraphBulkReadCounter;
   /** Entra app sign-ins (#4008): where each application signed in from, over the whole file. */
   spHistory?: SpSignInHistory;
-  /** Addresses the case labels `attacker` (#4008). */
-  attackerAddresses?: ReadonlySet<string>;
   /** Azure Activity / Key Vault (#3827): where each identity called from, over the whole file. */
   azureHistory?: AzureUploadHistory;
 }
@@ -201,7 +199,6 @@ const m365: StreamProvider = {
       recordIndexBase: ctx.base,
       resolver: pre.resolver,
       spHistory: pre.spHistory,
-      attackerAddresses: pre.attackerAddresses,
       sigma: ctx.sigma,
       debug: ctx.debug,
       rowsOnly: true,

@@ -7,6 +7,15 @@
  * source string and appends the PRAGMA that stamps SCHEMA_VERSION, so bumping the version stays
  * next to the migrations that care about it.
  */
+// #4029: a forensic row the attacker-address raise marked, or one an old #4008 import stamp still marks.
+// A text test on the key, not json_extract: evidence text cannot hold it (JSON escapes its quotes), and
+// it runs on every row write. The worker's read states this same text, or the partial index is unusable.
+export const ATTACKER_RAISE_WHERE =
+  "kind='forensicTimeline' AND (instr(payload, '\"attackerRaise\":') > 0 OR instr(payload, '\"attackerLabelled\":true') > 0)";
+
+/** The marked rows, from their partial index alone (caseSqliteWorkerGrade.ts). */
+export const ATTACKER_MARKED_SQL = `SELECT row_id, ordinal FROM entities INDEXED BY entities_attacker_raise_idx WHERE ${ATTACKER_RAISE_WHERE}`;
+
 // A written row's facts are dropped and the row queued under the next sequence number.
 const FACTS_REQUEUE =
   "UPDATE row_facts_seq SET n = n + 1 WHERE id = 1; DELETE FROM row_facts WHERE row_id = new.row_id; " +
@@ -162,6 +171,8 @@ export const CASE_SQLITE_SCHEMA_SQL =
   "CREATE TABLE IF NOT EXISTS import_grade_arm (token TEXT PRIMARY KEY, mode TEXT NOT NULL);" +
   "CREATE INDEX IF NOT EXISTS entities_grade_pending_idx ON entities(entity_id) " +
   "WHERE kind='forensicTimeline' AND json_extract(payload, '$.gradePending') IS NOT NULL;" +
+  // #4029: the rows the attacker-address raise marked, and the rows an old #4008 stamp still marks.
+  `CREATE INDEX IF NOT EXISTS entities_attacker_raise_idx ON entities(entity_id) WHERE ${ATTACKER_RAISE_WHERE};` +
   "CREATE TRIGGER IF NOT EXISTS entities_journal_update BEFORE UPDATE OF payload ON entities " +
   "WHEN old.kind = 'forensicTimeline' AND EXISTS (SELECT 1 FROM import_journal_arm) BEGIN " +
   "INSERT OR IGNORE INTO import_journal(row_id, entity_id, payload) VALUES (old.row_id, old.entity_id, old.payload); END;" +

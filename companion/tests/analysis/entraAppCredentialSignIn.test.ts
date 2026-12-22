@@ -1,3 +1,4 @@
+import { withAttackerRaise } from "../../src/analysis/attackerAddressRaise.js";
 import { describe, it, expect } from "vitest";
 import { parseM365Audit } from "../../src/analysis/m365Import.js";
 import { raiseAppCredentialSignIns } from "../../src/analysis/entraAppCredentialSignIn.js";
@@ -71,10 +72,9 @@ const baseline = () => signIn("2024-04-20T09:00:00Z", USUAL, { servicePrincipalC
 
 let ids = 0;
 /** One upload, parsed as the importer parses it, rows as the merge would hold them. */
-function upload(records: unknown[], attackers?: string[]): ForensicEvent[] {
+function upload(records: unknown[]): ForensicEvent[] {
   const parsed = parseM365Audit(JSON.stringify(records), {
     aggregate: false,
-    ...(attackers ? { attackerAddresses: new Set(attackers) } : {}),
   });
   return parsed.events.map((e) => ({
     ...e,
@@ -158,9 +158,10 @@ describe("new credential sign-in (#4008)", () => {
     expect(events.filter((e) => e.canonical?.entraCredentialAdd).every(mergeLoadAlways)).toBe(true);
   });
 
-  it("is High when the analyst labelled the address attacker, or intel calls it malicious", () => {
+  it("is High when intel calls the address malicious; the label raise lies on top of its own Medium (#4029)", () => {
     const records = [addRecord(), baseline(), signIn("2024-05-01T10:05:00Z", NEW)];
-    expect(signInFrom(chain(upload(records, [NEW])), NEW).severity).toBe("High");
+    const labelled = withAttackerRaise(signInFrom(chain(upload(records)), NEW), new Set([NEW]));
+    expect(labelled).toMatchObject({ severity: "High", attackerRaise: { from: "Medium", address: NEW } });
     expect(signInFrom(chain(upload(records), [maliciousIoc(NEW)]), NEW).severity).toBe("High");
     const later = chain(chain(upload(records)), [maliciousIoc(NEW)]);
     expect(signInFrom(later, NEW).severity).toBe("High");

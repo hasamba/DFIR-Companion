@@ -1,3 +1,4 @@
+import { withoutAttackerRaise } from "../analysis/attackerAddressRaise.js";
 import { randomUUID } from "node:crypto";
 import type { ForensicEvent, InvestigationState } from "../analysis/stateTypes.js";
 import type { SuperEviction, SuperRelinkCandidate } from "../analysis/superTimelineStore.js";
@@ -261,7 +262,7 @@ export async function dualWriteAndTagPaged(
       deps.stateStore.forensicRowsById(caseId, pageIds),
     );
     const held = new Set(page.filter((r) => isHeldGrade(r.event)).map((r) => r.event.id));
-    const events = page.map((r) => withoutGradePending(r.event));
+    const events = page.map((r) => withoutAttackerRaise(withoutGradePending(r.event)));
     if (!events.length) continue;
     try {
       if (superStore.appendReporting) {

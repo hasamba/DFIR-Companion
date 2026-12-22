@@ -84,6 +84,7 @@ export const DERIVED_NOTE_NAMES: readonly string[] = [
   "look-alike account",
   "bidi masquerade",
   "named location", // namedLocationCarry.ts (#4011): the location an address falls in
+  "attacker address", // attackerAddressRaise.ts (#4029): raised because the analyst labelled an address
 ];
 
 /**
@@ -136,6 +137,23 @@ export function appendDerivedNote(
   const base = rawBase.slice(0, baseMax).trimEnd();
   const body = neutraliseForgedNotes(note.trim());
   return [base, existing, `${marker} ${body}]`].filter(Boolean).join(" ").trim();
+}
+
+/**
+ * A note that is a reversible LAYER over the row (#4029), so nothing under it may be clipped or trimmed:
+ * appendLayerNote then removeLayerNote gives the description back character for character.
+ */
+export function appendLayerNote(description: string, marker: string, note: string): string {
+  const text = `${marker} ${neutraliseForgedNotes(note.trim())}]`;
+  return description ? `${description} ${text}` : text;
+}
+
+/** The description without that note (its last copy); unchanged when it does not hold it. */
+export function removeLayerNote(description: string, marker: string, note: string): string {
+  const text = `${marker} ${neutraliseForgedNotes(note.trim())}]`;
+  if (description === text) return "";
+  const at = description.lastIndexOf(` ${text}`);
+  return at < 0 ? description : description.slice(0, at) + description.slice(at + text.length + 1);
 }
 
 // ── Forged notes (#2574) ──────────────────────────────────────────────────────────────────────────

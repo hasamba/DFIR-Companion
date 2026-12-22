@@ -3,6 +3,7 @@ import type { ForensicEvent } from "./stateTypes.js";
 import type { MergeStoredRow } from "./caseSqliteWorkerMerge.js";
 import { storedForm, type StateStore } from "./stateStore.js";
 import { upgradeForensicEvent } from "./canonicalEvent.js";
+import { liftRaises, withoutAttackerRaise, type RaiseMarks } from "./attackerAddressRaise.js";
 import { correlateEventsTracked } from "./correlate.js";
 import { runTimelineChain } from "./stateMerge.js";
 import { correlationKeys } from "./mergeIndex.js";
@@ -55,9 +56,15 @@ export function cloudPassWork(events: readonly ForensicEvent[]): string | null {
 /** Past every stored ordinal: where the full merge appends a new event before sorting. */
 export const NEW_ROW_BASE = 2 ** 50;
 
-/** A stored forensic row as load() would hand it to the merge. */
+/** A stored forensic row as the merge works on it: with its own grade, any label raise off (#4029). */
 export function eventOf(row: MergeStoredRow): ForensicEvent {
-  return upgradeForensicEvent(JSON.parse(row.payload) as ForensicEvent);
+  return readBackPayload(row.payload);
+}
+
+/** The label raises of these stored rows, to lay back on what the merge makes of them (#4029). */
+export function raiseMarksOf(rows: Iterable<MergeStoredRow>): RaiseMarks {
+  const raised = [...rows].filter((r) => r.payload.includes('"attackerRaise":'));
+  return liftRaises(raised.map((r) => JSON.parse(r.payload) as ForensicEvent)).marks;
 }
 
 /** The event as the NEXT merge will read it back: its stored form, parsed and upgraded. */
@@ -67,7 +74,7 @@ export function readBack(e: ForensicEvent): ForensicEvent {
 
 /** readBack from the payload text a full save already made of the row (#3676: StateStore.saveFullForMerge). */
 export function readBackPayload(payload: string): ForensicEvent {
-  return upgradeForensicEvent(JSON.parse(payload) as ForensicEvent);
+  return withoutAttackerRaise(upgradeForensicEvent(JSON.parse(payload) as ForensicEvent));
 }
 
 /** byEventTime's key: the parsed time, or null (sorts last). */

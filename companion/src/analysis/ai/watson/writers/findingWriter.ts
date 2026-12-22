@@ -1,3 +1,6 @@
+import { withoutAttackerRaise } from "../../../attackerAddressRaise.js";
+import { readAttackerAddresses, reconcileRaises } from "../../../attackerRaiseMerge.js";
+import { IocAttributionStore } from "../../../iocAttributionStore.js";
 import type { ForensicRow } from "../../../forensicRows.js";
 import type { Finding, ForensicEvent, InvestigationState } from "../../../stateTypes.js";
 import { isWatsonEvent, isWatsonItem } from "../../../timeline/watsonItems.js";
@@ -113,7 +116,12 @@ async function apply(deps: WriterDeps, caseId: string, p: WatsonFindingProposal,
   const finding = finished && stored ? stored : written(p, ids, live.pasteLines, actor);
   const now = new Set(finding.relatedEventIds);
   // Writes: the new rows, the links on rows that already existed, then the finding.
-  await deps.stateStore.appendForensicEvents(caseId, created);
+  const labels = deps.cases && new IocAttributionStore(deps.cases);
+  const addresses = await readAttackerAddresses(labels, caseId);
+  await deps.stateStore.appendForensicEvents(
+    caseId,
+    addresses ? reconcileRaises(created, addresses) : created,
+  );
   await relink(
     deps,
     caseId,
@@ -188,7 +196,7 @@ function planCreatedRows(
   const remove: ForensicRow[] = [];
   const keep: string[] = [];
   for (const r of rows) {
-    const { event } = r;
+    const event = withoutAttackerRaise(r.event); // #4029: a label raise is not an edit of the row
     if (citedElsewhere(p, event, overview)) {
       keep.push(event.id);
       continue;

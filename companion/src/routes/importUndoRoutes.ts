@@ -6,6 +6,7 @@
 // position: a step whose checkpoint carries super-timeline rows (a Sigma re-grade) writes them back
 // through the super-timeline store and announces the change.
 
+import { resyncAttackerRows } from "./attackerRows.js";
 import type { Express, Request, Response } from "express";
 import {
   summarizeUndoStack,
@@ -69,7 +70,9 @@ export function registerImportUndoRoutes(app: Express, ctx: RouteContext): void 
       }
       options.onImportUndo?.(caseId);
       if (superChanged) options.onSuperTimeline?.(caseId);
-      if (next) options.onState?.(next);
+      // #4029: the restored rows carry the labels as they were then; bring them to the labels as they are.
+      const synced = await resyncAttackerRows(ctx, caseId);
+      if (next) options.onState?.(synced?.changed ? await options.stateStore.load(caseId) : next);
       return res.status(200).json(summary);
     } catch (err) {
       if (err instanceof CaseFrozenWhileWaitingError) return res.status(423).json({ error: err.message });

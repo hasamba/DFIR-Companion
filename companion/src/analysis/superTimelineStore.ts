@@ -23,16 +23,12 @@ import {
 } from "./superTimeline.js";
 import { eventMatchesExclude, eventMatchesSearch } from "./searchFilter.js";
 import { SET_ASIDE_NOTE_MARKERS, SET_ASIDE_REGISTRY_VERSION } from "./setAsideRows.js";
+import { withoutAttackerRaise } from "./attackerAddressRaise.js";
 import { upgradeForensicEvent } from "./canonicalEvent.js";
 import { openSuperEvictionHold, superEvictionsHeld } from "./superEvictionHold.js";
 import { searchPrefilterPlan, type SearchPrefilterPlan } from "./searchFoldPrefilter.js";
-import {
-  MAX_QUERY_PAGE,
-  candidateBatches,
-  searchPrefilterQuery,
-  superScanPages,
-  type RawSuperScanRow,
-} from "./superTimelineScan.js";
+import { MAX_QUERY_PAGE, candidateBatches, searchPrefilterQuery } from "./superTimelineScan.js";
+import { superScanPages, type RawSuperScanRow } from "./superTimelineScan.js";
 import type { OperationalMetricsStore, QueryIndex } from "./operationalMetrics.js";
 
 /** What the legacy migration skipped (#3185): which file, and a short reason with no file content. */
@@ -302,7 +298,7 @@ export class SuperTimelineStore {
     const result = await caseSqliteWorker.request<SuperAppendResult>({
       op: "appendSuper",
       dbPath: this.databasePath(caseId),
-      events: events.map(upgradeForensicEvent),
+      events: events.map(withoutAttackerRaise).map(upgradeForensicEvent), // #4029: own grades
       max: this.max,
       setAsideMarkers: SET_ASIDE_NOTE_MARKERS,
       relinkCandidates: asked,
@@ -374,7 +370,7 @@ export class SuperTimelineStore {
     return caseSqliteWorker.request<number>({
       op: "rehomeSuper",
       dbPath: this.databasePath(caseId),
-      events: events.map(upgradeForensicEvent),
+      events: events.map(withoutAttackerRaise).map(upgradeForensicEvent), // #4029: own grades
       setAsideMarkers: SET_ASIDE_NOTE_MARKERS,
     });
   }

@@ -9,6 +9,7 @@ import {
   upsertForensicEvents,
   type WindowContext,
 } from "./stateMerge.js";
+import { liftRaises, relayRaises } from "./attackerAddressRaise.js";
 import { timelinePasses } from "./timelineChain.js";
 import { clampOutlierYears } from "./timeYearClamp.js";
 import { FIXED_POINT_CLAMP, byIdLastWins, isFixedPoint } from "./incrementalMergeRows.js";
@@ -54,7 +55,8 @@ export async function mergeDeltaYielding(
 ): Promise<InvestigationState> {
   const delta = prepareIncoming(state, incoming, ctx);
   const { iocs, remapIocRefs, excludedRefsFor } = mergeIocs(state.iocs, delta, ctx, state.iocExcludeRules);
-  const forensicTimeline = copyTimeline(state.forensicTimeline);
+  const lifted = liftRaises(state.forensicTimeline); // #4029: merge own grades, not label raises
+  const forensicTimeline = copyTimeline(lifted.events);
   upsertForensicEvents(forensicTimeline, delta, ctx);
   await yieldToEventLoop();
   const chained = await runTimelineChainYielding(
@@ -71,7 +73,7 @@ export async function mergeDeltaYielding(
     iocs,
     remapIocRefs,
     excludedRefsFor,
-    forensicTimeline: events,
+    forensicTimeline: relayRaises(events, lifted.marks, absorbedInto),
     absorbedInto,
   });
 }

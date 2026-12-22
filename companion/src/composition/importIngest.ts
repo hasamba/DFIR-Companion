@@ -52,7 +52,7 @@ import {
   releaseImportBaseline,
   type ImportBaseline,
 } from "../analysis/importBaseline.js";
-import { createImportDemote } from "./importDemote.js";
+import { createImportDemote, type ImportDemote } from "./importDemote.js";
 import { settleStreamedImport, type StreamedSettled, type StreamedSettleDeps } from "./importIngestSettle.js";
 import { createSuperEvictionTally } from "../analysis/superTimelineStore.js";
 import { getServerLogger, logLine } from "../logging/serverLogger.js";
@@ -129,6 +129,7 @@ export interface ImportIngest {
   demoteForensicForCase(caseId: string, opts?: DemoteOptions): Promise<InvestigationState>;
   /** The same demote, returning only the rows it removed — no load of the case (#1874). */
   demoteForensic(caseId: string, opts?: DemoteOptions): Promise<ForensicEvent[]>;
+  syncAttackerRows: ImportDemote["syncAttackerRows"]; // #4029
   ingestStreamed(
     caseId: string,
     kind: string,
@@ -517,7 +518,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
   }
 
   // The forensic gate's demote, and the settle tail both streamed entry points share (#1874).
-  const demote = createImportDemote({ options, runStateExclusive });
+  const demote = createImportDemote({ options, runStateExclusive, store });
   const settleDeps: StreamedSettleDeps = {
     options,
     runStateExclusive,
@@ -787,6 +788,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     persistRawEvidence,
     demoteForensicForCase: demote.demoteForensicForCase,
     demoteForensic: demote.demoteForensic,
+    syncAttackerRows: demote.syncAttackerRows,
     ingestStreamed,
     ingestMacLoginItemStreamed,
     ingestDiskFile,

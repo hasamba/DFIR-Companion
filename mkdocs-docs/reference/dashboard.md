@@ -783,11 +783,33 @@ organisation's own asset), *responder* or *unknown*. The label shows as a chip b
 (attacker in red), is a **Label** column in the Markdown, HTML and CSV reports, and is recorded in
 the case activity log with who changed it and from what. A labelled IOC is always listed in the
 report's IOC table. The **IOC block list** never contains a value labelled *ours* or *responder*;
-its summary counts them as "labelled ours or responder by the analyst". A label never lowers a
-grade. One rule raises on it: an application sign-in from an *attacker* address right after a new
-credential is High instead of Medium (see the importing reference). The report IOC table also has a **Context**
+its summary counts them as "labelled ours or responder by the analyst". The report IOC table also has a **Context**
 column with the note an importer recorded beside the value (for example, which CloudTrail call used
 an access key).
+
+**Attacker addresses raise their events** — label an IP address *attacker* and every **Low** or
+**Medium** forensic event from or to it becomes **High**. The event's text ends with a note that names
+the address and the event's own grade, for example *[attacker address: raised from Low: source address
+203.0.113.7 …]*. Remove the label, or change it, and each event returns to its own grade.
+
+- The address must be one the event stores: its source, its destination, or the address an Okta,
+  Defender hunting, Kubernetes audit, osquery or email event records. An event that stands for several
+  records is raised when any of them came from the address. An address that appears only in the description never counts.
+  A sender's originating address from an email header can be forged, and the note says so.
+- A connection the attacker address tried to open and a firewall refused is not raised. A failed
+  sign-in is, and so is a refused connection *to* the address.
+- Events you added by hand, coverage notes, and events capped because they date from the build of the
+  host or the lab keep their grade.
+- Later imports are graded with the labels that exist: label first or import first, the result is the
+  same. An event below the case's minimum severity is only in the super-timeline, and the label does not
+  bring it back. If a lowered event falls below that minimum, it moves to the super-timeline.
+- The super-timeline always shows each event's own grade.
+- The change marks the case's conclusions as out of date. It does not start a synthesis: run one when
+  you have finished labelling.
+- If the grades cannot be updated, the label is still saved and the dashboard reports the error. Save the
+  same label again to retry.
+- Okta, Defender hunting, Kubernetes audit, osquery and email events imported by an older version do not store the address in a
+  form the label can read. Import those files again to have them raised.
 
 **Trusted sources (ours / responder)** — labelling an IP, an AWS access key id (`AKIA…`/`ASIA…`)
 or an AWS principal ARN *ours* or *responder* marks it as a trusted source. Use the row's **label…**
@@ -807,7 +829,8 @@ also labelled *attacker* (for example the key behind a shared company IP) cancel
 those rows. Each mark is written to the custody log with the number of rows labelled. The forensic
 timeline header then shows **Hide trusted (N)** to hide those rows, and the count beside the title
 says how many shown rows are trusted. Synthesis sees each trusted row marked *analyst-marked trusted
-source — not proven benign*; marking, clearing or relabelling a source re-runs synthesis. Only AWS
+source — not proven benign*; marking, clearing or relabelling a source does not start a
+synthesis; the next one reads the new marks. Only AWS
 rows are matched in this version.
 
 **IOC exclude list** — the panel's title bar has a control to permanently remove matching indicators

@@ -61,7 +61,7 @@ export const entraAppSignInBlockSchema = z.object({
   ip: z.string(),
   /** The key id the sign-in names; "" when it names none. */
   keyId: z.string(),
-  /** The analyst had labelled the address `attacker` when the sign-in was imported. */
+  /** Old cases only (#4029): stamped at import when the address was labelled; the label sync takes it off. */
   attackerLabelled: z.boolean().optional(),
   /** The grade the join gave; absent while no credential add has matched. */
   raised: z.enum(["Medium", "High"]).optional(),

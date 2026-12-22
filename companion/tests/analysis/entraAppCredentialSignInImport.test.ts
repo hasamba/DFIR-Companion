@@ -103,13 +103,14 @@ describe("new credential sign-in across uploads (#4008)", () => {
     expect(severityFrom(rows, USUAL).every((s) => s === "Low")).toBe(true);
   });
 
-  it("streamed: sign-ins first, the later audit log raises the waiting row; an attacker label is High", async () => {
+  it("streamed: sign-ins first, the later audit log raises the waiting row to its own Medium, label or not (#4029)", async () => {
     const t = await setup();
     await t.labels.set("c1", NEW, "attacker", "analyst");
     await t.importStreamed("s1", signIns);
     expect(severityFrom(await t.rows(), NEW)).toEqual(["Low"]);
     await t.importStreamed("a1", audit);
-    expect(severityFrom(await t.rows(), NEW)).toEqual(["High"]);
+    // The label's raise to High is the settle's, after the import (attackerAddressSync.ts).
+    expect(severityFrom(await t.rows(), NEW)).toEqual(["Medium"]);
   });
 
   it("whole file: sign-ins first, then the audit log", async () => {

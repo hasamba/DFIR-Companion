@@ -19,6 +19,7 @@
 // is DERIVED from the event type (WIN_EVENTS / SYSMON_EVENTS), with a conservative bump for LOLBin /
 // suspicious command lines and LSASS access.
 
+import type { LabelAddress } from "./canonicalLabelAddresses.js";
 import { worstSeverity as worst, type ForensicEvent, type Severity, type TlpMarking } from "./stateTypes.js";
 import { isNonIndicatorAddress } from "./ipHygiene.js";
 import { IPV4_DOTTED_QUAD_RE, textHashValues, textIpv4Values } from "./textIndicatorValues.js";
@@ -113,6 +114,7 @@ export interface SiemEvent extends Pick<
   mitreTechniques: string[];
   // The modification time the source artifact recorded for this file — see ForensicEvent.
   fileModified?: string;
+  labelAddresses?: LabelAddress[]; // #4029: read, but not stated as the network peer (labelAddressStamp.ts)
   canonical?: CanonicalEventEnvelope;
   count?: number;
   endTimestamp?: string;
@@ -508,6 +510,7 @@ export interface MappedEvent extends Pick<
   severity: Severity;
   // The modification time the source artifact recorded for this file — see ForensicEvent.
   fileModified?: string;
+  labelAddresses?: LabelAddress[]; // #4029: read, but not stated as the network peer (labelAddressStamp.ts)
   mitre: string[];
   aggKey: string;
   canonical?: CanonicalEventEnvelope;

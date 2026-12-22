@@ -1,4 +1,5 @@
 import type { WatsonFlowWatch } from "../analysis/ai/watson/velo/launchTypes.js";
+import type { AttackerSyncResult } from "../analysis/attackerAddressSync.js";
 import type { DemoteOptions } from "../analysis/gradeMark.js";
 import type { Request, Response } from "express";
 import type { ArtifactProvenance, CaseStore } from "../storage/caseStore.js";
@@ -337,6 +338,11 @@ export interface RouteContext {
   demoteForensicForCase(caseId: string, opts?: DemoteOptions): Promise<InvestigationState>;
   /** The same demote, returning only the rows it removed — no load of the case (#1874). */
   demoteForensic(caseId: string, opts?: DemoteOptions): Promise<ForensicEvent[]>;
+  /** Apply the case's `attacker` labels to its rows (#4029, composition/importDemote.ts). */
+  syncAttackerRows(
+    caseId: string,
+    run?: <T>(caseId: string, fn: () => Promise<T>) => Promise<T>,
+  ): Promise<AttackerSyncResult | null>;
   /** `analyst`: a person asked for this run now, so it supersedes a running one (#1608). */
   resynthesizeInBackground(caseId: string, opts?: { analyst?: boolean }): void;
   markConclusionsOutOfDate(caseId: string, reason: string): Promise<void>;

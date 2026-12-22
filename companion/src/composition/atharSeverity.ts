@@ -15,6 +15,7 @@
 //   - no AI: it starts no synthesis (the conclusions are marked out of date, #1599) and the model
 //     sees a promoted row only once it is in the forensic timeline.
 
+import { liftRaises, relayRaises } from "../analysis/attackerAddressRaise.js";
 import {
   atharTriggers,
   eventLinksIoc,
@@ -90,8 +91,10 @@ export function createAtharSeverityStep(deps: AtharSeverityDeps) {
    */
   async function raise(caseId: string, t: AtharTrigger, superRows: ForensicEvent[]): Promise<Raised | null> {
     return runStateExclusive(caseId, async () => {
-      const latest = await options.stateStore!.load(caseId);
-      if (!stillTriggers(latest, t)) return null;
+      const stored = await options.stateStore!.load(caseId);
+      if (!stillTriggers(stored, t)) return null;
+      const own = liftRaises(stored.forensicTimeline); // #4029: an Athar raise is of the row's own grade
+      const latest = { ...stored, forensicTimeline: own.events };
       const resolve = stateEventResolver(latest);
       const live = new Set(latest.forensicTimeline.map((e) => e.id));
       const held = new Set(superRows.filter((r) => live.has(resolve(r.id))).map((r) => r.id));
@@ -108,7 +111,10 @@ export function createAtharSeverityStep(deps: AtharSeverityDeps) {
       const byId = new Map(raised.map((e) => [e.id, e]));
       await options.stateStore!.save({
         ...latest,
-        forensicTimeline: latest.forensicTimeline.map((e) => byId.get(e.id) ?? e),
+        forensicTimeline: relayRaises(
+          latest.forensicTimeline.map((e) => byId.get(e.id) ?? e),
+          own.marks,
+        ),
         updatedAt: now(),
       });
       return result;

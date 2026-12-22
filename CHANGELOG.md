@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Defender for Cloud alerts keep their name and VM** — Azure Activity Log alert rows import as their own High or Medium events, and a rejected Run Command keeps its script text (closes #4006)
 
 ### Added
+- **Attacker addresses raise their events** — label an IP address attacker and its Low and Medium events become High, in existing and later imports; removing the label gives each event its own grade back (part of #4029)
 - **Entra ID Protection risk in findings** — Microsoft-Extractor-Suite risky-user and risk-detection CSVs import without AI, findings and the compromised-users answer show each named account's risk, and an at-risk account no finding names gets a Medium lead (closes #4012)
 - **Sign-in after failures or an MFA block is High** — an interactive Entra or UAL sign-in that follows 3+ failures or an MFA block on the account within 24 hours, from another address or client, gets its own High row naming them, across uploads (closes #4010)
 - **Conditional Access named locations** — adding or widening a trusted location is Medium, addresses inside a location are labelled with its name and trusted flag on rows and in the AI prompt, and a sign-in that skips MFA through a trusted location after an MFA block is High (closes #4011)

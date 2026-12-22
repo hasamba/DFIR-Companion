@@ -1,3 +1,5 @@
+import { ATTACKER_MARKED_SQL } from "./caseSqliteSchema.js";
+
 // The grade mark's worker side (#2909, analysis/gradeMark.ts). Spliced into caseSqliteWorker.ts's
 // WORKER_SOURCE as plain text, so everything here runs inside the worker thread with that file's
 // helpers in scope (openDatabase, withTransaction, existsSync). Keep it backtick-free: the fragment
@@ -14,7 +16,9 @@
 // The settle's first act drops the arm, so nothing the settle itself inserts (hunt summaries) is marked.
 //
 // The mark's value is the arm's mode: true, or "held" (a Watson paste, whose tagger only proposes).
-export const GRADE_WORKER_SOURCE = String.raw`
+export const GRADE_WORKER_SOURCE =
+  `const ATTACKER_MARKED_SQL = ${JSON.stringify(ATTACKER_MARKED_SQL)};` +
+  String.raw`
 const GRADE_PENDING_IDS_SQL =
   "SELECT entity_id FROM entities INDEXED BY entities_grade_pending_idx WHERE kind='forensicTimeline' " +
   "AND json_extract(payload, '$.gradePending') IS NOT NULL";
@@ -93,8 +97,36 @@ function gradeProbe(dbPath) {
   }
 }
 
+// The row ids the attacker-address sync has to look at (#4029, analysis/attackerAddressSync.ts), in
+// timeline order: every marked row (partial index, no payload read) and, only when an address is
+// labelled, every Low or Medium row whose stored text holds one. Labels are lower-cased IP text, which
+// JSON never escapes, so the text test finds every row the exact matcher would; the caller re-checks.
+function attackerCandidateRowIds(dbPath, addresses) {
+  if (!existsSync(dbPath)) return [];
+  const db = openDatabase(dbPath);
+  try {
+    const marked = db.prepare(ATTACKER_MARKED_SQL).all();
+    const wanted = Array.isArray(addresses) ? addresses : [];
+    const hits = [];
+    // One pass, one row in memory at a time, however many addresses are labelled.
+    const graded = wanted.length ? db.prepare(
+      "SELECT row_id, ordinal, payload FROM entities INDEXED BY entities_severity_idx " +
+      "WHERE kind='forensicTimeline' AND severity IN ('Low','Medium')"
+    ).iterate() : [];
+    for (const row of graded) {
+      const text = row.payload.toLowerCase();
+      if (wanted.some((a) => text.includes(a))) hits.push({ row_id: row.row_id, ordinal: row.ordinal });
+    }
+    const byId = new Map(marked.concat(hits).map((r) => [r.row_id, r.ordinal]));
+    return [...byId].sort((a, b) => a[1] - b[1]).map((r) => r[0]);
+  } finally {
+    db.close();
+  }
+}
+
 function dispatchGrade(message) {
   switch (message.op) {
+    case "attackerCandidateRowIds": return attackerCandidateRowIds(message.dbPath, message.addresses);
     case "armGrade": return armGradeCase(message.dbPath, message.token, message.mode);
     case "disarmGrade": return disarmGrade(message.dbPath, message.token);
     case "forensicGradePendingIds": return forensicGradePendingIds(message.dbPath);

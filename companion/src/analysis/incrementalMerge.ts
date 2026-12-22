@@ -3,7 +3,7 @@ import { citesEvents, renameForgedFindingIds, type AnalysisDelta } from "./respo
 import type { ForensicEvent, InvestigationState, IOC } from "./stateTypes.js";
 import type { MergePlacedRow, MergeSnapshot, MergeStoredRow } from "./caseSqliteWorkerMerge.js";
 import { storedForm, type StateStore } from "./stateStore.js";
-import { upgradeForensicEvent } from "./canonicalEvent.js";
+import { relayRaises } from "./attackerAddressRaise.js";
 import { correlateEventsTracked } from "./correlate.js";
 import { clampToYear, dominantYear, yearOf } from "./timeYearClamp.js";
 import {
@@ -45,6 +45,8 @@ import {
   correlationClosure,
   eventOf,
   foldsNextTime,
+  raiseMarksOf,
+  readBackPayload,
   timeKey,
   type HeldRow,
 } from "./incrementalMergeRows.js";
@@ -161,6 +163,12 @@ export async function mergeIncrementally(
   if (typeof corr === "string") return fallback(corr);
   await yieldIfDue(clock);
 
+  // #4029: the merge worked on own grades. The case stores and shows the rows with their raises on.
+  const shown = relayRaises(
+    corr.outputs.map((o) => o.event),
+    raiseMarksOf([...held.values(), ...corr.input.flatMap((h) => h.stored ?? [])]),
+    corr.absorbedInto,
+  );
   const iocPart = await mergeIocPart(store, caseId, delta, ctx, overview, [...corr.absorbedInto.keys()]);
   const merged = assembleMerge(
     { ...overview, iocs: iocPart.stored.map((r) => JSON.parse(r.payload) as IOC), forensicTimeline: [] },
@@ -168,13 +176,13 @@ export async function mergeIncrementally(
     ctx,
     {
       ...iocPart.result,
-      forensicTimeline: corr.outputs.map((o) => o.event),
+      forensicTimeline: shown,
       absorbedInto: corr.absorbedInto,
     },
   );
 
   await yieldIfDue(clock);
-  const writes = await describeWrites(store, caseId, corr, held, limit, ctx, budgetMs);
+  const writes = await describeWrites(store, caseId, corr, shown, held, limit, ctx, budgetMs);
   if (typeof writes === "string") return fallback(writes);
   const applied = await applyOrExplain(
     store,
@@ -457,19 +465,16 @@ async function describeWrites(
   store: StateStore,
   caseId: string,
   corr: Correlated,
+  shown: readonly ForensicEvent[],
   held: ReadonlyMap<number, MergeStoredRow>,
   limit: number,
   ctx: Pick<WindowContext, "timestamp" | "distinctBareHosts">,
   budgetMs: number,
 ): Promise<{ placed: MergePlacedRow[]; folds: boolean } | string> {
   const at = ctx.timestamp;
-  const stored = await mapYielding(corr.outputs, (o) => storedForm(o.event), budgetMs);
-  // As the next merge will read each row back: its stored form, parsed and upgraded.
-  const values = await mapYielding(
-    stored,
-    (s) => upgradeForensicEvent(JSON.parse(JSON.stringify(s)) as ForensicEvent),
-    budgetMs,
-  );
+  const stored = await mapYielding(shown, (e) => storedForm(e), budgetMs);
+  // As the next merge will read each row back: its stored form, parsed and upgraded, raises off.
+  const values = await mapYielding(stored, (s) => readBackPayload(JSON.stringify(s)), budgetMs);
   const clean = await fixedPointsYielding(values, at, ctx.distinctBareHosts, budgetMs);
   const oldKeys = new Set<string>(corr.seed);
   for (const r of corr.deletes) for (const k of r.index?.keys ?? correlationKeys(eventOf(r))) oldKeys.add(k);

@@ -629,7 +629,7 @@ async function synthesizeInScope(
   // #2058: each CPU-bound phase below hands the event loop a turn, so /health and other cases answer.
   await yieldToEventLoop();
   if (loaded.forensicTimeline.length === 0)
-    return skipEmptyTimeline(ctx.opts.synthMetaStore, caseId, loaded, startRevision, opts);
+    return skipEmptyTimeline(ctx.opts.synthMetaStore, caseId, loaded, startRevision, opts, ctx.opts);
   const aliasIndex = await resolveHostsOrThrow(ctx, caseId, loaded);
 
   const run = await prepareSynthesisRun(ctx, caseId, loaded, observationsBlock, aliasIndex);

@@ -1,3 +1,4 @@
+import { withoutAttackerRaise } from "../analysis/attackerAddressRaise.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -175,7 +176,7 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
           const artifactRows = imported.forensicTimeline.filter((event) =>
             event.sourceScreenshots.includes(parameters.storedName),
           );
-          const allArtifactEvents = artifactRows.map(withoutGradePending);
+          const allArtifactEvents = artifactRows.map(withoutGradePending).map(withoutAttackerRaise);
           const plainEvents = allArtifactEvents.filter((_e, i) => !isHeldGrade(artifactRows[i]));
           let graded: string[] = [];
           debug(

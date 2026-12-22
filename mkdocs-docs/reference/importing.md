@@ -294,6 +294,11 @@ which rows, how many events, how many landed where, how long it took, and the pr
 crash mid-import always says how far it got. The import's timeline note names the path ("bulk path:
 N batches") and the counts.
 
+Addresses labelled *attacker* are read again for every batch, so a label you set while the import runs
+grades the next batches. Rows of earlier batches that are in the forensic timeline are raised too. A row
+that is already in the super-timeline only — below the case minimum, or over the import's size limits —
+is not brought back by a later label.
+
 Two things differ from a small import, on purpose: repeat collapsing and PowerShell script-block
 re-joining work within a batch, not across the file. A repeat that straddles a batch boundary shows as
 two counted rows; script-block fragments more than a batch apart are not re-joined. Neither affects what
@@ -2890,8 +2895,9 @@ A successful service principal sign-in with a client secret or certificate is **
   names must be the added one; a sign-in that names no key id is matched on the application, and the
   row says so.
 
-It is **High** when the address is labelled *attacker* (set the label before importing the sign-in
-log) or threat intel calls it malicious. The row says which credential add it follows: the time, the
+It is **High** when threat intel calls the address malicious. An address labelled *attacker* raises it to
+High too, like every other event of that address, before or after the import (see **Attacker addresses
+raise their events** in the dashboard reference). The row says which credential add it follows: the time, the
 key and who added it. The audit log and the sign-in log can be separate imports, in either order.
 While it waits for the audit log, a new-address secret sign-in stays Low, and so does a certificate
 one that leaves an address the upload already showed for the application. If the case's forensic cut

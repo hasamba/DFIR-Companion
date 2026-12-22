@@ -1,3 +1,5 @@
+import { liftRaises, relayRaises } from "../analysis/attackerAddressRaise.js";
+import { resyncAttackerRows } from "./attackerRows.js";
 import type { Express, Request, Response } from "express";
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
@@ -267,7 +269,9 @@ async function replayTagger(ctx: RouteContext, run: AnalysisRunManifest): Promis
       throw new Error("the tagger rules changed since the replay was checked");
     }
     const ruleset = snap.ruleset;
-    const state = await stateStore.load(run.caseId);
+    const stored = await stateStore.load(run.caseId);
+    const own = liftRaises(stored.forensicTimeline); // #4029: rules read the rows' own grades
+    const state = { ...stored, forensicTimeline: own.events };
     // Streamed like the "Run tagger" route (#1444): the super side arrives one batch at a time.
     const acc = createTaggerAccumulator(ruleset);
     await feedTaggerScope(
@@ -286,13 +290,14 @@ async function replayTagger(ctx: RouteContext, run: AnalysisRunManifest): Promis
     });
     const tagged = {
       ...state,
-      forensicTimeline: applied.forensicTimeline,
+      forensicTimeline: relayRaises(applied.forensicTimeline, own.marks),
       updatedAt: new Date().toISOString(),
     };
     if (applied.mutatedCount) await stateStore.save(tagged);
     // The child run below describes exactly this snapshot, the one the section saved.
     return { next: tagged, rules };
   });
+  await resyncAttackerRows(ctx, run.caseId); // #4029: a row the rules raised to Low or Medium
   await options.analysisRunStore.record(run.caseId, {
     kind: "deterministic",
     parentRunId: run.id,
