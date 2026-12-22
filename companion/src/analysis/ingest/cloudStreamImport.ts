@@ -25,6 +25,7 @@ import { applySeverityFloor } from "../severityFloor.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import type { CloudCoverageDraft, CloudCoverageStore } from "../cloudCoverage.js";
 import type { WeaknessFile } from "../awsAccountWeakness.js";
+import { caseAttackerAddresses } from "./caseAttackerAddresses.js";
 import { openCloudRecordStream, type CloudStreamStats } from "../cloudStreamReader.js";
 import { createOutputBudget, defaultBudgets } from "../cloudOutputBudget.js";
 import { createPreGrader, preGradeTimeoutNote } from "../cloudStreamPreGrade.js";
@@ -202,7 +203,10 @@ export async function importCloudFile(
   try {
     // What the provider reads of the case first (App Gateway's WAF join seed, #3718): forensic only.
     const seed = provider.seed ? await provider.seed(ctx.opts.stateStore, caseId) : {};
-    const pre = await preliminaryPass(path, provider, size, seed, opts.signal);
+    const learned = await preliminaryPass(path, provider, size, seed, opts.signal);
+    // #4008: the analyst's `attacker` addresses, read once per import.
+    const pre =
+      kind === "m365" ? { ...learned, attackerAddresses: await caseAttackerAddresses(ctx, caseId) } : learned;
     const budget = createOutputBudget({
       budgets: defaultBudgets(await superRoom(ctx, caseId)),
       provenance: ctx.opts.cloudRecordStore ? memberProvenance(opts.idPrefix, acc) : undefined,

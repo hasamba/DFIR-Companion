@@ -21,6 +21,7 @@ import { raiseCasePrecursors } from "./cloudPrecursorMerge.js";
 import { raiseCaseBecPairs } from "./m365BecMerge.js";
 import { raiseCaseTrafficThreats } from "./azureThreatMerge.js";
 import { raiseCaseAgwJoins } from "./agwJoinMerge.js";
+import { raiseAppCredentialSignIns } from "./entraAppCredentialSignIn.js";
 import { explainCertutilTransfers } from "./certutilTransfer.js";
 import {
   explainMetadataAccess,
@@ -153,6 +154,9 @@ export function timelinePasses(
     // An App Gateway request a WAF verdict from a separate upload matched (#3718): Medium + T1190, High
     // when not blocked and answered 2xx, as in one upload; "N of M" on a folded row. Only raises.
     raiseCaseAgwJoins,
+    // An application sign-in from a new address within 24 h of a credential added to it (#4008): the
+    // audit log and the sign-in log are separate uploads. Medium, High for an attacker address. Only raises.
+    (events) => raiseAppCredentialSignIns(events, iocs, at),
     // Say what a certutil transfer actually did — where it connected, what it wrote — by stitching
     // the command to the network and file records of the same process (#908 item 4). Here, because
     // those three legs arrive from different importers.
