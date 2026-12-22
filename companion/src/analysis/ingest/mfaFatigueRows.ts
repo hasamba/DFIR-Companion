@@ -68,7 +68,8 @@ async function readSpan(
   let after: AuthObservationCursor | undefined;
   for (;;) {
     const page = await store.queryPage(caseId, { since, until, after, limit: PAGE });
-    read += page.observations.length;
+    // UAL logon copies (#4010) are never read here, so they do not count against the cap.
+    read += page.observations.filter((o) => o.importer !== "m365-ual").length;
     observations.push(...page.observations.filter(relevant));
     if (!page.next) return { observations, truncated: false };
     if (read >= AUTH_OBSERVATION_QUERY_MAX) return { observations, truncated: true };
@@ -86,7 +87,7 @@ export async function mfaFatigueRows(
   caseId: string,
   idPrefix: string,
   own: ReadonlyArray<Omit<StoredAuthObservation, "importBatch">>,
-  span: FatigueSpan | null = fatigueSpan(own),
+  span: FatigueSpan | null = fatigueSpan(own.filter((o) => o.importer === "m365")),
 ): Promise<FatigueResult> {
   if (!span) return { events: [], truncated: false };
   const stored = await readSpan(ctx, caseId, span);
