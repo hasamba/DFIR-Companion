@@ -23,6 +23,7 @@ function runGuard(headRepo: string, ghExit = 0) {
   const fakeGh = `gh() { printf '%s\\n' "$FAKE_HEAD"; return ${ghExit}; }\n`;
   return spawnSync("bash", ["-e", "-c", fakeGh + (guard?.run ?? "")], {
     encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, FAKE_HEAD: headRepo, REPO: "owner/repo", PR_NUMBER: "7" },
   });
 }
