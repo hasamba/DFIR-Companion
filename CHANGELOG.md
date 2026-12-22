@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Defender for Cloud alerts keep their name and VM** — Azure Activity Log alert rows import as their own High or Medium events, and a rejected Run Command keeps its script text (closes #4006)
+
 ### Added
 - **Entra ID Protection risk in findings** — Microsoft-Extractor-Suite risky-user and risk-detection CSVs import without AI, findings and the compromised-users answer show each named account's risk, and an at-risk account no finding names gets a Medium lead (closes #4012)
 - **Sign-in after failures or an MFA block is High** — an interactive Entra or UAL sign-in that follows 3+ failures or an MFA block on the account within 24 hours, from another address or client, gets its own High row naming them, across uploads (closes #4010)

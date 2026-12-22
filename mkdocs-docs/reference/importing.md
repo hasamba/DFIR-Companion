@@ -1797,7 +1797,14 @@ ran as — the SSM agent's configured user does, and guest evidence decides.
 
 Azure `runCommand/action` and the managed `runCommands/write` (on a VM or a scale-set instance)
 grade the same way: High, the target machine named, and the note that the script body is not in
-the Activity Log. Two machines by one caller are two rows.
+the Activity Log. Two machines by one caller are two rows. One case does carry the script: a
+request Azure rejects quotes it in its status message. The row then shows a shortened copy of the
+submitted script, and a statement that runs a known offensive tool is tagged as that tool.
+
+**Microsoft Defender for Cloud alerts** inside an Activity Log export (category `Security`) import
+as their own events, naming the alert, the machine and the description. Credential theft, web
+shell, hack tool and pass-the-ticket alerts are **High**, other alerts **Medium**, and sample
+alerts **Low**.
 
 ### IAM changes: what the record says
 
