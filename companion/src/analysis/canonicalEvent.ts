@@ -17,7 +17,7 @@ import { tlsCertificateProvenanceFields, tlsGraphBlockSchema } from "./canonical
 import { quarantineAttributeBlockSchema, quarantineBlockSchema } from "./canonicalQuarantine.js";
 import { defenderBlockSchema } from "./canonicalDefender.js";
 import { mobileBlockSchema } from "./canonicalMobile.js";
-import { entraPathBlockSchema } from "./canonicalEntra.js";
+import { entraEnvelopeBlocks } from "./canonicalEntra.js";
 import { awsLineageBlockSchema } from "./canonicalAwsLineage.js";
 import { awsComputeBlockSchema } from "./canonicalAwsCompute.js";
 import { azureComputeBlockSchema, azureVmssComputeBlockSchema } from "./canonicalAzureCompute.js";
@@ -181,7 +181,7 @@ const envelopeObjectSchema = z.object({
   process: canonicalProcessSchema.optional(),
   powershell: powerShellBlockSchema.optional(), // psSession.ts, #2078: the PowerShell session (engine-stamped host pid)
   tlsGraph: tlsGraphBlockSchema.optional(), // tlsGraphRows.ts, #997: cert/name/client-cert/JA3 node one sensor's upload showed
-  entra: entraPathBlockSchema.optional(), // entraPrivilegePath.ts, #973; block in canonicalEntra.ts
+  ...entraEnvelopeBlocks, // canonicalEntra.ts
   awsLineage: awsLineageBlockSchema.optional(), // awsLineage.ts, #979; block in canonicalAwsLineage.ts
   awsPrecursor: awsPrecursorBlockSchema.optional(), // awsPrecursorGrade.ts, #2563: one half of the S3 ransomware-precursor join
   m365Bec: m365BecBlockSchema.optional(), // m365BecPairing.ts, #2570: one side of an M365 BEC pairing; block in canonicalMailbox.ts

@@ -1,3 +1,4 @@
+import type { IocAttributionStore } from "../iocAttributionStore.js";
 import type { WindowContext, mergeDelta } from "../stateMerge.js";
 import type { CaseMergeResult } from "../caseMerge.js";
 import type { MergeCommitHooks } from "../mergeCommitCheck.js";
@@ -68,6 +69,9 @@ export interface ImportContext {
     // the same reason: minimal/test wirings have none, and those importers then grade exactly as
     // they did before #2202.
     sigmaGrader?: SigmaImportGrader;
+    // The analyst's IOC labels (#4008): an `attacker` address grades an app sign-in High. Optional: without
+    // it the label is not read.
+    iocAttributionStore?: IocAttributionStore;
   };
 
   /**
@@ -112,8 +116,12 @@ export function buildImportOpts(source: {
   readonly cloudRecordStore?: CloudRecordStore;
   readonly bulkImportSink?: BulkImportSink;
   readonly sigmaGrader?: SigmaImportGrader;
+  readonly iocAttributionStore?: IocAttributionStore;
 }): ImportContext["opts"] {
   return {
+    get iocAttributionStore() {
+      return source.iocAttributionStore;
+    },
     get stateStore() {
       return source.stateStore;
     },
