@@ -108,6 +108,9 @@ export function decide(
   return diff.length ? { kind: "changed", previous, diff } : { kind: "unchanged" };
 }
 
+/** Every snapshot event's description ends with it. */
+export const OBSERVED_WORDING = "state observed at collection; history unknown";
+
 // ───────────────────────────── collection time ─────────────────────────────
 
 export interface CollectionTime {
@@ -224,4 +227,6 @@ export interface MappedSnapshot extends SnapshotObservation {
   details: string[];
   severity: "Info" | "Low" | "Medium" | "High";
   mitre: string[];
+  /** The source's own time for this row (#4012); absent, the event is timed at collection. */
+  eventTime?: string;
 }

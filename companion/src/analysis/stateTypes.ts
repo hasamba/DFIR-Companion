@@ -376,11 +376,11 @@ export interface Finding extends WatsonFindingMarks {
   // label, not a run. Set by groundAndScoreFindings (#1502); High/Critical → Medium, confidence capped.
   decoyBinary?: boolean;
   selfDisclaimed?: boolean; // #1944: own text says subject not in evidence + guesses; High/Critical → Medium
-  // Every cited event is the host's own provisioning (#1529) — a build-day log clear, the image's
-  // own accounts, the guest-driver services. Set post-synthesis by groundAndScoreFindings; severity
-  // floored to Low and confidence capped. A finding with ANY non-build evidence is not flagged; its
-  // `firstSeen` moves to the earliest cited row that is not build-time instead.
+  // Every cited event is the host's own provisioning (#1529: a build-day log clear, the image's own
+  // accounts, guest-driver services). Set by groundAndScoreFindings; severity floored, confidence
+  // capped. Mixed evidence is not flagged; `firstSeen` moves to the earliest row not from the build.
   buildBaseline?: boolean;
+  identityRisk?: string[]; // Entra ID Protection risk of the accounts named here (entraRisk.ts, #4012)
   corroboration?: FindingCorroboration;
   // Rabbit-hole detection (investigation-guidance #13). `relevance` places the finding relative to the
   // corroborated main attack path: 'connected' (on it) → a lead; 'disconnected' (evidence sits in a
@@ -668,10 +668,10 @@ export interface InvestigationQuestion {
   // Finding ids this answer relies on (set by synthesis): a supporting finding later marked false-positive
   // forces the question back to "unknown", not a stale answer (applyFalsePositive/reconsiderKeyQuestions).
   relatedFindingIds?: string[];
-  // Deterministic contradiction flag (investigation-guidance #3): set when the answer asserts an
-  // ABSENCE ("no data exfiltration confirmed") but in-scope events carry the matching ATT&CK
-  // techniques — the timeline contradicts the answer. Set post-synthesis by flagContradictedAnswers;
-  // the UI/report render it as a "contradicted by timeline evidence" badge. Absent = no contradiction.
+  // Contradiction flag (investigation-guidance #3): the answer asserts an ABSENCE ("no data
+  // exfiltration confirmed") but in-scope events carry the matching ATT&CK techniques. Set by
+  // flagContradictedAnswers; the UI/report badge it. Absent = no contradiction.
+  identityRisk?: string[]; // as on Finding (#4012)
   contradicted?: {
     techniques: string[]; // the contradicting technique ids observed in-scope
     eventIds: string[]; // the events that carry them (a few, for the pointer/badge)

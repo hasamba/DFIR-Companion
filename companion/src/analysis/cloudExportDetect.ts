@@ -65,7 +65,8 @@ function m365ExportCsv(h: Set<string>): boolean {
 }
 
 /** A Microsoft-Extractor-Suite configuration snapshot (#2305): state at collection, not an action log. */
-export type SnapshotShape = "inboxRules" | "transportRules" | "oauthGrants" | "mfaState";
+export type SnapshotShape =
+  "inboxRules" | "transportRules" | "oauthGrants" | "mfaState" | "riskyUsers" | "riskDetections";
 
 /**
  * The snapshot a CSV holds, from its lowercased header set; null when none. Each shape needs a
@@ -84,6 +85,11 @@ export function snapshotCsvShape(h: Set<string>): SnapshotShape | null {
   if (all(h, "permissiontype", "appid", "permission", "consenttype")) return "oauthGrants";
   if (h.has("mfastatus") && any(h, "user", "userprincipalname") && all(h, "fido2", "softwareoath"))
     return "mfaState";
+  // Entra ID Protection exports (#4012): the current risk per account, and the detections behind it.
+  if (all(h, "userprincipalname", "risklevel", "riskstate")) {
+    if (all(h, "riskeventtype", "activitydatetime", "detecteddatetime")) return "riskDetections";
+    if (h.has("risklastupdateddatetime")) return "riskyUsers";
+  }
   return null;
 }
 

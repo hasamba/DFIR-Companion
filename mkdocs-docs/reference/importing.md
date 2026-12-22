@@ -3536,7 +3536,7 @@ The command names follow each tool's own documentation; check `Get-Help <command
   or copy the objects a Cloud Storage log sink wrote (`gcloud storage cp -r gs://<bucket>/cloudaudit.googleapis.com ./`).
 
 **Configuration snapshots are observed state, not actions.** The Microsoft-Extractor-Suite inbox
-rules, transport rules, OAuth permissions and MFA CSVs are a picture of the tenant taken when the
+rules, transport rules, OAuth permissions, MFA, risky users and risk detection CSVs are a picture of the tenant taken when the
 tool ran. They say what a rule, grant or account held *at that moment*. They do not say when it was
 set up, by whom, or what it held before. So the companion never turns a snapshot row into an action
 such as "New-InboxRule". Each row becomes an **observation**, and its text says so:
@@ -3557,6 +3557,14 @@ look for the matching action (for example `New-InboxRule`) in the Unified Audit 
   **Undo** of a snapshot import also makes the companion forget what that import observed, so
   importing the file again shows its rows again, and later snapshots are compared only with the
   snapshots still in the case. **Redo** remembers them again.
+- **Entra ID Protection risk** (`RiskyUsers.csv`, `RiskyEvents.csv`) — a risky-user row is timed at
+  Entra's last risk update and a detection at its activity, not at collection. Dates are read as
+  day/month/year, UTC (month/day only when the file cannot be read day-first), or ISO. After AI
+  synthesis, a finding or key-question answer that names an account shows its *Entra risk* level,
+  state and last update; the AI is given the list of at-risk accounts; and an account at risk inside
+  the case window that no finding names gets a **Medium** lead. The case window is the scope you set,
+  else the span of Medium-and-above activity with a day on each side. Dismissed or remediated risk is
+  shown as such and raises no lead.
 - **What is graded above Info** (Info rows stay searchable in the super-timeline):
 
     | Observed state | Grade |
@@ -3856,6 +3864,8 @@ decompression bomb.
 | Microsoft-Extractor-Suite | 4.1.0 | InboxRules.csv | `cloudsnapshot` | `cloudsnapshot` | works | Observed state at collection, not actions (#2305): `RuleIdentity` + the mailbox + the rule name + an action column claim it. |
 | Microsoft-Extractor-Suite | 4.1.0 | TransportRules.csv | `cloudsnapshot` | `cloudsnapshot` | works | Observed state (#2305): `Name` + `State` + `WhenChanged` + `Description` + `Mode`/`CreatedBy`/`Priority`. `WhenChanged` is detail only. |
 | Microsoft-Extractor-Suite | 4.1.0 | OAuth permissions CSV | `cloudsnapshot` | `cloudsnapshot` | works | Observed state (#2305): `PermissionType` + `AppId` + `Permission` + `ConsentType`; one observation per app, scope and principal. |
+| Microsoft-Extractor-Suite | 4.1.0 | RiskyUsers.csv | `cloudsnapshot` | `cloudsnapshot` | works | Observed state (#4012): `UserPrincipalName` + `RiskLevel` + `RiskState` + `RiskLastUpdatedDateTime`. Timed at Entra's last update, read day/month/year UTC. Dismissed and remediated risk shows as such. |
+| Microsoft-Extractor-Suite | 4.1.0 | RiskyEvents.csv | `cloudsnapshot` | `cloudsnapshot` | works | Observed state (#4012): the same columns plus `RiskEventType` + `ActivityDateTime` + `DetectedDateTime`. One row per detection, timed at its activity. |
 | Microsoft-Extractor-Suite | 4.1.0 | `mailboxAuditLog-<UPN>.csv` | `m365` | `m365` | works | Claimed by `Operation` + `LogonType` + `MailboxOwnerUPN` + `LastAccessed`. The day/month order of `LastAccessed` is decided per file from a date with a part above 12 (never from AM/PM), read as naive UTC; with no such date the rows have no time, and the import note counts them. |
 | Microsoft-Extractor-Suite | 4.1.0 | MFA CSV | `cloudsnapshot` | `cloudsnapshot` | works | Observed state (#2305): `MFAstatus` + the user + the method columns. Graded Low: Conditional Access enforcement is unknown. |
 | DFIR-O365RC | 2.0.x | `UnifiedAuditLog_<tenant>_YYYY-MM-DD_HH-00-00.json` | `m365` | `m365` | works | — |

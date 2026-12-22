@@ -690,7 +690,7 @@ async function synthesizeInScope(
     inventory: run.inventory,
     cloudOnly,
     mainSource: run.mainSource,
-    ...(scope.end ? { windowEnd: scope.end } : {}), // #3204
+    scope, // #3204, #4012
     hostOf: (raw) => resolveHost(aliasIndex, raw),
     membersOf: prompt.membersOf,
     promptEventIds: new Set(prompt.promptEvents.map((e) => e.id)),
