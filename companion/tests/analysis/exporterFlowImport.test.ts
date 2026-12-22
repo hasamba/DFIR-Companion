@@ -301,9 +301,10 @@ describe("parseExporterFlowNdjson — report identity", () => {
 });
 
 describe("parseExporterFlowNdjson — record-scan volume bound", () => {
+  // Takes 12-30 s on CI. It is synchronous, so vitest 2 never noticed it passing the default limit.
   it("discloses recordsTruncated once the number of records exceeds the report-wide cap", () => {
     const records = Array.from({ length: 20_001 }, (_, i) => record({ dst_port: 1000 + i }));
     const r = parseExporterFlowNdjson(ndjson(records))!;
     expect(r.recordsTruncated).toBe(true);
-  });
+  }, 120_000);
 });
