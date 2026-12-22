@@ -52,7 +52,7 @@ import { undatedTimeClause, undatedTimeNote } from "../undatedTime.js";
 import { mfaFatigueRows } from "./mfaFatigueRows.js";
 import { mfaSkipRows } from "./mfaSkipRows.js";
 import { fatigueSpan } from "./mfaFatigueRows.js";
-import { signInEpisodeId, signInAfterFailuresRows } from "./signInAfterFailuresRows.js";
+import { signInEpisodeId, signInAfterFailuresRows as takeover } from "./signInAfterFailuresRows.js";
 
 /** What the four cloud/identity importers return beside the state (#1063) — coverage lives
  * outside InvestigationState, so it travels beside it rather than inside the delta. */
@@ -137,12 +137,7 @@ export async function importM365(
     stated: parsedRaw.namedLocations,
     span: fatigueSpan(parsedRaw.signInObservations),
   });
-  const { events: takeoverRows } = await signInAfterFailuresRows(
-    ctx,
-    caseId,
-    opts.idPrefix,
-    parsedRaw.signInObservations,
-  );
+  const { events: takeoverRows } = await takeover(ctx, caseId, opts.idPrefix, parsedRaw.signInObservations);
   const derived = [...crossRows, ...fatigueRows, ...skipRows, ...takeoverRows];
   const parsed = {
     ...parsedRaw,
@@ -338,12 +333,7 @@ export async function importMdeHunting(
     stated: [],
     span: fatigueSpan(parsedRaw.signInObservations),
   });
-  const { events: takeoverRows } = await signInAfterFailuresRows(
-    ctx,
-    caseId,
-    opts.idPrefix,
-    parsedRaw.signInObservations,
-  );
+  const { events: takeoverRows } = await takeover(ctx, caseId, opts.idPrefix, parsedRaw.signInObservations);
   const derived = [...crossRows, ...fatigueRows, ...skipRows, ...takeoverRows];
   const parsed = {
     ...parsedRaw,
