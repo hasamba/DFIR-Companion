@@ -529,7 +529,9 @@ export function readSpSignIn(rec: Row): SpSignIn {
         ? Number(str(rawCode).trim())
         : null;
   const rejected = code !== null && code !== 0 ? (WORKLOAD_CREDENTIAL_FAILURES[code] ?? false) : false;
-  const outcome = code === 0 ? "success" : code === null ? "unknown" : "failure";
+  // #4023: a flat Log Analytics row can report a failure without a code.
+  const failedNoCode = code === null && isObject(status) && getCI(status, "failed") === true;
+  const outcome = code === 0 ? "success" : failedNoCode || code !== null ? "failure" : "unknown";
   return {
     spId,
     appId,
@@ -586,7 +588,7 @@ export function mapSpSignIn(
   const verdict = rejected
     ? `credential rejected (${rejected}, AADSTS${code})`
     : outcome === "failure"
-      ? `failed (AADSTS${code})`
+      ? `failed (${code === null ? "no error code" : `AADSTS${code}`})`
       : outcome === "unknown"
         ? "outcome unknown"
         : "token issued";

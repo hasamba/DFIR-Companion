@@ -11,6 +11,7 @@ import {
   isLogAnalyticsWorkloadSignIn,
 } from "./cloudExportDetect.js";
 import { adaptGraphAuditRecord, isGraphAuditLogRecord } from "./graphAuditRecord.js";
+import { workloadSignInStatus } from "./m365WorkloadOutcome.js";
 import { adaptAzureDiagnosticEntra, isAzureDiagnosticEntra } from "./azureDiagnosticRecord.js";
 
 type Row = Record<string, unknown>;
@@ -77,13 +78,13 @@ function adaptLogAnalytics(rec: Row, signIn: boolean): Row {
 // not the resource application (that is `ResourceIdentity`); the tenant is `AADTenantId`, never
 // `TenantId`, which is the Log Analytics workspace.
 function adaptLogAnalyticsWorkload(rec: Row): Row {
-  const row = Object.fromEntries(
-    Object.entries(adaptLogAnalytics(rec, true)).filter(([k]) => k.toLowerCase() !== "resourceid"),
-  );
+  const base = adaptLogAnalytics(rec, true);
+  const row = Object.fromEntries(Object.entries(base).filter(([k]) => k.toLowerCase() !== "resourceid"));
   const resource = str(getCI(rec, "ResourceIdentity")).trim();
   const tenant = str(getCI(rec, "ResourceTenantId")).trim() || str(getCI(rec, "AADTenantId")).trim();
   return {
     ...row,
+    status: workloadSignInStatus(graphKeys(rec).status, rec),
     ...(resource ? { resourceId: resource } : {}),
     ...(tenant ? { resourceTenantId: tenant } : {}),
   };

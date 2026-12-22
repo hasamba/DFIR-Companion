@@ -86,10 +86,132 @@ describe.each(FORMATS)("flat workload sign-in rows, %s (#4023)", (_format, file,
     expect(e.description).toContain("token issued");
   });
 
-  it("keeps a non-numeric ResultType as outcome unknown", () => {
-    const e = parse(spRow({ ResultType: "Success" }));
-    expect(e.description).toContain("outcome unknown");
-    expect(e.canonical?.event?.outcome).toBe("unknown");
+  // Microsoft's table reference: ResultType is "Success or Failure", ResultSignature holds the error
+  // code, ResultDescription the error description.
+  it.each([
+    ["Success", {}, "success", "Low", "token issued"],
+    [
+      "Success beside placeholders",
+      { ResultSignature: "None", ResultDescription: "" },
+      "success",
+      "Low",
+      "token issued",
+    ],
+    ["Success with signature 0", { ResultSignature: "0" }, "success", "Low", "token issued"],
+    [
+      "Failure with a rejected-credential code",
+      { ResultType: "Failure", ResultSignature: "7000215" },
+      "failure",
+      "Medium",
+      "credential rejected",
+    ],
+    [
+      "Failure with another code",
+      { ResultType: "Failure", ResultSignature: "50079" },
+      "failure",
+      "Low",
+      "failed (AADSTS50079)",
+    ],
+    ["Failure with no code", { ResultType: "Failure" }, "failure", "Low", "failed (no error code)"],
+    [
+      "Failure with signature None",
+      { ResultType: "Failure", ResultSignature: "None" },
+      "failure",
+      "Low",
+      "failed (no error code)",
+    ],
+    [
+      "Success against a signature code",
+      { ResultType: "Success", ResultSignature: "7000215" },
+      "failure",
+      "Medium",
+      "credential rejected",
+    ],
+    [
+      "0 against a signature code",
+      { ResultType: "0", ResultSignature: "7000215" },
+      "failure",
+      "Medium",
+      "credential rejected",
+    ],
+    [
+      "0 against a Status code",
+      { ResultType: "0", Status: '{"errorCode":7000215}' },
+      "failure",
+      "Medium",
+      "credential rejected",
+    ],
+    [
+      "Failure against Status 0",
+      { ResultType: "Failure", Status: '{"errorCode":0}' },
+      "failure",
+      "Low",
+      "failed (no error code)",
+    ],
+    [
+      "a code against Status 0",
+      { ResultType: "7000215", Status: '{"errorCode":0}' },
+      "failure",
+      "Medium",
+      "credential rejected",
+    ],
+    [
+      "Success against an error description",
+      { ResultDescription: "Invalid client secret provided.", ResultType: "Success" },
+      "unknown",
+      "Info",
+      "outcome unknown",
+    ],
+    [
+      "Success against an unreadable signature",
+      { ResultType: "Success", ResultSignature: "FAILURE" },
+      "unknown",
+      "Info",
+      "outcome unknown",
+    ],
+    // A numeric ResultType reads as before: text in the other columns does not overrule it.
+    [
+      "0 beside an error description",
+      { ResultType: "0", ResultDescription: "Other." },
+      "success",
+      "Low",
+      "token issued",
+    ],
+    [
+      "0 beside an unreadable signature",
+      { ResultType: "0", ResultSignature: "FAILURE" },
+      "success",
+      "Low",
+      "token issued",
+    ],
+    ["success in lower case", { ResultType: "success" }, "unknown", "Info", "outcome unknown"],
+    ["Succeeded", { ResultType: "Succeeded" }, "unknown", "Info", "outcome unknown"],
+    [
+      "another word beside Status 0",
+      { ResultType: "Other", Status: '{"errorCode":0}' },
+      "unknown",
+      "Info",
+      "outcome unknown",
+    ],
+  ])("reads %s", (_name, over, outcome, severity, verdict) => {
+    const row = spRow({
+      ResultType: "Success",
+      ResultSignature: "",
+      ResultDescription: "",
+      Status: "",
+      ...over,
+    });
+    const e = parse(row);
+    expect(e.canonical?.event?.outcome).toBe(outcome);
+    expect(e.severity).toBe(severity);
+    expect(e.description).toContain(verdict);
+    expect(e.description).not.toContain("null");
+  });
+
+  it("reads a documented failure on a managed identity row", () => {
+    const e = parse(miRow({ ResultType: "Failure", ResultSignature: "7000215" }));
+    expect(e.severity).toBe("Medium");
+    expect(e.canonical?.event?.outcome).toBe("failure");
   });
 
   it("takes the resource from ResourceIdentity and the tenant from AADTenantId", () => {

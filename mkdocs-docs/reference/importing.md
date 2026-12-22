@@ -3575,8 +3575,10 @@ The command names follow each tool's own documentation; check `Get-Help <command
   JSON and CSV exports of these tables are both read. In a CSV, the JSON columns (`Status`,
   `InitiatedBy`, `TargetResources`) are read too, so a sign-in grades as its Graph equivalent does.
   A service principal or managed identity row is read when it keeps `TimeGenerated`, `ResultType`,
-  `AppId` and `ServicePrincipalId` or `ServicePrincipalName`. The outcome comes from the numeric
-  `ResultType` (any other value reads as outcome unknown), the resource application from
+  `AppId` and `ServicePrincipalId` or `ServicePrincipalName`. The outcome comes from
+  `ResultType`: a numeric code, or `Success` / `Failure` with the error code in `ResultSignature` (a
+  failure with no code still reads as failed). If the columns disagree, the row never reads as a
+  success; any other value reads as outcome unknown. The resource application comes from
   `ResourceIdentity` and the tenant from `AADTenantId`. If you imported such rows with an earlier
   version, import them into a new case: the same sign-ins are skipped as duplicates in the old one.
 - **Azure diagnostic settings → storage account** — download the `PT1H.json` blobs from the

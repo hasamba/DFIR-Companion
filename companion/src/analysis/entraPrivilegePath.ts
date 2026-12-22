@@ -323,7 +323,7 @@ function signInStep(s: SpSignIn, index: number): Step {
         : s.rejected
           ? ` — rejected: ${s.rejected}`
           : s.outcome === "failure"
-            ? ` — failed (AADSTS${s.code})`
+            ? ` — failed (${s.code === null ? "no error code" : `AADSTS${s.code}`})`
             : " — outcome unknown"
     }`,
   };
