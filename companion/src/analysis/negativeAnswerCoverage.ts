@@ -564,7 +564,8 @@ function withoutCollectorTargets(
       const { collect: _dropped, ...rest } = q;
       return rest;
     }),
-    nextSteps: state.nextSteps.filter((s) => !collectsFromCollector(s, inv)),
+    // A Watson step is one the analyst approved: it stays.
+    nextSteps: state.nextSteps.filter((s) => s.author === "watson" || !collectsFromCollector(s, inv)),
   };
 }
 

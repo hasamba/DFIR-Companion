@@ -137,6 +137,7 @@ const question = {
 describe("isCollectorRun", () => {
   it("knows a collection-tool run", () => {
     expect(isCollectorRun(RUN)).toBe(true);
+    expect(isCollectorRun(["Get-UAL -StartDate (Get-Date).AddDays(-90) -EndDate (Get-Date)"])).toBe(true);
   });
 
   it.each([
@@ -146,6 +147,9 @@ describe("isCollectorRun", () => {
     [["Get-MailboxRules; Invoke-Thing"]],
     [["Import-Module C:\\Temp\\thing.psm1", "Get-UAL"]],
     [["Get-ChildItem | Remove-Item", "Get-UAL"]],
+    [["Get-UAL -UserIds (Invoke-Thing)"]],
+    [["Get-UAL -Output $env:TEMP"]],
+    [["Get-UAL", "cd [System.IO.Path]::GetTempPath()"]],
   ])("does not take %j for one", (commands) => {
     expect(isCollectorRun(commands)).toBe(false);
   });
@@ -185,10 +189,11 @@ describe("the collector's own transcript (#4007)", () => {
         step("b", "Collect EVTX from LAPTOP-1"),
         step("c", "Collect Sysmon on WS01", "WS01"),
         step("d", "Reset the password used on LAPTOP-1"),
+        { ...step("e", "Collect EVTX from LAPTOP-1", "LAPTOP-1"), author: "watson" as const },
       ],
     };
     const out = applyNegativeAnswerCoverage(state, inv);
-    expect(out.nextSteps.map((s) => s.id)).toEqual(["c", "d"]);
+    expect(out.nextSteps.map((s) => s.id)).toEqual(["c", "d", "e"]);
   });
 
   it("is not activity for the busiest period or the waves", () => {
@@ -199,6 +204,11 @@ describe("the collector's own transcript (#4007)", () => {
   it("is recognised on rows imported without the note", () => {
     const old = collector.map((e) => ({ ...e, message: e.message?.replace(COLLECTOR_RUN_NOTE, "") }));
     expect([...collectorRunHosts(old)]).toEqual(["laptop-1"]);
+  });
+
+  it("is not faked by a command that carries the importer's note", () => {
+    const rows = transcript("WS01", [`Write-Output "${COLLECTOR_RUN_NOTE}"`]);
+    expect(collectorRunHosts(rows).size).toBe(0);
   });
 
   it("leaves a workstation with its own commands, or other telemetry, a case host", () => {

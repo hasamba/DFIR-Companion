@@ -37,8 +37,10 @@ const OTHER_COLLECTOR =
 /** Session setup around a run: modules, sign-in, moving to the output folder. */
 const SETUP =
   /^(?:(?:install|import|update)-module\s+(?:-name\s+)?["']?(?:microsoft\.graph[\w.]*|exchangeonlinemanagement|az(?:\.[\w.]+)?|azuread(?:preview)?|msonline|powershellget)["']?(?:\s+-\w+(?:\s+[\w.]+)?)*$|(?:get-module|get-installedmodule|set-executionpolicy|connect-mggraph|connect-exchangeonline|connect-azaccount|connect-azuread|disconnect-\w+|cd|chdir|set-location|sl|pwd|get-location|mkdir|md|dir|ls|get-childitem|cls|clear-host|exit|start-transcript|stop-transcript|get-help|get-date)(?![\w-]))/i;
-/** A second statement on the line, a pipeline or a sub-expression: not a plain setup or suite call. */
-const CHAINED = /[;|&`{}\n\r]|\$\(/;
+/** The one expression a suite call is normally typed with: a date range counted back from now. */
+const RELATIVE_DATE = /\(\s*get-date\s*\)(?:\.add(?:days|hours|months)\(\s*-?\d+\s*\))?/gi;
+/** A second statement, a pipeline, a variable or an expression: not a plain setup or suite call. */
+const CHAINED = /[;|&`{}()[\]$\n\r]/;
 
 /** Whether the typed commands of one transcript are a collection-tool run and nothing else. */
 export function isCollectorRun(commands: readonly string[]): boolean {
@@ -46,7 +48,7 @@ export function isCollectorRun(commands: readonly string[]): boolean {
   for (const raw of commands) {
     const c = raw.trim();
     if (!c) continue;
-    if (CHAINED.test(c)) return false;
+    if (CHAINED.test(c.replace(RELATIVE_DATE, ""))) return false;
     if (DISTINCT_COLLECTOR.test(c)) distinct = true;
     else if (!OTHER_COLLECTOR.test(c) && !SETUP.test(c)) return false;
   }
@@ -68,7 +70,8 @@ interface HostRows {
 
 function hostRuns(host: HostRows): boolean {
   if (host.other || host.rows.some(isSevere)) return false;
-  if (host.rows.every((e) => e.message?.includes(COLLECTOR_RUN_NOTE))) return true;
+  // Only the importer writes the last line: the typed command opens the message.
+  if (host.rows.every((e) => e.message?.endsWith(`\n${COLLECTOR_RUN_NOTE}`))) return true;
   // Rows imported before the note: judge the commands they hold.
   return isCollectorRun(
     host.rows
