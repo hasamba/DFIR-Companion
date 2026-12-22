@@ -49,6 +49,8 @@ import { describeJsonRepairs, jsonRepairNote } from "../tolerantJson.js";
 import { undatedRowsNote } from "../m365ExportAdapters.js";
 import { undatedTimeClause, undatedTimeNote } from "../undatedTime.js";
 import { mfaFatigueRows } from "./mfaFatigueRows.js";
+import { mfaSkipRows } from "./mfaSkipRows.js";
+import { fatigueSpan } from "./mfaFatigueRows.js";
 import { signInEpisodeId, signInAfterFailuresRows } from "./signInAfterFailuresRows.js";
 
 /** What the four cloud/identity importers return beside the state (#1063) — coverage lives
@@ -127,13 +129,19 @@ export async function importM365(
     opts.idPrefix,
     parsedRaw.signInObservations,
   );
+  // MFA skipped through a trusted named location (#4011), over the same store.
+  const skipRows = await mfaSkipRows(ctx, caseId, opts.idPrefix, {
+    own: parsedRaw.signInObservations,
+    stated: parsedRaw.namedLocations,
+    span: fatigueSpan(parsedRaw.signInObservations),
+  });
   const { events: takeoverRows } = await signInAfterFailuresRows(
     ctx,
     caseId,
     opts.idPrefix,
     parsedRaw.signInObservations,
   );
-  const derived = [...crossRows, ...fatigueRows, ...takeoverRows];
+  const derived = [...crossRows, ...fatigueRows, ...skipRows, ...takeoverRows];
   const parsed = {
     ...parsedRaw,
     events: applySeverityFloor([...parsedRaw.events, ...derived], opts.minSeverity),
@@ -143,7 +151,12 @@ export async function importM365(
   if (fatigueRows.length > 0) opts.debug?.fallback("mfa_fatigue", fatigueRows.length);
   if (takeoverRows.length > 0) opts.debug?.fallback("signin_after_failures", takeoverRows.length);
   // An upload whose only output is principal names (#2490: Info sign-ins, re-uploaded records) still saves them.
-  if (parsed.events.length === 0 && parsed.iocs.length === 0 && !parsed.principalNames.length)
+  if (
+    parsed.events.length === 0 &&
+    parsed.iocs.length === 0 &&
+    !parsed.principalNames.length &&
+    !parsed.namedLocations.length
+  )
     return {
       state: await noteEmptyImport(
         ctx,
@@ -189,6 +202,7 @@ export async function importM365(
       undatedTimeNote(parsed.undatedTimes),
     summary: "",
     ...(parsed.principalNames.length ? { principalNames: parsed.principalNames } : {}),
+    ...(parsed.namedLocations.length ? { namedLocations: parsed.namedLocations } : {}),
   };
   const delta = deltaSchema.parse(raw);
 
@@ -317,13 +331,18 @@ export async function importMdeHunting(
     opts.idPrefix,
     parsedRaw.signInObservations,
   );
+  const skipRows = await mfaSkipRows(ctx, caseId, opts.idPrefix, {
+    own: parsedRaw.signInObservations,
+    stated: [],
+    span: fatigueSpan(parsedRaw.signInObservations),
+  });
   const { events: takeoverRows } = await signInAfterFailuresRows(
     ctx,
     caseId,
     opts.idPrefix,
     parsedRaw.signInObservations,
   );
-  const derived = [...crossRows, ...fatigueRows, ...takeoverRows];
+  const derived = [...crossRows, ...fatigueRows, ...skipRows, ...takeoverRows];
   const parsed = {
     ...parsedRaw,
     events: applySeverityFloor([...parsedRaw.events, ...derived], opts.minSeverity),

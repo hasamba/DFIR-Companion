@@ -17,6 +17,7 @@ import { cloudActivityRecordProvider, cloudRecordIdentity } from "../cloudRecord
 import type { RecordGate } from "../cloudRecordGate.js";
 import type { SigmaGradingSnapshot } from "../sigmaImportGrade.js";
 import type { PrincipalNameRecord } from "../principalNames.js";
+import type { NamedLocationRecord } from "../namedLocations.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import { lowInfoGroupKey, type RouteDecision, type RowFacts } from "../cloudOutputBudget.js";
 import type { StoredAuthObservation } from "../authObservationStore.js";
@@ -75,6 +76,7 @@ export interface BatchMapping {
   signInObservations: Array<Omit<StoredAuthObservation, "importBatch">>;
   /** Id → name pairs the batch's records state (#2490); M365 only. */
   principalNames?: PrincipalNameRecord[];
+  namedLocations?: NamedLocationRecord[]; // #4011
 }
 
 export interface BatchContext {
@@ -194,7 +196,12 @@ const m365: StreamProvider = {
       debug: ctx.debug,
       rowsOnly: true,
     });
-    return { ...asMapping(r), signInObservations: r.signInObservations, principalNames: r.principalNames };
+    return {
+      ...asMapping(r),
+      signInObservations: r.signInObservations,
+      principalNames: r.principalNames,
+      namedLocations: r.namedLocations,
+    };
   },
   facts: (rec) => ({
     rule:

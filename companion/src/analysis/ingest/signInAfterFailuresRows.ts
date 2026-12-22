@@ -20,15 +20,16 @@ import {
   SIGNIN_LOOKBACK_HOURS,
 } from "../signInAfterFailures.js";
 import { fatigueSpan, type FatigueResult } from "./mfaFatigueRows.js";
+import { mfaSkipEventId } from "../namedLocationMfaSkip.js";
 import type { FatigueSpan } from "../mfaFatigue.js";
 
 const PAGE = 5_000;
 const LOOKBACK_MS = SIGNIN_LOOKBACK_HOURS * 3_600_000;
 
-/** The stable timeline id of a stored-sign-in pattern row (fatigue or this one), else undefined. */
+/** The stable timeline id of a stored-sign-in pattern row (fatigue, MFA skip or this one), else undefined. */
 export function signInEpisodeId(e: { aggKey?: string }): string | undefined {
   const k = e.aggKey;
-  if (!k?.startsWith(SIGNIN_AFTER_FAILURES_AGG_PREFIX)) return fatigueEventId(e);
+  if (!k?.startsWith(SIGNIN_AFTER_FAILURES_AGG_PREFIX)) return fatigueEventId(e) ?? mfaSkipEventId(e);
   const identity = k.slice(SIGNIN_AFTER_FAILURES_AGG_PREFIX.length);
   return /^[0-9a-f]{16}$/.test(identity) ? `signin-after-failures-${identity}` : undefined;
 }
@@ -66,7 +67,8 @@ export async function signInAfterFailuresRows(
   caseId: string,
   idPrefix: string,
   own: ReadonlyArray<Omit<StoredAuthObservation, "importBatch">>,
-  span: FatigueSpan | null = fatigueSpan(own),
+  // Every observation, UAL logons included: this pass reads them.
+  span: FatigueSpan | null = fatigueSpan(own.map(({ timestamp }) => ({ timestamp }))),
 ): Promise<FatigueResult> {
   const lo = Date.parse(span?.earliest ?? "");
   const hi = Date.parse(span?.latest ?? "");

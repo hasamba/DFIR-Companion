@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { normalizeTime, type MappedEvent } from "./siemImport.js";
+import { isMfaBlock } from "./signInObservation.js";
 import type { StoredAuthObservation } from "./authObservationStore.js";
 
 export const SIGNIN_FAILURE_THRESHOLD = 3;
@@ -25,8 +26,6 @@ export const SIGNIN_AFTER_FAILURES_MAX = 256;
 const REFS_MAX = 50;
 const IPS_SHOWN_MAX = 5;
 const SAME_RECORD_MS = 5_000; // an Entra record and its UAL copy
-// 500121 is a strong-authentication request that failed; the others say a second factor is needed.
-const MFA_BLOCK_CODES = new Set(["50074", "50076", "50079", "50158", "500121"]);
 
 type Obs = StoredAuthObservation;
 
@@ -40,11 +39,6 @@ export interface SignInAfterFailuresEpisode {
   end: string;
   ips: string[];
   refs: Obs[];
-}
-
-/** A sign-in stopped by the second factor: the password was right. Reusable (#4011). */
-export function isMfaBlock(o: Pick<Obs, "resultCode">): boolean {
-  return MFA_BLOCK_CODES.has(o.resultCode ?? "");
 }
 
 const isSuccess = (o: Obs): boolean => o.resultCode === "0" || (!o.resultCode && o.outcome === "success");

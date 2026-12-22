@@ -752,8 +752,7 @@ export interface InvestigationState extends WatsonStateMarks {
   iocExcludeRules: IocExcludeRule[];
   // Sandbox detonation registry (#932 item 5), keyed by (sha256, source, runId). Optional so state
   // files written before it exist load unchanged. Carried by name through mergeDelta and unioned by
-  // key in mergeConcurrentAdditions — a reducer that rebuilds the state object drops what it does not
-  // name, which is how an earlier draft of this would have silently lost every record.
+  // key in mergeConcurrentAdditions — a reducer that rebuilds the state drops what it does not name.
   labIntel?: LabIntelRecord[];
   // The renames the case has learned (#1495): every (former → current) edge a Windows-log import
   // found — from a collector identity that differed from the record's name (#1417) or from the
@@ -763,6 +762,7 @@ export interface InvestigationState extends WatsonStateMarks {
   hostRenames?: HostRenameRecord[];
   collectorHostnames?: string[];
   principalNames?: import("./principalNames.js").PrincipalNameRecord[];
+  namedLocations?: import("./namedLocations.js").NamedLocationRecord[]; // #4011: Conditional Access
   intelRetirementDecisions?: IntelRetirementDecision[]; // #1024 review decisions by finding id, newest wins
   eventAliases?: Readonly<Record<string, string>>; // #1715 correlation lineage — see eventAliases.ts
   // READ-TIME projection only (#969): the case's remediation boundaries, loaded from their side

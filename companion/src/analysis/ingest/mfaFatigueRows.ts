@@ -37,13 +37,17 @@ export interface FatigueResult {
 const relevant = (o: StoredAuthObservation): boolean =>
   o.importer === "m365" && (o.outcome === "success" || isFatiguePrompt(o));
 
-/** The span of these observations' evidence time, or null when none carries a readable time. */
+/**
+ * The span of these observations' evidence time, or null when none carries a readable time. UAL logon
+ * copies (#4010) are not part of it: the passes that use this span never read them.
+ */
 export function fatigueSpan(
-  observations: ReadonlyArray<Pick<StoredAuthObservation, "timestamp">>,
+  observations: ReadonlyArray<Pick<StoredAuthObservation, "timestamp"> & { importer?: string }>,
 ): FatigueSpan | null {
   let earliest = "";
   let latest = "";
-  for (const { timestamp } of observations) {
+  for (const { timestamp, importer } of observations) {
+    if (importer === "m365-ual") continue;
     if (!Number.isFinite(Date.parse(timestamp))) continue;
     if (!earliest || timestamp < earliest) earliest = timestamp;
     if (timestamp > latest) latest = timestamp;
@@ -87,7 +91,7 @@ export async function mfaFatigueRows(
   caseId: string,
   idPrefix: string,
   own: ReadonlyArray<Omit<StoredAuthObservation, "importBatch">>,
-  span: FatigueSpan | null = fatigueSpan(own.filter((o) => o.importer === "m365")),
+  span: FatigueSpan | null = fatigueSpan(own),
 ): Promise<FatigueResult> {
   if (!span) return { events: [], truncated: false };
   const stored = await readSpan(ctx, caseId, span);
