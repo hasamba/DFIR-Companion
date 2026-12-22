@@ -3563,10 +3563,16 @@ The command names follow each tool's own documentation; check `Get-Help <command
   note says what was repaired to read a file: a byte-order mark removed, documents joined, or
   unreadable text skipped.
 - **Log Analytics / Microsoft Sentinel** — run the table query (`SigninLogs`,
-  `AADNonInteractiveUserSignInLogs`, `AuditLogs`, `AzureActivity`, `OfficeActivity`) and export the
+  `AADNonInteractiveUserSignInLogs`, `AADServicePrincipalSignInLogs`,
+  `AADManagedIdentitySignInLogs`, `AuditLogs`, `AzureActivity`, `OfficeActivity`) and export the
   result, or `az monitor log-analytics query --workspace <id> --analytics-query "<table> | where TimeGenerated > ago(30d)" -o json > <table>.json`.
   JSON and CSV exports of these tables are both read. In a CSV, the JSON columns (`Status`,
   `InitiatedBy`, `TargetResources`) are read too, so a sign-in grades as its Graph equivalent does.
+  A service principal or managed identity row is read when it keeps `TimeGenerated`, `ResultType`,
+  `AppId` and `ServicePrincipalId` or `ServicePrincipalName`. The outcome comes from the numeric
+  `ResultType` (any other value reads as outcome unknown), the resource application from
+  `ResourceIdentity` and the tenant from `AADTenantId`. If you imported such rows with an earlier
+  version, import them into a new case: the same sign-ins are skipped as duplicates in the old one.
 - **Azure diagnostic settings → storage account** — download the `PT1H.json` blobs from the
   `insights-logs-<category>` container (one per hour per resource) and drop them. An Entra
   category (`SignInLogs`, `NonInteractiveUserSignInLogs`, `ServicePrincipalSignInLogs`,
@@ -3924,6 +3930,10 @@ decompression bomb.
 | Log Analytics export | — | `SigninLogs` (CSV) | `m365` | `m365` | works | Same columns and mapping as the JSON row. |
 | Log Analytics export | — | `AADNonInteractiveUserSignInLogs` (JSON) | `m365` | `m365` | works | As `SigninLogs` (JSON). |
 | Log Analytics export | — | `AADNonInteractiveUserSignInLogs` (CSV) | `m365` | `m365` | works | As `SigninLogs` (CSV). |
+| Log Analytics export | — | `AADServicePrincipalSignInLogs` (JSON) | `m365` | `m365` | works | Claimed by `ResultType` + `AppId` + `TimeGenerated` + a service principal id or name, with no `UserPrincipalName`. |
+| Log Analytics export | — | `AADServicePrincipalSignInLogs` (CSV) | `m365` | `m365` | works | Same columns and mapping as the JSON row. |
+| Log Analytics export | — | `AADManagedIdentitySignInLogs` (JSON) | `m365` | `m365` | works | Claimed by `ResultType` + `AppId` + `TimeGenerated` + a service principal id or name, with no `UserPrincipalName`. |
+| Log Analytics export | — | `AADManagedIdentitySignInLogs` (CSV) | `m365` | `m365` | works | Same columns and mapping as the JSON row. |
 | Log Analytics export | — | `AuditLogs` (JSON) | `m365` | `m365` | works | `ActivityDisplayName` + `InitiatedBy`/`TargetResources` claim it ahead of Azure Activity; the JSON-string columns are read. |
 | Log Analytics export | — | `AuditLogs` (CSV) | `m365` | `m365` | works | Same columns and mapping as the JSON row. |
 | Log Analytics export | — | `AzureActivity` (JSON) | `cloud` | `cloud` | works | — |

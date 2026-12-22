@@ -99,6 +99,29 @@ const maliciousIoc = (value: string): IOC => ({
 });
 
 describe("new credential sign-in (#4008)", () => {
+  it("raises a flat Log Analytics secret sign-in from a new address after a credential add (#4023)", () => {
+    const flat = (id: string, time: string, ip: string, keyId: string) => ({
+      Id: id,
+      TimeGenerated: time,
+      ResultType: "0",
+      ServicePrincipalId: SP,
+      ServicePrincipalName: "vendor-app",
+      AppId: APP,
+      IPAddress: ip,
+      ClientCredentialType: "clientSecret",
+      ServicePrincipalCredentialKeyId: keyId,
+      AADTenantId: TENANT,
+    });
+    const events = upload([
+      addRecord(),
+      flat("flat-1", "2024-04-20T09:00:00Z", USUAL, OLD_KEY),
+      flat("flat-2", "2024-05-01T11:00:00Z", NEW, KEY),
+    ]);
+    const row = signInFrom(chain(events), NEW);
+    expect(row.severity).toBe("Medium");
+    expect(row.description).toContain("[new credential sign-in:");
+  });
+
   it("raises a sign-in from a new address 5 minutes after the add to Medium, naming the add", () => {
     const events = chain(upload([addRecord(), baseline(), signIn("2024-05-01T10:05:00Z", NEW)]));
     const row = signInFrom(events, NEW);

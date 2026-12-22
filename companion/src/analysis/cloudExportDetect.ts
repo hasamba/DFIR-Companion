@@ -39,9 +39,23 @@ export function isLogAnalyticsAudit(s: Row): boolean {
   );
 }
 
+/**
+ * A flat AADServicePrincipalSignInLogs / AADManagedIdentitySignInLogs row (#4023): no user, so the
+ * user sign-in signature misses it.
+ */
+export function isLogAnalyticsWorkloadSignIn(s: Row): boolean {
+  return (
+    !present(s, "UserPrincipalName") &&
+    present(s, "ResultType") &&
+    present(s, "AppId") &&
+    present(s, "TimeGenerated") &&
+    (present(s, "ServicePrincipalId") || present(s, "ServicePrincipalName"))
+  );
+}
+
 /** A JSON record the M365 importer reads although isAzure would claim it. */
 export function isLogAnalyticsEntra(s: Row): boolean {
-  return isLogAnalyticsSignIn(s) || isLogAnalyticsAudit(s);
+  return isLogAnalyticsSignIn(s) || isLogAnalyticsWorkloadSignIn(s) || isLogAnalyticsAudit(s);
 }
 
 // ───────────────────────────── CSV header signatures ─────────────────────────────
@@ -55,6 +69,10 @@ function m365ExportCsv(h: Set<string>): boolean {
   return (
     // Log Analytics SigninLogs / AADNonInteractiveUserSignInLogs
     (all(h, "resulttype", "userprincipalname") && any(h, "appdisplayname", "conditionalaccessstatus")) ||
+    // Log Analytics service principal / managed identity sign-ins (#4023): no user column
+    (!h.has("userprincipalname") &&
+      all(h, "resulttype", "appid", "timegenerated") &&
+      any(h, "serviceprincipalid", "serviceprincipalname")) ||
     // Log Analytics AuditLogs
     (h.has("activitydisplayname") && any(h, "initiatedby", "targetresources")) ||
     // Log Analytics OfficeActivity: singular Operation, which the UAL CSV signature does not accept

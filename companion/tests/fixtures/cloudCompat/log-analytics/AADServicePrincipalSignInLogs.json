@@ -1,0 +1,24 @@
+[
+  {
+    "TenantId": "00000000-0000-4000-8000-000000001300",
+    "SourceSystem": "Azure AD",
+    "TimeGenerated": "2026-11-01T11:05:05Z",
+    "ResourceId": "/tenants/00000000-0000-4000-8000-000000000001/providers/Microsoft.aadiam",
+    "OperationName": "Sign-in activity",
+    "OperationVersion": "1.0",
+    "Category": "ServicePrincipalSignInLogs",
+    "ResultType": "0",
+    "CorrelationId": "00000000-0000-4000-8000-000000000510",
+    "Id": "00000000-0000-4000-8000-000000000610",
+    "AADTenantId": "00000000-0000-4000-8000-000000000001",
+    "AppId": "00000000-0000-4000-8000-000000000410",
+    "ServicePrincipalId": "00000000-0000-4000-8000-000000000710",
+    "ServicePrincipalName": "example-automation",
+    "ClientCredentialType": "clientSecret",
+    "IPAddress": "198.51.100.7",
+    "ResourceDisplayName": "Microsoft Graph",
+    "ResourceIdentity": "00000003-0000-0000-c000-000000000000",
+    "CreatedDateTime": "2026-11-01T11:05:00Z",
+    "Type": "AADServicePrincipalSignInLogs"
+  }
+]
