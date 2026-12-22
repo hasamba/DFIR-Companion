@@ -35,6 +35,7 @@ import { mergeCanonicalEvents } from "./canonicalMerge.js";
 import { annotateSightingsWithLabIntel, upsertLabIntel } from "./labIntel.js";
 import { mergeHostRenameRecords } from "./hostRenameRecord.js";
 import { mergePrincipalNames } from "./principalNames.js";
+import { mergeNamedLocations } from "./namedLocations.js";
 import { byEventTime } from "./forensicSort.js";
 import { correlateEventsTracked } from "./correlate.js";
 import { fqdnOf, sameMachine } from "./correlateHost.js";
@@ -568,6 +569,7 @@ export function assembleMerge(
   // The case's rename ledger and collector identities only grow (#1495): keyed unions, like labIntel.
   const hostRenames = mergeHostRenameRecords(state.hostRenames, delta.hostRenames);
   const principalNames = mergePrincipalNames(state.principalNames, delta.principalNames); // #2490, same rule
+  const namedLocations = mergeNamedLocations(state.namedLocations, delta.namedLocations); // #4011
   const collectorHostnames = uniqCaseless([
     ...(state.collectorHostnames ?? []),
     ...(delta.collectorHostnames ?? []),
@@ -643,6 +645,7 @@ export function assembleMerge(
     ...(hostRenames.length ? { hostRenames } : {}),
     ...(collectorHostnames.length ? { collectorHostnames } : {}),
     ...(principalNames.length ? { principalNames } : {}),
+    ...(namedLocations.length ? { namedLocations } : {}),
     // Analyst decisions on the intel retirement review (#1024): kept across every merge, keyed by
     // finding id, newest wins — a field this literal does not name is gone after the first merge.
     intelRetirementDecisions: state.intelRetirementDecisions ?? [],

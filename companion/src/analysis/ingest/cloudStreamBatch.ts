@@ -25,6 +25,7 @@ import type { ImportContext } from "./importContext.js";
 import type { Preliminary, StreamProvider } from "./cloudStreamProviders.js";
 import { STREAM_IOCS_MAX } from "../cloudStreamLimits.js";
 import { mergePrincipalNames, type PrincipalNameRecord } from "../principalNames.js";
+import { mergeNamedLocations, type NamedLocationRecord } from "../namedLocations.js";
 import { emptyPrecursorSeen, withPrecursorRows, type PrecursorSeen } from "./cloudPrecursorPromote.js";
 import { noteStreamIocs } from "./cloudStreamIocLinks.js";
 
@@ -57,6 +58,7 @@ export interface StreamAccumulator {
   members: SourceRecordMember[]; // flushed after every batch
   superSeq: number;
   principalNames: PrincipalNameRecord[]; // #2490: every batch's id → name pairs (bounded by the ledger cap)
+  namedLocations: NamedLocationRecord[]; // #4011, the same
   precursors: PrecursorSeen; // #2563: the keys on precursor change/check rows, and each key's earliest change
 }
 
@@ -82,6 +84,7 @@ export function newAccumulator(windowMax: number, iocsMax = STREAM_IOCS_MAX): St
     members: [],
     superSeq: 0,
     principalNames: [],
+    namedLocations: [],
     precursors: emptyPrecursorSeen(),
   };
 }
@@ -188,6 +191,8 @@ function noteMapping(m: ReturnType<StreamProvider["map"]>, acc: StreamAccumulato
   acc.undatedTimes += m.undatedTimes ?? 0;
   if (m.principalNames?.length)
     acc.principalNames = mergePrincipalNames(acc.principalNames, m.principalNames);
+  if (m.namedLocations?.length)
+    acc.namedLocations = mergeNamedLocations(acc.namedLocations, m.namedLocations);
 }
 
 /**
