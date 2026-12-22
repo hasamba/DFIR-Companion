@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Defender for Cloud alerts keep their name and VM** — Azure Activity Log alert rows import as their own High or Medium events, and a rejected Run Command keeps its script text (closes #4006)
+
 ### Added
 - **AI Agent Forensics covers 17 coding tools** — the scan adds Aider, Windsurf, Zed, Amp, Kiro, Goose, Continue and OpenClaw from KapeFiles AICodingAgents v1.5, keeps their secret stores out, and uploads hits an older server would not preserve (closes #3976)
 - **AI Agent Forensics inventory lists every scanned tool** — Zed, Amp, Kiro, Goose, OpenClaw and Visual Studio Code now show as installed when present (closes #3979)
