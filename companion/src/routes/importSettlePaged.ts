@@ -1,3 +1,4 @@
+import type { PatternCopyStore } from "../analysis/patternRowRestate.js";
 import { withoutAttackerRaise } from "../analysis/attackerAddressRaise.js";
 import { randomUUID } from "node:crypto";
 import type { ForensicEvent, InvestigationState } from "../analysis/stateTypes.js";
@@ -217,7 +218,7 @@ export interface DualWriteDeps {
       events: ForensicEvent[],
       opts?: { relinkCandidates?: boolean },
     ): Promise<{ retained: number; evicted: SuperEviction; relinkCandidates?: SuperRelinkCandidate[] }>;
-  };
+  } & Partial<PatternCopyStore>;
   onSuperTimeline?: (caseId: string) => void;
   autoTagImported: (caseId: string, added: ForensicEvent[]) => Promise<TagOutcome>;
   /**
