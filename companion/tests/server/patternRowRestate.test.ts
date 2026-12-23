@@ -2,7 +2,7 @@
 // super-timeline copy says what the forensic row says, whatever the order or batching of the files.
 // Through the real M365 import and the real settle.
 import { describe, it, expect } from "vitest";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -20,7 +20,12 @@ import {
   pushCheckpoint,
   runUndoStep,
 } from "../../src/analysis/importUndo.js";
+import { settleImportOrRecoverThenThrow } from "../../src/routes/importRowRecovery.js";
+import { failSettleAfterStamp } from "../helpers/settleFailure.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { ImportLock } from "../../src/analysis/importLock.js";
+import { registerImportResumeHandler } from "../../src/routes/importRecovery.js";
+import type { ImportBase, RouteContext } from "../../src/routes/context.js";
 
 const TENANT = "00000000-0000-4000-8000-00000000000a";
 const ACCOUNT = "user-a@example.com";
@@ -110,7 +115,66 @@ async function harness() {
     expect(found).toHaveLength(1);
     return { forensic: found[0], copy: await superTimelineStore.get("c1", found[0].id) };
   };
-  return { importFiles, rows, step };
+  /** File 2 whose settle throws at its stamp: the rows are recovered (#2890) before the rethrow. */
+  const failSettle = async (file: unknown[]): Promise<void> => {
+    const baseline = await captureImportBaseline(stateStore, "c1");
+    const label = "failed.json";
+    try {
+      await pipeline.importM365("c1", JSON.stringify(file), {
+        label,
+        idPrefix: "f1",
+        importedAt: "2026-06-03T00:00:00Z",
+      });
+      failSettleAfterStamp(stateStore);
+      await expect(
+        settleImportOrRecoverThenThrow(
+          { stateStore, superTimelineStore, autoTagImported: async () => {} },
+          { caseId: "c1", storedNames: [label], tag: "import" },
+          baseline,
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await releaseImportBaseline(stateStore, baseline);
+    }
+  };
+  /** File 2 interrupted before its settle, then resumed from the stored file (#2144). */
+  const resume = async (file: unknown[]): Promise<void> => {
+    const storedName = "0003_signins.json";
+    await mkdir(cases.importsDir("c1"), { recursive: true });
+    await writeFile(join(cases.importsDir("c1"), storedName), JSON.stringify(file), "utf8");
+    let handler: ((job: unknown, signal: AbortSignal) => Promise<unknown>) | undefined;
+    const jobManager = {
+      registerResumeHandler: (_kind: string, h: typeof handler) => (handler = h),
+      checkpoint: async () => {},
+      progress: () => {},
+      warn: async () => {},
+    };
+    registerImportResumeHandler({
+      store: cases,
+      importLock: new ImportLock(),
+      options: { pipeline, stateStore, superTimelineStore, jobManager },
+      getControl: async () => ({ enabled: true, lastAnalyzedSeq: 0 }),
+      dispatchImport: (_k: string, caseId: string, text: string, base: ImportBase) =>
+        pipeline.importM365(caseId, text, base),
+      demoteForensicForCase: async (caseId: string) => stateStore.load(caseId),
+      applyWhitelistToCase: async () => ({ added: 0 }),
+      applyNsrlToCase: async () => ({ added: 0 }),
+      applyDeobfuscationToCase: async () => ({ added: 0 }),
+      recordImportFailure: () => {},
+      resynthesizeInBackground: () => {},
+      serverLogger: { info: () => {}, warn: () => {}, debug: () => {}, error: () => {} },
+    } as unknown as RouteContext);
+    const parameters = {
+      kind: "m365",
+      storedName,
+      sequence: 3,
+      importedAt: "2026-06-03T00:00:00Z",
+      minSeverity: null,
+      streaming: false,
+    };
+    await handler!({ id: "j1", caseId: "c1", kind: "import", parameters }, new AbortController().signal);
+  };
+  return { importFiles, rows, step, failSettle, resume };
 }
 
 const shown = (e: ForensicEvent | null) =>
@@ -142,6 +206,24 @@ describe("a rebuilt derived sign-in row reads the same in both records (#4043)",
       expect(shown(r.copy)).toEqual(shown(r.forensic));
       expect(shown(r.forensic)).toEqual(shown(all[0].forensic));
     }
+  });
+
+  it("a settle that fails still leaves both copies the same", async () => {
+    const h = await harness();
+    await h.importFiles(later());
+    await h.failSettle(earlier());
+    const { forensic, copy } = await h.rows();
+    expect(forensic.description).toContain(FINAL);
+    expect(shown(copy)).toEqual(shown(forensic));
+  });
+
+  it("a resumed import leaves both copies the same", async () => {
+    const h = await harness();
+    await h.importFiles(later());
+    await h.resume(earlier());
+    const { forensic, copy } = await h.rows();
+    expect(forensic.description).toContain(FINAL);
+    expect(shown(copy)).toEqual(shown(forensic));
   });
 
   it("undo puts both copies back, redo brings both forward", async () => {
