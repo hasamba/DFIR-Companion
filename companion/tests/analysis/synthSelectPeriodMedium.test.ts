@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { createHash } from "node:crypto";
 import { selectSynthesisEventsAnnotated } from "../../src/analysis/synthSelect.js";
 import { findBusyPeriod, findPriorityWindow, inBusyPeriod } from "../../src/analysis/synthBusyPeriod.js";
+import { operationKeys } from "../../src/analysis/synthSelectOperation.js";
 import type { ForensicEvent, Severity } from "../../src/analysis/stateTypes.js";
 
 // #4041: a Medium row in the busiest period must not lose its seat to a Low row from outside it.
@@ -79,18 +80,45 @@ describe("Medium rows of the busiest period outrank out-of-period Low rows (#404
     expect(sel.events).toHaveLength(600);
   });
 
-  it("keeps the only row of a cloud operation, however many Mediums wait", () => {
-    const op = ev("op-1", -71 * HOUR, "Low", {
+  const RUN = "Microsoft.Compute/virtualMachines/runCommand/action";
+  const cloud = (id: string, ms: number, severity: Severity): ForensicEvent =>
+    ev(id, ms, severity, {
       asset: "vm-build",
       canonical: {
         schemaVersion: 1,
-        event: { category: "cloud", type: "operation", action: "Microsoft.Compute/virtualMachines/write" },
+        event: { category: "cloud", type: "activity-operation", action: RUN },
         evidence: { rawRecords: [{ source: "azure-activity", locator: "record:1" }] },
         producer: { importer: "azure-activity", parserVersion: "1", mappingVersion: "test" },
       } as unknown as ForensicEvent["canonical"],
     });
-    const sel = select([...buildAndAttack(408, 300), op], 600);
+
+  it("keeps the only row of a cloud operation, however many Mediums wait", () => {
+    const sel = select([...buildAndAttack(408, 300), cloud("op-1", -71 * HOUR, "Low")], 600);
     expect(sel.classOf.has("op-1")).toBe(true);
+  });
+
+  // The Low row is the only one of its operation in the selector's pool.
+  const lastOfOperation = (shownOperations?: ReadonlySet<string>, extra: ForensicEvent[] = []) => {
+    const events = [...buildAndAttack(408, 300), cloud("op-1", -71 * HOUR, "Low"), ...extra];
+    return selectSynthesisEventsAnnotated(events, 600, () => 1, [], {
+      busyPeriod: findBusyPeriod(events),
+      priorityWindow: { window: findPriorityWindow(events)! },
+      shownOperations,
+    });
+  };
+
+  it("gives that seat up when a pinned row already shows the operation", () => {
+    const shown = operationKeys([cloud("pin", 0, "Medium")]);
+    expect(lastOfOperation(shown).classOf.has("op-1")).toBe(false);
+  });
+
+  it("gives that seat up to a Medium row of the same operation", () => {
+    // Identity rows (failures) are first in line, so this one is the incoming row.
+    const failed = cloud("same-op", 10_000, "Medium");
+    failed.canonical = { ...failed.canonical!, event: { ...failed.canonical!.event, outcome: "failure" } };
+    const sel = lastOfOperation(undefined, [failed]);
+    expect(sel.classOf.has("same-op")).toBe(true);
+    expect(sel.events.filter((e) => e.id.startsWith("bl-") || e.id === "op-1")).toHaveLength(0);
   });
 
   it("keeps a reserved command seat", () => {

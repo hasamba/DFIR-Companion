@@ -45,11 +45,26 @@ function evidenceKeys(e: ForensicEvent): string[] {
   ];
 }
 
+/** What the caller's pinned rows already show, in the selector's option names. */
+interface PinnedEvidence {
+  shownOperations?: ReadonlySet<string>;
+  shownOutcomes?: ReadonlySet<string>;
+  shownSignIns?: ReadonlySet<string>;
+}
+
+function pinnedKeys(p: PinnedEvidence): Set<string> {
+  return new Set([
+    ...[...(p.shownOperations ?? [])].map((k) => `op|${k}`),
+    ...[...(p.shownOutcomes ?? [])].map((k) => `outcome|${k}`),
+    ...[...(p.shownSignIns ?? [])].map((k) => `signin|${k}`),
+  ]);
+}
+
 /** Swaps waiting in-window Medium rows into generic out-of-window Low seats. Mutates `classOf`. */
 export function seatPeriodMedium(
   events: readonly ForensicEvent[],
   classOf: Map<string, SelectionClass>,
-  options: { priorityWindow?: PriorityWindow | null; shownSignIns?: ReadonlySet<string> },
+  options: PinnedEvidence & { priorityWindow?: PriorityWindow | null },
   commandSeats: readonly CommandSeat[],
   rarityOf?: (e: ForensicEvent) => number,
 ): void {
@@ -84,16 +99,21 @@ export function seatPeriodMedium(
   for (const e of events)
     if (classOf.has(e.id)) for (const k of evidenceKeys(e)) seated.set(k, (seated.get(k) ?? 0) + 1);
 
+  const pinned = pinnedKeys(options);
+
   let next = 0;
   for (const e of evictable) {
     if (next >= waiting.length) break;
+    const incoming = waiting[next];
+    const added = evidenceKeys(incoming);
     const keys = evidenceKeys(e);
-    if (keys.some((k) => seated.get(k) === 1)) continue;
+    // Kept only when the swap would lose evidence: no pin, other seat or the incoming row shows it.
+    if (keys.some((k) => seated.get(k) === 1 && !pinned.has(k) && !added.includes(k))) continue;
     for (const k of keys) seated.set(k, (seated.get(k) ?? 1) - 1);
-    const incoming = waiting[next++];
+    for (const k of added) seated.set(k, (seated.get(k) ?? 0) + 1);
     classOf.delete(e.id);
     classOf.set(incoming.id, "burst");
-    for (const k of evidenceKeys(incoming)) seated.set(k, (seated.get(k) ?? 0) + 1);
+    next++;
   }
 }
 
