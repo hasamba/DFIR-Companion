@@ -298,6 +298,16 @@ async function answerWithCitations(
   return { answer: again <= uncited ? second : first, retriedAfter };
 }
 
+// #4056: the reply's `forensicEvents` are taken out BEFORE validation, so a malformed row cannot
+// cost the run its conclusions either. A value that is not an object is left for the schema.
+function withoutReplyRows(parsed: unknown): { value: unknown; ignoredRows: number } {
+  if (!parsed || typeof parsed !== "object" || !("forensicEvents" in parsed))
+    return { value: parsed, ignoredRows: 0 };
+  const { forensicEvents, ...value } = parsed;
+  if (Array.isArray(forensicEvents)) return { value, ignoredRows: forensicEvents.length };
+  return { value, ignoredRows: forensicEvents == null ? 0 : 1 };
+}
+
 // #1602: default the often-empty parts of a partial answer, and say which ones, so a model that
 // routinely skips fields shows up in the log. findings and summary stay required.
 function parseSynthesisAnswer(
@@ -305,7 +315,14 @@ function parseSynthesisAnswer(
   caseId: string,
   parsed: unknown,
 ): ReturnType<typeof stripAiExtractedFrom> {
-  const { value, filled } = fillOptionalSynthesisFields(parsed);
+  const { value: answer, ignoredRows } = withoutReplyRows(parsed);
+  if (ignoredRows)
+    // A count only: ids and text in these rows are whatever the model wrote.
+    ctx.log.warn(
+      `[synthesis] ignored ${ignoredRows} timeline row(s) in the model answer — synthesis does not write evidence`,
+      { caseId },
+    );
+  const { value, filled } = fillOptionalSynthesisFields(answer);
   if (filled.length)
     ctx.log.warn(`[synthesis] model answer omitted ${filled.join(", ")} — filled with empty values`, {
       caseId,

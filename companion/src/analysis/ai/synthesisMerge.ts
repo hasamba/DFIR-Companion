@@ -230,7 +230,9 @@ export async function foldSynthesisDelta(
   );
   const resolved = resolveCitedEventIds(
     renameForgedFindingIds(
-      { ...input.delta, findings: modelFindings },
+      // #4056: synthesis draws conclusions, it does not write evidence. Imported rows are never
+      // added or changed by the reply, whoever built the delta.
+      { ...input.delta, findings: modelFindings, forensicEvents: [] },
       new Set(state.findings.map((f) => f.id)),
     ),
     shownIds,
