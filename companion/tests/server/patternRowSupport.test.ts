@@ -196,7 +196,7 @@ describe("derived sign-in rows that later evidence no longer supports (#4048)", 
     const noted = (await h.row()).description;
     expect(noted).toContain(NOTE);
     await h.importFiles([signIn(8 * 60, 0, INSIDE, { isInteractive: false })]); // moves the pruning edge past it
-    await h.forgetPruned();
+    h.forgetPruned();
     await h.importFiles(failuresThenSuccess);
     expect((await h.row()).description).toBe(noted);
   });
@@ -260,7 +260,7 @@ describe("derived sign-in rows that later evidence no longer supports (#4048)", 
     const h = await harness(168, true);
     await h.importFiles(takeover());
     const settled = await h.importFiles(ownerEarlier());
-    expect(settled!.timelineDiff.added.map((e) => e.description)).toEqual([(await h.row()).description]);
+    expect(settled.timelineDiff.added.map((e) => e.description)).toEqual([(await h.row()).description]);
     await h.step(applyUndo);
     expect((await h.row()).description).not.toContain(NOTE);
   });
