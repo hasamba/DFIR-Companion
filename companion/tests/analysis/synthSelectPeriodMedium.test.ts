@@ -58,10 +58,13 @@ describe("Medium rows of the busiest period outrank out-of-period Low rows (#404
     expect(Object.values(sel.counts).reduce((a, b) => a + b, 0)).toBe(600);
   });
 
-  it("takes every generic out-of-period Low seat when the Mediums do not all fit", () => {
+  // The 15 earliest rows above Info here are 2 build High rows and 13 build Low rows (#4052).
+  const EARLY_LOWS = 13;
+
+  it("takes every generic out-of-period Low seat but the earliest when the Mediums do not all fit", () => {
     const sel = select(buildAndAttack(408, 300), 600);
-    expect(count(sel, "bl")).toBe(0);
-    expect(count(sel, "am")).toBe(600 - 428);
+    expect(count(sel, "bl")).toBe(EARLY_LOWS);
+    expect(count(sel, "am")).toBe(600 - 428 - EARLY_LOWS);
   });
 
   it("finds the window when every High and Medium row is in one burst", () => {
@@ -76,7 +79,7 @@ describe("Medium rows of the busiest period outrank out-of-period Low rows (#404
     const events = buildAndAttack(700, 150);
     const sel = select(events, 600);
     const p = findBusyPeriod(events)!;
-    expect(sel.events.filter((e) => e.severity === "Low" && !inBusyPeriod(e, p))).toHaveLength(0);
+    expect(sel.events.filter((e) => e.severity === "Low" && !inBusyPeriod(e, p))).toHaveLength(EARLY_LOWS);
     expect(sel.events).toHaveLength(600);
   });
 
@@ -113,7 +116,7 @@ describe("Medium rows of the busiest period outrank out-of-period Low rows (#404
   it.each([1, 40, 150])("keeps at most the operation share of build rows (%i operations)", (distinct) => {
     const sel = select(manyOperations(distinct), 600);
     const kept = count(sel, "bl");
-    expect(kept).toBeLessThanOrEqual(Math.floor(600 * BUDGET_CLOUD_OPERATION));
+    expect(kept).toBeLessThanOrEqual(Math.floor(600 * BUDGET_CLOUD_OPERATION) + EARLY_LOWS);
     expect(count(sel, "am")).toBe(600 - 428 - kept);
   });
 
@@ -138,7 +141,8 @@ describe("Medium rows of the busiest period outrank out-of-period Low rows (#404
     failed.canonical = { ...failed.canonical!, event: { ...failed.canonical!.event, outcome: "failure" } };
     const sel = lastOfOperation(undefined, [failed]);
     expect(sel.classOf.has("same-op")).toBe(true);
-    expect(sel.events.filter((e) => e.id.startsWith("bl-") || e.id === "op-1")).toHaveLength(0);
+    expect(sel.classOf.has("op-1")).toBe(false);
+    expect(count(sel, "bl")).toBe(EARLY_LOWS);
   });
 
   it("keeps a reserved command seat", () => {
@@ -149,6 +153,64 @@ describe("Medium rows of the busiest period outrank out-of-period Low rows (#404
       priorityWindow: { window: findPriorityWindow(events)! },
     });
     expect(sel.classOf.get("bl-100")).toBe("command");
+  });
+});
+
+// #4052: the earliest rows above Info keep a few protected seats, even when in-period Mediums wait.
+describe("the earliest rows keep a protected seat (#4052)", () => {
+  // A burst of High and Medium on vm-a within three clock hours, and Low rows on vm-b three hours earlier.
+  const intrusion = (earlyLows: number, highs = 450, extra: ForensicEvent[] = []): ForensicEvent[] => [
+    ...rows(earlyLows, "first", -3 * HOUR, 60_000, "Low", "vm-b"),
+    ...rows(highs, "ah", 0, 20_000, "High", "vm-a"),
+    ...rows(300, "am", 500, 30_000, "Medium", "vm-a"),
+    ...extra,
+  ];
+  const ids = (sel: ReturnType<typeof select>, prefix: string): string[] =>
+    sel.events.filter((e) => e.id.startsWith(`${prefix}-`)).map((e) => e.id);
+  const firstN = (n: number): string[] => Array.from({ length: n }, (_, i) => `first-${i}`);
+
+  it("sends the 15 earliest Low rows and gives the Mediums the rest", () => {
+    const events = intrusion(20);
+    const window = findPriorityWindow(events)!;
+    expect(events.filter((e) => e.severity === "Medium" && inBusyPeriod(e, window))).toHaveLength(300);
+    const sel = select(events, 600);
+    expect(ids(sel, "first")).toEqual(firstN(15));
+    expect(count(sel, "am")).toBe(600 - 450 - 15);
+    expect(sel.events).toHaveLength(600);
+  });
+
+  it("bounds the allowance by a share of a small budget", () => {
+    const sel = select(intrusion(20, 40), 100);
+    expect(ids(sel, "first")).toEqual(firstN(5));
+    expect(count(sel, "am")).toBe(100 - 40 - 5);
+  });
+
+  it("does not spend the allowance on Info or undated rows", () => {
+    const info = rows(10, "info", -4 * HOUR, 1_000, "Info", "vm-b");
+    const undated = [{ ...ev("undated-0", 0, "Low"), timestamp: "" }];
+    const sel = select(intrusion(20, 450, [...info, ...undated]), 600);
+    expect(ids(sel, "first")).toEqual(firstN(15));
+  });
+
+  // Info rows sent on request take the first "earliest" seats, so the Low rows after them hold none.
+  it("seats an earliest row above Info that had no seat", () => {
+    const info = rows(20, "info", -4 * HOUR, 1_000, "Info", "vm-b");
+    const sel = select(intrusion(3, 599 - 3, info), 600);
+    expect(ids(sel, "first")).toEqual(firstN(3));
+  });
+
+  it("counts a folded completion and its start as one row of the allowance", () => {
+    const events = intrusion(20);
+    const sel = selectSynthesisEventsAnnotated(events, 600, () => 1, [], {
+      busyPeriod: findBusyPeriod(events),
+      priorityWindow: {
+        window: findPriorityWindow(events)!,
+        seatedAs: (id) => (id === "first-1" ? "first-0" : undefined),
+      },
+    });
+    // 15 shown rows: first-0 (standing for first-1) and first-2 … first-15.
+    expect(ids(sel, "first")).toEqual(firstN(16).filter((id) => id !== "first-1"));
+    expect(count(sel, "am")).toBe(600 - 450 - 15);
   });
 });
 

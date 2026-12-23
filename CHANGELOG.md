@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **The first rows of a case stay in the AI prompt** — up to 15 of the earliest rows above Info keep their seats even when attack-time Medium alerts are waiting (closes #4052)
 - **Attack-time Medium alerts keep their place in the AI prompt** — older Low rows no longer take their seats, and the analyst and the AI are told per host when the size limit still cuts some (closes #4041)
 - **Derived sign-in rows read the same in both timelines** — sign-in after failures, MFA fatigue and MFA skip rows rebuilt by a later import or an Undo update the super-timeline copy too (closes #4043)
 - **Large imports with one repeated address** — import time no longer grows with the square of the row count; a 20,000-row flow file takes about 6 s, not 20 s or more (closes #4032)
