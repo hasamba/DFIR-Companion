@@ -53,6 +53,12 @@ import {
   type FindingLabSetup,
 } from "./labSetupTransfer.js";
 import {
+  postureOnly,
+  POSTURE_ONLY_CONFIDENCE_CAP,
+  POSTURE_ONLY_REASON,
+  POSTURE_ONLY_SEVERITY_CAP,
+} from "./postureRows.js";
+import {
   addSeverityCap,
   severityCapMark,
   withoutSeverityMarks,
@@ -447,6 +453,13 @@ export function groundAndScoreFindings(input: GroundingInput): Finding[] {
     if (echoOnly && (severity === "Critical" || severity === "High")) {
       lowerTo(ECHO_ONLY_SEVERITY_CAP, "echo-only");
       confidenceReason = appendReason(confidenceReason, echoOnlyReason(echoOnly));
+    }
+
+    // Configuration posture (#4042): Secure Score rows say how things are set up, not that anything ran.
+    if (postureOnly(supporting)) {
+      lowerTo(POSTURE_ONLY_SEVERITY_CAP, "posture-only");
+      confidence = Math.min(confidence ?? POSTURE_ONLY_CONFIDENCE_CAP, POSTURE_ONLY_CONFIDENCE_CAP);
+      confidenceReason = appendReason(confidenceReason, POSTURE_ONLY_REASON);
     }
 
     // Defender-tamper timing (#1941): console history only, or every row well before the burst; #2084:

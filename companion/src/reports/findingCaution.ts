@@ -8,7 +8,7 @@ import type { Finding } from "../analysis/stateTypes.js";
 import { corroborationLabel } from "../analysis/findingGrounding.js";
 import { findingTamperTiming } from "../analysis/defenderTamperCap.js";
 import { findingIsLabSetup } from "../analysis/labSetupTransfer.js";
-import { severityRestoredLine } from "../analysis/findingSeverityRestore.js";
+import { severityCapOf, severityRestoredLine } from "../analysis/findingSeverityRestore.js";
 
 /** The markdown line under a finding heading, or "" when nothing qualifies it. */
 export function findingCautionLine(f: Finding): string {
@@ -16,6 +16,8 @@ export function findingCautionLine(f: Finding): string {
     return `> ⚠️ **No cited evidence** — treat as a hypothesis, not a fact (confidence capped).`;
   const restored = severityRestoredLine(f); // #1973: the analyst lifted the cap; say who and over what
   if (restored) return restored;
+  if (severityCapOf(f)?.gates.includes("posture-only"))
+    return `> ⚠️ **Configuration posture only** — every cited row is a Secure Score recommendation: how the tenant is set up, not activity. Severity capped at Low.`;
   if (f.buildBaseline)
     return `> \u26a0\ufe0f **Build baseline** \u2014 every cited event sits inside the host's own provisioning window (the image being built, not the incident). Severity floored and confidence capped.`;
   if (findingIsLabSetup(f))
@@ -55,6 +57,7 @@ const TAMPER_TIMING_LABELS: Record<string, string> = {
 export function findingCautionLabel(f: Finding): string {
   if (f.ungrounded) return "no cited evidence — hypothesis";
   if (severityRestoredLine(f)) return "severity restored by analyst";
+  if (severityCapOf(f)?.gates.includes("posture-only")) return "configuration posture only";
   if (f.buildBaseline) return "build baseline";
   if (findingIsLabSetup(f)) return "lab setup";
   if (f.decoyBinary) return "renamed shell, not the named tool";
