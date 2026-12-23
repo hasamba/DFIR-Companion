@@ -12,19 +12,12 @@ import { formatImportSettled } from "../logging/importLog.js";
 import type { ForensicRowStore } from "../analysis/forensicRows.js";
 import { settleIocsDiff, settleTimelineDiff } from "./importSettleDiff.js";
 import { toImportBaseline, type ImportBaseline } from "../analysis/importBaseline.js";
-import { gradeCapsScoped } from "./importSettleCap.js";
-import { flagLookalikeCandidates } from "./importSettleLookalike.js";
-import { gradeDeletionHandles } from "./importSettleDeletion.js";
+import { gradeAfterTagger } from "./importSettleGrade.js";
 import { nameCallersScoped, labelAddressesScoped } from "./importSettleNames.js";
 import { namedLocationLedgerChanged } from "../analysis/namedLocations.js";
 import { principalLedgerChanged } from "../analysis/principalNames.js";
 import { runUnlocked, settleScope, type RunExclusive } from "./importSettleRows.js";
-import {
-  carryAndStampPaged,
-  clearGradePending,
-  dualWriteAndTagPaged,
-  huntSettlePaged,
-} from "./importSettlePaged.js";
+import { carryAndStampPaged, clearGradePending, dualWriteAndTagPaged } from "./importSettlePaged.js";
 import { relinkSuperAfterSettle } from "./importSettleRelinkSuper.js";
 import {
   rehomeSuperTimeline,
@@ -278,34 +271,15 @@ export async function settleForensicImport(
       }))) ||
     NO_REGRADE;
   changed ||= sweep.offered + sweep.cleared > 0;
-  // Case-account look-alikes (#1971): after the tagger, before the caps. Scans only when this import
-  // added a new account or group member.
-  const lookalikes = await lock(caseId, () => flagLookalikeCandidates(store, caseId, candidates.lookalike));
-  changed ||= lookalikes > 0;
-  // Handle context for a deletion (#3920): the Info 4656 / 4660 tied to a DELETE 4663 rise to Low.
-  const handleRaised = await gradeDeletionHandles(store, lock, caseId, addedIds);
-  changed ||= handleRaised > 0;
-  // Merge-all → tagger → CAP → demote (#1529). The tagger has had its one promotion window above;
-  // now the rows inside a corroborated provisioning window are capped at Low with a stated reason,
-  // before demote decides what leaves the forensic timeline.
-  // Off every rename chain, the cap can only change a row that already carries a cap mark (the
-  // tagger never writes one), so only such rows of this import's own are handed on.
-  // Lab setup (#1946): a file copied in through a hypervisor drag-and-drop folder is capped at Medium.
-  // Defender engine start-up (#2084): the Info start-up rows are still here; demote is next.
-  // #2909: the rows the sweep re-graded are handed on too (their candidates join this import's).
-  const caps = await gradeCapsScoped(store, lock, caseId, ledger, {
+  // Look-alikes, deletion handles, caps, hunt summary (importSettleGrade.ts). #2909: the rows the sweep
+  // re-graded are handed to the caps too (their candidates join this import's).
+  const post = await gradeAfterTagger(store, lock, caseId, ledger, {
+    addedIds,
+    lookalike: candidates.lookalike,
+    caps: withCapCandidates(candidates, sweep.candidates),
     scanAll,
-    candidates: withCapCandidates(candidates, sweep.candidates),
   });
-  const capped = caps.capped;
-  changed ||= caps.capped + caps.labCapped + caps.engineBoot > 0;
-  // Hunt grading (#2670): a hunt case records this import's rows (Info still here) as host counts and
-  // writes one summary entry per graded program. Reads no raw record; changes no imported row.
-  // In pages of the added ids (#2713, importSettlePaged.ts), each page read under the state lock.
-  const hunt = await huntSettlePaged(store, lock, caseId, addedIds, (e) =>
-    getServerLogger().warn(`[hunt] ${caseId}: grading skipped: ${e.message}`, { caseId }),
-  );
-  changed ||= hunt > 0;
+  changed ||= post.changed;
   const graded = [...gradedIds, ...sweep.gradedIds, ...(opts.preGraded ?? [])];
   const demoted = await demote(deps, caseId, { graded: new Set(graded) });
   changed ||= demoted.removed > 0;
@@ -337,7 +311,7 @@ export async function settleForensicImport(
     // #1874: from the rows that can change it, not a keyed read of the whole timeline (importSettleDiff.ts).
     const { timelineDiff, forensicCount } = await settleTimelineDiff(store, caseId, baseline);
     debug(
-      `demote buildTimeCapped=${capped} forensicBeforeDemote=${forensicCount + demoted.removed} ` +
+      `demote buildTimeCapped=${post.capped} forensicBeforeDemote=${forensicCount + demoted.removed} ` +
         `forensicAfterDemote=${forensicCount}`,
     );
     const iocsDiff = await settleIocsDiff(store, caseId, baseline);
