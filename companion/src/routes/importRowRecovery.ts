@@ -29,7 +29,7 @@ import { disarmGrade, type DemoteOptions, type TagOutcome } from "../analysis/gr
 import { finishRegrade } from "./importRegrade.js";
 import { restatePatternsOfSources } from "./importSettleRestatePatterns.js";
 import { restateAllAiReadingCopies } from "./importSettleRestateAiReading.js";
-import { catchUpCallers, catchUpLocations } from "./importNameCatchUp.js";
+import { catchUpCallers, catchUpHostsAndLocations } from "./importNameCatchUp.js";
 import type { CapCandidates } from "./importSettleCap.js";
 import { SCAN_PAGE_ROWS, type ForensicRowStore } from "../analysis/forensicRows.js";
 import { isManualId } from "../analysis/manualId.js";
@@ -224,7 +224,7 @@ export interface ImportRecoveryTarget {
 
 /** #4051: a settle that failed after grading may not have labelled the older rows. Never throws. */
 async function catchUpOlderRows(deps: RowRecoveryDeps, caseId: string): Promise<void> {
-  await catchUpLocations(deps, caseId);
+  await catchUpHostsAndLocations(deps, caseId);
   await catchUpCallers(deps, caseId);
 }
 
@@ -246,7 +246,7 @@ export async function recoverImportRows(
   try {
     // #4051: the settle's labelling did not run or did not finish. Locations first, as the settle
     // does: a stored copy must carry the label before these rows are appended, or both are kept.
-    await catchUpLocations(deps, t.caseId);
+    await catchUpHostsAndLocations(deps, t.caseId);
     const settled = (await settleUnsettledRows(deps, t.caseId, (s) => names.has(s), t.batchId)) ?? 0;
     // #4043: a row the failed settle only rebuilt is not "unsettled", but its super copy is stale.
     if (await restatePatternsOfSources(deps.stateStore, deps.superTimelineStore, t.caseId, names))

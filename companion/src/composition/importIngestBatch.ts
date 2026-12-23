@@ -41,7 +41,7 @@ import { SUPER_ROWS_PER_IMPORT_MAX } from "../analysis/cloudStreamLimits.js";
 import { DEFAULT_SUPER_MAX } from "../analysis/superTimelineStore.js";
 import { describeCloudStreamDisclosure } from "../analysis/cloudStreamDisclosure.js";
 import { gradeStampedRows } from "../routes/importRowRecovery.js";
-import { catchUpCallers, catchUpLocations } from "../routes/importNameCatchUp.js";
+import { catchUpCallers, catchUpHostsAndLocations } from "../routes/importNameCatchUp.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 import { openNoFollow } from "../storage/noFollowRead.js";
 import { sniffImportFileHeadDetail } from "../routes/importFileHead.js";
@@ -472,7 +472,7 @@ export function createDiskBatchIngest(deps: DiskBatchDeps): DiskBatchIngest {
           tagHeld: deps.settleDeps.tagHeld, // #2918: a Watson paste's held rows
           demote: deps.demoteForensic,
         };
-        await catchUpLocations(recovery, caseId); // #4051: before the dual-write
+        await catchUpHostsAndLocations(recovery, caseId); // #4051: before the dual-write
         // #2909: dual-write (dedups by id, never the grade mark) → tagger by mark → demote → unmark.
         await gradeStampedRows(
           recovery,
