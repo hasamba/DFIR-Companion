@@ -79,6 +79,8 @@ export interface MdeHuntingParseResult {
   sprayCandidates: SprayCandidate[];
   /** The user sign-ins' observations for the sign-in observation store (#3713). */
   signInObservations: Array<Omit<StoredAuthObservation, "importBatch">>;
+  // The sign-ins of records the case already holds (#4063): never stored again, only held.
+  sharedSignIns: Array<Omit<StoredAuthObservation, "importBatch">>;
   /** Action rows kept undated because their time is not a time (#3783). */
   undatedTimes: number;
 }
@@ -445,6 +447,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
     format: "empty",
     sprayCandidates: [],
     signInObservations: [],
+    sharedSignIns: [],
     undatedTimes: 0,
   };
   const trimmed = input.trim();
@@ -457,6 +460,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
   const mapped: MappedEvent[] = [];
   const sprayCandidates: SprayCandidate[] = [];
   const signInObservations: MdeHuntingParseResult["signInObservations"] = [];
+  const sharedSignIns: MdeHuntingParseResult["sharedSignIns"] = [];
   const email: Record<"email" | "emailurl" | "emailattachment", EmailTableRow[]> = {
     email: [],
     emailurl: [],
@@ -489,11 +493,11 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
       mapped.push(...kept);
       // Users only, as for Graph; a duplicate records no second observation (#3713).
       const duplicate = slot !== undefined && isDuplicateRecord(opts.recordGate, slot);
-      if (table === "signin" && !duplicate) {
+      if (table === "signin") {
         const recordId = slot === undefined ? undefined : opts.recordGate?.identities[slot]?.key;
         const evidence = ahSignInEvidence(raw, index, recordId);
-        if (evidence.observation) signInObservations.push(evidence.observation);
-        if (evidence.sprayCandidate) sprayCandidates.push(evidence.sprayCandidate);
+        if (evidence.observation) (duplicate ? sharedSignIns : signInObservations).push(evidence.observation);
+        if (evidence.sprayCandidate && !duplicate) sprayCandidates.push(evidence.sprayCandidate);
       }
     } else if (isInventoryTable(table)) {
       const row = mapInventoryRow(table, raw);
@@ -536,6 +540,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
     format: mapped.length ? "mde-advanced-hunting" : "empty",
     sprayCandidates,
     signInObservations,
+    sharedSignIns,
     undatedTimes,
   };
 }

@@ -468,6 +468,7 @@
     "caseSqliteWorkerHuntFields.ts": "storage",
     "caseSqliteWorkerSearch.ts": "storage",
     "caseSqliteWorkerCloud.ts": "storage",
+    "caseSqliteWorkerSignIns.ts": "storage",
     "caseSqliteWorkerRunGuard.ts": "storage",
     "caseStats.ts": "analysis/case",
     "caseMainSource.ts": "analysis/case",

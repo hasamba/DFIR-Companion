@@ -37,7 +37,7 @@ export const READ_OPS: ReadonlySet<string> = new Set([
   "hasEntityIds",
   "entityCounts",
   "queryAuthObservationsWindow",
-  "authObservationsPage", // #2301: caseSqliteWorkerCloud.ts
+  "authObservationsPage", // #2301: caseSqliteWorkerSignIns.ts
   "cloudMembersPage", // #2301: an aggregated event's source records
   "cloudBatchesForLabels", // #2301: the ledger batches an undo checkpoint claims
   "cloudInactiveBatches", // #2301: the batches an Undo forgot

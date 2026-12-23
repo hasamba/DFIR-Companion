@@ -9,6 +9,7 @@ import { StateStore } from "../../src/analysis/stateStore.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { CloudRecordStore } from "../../src/analysis/cloudRecordStore.js";
 import { ImportUndoStore } from "../../src/analysis/importUndo.js";
+import { AuthObservationStore } from "../../src/analysis/authObservationStore.js";
 import { ImportLock } from "../../src/analysis/importLock.js";
 import type { ForensicEvent, InvestigationState } from "../../src/analysis/stateTypes.js";
 import { pollFor } from "./poll.js";
@@ -26,13 +27,14 @@ export interface LogLedgerApp {
   importLock: ImportLock;
 }
 
-export async function logLedgerApp(): Promise<LogLedgerApp> {
+export async function logLedgerApp(): Promise<LogLedgerApp & { signIns: AuthObservationStore }> {
   const root = await mkdtemp(join(tmpdir(), "dfir-logledger-"));
   const cases = new CaseStore(root);
   const stateStore = new StateStore(cases);
   const superTimelineStore = new SuperTimelineStore(cases);
   const records = new CloudRecordStore(cases);
   const importLock = new ImportLock();
+  const signIns = new AuthObservationStore(cases);
   const pipeline = buildRuntimePipeline({
     stateStore,
     store: cases,
@@ -47,7 +49,7 @@ export async function logLedgerApp(): Promise<LogLedgerApp> {
     importLock,
   });
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
-  return { app, stateStore, superTimelineStore, records, importLock };
+  return { app, stateStore, superTimelineStore, records, importLock, signIns };
 }
 
 /** The import note of the import whose stored name ends with `filename`, once it has merged. */

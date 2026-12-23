@@ -1,3 +1,4 @@
+import { withSignInAttempt } from "./signInAttempt.js";
 import { overCapNote } from "./overCapNote.js";
 import { ECAR_SOURCE, parseEcarJson, type EcarImportOptions } from "../ecarImport.js";
 import { deltaSchema } from "../responseSchema.js";
@@ -24,7 +25,7 @@ import type { ImportContext } from "./importContext.js";
 // reads `timestamp_ms`, scrapes PUBLIC IPs as IOCs, and keeps severity conservative (Info evidence,
 // bumped only on real tradecraft) so high-volume raw telemetry doesn't flood the timeline. See
 // ecarImport.ts for the mapping (and the lsass-access false-positive rationale).
-export async function importEcar(
+async function importEcarRows(
   ctx: ImportContext,
   caseId: string,
   text: string,
@@ -37,17 +38,26 @@ export async function importEcar(
     onProgress?: (done: number, total: number) => void;
     debug?: ImportDebugRecorder;
   },
+  signIns: string, // this attempt's hold on the sign-ins it stores (#4063)
 ): Promise<InvestigationState> {
   const parsedRaw = parseEcarJson(text, { ...opts.ecar, debug: opts.debug });
   const {
     events: crossRows,
     retentionNote,
     truncated,
-  } = await crossUploadSprayRows(ctx, caseId, opts, parsedRaw.sprayCandidates, {
-    source: ECAR_SOURCE,
-    importer: "ecar",
-    mappingVersion: "ecar-spray-cross-v1",
-  });
+  } = await crossUploadSprayRows(
+    ctx,
+    caseId,
+    opts,
+    parsedRaw.sprayCandidates,
+    {
+      source: ECAR_SOURCE,
+      importer: "ecar",
+      mappingVersion: "ecar-spray-cross-v1",
+    },
+    undefined,
+    { batch: signIns },
+  );
   const cutNote = signInCutClause([], truncated);
   const parsed = {
     ...parsedRaw,
@@ -97,3 +107,5 @@ export async function importEcar(
     return state;
   });
 }
+
+export const importEcar = withSignInAttempt(importEcarRows);

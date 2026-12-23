@@ -1,3 +1,5 @@
+import { withSignInAttempt } from "./signInAttempt.js";
+import { addsRecords } from "../cloudRecordGate.js";
 import { overCapNote } from "./overCapNote.js";
 import { stampLabelAddresses } from "../labelAddressStamp.js";
 import {
@@ -15,12 +17,6 @@ import {
   type M365ImportOptions,
 } from "../m365Import.js";
 import { parseOktaSystemLogGated, type OktaImportOptions } from "../oktaImport.js";
-import {
-  parseMdeHunting,
-  mdeSignInIdentities,
-  MDE_HUNTING_SOURCE,
-  type MdeHuntingImportOptions,
-} from "../mdeHuntingImport.js";
 import type { GoogleWorkspaceImportOptions } from "../googleWorkspaceImport.js";
 import { parseGoogleWorkspaceReportGated } from "../googleWorkspaceParse.js";
 import {
@@ -34,7 +30,6 @@ import { parseHindsight, type HindsightImportOptions } from "../hindsightImport.
 import { parseMacos, type MacosImportOptions } from "../macosImport.js";
 import { parseLeappTsv, type LeappImportOptions } from "../mobileLeappImport.js";
 import { parseOsqueryLog, type OsqueryImportOptions } from "../osqueryImport.js";
-import { readMdeHuntingRecords, mdeHuntingCsvTimeNote } from "../mdeHuntingRecords.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import { type InvestigationState, type Severity } from "../stateTypes.js";
@@ -75,7 +70,7 @@ export interface ImportWithCoverage {
 // Deterministic (no AI call): each record is classified (UAL / sign-in / audit) and mapped,
 // severity derived from the operation (BEC tradecraft) or Entra's own risk verdict; the
 // source IP becomes an IOC and the UPN is surfaced for the asset graph.
-export async function importM365(
+async function importM365Rows(
   ctx: ImportContext,
   caseId: string,
   text: string,
@@ -89,6 +84,7 @@ export async function importM365(
     onProgress?: (done: number, total: number) => void;
     signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
   },
+  signIns: string, // this attempt's hold on the sign-ins it stores (#4063)
 ): Promise<ImportWithCoverage> {
   // One Sigma snapshot for this whole import, taken before parsing (#2204).
   const sigma = ctx.opts.sigmaGrader?.snapshot();
@@ -125,6 +121,7 @@ export async function importM365(
       mappingVersion: "m365-spray-cross-v1",
     },
     parsedRaw.signInObservations,
+    { batch: signIns, shared: addsRecords(plan.gate) ? parsedRaw.sharedSignIns : [] },
   );
   // MFA fatigue (#2306), MFA skip (#4011) and sign-in after failures (#4010): read back from the store
   // the spray pass just appended to, joined with earlier imports' — never the super-timeline.
@@ -217,6 +214,8 @@ export async function importM365(
   return { state, coverage: parsed.coverage };
 }
 
+export const importM365 = withSignInAttempt(importM365Rows);
+
 // Import an Okta System Log export. Deterministic (no AI call): severity is derived from the
 // eventType, never from Okta's own INFO/WARN field, which grades operational importance to an admin
 // rather than maliciousness to an investigator. Sibling of importM365 — same shape, other IdP.
@@ -273,127 +272,7 @@ export async function importOkta(
   return saveAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
 
-// Import a Microsoft 365 Defender / Defender XDR advanced-hunting export (#2097). Deterministic (no
-// AI call): plain rows default Low; DCSync-shaped replication, AD FS DKM reads, Domain Admins
-// enumeration and delegated permission grants are graded up by mdeHuntingImport.ts, as are Defender
-// detections, offensive tools (#3707) and process creations whose command line the shared command
-// tables grade (#3744).
-export async function importMdeHunting(
-  ctx: ImportContext,
-  caseId: string,
-  text: string,
-  opts: {
-    label: string;
-    idPrefix: string;
-    importedAt: string;
-    mdehunting?: MdeHuntingImportOptions;
-    minSeverity?: Severity;
-    debug?: ImportDebugRecorder;
-    onProgress?: (done: number, total: number) => void;
-  },
-): Promise<InvestigationState> {
-  // Sign-in rows (#3688) dedupe against the case's record ledger BEFORE aggregation, so the old and
-  // new names of one sign-in table — in one file or two — never put the same sign-in in twice.
-  // JSON, NDJSON or the portal's CSV Export (#3714), read once for the ledger and the mappers.
-  const read = readMdeHuntingRecords(text);
-  const records = read.records;
-  const timeNote = mdeHuntingCsvTimeNote(read);
-  let positions: ReadonlyMap<number, number> = new Map();
-  const plan = await planCloudRecords(ctx, caseId, opts.idPrefix, () => {
-    const signIns = mdeSignInIdentities(records);
-    positions = signIns.positions;
-    return signIns.identities;
-  });
-  recordCloudRecordDebug(plan, opts.debug);
-  const dedupNote = cloudRecordNote(plan);
-  const parsedRaw = parseMdeHunting(text, {
-    ...opts.mdehunting,
-    debug: opts.debug,
-    records,
-    recordGate: plan.gate,
-    signInPositions: positions,
-    provenance: plan.provenance,
-  });
-  // User sign-ins feed cross-upload spray and MFA fatigue exactly as Graph sign-ins do (#3713):
-  // stored as Entra ("m365") observations, so both sources pair in one store.
-  const {
-    events: crossRows,
-    retentionNote,
-    truncated,
-  } = await crossUploadSprayRows(
-    ctx,
-    caseId,
-    opts,
-    parsedRaw.sprayCandidates,
-    { source: MDE_HUNTING_SOURCE, importer: "mdehunting", mappingVersion: "mde-spray-cross-v1" },
-    parsedRaw.signInObservations,
-  );
-  const signIn = await signInPatternRows(ctx, caseId, opts.idPrefix, {
-    own: parsedRaw.signInObservations,
-    stated: [],
-  });
-  const cutNote = signInCutClause(signIn.cut, truncated);
-  const derived = [...crossRows, ...signIn.fatigue, ...signIn.skips, ...signIn.takeover];
-  const parsed = {
-    ...parsedRaw,
-    events: applySeverityFloor([...parsedRaw.events, ...derived], opts.minSeverity),
-  };
-  recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length + derived.length, parsed.events.length);
-  if (crossRows.length > 0) opts.debug?.fallback("cross_upload_spray", crossRows.length);
-  if (signIn.fatigue.length > 0) opts.debug?.fallback("mfa_fatigue", signIn.fatigue.length);
-  if (signIn.takeover.length > 0) opts.debug?.fallback("signin_after_failures", signIn.takeover.length);
-  if (parsed.events.length === 0 && parsed.iocs.length === 0) {
-    await reviewPatternRows(ctx, caseId, parsedRaw); // #4048
-    return noteEmptyImport(
-      ctx,
-      caseId,
-      opts,
-      "Defender advanced hunting",
-      parsed.total,
-      [dedupNote, retentionNote, cutNote].filter(Boolean).join("; ") || undefined,
-    );
-  }
-
-  const delta = deltaSchema.parse({
-    findings: [],
-    iocs: parsed.iocs.map((c, i) => ({ id: `${opts.idPrefix}i${i + 1}`, type: c.type, value: c.value })),
-    mitreTechniques: [],
-    forensicEvents: parsed.events.map((e, i) =>
-      stampLabelAddresses({
-        ...e,
-        // A fatigue row keeps its stable id, so a re-emitted episode upserts its one row (#2306).
-        id: signInEpisodeId(e) ?? `${opts.idPrefix}e${i + 1}`,
-        sources: e.sources?.length ? e.sources : [MDE_HUNTING_SOURCE],
-      }),
-    ),
-    threadsOpened: [],
-    threadsClosed: [],
-    timelineNote:
-      `Defender advanced hunting import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
-      describeFloor(parsedRaw.events.length + derived.length, parsed.events.length) +
-      overCapNote(parsed) +
-      `, ${parsed.iocs.length} IOC(s)` +
-      (dedupNote ? `, ${dedupNote}` : "") +
-      (retentionNote ? `; ${retentionNote}` : "") +
-      (cutNote ? `; ${cutNote}` : "") +
-      (timeNote ? `; ${timeNote}` : "") +
-      (parsedRaw.undatedTimes ? `; ${undatedTimeClause(parsedRaw.undatedTimes)}` : ""),
-    summary: "",
-  });
-
-  const state = await ctx.withStateLock(caseId, async () => {
-    const s = await mergeAndSaveDelta(ctx, caseId, delta, {
-      windowSequence: -1,
-      timestamp: opts.importedAt,
-      sourceScreenshots: [opts.label],
-    });
-    opts.onProgress?.(1, 1);
-    return s;
-  });
-  await settleCloudRecords(ctx, caseId, plan, opts, parsed.events, opts.debug);
-  await reviewPatternRows(ctx, caseId, parsedRaw);
-  return state;
-}
+export { importMdeHunting } from "./mdeHuntingImports.js";
 
 // Import Azure Storage resource diagnostic logs (#931 item 4) — the data-plane half of the
 // storage key→read correlation. Deterministic (no AI call).

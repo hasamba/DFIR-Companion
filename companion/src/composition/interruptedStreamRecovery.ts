@@ -60,7 +60,10 @@ async function settle(
   if (landed.has(entry.label)) return false;
   const ledger = deps.cloudRecordStore;
   const batches = ledger
-    ? (await ledger.claimBatches(caseId, entry.label)).filter((b) => b.startsWith(`${entry.idPrefix}.`))
+    ? (await ledger.claimBatches(caseId, entry.label)).filter(
+        // Its record-ledger batches, and its holds on stored sign-ins (#4063).
+        (b) => b.startsWith(`${entry.idPrefix}.`) || b.startsWith(`signin:${entry.idPrefix}.`),
+      )
     : [];
   if (ledger && batches.length) await ledger.setBatchesActive(caseId, batches, false);
   return true;
