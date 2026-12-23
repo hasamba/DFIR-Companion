@@ -78,6 +78,45 @@ function unsettled(e: ForensicEvent, ofImport: RowSource, batchId: string | unde
 }
 
 /**
+ * The stamp step for a resumed import (#4061). Its handler settles inline, so without this its rows
+ * carry no import time or batch, and a location learned later skips their super-timeline copies.
+ * Only rows sourced by this file alone: an older row it corroborated keeps what it had. Joins the
+ * batch the interrupted attempt got part way through stamping. The grade mark goes on as in the live
+ * settle, for the caller's demote. Call BEFORE the rows are read for the dual-write and the tagger.
+ */
+export async function stampResumedRows(
+  deps: Pick<RowRecoveryDeps, "stateStore" | "runStateExclusive" | "superTimelineStore">,
+  caseId: string,
+  storedName: string,
+): Promise<void> {
+  const store = deps.stateStore;
+  const lock = deps.runStateExclusive ?? runUnlocked;
+  const onlyThisFile = (e: ForensicEvent): boolean => e.sourceScreenshots.every((s) => s === storedName);
+  await lock(caseId, async () => {
+    const ids: string[] = [];
+    let first: ForensicEvent | undefined;
+    for await (const page of store.forensicTimelineBatches(caseId, { limit: SCAN_PAGE_ROWS }))
+      for (const e of page) {
+        if (!e.sourceScreenshots.includes(storedName) || !onlyThisFile(e)) continue;
+        if (e.importBatchId) first ??= e;
+        else if (unsettled(e, (s) => s === storedName, undefined)) ids.push(e.id);
+      }
+    if (!ids.length) return;
+    const ledger = store.loadOverviewWithoutIocs
+      ? await store.loadOverviewWithoutIocs(caseId)
+      : await store.loadOverview(caseId);
+    const scope = { addedIds: ids, touchedRowIds: [], touchedKnown: true, mergedCount: 0 };
+    await carryAndStampPaged(store, caseId, ledger, scope, false, {
+      capturedAt: undefined,
+      downgrade: !!deps.superTimelineStore,
+      importBatchId: first?.importBatchId,
+      importedAt: first?.importedAt,
+      gradePending: !!deps.superTimelineStore,
+    });
+  });
+}
+
+/**
  * The core: settle the selected rows. Takes no lock (the caller holds the import section) and
  * THROWS on a store failure. Returns null when nothing was selected, else how many rows it settled.
  */
