@@ -177,6 +177,26 @@ describe("the AI agent connection and imported rows (#4064)", () => {
 });
 
 describe("the AI marker (#4064)", () => {
+  it.each(["analyzeCsv", "analyzeLog"] as const)("is written on the rows %s creates", async (method) => {
+    const w = await world([imported]);
+    const row = { ...restated, description: "tool.exe started", severity: "High" };
+    const pipeline = new AnalysisPipeline({
+      provider: {
+        name: "fixed",
+        model: "fixed-1",
+        analyze: async (): Promise<AnalyzeResult> => ({ rawText: reply([row]) }),
+      },
+      stateStore: w.stateStore,
+      stateLock: w.stateLock,
+      imageLoader: async () => ({ mimeType: "image/png", base64: "" }),
+    });
+    const text = "Time,Process\n2026-06-02T03:10:00Z,tool.exe\n";
+    await pipeline[method]("c1", text, { label: "extract.txt", idPrefix: "m1", importedAt: T });
+    const rows = (await w.stateStore.load("c1")).forensicTimeline;
+    expect(rows.find((e) => e.id === "e1")).not.toHaveProperty("aiExtraction");
+    expect(rows.filter((e) => e.aiExtraction === (method === "analyzeCsv" ? "csv" : "log"))).toHaveLength(1);
+  });
+
   it("is never taken from a model reply", () => {
     const claimed = reply([{ ...restated, aiExtraction: "screenshot" }]);
     const delta = stripAiExtractedFrom(deltaSchema.parse(JSON.parse(claimed)));
