@@ -395,6 +395,7 @@ export async function importTheHive(
     timelineNote:
       `TheHive import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
+      overCapNote(parsed, opts.debug) +
       (parsed.observables > 0 ? `, ${parsed.observables} observable(s)` : "") +
       `, ${parsed.iocCount} IOC(s)` +
       undatedTimeNote(parsedRaw.undatedTimes),

@@ -163,6 +163,18 @@ describe("the import reports what its parser cut", () => {
     expect(await cutOf((p, o) => p.importMdeHunting("c1", text, o))).toBe(2);
   });
 
+  it("TheHive", async () => {
+    const text = JSON.stringify(
+      [1, 2, 3].map((n) => ({
+        _type: "alert",
+        _createdAt: 1706400000000 + n,
+        title: `Alert ${n}`,
+        severity: 2,
+      })),
+    );
+    expect(await cutOf((p, o) => p.importTheHive("c1", text, o))).toBe(2);
+  });
+
   it("Azure DNS", async () => {
     const lookup = (n: number) => ({
       TimeGenerated: `2026-03-01T08:00:0${n}Z`,
