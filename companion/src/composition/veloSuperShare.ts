@@ -21,6 +21,8 @@ import type { BulkImportSink } from "../analysis/ingest/velociraptorBulk.js";
 import { runVelociraptorBulk, bulkPathApplies } from "../analysis/ingest/velociraptorBulk.js";
 import { parseVelociraptorJson } from "../analysis/velociraptorImport.js";
 import { applySeverityFloor } from "../analysis/severityFloor.js";
+import type { StateStore } from "../analysis/stateStore.js";
+import { networkFields, stampAndLabelForWrite } from "../analysis/superWriteLabel.js";
 import type { ForensicEvent, Severity } from "../analysis/stateTypes.js";
 import type { SuperTimelineStore, SuperEviction } from "../analysis/superTimelineStore.js";
 import type { SuperCappedArtifact } from "../analysis/veloHuntStore.js";
@@ -81,6 +83,8 @@ export function createSuperShareLedger(rows: readonly number[], cap: number): Su
 export interface SuperOnlyDeps {
   bulkImportSink?: BulkImportSink;
   superTimelineStore: SuperTimelineStore;
+  /** The case's named locations, for the rows' label (#4066). */
+  stateStore?: Pick<StateStore, "loadOverviewWithoutIocs">;
   onSuperTimeline?: (caseId: string) => void;
   autoTagImported: (caseId: string, added: ForensicEvent[]) => Promise<TagOutcome>;
 }
@@ -213,8 +217,10 @@ export async function importSuperOnlyArtifact(
     ...(e.sha256 ? { sha256: e.sha256 } : {}),
     ...(e.md5 ? { md5: e.md5 } : {}),
     ...(e.fileIdentity ? { fileIdentity: e.fileIdentity } : {}), // the Amcache SHA1 + size, Autoruns signer (#2731)
+    ...networkFields(e), // the addresses the named-location label reads (#4066)
   }));
-  const appended = await deps.superTimelineStore.appendReporting(a.caseId, events);
+  const rows = await stampAndLabelForWrite(events, deps.stateStore, a.caseId, a.importedAt); // #4066
+  const appended = await deps.superTimelineStore.appendReporting(a.caseId, rows);
   getServerLogger().info(
     `[import] ${a.caseId} ${a.storedName}: done — super +${appended.retained} (super-only)`,
     { caseId: a.caseId },
