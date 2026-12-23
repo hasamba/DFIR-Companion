@@ -15,6 +15,7 @@ import type {
   ForensicEvent,
   CollectDirective,
 } from "./stateTypes.js";
+import { isPostureRow } from "./postureRows.js";
 import { isAnalystWorkLog } from "./workLogFilter.js";
 import { remapAbsorbedEventIds } from "./absorbedCitations.js";
 import { toUtcIso } from "./timeUtc.js";
@@ -286,7 +287,7 @@ export function upsertForensicEvents(
       if (incoming.assetRecord) existing.assetRecord = incoming.assetRecord; // #1495: a re-read backfills the provenance
       if (incoming.sources?.length)
         existing.sources = uniq([...(existing.sources ?? []), ...incoming.sources]);
-      if (incoming.artifactName) existing.artifactName = incoming.artifactName;
+      if (incoming.artifactName && !isPostureRow(existing)) existing.artifactName = incoming.artifactName; // #4042
       if (incoming.sourceRecordId) existing.sourceRecordId = incoming.sourceRecordId;
       if (incoming.sourceRecords) existing.sourceRecords = incoming.sourceRecords; // #2301
       if (incoming.message) existing.message = incoming.message;
