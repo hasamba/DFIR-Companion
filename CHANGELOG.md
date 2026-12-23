@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Undo brings back older sign-ins** — sign-ins that a later-dated upload pushed out of the 7-day matching window return when that upload is undone (closes #4070)
+- **AI cannot rewrite imported evidence** — screenshot extraction and the MCP agent no longer change imported timeline rows (closes #4064)
 - **Resumed imports record their import** — a resumed import now stamps its rows with import time and batch, so a named location added later labels them in both timelines (closes #4061)
 - **Undo forgets the sign-ins an upload added** — a later sign-in import no longer judges rows from evidence you undid; Redo brings them back (closes #4063)
 - **One super-timeline copy, named location or not** — large Velociraptor and streamed cloud imports now write the location label, and the label no longer makes a re-import add a second row (closes #4054)
