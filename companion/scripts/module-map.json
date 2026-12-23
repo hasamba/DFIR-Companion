@@ -264,6 +264,7 @@
     "entraSignInObservation.ts": "analysis/ingest",
     "mfaFatigue.ts": "analysis/ingest",
     "signInAfterFailures.ts": "analysis/ingest",
+    "patternRowRestate.ts": "analysis/ingest",
     "ualSignInObservation.ts": "analysis/ingest",
     "microsoftFirstPartyApps.ts": "analysis/detect",
     "awsConfigLogging.ts": "analysis/ingest",

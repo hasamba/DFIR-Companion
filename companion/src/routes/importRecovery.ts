@@ -19,6 +19,7 @@ import { runDiskImport, streamedImportMeta } from "./importCloudStream.js";
 import { isStreamKind } from "../analysis/ingest/cloudStreamProviders.js";
 import { isWindowsLogStreamKind } from "./importWindowsLogStream.js";
 import { recordImportRun } from "./importRunRecorder.js";
+import { restatePatternIds } from "./importSettleRestatePatterns.js";
 import { logImportSettled } from "./importSettle.js";
 import { createSuperEvictionTally, type SuperEviction } from "../analysis/superTimelineStore.js";
 import { evictedInImport } from "./importBase.js";
@@ -228,6 +229,10 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
             job.caseId,
             graded,
           );
+          // #4043: the append skips a rebuilt row's id, the pre-crash rebuild included.
+          const artifactIds = () => artifactRows.map((event) => event.id);
+          if (await restatePatternIds(options.stateStore, options.superTimelineStore, caseId, artifactIds))
+            options.onSuperTimeline?.(caseId);
           debug(
             `settled superRetained=${superTimelineAddedCount} superEvicted=${superTimelineEvicted?.count ?? 0} ` +
               `forensicAfterDemote=${finalState.forensicTimeline.length}`,
