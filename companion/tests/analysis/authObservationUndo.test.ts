@@ -7,6 +7,7 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { AuthObservationStore, type StoredAuthObservation } from "../../src/analysis/authObservationStore.js";
 import { CloudRecordStore } from "../../src/analysis/cloudRecordStore.js";
+import { releaseInterruptedSignIns } from "../../src/analysis/ingest/signInAttempt.js";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 
 const HOUR = 3_600_000;
@@ -97,6 +98,47 @@ describe("sign-in store holds (#4063)", () => {
     expect(await h.times()).toContain(obs((-80 * HOUR) / 60_000).timestamp);
     const all = await h.store.queryPage("c1", { includeUndone: true });
     expect(all.observations.map((o) => o.timestamp)).toContain(obs((100 * HOUR) / 60_000).timestamp);
+  });
+
+  it("a pruned sign-in's old holder does not keep its replacement visible", async () => {
+    const h = await harness();
+    await h.store.append("c1", [obs(0, { recordId: "r1" })], up("a"));
+    await h.store.append("c1", [obs((200 * HOUR) / 60_000)], up("b"));
+    h.repruneNow();
+    await h.store.append("c1", [obs(0, { recordId: "r1", locator: "record:9" })], up("c"));
+    await h.switchUpload("c.json", false);
+    expect(await h.times()).toEqual([obs((200 * HOUR) / 60_000).timestamp]);
+  });
+
+  it("filters on the remaining holder's copy, not the undone one", async () => {
+    const h = await harness();
+    await h.store.append("c1", [obs(1, { recordId: "r1", outcome: "interrupted" })], up("a"));
+    await h.store.append("c1", [obs(1, { recordId: "r1", account: "user-b@example.com" })], up("b"));
+    await h.switchUpload("a.json", false);
+    const window = await h.store.queryWindow("c1", obs(0).timestamp, { sprayOnly: true });
+    expect(window.observations).toHaveLength(1);
+    const page = await h.store.queryPage("c1", { account: "user-b@example.com" });
+    expect(page.observations).toHaveLength(1);
+    expect((await h.store.queryPage("c1", { account: "user-a@example.com" })).observations).toEqual([]);
+  });
+
+  it("releases at start-up an attempt that stopped before its merge, and no other", async () => {
+    const h = await harness();
+    await h.store.append("c1", [obs(1)], { ...up("dead"), pending: true });
+    await h.store.append("c1", [obs(2)], up("landed"));
+    await releaseInterruptedSignIns(
+      { opts: { authObservationStore: h.store, stateStore: new StateStore(h.cases) } },
+      "c1",
+    );
+    expect(await h.times()).toEqual([obs(2).timestamp]);
+    expect(await h.store.pending("c1")).toEqual([]);
+  });
+
+  it("leaves a finished import's sign-ins alone at start-up", async () => {
+    const h = await harness();
+    await h.pipeline.importM365("c1", JSON.stringify(signIns(0)), opts("ok"));
+    expect(await h.store.pending("c1")).toEqual([]);
+    expect(await h.times()).toHaveLength(3);
   });
 
   const signIns = (from: number) =>

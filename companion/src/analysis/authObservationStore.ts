@@ -75,6 +75,8 @@ export interface SignInUpload {
   batch: string;
   label: string;
   shared?: StoredAuthObservation[];
+  // The merge is still to come: a process stop before it is caught at the next start (settle()).
+  pending?: boolean;
 }
 
 /** A new ownership batch for one upload attempt; `of` is the import's id prefix or ledger batch. */
@@ -202,6 +204,7 @@ export class AuthObservationStore {
         shared: shared.slice(i, i + APPEND_CHUNK_SIZE).map(withId),
         batch: upload?.batch,
         label: upload?.label,
+        pending: upload?.pending,
       });
     }
     return added;
@@ -214,6 +217,20 @@ export class AuthObservationStore {
       dbPath: this.databasePath(caseId),
       batches: [batch],
       inactive: true,
+    });
+  }
+
+  /** The attempts whose merge was never confirmed. */
+  async pending(caseId: string): Promise<Array<{ batch: string; label: string }>> {
+    return caseSqliteWorker.request({ op: "signInPendingBatches", dbPath: this.databasePath(caseId) });
+  }
+
+  /** Confirms an attempt: its merge landed, or its hold is released. */
+  async settle(caseId: string, batch: string): Promise<void> {
+    await caseSqliteWorker.request<number>({
+      op: "signInSettle",
+      dbPath: this.databasePath(caseId),
+      batch,
     });
   }
 

@@ -36,12 +36,14 @@ function queryAuthObservationsWindow(dbPath, sinceMs, limit, sprayOnly) {
   const db = openDatabase(dbPath);
   try {
     const boundedLimit = Math.max(0, Math.min(200000, Math.floor(limit)));
-    // #2301: the spray reader's predicate runs BEFORE the cap, so newer MFA rows never crowd out failures.
-    const spray = sprayOnly ? " AND json_extract(e.payload, '$.outcome') IN ('failed','success') " +
-      "AND coalesce(json_extract(e.payload, '$.sourceIp'), '')<>'' " +
-      // #4010: UAL logon copies are stored for sign-in-after-failures only, never counted as attempts.
-      "AND coalesce(json_extract(e.payload, '$.importer'), '')<>'m365-ual'" : "";
     const seen = signInVisibility(db);
+    // Every predicate reads the payload this answers with: a remaining holder's copy can differ.
+    const field = (name) => "json_extract(" + seen.payload + ", '$." + name + "')";
+    // #2301: the spray reader's predicate runs BEFORE the cap, so newer MFA rows never crowd out failures.
+    const spray = sprayOnly ? " AND " + field("outcome") + " IN ('failed','success') " +
+      "AND coalesce(" + field("sourceIp") + ", '')<>'' " +
+      // #4010: UAL logon copies are stored for sign-in-after-failures only, never counted as attempts.
+      "AND coalesce(" + field("importer") + ", '')<>'m365-ual'" : "";
     const where = " FROM entities e WHERE e.kind='authObservation' AND e.timestamp_ms>=?" + spray + seen.where;
     const countRow = db.prepare("SELECT count(*) AS n" + where).get(sinceMs);
     const total = Number(countRow ? countRow.n : 0);
@@ -64,19 +66,19 @@ function authObservationsPage(dbPath, query) {
     const q = query || {};
     const where = ["e.kind='authObservation'", "e.timestamp_ms>=?", "e.timestamp_ms<=?"];
     const params = [Number(q.sinceMs) || 0, Number.isFinite(Number(q.untilMs)) ? Number(q.untilMs) : 8.64e15];
+    const seen = q.includeUndone ? { where: "", payload: "e.payload" } : signInVisibility(db);
     if (typeof q.tenant === "string" && q.tenant) {
-      where.push("json_extract(e.payload, '$.hostOrTenant')=?");
+      where.push("json_extract(" + seen.payload + ", '$.hostOrTenant')=?");
       params.push(q.tenant);
     }
     if (typeof q.account === "string" && q.account) {
-      where.push("lower(json_extract(e.payload, '$.account'))=?");
+      where.push("lower(json_extract(" + seen.payload + ", '$.account'))=?");
       params.push(q.account.trim().toLowerCase());
     }
     if (q.after && Number.isFinite(Number(q.after.ms)) && Number.isFinite(Number(q.after.rowId))) {
       where.push("(e.timestamp_ms>? OR (e.timestamp_ms=? AND e.row_id>?))");
       params.push(Number(q.after.ms), Number(q.after.ms), Number(q.after.rowId));
     }
-    const seen = q.includeUndone ? { where: "", payload: "e.payload" } : signInVisibility(db);
     const bounded = cloudPageLimit(q.limit);
     const rows = db.prepare(
       "SELECT e.row_id, e.timestamp_ms, " + seen.payload + " AS payload " +
@@ -106,9 +108,20 @@ function pruneEntitiesBeforeNewest(dbPath, kind, spanMs) {
         "SELECT max(e.timestamp_ms) AS n FROM entities e WHERE e.kind=?" + seen
       ).get(kind).n;
       if (newest === null || newest === undefined) return 0;
+      const cut = Number(newest) - Number(spanMs);
+      // A pruned sign-in takes its holds with it: a later copy under the same id is a new one, and an
+      // old hold must not keep that visible after its own upload is undone.
+      if (kind === "authObservation") {
+        const holds = db.prepare(
+          "DELETE FROM entities WHERE kind='authObservationHold' AND entity_id IN " +
+          "(SELECT entity_id FROM entities WHERE kind=? AND timestamp_ms<?)"
+        ).run(kind, cut);
+        db.prepare("UPDATE entity_counts SET count=max(count-?, 0) WHERE kind='authObservationHold'")
+          .run(Number(holds.changes || 0));
+      }
       const result = db.prepare(
         "DELETE FROM entities WHERE kind=? AND timestamp_ms IS NOT NULL AND timestamp_ms<?"
-      ).run(kind, Number(newest) - Number(spanMs));
+      ).run(kind, cut);
       const deleted = Number(result.changes || 0);
       if (deleted > 0) db.prepare("UPDATE entity_counts SET count=max(count-?, 0) WHERE kind=?").run(deleted, kind);
       return deleted;
@@ -121,7 +134,7 @@ function pruneEntitiesBeforeNewest(dbPath, kind, spanMs) {
 // Observations and their upload's holds in one transaction. "entities" are inserted when new;
 // "shared" (sign-ins of records the case already holds) never are. A hold goes on a sign-in this
 // call inserts, or on one that already has holds. A later holder keeps its own copy.
-function authObservationsAppend(dbPath, entities, shared, batch, label) {
+function authObservationsAppend(dbPath, entities, shared, batch, label, pending) {
   const db = openDatabase(dbPath);
   try {
     return withTransaction(db, () => {
@@ -155,7 +168,9 @@ function authObservationsAppend(dbPath, entities, shared, batch, label) {
         const known = db.prepare(
           "SELECT 1 FROM entities WHERE kind='cloudRecordBatch' AND entity_id=? LIMIT 1"
         ).get(batch);
-        if (!known) appendKindRows(db, "cloudRecordBatch", [{ id: batch, asset: label, inactive: false }]);
+        if (!known) appendKindRows(db, "cloudRecordBatch", [
+          { id: batch, asset: label, inactive: false, pending: pending === true },
+        ]);
         appendKindRows(db, "authObservationHold", [...holds.values()]);
       }
       return fresh.size;
@@ -165,9 +180,38 @@ function authObservationsAppend(dbPath, entities, shared, batch, label) {
   }
 }
 
+// The attempts still marked pending: their process may have stopped before the merge.
+function signInPendingBatches(dbPath) {
+  if (!existsSync(dbPath)) return [];
+  const db = openDatabase(dbPath);
+  try {
+    return db.prepare(
+      "SELECT entity_id AS batch, host AS label FROM entities WHERE kind='cloudRecordBatch' " +
+      "AND json_extract(payload, '$.pending')=1"
+    ).all().map((row) => ({ batch: row.batch, label: row.label }));
+  } finally {
+    db.close();
+  }
+}
+
+function signInSettle(dbPath, batch) {
+  if (!existsSync(dbPath)) return 0;
+  const db = openDatabase(dbPath);
+  try {
+    return withTransaction(db, () => Number(db.prepare(
+      "UPDATE entities SET payload=json_set(payload, '$.pending', json('false')) " +
+      "WHERE kind='cloudRecordBatch' AND entity_id=?"
+    ).run(batch).changes || 0));
+  } finally {
+    db.close();
+  }
+}
+
 function dispatchSignIns(message) {
   switch (message.op) {
-    case "authObservationsAppend": return authObservationsAppend(message.dbPath, message.entities, message.shared, message.batch, message.label);
+    case "authObservationsAppend": return authObservationsAppend(message.dbPath, message.entities, message.shared, message.batch, message.label, message.pending);
+    case "signInPendingBatches": return signInPendingBatches(message.dbPath);
+    case "signInSettle": return signInSettle(message.dbPath, message.batch);
     case "authObservationsPage": return authObservationsPage(message.dbPath, message.query);
     case "pruneEntitiesBeforeNewest": return pruneEntitiesBeforeNewest(message.dbPath, message.kind, message.spanMs);
     default: throw new Error("unknown SQLite worker operation: " + message.op);

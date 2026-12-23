@@ -3,27 +3,43 @@
 // later Undo of the retry would otherwise leave them in use.
 
 import { getServerLogger } from "../../logging/serverLogger.js";
-import { signInBatch } from "../authObservationStore.js";
+import { signInBatch, type AuthObservationStore } from "../authObservationStore.js";
 import type { ImportContext } from "./importContext.js";
+
+/** What releasing needs of a case: an import's context, or the start-up pass's routes. */
+export interface SignInCase {
+  opts: {
+    authObservationStore?: AuthObservationStore;
+    stateStore: Pick<ImportContext["opts"]["stateStore"], "loadOverviewWithoutIocs">;
+  };
+}
 
 /** Releases the attempt's hold unless its rows reached the case. Never throws. */
 export async function releaseIfNotLanded(
-  ctx: ImportContext,
+  ctx: SignInCase,
   caseId: string,
   label: string,
   batch: string,
 ): Promise<void> {
+  const store = ctx.opts.authObservationStore;
+  if (!store) return;
   try {
     // The merge writes the import's timeline entry with its rows (#3803): an entry means they are in.
     const { timeline } = await ctx.opts.stateStore.loadOverviewWithoutIocs(caseId);
-    if (timeline.some((t) => t.sourceScreenshots?.includes(label))) return;
-    await ctx.opts.authObservationStore?.release(caseId, batch);
+    if (!timeline.some((t) => t.sourceScreenshots?.includes(label))) await store.release(caseId, batch);
+    await store.settle(caseId, batch);
   } catch (error) {
     getServerLogger().warn(
       `[import] ${caseId}: sign-ins of the failed import ${label} were not released — ${error instanceof Error ? error.message : String(error)}`,
       { caseId },
     );
   }
+}
+
+/** Start-up: whole-file imports a process stop cut off between storing sign-ins and the merge. */
+export async function releaseInterruptedSignIns(ctx: SignInCase, caseId: string): Promise<void> {
+  const pending = (await ctx.opts.authObservationStore?.pending(caseId)) ?? [];
+  for (const { batch, label } of pending) await releaseIfNotLanded(ctx, caseId, label, batch);
 }
 
 /** Wraps a whole-file importer that stores sign-ins: it gets this attempt's ownership batch. */
@@ -33,7 +49,9 @@ export function withSignInAttempt<O extends { idPrefix: string; label: string },
   return async (ctx, caseId, text, opts) => {
     const batch = signInBatch(opts.idPrefix);
     try {
-      return await run(ctx, caseId, text, opts, batch);
+      const result = await run(ctx, caseId, text, opts, batch);
+      await ctx.opts.authObservationStore?.settle(caseId, batch);
+      return result;
     } catch (error) {
       await releaseIfNotLanded(ctx, caseId, opts.label, batch);
       throw error;

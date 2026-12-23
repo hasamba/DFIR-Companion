@@ -382,7 +382,12 @@ export async function crossUploadSprayRows(
   if (!store) return { events: [], retentionNote: "", truncated: false };
   const stamp = (o: Omit<StoredAuthObservation, "importBatch">) => ({ ...o, importBatch: opts.idPrefix });
   const stamped = observations?.map(stamp);
-  const upload = holder && { batch: holder.batch, label: opts.label, shared: holder.shared?.map(stamp) };
+  const upload = holder && {
+    batch: holder.batch,
+    label: opts.label,
+    shared: holder.shared?.map(stamp),
+    pending: true, // until the importer's merge lands (signInAttempt.ts)
+  };
   if (!sprayCandidates.length) {
     if (stamped?.length || upload?.shared?.length) await store.append(caseId, stamped ?? [], upload);
     return { events: [], retentionNote: "", truncated: false };
