@@ -385,11 +385,17 @@ describe("crossUploadSprayRows on a very large upload (#2827)", () => {
   }
 
   const run = (ctx: ImportContext, rows: SprayCandidate[]) =>
-    crossUploadSprayRows(ctx, "c1", { idPrefix: "big", importedAt: "2026-07-01T00:00:00Z" }, rows, {
-      source: "ECAR",
-      importer: "ecar",
-      mappingVersion: "test",
-    });
+    crossUploadSprayRows(
+      ctx,
+      "c1",
+      { idPrefix: "big", importedAt: "2026-07-01T00:00:00Z", label: "big.json" },
+      rows,
+      {
+        source: "ECAR",
+        importer: "ecar",
+        mappingVersion: "test",
+      },
+    );
 
   it("anchors the query window on the earliest of 130,000 candidates", async () => {
     const { ctx, queried } = stubContext();
