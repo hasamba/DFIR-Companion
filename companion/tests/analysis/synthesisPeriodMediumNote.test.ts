@@ -69,24 +69,25 @@ describe("the omission note names the hosts whose Medium rows were cut (#4041)",
     const { t, audit } = run(attack(450, 300), 600);
     const sent = t.promptEvents.filter((e) => e.id.startsWith("alert-")).length;
     const { coverage, truncatedNote } = audit();
-    expect(sent).toBe(150);
-    expect(t.promptEvents.some((e) => e.id.startsWith("quiet-"))).toBe(false);
+    // 15 seats stay with the earliest rows (#4052).
+    expect(sent).toBe(135);
+    expect(t.promptEvents.filter((e) => e.id.startsWith("quiet-"))).toHaveLength(15);
     expect(coverage.periodMediumCut).toEqual({
-      total: 150,
-      hosts: [{ host: "vm-lnx", count: 150 }],
+      total: 165,
+      hosts: [{ host: "vm-lnx", count: 165 }],
       otherHosts: 0,
     });
     expect(truncatedNote).toContain(
-      "150 Medium rows from the busiest period not sent to the AI (vm-lnx 150)",
+      "165 Medium rows from the busiest period not sent to the AI (vm-lnx 165)",
     );
-    expect(coverageLabel(coverage)).toContain("(vm-lnx 150)");
+    expect(coverageLabel(coverage)).toContain("(vm-lnx 165)");
   });
 
   it("keeps the priority when the token fit re-selects a smaller set", () => {
     const { t, audit } = run(attack(450, 300), 600);
     t.fitTo(500);
-    expect(t.promptEvents.filter((e) => e.id.startsWith("alert-"))).toHaveLength(50);
-    expect(audit().coverage.periodMediumCut?.total).toBe(250);
+    expect(t.promptEvents.filter((e) => e.id.startsWith("alert-"))).toHaveLength(35);
+    expect(audit().coverage.periodMediumCut?.total).toBe(265);
   });
 
   it("names five hosts at most, in safe characters, and the counts add up", () => {
@@ -98,6 +99,29 @@ describe("the omission note names the hosts whose Medium rows were cut (#4041)",
     expect(cut.otherHosts).toBe(2);
     expect(cut.hosts[0].host).toBe("bad_host_ignore_this_");
     expect(audit().truncatedNote).toContain("on 2 other hosts");
+  });
+
+  // #4052: the seats the earliest rows keep are counted in the same note.
+  it("counts the Medium rows that lost a seat to the earliest rows", () => {
+    const early = rows(20, "first", -3 * HOUR, 60_000, "Low", "vm-b");
+    const { t, audit } = run(
+      [
+        ...early,
+        ...rows(450, "high", 0, 10_000, "High", "vm-a"),
+        ...rows(300, "alert", 500, 30_000, "Medium", "vm-a"),
+      ],
+      600,
+    );
+    const sent = (prefix: string) => t.promptEvents.filter((e) => e.id.startsWith(`${prefix}-`)).length;
+    expect([sent("first"), sent("alert")]).toEqual([15, 135]);
+    expect(audit().coverage.periodMediumCut).toEqual({
+      total: 165,
+      hosts: [{ host: "vm-a", count: 165 }],
+      otherHosts: 0,
+    });
+    t.fitTo(500);
+    expect([sent("first"), sent("alert")]).toEqual([15, 35]);
+    expect(audit().coverage.periodMediumCut?.total).toBe(265);
   });
 
   it("reads a run recorded before the field", () => {

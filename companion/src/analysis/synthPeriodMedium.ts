@@ -17,7 +17,15 @@ import { periodMediumLeftOut, type PeriodMediumCut } from "./synthCoverageText.j
  * each (command, account, session, cloud operation, sign-in) are not touched, nor is a row that is the
  * only seated evidence of a cloud operation or sign-in pair (up to the operation share). With no
  * waiting Medium row nothing moves.
+ *
+ * The earliest rows above Info keep a few seats whatever waits (#4052): without them a busy period full
+ * of Medium rows hides how the case began (the first odd logon, the first probe).
  */
+
+/** Most prompt rows the earliest rows above Info keep; the selector's own "earliest" count (#4052). */
+export const EARLIEST_PROTECTED_ROWS = 15;
+/** And no more than this share of the filled budget, for a small (token-fitted) selection. */
+export const EARLIEST_PROTECTED_SHARE = 0.05;
 
 export interface PriorityWindow {
   window: BusyPeriod;
@@ -61,6 +69,34 @@ function pinnedKeys(p: PinnedEvidence): Set<string> {
   ]);
 }
 
+/**
+ * The allowance of the earliest rows above Info (#4052), counted in shown rows: `held` are the seats
+ * that may not be given up (one per row), `unseated` the rows that have none yet.
+ */
+function earliestAllowance(
+  events: readonly ForensicEvent[],
+  classOf: ReadonlyMap<string, SelectionClass>,
+  shownAs: (e: ForensicEvent) => string,
+): { held: Set<string>; unseated: ForensicEvent[] } {
+  const size = Math.min(EARLIEST_PROTECTED_ROWS, Math.floor(classOf.size * EARLIEST_PROTECTED_SHARE));
+  const early = new Map<string, ForensicEvent>();
+  const dated = events.filter((e) => e.severity !== "Info" && !Number.isNaN(Date.parse(e.timestamp)));
+  for (const e of dated.sort(byEventTime)) {
+    if (early.size >= size) break;
+    if (!early.has(shownAs(e))) early.set(shownAs(e), e);
+  }
+  const seat = new Map<string, string>();
+  for (const e of events) {
+    const row = shownAs(e);
+    // The row's own seat before the seat of a completion folded onto it.
+    if (classOf.has(e.id) && early.has(row) && (!seat.has(row) || e.id === row)) seat.set(row, e.id);
+  }
+  return {
+    held: new Set(seat.values()),
+    unseated: [...early].filter(([row]) => !seat.has(row)).map(([, e]) => e),
+  };
+}
+
 /** Swaps waiting in-window Medium rows into generic out-of-window Low seats. Mutates `classOf`. */
 export function seatPeriodMedium(
   events: readonly ForensicEvent[],
@@ -84,7 +120,14 @@ export function seatPeriodMedium(
   });
   if (!waiting.length) return;
 
-  const held = new Set(commandSeats.map((s) => s.event.id));
+  const earliest = earliestAllowance(events, classOf, shownAs);
+  const held = new Set([...commandSeats.map((s) => s.event.id), ...earliest.held]);
+  // Earliest rows without a seat go first; each seat is offered to them, then to the Medium rows.
+  const unseated = new Set(earliest.unseated.map(shownAs));
+  const queues: { cls: SelectionClass; rows: ForensicEvent[] }[] = [
+    { cls: "earliest", rows: [...earliest.unseated] },
+    { cls: "burst", rows: waiting.filter((e) => !unseated.has(shownAs(e))) },
+  ];
   const rank = (e: ForensicEvent): number => EVICTION_ORDER.indexOf(classOf.get(e.id) as SelectionClass);
   const evictable = events
     .filter(
@@ -106,22 +149,23 @@ export function seatPeriodMedium(
   const operationSeats = [...classOf.values()].filter((c) => c === "operation").length;
   let guarded = operationShare(classOf.size, Number.MAX_SAFE_INTEGER) - operationSeats;
 
-  let next = 0;
   for (const e of evictable) {
-    if (next >= waiting.length) break;
-    const incoming = waiting[next];
-    const added = evidenceKeys(incoming);
+    const open = queues.filter((q) => q.rows.length);
+    if (!open.length) break;
     const keys = evidenceKeys(e);
     // Kept only when the swap would lose evidence: no pin, other seat or the incoming row shows it.
-    if (guarded > 0 && keys.some((k) => seated.get(k) === 1 && !pinned.has(k) && !added.includes(k))) {
+    const loses = (added: readonly string[]): boolean =>
+      keys.some((k) => seated.get(k) === 1 && !pinned.has(k) && !added.includes(k));
+    const queue = open.find((q) => guarded <= 0 || !loses(evidenceKeys(q.rows[0])));
+    if (!queue) {
       guarded--;
       continue;
     }
+    const incoming = queue.rows.shift() as ForensicEvent;
     for (const k of keys) seated.set(k, (seated.get(k) ?? 1) - 1);
-    for (const k of added) seated.set(k, (seated.get(k) ?? 0) + 1);
+    for (const k of evidenceKeys(incoming)) seated.set(k, (seated.get(k) ?? 0) + 1);
     classOf.delete(e.id);
-    classOf.set(incoming.id, "burst");
-    next++;
+    classOf.set(incoming.id, queue.cls);
   }
 }
 
