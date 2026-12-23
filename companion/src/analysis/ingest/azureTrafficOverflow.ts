@@ -17,6 +17,7 @@ import { hasGradedSeverity } from "../severityFloor.js";
 import type { SiemEvent } from "../siemImport.js";
 import { stampAndLabelForWrite } from "../superWriteLabel.js";
 import type { ImportContext } from "./importContext.js";
+import { abortIfCancelled } from "./importState.js";
 
 /** Rows per append: one worker message stays small even for a 200,000-group overflow. */
 const SUPER_CHUNK = 5_000;
@@ -109,7 +110,7 @@ export function prepareOverflow(
   ctx: ImportContext,
   rows: SiemEvent[],
   floored: number,
-  opts: { idPrefix: string; label: string; source: string; importedAt: string },
+  opts: { idPrefix: string; label: string; source: string; importedAt: string; signal?: AbortSignal },
 ): { write(caseId: string, keptRows: number): Promise<OverflowWrite> } {
   const events = superShape(rows, opts.idPrefix, opts.label, opts.source);
   return {
@@ -120,6 +121,7 @@ export function prepareOverflow(
       let [retained, evicted] = [0, 0];
       // #4066: no settle reaches these, so they are stamped and labelled here.
       const labelled = await stampAndLabelForWrite(events, ctx.opts.stateStore, caseId, opts.importedAt);
+      abortIfCancelled(opts.signal); // the last check: the first append is the commit point
       for (let at = 0; at < labelled.length; at += SUPER_CHUNK) {
         const r = await store.appendReporting(caseId, labelled.slice(at, at + SUPER_CHUNK));
         retained += r.retained;

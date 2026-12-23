@@ -18,6 +18,8 @@ import {
   createVeloExternalIngest,
   type VeloExternalIngestDeps,
 } from "../../src/composition/veloExternalIngest.js";
+import { prepareOverflow } from "../../src/analysis/ingest/azureTrafficOverflow.js";
+import type { ImportContext } from "../../src/analysis/ingest/importContext.js";
 import { egressRow, jsonl, netRow, pub } from "../helpers/azureTrafficFixtures.js";
 import { buildBulkImportSink } from "../../src/composition/bulkImportSink.js";
 import { captureImportBaseline, releaseImportBaseline } from "../../src/analysis/importBaseline.js";
@@ -385,5 +387,39 @@ describe("rows written straight to the super-timeline and the named location (#4
       await h.undo();
       expect(texts(await written(h))).toEqual(before);
     });
+  });
+});
+
+describe("a cancel while the named locations are read (#4066)", () => {
+  it("writes no Azure over-cap group", async () => {
+    const cancel = new AbortController();
+    let appends = 0;
+    const ctx = {
+      opts: {
+        stateStore: {
+          loadOverviewWithoutIocs: async () => {
+            cancel.abort();
+            return {};
+          },
+        },
+        superTimelineStore: { appendReporting: async () => void appends++ },
+      },
+    } as unknown as ImportContext;
+    const flow = {
+      id: "",
+      timestamp: day("18:00"),
+      description: "flow",
+      severity: "Info" as const,
+      mitreTechniques: [],
+    };
+    const pending = prepareOverflow(ctx, [flow], 0, {
+      idPrefix: "t1",
+      label: "t1.jsonl",
+      source: "Azure traffic analytics",
+      importedAt: day("18:00"),
+      signal: cancel.signal,
+    });
+    await expect(pending.write("c1", 0)).rejects.toThrow();
+    expect(appends).toBe(0);
   });
 });
