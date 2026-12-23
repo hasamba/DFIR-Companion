@@ -118,7 +118,7 @@ const known = (
 
 /** Why a success does not raise the alert (#4048): the detector's own decision, for the row's note. */
 export type SignInVerdict =
-  { why: "own-address"; at: string } | { why: "reported"; at: string } | { why: "too-few"; counting: number };
+  { why: "own-address"; at: string } | { why: "reported"; at: string } | { why: "too-few"; counting: number }; // and no MFA block: one alone would be enough
 
 // A failure's Entra record and its UAL copy. `pending` is oldest first, so only its tail can match.
 function isCopy(pending: readonly Obs[], o: Obs): boolean {

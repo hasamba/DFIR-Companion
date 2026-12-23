@@ -8,7 +8,7 @@
 // The verdict comes from the same detectors that write the rows, run over every stored sign-in of the
 // account, so import order and batching do not change it. Pure.
 
-import { appendLayerNote } from "./derivedNote.js";
+import { ANY_LATER_EVIDENCE_NOTE, appendLayerNote, LATER_EVIDENCE_MARKER } from "./derivedNote.js";
 import type { StoredAuthObservation } from "./authObservationStore.js";
 import {
   mfaFatigueEpisodes,
@@ -31,7 +31,6 @@ import type { ForensicEvent } from "./stateTypes.js";
 type Obs = StoredAuthObservation;
 
 const PATTERN_KIND = /^(signin-after-failures|mfa-skip|mfa-fatigue)-([0-9a-f]{16})$/;
-const ANY_NOTE = / ?\[later evidence: [^[\]]*\]/g;
 
 export type PatternSupport =
   | { state: "supported"; success?: Obs }
@@ -67,12 +66,16 @@ function takeoverReason(verdict: SignInVerdict, cited: readonly Obs[], success: 
     return `the account had already signed in successfully from this address with the same client at ${verdict.at}, before the failures`;
   if (verdict.why === "reported")
     return `an earlier successful sign-in at ${verdict.at} already reports these failures`;
-  // Only when the count really dropped against what the row counted.
-  const counted = cited.filter((o) => o !== success && o.outcome === "failed" && !isMfaBlock(o)).length;
-  if (verdict.counting >= counted) return undefined;
+  // Only when something the row counted has really been explained away since.
+  const others = cited.filter((o) => o !== success);
+  const failed = others.filter((o) => o.outcome === "failed" && !isMfaBlock(o)).length;
+  const blocked = others.some(isMfaBlock);
+  if (verdict.counting >= failed && !blocked) return undefined;
+  const elsewhere = "the same address and client, or the same sign-in session, as another successful sign-in";
+  if (!failed) return `the MFA block it counted came from ${elsewhere}`;
   return (
-    `only ${failures(verdict.counting)} (${SIGNIN_FAILURE_THRESHOLD} needed); the others came from the same ` +
-    `address and client, or the same sign-in session, as another successful sign-in`
+    `only ${failures(verdict.counting)} (${SIGNIN_FAILURE_THRESHOLD} needed)` +
+    `${blocked ? ", and no MFA block does" : ""}; the others came from ${elsewhere}`
   );
 }
 
@@ -190,7 +193,7 @@ export function patternRowSupport(
 
 /** The row without the note. */
 export function withoutSupportNote(row: ForensicEvent): ForensicEvent {
-  const description = row.description.replace(ANY_NOTE, "");
+  const description = row.description.replace(ANY_LATER_EVIDENCE_NOTE, "");
   return description === row.description ? row : { ...row, description };
 }
 
@@ -201,7 +204,7 @@ export function withSupport(row: ForensicEvent, support: PatternSupport): Forens
   if (support.state === "supported") return bare;
   const description = appendLayerNote(
     bare.description,
-    "[later evidence:",
+    LATER_EVIDENCE_MARKER,
     `no longer supported — ${support.reason}`,
   );
   return description === row.description ? row : { ...row, description };

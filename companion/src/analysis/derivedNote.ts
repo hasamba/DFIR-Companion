@@ -157,6 +157,19 @@ export function removeLayerNote(description: string, marker: string, note: strin
   return at < 0 ? description : description.slice(0, at) + description.slice(at + text.length + 1);
 }
 
+/** A derived sign-in row's "its evidence no longer supports it" note (patternRowSupport.ts, #4048). */
+export const LATER_EVIDENCE_MARKER = "[later evidence:";
+export const ANY_LATER_EVIDENCE_NOTE = / ?\[later evidence: [^[\]]*\]/g;
+
+/**
+ * A rebuild restates a row by id; it has not judged the note the stored row carries. So the note stays
+ * on the new text, and only the pass that verifies the row qualifies again takes it off.
+ */
+export function carryLaterEvidenceNote(held: string, next: string): string {
+  if (!held.includes(LATER_EVIDENCE_MARKER) || next.includes(LATER_EVIDENCE_MARKER)) return next;
+  return `${next}${(held.match(ANY_LATER_EVIDENCE_NOTE) ?? []).join("")}`;
+}
+
 // ── Forged notes (#2574) ──────────────────────────────────────────────────────────────────────────
 // Importers write attacker-chosen names into descriptions. A name holding "[look-alike account: …]"
 // read exactly like a product note, split the description there (splitDerivedNotes), and — worse —

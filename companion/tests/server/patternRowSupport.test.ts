@@ -56,10 +56,14 @@ async function harness(retentionHours = 168) {
   const stateStore = new StateStore(cases);
   const superTimelineStore = new SuperTimelineStore(cases);
   const undoStore = new ImportUndoStore(cases);
+  const authObservationStore = new AuthObservationStore(cases, retentionHours);
+  /** The store prunes at most hourly (wall clock): let the next import prune again. */
+  const forgetPruned = () =>
+    (authObservationStore as unknown as { lastPrunedAtMs: Map<string, number> }).lastPrunedAtMs.clear();
   const pipeline = new AnalysisPipeline({
     stateStore,
     superTimelineStore,
-    authObservationStore: new AuthObservationStore(cases, retentionHours),
+    authObservationStore,
     imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
   });
   let n = 0;
@@ -139,7 +143,7 @@ async function harness(retentionHours = 168) {
       await releaseImportBaseline(stateStore, baseline);
     }
   };
-  return { importFiles, streamFile, step, row, none };
+  return { importFiles, streamFile, step, row, none, forgetPruned };
 }
 
 describe("derived sign-in rows that later evidence no longer supports (#4048)", () => {
@@ -160,6 +164,29 @@ describe("derived sign-in rows that later evidence no longer supports (#4048)", 
     await h.importFiles(takeover());
     await h.importFiles([signIn(10, 0)]); // the failing address and client then signs in: a typo run
     expect((await h.row()).description).toContain(`${NOTE}only 0 of the failed sign-ins`);
+  });
+
+  it("notes a row that rested on one MFA block once another sign-in explains the block", async () => {
+    const h = await harness();
+    await h.importFiles([signIn(0, 50079), signIn(20, 0, OTHER)]);
+    await h.importFiles([signIn(10, 0)]); // the blocked address and client then signs in
+    const row = await h.row();
+    expect(row.description).toContain(`${NOTE}the MFA block it counted`);
+    expect(row.severity).toBe("High");
+  });
+
+  it("keeps the note when a re-import rebuilds the row after the explaining sign-in was pruned", async () => {
+    const h = await harness(24);
+    const failuresThenSuccess = takeover();
+    await h.importFiles(failuresThenSuccess);
+    // Explains the failures; twenty hours older than them, so the one-day store prunes it first.
+    await h.importFiles([signIn(-20 * 60, 0, OTHER)]);
+    const noted = (await h.row()).description;
+    expect(noted).toContain(NOTE);
+    await h.importFiles([signIn(8 * 60, 0, INSIDE, { isInteractive: false })]); // moves the pruning edge past it
+    await h.forgetPruned();
+    await h.importFiles(failuresThenSuccess);
+    expect((await h.row()).description).toBe(noted);
   });
 
   it("writes no row at all when the explaining sign-in was already held, or arrives in the same file", async () => {
