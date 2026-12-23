@@ -1,4 +1,5 @@
 import { mergeDelta, type WindowContext } from "../analysis/stateMerge.js";
+import { foldedIntoImported, withAiExtraction, withoutStoredRowUpdates } from "../analysis/aiRows.js";
 import type { AnalysisDelta } from "../analysis/responseSchema.js";
 import type { IOC } from "../analysis/stateTypes.js";
 import type { McpImportCounts } from "../integrations/mcp/mcpReportStore.js";
@@ -15,7 +16,7 @@ import { runUnfrozenExclusive } from "./importCaseGuard.js";
 /** What the merge needs from the route context (a RouteContext fits). */
 export type AgentMergeDeps = Pick<
   RouteContext,
-  "store" | "options" | "importLock" | "runStateExclusive" | "pushImportCheckpoint"
+  "store" | "options" | "importLock" | "runStateExclusive" | "pushImportCheckpoint" | "serverLogger"
 >;
 
 /** The agent run was cancelled while its merge waited for the case (#3328): nothing was written. */
@@ -94,26 +95,35 @@ export async function applyAgentDelta(
         // No await between these two lines: that is what makes them atomic with a cancel.
         cancel.closeCancel?.();
         if (signal?.aborted) throw new AgentMergeCancelledError();
+        // #4064: the agent creates rows of its own and updates none that are stored.
+        const allowed = withoutStoredRowUpdates(delta, loaded.forensicTimeline);
+        const stamped = withAiExtraction(allowed.delta, "agent");
         // #4029: what the agent only repeats of a label raise is not a grade it gave.
-        const own = withoutEchoedRaise(delta, loaded.forensicTimeline, "agent");
+        const own = withoutEchoedRaise(stamped, loaded.forensicTimeline, "agent");
         const merged = mergeDelta(loaded, own, mergeCtx);
         const result = addresses
           ? { ...merged, forensicTimeline: reconcileRaises(merged.forensicTimeline, addresses) }
           : merged;
         await stateStore.save(result);
+        // Counts only: ids and text in these rows are whatever the agent wrote.
+        const folded = foldedIntoImported(stamped, result);
+        if (allowed.refused || folded)
+          deps.serverLogger.warn(
+            `[mcp-agent] ${caseId}: ignored ${allowed.refused} change(s) to stored timeline rows; ` +
+              `${folded} row(s) matched imported rows and changed none of their content`,
+          );
         return { before: loaded, next: result };
       },
       "merging an agent's findings",
     );
     const beforeFindingIds = new Set(before.findings.map((finding) => finding.id));
-    const beforeEventIds = new Set(before.forensicTimeline.map((event) => event.id));
     const added: McpImportCounts = {
       addedFindings: next.findings.length - before.findings.length,
       updatedFindings: delta.findings.filter((finding) => beforeFindingIds.has(finding.id)).length,
       addedIocs: next.iocs.length - before.iocs.length,
       updatedIocs: changedIocs(before.iocs, next.iocs),
       addedEvents: next.forensicTimeline.length - before.forensicTimeline.length,
-      updatedEvents: (delta.forensicEvents ?? []).filter((event) => beforeEventIds.has(event.id)).length,
+      updatedEvents: 0, // #4064: an agent never updates a stored row
     };
     // Still inside the import section, so no other import's checkpoint can land between the save
     // and this push. pushImportCheckpoint takes no import lock of its own.

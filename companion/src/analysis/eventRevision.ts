@@ -15,8 +15,8 @@
 //
 // A row the content tagger raised (#2182) is the exception to the overwrite: a re-import restates the
 // raw import grade, which the tagger had already raised, and the demote gate would then drop the row.
-// So the merge keeps the higher of the restated grade and the tagger's grade. An MCP agent's explicit
-// update (the merge names a change source) still lands, and is recorded like any other change.
+// So the merge keeps the higher of the restated grade and the tagger's grade. A merge that names a
+// change source skips that rule; the MCP agent names one, but since #4064 it updates no stored row.
 
 import {
   DERIVED_NOTE_BASE_CLIPS,

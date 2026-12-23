@@ -1,6 +1,7 @@
 // #4029, the acceptance rule: label an address, let X happen to the case, remove the label — the case
 // reads exactly as if only X had happened. And label → X reads as X → label. Two real cases per step:
 // one that had the label, one that never did, over the real routes, merges, tagger, gate and stores.
+import type { Logger } from "../../src/logging/logger.js";
 import { describe, expect, it } from "vitest";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -279,6 +280,7 @@ const STEPS: [string, (w: World) => Promise<void>][] = [
         importLock: w.importLock,
         runStateExclusive: <T>(c: string, fn: () => Promise<T>) => w.stateLock.runExclusive(c, fn),
         pushImportCheckpoint: async () => {},
+        serverLogger: console as unknown as Logger,
       };
       await applyAgentDelta(deps, "c1", "test-agent", agentDelta([{ ...row, mitreTechniques: ["T1098"] }]));
     },
@@ -295,6 +297,7 @@ const STEPS: [string, (w: World) => Promise<void>][] = [
         importLock: w.importLock,
         runStateExclusive: <T>(c: string, fn: () => Promise<T>) => w.stateLock.runExclusive(c, fn),
         pushImportCheckpoint: async () => {},
+        serverLogger: console as unknown as Logger,
       };
       await applyAgentDelta(
         deps,
