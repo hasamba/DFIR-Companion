@@ -15,10 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **One super-timeline copy, named location or not** — large Velociraptor and streamed cloud imports now write the location label, and the label no longer makes a re-import add a second row (closes #4054)
+- **The first rows of a case stay in the AI prompt** — up to 15 of the earliest rows above Info keep their seats even when attack-time Medium alerts are waiting (closes #4052)
 - **Secure Score rows are configuration, not activity** — a finding that cites only these rows is Low and says why (closes #4042)
 - **A named location imported later labels both timelines** — the super-timeline copies of older rows now get the label too, and Undo takes it off (closes #4049)
 - **Attack-time Medium alerts keep their place in the AI prompt** — older Low rows no longer take their seats, and the analyst and the AI are told per host when the size limit still cuts some (closes #4041)
 - **Derived sign-in rows read the same in both timelines** — sign-in after failures, MFA fatigue and MFA skip rows rebuilt by a later import or an Undo update the super-timeline copy too (closes #4043)
+- **A derived sign-in row says when later evidence no longer supports it** — the row stays, at High, with a note giving the reason in both timelines; the note goes if it qualifies again (closes #4048)
 - **Large imports with one repeated address** — import time no longer grows with the square of the row count; a 20,000-row flow file takes about 6 s, not 20 s or more (closes #4032)
 - **Log Analytics service principal and managed identity sign-ins** — the flat tables are recognised and read their outcome, time, resource and tenant, so a rejected credential is Medium and the new-credential rule can fire; conflicting columns never read as success (closes #4023)
 - **Capped sign-in history is disclosed** — the import note says when the sign-in checks did not read the stored history in full, even when no row fired (closes #4018)
