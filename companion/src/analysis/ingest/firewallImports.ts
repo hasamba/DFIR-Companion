@@ -83,7 +83,7 @@ export async function importFirewall(
     timelineNote:
       `${vendor.label} import: ${parsed.events.length} event(s) from ${parsed.total} line(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       (dedupNote ? `, ${dedupNote}` : "") +
       (overlapNote ? `; ${overlapNote}` : ""),
     summary: "",

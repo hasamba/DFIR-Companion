@@ -1,3 +1,5 @@
+import { createImportDebugRecorder } from "../../src/analysis/importDebug.js";
+import { cutAtLimitFromDebug } from "../../src/analysis/importMeta.js";
 import { describe, it, expect } from "vitest";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -114,7 +116,10 @@ describe("Azure traffic analytics import (#3693)", () => {
     ]);
     await withCap("1", async () => {
       const { pipeline, superTimelineStore } = await makePipeline(true);
-      const state = await pipeline.importAzureTraffic("c1", file, opts("t1"));
+      const debug = createImportDebugRecorder();
+      const state = await pipeline.importAzureTraffic("c1", file, { ...opts("t1"), debug });
+      // They are searchable, so the last-import line must not call them missing from both timelines.
+      expect(cutAtLimitFromDebug(debug)).toBeUndefined();
       expect(state.forensicTimeline.filter((e) => e.dstIp).map((e) => e.dstIp)).toEqual(["198.51.100.7"]);
       const rows = await superRows(superTimelineStore!);
       expect(rows.map((e) => e.dstIp).sort()).toEqual(["10.20.3.1", "10.20.3.2"]);

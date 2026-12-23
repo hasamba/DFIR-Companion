@@ -69,7 +69,7 @@ export async function importCrowdstrike(
     timelineNote:
       `CrowdStrike Falcon import (${parsed.format}): ${parsed.kept} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
       clauses,
     summary: "",

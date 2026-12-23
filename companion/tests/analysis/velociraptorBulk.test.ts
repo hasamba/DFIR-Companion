@@ -1,3 +1,5 @@
+import { cutAtLimitFromDebug } from "../../src/analysis/importMeta.js";
+import { createImportDebugRecorder } from "../../src/analysis/importDebug.js";
 import { describe, it, expect } from "vitest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -285,16 +287,19 @@ describe("runVelociraptorBulk — forensic mode", () => {
     // Every row is High (the stub promotes all) so the cap is what limits the forensic table.
     const rows = Array.from({ length: 30 }, (_, i) => mftRow(i + 1));
     const sink = memorySink({ batchRows: 10, promote: () => true });
+    const debug = createImportDebugRecorder();
     const res = await runVelociraptorBulk(
       sink,
       "c1",
       artifactMap(rows),
-      { ...baseOpts(), velociraptor: { maxEvents: 15 } },
+      { ...baseOpts(), velociraptor: { maxEvents: 15, debug } },
       "forensic",
     );
     expect(sink.forensic).toHaveLength(15);
     expect(sink.forensic.map((e) => e.id)).toEqual(Array.from({ length: 15 }, (_, i) => `18e${i + 1}`));
     expect(res!.dropped).toBe(15);
+    expect(debug.summary().omitted.over_event_cap).toBe(15);
+    expect(cutAtLimitFromDebug(debug)).toBeUndefined(); // searchable, so not missing from both
     expect(sink.superRows).toHaveLength(30); // the raw record keeps every row regardless
     expect(sink.logs[sink.logs.length - 1]).toMatch(/15 graded row\(s\) over the event cap/);
   });

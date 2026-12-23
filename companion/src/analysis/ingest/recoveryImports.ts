@@ -89,7 +89,7 @@ export async function importBulkExtractorUrl(
     timelineNote:
       `bulk_extractor url.txt import: ${parsed.events.length} recovered URL fragment(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       (parsed.malformedRows ? `, ${parsed.malformedRows} malformed row(s)` : "") +
       (parsed.notCitedValues
         ? `, ${parsed.notCitedValues} distinct value(s) beyond the per-upload cap`
@@ -174,7 +174,7 @@ export async function importBulkExtractorCarved(
     timelineNote:
       `bulk_extractor ${parsed.recorder} carved-object import: ${parsed.events.length} carved file(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       (parsed.malformedRows ? `, ${parsed.malformedRows} malformed row(s)` : "") +
       (parsed.notCitedValues
         ? `, ${parsed.notCitedValues} distinct digest(s) beyond the per-upload cap`

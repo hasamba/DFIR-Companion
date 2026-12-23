@@ -54,8 +54,17 @@ highest grade. Repeats of a kept record are counted in the summary row. One uplo
 100,000 distinct shapes past the limit per kind. The import note (Network and SO-CRATES imports)
 says how many flows, TLS records, TLS graph nodes, and DNS, web and SMB records it did not check.
 
-Rows that the event limit still cuts are not in either timeline. The import note counts them and says
-what to do: raise `DFIR_MAX_EVENTS` and import again, or search the raw file.
+When a file has more rows than the event limit, the limit keeps the highest grades first, then the
+busiest rows. Between rows of the same grade and count it keeps the ones **closest in time to the
+file's own High and Critical rows**, so the activity around an attack is kept even when the attack is
+at the end of a long export. Info rows are kept newest first. A file with no High or Critical row
+keeps its earliest rows.
+
+Rows that the event limit still cuts are not in either timeline. The **last import** line on the
+dashboard and the activity log say how many were cut, and the import note repeats it. Raise
+`DFIR_MAX_EVENTS` and import the file again, split the file by time, or search the raw file. A
+Velociraptor hunt collected as a whole, a batch of small cloud files and a CrowdStrike NG-SIEM search
+do not show the count on the last import line yet.
 
 ## Which host did this file come from?
 

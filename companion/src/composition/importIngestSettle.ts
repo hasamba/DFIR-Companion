@@ -7,6 +7,8 @@ import type { SettleDeps } from "../routes/importSettle.js";
 import type { ImportDemote } from "./importDemote.js";
 import { settleImportOrRecover } from "../routes/importRowRecovery.js";
 import { countsFromSettled, type ImportCounts } from "../analysis/importNotification.js";
+import { cutAtLimitFromDebug } from "../analysis/importMeta.js";
+import type { ImportDebugRecorder } from "../analysis/importDebug.js";
 
 /**
  * The settle + import-meta tail the two streamed-ingest entry points share (ingestStreamed and its
@@ -72,6 +74,8 @@ export async function settleStreamedImport(
     superEvictions?: SuperEvictionTally;
     /** Handed the settle's added-rows reader, for the served-location fetch trigger (#3931). */
     sink?: (added: () => Promise<readonly ForensicEvent[]>) => void;
+    /** This import's recorder: how many rows the import row limit cut. */
+    debug?: ImportDebugRecorder;
   },
 ): Promise<StreamedSettled> {
   const { options } = deps;
@@ -80,7 +84,9 @@ export async function settleStreamedImport(
   const target = { caseId: args.caseId, storedNames: [args.storedName], tag: "import" };
   const settled = await settleImportOrRecover(settleDeps, target, args.baseline, args.storedName);
   if (!settled) return counts;
-  counts.counts = countsFromSettled(settled); // the post-tagger, post-demote diff (#2982)
+  const cutAtLimit = cutAtLimitFromDebug(args.debug);
+  // the post-tagger, post-demote diff (#2982)
+  counts.counts = { ...countsFromSettled(settled), ...(cutAtLimit ? { cutAtLimit } : {}) };
   args.sink?.(settled.addedEvents);
   try {
     const { timelineDiff: tDiff, iocsDiff: iDiff } = settled;
@@ -88,7 +94,7 @@ export async function settleStreamedImport(
     counts.addedIocs = iDiff.added.length;
     const changed = tDiff.added.length || iDiff.added.length || tDiff.removed.length || iDiff.removed.length;
     const batchedDropped = args.superEvictions?.plus(undefined)?.count; // the runs' own, not the settle's
-    if ((changed || batchedDropped) && options.importMetaStore) {
+    if ((changed || cutAtLimit || batchedDropped) && options.importMetaStore) {
       await options.importMetaStore.record(args.caseId, {
         kind: args.kind,
         file: args.storedName,
@@ -99,6 +105,7 @@ export async function settleStreamedImport(
           ? args.superEvictions.plus(settled.superTimelineEvicted)
           : settled.superTimelineEvicted,
         iocsDiff: iDiff,
+        cutAtLimit,
         ...args.streamMeta,
       });
       options.onImportMeta?.(args.caseId);

@@ -184,7 +184,7 @@ async function importM365Rows(
     timelineNote:
       `Microsoft 365 import (${parsed.format}): ${parsed.kept} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length + derived.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched) +
       (dedupNote ? `, ${dedupNote}` : "") +
@@ -264,7 +264,7 @@ export async function importOkta(
     timelineNote:
       `Okta import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       clauses,
     summary: "",
@@ -318,7 +318,7 @@ export async function importAzureStorageLog(
     timelineNote:
       `Azure Storage log import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       clauses +
       (parsedRaw.undatedTimes ? `; ${undatedTimeClause(parsedRaw.undatedTimes)}` : ""),
@@ -385,7 +385,7 @@ export async function importGoogleWorkspace(
     timelineNote:
       `Google Workspace import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched) +
       clauses +
@@ -433,7 +433,7 @@ export async function importHindsight(
     timelineNote:
       `Hindsight import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)`,
     summary: "",
   };
@@ -486,7 +486,7 @@ export async function importMacos(
     timelineNote:
       `macOS import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)`,
     summary: "",
   };
@@ -542,7 +542,7 @@ export async function importLeapp(
     timelineNote:
       `LEAPP import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       // A row with no usable time cell is kept undated (#932 item 12); the note says how many, so
       // "why is this one (undated)?" has an answer in the import record.
       (parsed.undated > 0 ? `, ${parsed.undated} undated` : "") +
@@ -613,7 +613,7 @@ export async function importK8sAudit(
     timelineNote:
       `Kubernetes audit import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       clauses,
     summary: "",
@@ -660,7 +660,7 @@ export async function importOsquery(
     timelineNote:
       `osquery import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)`,
     summary: "",
   };

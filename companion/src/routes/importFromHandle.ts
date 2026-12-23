@@ -3,7 +3,7 @@ import type { Request, Response } from "express";
 import type { FileHandle } from "node:fs/promises";
 import { IMPORT_FILE_UNKNOWN_MESSAGE, unknownImportResponse } from "../analysis/importKindHints.js";
 import { createImportDebugRecorder } from "../analysis/importDebug.js";
-import { aiExtractionFromDebug } from "../analysis/importMeta.js";
+import { aiExtractionFromDebug, cutAtLimitFromDebug } from "../analysis/importMeta.js";
 import { withRulesReadFor } from "../analysis/importRulesRead.js";
 import { FalsePositiveStore } from "../analysis/falsePositive.js";
 import { matchFpPropagation } from "../analysis/fpPropagation.js";
@@ -293,10 +293,17 @@ export async function importFromHandle(
                 fpPropagation,
                 truncation,
                 aiExtraction: aiExtractionFromDebug(aiDependent ? "ai" : "deterministic", debug), // #2460
+                cutAtLimit: cutAtLimitFromDebug(debug),
               });
               options.onImportMeta?.(caseId);
             }
-            logImportActivity(options, caseId, `${kind} (${storedName})`, { timeline: tDiff, iocs: iDiff });
+            logImportActivity(
+              options,
+              caseId,
+              `${kind} (${storedName})`,
+              { timeline: tDiff, iocs: iDiff },
+              cutAtLimitFromDebug(debug),
+            );
             if (
               tDiff.added.length ||
               tDiff.removed.length ||

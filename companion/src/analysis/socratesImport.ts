@@ -9,6 +9,7 @@
 
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
+import { capEvents } from "./eventAggregate.js";
 import { recordMappedAggregation } from "./siemImportDebug.js";
 import {
   extractRecords,
@@ -322,14 +323,12 @@ export function parseSocrates(text: string, opts: SocratesImportOptions = {}): S
   });
 
   // Combine (network events are already aggregated/sorted), sort worst-first, cap.
-  const combined = [...netEvents, ...fileEvents]
-    .sort(
-      (a, b) =>
-        SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
-        (b.count ?? 1) - (a.count ?? 1) ||
-        (a.timestamp || "~").localeCompare(b.timestamp || "~"),
-    )
-    .slice(0, maxEvents);
+  const combined = [...capEvents([...netEvents, ...fileEvents], maxEvents)].sort(
+    (a, b) =>
+      SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
+      (b.count ?? 1) - (a.count ?? 1) ||
+      (a.timestamp || "~").localeCompare(b.timestamp || "~"),
+  );
   recordMappedAggregation(opts.debug, mapped, opts.minSeverity, {
     groups: fileGroups,
     kept: fileEvents.length,

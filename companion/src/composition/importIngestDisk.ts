@@ -147,6 +147,7 @@ export function createDiskIngest(deps: DiskIngestDeps): IngestDiskFile {
           streamMeta,
           superEvictions: base.superEvictions,
           sink,
+          debug,
         });
       } finally {
         if (options.stateStore) await releaseImportBaseline(options.stateStore, baseline);

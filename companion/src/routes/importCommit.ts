@@ -20,7 +20,8 @@ import type { ManifestValue } from "../analysis/analysisRunTypes.js";
 import { formatImportCancelled, formatImportMerged, formatImportStart } from "../logging/importLog.js";
 import { abortIfCancelled, ImportCancelledError } from "../analysis/ingest/importState.js";
 import { safeKind, createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
-import { aiExtractionFromDebug } from "../analysis/importMeta.js";
+import { aiExtractionFromDebug, cutAtLimitFromDebug } from "../analysis/importMeta.js";
+import { cutAtLimitClause } from "../analysis/importNotification.js";
 import { createSuperEvictionTally, type SuperEviction } from "../analysis/superTimelineStore.js";
 import { importHasLedgerBatches } from "../analysis/cloudRecordStore.js";
 import { promoteServedFetchesAfterImport, type SettledImport } from "../analysis/servedFetchPromote.js";
@@ -270,6 +271,7 @@ export function commitDedicatedImport(
               fpPropagation,
               truncation,
               aiExtraction: aiExtractionFromDebug(commit.path, debug), // #2460
+              cutAtLimit: cutAtLimitFromDebug(debug),
             });
             options.onImportMeta?.(caseId);
           }
@@ -279,6 +281,7 @@ export function commitDedicatedImport(
             detail:
               `${label} — +${tDiff.added.length} event(s), +${iDiff.added.length} IOC(s)` +
               (commit.activitySuffix ?? "") +
+              cutAtLimitClause(cutAtLimitFromDebug(debug)) +
               (partial ? " — cancelled; kept what was imported before the cancel" : ""),
           });
           // #76: snapshot the pre-import state for undo — only when the import changed something,

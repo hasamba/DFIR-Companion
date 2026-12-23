@@ -76,6 +76,7 @@ async function commitAzureDnsParsed(
 ): Promise<InvestigationState> {
   const events = applySeverityFloor(parsedRaw.events, opts.minSeverity);
   noteParsed(opts.debug, parsedRaw.total, parsedRaw.events, events);
+  if (parsedRaw.overCap) opts.debug?.omitted("over_event_cap", parsedRaw.overCap);
   const omissions = azureDnsOmissions(parsedRaw);
   if (events.length === 0 && parsedRaw.iocs.length === 0)
     return noteEmptyImport(

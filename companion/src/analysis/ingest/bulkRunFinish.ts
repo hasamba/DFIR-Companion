@@ -25,6 +25,8 @@ export interface BulkRunTotals {
   tagged: number;
   detections: number;
   dropped: number;
+  /** Of the rows past a limit, how many reached neither timeline. */
+  inNeither: number;
   belowFloor: number;
   gateDemoted: number;
 }
@@ -44,6 +46,7 @@ export function recordBulkDebug(
   debug.fallback("bulk_path");
   if (t.belowFloor) debug.omitted("below_severity_floor", t.belowFloor);
   if (t.dropped) debug.omitted("over_event_cap", t.dropped);
+  if (t.dropped > t.inNeither) debug.observed("over_cap_in_super", t.dropped - t.inNeither);
   if (t.gateDemoted) debug.observed("super_timeline_only", t.gateDemoted);
   const kept = mode === "forensic" ? t.forensicKept : t.superAppended;
   debug.counts({ total: t.rows, kept, dropped: t.belowFloor + t.dropped });

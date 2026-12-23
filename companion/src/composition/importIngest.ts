@@ -660,7 +660,8 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         await recordImportRows(store, caseId, seq, debug.summary().counts); // #2790
         options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
         // The one seam (routes/importSettle.ts): dual-write, tag, demote, diff post-demote.
-        return settleStreamedImport(settleDeps, { caseId, kind, storedName, baseline, superEvictions, sink });
+        const target = { caseId, kind, storedName, baseline, debug };
+        return settleStreamedImport(settleDeps, { ...target, superEvictions, sink });
       }
       await autoMarkAndResynthesize(caseId, { kind, added });
       return { storedName, ...counts, analyzed: true }; // the settled counts travel on (#2982)
@@ -750,7 +751,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         debug,
       );
       options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
-      return settleStreamedImport(settleDeps, { caseId, kind: "macloginitem", storedName, baseline });
+      return settleStreamedImport(settleDeps, { caseId, kind: "macloginitem", storedName, baseline, debug });
     }
     resynthesizeInBackground(caseId);
     return { storedName, ...settled, analyzed: true };

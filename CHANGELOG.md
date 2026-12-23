@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **The import row limit keeps what surrounds an attack** — rows of equal grade are kept by how close they are to the file's High and Critical rows, not earliest first
+- **Rows cut by the import row limit are reported** — the last import line and the activity log say how many rows are in neither timeline, and what to do
 - **Web server opening a shell, in every Windows log** — the High grade now also covers Security 4688 records and Defender XDR exports, which it missed
 - **Planted web pages in Defender logs** — a page the IIS worker wrote under a web root or in SharePoint LAYOUTS is High, as it already was from Sysmon
 - **Resumed and recovered imports follow a renamed host** — rows the case already held move to the host's current name in both timelines (closes #4073)

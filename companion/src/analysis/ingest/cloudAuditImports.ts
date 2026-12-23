@@ -114,7 +114,7 @@ export async function importAws(
     timelineNote:
       `AWS CloudTrail import: ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched) +
       (dedupNote ? `, ${dedupNote}` : "") +
@@ -203,7 +203,7 @@ export async function importCloudActivity(
     timelineNote:
       `Cloud activity import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       // Only an import that carried GCP records was graded by Sigma; Azure Activity never is.
       (parsed.format === "gcp" || parsed.format === "mixed"
