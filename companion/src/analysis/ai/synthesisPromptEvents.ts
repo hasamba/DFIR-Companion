@@ -18,6 +18,7 @@ import {
   type CommandSeatOptions,
   type SelectionClass,
 } from "../synthSelect.js";
+import type { PriorityWindow } from "../synthPeriodMedium.js";
 import { promptDescription } from "./promptDescription.js";
 import {
   mixedOutcomeCounts,
@@ -35,7 +36,7 @@ import {
   pairExtensionCompletions,
   seatStartRows,
 } from "../synthExtensionCompletion.js";
-import { findBusyPeriod, type BusyPeriod } from "../synthBusyPeriod.js";
+import { findBusyPeriod, findPriorityWindow, inBusyPeriod, type BusyPeriod } from "../synthBusyPeriod.js";
 import { signInPairKeys } from "../synthSignInSeats.js";
 import {
   commandSeatCap,
@@ -83,6 +84,8 @@ export interface TimelineSelection {
   readonly foldedCopies: number;
   /** The busiest suspicious period, when the activity has one (#3708). */
   readonly busyPeriod: BusyPeriod | null;
+  /** The period whose unsent Medium rows are counted per host for the omission note (#4041). */
+  readonly priorityWindow: BusyPeriod | null;
   /** The current selection — replaced when `fitTo` re-selects. */
   readonly selection: ReturnType<typeof selectSynthesisEventsAnnotated>;
   /** The rows the model will be shown. A grouped row stands for its whole burst. */
@@ -123,7 +126,7 @@ export function createTimelineSelection(
   const pinnedIds = new Set(pinned.map((e) => e.id));
   const rest = pinned.length ? scopedEvents.filter((e) => !pinnedIds.has(e.id)) : scopedEvents;
   const collapsed = collapseBursts(rest, aliasIndex);
-  const { omittedInfo, foldedCopies, busyPeriod } = collapsed;
+  const { omittedInfo, foldedCopies, busyPeriod, priorityWindow } = collapsed;
   // #4009: a completion row's seat goes to its start row, which then stands for both.
   const singleRows = collapsed.grouping.events.filter((e) => !collapsed.grouping.groupById.has(e.id));
   const completions = pairExtensionCompletions(singleRows);
@@ -139,6 +142,7 @@ export function createTimelineSelection(
     new Map([...completionOf].map(([start, done]) => [start, membersOf(collapsed.grouping, done.id)])),
   );
   const collapsedEvents = grouping.events;
+  const periodSeats = prioritySeats(priorityWindow, scopedEvents, grouping, completions);
 
   // Per-case prevalence/baseline (investigation-guidance #15): how common each activity PATTERN is
   // across the WHOLE case timeline (not just the scoped subset — the baseline is a property of the
@@ -184,6 +188,7 @@ export function createTimelineSelection(
         shownOperations: operationKeys(pins),
         shownOutcomes: operationOutcomeKeys(pins), // #3824: a pinned row already shows its outcome
         busyPeriod, // #3708: measured once per run, not per re-selection
+        priorityWindow: periodSeats, // #4041
         shownSignIns: signInPairKeys(pins), // #3733: a pinned sign-in already shows its pair
       },
     );
@@ -213,6 +218,7 @@ export function createTimelineSelection(
     maxEvents,
     foldedCopies,
     busyPeriod,
+    priorityWindow,
     get selection() {
       return selection;
     },
@@ -243,6 +249,27 @@ export function createTimelineSelection(
     newLeftOut: () => newPromotedIds.size - promptEvents.filter((e) => newPromotedIds.has(e.id)).length,
     pinnedCount: () => current.pins.length,
   };
+}
+
+/**
+ * How the selector reads the priority window over the collapsed pool (#4041): a grouped row is inside
+ * it when any event it stands for is, and a completion row's seat goes to its start row.
+ */
+function prioritySeats(
+  window: BusyPeriod | null,
+  scopedEvents: readonly ForensicEvent[],
+  grouping: CollapsedPrompt,
+  completions: ReadonlyMap<string, ForensicEvent>,
+): PriorityWindow | null {
+  if (!window) return null;
+  const byId = new Map(scopedEvents.map((e) => [e.id, e] as const));
+  const inWindow = (e: ForensicEvent): boolean =>
+    inBusyPeriod(e, window) ||
+    (grouping.memberIdsByRepresentative.get(e.id) ?? []).some((id) => {
+      const member = byId.get(id);
+      return !!member && inBusyPeriod(member, window);
+    });
+  return { window, inWindow, seatedAs: (id) => completions.get(id)?.id };
 }
 
 /** A row's own id plus the copies already folded onto it. */
@@ -392,6 +419,7 @@ function collapseBursts(
   omittedInfo: number;
   foldedCopies: number;
   busyPeriod: BusyPeriod | null;
+  priorityWindow: BusyPeriod | null;
 } {
   const eligible = promptCandidates(scopedEvents);
   // #3708: one row per Activity Log operation exported twice, before grouping and density.
@@ -406,6 +434,7 @@ function collapseBursts(
     omittedInfo: scopedEvents.length - eligible.length,
     foldedCopies: eligible.length - unique.length,
     busyPeriod: findBusyPeriod(unique),
+    priorityWindow: findPriorityWindow(unique),
   };
 }
 

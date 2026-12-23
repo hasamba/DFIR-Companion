@@ -1268,6 +1268,7 @@
     "synthSelect.ts": "analysis/ai",
     "synthSelectOperation.ts": "analysis/ai",
     "synthBusyPeriod.ts": "analysis/ai",
+    "synthPeriodMedium.ts": "analysis/ai",
     "synthSignInSeats.ts": "analysis/ai",
     "synthExportCopies.ts": "analysis/ai",
     "synthExtensionCompletion.ts": "analysis/ai",

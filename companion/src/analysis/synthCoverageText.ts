@@ -41,3 +41,25 @@ export function busyPeriodSplit(c: Partial<BusyPeriodCoverage>): string {
 export function duplicateCopiesFolded(n: number): string {
   return `${n} duplicate export cop${n === 1 ? "y" : "ies"} folded`;
 }
+
+/** Medium rows of the busiest period that the size limit left out, per host (#4041). */
+export interface PeriodMediumCut {
+  total: number;
+  /** The hosts with the most rows left out, largest first. */
+  hosts: { host: string; count: number }[];
+  /** Hosts not named in `hosts`; their rows are in `total`. */
+  otherHosts: number;
+}
+
+/**
+ * "128 Medium rows from the busiest period not sent to the AI (vm-lnx 124, vm-app 2, 2 on 2 other
+ * hosts)"; "" when none were cut.
+ */
+export function periodMediumLeftOut(cut: PeriodMediumCut | null | undefined): string {
+  if (!cut || cut.total <= 0) return "";
+  const named = cut.hosts.map((h) => `${h.host} ${h.count}`);
+  const rest = cut.total - cut.hosts.reduce((n, h) => n + h.count, 0);
+  if (cut.otherHosts > 0)
+    named.push(`${rest} on ${cut.otherHosts} other host${cut.otherHosts === 1 ? "" : "s"}`);
+  return `${cut.total} Medium row${cut.total === 1 ? "" : "s"} from the busiest period not sent to the AI (${named.join(", ")})`;
+}
