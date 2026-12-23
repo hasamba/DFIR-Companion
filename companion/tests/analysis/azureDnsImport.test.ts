@@ -289,6 +289,17 @@ describe("IOCs", () => {
     expect(p.iocs).toHaveLength(31);
     expect(p.uncitedDomains).toBe(26);
   });
+
+  it("a domain many clients asked for cites each kept row once, and none the event cap cut (#4032)", () => {
+    const rows = Array.from({ length: 120 }, (_, i) => qlog({ SourceIpAddress: `10.0.6.${i}` }));
+    const all = parseAzureDns(jsonl(...rows));
+    expect(all.iocs[0].sourceAggKeys).toEqual(all.events.map((e) => e.aggKey));
+    expect(all.iocs[0].sourceAggKeys).toHaveLength(120);
+    const capped = parseAzureDns(jsonl(...rows), { maxEvents: 100 });
+    expect(capped.iocs).toHaveLength(1);
+    expect(new Set(capped.iocs[0].sourceAggKeys)).toEqual(new Set(capped.events.map((e) => e.aggKey)));
+    expect(capped.iocs[0].sourceAggKeys).toHaveLength(100);
+  });
 });
 
 describe("cap coverage", () => {

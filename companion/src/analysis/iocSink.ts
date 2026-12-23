@@ -9,8 +9,8 @@ export interface SiemIoc {
   value: string;
   // Import-scoped only: the aggKey(s) of the row(s) that produced this IOC within one parse call.
   // Resolved to real case-scoped event ids by pipeline.ts and converted into `extractedFrom`;
-  // never itself persisted into case state.
-  sourceAggKeys?: string[];
+  // never itself persisted into case state. Read-only: mergeRowIocs indexes the long lists (#4032).
+  sourceAggKeys?: readonly string[];
   // Case-scoped event id(s) this IOC was authoritatively extracted from. Set by pipeline.ts after
   // resolving sourceAggKeys; empty/absent falls back to iocProvenanceChain.ts's approximate matcher.
   extractedFrom?: string[];
@@ -55,6 +55,40 @@ export function addIoc(
   }
 }
 
+// One value can sit in every row of a file, and searching then copying its whole link list per row
+// made the import quadratic (#4032). A list longer than INDEX_FROM gets a set of its keys and grows in
+// place; a shorter one is cheap to copy and needs no set. The index is per sink, and it covers only
+// lists made here, so a list a caller supplied or another sink holds is copied, never written to.
+const INDEX_FROM = 64;
+interface KeyIndex {
+  keys: string[];
+  seen: Set<string>;
+}
+const keyIndexes = new WeakMap<Map<string, SiemIoc>, WeakMap<readonly string[], KeyIndex>>();
+
+function withKey(
+  fileSink: Map<string, SiemIoc>,
+  keys: readonly string[],
+  aggKey: string | undefined,
+): readonly string[] {
+  if (!aggKey) return keys;
+  if (keys.length < INDEX_FROM) return keys.includes(aggKey) ? keys : [...keys, aggKey];
+  const indexes = keyIndexes.get(fileSink) ?? new WeakMap<readonly string[], KeyIndex>();
+  keyIndexes.set(fileSink, indexes);
+  const index = indexes.get(keys) ?? { keys: [...keys], seen: new Set(keys) };
+  indexes.set(index.keys, index);
+  if (!index.seen.has(aggKey)) {
+    index.seen.add(aggKey);
+    index.keys.push(aggKey);
+  }
+  return index.keys;
+}
+
+// An entry new to a sink must not share its link list with the sink it came from.
+function ownLinks(ioc: SiemIoc): SiemIoc {
+  return ioc.sourceAggKeys ? { ...ioc, sourceAggKeys: [...ioc.sourceAggKeys] } : ioc;
+}
+
 // Merge a per-row IOC sink into the file-level sink once that row's aggKey (from its MappedEvent)
 // is known, unioning sourceAggKeys so a value seen across multiple rows keeps every row's link.
 // Call with no aggKey for a row that produced IOCs but no event (e.g. non-alert network telemetry)
@@ -66,10 +100,9 @@ export function mergeRowIocs(
 ): void {
   for (const [key, ioc] of rowSink) {
     const existing = fileSink.get(key);
-    const keys = existing?.sourceAggKeys ?? [];
-    const nextKeys = aggKey && !keys.includes(aggKey) ? [...keys, aggKey] : keys;
+    const nextKeys = withKey(fileSink, existing?.sourceAggKeys ?? [], aggKey);
     // #1266: plain wins here too — `...(existing ?? ioc)` alone would make the marker first-wins.
-    const { provenance: _dropped, ...base } = existing ?? ioc;
+    const { provenance: _dropped, ...base } = existing ?? ownLinks(ioc);
     const provenance = existing
       ? existing.provenance && ioc.provenance
         ? existing.provenance

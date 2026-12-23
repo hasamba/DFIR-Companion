@@ -473,15 +473,15 @@ function domainIocs(
   groups: Map<string, Group>,
   keptKeys: Set<string>,
 ): { list: SiemIoc[]; uncited: number; overCap: number } {
-  const sink = new Map<string, SiemIoc>();
+  const sink = new Map<string, SiemIoc & { sourceAggKeys: string[] }>();
   const rank = new Map<string, number>();
   for (const g of groups.values()) {
     const name = g.row.queryKey;
     if (!g.row.queryValid || !isIndicatorName(name) || !isWellFormedIocValue("domain", name)) continue;
     const id = `domain:${name}`;
-    const prev = sink.get(id) ?? { type: "domain" as const, value: name, sourceAggKeys: [] };
-    const keys = keptKeys.has(g.key) ? [...(prev.sourceAggKeys ?? []), g.key] : (prev.sourceAggKeys ?? []);
-    sink.set(id, { ...prev, sourceAggKeys: keys });
+    const entry = sink.get(id) ?? { type: "domain" as const, value: name, sourceAggKeys: [] };
+    if (keptKeys.has(g.key)) entry.sourceAggKeys.push(g.key); // local until returned; no copy per row (#4032)
+    sink.set(id, entry);
     noteIocRank(rank, [id], g.severity);
   }
   const list = rankedIocs(sink, rank, AZURE_DNS_IOCS_MAX).map((c) =>
