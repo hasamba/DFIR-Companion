@@ -71,6 +71,7 @@ beforeEach(async () => {
   } as unknown as AppOptions;
   const demote = createImportDemote({ options, runStateExclusive });
   ctx = {
+    store: cases, // every import marks itself in flight (#4071)
     options,
     importLock: new ImportLock(),
     runStateExclusive,
