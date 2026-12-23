@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **The first rows of a case stay in the AI prompt** — up to 15 of the earliest rows above Info keep their seats even when attack-time Medium alerts are waiting (closes #4052)
 - **Secure Score rows are configuration, not activity** — a finding that cites only these rows is Low and says why (closes #4042)
 - **A named location imported later labels both timelines** — the super-timeline copies of older rows now get the label too, and Undo takes it off (closes #4049)
 - **Attack-time Medium alerts keep their place in the AI prompt** — older Low rows no longer take their seats, and the analyst and the AI are told per host when the size limit still cuts some (closes #4041)
