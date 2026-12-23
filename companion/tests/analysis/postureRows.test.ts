@@ -12,6 +12,8 @@ import {
   SECURE_SCORE_ARTIFACT,
 } from "../../src/analysis/postureRows.js";
 import { stripAiExtractedFrom } from "../../src/analysis/responseSchema.js";
+import { mergeDelta } from "../../src/analysis/stateMerge.js";
+import { withoutCollectionTimeRows } from "../../src/analysis/collectionTimeRows.js";
 import { groundAndScoreFindings } from "../../src/analysis/findingGrounding.js";
 import type { Finding, ForensicEvent } from "../../src/analysis/stateTypes.js";
 
@@ -106,56 +108,56 @@ describe("marker ownership and prompt block", () => {
   });
 });
 
-describe("Secure Score CSV import, saved and re-read, then graded", () => {
-  const CSV =
-    "Title,Status,CurrentScore,MaxScore,Service,LastModifiedDateTime\n" +
-    "Modify unsecure Kerberos delegations,At risk,0,5,AD,\n";
-  const delta = JSON.stringify({
-    findings: [
-      {
-        id: "f-import",
-        severity: "High",
-        title: "Unsafe delegation",
-        description: "Unsafe delegation",
-        relatedIocs: [],
-        mitreTechniques: [],
-        status: "open",
-      },
-    ],
-    iocs: [],
-    forensicEvents: [
-      {
-        id: "e1",
-        timestamp: "",
-        description: "Modify unsecure Kerberos delegations: At risk (0/5)",
-        severity: "High",
-      },
-    ],
-    mitreTechniques: [],
-    threadsOpened: [],
-    threadsClosed: [],
-    timelineNote: "",
-    summary: "ok",
+const CSV =
+  "Title,Status,CurrentScore,MaxScore,Service,LastModifiedDateTime\n" +
+  "Modify unsecure Kerberos delegations,At risk,0,5,AD,\n";
+const delta = JSON.stringify({
+  findings: [
+    {
+      id: "f-import",
+      severity: "High",
+      title: "Unsafe delegation",
+      description: "Unsafe delegation",
+      relatedIocs: [],
+      mitreTechniques: [],
+      status: "open",
+    },
+  ],
+  iocs: [],
+  forensicEvents: [
+    {
+      id: "e1",
+      timestamp: "",
+      description: "Modify unsecure Kerberos delegations: At risk (0/5)",
+      severity: "High",
+    },
+  ],
+  mitreTechniques: [],
+  threadsOpened: [],
+  threadsClosed: [],
+  timelineNote: "",
+  summary: "ok",
+});
+
+async function importCsv(csv: string) {
+  const caseStore = new CaseStore(await mkdtemp(join(tmpdir(), "dfir-posture-")));
+  await caseStore.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: "mock" });
+  const stateStore = new StateStore(caseStore);
+  const pipeline = new AnalysisPipeline({
+    provider: { name: "stub", model: "m", analyze: async () => ({ rawText: delta }) },
+    stateStore,
+    backoffMs: 0,
+    imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
   });
+  await pipeline.analyzeCsv("c1", csv, {
+    label: "0001_SecureScore.csv",
+    idPrefix: "m1",
+    importedAt: "2026-01-02T10:00:00Z",
+  });
+  return stateStore.load("c1");
+}
 
-  async function importCsv(csv: string) {
-    const caseStore = new CaseStore(await mkdtemp(join(tmpdir(), "dfir-posture-")));
-    await caseStore.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: "mock" });
-    const stateStore = new StateStore(caseStore);
-    const pipeline = new AnalysisPipeline({
-      provider: { name: "stub", model: "m", analyze: async () => ({ rawText: delta }) },
-      stateStore,
-      backoffMs: 0,
-      imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
-    });
-    await pipeline.analyzeCsv("c1", csv, {
-      label: "0001_SecureScore.csv",
-      idPrefix: "m1",
-      importedAt: "2026-01-02T10:00:00Z",
-    });
-    return stateStore.load("c1");
-  }
-
+describe("Secure Score CSV import, saved and re-read, then graded", () => {
   it("marks the rows, keeps no import-time finding, and floors a finding that cites only them", async () => {
     const state = await importCsv(CSV);
     expect(state.findings).toEqual([]);
@@ -169,5 +171,31 @@ describe("Secure Score CSV import, saved and re-read, then graded", () => {
     const state = await importCsv("Timestamp,Title,Status\n2026-01-02T10:00:00Z,logon,failed\n");
     expect(state.findings.map((f) => f.severity)).toEqual(["High"]);
     expect(state.forensicTimeline[0].artifactName).toBeUndefined();
+  });
+});
+
+describe("the marker and the row's date", () => {
+  it("survives a later model reply that restates the row under another artifact name", async () => {
+    const state = await importCsv(CSV);
+    const row = state.forensicTimeline[0];
+    const next = mergeDelta(
+      state,
+      {
+        findings: [],
+        iocs: [],
+        mitreTechniques: [],
+        threadsOpened: [],
+        threadsClosed: [],
+        timelineNote: "",
+        summary: "",
+        forensicEvents: [{ ...row, artifactName: "Other" }],
+      } as never,
+      { windowSequence: 1, timestamp: "2026-01-03T00:00:00Z", sourceScreenshots: [] },
+    );
+    expect(next.forensicTimeline.map((e) => e.artifactName)).toEqual([SECURE_SCORE_ARTIFACT]);
+  });
+  it("keeps a dated recommendation out of the activity-time calculations", () => {
+    const rows = [posture("e1", { timestamp: "2025-06-01T00:00:00Z" }), runCommand];
+    expect(withoutCollectionTimeRows(rows).map((e) => e.id)).toEqual(["e2"]);
   });
 });

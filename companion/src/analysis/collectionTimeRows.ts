@@ -1,8 +1,11 @@
 import { shortHostKey } from "./hostShortKey.js";
+import { isPostureRow } from "./postureRows.js";
 import type { ForensicEvent } from "./stateTypes.js";
 
 /**
  * Rows that date the collection, not the incident (#4007).
+ *
+ * A Secure Score recommendation (#4042) is a third: its date belongs to the recommendation.
  *
  * Two kinds. A configuration snapshot row (#2305) holds what the tenant held when it was read, so its
  * timestamp is the collection time. A PowerShell transcript of the collection tool's own run records
@@ -137,6 +140,9 @@ export function collectorHostLines(hosts: readonly string[] = []): string[] {
 export function withoutCollectionTimeRows(events: readonly ForensicEvent[]): ForensicEvent[] {
   const collectors = collectorRunHosts(events);
   return events.filter(
-    (e) => !isSnapshotRow(e) && !(collectors.size && collectors.has(collectionHostKey(e.asset))),
+    (e) =>
+      !isSnapshotRow(e) &&
+      !isPostureRow(e) &&
+      !(collectors.size && collectors.has(collectionHostKey(e.asset))),
   );
 }
