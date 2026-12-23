@@ -26,6 +26,7 @@ import type { Preliminary, StreamProvider } from "./cloudStreamProviders.js";
 import { STREAM_IOCS_MAX } from "../cloudStreamLimits.js";
 import { mergePrincipalNames, type PrincipalNameRecord } from "../principalNames.js";
 import { mergeNamedLocations, type NamedLocationRecord } from "../namedLocations.js";
+import { labelRowsForWrite } from "../superWriteLabel.js";
 import { emptyPrecursorSeen, withPrecursorRows, type PrecursorSeen } from "./cloudPrecursorPromote.js";
 import { noteStreamIocs } from "./cloudStreamIocLinks.js";
 
@@ -120,6 +121,7 @@ export interface BatchDeps {
   opts: {
     label: string;
     idPrefix: string;
+    importedAt: string;
     debug?: ImportDebugRecorder;
     onSuperRows?: (rows: ForensicEvent[]) => Promise<void>;
   };
@@ -137,6 +139,8 @@ function superEvents(rows: MappedEvent[], deps: BatchDeps, acc: StreamAccumulato
       relatedFindingIds: [],
       sourceScreenshots: [deps.opts.label],
       sources: e.sources?.length ? e.sources : [deps.provider.source],
+      importedAt: deps.opts.importedAt,
+      importBatchId: deps.ledgerBatch,
     };
   });
 }
@@ -144,7 +148,12 @@ function superEvents(rows: MappedEvent[], deps: BatchDeps, acc: StreamAccumulato
 async function writeSuper(rows: MappedEvent[], deps: BatchDeps, acc: StreamAccumulator): Promise<void> {
   const store = deps.ctx.opts.superTimelineStore;
   if (!store || !rows.length) return;
-  const events = superEvents(rows, deps, acc);
+  // #4054: labelled from what the case knows and what this stream taught so far, and stamped so a
+  // later change to the named locations relabels them (importSettleRelabelSuper.ts).
+  const known = await deps.ctx.opts.stateStore.loadOverviewWithoutIocs(deps.caseId);
+  const events = labelRowsForWrite(superEvents(rows, deps, acc), {
+    namedLocations: mergeNamedLocations(known.namedLocations, acc.namedLocations),
+  });
   const { retained, evicted } = await store.appendReporting(deps.caseId, events);
   acc.superWritten += retained;
   acc.superEvicted += evicted.count;

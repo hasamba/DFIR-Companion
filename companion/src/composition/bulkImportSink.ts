@@ -12,6 +12,7 @@ import { hashManifestValue } from "../analysis/analysisRunHash.js";
 import { withAttackerRaise } from "../analysis/attackerAddressRaise.js";
 import { readAttackerAddresses, type AttackerLabelReader } from "../analysis/attackerRaiseMerge.js";
 import { isAnalystWorkLog } from "../analysis/workLogFilter.js";
+import { labelRowsForWrite } from "../analysis/superWriteLabel.js";
 import {
   readBulkBatchRows,
   readBulkMinBytes,
@@ -229,6 +230,10 @@ export function buildBulkImportSink(deps: BulkImportSinkDeps): BulkImportSink | 
         deps.log(m, caseId),
       );
       return (events) => (addresses?.size ? events.map((e) => withAttackerRaise(e, addresses)) : events);
+    },
+    openNamedLabel: async (caseId: string) => {
+      const ledger = await deps.stateStore.loadOverviewWithoutIocs(caseId);
+      return (events) => labelRowsForWrite(events, ledger);
     },
     forensicMinSeverity,
     log: deps.log,

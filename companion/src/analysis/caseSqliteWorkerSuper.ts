@@ -4,49 +4,6 @@
 // (openDatabase, withTransaction, createEntityWriter, entityProjection, scalarText, readFileSync,
 // existsSync). Keep it backtick-free: the fragment is a String.raw template.
 export const SUPER_WORKER_SOURCE = String.raw`
-// The pre-#2140 content key: timestamp + description + host. Still what a row WITHOUT a source
-// record id is keyed on, and what every row stored before #2140 holds in content_key.
-function superBaseContentKey(event) {
-  const description = String((event && event.description) || "")
-    .replace(/(?<!\s)\s*\[corroborated by \d+ sources?:[^\]]*\]\s*$/i, "").trim();
-  const host = (event && event.asset) || "(no host)";
-  return String((event && event.timestamp) || "") + " " + description + " " + host;
-}
-
-// The event's source record id, trimmed, or "" when it has none.
-function superRecordId(event) {
-  const rec = event && event.sourceRecordId;
-  return typeof rec === "string" ? rec.trim() : "";
-}
-
-// A unit-separator char (0x1F) cannot appear in a cleaned description, so the record suffix can
-// never be forged by row text.
-const SUPER_RECORD_SEP = String.fromCharCode(31) + "rec:";
-const SUPER_LOG_GROUP_SEP = String.fromCharCode(31) + "log:";
-
-// A log importer's record-ledger group (#3294), or "". Two such groups are two sets of source
-// records, so they key apart even with the same time, text and host. Mirrors logLedgerGroup.
-function superLogGroup(event) {
-  const group = event && event.sourceRecords && event.sourceRecords.group;
-  return typeof group === "string" && group.startsWith("log-") ? group : "";
-}
-
-// True when the row also folds into a stored row keyed on the base key alone: a record-id'd row
-// (#2140) or a ledgered log row (#3294) meeting a row stored without either — a pre-upgrade import.
-function superFoldsToBase(event) {
-  return !!(superRecordId(event) || superLogGroup(event));
-}
-
-// The content key (#26, #345, #2140). sourceRecordId names one physical log record, so two rows that
-// share time, text and host but carry different record ids are two observations and keep two keys.
-// A re-import of the same file carries the same record ids, so the #26 idempotence still holds.
-function superContentKey(event) {
-  const base = superBaseContentKey(event);
-  const rec = superRecordId(event);
-  const group = superLogGroup(event);
-  return (rec ? base + SUPER_RECORD_SEP + rec : base) + (group ? SUPER_LOG_GROUP_SEP + group : "");
-}
-
 // Protect the given ids (#958): a row is protected only when it exists, so the relation never names an
 // evicted or unknown id. An id the batch carried but content-dedup dropped transfers its
 // protection to the retained row with the same content key — that row now stands for the evidence.
@@ -311,6 +268,7 @@ function storedSuperContentKeys(db, keys) {
 
 function writeSuperEvents(db, events, max, protectIds, setAsideMarkers, relinkCandidates, holdRowId) {
   return withTransaction(db, () => {
+    rekeyLocationRows(db);
     const writer = createEntityWriter(db);
     const incoming = events || [];
     const incomingIds = [...new Set(incoming.map((event) => scalarText(event && event.id)).filter(Boolean))];
