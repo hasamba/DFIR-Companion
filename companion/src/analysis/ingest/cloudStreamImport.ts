@@ -82,6 +82,8 @@ export interface CloudStreamImportOptions {
   /** Tag the rows written straight to the super-timeline (the settle tagger never sees them). */
   onSuperRows?: (rows: ForensicEvent[]) => Promise<void>;
   signal?: AbortSignal;
+  /** #4071: a failed import's records could not be taken off the duplicate list: these batches. */
+  onForgetFailed?: (batches: string[], reason: string) => void;
   /**
    * Build none of the provider's whole-export summaries (#2482): a live collection's page, whose
    * summaries the collection's summary step builds once over every page (cloudCollectionSummary.ts).
@@ -239,7 +241,9 @@ export async function importCloudFile(
   } catch (err) {
     // A failed or cancelled import leaves none of its records "seen" (cloudStreamBatch.ts).
     if (acc.committed)
-      await ctx.opts.cloudRecordStore?.setBatchesActive(caseId, [ledgerBatch], false).catch(() => {});
+      await ctx.opts.cloudRecordStore
+        ?.forgetFailedAttempt(caseId, [ledgerBatch])
+        .catch((e: unknown) => opts.onForgetFailed?.([ledgerBatch], (e as Error)?.message ?? String(e)));
     await releaseIfNotLanded(ctx, caseId, opts.label, signIns);
     throw err;
   }

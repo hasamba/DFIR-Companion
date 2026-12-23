@@ -8,6 +8,7 @@ import {
   describeCloudStreamDisclosure,
   type CloudStreamDisclosure,
 } from "../analysis/cloudStreamDisclosure.js";
+import { logActivity } from "../analysis/activityLog.js";
 import { loadPreGradeRules } from "../analysis/importPreGrade.js";
 import { withRulesReadFor } from "../analysis/importRulesRead.js";
 import type { ImportBase, RouteContext } from "./context.js";
@@ -91,9 +92,11 @@ async function importCloudFileLogged(
   const preGrade = await loadPreGradeRules(ctx.options.taggerStore); // shared with whole-file imports (#3727)
   // #3803: a kill before the merge leaves its ledger batches "seen"; start-up forgets them. A live
   // collection's page is left out: the collection forgets a dead attempt itself (collectImport.ts).
-  const inFlight = base.coverageGroup ? undefined : createStreamInFlight(ctx.store);
+  const marker = createStreamInFlight(ctx.store);
+  const inFlight = base.coverageGroup ? undefined : marker;
   const entry = { label: base.label, idPrefix: base.idPrefix };
   await inFlight?.begin(caseId, entry);
+  let stuck: { batches: string[]; reason: string } | undefined; // #4071
   try {
     const { state, disclosure } = await options.pipeline.importCloudFile(caseId, kind, storedPath, {
       label: base.label,
@@ -102,6 +105,7 @@ async function importCloudFileLogged(
       minSeverity: base.minSeverity,
       debug: base.debug,
       signal: base.signal,
+      onForgetFailed: (batches, reason) => void (stuck = { batches, reason }),
       ...(base.skipSummaries ? { skipSummaries: true } : {}),
       ...(base.coverageGroup ? { coverageGroup: base.coverageGroup } : {}),
       ...(base.coverageAccessUnknown ? { coverageAccessUnknown: base.coverageAccessUnknown } : {}),
@@ -124,10 +128,38 @@ async function importCloudFileLogged(
       log.info(formatImportCancelled(caseId, storedName, Date.now() - startedAt), { caseId });
       emitImportDebug(caseId, base.debug, "cancelled");
     }
-    throw err;
+    throw stuck ? await tellStillSeen(ctx, caseId, storedName, stuck.reason, err) : err;
   } finally {
-    await inFlight?.end(caseId, entry);
+    // #4071: a switch-off that failed leaves the marker for the next start, with a collection page too.
+    if (stuck) await marker.hold(caseId, { ...entry, batches: stuck.batches });
+    else await inFlight?.end(caseId, entry);
   }
+}
+
+/**
+ * #4071: the analyst is told that a failed or cancelled import's records are still "seen" — a server
+ * WARN, an import activity line, and a sentence on the error it returns. A cancel stays the cancel.
+ */
+async function tellStillSeen(
+  ctx: SettleContext,
+  caseId: string,
+  storedName: string,
+  reason: string,
+  err: unknown,
+): Promise<unknown> {
+  const detail =
+    `Import ${storedName} did not finish, and its records could not be removed from the case's ` +
+    `duplicate list (${reason}). Fix the cause (for example a full disk), restart the companion, ` +
+    "then import the file again.";
+  ctx.serverLogger.warn(`[import] ${caseId}: ${detail}`, { caseId });
+  await logActivity(ctx.options.activityLogStore, ctx.options.onActivity, caseId, {
+    category: "import",
+    action: "import-cleanup-failed",
+    detail,
+    outcome: "error",
+  });
+  if (!(err instanceof Error) || err.name === "AbortError") return err;
+  return new Error(`${err.message}. ${detail}`, { cause: err });
 }
 
 /** Run a stored upload that reads from disk: Plaso, a streamed cloud export, large Velociraptor JSON Lines,

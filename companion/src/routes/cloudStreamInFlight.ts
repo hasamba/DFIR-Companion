@@ -26,11 +26,18 @@ export const STREAM_INFLIGHT_MARKER = "stream-inflight.json";
 export interface StreamInFlightEntry {
   label: string;
   idPrefix: string;
+  /** #4071: set once the import returned failed and these ledger batches could not be switched off. */
+  batches?: string[];
 }
 
 export interface StreamInFlight {
   begin(caseId: string, entry: StreamInFlightEntry): Promise<void>;
   end(caseId: string, entry: StreamInFlightEntry): Promise<void>;
+  /**
+   * Replaces the running entry with one naming the batches left to switch off (#4071). A later attempt
+   * under the same name neither replaces nor clears it.
+   */
+  hold(caseId: string, entry: StreamInFlightEntry & { batches: string[] }): Promise<void>;
   /** The entries a start found: imports that never returned. Rejects when the marker cannot be read. */
   list(caseId: string): Promise<StreamInFlightEntry[]>;
 }
@@ -41,7 +48,7 @@ type MarkerStore = Pick<CaseStore, "stateDir" | "withCaseWrite">;
 const chains = new Map<string, Promise<void>>();
 
 const same = (a: StreamInFlightEntry, b: StreamInFlightEntry): boolean =>
-  a.label === b.label && a.idPrefix === b.idPrefix;
+  a.label === b.label && a.idPrefix === b.idPrefix && String(a.batches ?? "") === String(b.batches ?? "");
 
 export function createStreamInFlight(store: MarkerStore): StreamInFlight {
   const pathOf = (caseId: string): string => join(store.stateDir(caseId), STREAM_INFLIGHT_MARKER);
@@ -82,6 +89,13 @@ export function createStreamInFlight(store: MarkerStore): StreamInFlight {
       update(caseId, "not written", (entries) => [...entries.filter((e) => !same(e, entry)), entry]),
     end: (caseId, entry) =>
       update(caseId, "not cleared", (entries) => entries.filter((e) => !same(e, entry))),
+    hold: (caseId, entry) =>
+      update(caseId, "not kept", (entries) => [
+        ...entries.filter(
+          (e) => !same(e, entry) && !same(e, { label: entry.label, idPrefix: entry.idPrefix }),
+        ),
+        entry,
+      ]),
     list: (caseId) => readEntries(pathOf(caseId)),
   };
 }
