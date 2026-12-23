@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -12,6 +13,7 @@ import { principalLedgerChanged } from "./principalNames.js";
 import { nameCallers } from "./principalNameCarry.js";
 import { namedLocationLedgerChanged } from "./namedLocations.js";
 import { labelNamedAddresses } from "./namedLocationCarry.js";
+import { isPatternRowId, planPatternRestate } from "./patternRowRestate.js";
 
 // Per-case UNDO / REDO of imports (#76). A single import can flood the dashboard — it grows the
 // forensic timeline + IOCs, and the synthesis that follows rewrites the findings / MITRE / attacker
@@ -454,8 +456,14 @@ export interface UndoStepDeps {
   };
   importLock: { runExclusive<T>(caseId: string, fn: () => Promise<T>): Promise<T> };
   runStateExclusive: <T>(caseId: string, fn: () => Promise<T>) => Promise<T>;
-  /** The super-timeline store, typed by the one method a step uses (#2220). Absent: rows untouched. */
-  superTimeline?: { rehome(caseId: string, events: ForensicEvent[]): Promise<number> };
+  /**
+   * The super-timeline store, typed by the methods a step uses (#2220). Absent: rows untouched.
+   * Without `get`, the derived sign-in rows' copies are not restated (#4043).
+   */
+  superTimeline?: {
+    rehome(caseId: string, events: ForensicEvent[]): Promise<number>;
+    get?(caseId: string, id: string): Promise<ForensicEvent | null>;
+  };
   /**
    * Re-homes the super-timeline against the ledger a step restored (#2221). Called only when the
    * step changed the ledger, after it committed, under the import lock but not the state lock (a
@@ -493,6 +501,8 @@ export async function runUndoStep(
   const { undoStore, stateStore, superTimeline } = deps;
   let next: InvestigationState | null = null;
   let superWritten: SuperRowsUndo | undefined;
+  let patternsBefore: ForensicEvent[] = []; // #4043: the copies a step restated, for its rollback
+  let restated = false;
   let batchesFlipped: { batches: string[]; active: boolean } | undefined;
   let stateBefore: InvestigationState | null = null;
   let renamedSuper = false;
@@ -527,6 +537,16 @@ export async function runUndoStep(
             superWritten = result.superRows; // set first: a partial write is rolled back as well
             await superTimeline.rehome(caseId, result.superRows.restore);
           }
+          if (superTimeline?.get) {
+            const copies = { get: superTimeline.get.bind(superTimeline) };
+            const changed = changedRows(state.forensicTimeline, saved.forensicTimeline);
+            const plan = await planPatternRestate(copies, caseId, changed);
+            if (plan.after.length) {
+              patternsBefore = plan.before; // set first: a partial write is rolled back as well
+              await superTimeline.rehome(caseId, plan.after);
+              restated = true;
+            }
+          }
           if (cloud && cloud.active) await flipBatches(cloud);
           return { stack: result.stack, result: summarizeUndoStack(result.stack, undoStore.depth()) };
         });
@@ -536,6 +556,14 @@ export async function runUndoStep(
         if (next) {
           next = null;
           await rollBackHalf(caseId, "the case state could not be put back", () => stateStore.save(state));
+        }
+        if (superTimeline && patternsBefore.length) {
+          const rows = patternsBefore;
+          patternsBefore = [];
+          restated = false;
+          await rollBackHalf(caseId, "its derived sign-in rows could not be put back", () =>
+            superTimeline.rehome(caseId, rows),
+          );
         }
         if (superTimeline && superWritten) {
           const rows = superWritten.reapply;
@@ -559,7 +587,13 @@ export async function runUndoStep(
       renamedSuper = await rehomeSuperQuietly(deps.rehomeSuper, caseId, next);
     return stepped;
   });
-  return { summary, next, superChanged: superWritten !== undefined || renamedSuper };
+  return { summary, next, superChanged: superWritten !== undefined || restated || renamedSuper };
+}
+
+// The derived sign-in rows a step brought back or rewrote (#4043).
+function changedRows(before: readonly ForensicEvent[], after: readonly ForensicEvent[]): ForensicEvent[] {
+  const had = new Map(before.filter((e) => isPatternRowId(e.id)).map((e) => [e.id, e]));
+  return after.filter((e) => isPatternRowId(e.id) && !isDeepStrictEqual(had.get(e.id), e));
 }
 
 // One half of a failed step's rollback (#2228): a throw here is logged, never allowed to replace

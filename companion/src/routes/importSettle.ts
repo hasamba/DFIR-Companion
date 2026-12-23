@@ -1,4 +1,6 @@
 import type { ForensicEvent, InvestigationState } from "../analysis/stateTypes.js";
+import { restatePatternCopies } from "./importSettleRestatePatterns.js";
+import type { PatternCopyStore } from "../analysis/patternRowRestate.js";
 import { disarmGrade, type DemoteOptions, type GradeMode, type TagOutcome } from "../analysis/gradeMark.js";
 import { NO_REGRADE, sweepLeftovers, withCapCandidates } from "./importRegrade.js";
 import type { SuperEviction, SuperRelink } from "../analysis/superTimelineStore.js";
@@ -82,7 +84,8 @@ export interface SettleDeps {
     ): Promise<{ retained: number; evicted: SuperEviction }>;
     /** #2619 — move a stored row onto the forensic id it now has (Undo + re-import). */
     relink?(caseId: string, links: readonly SuperRelink[]): Promise<number>;
-  } & Partial<SuperRehomeStore>;
+  } & Partial<SuperRehomeStore> &
+    Partial<PatternCopyStore>;
   onSuperTimeline?: (caseId: string) => void;
   /**
    * Fired once when the settle changed the forensic timeline (#1174: the dashboard learns the new
@@ -323,6 +326,9 @@ export async function settleForensicImport(
       ? await lock(caseId, () => labelAddressesScoped(store, caseId, ledger))
       : 0;
     changed ||= labelled > 0;
+    // #4043: last, so the copy takes the row's final text.
+    if (await restatePatternCopies(store, deps.superTimelineStore, caseId, scope))
+      deps.onSuperTimeline?.(caseId);
     // #1874: from the rows that can change it, not a keyed read of the whole timeline (importSettleDiff.ts).
     const { timelineDiff, forensicCount } = await settleTimelineDiff(store, caseId, baseline);
     debug(
