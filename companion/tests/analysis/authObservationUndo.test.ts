@@ -3,8 +3,9 @@ import { describe, it, expect } from "vitest";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { INVESTIGATION_DB_FILENAME, StateStore } from "../../src/analysis/stateStore.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
-import { StateStore } from "../../src/analysis/stateStore.js";
 import { AuthObservationStore, type StoredAuthObservation } from "../../src/analysis/authObservationStore.js";
 import { CloudRecordStore } from "../../src/analysis/cloudRecordStore.js";
 import { releaseInterruptedSignIns } from "../../src/analysis/ingest/signInAttempt.js";
@@ -178,6 +179,21 @@ describe("sign-in store holds (#4063)", () => {
     await h.store.append("c1", [obs(50 * DAY + 1)], up("h"));
     await h.records.setBatchesActive("c1", ["signin:h", "signin:g"], false);
     expect(await h.times()).toEqual([0, 1, 2, 3, 4].map((at) => obs(at).timestamp));
+  });
+
+  // An older release does not know the set-aside kind and stores the sign-in a second time.
+  it("never restores a second copy of a sign-in an older release stored again", async () => {
+    const h = await harness();
+    await pushOut(h);
+    const db = new DatabaseSync(join(h.cases.stateDir("c1"), INVESTIGATION_DB_FILENAME));
+    db.exec(
+      "INSERT INTO entities(kind, entity_id, ordinal, timestamp, timestamp_ms, payload) " +
+        "SELECT 'authObservation', entity_id, 1000000 + row_id, timestamp, timestamp_ms, payload " +
+        "FROM entities WHERE kind='authObservationAged'",
+    );
+    db.close();
+    await h.records.setBatchesActive("c1", ["signin:c", "signin:late"], false);
+    expect(await h.times()).toEqual([obs(0).timestamp, obs(1).timestamp]);
   });
 
   it("releases at start-up an attempt that stopped before its merge, and no other", async () => {

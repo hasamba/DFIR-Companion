@@ -139,6 +139,12 @@ function applySignInWindow(db, spanMs) {
   ).get(SIGN_IN_ASIDE).n;
   if (newest === null || newest === undefined) return 0;
   const cut = Number(newest) - spanMs;
+  // An older release stores a set-aside sign-in again: keep one row, the holds are by entity id.
+  const doubled = Number(db.prepare(
+    "DELETE FROM entities WHERE kind=? AND entity_id IN " +
+    "(SELECT entity_id FROM entities WHERE kind='authObservation')"
+  ).run(SIGN_IN_ASIDE).changes || 0);
+  countSignIns(db, SIGN_IN_ASIDE, -doubled);
   restoreSignIns(db, "timestamp_ms>=?", cut);
   const moved = Number(db.prepare(
     "UPDATE entities SET kind=?, ordinal=-row_id WHERE kind='authObservation' AND timestamp_ms<?"
@@ -199,7 +205,9 @@ function authObservationsAppend(dbPath, entities, shared, batch, label, pending)
       for (const entity of entities || []) {
         if (fresh.has(entity.id)) continue;
         // Imported again while set aside: the same row comes back, never a second one (#4070).
-        if (exists.get(SIGN_IN_ASIDE, entity.id)) restoreSignIns(db, "entity_id=?", entity.id);
+        if (!exists.get("authObservation", entity.id) && exists.get(SIGN_IN_ASIDE, entity.id)) {
+          restoreSignIns(db, "entity_id=?", entity.id);
+        }
         if (exists.get("authObservation", entity.id)) hold(entity);
         else {
           fresh.set(entity.id, entity);
