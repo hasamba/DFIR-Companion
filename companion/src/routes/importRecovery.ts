@@ -20,7 +20,7 @@ import { isStreamKind } from "../analysis/ingest/cloudStreamProviders.js";
 import { isWindowsLogStreamKind } from "./importWindowsLogStream.js";
 import { recordImportRun } from "./importRunRecorder.js";
 import { restatePatternIds } from "./importSettleRestatePatterns.js";
-import { catchUpCallers, catchUpLocations } from "./importNameCatchUp.js";
+import { catchUpCallers, catchUpHostsAndLocations } from "./importNameCatchUp.js";
 import { stampResumedRows } from "./importRowRecovery.js";
 import { gradeResumedRows } from "./importResumeGrade.js";
 import { namedLocationLedgerChanged } from "../analysis/namedLocations.js";
@@ -99,7 +99,7 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
         // #4051: what the interrupted attempt already saved is applied before the baseline, so the diff
         // does not count those rows and Undo restores them as they should read. Names only in the
         // baseline: the super-timeline append below must still take the raw ids.
-        await catchUpLocations(catchUp, caseId);
+        await catchUpHostsAndLocations(catchUp, caseId);
         const before = nameCallers(await options.stateStore.load(job.caseId)).state;
         // #3293: a CSV/log job saved with an item cursor resumes at the committed row/pattern; the
         // batch-number path below stays for jobs saved before it and for every other kind.
@@ -188,7 +188,7 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
           }
 
           // #4051: before the rows are read, so their super-timeline copies are born labelled.
-          await catchUpLocations(catchUp, caseId);
+          await catchUpHostsAndLocations(catchUp, caseId);
           // #4061: and stamped, before the copies and the tagger read them.
           await stampResumedRows(catchUp, caseId, parameters.storedName);
           const imported = await options.stateStore.load(job.caseId);

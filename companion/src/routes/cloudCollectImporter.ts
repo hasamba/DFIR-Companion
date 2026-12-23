@@ -30,7 +30,7 @@ import {
   settleImportOrRecoverThenThrow,
 } from "./importRowRecovery.js";
 import { dualWriteAndTagPaged } from "./importSettlePaged.js";
-import { catchUpCallers, catchUpLocations } from "./importNameCatchUp.js";
+import { catchUpCallers, catchUpHostsAndLocations } from "./importNameCatchUp.js";
 import { runUnlocked } from "./importSettleRows.js";
 import { routeSettleDeps } from "./routeSettleDeps.js";
 import { gradeArmOf } from "./importSettle.js";
@@ -83,7 +83,7 @@ async function settleLanded(ctx: RouteContext, caseId: string, label: string): P
   const state = await stateStoreOf(ctx).load(caseId);
   const ids = state.forensicTimeline.filter((e) => e.sourceScreenshots.includes(label)).map((e) => e.id);
   const deps = recoveryDepsFromSettle(settle);
-  await catchUpLocations(deps, caseId); // #4051: before the dual-write, so the copies carry the label
+  await catchUpHostsAndLocations(deps, caseId); // #4051: before the dual-write, so the copies carry the label
   await gradeStampedRows(deps, caseId, ids);
   await catchUpCallers(deps, caseId);
 }
