@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A named location imported later labels both timelines** — the super-timeline copies of older rows now get the label too, and Undo takes it off (closes #4049)
 - **Attack-time Medium alerts keep their place in the AI prompt** — older Low rows no longer take their seats, and the analyst and the AI are told per host when the size limit still cuts some (closes #4041)
 - **Derived sign-in rows read the same in both timelines** — sign-in after failures, MFA fatigue and MFA skip rows rebuilt by a later import or an Undo update the super-timeline copy too (closes #4043)
 - **A derived sign-in row says when later evidence no longer supports it** — the row stays, at High, with a note giving the reason in both timelines; the note goes if it qualifies again (closes #4048)
