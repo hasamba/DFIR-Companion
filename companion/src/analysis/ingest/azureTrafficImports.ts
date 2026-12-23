@@ -142,6 +142,7 @@ async function writeOverflow(
     idPrefix: opts.idPrefix,
     label: opts.label,
     source: AZURE_TRAFFIC_SOURCE,
+    importedAt: opts.importedAt,
   });
   abortIfCancelled(opts.signal);
   return pending.write(caseId, body.forensicEvents.length);
