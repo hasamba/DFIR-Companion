@@ -12,6 +12,15 @@ import { INVESTIGATION_DB_FILENAME, StateStore } from "../../src/analysis/stateS
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { AuthObservationStore } from "../../src/analysis/authObservationStore.js";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
+import { ImportLock } from "../../src/analysis/importLock.js";
+import { importSuperOnlyArtifact } from "../../src/composition/veloSuperShare.js";
+import {
+  createVeloExternalIngest,
+  type VeloExternalIngestDeps,
+} from "../../src/composition/veloExternalIngest.js";
+import { prepareOverflow } from "../../src/analysis/ingest/azureTrafficOverflow.js";
+import type { ImportContext } from "../../src/analysis/ingest/importContext.js";
+import { egressRow, jsonl, netRow, pub } from "../helpers/azureTrafficFixtures.js";
 import { buildBulkImportSink } from "../../src/composition/bulkImportSink.js";
 import { captureImportBaseline, releaseImportBaseline } from "../../src/analysis/importBaseline.js";
 import { settleForensicImport } from "../../src/routes/importSettle.js";
@@ -170,7 +179,57 @@ async function harness() {
   };
   const logons = () => rows("Successful logon");
   const signIns = () => rows("Entra sign-in");
-  return { m365, velo, stream, undo, logons, signIns, superTimelineStore, cases };
+  // #4066: the writers that put rows straight into the super-timeline, with no settle.
+  const external = createVeloExternalIngest({
+    options: { pipeline, stateStore, superTimelineStore },
+    store: cases,
+    importLock: new ImportLock(),
+    persistEvidence: async () => ({ storedName: `${++n}_m.json`, importedAt: at, seq: n }),
+    autoTagImported: async () => ({}),
+    resynthesizeInBackground: () => {},
+  } as unknown as VeloExternalIngestDeps);
+  const externalMap = (map: string) =>
+    external.ingestVeloArtifactMap("c1", map, { label: "m.json", idBase: "ext", superOnly: true });
+  const hunt = (map: string) =>
+    importSuperOnlyArtifact(
+      { stateStore, superTimelineStore, autoTagImported: async () => ({}) as never },
+      {
+        caseId: "c1",
+        huntId: "H.1",
+        name: "Windows.EventLogs.Evtx",
+        json: map,
+        rows: 1,
+        storedName: "h.json",
+        importedAt: at,
+        limit: 100,
+        cap: 100,
+      },
+    );
+  const azure = async (file: string) => {
+    const prev = process.env.DFIR_MAX_EVENTS;
+    process.env.DFIR_MAX_EVENTS = "1";
+    try {
+      const id = `t${++n}`;
+      await pipeline.importAzureTraffic("c1", file, { label: `${id}.jsonl`, idPrefix: id, importedAt: at });
+    } finally {
+      if (prev === undefined) delete process.env.DFIR_MAX_EVENTS;
+      else process.env.DFIR_MAX_EVENTS = prev;
+    }
+  };
+  return {
+    m365,
+    velo,
+    stream,
+    undo,
+    logons,
+    signIns,
+    rows,
+    externalMap,
+    hunt,
+    azure,
+    superTimelineStore,
+    cases,
+  };
 }
 
 const texts = (rows: readonly ForensicEvent[]) => rows.map((e) => e.description);
@@ -267,5 +326,100 @@ describe("the location label is not part of a super-timeline row's identity (#40
     db.prepare("DELETE FROM storage_meta WHERE key='super_location_keys'").run();
     db.close();
     expect(await store.append("c1", [row("b", "")])).toBe(0);
+  });
+});
+
+// A Sysmon network connection: the address is only in the row's network fields, not in any text a
+// later pass could parse it back from.
+const CONNECTION = JSON.stringify([
+  {
+    EventTime: "2026-06-01T18:00:00.000Z",
+    Computer: "WKS-001.lab.example",
+    Channel: "Microsoft-Windows-Sysmon/Operational",
+    EventID: 3,
+    EventData: {
+      Image: "C:\\temp\\tool.exe",
+      Protocol: "tcp",
+      SourceIp: "10.0.0.5",
+      SourcePort: "50000",
+      DestinationIp: INSIDE,
+      DestinationPort: "443",
+    },
+    Message: "Network connection detected.",
+  },
+]);
+const at18 = { FlowStartTime: day("18:00"), FlowEndTime: day("18:10"), TimeGenerated: day("18:30") };
+const FLOWS = jsonl([
+  egressRow([pub("198.51.100.7", 3 * 1024 ** 3, 0)], at18),
+  netRow({ ...at18, DestIp: INSIDE }),
+]);
+
+// Without the location's own audit row, which names the address too.
+const written = async (h: Awaited<ReturnType<typeof harness>>) =>
+  (await h.rows("")).filter((e) => !e.id.startsWith("u"));
+
+describe("rows written straight to the super-timeline and the named location (#4066)", () => {
+  const writers: Array<[string, (h: Awaited<ReturnType<typeof harness>>) => Promise<unknown>]> = [
+    ["a small super-only map (external ingest)", (h) => h.externalMap(CONNECTION)],
+    ["a small super-only hunt artifact", (h) => h.hunt(CONNECTION)],
+    ["Azure traffic groups over the event cap", (h) => h.azure(FLOWS)],
+  ];
+  describe.each(writers)("%s", (_name, write) => {
+    it("carries the label when the location is known, once", async () => {
+      const h = await harness();
+      await h.m365([addLocation()]);
+      await write(h);
+      await write(h);
+      const rows = await written(h);
+      expect(rows).toHaveLength(1);
+      expect(allLabelled(rows)).toBe(true);
+    });
+
+    it("is labelled when the location comes later, loses it on Undo, and adds no copy", async () => {
+      const h = await harness();
+      await write(h);
+      const before = texts(await written(h));
+      expect(before).toHaveLength(1);
+      await h.m365([addLocation()]);
+      expect(allLabelled(await written(h))).toBe(true);
+      await write(h);
+      expect(await written(h)).toHaveLength(1);
+      await h.undo();
+      expect(texts(await written(h))).toEqual(before);
+    });
+  });
+});
+
+describe("a cancel while the named locations are read (#4066)", () => {
+  it("writes no Azure over-cap group", async () => {
+    const cancel = new AbortController();
+    let appends = 0;
+    const ctx = {
+      opts: {
+        stateStore: {
+          loadOverviewWithoutIocs: async () => {
+            cancel.abort();
+            return {};
+          },
+        },
+        superTimelineStore: { appendReporting: async () => void appends++ },
+      },
+    } as unknown as ImportContext;
+    const flow = {
+      id: "",
+      timestamp: day("18:00"),
+      description: "flow",
+      severity: "Info" as const,
+      mitreTechniques: [],
+    };
+    const pending = prepareOverflow(ctx, [flow], 0, {
+      idPrefix: "t1",
+      label: "t1.jsonl",
+      source: "Azure traffic analytics",
+      importedAt: day("18:00"),
+      signal: cancel.signal,
+    });
+    await expect(pending.write("c1", 0)).rejects.toThrow();
+    expect(appends).toBe(0);
   });
 });
