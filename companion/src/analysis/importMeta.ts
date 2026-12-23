@@ -102,6 +102,9 @@ export const importMetaSchema = z.object({
   // from "every event was already in the timeline" (a re-import); this can. Banner-only — it does not
   // feed classifyImportYield or any prompt. Optional/lenient; absent for older files and non-AI paths.
   aiExtraction: z.object({ rowsIn: z.number(), kept: z.number() }).optional().catch(undefined),
+  // Rows (grouped) the import row limit, DFIR_MAX_EVENTS, cut: they are in neither timeline, only in the
+  // stored file. Optional/lenient; absent when nothing was cut and on older files.
+  cutAtLimit: z.number().optional().catch(undefined),
   // A streamed cloud import's own account of itself (#2303): what it aggregated, capped, skipped or
   // repaired, as sentences (cloudStreamDisclosure.ts). Optional/lenient; absent for other imports.
   streamDisclosure: z.array(z.string()).optional().catch(undefined),
@@ -169,6 +172,14 @@ export interface ImportRecord {
   truncation?: ImportMeta["truncation"]; // cap-hit template truncation (#10 trigger b)
   streamDisclosure?: string[]; // a streamed cloud import's disclosure (#2303)
   aiExtraction?: ImportMeta["aiExtraction"]; // rows the AI read / events it kept (#2460)
+  cutAtLimit?: number; // rows the import row limit cut (cutAtLimitFromDebug)
+}
+
+/** Rows the import row limit cut, as the importer counted them; undefined when none were. */
+export function cutAtLimitFromDebug(
+  debug: Pick<ImportDebugRecorder, "summary"> | undefined,
+): number | undefined {
+  return debug?.summary().omitted.over_event_cap || undefined;
 }
 
 /**
@@ -295,6 +306,7 @@ export class ImportMetaStore {
       truncation: rec.truncation ?? null,
       ...(rec.streamDisclosure?.length ? { streamDisclosure: rec.streamDisclosure } : {}),
       ...(rec.aiExtraction ? { aiExtraction: rec.aiExtraction } : {}),
+      ...(rec.cutAtLimit ? { cutAtLimit: rec.cutAtLimit } : {}),
     };
     await atomicWrite(this.path(caseId), JSON.stringify(meta, null, 2));
     return meta;

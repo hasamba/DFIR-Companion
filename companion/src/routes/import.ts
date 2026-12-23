@@ -29,7 +29,7 @@ import { registerWazuhImportRoute } from "./importWazuh.js";
 import { parseMinSeverity } from "../analysis/severityFloor.js";
 import { buildImportBase, evictedInImport, importJobParameters } from "./importBase.js";
 import { createImportDebugRecorder } from "../analysis/importDebug.js";
-import { aiExtractionFromDebug } from "../analysis/importMeta.js";
+import { aiExtractionFromDebug, cutAtLimitFromDebug } from "../analysis/importMeta.js";
 import { settleImportOrRecover } from "./importRowRecovery.js";
 import { trackRouteImport } from "./importNotify.js";
 import { routeSettleDeps } from "./routeSettleDeps.js";
@@ -403,10 +403,17 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
                   fpPropagation,
                   truncation,
                   aiExtraction: aiExtractionFromDebug(aiDependent ? "ai" : "deterministic", debug), // #2460
+                  cutAtLimit: cutAtLimitFromDebug(debug),
                 });
                 options.onImportMeta?.(caseId);
               }
-              logImportActivity(options, caseId, `${kind} (${storedName})`, { timeline: tDiff, iocs: iDiff });
+              logImportActivity(
+                options,
+                caseId,
+                `${kind} (${storedName})`,
+                { timeline: tDiff, iocs: iDiff },
+                cutAtLimitFromDebug(debug),
+              );
               // #76: snapshot the pre-import state for undo — but only when the import actually changed
               // something (skip a no-op re-import so undo doesn't pile up dead levels).
               if (

@@ -1,5 +1,5 @@
 import { logActivity, type ActivityLogStore } from "../analysis/activityLog.js";
-import { notifyImport, type ImportCounts } from "../analysis/importNotification.js";
+import { cutAtLimitClause, notifyImport, type ImportCounts } from "../analysis/importNotification.js";
 import type { NotificationEvent } from "../analysis/notifications.js";
 import { logLine } from "../logging/serverLogger.js";
 import { isDropImage, sweepCounts, type DropSweepDeps, type SweepTally } from "./dropBatch.js";
@@ -69,7 +69,7 @@ export interface DropActivitySink {
 function countsText(counts: ImportCounts | undefined): string {
   if (!counts) return "event and IOC counts are not available";
   const iocs = counts.iocsAdded === undefined ? "IOC count not available" : `+${counts.iocsAdded} IOC(s)`;
-  return `+${counts.added} event(s), ${iocs}`;
+  return `+${counts.added} event(s), ${iocs}${cutAtLimitClause(counts.cutAtLimit)}`;
 }
 
 // A retry after a restart that reused the interrupted attempt's stored copy (#3884): the rows that

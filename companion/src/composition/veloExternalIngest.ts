@@ -38,6 +38,7 @@ import type { InvestigationState, Severity, ForensicEvent } from "../analysis/st
 import { logLine, getServerLogger } from "../logging/serverLogger.js";
 import { formatImportSettled } from "../logging/importLog.js";
 import type { ImportDebugRecorder } from "../analysis/importDebug.js";
+import { cutAtLimitFromDebug } from "../analysis/importMeta.js";
 import { emitImportDebug, logSiemFallback } from "../routes/importDebugEmit.js";
 import { siemFallbackNotes } from "../routes/importNotes.js";
 import type { VeloUploadsOutcome } from "../routes/veloUploadFields.js";
@@ -215,6 +216,7 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
     stateBefore: InvestigationState | null,
     capDropped: ReturnType<typeof createSuperEvictionTally>,
     superOnly: boolean,
+    debug: ImportDebugRecorder | undefined,
   ): Promise<{ addedEvents: number; addedIocs: number; counts?: ImportCounts }> {
     let addedEvents = 0,
       addedIocs = 0,
@@ -269,6 +271,7 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
               : { superTimelineAvailable: false }),
             superTimelineEvicted,
             iocsDiff: iDiff,
+            cutAtLimit: cutAtLimitFromDebug(debug),
           });
           options.onImportMeta?.(caseId);
         }
@@ -453,6 +456,7 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
         stateBefore,
         capDropped,
         !!opts.superOnly,
+        opts.debug,
       );
       emitImportDebug(caseId, opts.debug, "succeeded");
       resynthesizeInBackground(caseId);
@@ -528,6 +532,7 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
         stateBefore,
         capDropped,
         !!opts.superOnly,
+        opts.debug,
       );
       emitImportDebug(caseId, opts.debug, "succeeded");
       resynthesizeInBackground(caseId);
@@ -640,6 +645,7 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
                 superTimelineAvailable: settled.superTimelineAvailable, // #3045
                 superTimelineEvicted: capDropped.plus(settled.superTimelineEvicted),
                 iocsDiff: iDiff,
+                cutAtLimit: importedKinds.reduce((n, k) => n + (cutAtLimitFromDebug(k.debug) ?? 0), 0),
               });
               options.onImportMeta?.(caseId);
             }

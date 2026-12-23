@@ -27,6 +27,8 @@ export interface ImportCounts {
   superAdded?: number;
   /** IOCs this import added, when the path knows — read by the import activity entry (#3368). */
   iocsAdded?: number;
+  /** Rows the import row limit cut, when any were: they are in neither timeline. */
+  cutAtLimit?: number;
 }
 
 export interface ImportFailedItem {
@@ -79,6 +81,11 @@ export function countsFromSettled(settled: {
 const sumOptional = (a: number | undefined, b: number | undefined): number | undefined =>
   a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0);
 
+/** The activity line's clause for rows the import row limit cut; empty when none were. */
+export function cutAtLimitClause(cut: number | undefined): string {
+  return cut ? ` — ${cut} row${cut === 1 ? "" : "s"} cut by the row limit (DFIR_MAX_EVENTS)` : "";
+}
+
 /** Sum of two counts; unknown stays unknown only when both sides are unknown. */
 export function addCounts(
   a: ImportCounts | undefined,
@@ -88,11 +95,13 @@ export function addCounts(
   if (!b) return a;
   const superAdded = sumOptional(a.superAdded, b.superAdded);
   const iocsAdded = sumOptional(a.iocsAdded, b.iocsAdded);
+  const cutAtLimit = sumOptional(a.cutAtLimit, b.cutAtLimit);
   return {
     added: a.added + b.added,
     highCritical: a.highCritical + b.highCritical,
     ...(superAdded === undefined ? {} : { superAdded }),
     ...(iocsAdded === undefined ? {} : { iocsAdded }),
+    ...(cutAtLimit === undefined ? {} : { cutAtLimit }),
   };
 }
 

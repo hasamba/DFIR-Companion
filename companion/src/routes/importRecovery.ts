@@ -31,7 +31,8 @@ import { logImportSettled } from "./importSettle.js";
 import { createSuperEvictionTally, type SuperEviction } from "../analysis/superTimelineStore.js";
 import { evictedInImport } from "./importBase.js";
 import { safeKind, createImportDebugRecorder } from "../analysis/importDebug.js";
-import { aiExtractionFromDebug } from "../analysis/importMeta.js";
+import { aiExtractionFromDebug, cutAtLimitFromDebug } from "../analysis/importMeta.js";
+import { cutAtLimitClause } from "../analysis/importNotification.js";
 import { decodeImportedText } from "../ingest/decodeText.js";
 import { trackRouteImport } from "./importNotify.js";
 import { logActivity } from "../analysis/activityLog.js";
@@ -303,6 +304,7 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
                 path: parameters.kind === "csv" || parameters.kind === "log" ? "ai" : "deterministic",
                 fpPropagation: [],
                 truncation: null,
+                cutAtLimit: cutAtLimitFromDebug(recorder),
                 // #2460: a resume past batch 0 counts only the batches it re-ran, so "kept 0" there
                 // would not mean the file yielded nothing — leave the count out rather than mislead.
                 ...(resumedFromStart
@@ -336,7 +338,7 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
           void logActivity(options.activityLogStore, options.onActivity, caseId, {
             category: "import",
             action: "import",
-            detail: `${label} — +${timelineDiff.added.length} event(s), +${iocDiff.added.length} IOC(s) — resumed`,
+            detail: `${label} — +${timelineDiff.added.length} event(s), +${iocDiff.added.length} IOC(s) — resumed${cutAtLimitClause(cutAtLimitFromDebug(recorder))}`,
           });
           const changed =
             timelineDiff.added.length ||

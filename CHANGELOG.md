@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **The import row limit keeps what surrounds an attack** — rows of equal grade are kept by how close they are to the file's High and Critical rows, not earliest first
+- **Rows cut by the import row limit are reported** — the last import line and the activity log say how many rows are in neither timeline, and what to do
 - **Resumed and recovered imports follow a renamed host** — rows the case already held move to the host's current name in both timelines (closes #4073)
 - **A failed large cloud import no longer hides its records** — if removing its records from the duplicate list also fails (a full disk), the analyst is told, the next start cleans it up, and a re-import never skips them silently (closes #4071)
 - **Named locations on every super-timeline row** — small super-only Velociraptor imports and Azure traffic over-cap groups now carry the location label, so a search for the location finds them (closes #4066)

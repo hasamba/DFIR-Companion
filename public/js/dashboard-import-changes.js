@@ -623,6 +623,13 @@
       const dropped = tr.distinctTemplates - tr.keptTemplates;
       yieldWarn += `<div class="sm-line" data-safe-style="color:var(--badge-warning-text);font-weight:600">⚠️ ${esc(label)}: ${dropped.toLocaleString()} of ${tr.distinctTemplates.toLocaleString()} distinct log patterns weren't triaged (cap ${tr.keptTemplates.toLocaleString()}) — a one-off attack line can hide in the dropped rare patterns; raise DFIR_LOG_MAX_TEMPLATES or split the file and re-import.</div>`;
     }
+    // Rows the import row limit cut are in neither timeline, so an import that lost some must not read as
+    // complete. Which ones were cut is a choice (grade, then nearness to High rows), never "the rest is noise".
+    if ((m.cutAtLimit || 0) > 0) {
+      const label = m.lastImportFile || m.lastImportKind || "this file";
+      const n = m.cutAtLimit;
+      yieldWarn += `<div class="sm-line" data-safe-style="color:var(--badge-warning-text);font-weight:600">⚠️ ${esc(label)}: ${n.toLocaleString()} row${n === 1 ? " was" : "s were"} cut by the import row limit and ${n === 1 ? "is" : "are"} in neither timeline. Raise DFIR_MAX_EVENTS and import the file again, split it by time, or search the raw file.</div>`;
+    }
     // A streamed cloud import (#2303) says what it aggregated, capped or skipped — never only in the log.
     if (Array.isArray(m.streamDisclosure) && m.streamDisclosure.length) {
       yieldWarn += `<details class="sm-line"><summary>how this large cloud export was imported</summary>${m.streamDisclosure.map((d) => `<div class="sm-item">${esc(d)}</div>`).join("")}</details>`;
