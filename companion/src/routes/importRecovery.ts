@@ -22,6 +22,7 @@ import { recordImportRun } from "./importRunRecorder.js";
 import { restatePatternIds } from "./importSettleRestatePatterns.js";
 import { catchUpCallers, catchUpLocations } from "./importNameCatchUp.js";
 import { stampResumedRows } from "./importRowRecovery.js";
+import { gradeResumedRows } from "./importResumeGrade.js";
 import { namedLocationLedgerChanged } from "../analysis/namedLocations.js";
 import { principalLedgerChanged } from "../analysis/principalNames.js";
 import { nameCallers } from "../analysis/principalNameCarry.js";
@@ -240,6 +241,9 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
               await warn("automatic tagging failed", error);
             }
           }
+          // #4072: the live settle's own post-tagger grading, on a tagger failure too (no later
+          // re-grade runs the look-alike, handle or hunt steps).
+          await gradeResumedRows(catchUp, caseId, parameters.storedName, before);
           // Only rows the tagger finished on may leave among marked rows; they lose the mark after.
           const demotedState = await ctx.demoteForensicForCase(job.caseId, { graded: new Set(graded) });
           await clearGradePending(

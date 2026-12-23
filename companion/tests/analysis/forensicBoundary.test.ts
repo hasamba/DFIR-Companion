@@ -606,9 +606,13 @@ describe("hunt grading reads no raw record and starts no AI (#2670)", () => {
 
   it("runs at the seam after the tagger and before demote", () => {
     const seam = read("../../src/routes/importSettle.ts");
-    // The tagger and the hunt step run page by page from the added ids (#2713, importSettlePaged.ts).
+    // The tagger and the hunt step run page by page from the added ids (#2713, importSettlePaged.ts);
+    // the hunt step is part of the post-tagger stage (#4072, importSettleGrade.ts).
+    expect(read("../../src/routes/importSettleGrade.ts")).toContain(
+      "await huntSettlePaged(store, lock, caseId, rows.addedIds",
+    );
     const tag = seam.indexOf("await dualWriteAndTagPaged(");
-    const hunt = seam.indexOf("await huntSettlePaged(store, lock, caseId, addedIds");
+    const hunt = seam.indexOf("await gradeAfterTagger(store, lock, caseId");
     const demote = seam.indexOf("const demoted = await demote(deps, caseId"); // + the graded rows (#2891)
     expect(tag).toBeGreaterThan(0);
     expect(hunt).toBeGreaterThan(tag);

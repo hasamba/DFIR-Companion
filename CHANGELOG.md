@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Defender for Cloud alerts keep their name and VM** — Azure Activity Log alert rows import as their own High or Medium events, and a rejected Run Command keeps its script text (closes #4006)
 - **Undo brings back older sign-ins** — sign-ins that a later-dated upload pushed out of the 7-day matching window return when that upload is undone (closes #4070)
 
+- **Resumed imports grade like normal ones** — an import resumed after a restart now applies the build-time, lab-setup and Defender start-up caps, the look-alike account flag, deletion-handle grading and the hunt summary (closes #4072)
 ### Added
 - **Attacker addresses raise their events** — label an IP address attacker and its Low and Medium events become High, in existing and later imports; removing the label gives each event its own grade back; the dashboard asks before a large change and badges raised events (closes #4029)
 - **Entra ID Protection risk in findings** — Microsoft-Extractor-Suite risky-user and risk-detection CSVs import without AI, findings and the compromised-users answer show each named account's risk, and an at-risk account no finding names gets a Medium lead (closes #4012)
