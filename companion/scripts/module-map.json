@@ -166,6 +166,7 @@
     "aiAgentRuleParse.ts": "analysis/hunt",
     "aiAgentRuleSet.ts": "analysis/hunt",
     "aiAgentRunStore.ts": "analysis/ingest",
+    "veloNetstat.ts": "analysis/ingest",
     "veloMsgFingerprint.ts": "analysis/ingest",
     "aiCost.ts": "analysis/ai",
     "aiState.ts": "analysis/workflow",

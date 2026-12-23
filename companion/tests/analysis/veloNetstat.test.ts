@@ -1,0 +1,102 @@
+// #4079 — Velociraptor netstat rows carry structured source/destination addresses, in every real
+// column shape, so named-location labels and address readers see them. All values are synthetic.
+import { describe, it, expect } from "vitest";
+import { parseVelociraptorJson } from "../../src/analysis/velociraptorImport.js";
+import { labelRowsForWrite } from "../../src/analysis/superWriteLabel.js";
+import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+
+const HOST = "WS01.example.com";
+const LOCAL = "10.0.0.5";
+const REMOTE = "203.0.113.20";
+const OTHER = "198.51.100.7";
+
+interface Conn {
+  raddr?: string;
+  rport?: number;
+  lport?: number;
+}
+
+type Shape = (c: Conn) => Record<string, unknown>;
+
+const base = { Fqdn: HOST, Pid: 100, Name: "svc.exe" };
+
+// Windows.Network.Netstat: netstat()'s nested addresses selected as dotted columns.
+const windows: Shape = ({ raddr = REMOTE, rport = 443, lport = 50000 }) => ({
+  ...base,
+  _Source: "Windows.Network.Netstat",
+  Type: "TCP",
+  Status: "ESTAB",
+  "Laddr.IP": LOCAL,
+  "Laddr.Port": lport,
+  "Raddr.IP": raddr,
+  "Raddr.Port": rport,
+});
+// Linux.Network.Netstat.
+const linux: Shape = ({ raddr = REMOTE, rport = 443, lport = 50000 }) => ({
+  ...base,
+  _Source: "Linux.Network.Netstat",
+  State: "Established",
+  LocalAddr: LOCAL,
+  LocalPort: lport,
+  RemoteAddr: raddr,
+  RemotePort: rport,
+});
+// Windows.Network.NetstatEnriched: flat columns.
+const enriched: Shape = ({ raddr = REMOTE, rport = 443, lport = 50000 }) => ({
+  ...base,
+  _Source: "Windows.Network.NetstatEnriched",
+  Status: "ESTAB",
+  Laddr: LOCAL,
+  Lport: lport,
+  Raddr: raddr,
+  Rport: rport,
+});
+
+const parse = (rows: object[]) => parseVelociraptorJson(JSON.stringify(rows), { aggregate: true }).events;
+
+describe.each([
+  ["Windows.Network.Netstat (dotted columns)", windows],
+  ["Linux.Network.Netstat", linux],
+  ["Windows.Network.NetstatEnriched (flat)", enriched],
+])("%s", (_name, shape) => {
+  it("stores the addresses and remote port, and keeps them in the text", () => {
+    const [event] = parse([shape({})]);
+    expect(event.description).toContain(`${LOCAL}:50000 → ${REMOTE}:443`);
+    expect(event).toMatchObject({ srcIp: LOCAL, dstIp: REMOTE, port: 443 });
+  });
+
+  it("gives a listening socket no destination", () => {
+    const [event] = parse([shape({ raddr: "0.0.0.0", rport: 0 })]);
+    expect(event.dstIp).toBeUndefined();
+    expect(event.port).toBeUndefined();
+  });
+
+  it("keeps different remote addresses apart", () => {
+    const events = parse([shape({}), shape({ raddr: OTHER })]);
+    expect(events.map((e) => e.dstIp).sort()).toEqual([OTHER, REMOTE].sort());
+  });
+
+  it("still folds one remote seen from different ephemeral ports", () => {
+    const events = parse([shape({ lport: 50000 }), shape({ lport: 50001 })]);
+    expect(events).toHaveLength(1);
+    expect(events[0].count).toBe(2);
+  });
+});
+
+describe("named location", () => {
+  it("labels a netstat row whose remote address is inside the location", () => {
+    const events = parse([windows({})]).map((e, i) => ({ ...e, id: `e${i}` })) as unknown as ForensicEvent[];
+    const ledger = {
+      namedLocations: [
+        {
+          key: "loc-1",
+          at: "2026-06-01T00:00:00Z",
+          after: { name: "Test Egress", trusted: true, cidrs: [`${REMOTE}/32`] },
+        },
+      ],
+    };
+    const [row] = labelRowsForWrite(events, ledger);
+    expect(row.description).toContain(`[named location: ${REMOTE}`);
+    expect(row.description).toContain("Test Egress");
+  });
+});
