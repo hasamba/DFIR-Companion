@@ -18,6 +18,7 @@
 // skipped; and the candidate's own name never matches itself.
 import { canonicalAccounts } from "./canonicalEvent.js";
 import { appendDerivedNote } from "./derivedNote.js";
+import { withAiReading } from "./aiPartnerNote.js";
 import { foldMultiChar, levenshtein } from "./lookalikeDomains.js";
 import { accountBase, bareName, foldConfusables, memberCn, MIN_NAME_LENGTH } from "./lookalikeAccount.js";
 import { worstSeverity, type ForensicEvent } from "./stateTypes.js";
@@ -139,12 +140,21 @@ function lookalikeNote(name: string, match: string): string {
   return `"${bareName(name)}" ${relation} case account "${match}"`;
 }
 
-/** The row raised to High with a note naming both accounts. Idempotent: a noted row is returned as is. */
-export function flagCaseLookalikeRow(e: ForensicEvent, name: string, match: string): ForensicEvent {
+/**
+ * The row raised to High with a note naming both accounts. Idempotent: a noted row is returned as is.
+ * `aiOnly`: no imported row names an account it imitates, so the row also says so (#4077).
+ */
+export function flagCaseLookalikeRow(
+  e: ForensicEvent,
+  name: string,
+  match: string,
+  aiOnly = false,
+): ForensicEvent {
   if ((e.description ?? "").includes(LOOKALIKE_ACCOUNT_MARKER)) return e;
-  return {
+  const raised = {
     ...e,
     severity: worstSeverity(e.severity, "High"),
     description: appendDerivedNote(e.description, LOOKALIKE_ACCOUNT_MARKER, lookalikeNote(name, match)),
   };
+  return aiOnly && !e.aiExtraction ? withAiReading(raised, ["look-alike account"]) : raised;
 }

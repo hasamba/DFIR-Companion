@@ -36,6 +36,7 @@ import { correlateAwsFlowSensitiveData } from "./awsFlowSensitiveDataJoin.js";
 import { attributionCoverageEvent, markServiceAccountBrowsing } from "./serviceAccountBrowsing.js";
 import { markContainerEscape } from "./containerEscape.js";
 import { markJndiInjection } from "./jndiInjection.js";
+import { aiFreeRows, changedNotes, withAiReadingNotes } from "./aiPartnerNote.js";
 
 /**
  * The deterministic correlation chain, in order, over the whole timeline: the year clamp, then every
@@ -55,7 +56,13 @@ export function runTimelineChain(
   distinctBareHosts?: ReadonlySet<string>,
 ): ForensicEvent[] {
   const passes = timelinePasses(iocs, at, clamp, metadataCoverage, distinctBareHosts);
-  return passes.reduce((events, pass) => pass(events), forensicTimeline as ForensicEvent[]);
+  const run = (events: ForensicEvent[], from = 0) =>
+    passes.slice(from).reduce((held, pass) => pass(held), events);
+  const output = run(forensicTimeline as ForensicEvent[]);
+  // #4077: the second run starts from the clamped rows, so both runs share one year anchor.
+  const changed = changedNotes(forensicTimeline, output);
+  const rows = changed.size ? aiFreeRows(passes[0](forensicTimeline as ForensicEvent[]), changed) : null;
+  return withAiReadingNotes(output, changed, rows && run(rows, 1));
 }
 
 /** One step of the chain: the whole timeline in, the whole timeline out. */

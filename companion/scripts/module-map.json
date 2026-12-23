@@ -572,6 +572,8 @@
     "confidenceControl.ts": "analysis/findings",
     "containerEscape.ts": "analysis/timeline",
     "correlate.ts": "analysis/timeline",
+    "aiPartnerNote.ts": "analysis/timeline",
+    "aiPartnerRestate.ts": "analysis/ingest",
     "aiRows.ts": "analysis/timeline",
     "correlateSpans.ts": "analysis/timeline",
     "correlateUnion.ts": "analysis/timeline",

@@ -1,3 +1,4 @@
+import { restateAiReadingRows } from "../analysis/aiPartnerRestate.js";
 import { mergeDelta, type WindowContext } from "../analysis/stateMerge.js";
 import { foldedIntoImported, withAiExtraction, withoutStoredRowUpdates } from "../analysis/aiRows.js";
 import type { AnalysisDelta } from "../analysis/responseSchema.js";
@@ -105,6 +106,10 @@ export async function applyAgentDelta(
           ? { ...merged, forensicTimeline: reconcileRaises(merged.forensicTimeline, addresses) }
           : merged;
         await stateStore.save(result);
+        // #4077: a rule may have raised a stored row because of one of the agent's.
+        const copies = options.superTimelineStore;
+        if (await restateAiReadingRows(copies, caseId, result.forensicTimeline, loaded.forensicTimeline))
+          options.onSuperTimeline?.(caseId);
         // Counts only: ids and text in these rows are whatever the agent wrote.
         const folded = foldedIntoImported(stamped, result);
         if (allowed.refused || folded)

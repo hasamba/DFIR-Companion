@@ -20,6 +20,7 @@ import { isStreamKind } from "../analysis/ingest/cloudStreamProviders.js";
 import { isWindowsLogStreamKind } from "./importWindowsLogStream.js";
 import { recordImportRun } from "./importRunRecorder.js";
 import { restatePatternIds } from "./importSettleRestatePatterns.js";
+import { restateAllAiReadingCopies } from "./importSettleRestateAiReading.js";
 import { catchUpCallers, catchUpHostsAndLocations } from "./importNameCatchUp.js";
 import { stampResumedRows } from "./importRowRecovery.js";
 import { gradeResumedRows } from "./importResumeGrade.js";
@@ -262,6 +263,8 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
           const artifactIds = () => artifactRows.map((event) => event.id);
           if (await restatePatternIds(options.stateStore, options.superTimelineStore, caseId, artifactIds))
             options.onSuperTimeline?.(caseId);
+          if (await restateAllAiReadingCopies(options.stateStore, options.superTimelineStore, caseId))
+            options.onSuperTimeline?.(caseId); // #4077
           debug(
             `settled superRetained=${superTimelineAddedCount} superEvicted=${superTimelineEvicted?.count ?? 0} ` +
               `forensicAfterDemote=${finalState.forensicTimeline.length}`,

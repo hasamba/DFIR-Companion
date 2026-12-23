@@ -14,6 +14,7 @@ import { nameCallers } from "./principalNameCarry.js";
 import { namedLocationLedgerChanged, type NamedLocationLedger } from "./namedLocations.js";
 import { labelNamedAddresses } from "./namedLocationCarry.js";
 import { isPatternRowId, planPatternRestate } from "./patternRowRestate.js";
+import { planAiReadingRestate } from "./aiPartnerRestate.js";
 
 // Per-case UNDO / REDO of imports (#76). A single import can flood the dashboard — it grows the
 // forensic timeline + IOCs, and the synthesis that follows rewrites the findings / MITRE / attacker
@@ -546,7 +547,13 @@ export async function runUndoStep(
           if (superTimeline?.get) {
             const copies = { get: superTimeline.get.bind(superTimeline) };
             const changed = changedRows(state.forensicTimeline, saved.forensicTimeline);
-            const plan = await planPatternRestate(copies, caseId, changed);
+            const patterns = await planPatternRestate(copies, caseId, changed);
+            const [was, now] = [state.forensicTimeline, saved.forensicTimeline]; // #4077
+            const readings = await planAiReadingRestate(copies, caseId, rewritten(was, now), was);
+            const plan = {
+              before: [...patterns.before, ...readings.before],
+              after: [...patterns.after, ...readings.after],
+            };
             if (plan.after.length) {
               patternsBefore = plan.before; // set first: a partial write is rolled back as well
               await superTimeline.rehome(caseId, plan.after);
@@ -567,7 +574,7 @@ export async function runUndoStep(
           const rows = patternsBefore;
           patternsBefore = [];
           restated = false;
-          await rollBackHalf(caseId, "its derived sign-in rows could not be put back", () =>
+          await rollBackHalf(caseId, "its restated super-timeline rows could not be put back", () =>
             superTimeline.rehome(caseId, rows),
           );
         }
@@ -600,6 +607,12 @@ export async function runUndoStep(
     next,
     superChanged: superWritten !== undefined || restated || renamedSuper || relabelledSuper,
   };
+}
+
+// The other rows a step brought back or rewrote, for the AI reading note's copies (#4077).
+function rewritten(before: readonly ForensicEvent[], after: readonly ForensicEvent[]): ForensicEvent[] {
+  const had = new Map(before.map((e) => [e.id, e.description]));
+  return after.filter((e) => !isPatternRowId(e.id) && had.get(e.id) !== e.description);
 }
 
 // The derived sign-in rows a step brought back or rewrote (#4043).

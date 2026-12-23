@@ -128,6 +128,7 @@ const INERT_NOTES = new Set([
   "attack tool store", // toolStoreFolder: its rows are LOAD rows, read on every merge
   "look-alike account", // lookalikeCaseAccount: written by the import settle, no chain pass reads it
   "metadata credential access", // cloudMetadataAccess: per-row passes, the note is never stripped or re-read (#2539)
+  "AI reading", // aiPartnerNote (#4077): re-judged only when the note it names changes, which the flags above cover
 ]);
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const TRIGGER_NOTE = new RegExp(
