@@ -27,6 +27,7 @@
  * move only after the batch returns) and the next sweep imports them again; a crash after it is
  * settled by the batch's crash marker (composition/dropBatchMarker.ts), as for the stream batch.
  */
+import { releaseInterruptedSignIns } from "../analysis/ingest/signInAttempt.js";
 import { basename } from "node:path";
 import { withIngestAdmission, statusFromStore } from "../analysis/caseIngestAdmission.js";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
@@ -221,6 +222,14 @@ export function createTextBatchIngest(deps: TextBatchDeps): IngestDiskBatch {
     } catch (err) {
       run.failed(errorText(err)); // #3715: what finished is recorded, what never started is handed back
     }
+    // #4063: every hold has saved or failed by now; a file whose merge was lost keeps no sign-ins.
+    const { authObservationStore } = options;
+    await releaseInterruptedSignIns(
+      { opts: { authObservationStore, stateStore: options.stateStore! } },
+      caseId,
+    ).catch((e: unknown) =>
+      getServerLogger().warn(`[drop] ${caseId}: sign-in check failed — ${errorText(e)}`, { caseId }),
+    );
     let settleFailed = false;
     let counts: ImportCounts | undefined;
     if (collect.imported.length) {

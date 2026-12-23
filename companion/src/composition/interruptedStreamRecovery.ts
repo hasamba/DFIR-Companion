@@ -22,6 +22,7 @@
  * Reads the timeline and the record ledger only; never the super-timeline. Never rejects: an entry it
  * could not settle stays for the next start.
  */
+import { SIGN_IN_BATCH_PREFIX } from "../analysis/caseSqliteWorkerSignIns.js";
 import type { CloudRecordStore } from "../analysis/cloudRecordStore.js";
 import type { ForensicRowStore } from "../analysis/forensicRows.js";
 import { logActivity } from "../analysis/activityLog.js";
@@ -60,7 +61,11 @@ async function settle(
   if (landed.has(entry.label)) return false;
   const ledger = deps.cloudRecordStore;
   const batches = ledger
-    ? (await ledger.claimBatches(caseId, entry.label)).filter((b) => b.startsWith(`${entry.idPrefix}.`))
+    ? (await ledger.claimBatches(caseId, entry.label)).filter(
+        // Its record-ledger batches, and its holds on stored sign-ins (#4063).
+        (b) =>
+          b.startsWith(`${entry.idPrefix}.`) || b.startsWith(`${SIGN_IN_BATCH_PREFIX}${entry.idPrefix}.`),
+      )
     : [];
   if (ledger && batches.length) await ledger.setBatchesActive(caseId, batches, false);
   return true;

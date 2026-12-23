@@ -8,6 +8,9 @@
 // table, no schema migration, and unlike superTimelineStore.ts, no legacy-JSON migration story: this
 // store has no predecessor, so it never needs one.
 //
+// Each upload that holds an observation is recorded (#4063, caseSqliteWorkerSignIns.ts), so Undo of
+// an upload hides what only it brought.
+//
 // Internal bookkeeping only — never surfaced to AI, the dashboard, or any report (same status as
 // jobLedgerStore.ts). It is a THIRD, purely internal store; it only ever feeds the existing
 // deterministic passwordSprayPatterns(), whose OUTPUT goes through the same import -> merge ->
@@ -20,11 +23,12 @@
 // analysis/ingest is exactly the boundary check:boundaries exists to catch. Filed at the tier its
 // real dependency lives at, per ARCHITECTURE.md's own guidance for a module in the wrong domain.
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import type { CaseStore } from "../storage/caseStore.js";
 import { caseSqliteWorker } from "./caseSqliteWorker.js";
+import { SIGN_IN_BATCH_PREFIX } from "./caseSqliteWorkerSignIns.js";
 import { INVESTIGATION_DB_FILENAME } from "./stateStore.js";
 import { sprayObservationKey, type SprayOutcome } from "./passwordSprayFanout.js";
 import type { OperationalMetricsStore } from "./operationalMetrics.js";
@@ -62,6 +66,24 @@ export interface StoredAuthObservation {
   recordId?: string; // the record's cloud identity key (cloudRecordIdentity.ts)
 }
 
+/**
+ * The upload that holds an append's observations (#4063): Undo of it hides them, Redo shows them.
+ * `batch` is its ownership batch (signInUpload()), `label` its stored file name. `shared` are the
+ * sign-ins of records the case already holds (ledger duplicates): never stored, only held.
+ */
+export interface SignInUpload {
+  batch: string;
+  label: string;
+  shared?: StoredAuthObservation[];
+  // The merge is still to come: a process stop before it is caught at the next start (settle()).
+  pending?: boolean;
+}
+
+/** A new ownership batch for one upload attempt; `of` is the import's id prefix or ledger batch. */
+export function signInBatch(of: string): string {
+  return `${SIGN_IN_BATCH_PREFIX}${of}:${randomUUID().slice(0, 8)}`;
+}
+
 export interface AuthObservationWindow {
   observations: StoredAuthObservation[];
   truncated: boolean; // true iff more rows existed in the window than AUTH_OBSERVATION_QUERY_MAX
@@ -83,6 +105,8 @@ export interface AuthObservationQuery {
   account?: string; // compared trimmed + lowercased
   after?: AuthObservationCursor;
   limit?: number; // per page; the worker bounds it
+  // #4063: also the sign-ins of undone uploads — for "may something have been pruned?" only.
+  includeUndone?: boolean;
 }
 
 // Measured in EVIDENCE time (#2301): rows older than the newest stored observation minus this span
@@ -157,36 +181,57 @@ export class AuthObservationStore {
   /**
    * Appends observations not already stored (by observationId), after a throttled retention
    * prune. Returns the number of NEW rows actually written — a re-append of an already-stored
-   * observation, or a re-import of the identical file, writes zero new rows.
+   * observation, or a re-import of the identical file, writes zero new rows. With `upload`, also
+   * records that upload as a holder (#4063).
    */
-  async append(caseId: string, observations: StoredAuthObservation[]): Promise<number> {
-    if (!observations.length) return 0;
+  async append(
+    caseId: string,
+    observations: StoredAuthObservation[],
+    upload?: SignInUpload,
+  ): Promise<number> {
+    const shared = upload?.shared ?? [];
+    if (!observations.length && !shared.length) return 0;
     const dbPath = this.databasePath(caseId);
     await this.pruneIfDue(caseId, dbPath);
 
+    const withId = (o: StoredAuthObservation) => ({ ...o, id: observationId(o) });
     let added = 0;
-    for (let i = 0; i < observations.length; i += APPEND_CHUNK_SIZE) {
-      const chunk = observations.slice(i, i + APPEND_CHUNK_SIZE);
-      const withIds = chunk.map((o) => ({ ...o, id: observationId(o) }));
-      const ids = withIds.map((o) => o.id);
-      const existing = await caseSqliteWorker.request<string[]>({
-        op: "hasEntityIds",
+    for (let i = 0; i < Math.max(observations.length, shared.length); i += APPEND_CHUNK_SIZE) {
+      added += await caseSqliteWorker.request<number>({
+        op: "authObservationsAppend",
         dbPath,
-        kind: KIND,
-        ids,
+        entities: observations.slice(i, i + APPEND_CHUNK_SIZE).map(withId),
+        shared: shared.slice(i, i + APPEND_CHUNK_SIZE).map(withId),
+        batch: upload?.batch,
+        label: upload?.label,
+        pending: upload?.pending,
       });
-      const existingSet = new Set(existing);
-      const fresh = withIds.filter((o) => !existingSet.has(o.id));
-      if (fresh.length) {
-        added += await caseSqliteWorker.request<number>({
-          op: "appendEntities",
-          dbPath,
-          kind: KIND,
-          entities: fresh,
-        });
-      }
     }
     return added;
+  }
+
+  /** Switches off one upload attempt's holds: it left nothing in the case (#4063). */
+  async release(caseId: string, batch: string): Promise<void> {
+    await caseSqliteWorker.request<number>({
+      op: "cloudBatchesSetInactive",
+      dbPath: this.databasePath(caseId),
+      batches: [batch],
+      inactive: true,
+    });
+  }
+
+  /** The attempts whose merge was never confirmed. */
+  async pending(caseId: string): Promise<Array<{ batch: string; label: string }>> {
+    return caseSqliteWorker.request({ op: "signInPendingBatches", dbPath: this.databasePath(caseId) });
+  }
+
+  /** Confirms an attempt: its merge landed, or its hold is released. */
+  async settle(caseId: string, batch: string): Promise<void> {
+    await caseSqliteWorker.request<number>({
+      op: "signInSettle",
+      dbPath: this.databasePath(caseId),
+      batch,
+    });
   }
 
   /**
@@ -243,6 +288,7 @@ export class AuthObservationStore {
         account: query.account,
         after: query.after,
         limit: query.limit,
+        includeUndone: query.includeUndone,
       },
     });
   }
