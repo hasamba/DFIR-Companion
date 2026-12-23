@@ -40,6 +40,7 @@ import { recoveryDepsFromSettle, type RowRecoveryDeps } from "../routes/importRo
 import { finishRegrade, regradeMarked } from "../routes/importRegrade.js";
 import { carryAndStampPaged } from "../routes/importSettlePaged.js";
 import { rowPages, runUnlocked } from "../routes/importSettleRows.js";
+import { catchUpCallers, catchUpLocations } from "../routes/importNameCatchUp.js";
 import { rollBackInterruptedCase } from "./interruptedLedgerRecovery.js";
 import { forgetInterruptedStreamsOf } from "./interruptedStreamRecovery.js";
 import { holdImportsDuring } from "./veloHuntRecovery.js";
@@ -75,6 +76,9 @@ export async function regradePendingRows(deps: RowRecoveryDeps, caseId: string):
   const all = [...new Set([...ids, ...siblings])];
   const done = await regradeMarked(deps, caseId, all, { ledger });
   await finishRegrade(deps, caseId, { ...done, ledger });
+  // #4051: the cut-off import never labelled the rows the case already held.
+  await catchUpLocations(deps, caseId);
+  await catchUpCallers(deps, caseId);
   const still = new Set(await forensicGradePendingIds(store, caseId));
   const held = all.filter((id) => still.has(id)).length;
   return { regraded: done.offered, held, cleared: done.cleared };
