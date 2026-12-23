@@ -26,7 +26,7 @@ import type { Preliminary, StreamProvider } from "./cloudStreamProviders.js";
 import { STREAM_IOCS_MAX } from "../cloudStreamLimits.js";
 import { mergePrincipalNames, type PrincipalNameRecord } from "../principalNames.js";
 import { mergeNamedLocations, type NamedLocationRecord } from "../namedLocations.js";
-import { labelRowsForWrite } from "../superWriteLabel.js";
+import { labelRowsForWrite, readLabelLedger } from "../superWriteLabel.js";
 import { emptyPrecursorSeen, withPrecursorRows, type PrecursorSeen } from "./cloudPrecursorPromote.js";
 import { noteStreamIocs } from "./cloudStreamIocLinks.js";
 
@@ -150,7 +150,7 @@ async function writeSuper(rows: MappedEvent[], deps: BatchDeps, acc: StreamAccum
   if (!store || !rows.length) return;
   // #4054: labelled from what the case knows and what this stream taught so far, and stamped so a
   // later change to the named locations relabels them (importSettleRelabelSuper.ts).
-  const known = await deps.ctx.opts.stateStore.loadOverviewWithoutIocs(deps.caseId);
+  const known = await readLabelLedger(deps.ctx.opts.stateStore, deps.caseId);
   const events = labelRowsForWrite(superEvents(rows, deps, acc), {
     namedLocations: mergeNamedLocations(known.namedLocations, acc.namedLocations),
   });
