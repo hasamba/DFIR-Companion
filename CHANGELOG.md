@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Web server opening a shell, in every Windows log** — the High grade now also covers Security 4688 records and Defender XDR exports, which it missed
+- **Planted web pages in Defender logs** — a page the IIS worker wrote under a web root or in SharePoint LAYOUTS is High, as it already was from Sysmon
 - **Resumed and recovered imports follow a renamed host** — rows the case already held move to the host's current name in both timelines (closes #4073)
 - **A failed large cloud import no longer hides its records** — if removing its records from the duplicate list also fails (a full disk), the analyst is told, the next start cleans it up, and a re-import never skips them silently (closes #4071)
 - **Named locations on every super-timeline row** — small super-only Velociraptor imports and Azure traffic over-cap groups now carry the location label, so a search for the location finds them (closes #4066)
@@ -45,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Resumed imports grade like normal ones** — an import resumed after a restart now applies the build-time, lab-setup and Defender start-up caps, the look-alike account flag, deletion-handle grading and the hunt summary (closes #4072)
 ### Added
+- **Database server opening a shell** — PostgreSQL, SQL Server, MySQL and others starting a command shell is Medium; their own archive and replication jobs are left out
+- **Command burst under a web or database server** — 10 or more different commands in 5 minutes become one summary event, High for a database server and Medium for a web server
 - **Attacker addresses raise their events** — label an IP address attacker and its Low and Medium events become High, in existing and later imports; removing the label gives each event its own grade back; the dashboard asks before a large change and badges raised events (closes #4029)
 - **Entra ID Protection risk in findings** — Microsoft-Extractor-Suite risky-user and risk-detection CSVs import without AI, findings and the compromised-users answer show each named account's risk, and an at-risk account no finding names gets a Medium lead (closes #4012)
 - **Sign-in after failures or an MFA block is High** — an interactive Entra or UAL sign-in that follows 3+ failures or an MFA block on the account within 24 hours, from another address or client, gets its own High row naming them, across uploads (closes #4010)

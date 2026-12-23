@@ -42,6 +42,12 @@ export interface Grade {
 
 // ProcessCreated, and ProcessCreatedUsingWmiQuery (a process started through WMI, #3745).
 const PROCESS_CREATED_RE = /^processcreated(?:usingwmiquery)?$/i;
+
+/** True for a row that records a process START; every other row only names who acted. */
+export function isProcessCreation(action: string): boolean {
+  return PROCESS_CREATED_RE.test(action);
+}
+
 const ANTIVIRUS_DETECTION_RE = /^antivirusdetection/i;
 // Defender family prefixes. The potentially-unwanted families grade Medium, everything else High.
 const THREAT_RE =
