@@ -14,6 +14,7 @@
 //   - the database's own archive and replication commands are left out;
 //   - web servers on Linux are left out: httpd or php-fpm running helpers through `sh` is plain CGI.
 
+import { createHash } from "node:crypto";
 import { aggregateEvents } from "./eventAggregate.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
@@ -26,9 +27,13 @@ export const BURST_WINDOW_MS = 5 * 60_000;
 /** Bursts closer together than this are one working session, reported once. */
 export const BURST_JOIN_MS = 10 * 60_000;
 export const BURST_ROWS_MAX = 64;
-/** Commands held for one import. A real server burst is far below it; past it the rows say so. */
-export const BURST_HELD_MAX = 50_000;
-const COMMAND_KEEP = 1000;
+/**
+ * Commands held for one server on one host, and for the whole import. One command repeated within a
+ * minute is held once, so only a flood of DIFFERENT commands gets here; past it a row says so.
+ */
+export const BURST_HELD_PER_SERVER = 20_000;
+export const BURST_HELD_MAX = 200_000;
+const REPEAT_MS = 60_000;
 const PROGRAMS_SHOWN = 12;
 const LOCATORS_MAX = 50;
 const DESCRIPTION_MAX = 600;
@@ -40,18 +45,22 @@ const COUNTED_CHILD_RE =
 // The database server's own jobs. Keep in step with database_server_shell_child in data/tags.yaml.
 const MAINTENANCE_RES = [
   /^\S*sh -c (?:-- )?["']?(?:[\w./-]*\/)?(?:pgbackrest|wal-[eg]|barman-(?:cloud-)?wal-(?:archive|restore)|wsrep_sst_\w+)(?: [^;&|`$<>#\n]*)?$/,
-  /^\S*sh -c (?:-- )?["']?(?:test ! -f [\w./-]+ && )?(?:cp|rsync)(?: -[\w-]+){0,4} (?:[\w./-]*\/)?pg_wal\/[0-9A-F]{8}[\w.]* [\w./-]+["']?$/,
+  /^\S*sh -c (?:-- )?["']?(?:test ! -f (?:[\w./-]+|"[\w ./-]+") && )?(?:cp|rsync)(?: -[\w-]+){0,4} "?(?:[\w./-]*\/)?pg_wal\/[0-9A-F]{8}[\w.]*"? (?:[\w./-]+|"[\w ./-]+")["']?$/,
+  /^(?:[\w.:\\]*\\)?cmd(?:\.exe)? \/c "?copy "?(?:[\w.:\\/ -]*[\\/])?pg_wal[\\/][0-9A-F]{8}[\w.]*"? (?:[\w.:\\/-]+|"[\w.:\\/ -]+")"?$/i,
 ];
+const COMMAND_READ = 2000; // characters of a command line the exclusion and the program name read
 const WRAPPER_RE =
   /^(?:[^\s"']*[\\/])?(?:(?:ba|da|z|k|a)?sh|cmd|powershell|pwsh)(?:\.exe)?["']?\s+(?:(?:--|[-/]\w+)\s+)*/i;
 const WRAPPER_LAYERS = 4;
+// A quoted path to a program: its folder may hold spaces (`"C:\Program Files\x\tool.exe" -a`).
+const QUOTED_PROGRAM_RE = /^[\s(]*["'][^"']*[\\/]([^"'\\/\s]+\.(?:exe|com|bat|cmd))["']/i;
 const PLAIN_PROGRAM_RE = /^[a-z0-9_][a-z0-9_.-]{0,39}$/;
 
 type ServerKind = "web" | "database";
 
 interface Command {
   time: number;
-  command: string;
+  command: string; // a digest: enough to tell commands apart, and small
   program: string;
   index: number;
 }
@@ -60,7 +69,7 @@ interface Server {
   host: string;
   name: string;
   kind: ServerKind;
-  commands: Command[];
+  commands: Map<string, Command>; // by command and minute
 }
 
 interface Burst {
@@ -76,7 +85,7 @@ export interface ServerCommandBurstMeta {
 export interface ServerCommandBurst {
   /** Look at one mapped row; `index` is its record's position in the source. */
   note(row: MappedEvent, index: number): void;
-  /** The summary rows, earliest first, bounded by BURST_ROWS_MAX plus one overflow row. */
+  /** The summary rows, earliest first, bounded by BURST_ROWS_MAX plus two notes. */
   rows(): MappedEvent[];
 }
 
@@ -87,13 +96,22 @@ function serverKind(name: string): ServerKind | null {
   return DATABASE_RE.test(name) ? "database" : null;
 }
 
+const oneSpaced = (commandLine: string): string => commandLine.trim().replace(/\s+/g, " ");
+
+/** True for the shells a database server opens for its own log archiving and replication. */
+export function isServerMaintenance(commandLine: string): boolean {
+  const command = oneSpaced(commandLine);
+  return command.length <= COMMAND_READ && MAINTENANCE_RES.some((re) => re.test(command));
+}
+
 /** The program a command line really runs, behind any `sh -c` / `cmd /c` layers. */
-function programOf(commandLine: string): string {
-  let rest = commandLine;
+function programOf(command: string): string {
+  let rest = command.slice(0, COMMAND_READ);
   for (let i = 0; i < WRAPPER_LAYERS; i += 1) {
-    const inner = rest.replace(/^[\s"'(]+/, "").replace(WRAPPER_RE, "");
-    if (inner === rest) break;
+    const unquoted = rest.replace(QUOTED_PROGRAM_RE, "$1").replace(/^[\s"'(]+/, "");
+    const inner = unquoted.replace(WRAPPER_RE, "");
     rest = inner;
+    if (inner === unquoted) break;
   }
   return baseName(/^[^\s;&|"')]+/.exec(rest)?.[0] ?? "").replace(/\.exe$/, "");
 }
@@ -134,7 +152,7 @@ function programList(members: readonly Command[]): string {
   return [...plain, ...(more > 0 ? [`${more} more`] : [])].join(", ");
 }
 
-function burstRow({ server, members }: Burst, meta: ServerCommandBurstMeta, atLeast: boolean): MappedEvent {
+function burstRow({ server, members }: Burst, meta: ServerCommandBurstMeta): MappedEvent {
   const start = new Date(members[0].time).toISOString();
   const end = new Date(members[members.length - 1].time).toISOString();
   const distinct = new Set(members.map((m) => m.command)).size;
@@ -143,8 +161,8 @@ function burstRow({ server, members }: Burst, meta: ServerCommandBurstMeta, atLe
   return {
     timestamp: start,
     description: boundedTextTo(
-      `Command burst: ${server.kind} server ${server.name}${server.host ? ` on ${server.host}` : ""} started ` +
-        `${atLeast ? "at least " : ""}${distinct} different commands between ${start} and ${end} ` +
+      `Command burst: ${distinct} different commands started under ${server.kind} server ${server.name}` +
+        `${server.host ? ` on ${server.host}` : ""} between ${start} and ${end} ` +
         `[programs: ${programList(members)}]`,
       DESCRIPTION_MAX,
     ),
@@ -185,41 +203,66 @@ function overflowRow(count: number, meta: ServerCommandBurstMeta): MappedEvent {
   };
 }
 
+/** A flood past the holding limits is said, never silent: a burst among those commands is not reported. */
+function uncheckedRow(count: number, meta: ServerCommandBurstMeta): MappedEvent {
+  return {
+    timestamp: "",
+    description:
+      `Command burst check: ${count} command${count === 1 ? " was" : "s were"} not checked for bursts, ` +
+      `because this import holds too many different commands under one web or database server`,
+    severity: "Low",
+    mitre: [],
+    aggKey: `server-command-burst|unchecked|${count}`,
+    ...(meta.source ? { sources: [meta.source] } : {}),
+  };
+}
+
 export function createServerCommandBurst(meta: ServerCommandBurstMeta): ServerCommandBurst {
   const servers = new Map<string, Server>();
   let held = 0;
-  let full = false;
+  let unchecked = 0;
   return {
     note(row, index) {
       if (!row.parentName || !row.processName || !row.commandLine) return;
       const name = baseName(row.parentName);
       const kind = serverKind(name);
       if (!kind || !COUNTED_CHILD_RE.test(baseName(row.processName))) return;
-      const command = row.commandLine.trim().replace(/\s+/g, " ").slice(0, COMMAND_KEEP);
       const time = Date.parse(row.timestamp);
-      if (!Number.isFinite(time) || MAINTENANCE_RES.some((re) => re.test(command))) return;
-      if (held >= BURST_HELD_MAX) {
-        full = true;
+      if (!Number.isFinite(time) || isServerMaintenance(row.commandLine)) return;
+      const line = oneSpaced(row.commandLine);
+      const command = createHash("sha256").update(line).digest("base64").slice(0, 22);
+      const host = row.asset ?? "";
+      const key = `${host.toLowerCase()}|${name}`;
+      const server = servers.get(key) ?? { host, name, kind, commands: new Map<string, Command>() };
+      servers.set(key, server);
+      const slot = `${command}|${Math.floor(time / REPEAT_MS)}`;
+      const same = server.commands.get(slot);
+      if (same) {
+        // The earliest of the repeats, whatever order the export lists them in.
+        if (time < same.time) server.commands.set(slot, { ...same, time, index });
+        return;
+      }
+      if (server.commands.size >= BURST_HELD_PER_SERVER || held >= BURST_HELD_MAX) {
+        unchecked += 1;
         return;
       }
       held += 1;
-      const host = row.asset ?? "";
-      const key = `${host.toLowerCase()}|${name}`;
-      const server = servers.get(key) ?? { host, name, kind, commands: [] };
-      servers.set(key, server);
-      server.commands.push({ time, command, program: programOf(command), index });
+      server.commands.set(slot, { time, command, program: programOf(line), index });
     },
     rows() {
-      const bursts = [...servers.values()]
-        .flatMap((server) => {
-          const sorted = [...server.commands].sort((a, b) => a.time - b.time);
-          return sessions(sorted).map((members) => ({ server, members }));
+      const bursts = [...servers.entries()]
+        .flatMap(([key, server]) => {
+          const sorted = [...server.commands.values()].sort(
+            (a, b) => a.time - b.time || a.command.localeCompare(b.command),
+          );
+          return sessions(sorted).map((members) => ({ key, server, members }));
         })
-        .sort((a, b) => a.members[0].time - b.members[0].time);
-      const rows = bursts.slice(0, BURST_ROWS_MAX).map((b) => burstRow(b, meta, full));
-      return bursts.length > BURST_ROWS_MAX
-        ? [...rows, overflowRow(bursts.length - BURST_ROWS_MAX, meta)]
-        : rows;
+        .sort((a, b) => a.members[0].time - b.members[0].time || a.key.localeCompare(b.key));
+      return [
+        ...bursts.slice(0, BURST_ROWS_MAX).map((b) => burstRow(b, meta)),
+        ...(bursts.length > BURST_ROWS_MAX ? [overflowRow(bursts.length - BURST_ROWS_MAX, meta)] : []),
+        ...(unchecked ? [uncheckedRow(unchecked, meta)] : []),
+      ];
     },
   };
 }
@@ -234,6 +277,6 @@ export function burstEvents(
   return aggregateEvents(rows, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
-    maxEvents: BURST_ROWS_MAX + 1,
+    maxEvents: BURST_ROWS_MAX + 2,
   }).events;
 }

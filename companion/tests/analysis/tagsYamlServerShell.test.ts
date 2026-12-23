@@ -7,6 +7,7 @@ import { runInImportPreGrade } from "../../src/analysis/importPreGradeScope.js";
 import { runTagger, applyToForensicEvent } from "../../src/analysis/tagger.js";
 import { parseSiemExport, type SiemEvent } from "../../src/analysis/siemImport.js";
 import { parseMdeHunting } from "../../src/analysis/mdeHuntingImport.js";
+import { isServerMaintenance } from "../../src/analysis/serverCommandBurst.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 // A web or database server starting a shell, and a web server writing its own page, read from the
@@ -44,7 +45,7 @@ function split(path: string): [string, string] {
 function security4688(parent: string, image: string, commandLine: string, at = AT) {
   return {
     TimeGenerated: at,
-    Computer: "web01.example.test",
+    Computer: "iis-a.example.test",
     Channel: "Security",
     EventSourceName: "Microsoft-Windows-Security-Auditing",
     EventID: 4688,
@@ -73,7 +74,7 @@ function defenderProcess(parent: string, image: string, commandLine: string, at 
 function defenderFile(action: string, target: string, writer: string) {
   return {
     Timestamp: AT,
-    DeviceName: "web01.example.test",
+    DeviceName: "iis-a.example.test",
     ActionType: action,
     FileName: split(target)[1],
     FolderPath: target,
@@ -196,17 +197,28 @@ describe("a database server opening a shell", () => {
     `sh -c -- 'test ! -f /mnt/archive/0000000100000000000000A1 && cp ${WAL} /mnt/archive/0000000100000000000000A1'`,
     `sh -c cp ${WAL} /mnt/archive/0000000100000000000000A1`,
     `sh -c 'wsrep_sst_rsync --role joiner --address 192.0.2.7'`,
+    `sh -c 'cp "${WAL}" "/mnt/wal archive/0000000100000000000000A1"'`,
+    `sh -c -- 'test ! -f "/mnt/wal archive/A1" && cp "${WAL}" "/mnt/wal archive/A1"'`,
+    `C:\\Windows\\system32\\cmd.exe /c copy "pg_wal\\0000000100000000000000A1" "D:\\wal archive\\0000000100000000000000A1"`,
   ])("leaves the server's own archive or replication job alone: %s", (commandLine) => {
-    expect(tag(mde(defenderProcess(POSTGRES, DASH, commandLine))[0]).ruleIds).not.toContain(RULE);
+    const image = commandLine.startsWith("C:") ? CMD : DASH;
+    const events = mde(defenderProcess(POSTGRES, image, commandLine));
+    expect(tag(events[0]).ruleIds).not.toContain(RULE);
+    // The burst detector holds the same exclusion; the two must agree.
+    expect(isServerMaintenance(events[0].commandLine ?? "")).toBe(true);
   });
 
   it.each([
     `sh -c -- 'pgbackrest --version; ls /srv'`,
     `sh -c -- 'cp ${WAL} /mnt/archive/a && ls /srv'`,
     `sh -c -- 'pgbackrest $(ls /srv)'`,
+    `sh -c 'cp "${WAL}" "/mnt/$(ls /srv)"'`,
+    `sh -c 'cp "${WAL}" "/mnt/a" ; "ls" "/srv"'`,
+    `cmd.exe /c copy "pg_wal\\0000000100000000000000A1" "D:\\a" & dir "D:\\"`,
     `sh -c -- 'ls /srv # pgbackrest'`,
   ])("still grades a command that only borrows a backup tool's name: %s", (commandLine) => {
     expect(tag(mde(defenderProcess(POSTGRES, DASH, commandLine))[0]).ruleIds).toContain(RULE);
+    expect(isServerMaintenance(commandLine)).toBe(false);
   });
 
   it("leaves the server's own worker processes alone", () => {

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createServerCommandBurst } from "../../src/analysis/serverCommandBurst.js";
+import { BURST_HELD_PER_SERVER, createServerCommandBurst } from "../../src/analysis/serverCommandBurst.js";
 import { compileText } from "../../src/analysis/taggerStore.js";
 import { runTagger } from "../../src/analysis/tagger.js";
 import { parseMdeHunting } from "../../src/analysis/mdeHuntingImport.js";
@@ -130,6 +130,41 @@ describe("server command burst", () => {
     expect(out[0].description).not.toMatch(/secret|=cmd/);
   });
 
+  it("names the program behind a quoted Windows path", () => {
+    const tools = ["whoami.exe", "hostname.exe", "ipconfig.exe"];
+    const out = burst(
+      many(12).map((r, i) => ({
+        ...r,
+        processName: "cmd.exe",
+        commandLine: `cmd.exe /c "C:\\Program Files\\Tools\\${tools[i % 3]}" ${i}`,
+      })),
+    );
+    expect(out).toHaveLength(1);
+    expect(out[0].description).toContain("[programs: hostname, ipconfig, whoami]");
+  });
+
+  it("a flood of one repeated command does not hide a burst on another host", () => {
+    const flood = Array.from({ length: BURST_HELD_PER_SERVER + 50 }, (_, i) =>
+      row(i, { asset: "noisy", commandLine: "sh -c 'id'" }),
+    );
+    expect(burst([...flood, ...many(12)])).toHaveLength(1);
+  });
+
+  it("says so when one server ran more commands than it can hold", () => {
+    const flood = Array.from({ length: BURST_HELD_PER_SERVER + 5 }, (_, i) =>
+      row(i * 60, { commandLine: `sh -c 'id ${i}'` }),
+    );
+    const out = burst(flood);
+    expect(out).toHaveLength(1);
+    expect(out[0].description).toContain("5 commands were not checked");
+  });
+
+  it("chooses the same rows whatever the order of the export", () => {
+    const hosts = Array.from({ length: 80 }, (_, h) => many(10, 10, { asset: `h${h}` }));
+    const text = (rows: MappedEvent[][]) => burst(rows.flat()).map((r) => r.description);
+    expect(text([...hosts].reverse())).toEqual(text(hosts));
+  });
+
   it("bounds what it reports", () => {
     const rows = Array.from({ length: 80 }, (_, h) => many(10, 10, { asset: `h${h}` })).flat();
     const out = burst(rows);
@@ -160,7 +195,7 @@ describe("server command burst, through the importers", () => {
   }));
   const security = Array.from({ length: 12 }, (_, i) => ({
     TimeGenerated: at(i * 10),
-    Computer: "web01.example.test",
+    Computer: "iis-a.example.test",
     Channel: "Security",
     EventID: 4688,
     NewProcessId: `0x${(4096 + i).toString(16)}`,
@@ -176,6 +211,20 @@ describe("server command burst, through the importers", () => {
     const r = parseMdeHunting(text(defender), { maxEvents: 3 });
     expect(found(r.events)).toBe(1);
     expect(r.kept).toBe(3);
+  });
+
+  it("does not read file activity as commands started", () => {
+    const files = defender.map((r, i) => ({
+      ...r,
+      ActionType: "FileCreated",
+      FileName: `f${i}.txt`,
+      FolderPath: `/tmp/f${i}.txt`,
+      InitiatingProcessFileName: "dash",
+      InitiatingProcessFolderPath: "/usr/bin/dash",
+      InitiatingProcessCommandLine: r.ProcessCommandLine,
+      InitiatingProcessParentFileName: "postgres",
+    }));
+    expect(found(parseMdeHunting(text(files)).events)).toBe(0);
   });
 
   it("finds it in a Windows log, read whole or streamed", () => {

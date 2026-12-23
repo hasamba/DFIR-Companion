@@ -1389,7 +1389,7 @@ export function buildSiemResult(
   const tally = createSiemDebugTally(opts.debug, opts.minSeverity);
   const clock = createClockDisputeTally();
   let undatedTimes = 0; // #3858
-  const burst = createServerCommandBurst({ importer: "siem" });
+  const burst = createServerCommandBurst({ importer: "windows-event" });
   for (const [recordIndex, rec] of records.entries()) {
     tally.begin();
     const host = pickHost(rec);

@@ -27,7 +27,12 @@ import { burstEvents, createServerCommandBurst } from "./serverCommandBurst.js";
 import type { StoredAuthObservation } from "./authObservationStore.js";
 import { mapEmailTables, type EmailTableRow } from "./mdeHuntingEmail.js";
 import { mapInventoryRow } from "./mdeHuntingInventory.js";
-import { offensiveGrades, processViewOf, type MdeProcessView } from "./mdeHuntingProcess.js";
+import {
+  offensiveGrades,
+  isProcessCreation,
+  processViewOf,
+  type MdeProcessView,
+} from "./mdeHuntingProcess.js";
 import type { CloudRecordIdentity } from "./cloudRecordIdentity.js";
 
 export { MDE_HUNTING_SOURCE, readField } from "./mdeHuntingFields.js";
@@ -477,7 +482,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
     if (isActionRow(raw)) {
       const row = mapRow(raw, iocSink, opts.debug);
       if (leftUndated(rowTime(raw), row.timestamp)) undatedTimes++;
-      burst.note(row, index);
+      if (isProcessCreation(str(raw, "ActionType"))) burst.note(row, index);
       mapped.push(row);
       return;
     }

@@ -83,7 +83,7 @@ export class WindowsEventBuilder {
     private readonly opts: SiemImportOptions = {},
     private readonly rules: { osBehaviour?: boolean } = {},
   ) {
-    this.burst = createServerCommandBurst({ importer: "siem" });
+    this.burst = createServerCommandBurst({ importer: "windows-event" });
     this.tally = createSiemDebugTally(opts.debug, opts.minSeverity);
     this.aggregator = this.tally.watch(
       createEventAggregator({
