@@ -86,6 +86,7 @@ const coverage: SynthesisCoverage = {
   groupedEvents: 0,
   omittedInfo: 0,
   omittedCloudOperations: 0,
+  periodMediumCut: null,
   foldedCopies: 0,
   busyPeriodStart: "",
   busyPeriodEnd: "",

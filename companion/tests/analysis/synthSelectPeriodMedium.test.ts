@@ -1,0 +1,122 @@
+import { describe, it, expect } from "vitest";
+import { createHash } from "node:crypto";
+import { selectSynthesisEventsAnnotated } from "../../src/analysis/synthSelect.js";
+import { findBusyPeriod, findPriorityWindow, inBusyPeriod } from "../../src/analysis/synthBusyPeriod.js";
+import type { ForensicEvent, Severity } from "../../src/analysis/stateTypes.js";
+
+// #4041: a Medium row in the busiest period must not lose its seat to a Low row from outside it.
+
+const BASE = Date.parse("2026-03-10T00:00:00Z");
+const HOUR = 3_600_000;
+
+function ev(id: string, ms: number, severity: Severity, extra: Partial<ForensicEvent> = {}): ForensicEvent {
+  return {
+    id,
+    timestamp: new Date(BASE + ms).toISOString(),
+    description: `row ${id}`,
+    severity,
+    mitreTechniques: [],
+    relatedFindingIds: [],
+    sourceScreenshots: [],
+    asset: "vm-app",
+    ...extra,
+  };
+}
+
+function rows(n: number, prefix: string, from: number, step: number, severity: Severity, asset: string) {
+  return Array.from({ length: n }, (_, i) => ev(`${prefix}-${i}`, from + i * step, severity, { asset }));
+}
+
+/** Build three days earlier (some High, many Low), then a three-hour burst of High and Medium. */
+function buildAndAttack(highs: number, mediums: number, buildHighs = 20): ForensicEvent[] {
+  return [
+    ...rows(buildHighs, "bh", -72 * HOUR, 600_000, "High", "vm-build"),
+    ...rows(150, "bl", -72 * HOUR + 1_000, 60_000, "Low", "vm-build"),
+    ...rows(highs, "ah", 0, 20_000, "High", "vm-app"),
+    ...rows(mediums, "am", 500, 50_000, "Medium", "vm-lnx"),
+  ];
+}
+
+function select(events: ForensicEvent[], max: number) {
+  return selectSynthesisEventsAnnotated(events, max, () => 1, [], {
+    busyPeriod: findBusyPeriod(events),
+    priorityWindow: { window: findPriorityWindow(events)! },
+  });
+}
+
+const count = (sel: ReturnType<typeof select>, prefix: string): number =>
+  sel.events.filter((e) => e.id.startsWith(`${prefix}-`)).length;
+
+describe("Medium rows of the busiest period outrank out-of-period Low rows (#4041)", () => {
+  it("seats every in-period Medium before any out-of-period Low", () => {
+    const sel = select(buildAndAttack(408, 150), 600);
+    expect(sel.events).toHaveLength(600);
+    expect(count(sel, "am")).toBe(150);
+    expect(count(sel, "bl")).toBe(600 - 428 - 150);
+    expect(sel.counts.burst).toBeGreaterThan(0);
+    expect(Object.values(sel.counts).reduce((a, b) => a + b, 0)).toBe(600);
+  });
+
+  it("takes every generic out-of-period Low seat when the Mediums do not all fit", () => {
+    const sel = select(buildAndAttack(408, 300), 600);
+    expect(count(sel, "bl")).toBe(0);
+    expect(count(sel, "am")).toBe(600 - 428);
+  });
+
+  it("finds the window when every High and Medium row is in one burst", () => {
+    const events = buildAndAttack(450, 50, 0);
+    expect(findBusyPeriod(events)).toBeNull();
+    expect(findPriorityWindow(events)).not.toBeNull();
+    const sel = select(events, 600);
+    expect(count(sel, "am")).toBe(50);
+  });
+
+  it("does the same on the anchor-overflow path", () => {
+    const events = buildAndAttack(700, 150);
+    const sel = select(events, 600);
+    const p = findBusyPeriod(events)!;
+    expect(sel.events.filter((e) => e.severity === "Low" && !inBusyPeriod(e, p))).toHaveLength(0);
+    expect(sel.events).toHaveLength(600);
+  });
+
+  it("keeps the only row of a cloud operation, however many Mediums wait", () => {
+    const op = ev("op-1", -71 * HOUR, "Low", {
+      asset: "vm-build",
+      canonical: {
+        schemaVersion: 1,
+        event: { category: "cloud", type: "operation", action: "Microsoft.Compute/virtualMachines/write" },
+        evidence: { rawRecords: [{ source: "azure-activity", locator: "record:1" }] },
+        producer: { importer: "azure-activity", parserVersion: "1", mappingVersion: "test" },
+      } as unknown as ForensicEvent["canonical"],
+    });
+    const sel = select([...buildAndAttack(408, 300), op], 600);
+    expect(sel.classOf.has("op-1")).toBe(true);
+  });
+
+  it("keeps a reserved command seat", () => {
+    const events = buildAndAttack(408, 300);
+    const command = events.find((e) => e.id === "bl-100")!;
+    const sel = selectSynthesisEventsAnnotated(events, 600, () => 1, [{ event: command, shadowedBy: [] }], {
+      busyPeriod: findBusyPeriod(events),
+      priorityWindow: { window: findPriorityWindow(events)! },
+    });
+    expect(sel.classOf.get("bl-100")).toBe("command");
+  });
+});
+
+// Digests captured from the selector before #4041: no Medium row of the window waits, so nothing moves.
+describe("a case with no in-period Medium rows selects as before (#4041)", () => {
+  const digest = (sel: ReturnType<typeof select>): string =>
+    createHash("sha256")
+      .update(JSON.stringify(sel.events.map((e) => `${e.id}:${sel.classOf.get(e.id)}`)))
+      .digest("hex")
+      .slice(0, 16);
+
+  it("normal path", () => {
+    expect(digest(select(buildAndAttack(408, 0), 500))).toBe("1132579d4860b99c");
+  });
+
+  it("overflow path", () => {
+    expect(digest(select(buildAndAttack(700, 0), 500))).toBe("ba8d32ceb2d4bfc9");
+  });
+});

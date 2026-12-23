@@ -1,3 +1,4 @@
+import { periodMediumCut, periodMediumPromptNote } from "../synthPeriodMedium.js";
 import type { FalsePositiveMarker } from "../falsePositive.js";
 import type { TrustedRows } from "./synthesisTrust.js";
 import type { HostAliasIndex } from "../hostAlias.js";
@@ -183,6 +184,8 @@ export async function buildSynthesisPrompt(
     foldedCopies: timeline.foldedCopies,
     busyPeriod: timeline.busyPeriod,
     signInSeats: timeline.selection.counts.signin,
+    priorityWindow: timeline.priorityWindow,
+    aliasIndex,
     promptTokensEstimate: overhead + estimateTokens(timelineText),
   });
 
@@ -220,6 +223,9 @@ export interface CoverageInput {
   omittedInfo: number;
   foldedCopies: number;
   busyPeriod: BusyPeriod | null;
+  /** #4041: the period whose unsent Medium rows are counted per host, and the host names to use. */
+  priorityWindow?: BusyPeriod | null;
+  aliasIndex?: HostAliasIndex;
   /** Reserved seats the final selection gave suspicious sign-ins outside that period (#3733). */
   signInSeats?: number;
   promptTokensEstimate: number;
@@ -258,6 +264,8 @@ export function auditCoverage(i: CoverageInput): CoverageAudit {
     (e) => !shownIds.has(e.id) && (e.severity === "Critical" || e.severity === "High"),
   ).length;
   const omitted = i.scopedEvents.length - shownIds.size;
+  // #4041: Medium rows of the busiest period the model was not shown, per host.
+  const cut = periodMediumCut(i.scopedEvents, i.priorityWindow ?? null, shownIds, i.aliasIndex);
   // #2585: distinct cloud operations with no row shown, counted over the rows that could have had a
   // seat (Info rows are not candidates unless DFIR_SYNTH_INCLUDE_INFO, or when pinned and shown).
   const candidates = new Set(promptCandidates(i.scopedEvents).map((e) => e.id));
@@ -278,6 +286,7 @@ export function auditCoverage(i: CoverageInput): CoverageAudit {
       omittedInfo: i.omittedInfo,
       omittedHighSeverity,
       omittedCloudOperations,
+      periodMediumCut: cut,
       foldedCopies: i.foldedCopies,
       // #3708: where the FINAL prompt rows (after the token fit) fell around the busiest period.
       busyPeriod: i.busyPeriod
@@ -293,7 +302,7 @@ export function auditCoverage(i: CoverageInput): CoverageAudit {
     }),
     truncatedNote:
       omitted > 0
-        ? ` — showing ${shownIds.size} of ${i.scopedEvents.length}; ${omitted} event(s) omitted from this prompt but still in the case`
+        ? ` — showing ${shownIds.size} of ${i.scopedEvents.length}; ${omitted} event(s) omitted from this prompt but still in the case${periodMediumPromptNote(cut)}`
         : "",
   };
 }

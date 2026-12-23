@@ -1,0 +1,138 @@
+import type { ForensicEvent } from "./stateTypes.js";
+import { byEventTime } from "./forensicSort.js";
+import { resolveHost, type HostAliasIndex } from "./hostAlias.js";
+import type { SelectionClass } from "./ai/synthSelectClass.js";
+import type { CommandSeat } from "./ai/synthCommandSeats.js";
+import { busyMediumRows, inBusyPeriod, type BusyPeriod } from "./synthBusyPeriod.js";
+import { operationKeys, operationOutcomeKeys } from "./synthSelectOperation.js";
+import { signInPairKeys } from "./synthSignInSeats.js";
+import { periodMediumLeftOut, type PeriodMediumCut } from "./synthCoverageText.js";
+
+/**
+ * Medium rows of the busiest period outrank Low rows from outside it (#4041).
+ *
+ * The behavioral fills (context around anchors, corroborated, technique, rare, spread) and the
+ * earliest rows do not look at severity or time, so build-day Low rows took seats while Medium alerts
+ * from the attack were cut. This pass runs after them and swaps one for one. Seats held for one thing
+ * each (command, account, session, cloud operation, sign-in) are not touched, nor is a row that is the
+ * only seated evidence of a cloud operation or sign-in pair. With no waiting Medium row nothing moves.
+ */
+
+export interface PriorityWindow {
+  window: BusyPeriod;
+  /** Whether a row of the pool stands for something inside the window. Default: its own timestamp. */
+  inWindow?: (e: ForensicEvent) => boolean;
+  /** The row that takes this row's seat after selection (a completion folded onto its start). */
+  seatedAs?: (id: string) => string | undefined;
+}
+
+// Generic classes, the first to give up a seat first.
+const EVICTION_ORDER: readonly SelectionClass[] = [
+  "spread",
+  "technique",
+  "rare",
+  "corroborated",
+  "anchor_context",
+  "earliest",
+];
+
+/** The guarantees a row is evidence of: its cloud operation, outcome and sign-in pair. */
+function evidenceKeys(e: ForensicEvent): string[] {
+  return [
+    ...[...operationKeys([e])].map((k) => `op|${k}`),
+    ...[...operationOutcomeKeys([e])].map((k) => `outcome|${k}`),
+    ...[...signInPairKeys([e])].map((k) => `signin|${k}`),
+  ];
+}
+
+/** Swaps waiting in-window Medium rows into generic out-of-window Low seats. Mutates `classOf`. */
+export function seatPeriodMedium(
+  events: readonly ForensicEvent[],
+  classOf: Map<string, SelectionClass>,
+  options: { priorityWindow?: PriorityWindow | null; shownSignIns?: ReadonlySet<string> },
+  commandSeats: readonly CommandSeat[],
+  rarityOf?: (e: ForensicEvent) => number,
+): void {
+  const priority = options.priorityWindow;
+  if (!priority) return;
+  const { window, seatedAs } = priority;
+  const inWindow = priority.inWindow ?? ((e: ForensicEvent) => inBusyPeriod(e, window));
+  // One seat per row the prompt shows: a completion and its start are one row.
+  const shownAs = (e: ForensicEvent): string => seatedAs?.(e.id) ?? e.id;
+  const covered = new Set(events.filter((e) => classOf.has(e.id)).map(shownAs));
+  const waiting = busyMediumRows(events, window, classOf, rarityOf, inWindow).filter((e) => {
+    const row = shownAs(e);
+    if (covered.has(row)) return false;
+    covered.add(row);
+    return true;
+  });
+  if (!waiting.length) return;
+
+  const held = new Set(commandSeats.map((s) => s.event.id));
+  const rank = (e: ForensicEvent): number => EVICTION_ORDER.indexOf(classOf.get(e.id) as SelectionClass);
+  const evictable = events
+    .filter(
+      (e) =>
+        (e.severity === "Low" || e.severity === "Info") &&
+        rank(e) >= 0 &&
+        !held.has(e.id) &&
+        !Number.isNaN(Date.parse(e.timestamp)) &&
+        !inWindow(e),
+    )
+    .sort((a, b) => rank(a) - rank(b) || byEventTime(b, a));
+  const seated = new Map<string, number>();
+  for (const e of events)
+    if (classOf.has(e.id)) for (const k of evidenceKeys(e)) seated.set(k, (seated.get(k) ?? 0) + 1);
+
+  let next = 0;
+  for (const e of evictable) {
+    if (next >= waiting.length) break;
+    const keys = evidenceKeys(e);
+    if (keys.some((k) => seated.get(k) === 1)) continue;
+    for (const k of keys) seated.set(k, (seated.get(k) ?? 1) - 1);
+    const incoming = waiting[next++];
+    classOf.delete(e.id);
+    classOf.set(incoming.id, "burst");
+    for (const k of evidenceKeys(incoming)) seated.set(k, (seated.get(k) ?? 0) + 1);
+  }
+}
+
+const MAX_HOSTS_NAMED = 5;
+const MAX_HOST_CHARS = 40;
+
+// A host name is evidence text and this one is written into the prompt header, outside the fence, so
+// only name characters pass: no spaces, brackets or line breaks.
+function hostLabel(raw: string): string {
+  return raw.replace(/[^\p{L}\p{N}._$-]+/gu, "_").slice(0, MAX_HOST_CHARS);
+}
+
+/** The in-window Medium rows of `scopedEvents` that `shownIds` does not hold, counted per host. */
+export function periodMediumCut(
+  scopedEvents: readonly ForensicEvent[],
+  window: BusyPeriod | null,
+  shownIds: ReadonlySet<string>,
+  aliasIndex?: HostAliasIndex,
+): PeriodMediumCut | null {
+  if (!window) return null;
+  const counts = new Map<string, number>();
+  for (const e of scopedEvents) {
+    if (e.severity !== "Medium" || shownIds.has(e.id) || !inBusyPeriod(e, window)) continue;
+    const raw = e.asset?.trim() ?? "";
+    const name = raw && aliasIndex ? resolveHost(aliasIndex, raw) : raw.toLowerCase();
+    const host = name ? hostLabel(name) : "no-host";
+    counts.set(host, (counts.get(host) ?? 0) + 1);
+  }
+  if (!counts.size) return null;
+  const ranked = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return {
+    total: ranked.reduce((n, [, c]) => n + c, 0),
+    hosts: ranked.slice(0, MAX_HOSTS_NAMED).map(([host, count]) => ({ host, count })),
+    otherHosts: Math.max(0, ranked.length - MAX_HOSTS_NAMED),
+  };
+}
+
+/** The clause added to the prompt's omission note; "" when nothing was cut. */
+export function periodMediumPromptNote(cut: PeriodMediumCut | null): string {
+  if (!cut) return "";
+  return `. ${periodMediumLeftOut(cut)}: a host named here may show attacker activity you were not given`;
+}
