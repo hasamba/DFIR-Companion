@@ -85,6 +85,7 @@ export const DERIVED_NOTE_NAMES: readonly string[] = [
   "bidi masquerade",
   "named location", // namedLocationCarry.ts (#4011): the location an address falls in
   "attacker address", // attackerAddressRaise.ts (#4029): raised because the analyst labelled an address
+  "later evidence", // patternRowSupport.ts (#4048): a derived sign-in row its evidence no longer supports
 ];
 
 /**

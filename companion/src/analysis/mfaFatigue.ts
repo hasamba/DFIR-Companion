@@ -107,11 +107,15 @@ function usable(observations: readonly Obs[]): Obs[] {
   return out;
 }
 
-function episodeOf(prompts: Obs[], s: Obs): FatigueEpisode {
-  const identity = createHash("sha256")
+/** The row identity of an alert on this success: tenant, account and second. */
+export const mfaFatigueIdentity = (s: Obs): string =>
+  createHash("sha256")
     .update(`${s.hostOrTenant}|${norm(s.account)}|${s.timestamp.slice(0, 19)}`)
     .digest("hex")
     .slice(0, 16);
+
+function episodeOf(prompts: Obs[], s: Obs): FatigueEpisode {
+  const identity = mfaFatigueIdentity(s);
   const refs = [...prompts.slice(-(REFS_MAX - 1)), s];
   return {
     identity,
