@@ -117,7 +117,6 @@ export const DEFAULT_AUTH_OBSERVATION_RETENTION_HOURS = 168; // 7 days
 // (DEFAULT_SUPER_MAX = 100_000) rather than a narrower figure, since a real tenant can produce
 // tens of thousands of sign-in records inside a 7-day window on its own.
 export const AUTH_OBSERVATION_QUERY_MAX = 100_000;
-const KIND = "authObservation";
 // hasEntityIds builds one JSON array for its whole `ids` list — chunked so one M365 export with
 // hundreds of thousands of candidates never builds a single multi-hundred-thousand-entry array.
 const APPEND_CHUNK_SIZE = 5_000;
