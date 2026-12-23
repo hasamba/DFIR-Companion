@@ -148,6 +148,21 @@ describe("the import reports what its parser cut", () => {
     expect(await cutOf((p, o) => p.importSocrates("c1", text, o))).toBe(2);
   });
 
+  it("Defender XDR, whose import adds its own count, is not counted twice", async () => {
+    const started = (n: number) => ({
+      Timestamp: `2026-03-01T08:00:0${n}Z`,
+      DeviceName: "host-a.example.test",
+      ActionType: "ProcessCreated",
+      FileName: `tool${n}.exe`,
+      FolderPath: `C:\\Tools\\tool${n}.exe`,
+      ProcessCommandLine: `tool${n}.exe`,
+      InitiatingProcessFileName: "explorer.exe",
+      ReportId: n,
+    });
+    const text = [1, 2, 3].map((n) => JSON.stringify(started(n))).join("\n");
+    expect(await cutOf((p, o) => p.importMdeHunting("c1", text, o))).toBe(2);
+  });
+
   it("Azure DNS", async () => {
     const lookup = (n: number) => ({
       TimeGenerated: `2026-03-01T08:00:0${n}Z`,
