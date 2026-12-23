@@ -28,6 +28,7 @@ import { randomUUID } from "node:crypto";
 import { disarmGrade, type DemoteOptions, type TagOutcome } from "../analysis/gradeMark.js";
 import { finishRegrade } from "./importRegrade.js";
 import { restatePatternsOfSources } from "./importSettleRestatePatterns.js";
+import { restateAllAiReadingCopies } from "./importSettleRestateAiReading.js";
 import { catchUpCallers, catchUpLocations } from "./importNameCatchUp.js";
 import type { CapCandidates } from "./importSettleCap.js";
 import { SCAN_PAGE_ROWS, type ForensicRowStore } from "../analysis/forensicRows.js";
@@ -250,6 +251,8 @@ export async function recoverImportRows(
     // #4043: a row the failed settle only rebuilt is not "unsettled", but its super copy is stale.
     if (await restatePatternsOfSources(deps.stateStore, deps.superTimelineStore, t.caseId, names))
       deps.onSuperTimeline?.(t.caseId);
+    if (await restateAllAiReadingCopies(deps.stateStore, deps.superTimelineStore, t.caseId))
+      deps.onSuperTimeline?.(t.caseId); // #4077
     await catchUpCallers(deps, t.caseId);
     getServerLogger().warn(
       `[${t.tag}] ${t.caseId}: settled ${settled} row(s) of ${files} ${t.cause} (no import record or Undo entry)`,

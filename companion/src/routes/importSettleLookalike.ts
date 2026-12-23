@@ -42,17 +42,22 @@ export async function flagLookalikeCandidates(
 ): Promise<number> {
   if (!candidates.size) return 0;
   const pool = new Set<string>();
+  const imported = new Set<string>(); // #4077: the names an imported row gives, AI readings aside
   for await (const batch of store.forensicTimelineBatches(caseId, { limit: SCAN_PAGE_ROWS })) {
-    for (const e of batch) for (const name of caseAccountNames(e)) pool.add(name);
+    for (const e of batch)
+      for (const name of caseAccountNames(e)) {
+        pool.add(name);
+        if (!e.aiExtraction) imported.add(name);
+      }
   }
-  const hits = new Map<string, { name: string; match: string }>();
+  const hits = new Map<string, { name: string; match: string; aiOnly: boolean }>();
   for (const [id, name] of candidates) {
     const match = caseLookalike(name, pool);
-    if (match) hits.set(id, { name, match });
+    if (match) hits.set(id, { name, match, aiOnly: !caseLookalike(name, imported) });
   }
   if (!hits.size) return 0;
   return rewriteByIdInPages(store, caseId, [...hits.keys()], (e) => {
     const hit = hits.get(e.id);
-    return hit ? flagCaseLookalikeRow(e, hit.name, hit.match) : e;
+    return hit ? flagCaseLookalikeRow(e, hit.name, hit.match, hit.aiOnly) : e;
   });
 }

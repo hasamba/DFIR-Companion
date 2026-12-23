@@ -1,3 +1,5 @@
+import { restateAiReadingRows } from "../aiPartnerRestate.js";
+import type { PatternCopyStore } from "../patternRowRestate.js";
 import type { AIProvider, AnalyzeImage, ProviderError } from "../../providers/provider.js";
 import { withTransientRetry } from "./extractionRetry.js";
 import type { CaptureMetadata } from "../../types.js";
@@ -60,6 +62,7 @@ export interface ExtractionContext extends AiCallContext, ProviderCallContext {
       provider?: AIProvider;
       imageLoader: (caseId: string, screenshotFile: string) => Promise<AnalyzeImage>;
       onState?: (state: InvestigationState) => void;
+      superTimelineStore?: Partial<PatternCopyStore>; // written only, for the #4077 note
     };
   /** Required here: the provider-call gate logs (AiCallContext leaves it optional for test contexts). */
   readonly log: ProviderCallContext["log"];
@@ -169,6 +172,8 @@ export async function analyzeWindow(
         caseId,
       });
     await ctx.opts.stateStore.save(next);
+    const copies = ctx.opts.superTimelineStore; // #4077: a rule may have raised a stored row
+    await restateAiReadingRows(copies, caseId, next.forensicTimeline, state.forensicTimeline);
     ctx.opts.onState?.(next);
     return next;
   });

@@ -1,5 +1,6 @@
 import type { ForensicEvent, InvestigationState } from "../analysis/stateTypes.js";
 import { restatePatternCopies } from "./importSettleRestatePatterns.js";
+import { restateAiReadingCopies } from "./importSettleRestateAiReading.js";
 import { relabelSuperCopies } from "./importSettleRelabelSuper.js";
 import type { PatternCopyStore } from "../analysis/patternRowRestate.js";
 import { disarmGrade, type DemoteOptions, type GradeMode, type TagOutcome } from "../analysis/gradeMark.js";
@@ -333,6 +334,9 @@ export async function settleForensicImport(
     changed ||= labelled > 0;
     // #4043: last, so the copy takes the row's final text.
     if (await restatePatternCopies(store, deps.superTimelineStore, caseId, scope))
+      deps.onSuperTimeline?.(caseId);
+    if (await restateAiReadingCopies(store, deps.superTimelineStore, caseId, scope))
+      // #4077
       deps.onSuperTimeline?.(caseId);
     // #1874: from the rows that can change it, not a keyed read of the whole timeline (importSettleDiff.ts).
     const { timelineDiff, forensicCount } = await settleTimelineDiff(store, caseId, baseline);

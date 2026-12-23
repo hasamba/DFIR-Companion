@@ -11,6 +11,7 @@ import {
 } from "./stateMerge.js";
 import { liftRaises, relayRaises } from "./attackerAddressRaise.js";
 import { timelinePasses } from "./timelineChain.js";
+import { aiFreeRows, changedNotes, withAiReadingNotes } from "./aiPartnerNote.js";
 import { clampOutlierYears } from "./timeYearClamp.js";
 import { FIXED_POINT_CLAMP, byIdLastWins, isFixedPoint } from "./incrementalMergeRows.js";
 import { mapYielding, yieldToEventLoop } from "./yieldToEventLoop.js";
@@ -39,12 +40,19 @@ export async function runTimelineChainYielding(
   metadataCoverage = true,
   distinctBareHosts?: ReadonlySet<string>, // #3250, as runTimelineChain
 ): Promise<ForensicEvent[]> {
-  let events = forensicTimeline as ForensicEvent[];
-  for (const pass of timelinePasses(iocs, at, clamp, metadataCoverage, distinctBareHosts)) {
-    events = pass(events);
-    await yieldToEventLoop();
-  }
-  return events;
+  const passes = timelinePasses(iocs, at, clamp, metadataCoverage, distinctBareHosts);
+  const run = async (input: ForensicEvent[], from = 0): Promise<ForensicEvent[]> => {
+    let events = input;
+    for (const pass of passes.slice(from)) {
+      events = pass(events);
+      await yieldToEventLoop();
+    }
+    return events;
+  };
+  const output = await run(forensicTimeline as ForensicEvent[]);
+  const changed = changedNotes(forensicTimeline, output); // #4077, as runTimelineChain
+  const rows = changed.size ? aiFreeRows(passes[0](forensicTimeline as ForensicEvent[]), changed) : null;
+  return withAiReadingNotes(output, changed, rows && (await run(rows, 1)));
 }
 
 /** mergeDelta, step for step, with yields between its stages and the chain's passes. */
