@@ -41,6 +41,7 @@ import { SUPER_ROWS_PER_IMPORT_MAX } from "../analysis/cloudStreamLimits.js";
 import { DEFAULT_SUPER_MAX } from "../analysis/superTimelineStore.js";
 import { describeCloudStreamDisclosure } from "../analysis/cloudStreamDisclosure.js";
 import { gradeStampedRows } from "../routes/importRowRecovery.js";
+import { catchUpCallers, catchUpLocations } from "../routes/importNameCatchUp.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 import { openNoFollow } from "../storage/noFollowRead.js";
 import { sniffImportFileHeadDetail } from "../routes/importFileHead.js";
@@ -463,19 +464,22 @@ export function createDiskBatchIngest(deps: DiskBatchDeps): DiskBatchIngest {
         const named = new Set(labels);
         const state = await stateStore.load(caseId);
         const rows = state.forensicTimeline.filter((e) => e.sourceScreenshots.some((s) => named.has(s)));
+        const recovery = {
+          stateStore,
+          runStateExclusive: deps.runStateExclusive,
+          superTimelineStore: options.superTimelineStore,
+          autoTagImported: deps.settleDeps.autoTagImported,
+          tagHeld: deps.settleDeps.tagHeld, // #2918: a Watson paste's held rows
+          demote: deps.demoteForensic,
+        };
+        await catchUpLocations(recovery, caseId); // #4051: before the dual-write
         // #2909: dual-write (dedups by id, never the grade mark) → tagger by mark → demote → unmark.
         await gradeStampedRows(
-          {
-            stateStore,
-            runStateExclusive: deps.runStateExclusive,
-            superTimelineStore: options.superTimelineStore,
-            autoTagImported: deps.settleDeps.autoTagImported,
-            tagHeld: deps.settleDeps.tagHeld, // #2918: a Watson paste's held rows
-            demote: deps.demoteForensic,
-          },
+          recovery,
           caseId,
           rows.map((e) => e.id),
         );
+        await catchUpCallers(recovery, caseId);
         getServerLogger().warn(
           `[drop] ${caseId}: settled ${rows.length} row(s) of an interrupted drop batch (${labels.length} file(s))`,
           { caseId },
