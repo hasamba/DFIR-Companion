@@ -1,5 +1,6 @@
 import type { ForensicEvent, InvestigationState } from "../analysis/stateTypes.js";
 import { restatePatternCopies } from "./importSettleRestatePatterns.js";
+import { relabelSuperCopies } from "./importSettleRelabelSuper.js";
 import type { PatternCopyStore } from "../analysis/patternRowRestate.js";
 import { disarmGrade, type DemoteOptions, type GradeMode, type TagOutcome } from "../analysis/gradeMark.js";
 import { NO_REGRADE, sweepLeftovers, withCapCandidates } from "./importRegrade.js";
@@ -239,6 +240,11 @@ export async function settleForensicImport(
   if (deps.superTimelineStore && (stamped.carried > 0 || ledgerChanged)) {
     await rehomeSuperCopies(deps, caseId, ledger);
   }
+  // #4049: a location this import taught labels the stored copies too — before the dual-write, so a
+  // re-uploaded row, labelled at the stamp, still dedups onto its copy.
+  const locationsChanged = namedLocationLedgerChanged(baseline.overview, ledger);
+  if (locationsChanged && (await relabelSuperCopies(deps.superTimelineStore, caseId, ledger)))
+    deps.onSuperTimeline?.(caseId);
 
   // Dual-write FIRST, from the pre-demote (now stamped) rows; then the tagger (importSettlePaged.ts).
   let superTimelineAddedCount = 0;
@@ -321,7 +327,6 @@ export async function settleForensicImport(
       }),
     );
     changed ||= named > 0;
-    const locationsChanged = namedLocationLedgerChanged(baseline.overview, ledger);
     const labelled = locationsChanged
       ? await lock(caseId, () => labelAddressesScoped(store, caseId, ledger))
       : 0;

@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Secure Score rows are configuration, not activity** — a finding that cites only these rows is Low and says why (closes #4042)
+- **A named location imported later labels both timelines** — the super-timeline copies of older rows now get the label too, and Undo takes it off (closes #4049)
 - **Attack-time Medium alerts keep their place in the AI prompt** — older Low rows no longer take their seats, and the analyst and the AI are told per host when the size limit still cuts some (closes #4041)
 - **Derived sign-in rows read the same in both timelines** — sign-in after failures, MFA fatigue and MFA skip rows rebuilt by a later import or an Undo update the super-timeline copy too (closes #4043)
 - **Large imports with one repeated address** — import time no longer grows with the square of the row count; a 20,000-row flow file takes about 6 s, not 20 s or more (closes #4032)
