@@ -158,3 +158,12 @@ describe("findingCautionLabel (#3216)", () => {
     expect(findingCautionLabel(capped)).toBe("date unknown");
   });
 });
+
+describe("configuration posture caution (#4042)", () => {
+  const capped = f({ severity: "Low" });
+  Object.assign(capped, { severityCap: { from: "High", to: "Low", gates: ["posture-only"] } });
+  it("says in the report why the finding is Low", () => {
+    expect(findingCautionLine(capped)).toMatch(/Configuration posture only/);
+    expect(findingCautionLabel(capped)).toBe("configuration posture only");
+  });
+});
