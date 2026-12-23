@@ -27,6 +27,7 @@
  * Reads the forensic timeline only. A tagger that keeps failing leaves rows marked; they are retried at
  * the next start, with one WARN per case.
  */
+import { releaseInterruptedSignIns } from "../analysis/ingest/signInAttempt.js";
 import { gateExempt } from "../analysis/forensicGate.js";
 import { disarmGrade, forensicGradePendingIds, gradeProbe } from "../analysis/gradeMark.js";
 import { SCAN_PAGE_ROWS, type ForensicRowStore } from "../analysis/forensicRows.js";
@@ -188,6 +189,16 @@ async function rollBackInterrupted(ctx: RouteContext, deps: RowRecoveryDeps): Pr
     const run = async (): Promise<void> => {
       await ctx.importLock.runPastHolds(listed.caseId, () => forgetInterruptedStreamsOf(ctx, listed.caseId));
       await rollBackInterruptedCase(ctx, rollback, listed.caseId);
+      // #4063: and the holds of a whole-file import that stopped before its merge.
+      const { authObservationStore, stateStore } = ctx.options;
+      if (stateStore)
+        await releaseInterruptedSignIns({ opts: { authObservationStore, stateStore } }, listed.caseId).catch(
+          (err: unknown) =>
+            getServerLogger().warn(
+              `[import] ${listed.caseId}: could not check for sign-ins a restart left: ${errorText(err)}`,
+              { caseId: listed.caseId },
+            ),
+        );
     };
     await runInCaseScope(ctx.store.casesRoot, listed.caseId, run, generationOf(listed)).catch(
       () => undefined,

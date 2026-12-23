@@ -75,6 +75,8 @@ export interface BatchMapping {
   /** Records kept with an unreadable time, left undated (#3806); counted into the import note. */
   undatedTimes?: number;
   signInObservations: Array<Omit<StoredAuthObservation, "importBatch">>;
+  // M365 only (#4063): the sign-ins of records the case already holds.
+  sharedSignIns?: Array<Omit<StoredAuthObservation, "importBatch">>;
   /** Id → name pairs the batch's records state (#2490); M365 only. */
   principalNames?: PrincipalNameRecord[];
   namedLocations?: NamedLocationRecord[]; // #4011
@@ -206,6 +208,7 @@ const m365: StreamProvider = {
     return {
       ...asMapping(r),
       signInObservations: r.signInObservations,
+      sharedSignIns: r.sharedSignIns,
       principalNames: r.principalNames,
       namedLocations: r.namedLocations,
     };

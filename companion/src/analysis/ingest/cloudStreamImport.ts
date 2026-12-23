@@ -16,6 +16,8 @@
 // rules had their chance to raise them, so the AI never reads them and the tagger never misses
 // them. Nothing here reads the super-timeline back.
 
+import { releaseIfNotLanded } from "./signInAttempt.js";
+import { signInBatch } from "../authObservationStore.js";
 import { randomUUID } from "node:crypto";
 import { deltaSchema } from "../responseSchema.js";
 import type { CanonicalEventEnvelope } from "../canonicalEvent.js";
@@ -199,6 +201,7 @@ export async function importCloudFile(
   const windowMax = opts.skipSummaries ? 0 : (opts.summaryRecords ?? SUMMARY_RECORDS_MAX);
   const acc = newAccumulator(windowMax, opts.iocsMax);
   const ledgerBatch = `${opts.idPrefix}.${randomUUID().slice(0, 8)}`;
+  const signIns = signInBatch(ledgerBatch);
   try {
     // What the provider reads of the case first (App Gateway's WAF join seed, #3718): forensic only.
     const seed = provider.seed ? await provider.seed(ctx.opts.stateStore, caseId) : {};
@@ -217,6 +220,7 @@ export async function importCloudFile(
       grader: createPreGrader(opts.preGradeRules ?? null),
       sigma: ctx.opts.sigmaGrader?.snapshot(),
       ledgerBatch,
+      signInBatch: signIns,
       opts,
     };
     let stats: () => CloudStreamStats = () => {
@@ -228,11 +232,15 @@ export async function importCloudFile(
       const s = stats();
       opts.onProgress?.(s.records, s.records + 1); // the total is unknown until the last record
     }
-    return await finish(ctx, caseId, provider, pre, deps, acc, stats(), opts);
+    const result = await finish(ctx, caseId, provider, pre, deps, acc, stats(), opts);
+    // A pure re-upload adds nothing, so it holds no sign-ins either (#4063).
+    if (!acc.addedRecords) await ctx.opts.authObservationStore?.release(caseId, signIns);
+    return result;
   } catch (err) {
     // A failed or cancelled import leaves none of its records "seen" (cloudStreamBatch.ts).
     if (acc.committed)
       await ctx.opts.cloudRecordStore?.setBatchesActive(caseId, [ledgerBatch], false).catch(() => {});
+    await releaseIfNotLanded(ctx, caseId, opts.label, signIns);
     throw err;
   }
 }

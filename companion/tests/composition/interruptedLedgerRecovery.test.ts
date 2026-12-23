@@ -3,6 +3,7 @@
 // again (the drop folder does it on its own) saw every record as new and doubled the rows. The start-up
 // sweep now removes the rows of such an import, tells the analyst, and the re-import adds them once.
 // Synthetic: example.test host, RFC 5737 address.
+import { AuthObservationStore } from "../../src/analysis/authObservationStore.js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -68,6 +69,7 @@ async function boot(create = false): Promise<Booted> {
     importUndoStore: new ImportUndoStore(cases),
     importLock,
     activityLogStore: activity,
+    authObservationStore: new AuthObservationStore(cases),
   });
   if (create)
     await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
@@ -94,6 +96,24 @@ async function crashedImport(killedIn: "commit" | "recordMembers"): Promise<void
 }
 
 describe("start-up rollback of an import whose record ledger never committed (#3778)", () => {
+  it("releases the sign-ins of an import that stopped before its merge (#4063)", async () => {
+    await boot(true);
+    const signIns = new AuthObservationStore(new CaseStore(root));
+    const seen = {
+      timestamp: "2026-06-10T10:00:00Z",
+      account: "user-a@example.com",
+      sourceIp: "203.0.113.7",
+      hostOrTenant: "tenant-a",
+      outcome: "failed" as const,
+      locator: "record:0",
+      importer: "m365",
+      importBatch: "m1",
+    };
+    await signIns.append("c1", [seen], { batch: "signin:m1:dead", label: "gone.json", pending: true });
+    await (await boot()).regrade();
+    expect((await signIns.queryPage("c1", {})).observations).toEqual([]);
+  });
+
   it("removes its rows, tells the analyst, and the same file imported again is counted once", async () => {
     await crashedImport("commit");
 

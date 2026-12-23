@@ -368,18 +368,28 @@ export interface CrossUploadSprayResult {
 export async function crossUploadSprayRows(
   ctx: ImportContext,
   caseId: string,
-  opts: { idPrefix: string; importedAt: string },
+  opts: { idPrefix: string; importedAt: string; label: string },
   sprayCandidates: SprayCandidate[],
   meta: { source: string; importer: string; mappingVersion: string },
   // The richer sign-in observations to store in place of the bare spray candidates (#2301) — a
   // superset that also keeps MFA interruptions. Stored even when no spray candidate exists.
   observations?: ReadonlyArray<Omit<StoredAuthObservation, "importBatch">>,
+  // Which upload holds them (#4063): its ownership batch, and the sign-ins of records the case
+  // already holds.
+  holder?: { batch: string; shared?: ReadonlyArray<Omit<StoredAuthObservation, "importBatch">> },
 ): Promise<CrossUploadSprayResult> {
   const store = ctx.opts.authObservationStore;
   if (!store) return { events: [], retentionNote: "", truncated: false };
-  const stamped = observations?.map((o) => ({ ...o, importBatch: opts.idPrefix }));
+  const stamp = (o: Omit<StoredAuthObservation, "importBatch">) => ({ ...o, importBatch: opts.idPrefix });
+  const stamped = observations?.map(stamp);
+  const upload = holder && {
+    batch: holder.batch,
+    label: opts.label,
+    shared: holder.shared?.map(stamp),
+    pending: true, // until the importer's merge lands (signInAttempt.ts)
+  };
   if (!sprayCandidates.length) {
-    if (stamped?.length) await store.append(caseId, stamped);
+    if (stamped?.length || upload?.shared?.length) await store.append(caseId, stamped ?? [], upload);
     return { events: [], retentionNote: "", truncated: false };
   }
 
@@ -468,7 +478,7 @@ export async function crossUploadSprayRows(
     importer: meta.importer,
     importBatch: c.importBatch ?? opts.idPrefix,
   }));
-  await store.append(caseId, stamped ?? toStore);
+  await store.append(caseId, stamped ?? toStore, upload);
 
   return { events: crossRows, retentionNote, truncated };
 }

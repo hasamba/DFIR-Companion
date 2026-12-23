@@ -43,7 +43,9 @@ async function windowHeld(store: AuthObservationStore, caseId: string, success?:
   const t = Date.parse(success?.timestamp ?? "");
   if (!Number.isFinite(t)) return false;
   const newestAllowed = t - 2 * SIGNIN_LOOKBACK_HOURS * HOUR_MS + store.retentionHours() * HOUR_MS;
-  const newer = await store.queryPage(caseId, { since: new Date(newestAllowed + 1).toISOString(), limit: 1 });
+  const since = new Date(newestAllowed + 1).toISOString();
+  // Undone uploads count too (#4063): their dates may have pruned the look-back before the Undo.
+  const newer = await store.queryPage(caseId, { since, limit: 1, includeUndone: true });
   return newer.observations.length === 0;
 }
 

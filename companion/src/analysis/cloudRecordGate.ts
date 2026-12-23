@@ -44,6 +44,11 @@ export function isDuplicateRecord(gate: RecordGate | undefined, index: number): 
   return gate?.verdicts[index] === "duplicate";
 }
 
+/** Whether the upload brings any record the case does not hold yet. A pure re-upload brings none. */
+export function addsRecords(gate: RecordGate | undefined): boolean {
+  return !gate || gate.verdicts.some((v) => v !== "duplicate");
+}
+
 /** The rows of record `index`, stamped with its identity — or none when it is a duplicate. */
 export function gateRows(gate: RecordGate | undefined, index: number, rows: MappedEvent[]): MappedEvent[] {
   if (!gate) return rows;

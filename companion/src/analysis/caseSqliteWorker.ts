@@ -19,6 +19,7 @@ import { IOC_WORKER_SOURCE } from "./caseSqliteWorkerIoc.js";
 import { TAGS_WORKER_SOURCE } from "./caseSqliteWorkerTags.js";
 import { SEARCH_WORKER_SOURCE } from "./caseSqliteWorkerSearch.js";
 import { CLOUD_WORKER_SOURCE } from "./caseSqliteWorkerCloud.js";
+import { SIGN_IN_WORKER_SOURCE } from "./caseSqliteWorkerSignIns.js";
 import { RUN_GUARD_WORKER_SOURCE } from "./caseSqliteWorkerRunGuard.js";
 import { GRADE_WORKER_SOURCE } from "./caseSqliteWorkerGrade.js";
 import { MIGRATE_WORKER_SOURCE } from "./caseSqliteWorkerMigrate.js";
@@ -470,38 +471,6 @@ function appendEntities(dbPath, kind, entities) {
   }
 }
 
-// #1104 (cross-upload password-spray detection). Deliberately its own op, not a parameter on the
-// shared queryEntities: that function is load-bearing for forensicTimeline/superTimeline with many
-// callers, and reordering its ordinal-ascending cursor for one new caller is disproportionate risk
-// for a single-pass review. Newest-first (DESC) so a capped window keeps the observations nearest
-// in time to the CURRENT import, not the oldest ones in the window.
-function queryAuthObservationsWindow(dbPath, sinceMs, limit, sprayOnly) {
-  if (!existsSync(dbPath)) return { entities: [], truncated: false };
-  const db = openDatabase(dbPath);
-  try {
-    const boundedLimit = Math.max(0, Math.min(200000, Math.floor(limit)));
-    // #2301: the spray reader's predicate runs BEFORE the cap, so newer MFA rows never crowd out failures.
-    const spray = sprayOnly ? " AND json_extract(payload, '$.outcome') IN ('failed','success') " +
-      "AND coalesce(json_extract(payload, '$.sourceIp'), '')<>'' " +
-      // #4010: UAL logon copies are stored for sign-in-after-failures only, never counted as attempts.
-      "AND coalesce(json_extract(payload, '$.importer'), '')<>'m365-ual'" : "";
-    const countRow = db.prepare(
-      "SELECT count(*) AS n FROM entities WHERE kind='authObservation' AND timestamp_ms>=?" + spray
-    ).get(sinceMs);
-    const total = Number(countRow ? countRow.n : 0);
-    const rows = db.prepare(
-      "SELECT payload FROM entities WHERE kind='authObservation' AND timestamp_ms>=?" + spray +
-      " ORDER BY timestamp_ms DESC, row_id DESC LIMIT ?"
-    ).all(sinceMs, boundedLimit);
-    return {
-      entities: rows.map((row) => JSON.parse(row.payload)),
-      truncated: total > boundedLimit,
-    };
-  } finally {
-    db.close();
-  }
-}
-
 // #1104. Bounds a kind's stored row count to a rolling window instead of the life of the case.
 // entity_values cascades on DELETE (schema FK); only entity_counts needs an explicit decrement,
 // by the statement's own reported change count — never assumed from the caller's candidate count.
@@ -602,6 +571,7 @@ function rollbackImportBatch(dbPath, kinds, afterRowId, importBatchId) {
   TAGS_WORKER_SOURCE +
   SEARCH_WORKER_SOURCE +
   CLOUD_WORKER_SOURCE +
+  SIGN_IN_WORKER_SOURCE +
   RUN_GUARD_WORKER_SOURCE +
   GRADE_WORKER_SOURCE +
   MIGRATE_WORKER_SOURCE +

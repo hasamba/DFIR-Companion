@@ -29,6 +29,7 @@
  *
  * Reads the forensic timeline and the record ledger only; never the super-timeline.
  */
+import { SIGN_IN_BATCH_PREFIX } from "../analysis/caseSqliteWorkerSignIns.js";
 import { forensicGradePendingIds, gradeProbe } from "../analysis/gradeMark.js";
 import type { CloudRecordStore } from "../analysis/cloudRecordStore.js";
 import type { ForensicRowStore } from "../analysis/forensicRows.js";
@@ -117,6 +118,11 @@ export async function rollBackInterruptedImports(
   }
   if (!lost.length) return [];
   const forget = lost.map(([batch]) => batch).filter((batch) => committed.has(batch));
+  // #4063: and the removed import's holds on the sign-ins it stored.
+  for (const [batch, c] of lost) {
+    const claimed = await ledger.claimBatches(caseId, c.label);
+    forget.push(...claimed.filter((b) => b.startsWith(`${SIGN_IN_BATCH_PREFIX}${batch}:`)));
+  }
   if (forget.length) await ledger.setBatchesActive(caseId, forget, false);
   const lock = deps.runStateExclusive ?? runUnlocked;
   await lock(caseId, () =>
