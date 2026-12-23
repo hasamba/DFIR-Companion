@@ -133,6 +133,8 @@ export interface BulkImportSink {
   appendForensic(caseId: string, events: ForensicEvent[]): Promise<number>;
   /** The rows as the case's `attacker` labels grade them now, in order; asked per batch (#4029). */
   openAttackerRaise?(caseId: string): Promise<(events: ForensicEvent[]) => ForensicEvent[]>;
+  /** The rows with the case's named-location labels (#4054), in order; asked per batch. */
+  openNamedLabel?(caseId: string): Promise<(events: ForensicEvent[]) => ForensicEvent[]>;
   /** Retained rows AND what the cap dropped to make room (#1535) — the bulk path is the one most
    * likely to hit the cap, so it must not be the one that reports nothing. */
   appendSuper(
@@ -472,6 +474,8 @@ async function runBulk(
       events = tagged.events;
       totals.tagged += tagged.matched;
     }
+    // #4054: after grading, before either write — both timelines take the same text.
+    events = (await sink.openNamedLabel?.(caseId))?.(events) ?? events;
     let kept = 0;
     if (mode === "forensic" && events.length && gate) {
       const room = forensicBudget - totals.forensicKept;

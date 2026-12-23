@@ -298,6 +298,9 @@ describe("streamed CloudTrail import parity (#2362)", () => {
 // rows), and a later import's sighting unions its links into the stored IOC, so the stored rows'
 // versions move too. Only iocs and db:iocs moved; with the link left out of the delta both reproduce
 // the previous hashes (313dfcbfb2c46ffb, 4f512b1f74235cce). No count or other section changed.
+// Re-pinned for #4054: a streamed super-timeline row now carries the import stamp (importedAt,
+// importBatchId), so a later named-location change reaches it. Only db:superTimeline moved; with the
+// two fields removed it reproduces the previous hash (8beed3d432925a0d).
 const PINNED = {
   counts: {
     compute: 30,
@@ -322,7 +325,7 @@ const PINNED = {
     "db:cloudRecordMember": "2260533dd0f4bdd7",
     "db:forensicTimeline": "7eeeea4e62b61b44",
     "db:iocs": "f56293453ff4d063",
-    "db:superTimeline": "8beed3d432925a0d",
+    "db:superTimeline": "e2e137a7e6d08f66",
     "db:timeline": "92dddb73812ed1ad",
     disclosures: "9446777ef7052706",
     forensicTimeline: "f896c4c5af69ca2c",
