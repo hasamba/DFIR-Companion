@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Resumed imports record their import** — a resumed import now stamps its rows with import time and batch, so a named location added later labels them in both timelines (closes #4061)
 - **Resumed and recovered imports label older rows** — a new named location or caller name now reaches the rows the case already held, after a resume or a recovery (closes #4051)
 - **A synthesis answer can no longer write evidence** — timeline rows in the AI answer are ignored, so imported rows are never added or rewritten by synthesis (closes #4056)
 - **The first rows of a case stay in the AI prompt** — up to 15 of the earliest rows above Info keep their seats even when attack-time Medium alerts are waiting (closes #4052)
