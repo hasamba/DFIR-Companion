@@ -826,7 +826,9 @@ export function mapWindows(
           str(getCI(ed, "Image")) || str(getCI(ed, "SourceImage")) || str(getCI(ed, "NewProcessName")),
         ) || undefined
       : undefined;
-  const parentName = baseName(str(getCI(ed, "ParentImage"))) || undefined;
+  // Sysmon spells the parent image ParentImage, Security 4688 spells it ParentProcessName.
+  const parentImage = firstStr(ed, ["ParentImage", "ParentProcessName"]).trim().replace(/^-$/, "");
+  const parentName = baseName(parentImage) || undefined;
   // Subject pid on process-CREATION events only: 4688 NewProcessId (hex), Sysmon 1 ProcessId (decimal).
   const pidKey = !isSysmon && eid === 4688 ? "NewProcessId" : isSysmon && eid === 1 ? "ProcessId" : "";
   const pid = parsePid(str(getCI(ed, pidKey)));
@@ -948,9 +950,7 @@ export function mapWindows(
               ? {
                   parent: {
                     name: parentName,
-                    ...(str(getCI(ed, "ParentImage")).trim()
-                      ? { executable: str(getCI(ed, "ParentImage")).trim() }
-                      : {}),
+                    ...(parentImage ? { executable: parentImage } : {}),
                     ...(str(getCI(ed, "ParentCommandLine")).trim()
                       ? { commandLine: str(getCI(ed, "ParentCommandLine")).trim() }
                       : {}),
