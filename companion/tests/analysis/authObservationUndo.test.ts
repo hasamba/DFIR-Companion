@@ -122,6 +122,64 @@ describe("sign-in store holds (#4063)", () => {
     expect((await h.store.queryPage("c1", { account: "user-a@example.com" })).observations).toEqual([]);
   });
 
+  // #4070: a later upload's dates set older sign-ins aside; Undo of that upload brings them back.
+  const DAY = (24 * HOUR) / 60_000;
+  const pushOut = async (h: Awaited<ReturnType<typeof harness>>) => {
+    await h.store.append("c1", [obs(0, { recordId: "r1" }), obs(1)], up("a"));
+    await h.store.append("c1", [obs(40 * DAY)], up("late"));
+    h.repruneNow();
+    await h.store.append("c1", [obs(2)], up("c"));
+  };
+
+  it("Undo brings back the sign-ins a later upload pushed out, and Redo drops them again", async () => {
+    const h = await harness();
+    await pushOut(h);
+    expect(await h.times()).toEqual([obs(2).timestamp, obs(40 * DAY).timestamp]);
+    await h.records.setBatchesActive("c1", ["signin:c"], false);
+    expect(await h.times()).toEqual([obs(40 * DAY).timestamp]);
+    await h.records.setBatchesActive("c1", ["signin:late"], false);
+    expect(await h.times()).toEqual([obs(0).timestamp, obs(1).timestamp]);
+    const window = await h.store.queryWindow("c1", obs(0).timestamp, { sprayOnly: true });
+    expect(window.observations).toHaveLength(2);
+    await h.records.setBatchesActive("c1", ["signin:late"], true);
+    expect(await h.times()).toEqual([obs(40 * DAY).timestamp]);
+  });
+
+  it("keeps a sign-in set aside while another upload still keeps it outside the window", async () => {
+    const h = await harness();
+    await h.store.append("c1", [obs(0)], up("a"));
+    await h.store.append("c1", [obs(30 * DAY)], up("b"));
+    h.repruneNow();
+    await h.store.append("c1", [obs(40 * DAY)], up("late"));
+    await h.records.setBatchesActive("c1", ["signin:late"], false);
+    expect(await h.times()).toEqual([obs(30 * DAY).timestamp]);
+  });
+
+  it("a set-aside sign-in imported again is stored once and survives Undo of the first upload", async () => {
+    const h = await harness();
+    await pushOut(h);
+    h.repruneNow();
+    await h.store.append("c1", [obs(0, { recordId: "r1", locator: "record:9" })], up("d"));
+    await h.store.append("c1", [], { ...up("e"), shared: [obs(1)] });
+    await h.records.setBatchesActive("c1", ["signin:late", "signin:a"], false);
+    expect(await h.times()).toEqual([obs(0).timestamp, obs(1).timestamp, obs(2).timestamp]);
+    const [first] = (await h.store.queryPage("c1", {})).observations;
+    expect(first.locator).toBe("record:9");
+  });
+
+  it("appends after sign-ins were set aside and restored", async () => {
+    const h = await harness();
+    await pushOut(h);
+    await h.records.setBatchesActive("c1", ["signin:late"], false);
+    await h.store.append("c1", [obs(3), obs(4)], up("f"));
+    h.repruneNow();
+    await h.store.append("c1", [obs(50 * DAY)], up("g"));
+    h.repruneNow();
+    await h.store.append("c1", [obs(50 * DAY + 1)], up("h"));
+    await h.records.setBatchesActive("c1", ["signin:h", "signin:g"], false);
+    expect(await h.times()).toEqual([0, 1, 2, 3, 4].map((at) => obs(at).timestamp));
+  });
+
   it("releases at start-up an attempt that stopped before its merge, and no other", async () => {
     const h = await harness();
     await h.store.append("c1", [obs(1)], { ...up("dead"), pending: true });

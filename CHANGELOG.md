@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Undo brings back older sign-ins** — sign-ins that a later-dated upload pushed out of the 7-day matching window return when that upload is undone (closes #4070)
 - **Undo forgets the sign-ins an upload added** — a later sign-in import no longer judges rows from evidence you undid; Redo brings them back (closes #4063)
 - **One super-timeline copy, named location or not** — large Velociraptor and streamed cloud imports now write the location label, and the label no longer makes a re-import add a second row (closes #4054)
 - **Resumed and recovered imports label older rows** — a new named location or caller name now reaches the rows the case already held, after a resume or a recovery (closes #4051)
