@@ -110,7 +110,7 @@ export interface IocEnrichment extends ServiceFingerprintFields {
   score?: string; // human summary, e.g. "52/73 detections", "100% abuse"
   detections?: number; // malicious engine count (where applicable)
   total?: number;
-  tags?: string[]; // malware family / classification labels
+  tags?: string[]; // provider labels: family names mixed with context; see reports/stixMalwareFamilies.ts
   link?: string; // permalink to the report
   fetchedAt: string; // ISO time the lookup was made
   // Assertion identity and state (#1024): the provider's own record id and the digest that
