@@ -107,7 +107,7 @@ export function dedupeAppend(existing: ForensicEvent[], incoming: ForensicEvent[
   // rows that share time, text and host but carry different record ids are distinct observations.
   // A re-import carries the same record ids, so #26 still holds. A record-id'd row also matches an
   // EXISTING row under the base key (one stored without a record id, or before #2140) — never a row
-  // earlier in the same batch. Mirrors superContentKey in caseSqliteWorkerSuper.ts.
+  // earlier in the same batch. Mirrors superContentKey in caseSqliteWorkerSuperKey.ts.
   const baseKey = (e: ForensicEvent): string =>
     `${e.timestamp} ${cleanDescription(e.description)} ${superHostOf(e)}`;
   const recordId = (e: ForensicEvent): string =>

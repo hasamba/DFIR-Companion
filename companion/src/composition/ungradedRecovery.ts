@@ -41,6 +41,7 @@ import { recoveryDepsFromSettle, type RowRecoveryDeps } from "../routes/importRo
 import { finishRegrade, regradeMarked } from "../routes/importRegrade.js";
 import { carryAndStampPaged } from "../routes/importSettlePaged.js";
 import { rowPages, runUnlocked } from "../routes/importSettleRows.js";
+import { catchUpCallers, catchUpLocations } from "../routes/importNameCatchUp.js";
 import { rollBackInterruptedCase } from "./interruptedLedgerRecovery.js";
 import { forgetInterruptedStreamsOf } from "./interruptedStreamRecovery.js";
 import { holdImportsDuring } from "./veloHuntRecovery.js";
@@ -71,11 +72,15 @@ export async function regradePendingRows(deps: RowRecoveryDeps, caseId: string):
   await disarmGrade(store, caseId);
   const ids = await forensicGradePendingIds(store, caseId);
   if (!ids.length) return NOTHING;
+  // #4051: before any row is stamped or appended, as the settle does: a stored copy must carry the
+  // label before these rows are appended, or both are kept.
+  await catchUpLocations(deps, caseId);
   const ledger = await ledgerOf(store)(caseId);
   const siblings = await stampUnreachedRows(deps, caseId, ids, ledger);
   const all = [...new Set([...ids, ...siblings])];
   const done = await regradeMarked(deps, caseId, all, { ledger });
   await finishRegrade(deps, caseId, { ...done, ledger });
+  await catchUpCallers(deps, caseId);
   const still = new Set(await forensicGradePendingIds(store, caseId));
   const held = all.filter((id) => still.has(id)).length;
   return { regraded: done.offered, held, cleared: done.cleared };

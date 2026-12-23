@@ -20,6 +20,10 @@ import { isStreamKind } from "../analysis/ingest/cloudStreamProviders.js";
 import { isWindowsLogStreamKind } from "./importWindowsLogStream.js";
 import { recordImportRun } from "./importRunRecorder.js";
 import { restatePatternIds } from "./importSettleRestatePatterns.js";
+import { catchUpCallers, catchUpLocations } from "./importNameCatchUp.js";
+import { namedLocationLedgerChanged } from "../analysis/namedLocations.js";
+import { principalLedgerChanged } from "../analysis/principalNames.js";
+import { nameCallers } from "../analysis/principalNameCarry.js";
 import { logImportSettled } from "./importSettle.js";
 import { createSuperEvictionTally, type SuperEviction } from "../analysis/superTimelineStore.js";
 import { evictedInImport } from "./importBase.js";
@@ -84,7 +88,17 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
         releaseLock();
       };
       try {
-        const before = await options.stateStore.load(job.caseId);
+        const catchUp = {
+          stateStore: options.stateStore,
+          runStateExclusive: ctx.runStateExclusive,
+          superTimelineStore: options.superTimelineStore,
+          onSuperTimeline: options.onSuperTimeline,
+        };
+        // #4051: what the interrupted attempt already saved is applied before the baseline, so the diff
+        // does not count those rows and Undo restores them as they should read. Names only in the
+        // baseline: the super-timeline append below must still take the raw ids.
+        await catchUpLocations(catchUp, caseId);
+        const before = nameCallers(await options.stateStore.load(job.caseId)).state;
         // #3293: a CSV/log job saved with an item cursor resumes at the committed row/pattern; the
         // batch-number path below stays for jobs saved before it and for every other kind.
         const resumeFrom = isAiDependent(parameters.kind)
@@ -171,6 +185,8 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
             );
           }
 
+          // #4051: before the rows are read, so their super-timeline copies are born labelled.
+          await catchUpLocations(catchUp, caseId);
           const imported = await options.stateStore.load(job.caseId);
           // #2909: the super-timeline copy and the tagger never see the grade mark; a row marked "held"
           // (a Watson paste's) is never offered to this plain tagger.
@@ -222,13 +238,19 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
             }
           }
           // Only rows the tagger finished on may leave among marked rows; they lose the mark after.
-          const finalState = await ctx.demoteForensicForCase(job.caseId, { graded: new Set(graded) });
+          const demotedState = await ctx.demoteForensicForCase(job.caseId, { graded: new Set(graded) });
           await clearGradePending(
             options.stateStore,
             ctx.runStateExclusive ?? runUnlocked,
             job.caseId,
             graded,
           );
+          // #4051: after demote, as the live settle does: the demote's own super-timeline copy, the
+          // fallback when the append above failed, must take the raw ids.
+          await catchUpCallers(catchUp, caseId);
+          const finalState = demotedState.principalNames?.length
+            ? await options.stateStore.load(caseId)
+            : demotedState;
           // #4043: the append skips a rebuilt row's id, the pre-crash rebuild included.
           const artifactIds = () => artifactRows.map((event) => event.id);
           if (await restatePatternIds(options.stateStore, options.superTimelineStore, caseId, artifactIds))
@@ -310,7 +332,10 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
             timelineDiff.added.length ||
             timelineDiff.removed.length ||
             iocDiff.added.length ||
-            iocDiff.removed.length;
+            iocDiff.removed.length ||
+            // A location or name learned alone must still be undoable, as on the live routes.
+            namedLocationLedgerChanged(before, finalState) ||
+            principalLedgerChanged(before, finalState);
           try {
             if (changed || (await importHasLedgerBatches(options.cloudRecordStore, caseId, label))) {
               await ctx.pushImportCheckpoint(caseId, before, label, finalState);
