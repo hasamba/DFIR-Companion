@@ -1053,6 +1053,7 @@ describe("renderMarkdownReport", () => {
       omittedHighSeverity: 8,
       omittedInfo: 0,
       omittedCloudOperations: 3,
+      periodMediumCut: null,
       groupEntries: 0,
       groupedEvents: 0,
       foldedCopies: 0,

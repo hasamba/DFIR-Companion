@@ -44,6 +44,7 @@ import {
   signInPairKeys,
   signInSeatCap,
 } from "./synthSignInSeats.js";
+import { seatPeriodMedium, type PriorityWindow } from "./synthPeriodMedium.js";
 import {
   capDisclosure,
   rankCompromisedAssets,
@@ -296,6 +297,7 @@ export function selectSynthesisEventsAnnotated(
       if (kept.has(e.id)) continue;
       kept.set(e.id, "earliest");
     }
+    seatPeriodMedium(events, kept, seatOptions, commandSeats, rarityOf); // #4041
 
     const trimmed = byTime.filter((e) => kept.has(e.id));
     const counts = emptyCounts();
@@ -466,6 +468,8 @@ export function selectSynthesisEventsAnnotated(
     }
   }
 
+  seatPeriodMedium(events, classOf, seatOptions, commandSeats, rarityOf); // #4041
+
   const selected = byTime.filter((e) => classOf.has(e.id));
   const counts = emptyCounts();
   for (const e of selected) counts[classOf.get(e.id) as SelectionClass]++;
@@ -483,6 +487,8 @@ export interface CommandSeatOptions {
   shownOutcomes?: ReadonlySet<string>;
   /** The busiest suspicious period (#3708): a guaranteed seat share when the anchors overflow. */
   busyPeriod?: BusyPeriod | null;
+  /** The period whose Medium rows outrank out-of-period Low rows (#4041). */
+  priorityWindow?: PriorityWindow | null;
   /** Cloud sign-in account + address pairs the caller already shows (pinned rows, #3733). */
   shownSignIns?: ReadonlySet<string>;
 }

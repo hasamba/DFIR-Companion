@@ -294,6 +294,15 @@
         // #3828: why those hours were chosen (absent on runs recorded before it).
         if (cv.busyPeriodReason) txt += `; chosen as ${esc(cv.busyPeriodReason)}`;
       }
+      // #4041: Medium rows of the busiest period the size limit left out, per host.
+      const cut = cv.periodMediumCut;
+      if (cut && cut.total > 0) {
+        const hosts = cut.hosts.map((h) => `${esc(h.host)} ${h.count.toLocaleString()}`);
+        const rest = cut.total - cut.hosts.reduce((n, h) => n + h.count, 0);
+        if (cut.otherHosts > 0)
+          hosts.push(`${rest.toLocaleString()} on ${cut.otherHosts} other host${cut.otherHosts === 1 ? "" : "s"}`);
+        txt += ` · ${cut.total.toLocaleString()} Medium row${cut.total === 1 ? "" : "s"} from the busiest period not sent to the AI (${hosts.join(", ")})`;
+      }
       if (cv.foldedCopies > 0)
         txt += ` · ${cv.foldedCopies.toLocaleString()} duplicate export cop${cv.foldedCopies === 1 ? "y" : "ies"} folded`;
       if (cv.promptTokensEstimate > 0)
