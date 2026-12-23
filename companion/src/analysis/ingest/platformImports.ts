@@ -590,6 +590,7 @@ export async function importSocrates(
     timelineNote:
       `SO-CRATES import (${parsed.format}): ${parsed.events.length} detection event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
+      overCapNote(parsed, opts.debug) +
       ` — ${parsed.alerts} Suricata alert(s), ${parsed.yara} YARA, ${parsed.sigma} Sigma, ${parsed.iocs.length} IOC(s)` +
       (ungradedNote(parsedRaw) ? `; ${ungradedNote(parsedRaw)}` : ""),
     summary: "",
