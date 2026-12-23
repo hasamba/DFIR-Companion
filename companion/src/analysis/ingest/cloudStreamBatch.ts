@@ -53,6 +53,7 @@ export interface StreamAccumulator {
   superWritten: number;
   superEvicted: number;
   committed: boolean;
+  addedRecords: boolean; // any record the case did not already hold (#4063)
   window: Row[]; // the summary window: the first records of the file, duplicates blanked
   windowMax: number;
   observations: { appended: number; earliest: string; latest: string };
@@ -79,6 +80,7 @@ export function newAccumulator(windowMax: number, iocsMax = STREAM_IOCS_MAX): St
     superWritten: 0,
     superEvicted: 0,
     committed: false,
+    addedRecords: false,
     window: [],
     windowMax,
     observations: { appended: 0, earliest: "", latest: "" },
@@ -118,6 +120,8 @@ export interface BatchDeps {
    * claims every attempt's batch by the stored file name.
    */
   ledgerBatch: string;
+  /** This attempt's hold on the sign-ins it stores (#4063); never a ledger batch's id. */
+  signInBatch: string;
   opts: {
     label: string;
     idPrefix: string;
@@ -166,15 +170,21 @@ async function writeSuper(rows: MappedEvent[], deps: BatchDeps, acc: StreamAccum
 
 async function appendObservations(
   rows: Array<Omit<StoredAuthObservation, "importBatch">>,
+  shared: Array<Omit<StoredAuthObservation, "importBatch">>,
   deps: BatchDeps,
   acc: StreamAccumulator,
 ): Promise<void> {
   const store = deps.ctx.opts.authObservationStore;
-  if (!store || !rows.length) return;
-  await store.append(
-    deps.caseId,
-    rows.map((o) => ({ ...o, importBatch: deps.opts.idPrefix })),
-  );
+  if (!store || !(rows.length || shared.length)) return;
+  const stamp = (o: Omit<StoredAuthObservation, "importBatch">) => ({
+    ...o,
+    importBatch: deps.opts.idPrefix,
+  });
+  await store.append(deps.caseId, rows.map(stamp), {
+    batch: deps.signInBatch,
+    label: deps.opts.label,
+    shared: shared.map(stamp),
+  });
   acc.observations.appended += rows.length;
   for (const o of rows) {
     if (!acc.observations.earliest || o.timestamp < acc.observations.earliest)
@@ -259,7 +269,8 @@ export async function processBatch(
     (_, i) => !mappedRecords.has(i) && verdicts?.verdicts[i] !== "duplicate",
   ).length;
   await writeSuper(superRows, deps, acc);
-  await appendObservations(mapping.signInObservations, deps, acc);
+  if (!verdicts || verdicts.verdicts.some((v) => v !== "duplicate")) acc.addedRecords = true;
+  await appendObservations(mapping.signInObservations, mapping.sharedSignIns ?? [], deps, acc);
   if (ledger && verdicts) {
     // Seen = a row of the record reached the case (individually, or in an aggregate with its relation).
     const seen = verdicts.verdicts.map((v, i): RecordVerdict => (kept.has(i) ? v : "duplicate"));

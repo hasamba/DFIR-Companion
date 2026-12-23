@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Named locations on every super-timeline row** — small super-only Velociraptor imports and Azure traffic over-cap groups now carry the location label, so a search for the location finds them (closes #4066)
+- **Undo forgets the sign-ins an upload added** — a later sign-in import no longer judges rows from evidence you undid; Redo brings them back (closes #4063)
 - **One super-timeline copy, named location or not** — large Velociraptor and streamed cloud imports now write the location label, and the label no longer makes a re-import add a second row (closes #4054)
 - **Resumed and recovered imports label older rows** — a new named location or caller name now reaches the rows the case already held, after a resume or a recovery (closes #4051)
 - **A synthesis answer can no longer write evidence** — timeline rows in the AI answer are ignored, so imported rows are never added or rewritten by synthesis (closes #4056)

@@ -141,6 +141,8 @@ export interface M365ParseResult {
   sprayCandidates: SprayCandidate[];
   // Every Entra sign-in for the sign-in observation store (#2301), MFA interruptions included.
   signInObservations: Array<Omit<StoredAuthObservation, "importBatch">>;
+  // The sign-ins of records the case already holds (#4063): never stored again, only held.
+  sharedSignIns: Array<Omit<StoredAuthObservation, "importBatch">>;
   /** Rows a Sigma rule matched (#2204), for the import note; 0 without a snapshot. */
   sigmaRowsMatched?: number;
   /** What the tolerant reader repaired to read the file (#2302), disclosed in the import note. */
@@ -533,6 +535,13 @@ export function m365RecordIdentities(records: readonly Row[]): CloudRecordIdenti
   return records.map((rec) => cloudRecordIdentity(m365RecordProvider(classify(rec), rec), rec));
 }
 
+// The sign-in a record would store, for a record the case already holds (#4063).
+function sharedSignInOf(rec: Row, locator: string, recordId?: string) {
+  const kind = classify(rec);
+  if (kind === "signin") return entraSignInEvidence(rec, locator, recordId).observation;
+  return kind === "ual" && !isEntraUalRecord(rec) ? ualSignInObservation(rec, locator, recordId) : undefined;
+}
+
 export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365ParseResult {
   const maxIocs = opts.maxIocs ?? 5000;
   const { normalized, repairs, undated } = opts.prepared ?? extractM365Records(text);
@@ -549,6 +558,7 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
       coverage: [],
       sprayCandidates: [],
       signInObservations: [],
+      sharedSignIns: [],
       repairs,
       principalNames: [],
       namedLocations: [],
@@ -577,6 +587,7 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
   // missing either is excluded from counting entirely, never merged into a shared bucket.
   const sprayCandidates: SprayCandidate[] = [];
   const signInObservations: M365ParseResult["signInObservations"] = [];
+  const sharedSignIns: M365ParseResult["sharedSignIns"] = [];
   const gate = opts.recordGate;
   const snapshot = opts.sigma;
   let sigmaRows = 0;
@@ -598,7 +609,11 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
   let undatedTimes = 0;
   normalized.forEach((rec, index) => {
     // A record the case already holds maps to nothing (#2301); its locator index is kept.
-    if (isDuplicateRecord(gate, index)) return;
+    if (isDuplicateRecord(gate, index)) {
+      const held = sharedSignInOf(rec, `record:${indexBase + index}`, gate?.identities[index]?.key);
+      if (held) sharedSignIns.push(held);
+      return;
+    }
     const before = mapped.length;
     mapRecordInto(rec, index, indexBase + index);
     const kept = gateRows(gate, index, mapped.slice(before));
@@ -667,6 +682,7 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
       coverage,
       sprayCandidates,
       signInObservations,
+      sharedSignIns,
       sigmaRowsMatched: sigmaRows,
       repairs,
       mapped: paired,
@@ -729,6 +745,7 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
     coverage,
     sprayCandidates,
     signInObservations,
+    sharedSignIns,
     sigmaRowsMatched: sigmaRows,
     repairs,
     principalNames,
