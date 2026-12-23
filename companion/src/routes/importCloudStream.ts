@@ -91,11 +91,11 @@ async function importCloudFileLogged(
   const settle = routeSettleDeps(ctx);
   const preGrade = await loadPreGradeRules(ctx.options.taggerStore); // shared with whole-file imports (#3727)
   // #3803: a kill before the merge leaves its ledger batches "seen"; start-up forgets them. A live
-  // collection's page is left out: the collection forgets a dead attempt itself (collectImport.ts).
-  const marker = createStreamInFlight(ctx.store);
-  const inFlight = base.coverageGroup ? undefined : marker;
+  // collection's page is marked too (#4071): the collection may never be resumed, and a full disk can
+  // refuse the first write of a marker made only after the failure.
+  const inFlight = createStreamInFlight(ctx.store);
   const entry = { label: base.label, idPrefix: base.idPrefix };
-  await inFlight?.begin(caseId, entry);
+  await inFlight.begin(caseId, entry);
   let stuck: { batches: string[]; reason: string } | undefined; // #4071
   try {
     const { state, disclosure } = await options.pipeline.importCloudFile(caseId, kind, storedPath, {
@@ -130,9 +130,9 @@ async function importCloudFileLogged(
     }
     throw stuck ? await tellStillSeen(ctx, caseId, storedName, stuck.reason, err) : err;
   } finally {
-    // #4071: a switch-off that failed leaves the marker for the next start, with a collection page too.
-    if (stuck) await marker.hold(caseId, { ...entry, batches: stuck.batches });
-    else await inFlight?.end(caseId, entry);
+    // #4071: a switch-off that failed leaves the marker for the next start.
+    if (stuck) await inFlight.hold(caseId, { ...entry, batches: stuck.batches });
+    else await inFlight.end(caseId, entry);
   }
 }
 

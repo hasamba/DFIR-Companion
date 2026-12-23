@@ -114,7 +114,9 @@ const noticeOf = (e: StreamInFlightEntry): string =>
     ? `The records of the failed import ${e.label} are now off the case's duplicate list; ` +
       `if you have not imported the file again, do so.`
     : `Import ${e.label} was interrupted by a restart before its rows were saved; ` +
-      `import the file again (a file still in the drop folder is imported again on its own).`;
+      (e.label.startsWith("evidence/cloud/")
+        ? "resume the cloud collection to import it."
+        : "import the file again (a file still in the drop folder is imported again on its own).");
 
 const AFTER_RESTART =
   "import the file again after a restart of the companion (the next start checks it again), " +

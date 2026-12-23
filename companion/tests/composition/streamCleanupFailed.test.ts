@@ -18,6 +18,7 @@ import { ImportLock } from "../../src/analysis/importLock.js";
 import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { getServerLogger } from "../../src/logging/serverLogger.js";
 import { createStreamInFlight } from "../../src/routes/cloudStreamInFlight.js";
+import { runDiskImport } from "../../src/routes/importCloudStream.js";
 import { pollFor } from "../helpers/poll.js";
 
 const FILE = "123456789012_CloudTrail_us-east-1_20261001T1000Z_EXAMPLE.json.gz";
@@ -169,6 +170,24 @@ describe("a failed streamed import whose cleanup fails too (#4071)", () => {
     const h = await failedImport(cancelled);
     expect(await notices(h)).toHaveLength(1);
     expect((await marker(h))[0].batches).toHaveLength(1);
+  });
+
+  it("marks a collection page before it imports, so a failed cleanup is not lost with the disk full", async () => {
+    const cases = new CaseStore(join(root, "cases"));
+    await boot(true);
+    const during: unknown[] = [];
+    const pipeline = {
+      importCloudFile: async () => {
+        during.push(...(await createStreamInFlight(cases).list("c1")));
+        throw fullDisk();
+      },
+    };
+    const ctx = { store: cases, serverLogger: getServerLogger(), options: { pipeline } };
+    const base = { label: "evidence/cloud/c/p1.jsonl", idPrefix: "col1", importedAt: "", coverageGroup: "g" };
+    await expect(
+      runDiskImport(ctx as never, "aws", "c1", join(root, "p1.jsonl"), "p1.jsonl", base),
+    ).rejects.toThrow("full");
+    expect(during).toEqual([{ label: base.label, idPrefix: base.idPrefix }]);
   });
 
   it("keeps the failed attempt's entry when a retry under the same name begins and ends", async () => {
