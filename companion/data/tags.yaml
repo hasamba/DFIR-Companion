@@ -413,12 +413,13 @@ win_script_host_suspicious_child:
 # finding, and the synthesis wrote "no initial-access vector" with the chain in plain sight.
 # Windows-only on purpose (`.exe` on both names): on Linux, httpd or php-fpm spawning `sh`/perl is
 # ordinary CGI. java/node parents are NOT listed — Jenkins, Bamboo and npm spawn shells by design,
-# and a product name in the rendered description does not prove which binary was the parent.
+# and a product name in the rendered description does not prove which binary was the parent. Both names
+# match bare or as a full path: Defender XDR records the whole image path, the event logs the bare name.
 web_server_shell_child:
   description: Web-server worker (Tomcat, IIS, Apache, nginx, PHP) spawning a shell or a discovery command
   all:
-    - { field: parentName, regex: '^(?:tomcat\d*|w3wp|httpd|apache\d*|nginx|php-cgi|caddy)\.exe$', flags: 'i' }
-    - { field: processName, regex: '^(?:cmd|powershell|pwsh|wscript|cscript|mshta|certutil|bitsadmin|rundll32|regsvr32|whoami|net1?|ipconfig|tasklist|hostname|systeminfo|nltest|quser|query)\.exe$', flags: 'i' }
+    - { field: parentName, regex: '(?:^|[\\/])(?:tomcat\d*|w3wp|httpd|apache\d*|nginx|php-cgi|caddy)\.exe$', flags: 'i' }
+    - { field: processName, regex: '(?:^|[\\/])(?:cmd|powershell|pwsh|wscript|cscript|mshta|certutil|bitsadmin|rundll32|regsvr32|whoami|net1?|ipconfig|tasklist|hostname|systeminfo|nltest|quser|query)\.exe$', flags: 'i' }
   tags: ['web-server-shell', 'initial-access']
   mitre: ['T1190', 'T1059']
   severity: High
@@ -434,12 +435,32 @@ web_server_shell_child:
 web_server_named_shell:
   description: A web-server-named image running with a command-shell switch (renamed cmd.exe masquerading as the web server)
   all:
-    - { field: processName, regex: '^(?:tomcat\d*|w3wp|httpd|apache\d*|nginx|php-cgi|caddy)\.exe$', flags: 'i' }
+    - { field: processName, regex: '(?:^|[\\/])(?:tomcat\d*|w3wp|httpd|apache\d*|nginx|php-cgi|caddy)\.exe$', flags: 'i' }
     - { field: commandLine, regex: '^(?:"[^"]*"|[^\s"]+)(?: /(?:[adqsu]|[efv]:o(?:n|ff)|t:[0-9a-f]{2}))* /[ck]\s', flags: 'i' }
   tags: ['web-server-shell', 'initial-access', 'masquerading']
   mitre: ['T1190', 'T1036.003', 'T1059']
   severity: High
   view: 'Web-server spawned shells'
+
+# A DATABASE server opening a shell: PostgreSQL COPY ... FROM PROGRAM, SQL Server xp_cmdshell, a MySQL
+# UDF. The server itself needs no shell to answer a query, so this is the point where database access
+# became operating-system access. Medium, not High: an administrator can run xp_cmdshell or a COPY
+# PROGRAM job on purpose. Excluded: the shells PostgreSQL and Galera open for their own WAL archiving
+# and replication, and only when the WHOLE command is that one tool or copy - a separator, pipe,
+# redirect or substitution anywhere in it puts the row back in scope.
+database_server_shell_child:
+  description: Database server (PostgreSQL, SQL Server, MySQL, MongoDB, Redis, Oracle) starting a command shell
+  all:
+    - { field: parentName, regex: '(?:^|[\\/])(?:postgres|postmaster|mysqld|mariadbd|mongod|redis-server|sqlservr|oracle)(?:\.exe)?$', flags: 'i' }
+    - { field: processName, regex: '(?:^|[\\/])(?:(?:ba|da|z|k|a)?sh|(?:cmd|powershell)\.exe|pwsh(?:\.exe)?)$', flags: 'i' }
+  none:
+    - { field: commandLine, regex: '^\S*sh -c (?:-- )?["'']?(?:[\w./-]*/)?(?:pgbackrest|wal-[eg]|barman-(?:cloud-)?wal-(?:archive|restore)|wsrep_sst_\w+)(?: [^;&|`$<>#\n]*)?$' }
+    - { field: commandLine, regex: '^\S*sh -c (?:-- )?["'']?(?:test ! -f (?:[\w./-]+|"[\w ./-]+") && )?(?:cp|rsync)(?: -[\w-]+){0,4} "?(?:[\w./-]*/)?pg_wal/[0-9A-F]{8}[\w.]*"? (?:[\w./-]+|"[\w ./-]+")["'']?$' }
+    - { field: commandLine, regex: '^(?:[\w.:\\]*\\)?cmd(?:\.exe)? /c "?copy "?(?:[\w.:\\/ -]*[\\/])?pg_wal[\\/][0-9A-F]{8}[\w.]*"? (?:[\w.:\\/-]+|"[\w.:\\/ -]+")"?$', flags: 'i' }
+  tags: ['database-server-shell', 'execution']
+  mitre: ['T1059']
+  severity: Medium
+  view: 'Database-server spawned shells'
 
 # A server-side script CREATED under a web root is how a webshell lands. The rules above grade the
 # server SPAWNING a shell; nothing graded the write itself, so a shell dropped and not yet used — or
@@ -460,6 +481,22 @@ web_server_script_write:
   all:
     - { field: path, regex: '(?:[\\/](?:inetpub|wwwroot)[\\/]|[\\/]httpproxy[\\/](?:owa|ecp)[\\/]|[\\/]clientaccess[\\/]ecp[\\/])[^\n]*\.(?:aspx?|ashx|asmx)$', flags: 'i' }
     - { field: description, regex: '\(EID 11\) - Image=[^\n]*?[\\/]w3wp\.exe - TargetFilename=', flags: 'i' }
+  none:
+    - { field: path, regex: '[\\/]inetpub[\\/]temp[\\/]', flags: 'i' }
+  tags: ['webshell-write', 'persistence']
+  mitre: ['T1505.003']
+  severity: High
+  view: 'Webshell writes'
+
+# The same upload read from Defender XDR, whose row names the writer in the process field and has no
+# Sysmon "(EID 11)" text. FileCreated only, and the writer is never read from the rendered description:
+# the attacker-chosen file name comes before it there.
+web_server_script_write_defender:
+  description: IIS worker (w3wp.exe) writing an ASP.NET page under a web root (webshell upload, Defender XDR)
+  all:
+    - { field: path, regex: '(?:[\\/](?:inetpub|wwwroot)[\\/]|[\\/]httpproxy[\\/](?:owa|ecp)[\\/]|[\\/]clientaccess[\\/]ecp[\\/])[^\n]*\.(?:aspx?|ashx|asmx)$', flags: 'i' }
+    - { field: description, regex: '^FileCreated on ', flags: 'i' }
+    - { field: processName, regex: '(?:^|[\\/])w3wp\.exe$', flags: 'i' }
   none:
     - { field: path, regex: '[\\/]inetpub[\\/]temp[\\/]', flags: 'i' }
   tags: ['webshell-write', 'persistence']
@@ -506,6 +543,18 @@ sharepoint_layouts_script_write:
   severity: High
   view: 'Webshell writes'
 
+# The same write read from Defender XDR (see web_server_script_write_defender).
+sharepoint_layouts_script_write_defender:
+  description: IIS worker (w3wp.exe) writing a page into SharePoint LAYOUTS (webshell upload, Defender XDR)
+  all:
+    - { field: path, regex: '^(?:[a-z]:|\.)?[\\/](?:program files|progra~\d)[\\/](?:common files|common~\d)[\\/](?:microsoft shared|micros~\d)[\\/](?:web server extensions|webser~\d)[\\/]1[56][\\/]template[\\/]layouts[\\/][^\n]*\.(?:aspx?|ashx|asmx)$', flags: 'i' }
+    - { field: description, regex: '^FileCreated on ', flags: 'i' }
+    - { field: processName, regex: '(?:^|[\\/])w3wp\.exe$', flags: 'i' }
+  tags: ['webshell-write', 'persistence', 'sharepoint']
+  mitre: ['T1505.003']
+  severity: High
+  view: 'Webshell writes'
+
 # High: a documented ToolShell page name created there, by any writer — from USN alone too, since the
 # journal is often the only record left. spinstall0.aspx and its variants (spinstallb.aspx …), info3.aspx.
 sharepoint_toolshell_file:
@@ -515,6 +564,7 @@ sharepoint_toolshell_file:
   any:
     - { field: description, regex: '\(EID 11\) - Image=', flags: 'i' }
     - { field: description, regex: '^UsnJrnl: [^\n]*\b(?:FileCreate|FILE_CREATE)\b', flags: 'i' }
+    - { field: description, regex: '^FileCreated on ', flags: 'i' }
   tags: ['webshell-write', 'persistence', 'sharepoint', 'toolshell']
   mitre: ['T1505.003']
   severity: High
