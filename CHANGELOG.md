@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **One super-timeline copy, named location or not** — large Velociraptor and streamed cloud imports now write the location label, and the label no longer makes a re-import add a second row (closes #4054)
+- **A synthesis answer can no longer write evidence** — timeline rows in the AI answer are ignored, so imported rows are never added or rewritten by synthesis (closes #4056)
 - **The first rows of a case stay in the AI prompt** — up to 15 of the earliest rows above Info keep their seats even when attack-time Medium alerts are waiting (closes #4052)
 - **Secure Score rows are configuration, not activity** — a finding that cites only these rows is Low and says why (closes #4042)
 - **A named location imported later labels both timelines** — the super-timeline copies of older rows now get the label too, and Undo takes it off (closes #4049)
