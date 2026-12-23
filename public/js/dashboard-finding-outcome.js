@@ -177,6 +177,7 @@
     "self-disclaimed": "subject not in evidence",
     "decoy-binary": "renamed shell",
     "echo-only": "echo-only commands",
+    "posture-only": "configuration posture only",
     "tamper-timing": "Defender-tamper timing",
     "lab-setup": "lab setup",
     "build-baseline": "build baseline",

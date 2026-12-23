@@ -22,6 +22,7 @@ import type { LearnedPatternStore } from "../learnedPatternStore.js";
 import { loadDistinctBareHosts, type HostDuplicateDismissalStore } from "../hostDuplicateDismissals.js";
 import { buildLearnedPatternsBlock } from "../learnedPatterns.js";
 import { buildHostSpikeBlock } from "../hostSpikeLeads.js";
+import { buildPostureBlock } from "../postureRows.js";
 import { buildEntraRiskBlock } from "../entraRisk.js";
 import { hasScope, type ScopeWindow } from "../scope.js";
 import { SEVERITY_RANK, type Finding, type ForensicEvent, type InvestigationState } from "../stateTypes.js";
@@ -100,6 +101,8 @@ export interface SynthesisBlocks {
   /** Launches before the first script-file write, per host, to weigh as entry candidates (#1968). */
   entryCandidatesBlock: string;
   learnedPatternsBlock: string;
+  /** Rows that state configuration, not activity (#4042). */
+  postureBlock?: string;
 }
 
 /** The blocks the caller loads before the skip-hash, passed through unchanged. */
@@ -196,6 +199,7 @@ export async function buildSynthesisBlocks(
     // #1968: launches just before the first script write in the SCOPED forensic timeline, to weigh.
     entryCandidatesBlock: buildEntryCandidatesBlock(scopedEvents),
     learnedPatternsBlock,
+    postureBlock: buildPostureBlock(scopedEvents),
   };
 }
 
@@ -409,6 +413,7 @@ function leadingBlocks(b: SynthesisBlocks): string {
     b.beaconBlock +
     b.hostSpikeBlock +
     (b.entraRiskBlock ?? "") +
+    (b.postureBlock ?? "") +
     b.attackPhaseBlock +
     b.unknownsBlock +
     b.collectionInventoryBlock +
