@@ -38,7 +38,7 @@ const ev = (id: string, timestamp: string, extra: Partial<ForensicEvent> = {}): 
 // Lab setup (#1946): a file copied in through a hypervisor drag-and-drop folder.
 const LAB_ROWS = [
   ev("dnd", "2026-09-30T13:00:00Z", {
-    path: "c:\\staging\\vmware-lab\\vmwarednd\\abc\\x.ps1",
+    path: "c:\\temp\\vmware-lab\\vmwarednd\\abc\\x.ps1",
     severity: "High",
   }),
 ];
