@@ -114,8 +114,18 @@ function hourBuckets(events: readonly ForensicEvent[]): { buckets: Map<number, H
   return { buckets, byIdentity };
 }
 
-/** The busiest period of Critical/High/Medium rows, or null when the activity has no clear burst. */
-export function findBusyPeriod(events: readonly ForensicEvent[]): BusyPeriod | null {
+interface Burst {
+  period: BusyPeriod;
+  periodHours: number;
+  /** Suspicious rows inside the period, and in the whole case. */
+  inside: number;
+  total: number;
+  /** Hours from the first to the last suspicious row. */
+  spanHours: number;
+}
+
+/** The contiguous busy hours around the peak hour, before the "is it a burst" tests. */
+function densestHours(events: readonly ForensicEvent[]): Burst | null {
   const { buckets, byIdentity } = hourBuckets(events);
   if (buckets.size === 0) return null;
   const weight = (h: number): number => {
@@ -140,18 +150,54 @@ export function findBusyPeriod(events: readonly ForensicEvent[]): BusyPeriod | n
   for (let h = first; h <= last; h++) inside += buckets.get(h)?.rows ?? 0;
   let total = 0;
   for (const b of buckets.values()) total += b.rows;
-  const spanHours = hours[hours.length - 1] - hours[0] + 1;
-  const periodHours = last - first + 1;
-  if (inside < BUSY_MIN_ROWS || inside === total || periodHours * 2 > spanHours) return null;
   const startMs = first * HOUR_MS;
   const endMs = (last + 1) * HOUR_MS;
   return {
-    startMs,
-    endMs,
-    start: new Date(startMs).toISOString(),
-    end: new Date(endMs).toISOString(),
-    reason: byIdentity ? REASON_BY_IDENTITY : REASON_BY_ROWS,
+    period: {
+      startMs,
+      endMs,
+      start: new Date(startMs).toISOString(),
+      end: new Date(endMs).toISOString(),
+      reason: byIdentity ? REASON_BY_IDENTITY : REASON_BY_ROWS,
+    },
+    periodHours: last - first + 1,
+    inside,
+    total,
+    spanHours: hours[hours.length - 1] - hours[0] + 1,
   };
+}
+
+/** The busiest period of Critical/High/Medium rows, or null when the activity has no clear burst. */
+export function findBusyPeriod(events: readonly ForensicEvent[]): BusyPeriod | null {
+  const b = densestHours(events);
+  if (!b || b.inside < BUSY_MIN_ROWS || b.inside === b.total || b.periodHours * 2 > b.spanHours) return null;
+  return b.period;
+}
+
+/** Hours from the first to the last dated row of any severity. */
+function datedSpanHours(events: readonly ForensicEvent[]): number {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const e of withoutCollectionTimeRows(events)) {
+    const ms = eventMs(e);
+    if (Number.isNaN(ms)) continue;
+    lo = Math.min(lo, ms);
+    hi = Math.max(hi, ms);
+  }
+  return hi < lo ? 0 : Math.floor(hi / HOUR_MS) - Math.floor(lo / HOUR_MS) + 1;
+}
+
+/**
+ * The period whose Medium rows outrank out-of-period Low rows (#4041): the busiest period, or, when
+ * every suspicious row sits in one burst (so findBusyPeriod has nothing to compare it with), that
+ * burst, if the lower-graded rows make the case span at least twice as long. Null otherwise.
+ */
+export function findPriorityWindow(events: readonly ForensicEvent[]): BusyPeriod | null {
+  const busy = findBusyPeriod(events);
+  if (busy) return busy;
+  const b = densestHours(events);
+  if (!b || b.inside < BUSY_MIN_ROWS || b.inside !== b.total) return null;
+  return b.periodHours * 2 <= datedSpanHours(events) ? b.period : null;
 }
 
 /** Whether a row's timestamp falls inside the period. An undated row is never inside. */
@@ -194,9 +240,10 @@ export function busyMediumRows(
   p: BusyPeriod,
   taken: ReadonlySet<string> | ReadonlyMap<string, unknown>,
   rarityOf?: (e: ForensicEvent) => number,
+  inside: (e: ForensicEvent) => boolean = (e) => inBusyPeriod(e, p),
 ): ForensicEvent[] {
   return events
-    .filter((e) => e.severity === "Medium" && !taken.has(e.id) && inBusyPeriod(e, p))
+    .filter((e) => e.severity === "Medium" && !taken.has(e.id) && inside(e))
     .sort(
       (a, b) =>
         Number(isIdentityRow(b)) - Number(isIdentityRow(a)) ||
