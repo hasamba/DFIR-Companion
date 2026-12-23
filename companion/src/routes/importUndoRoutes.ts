@@ -19,6 +19,7 @@ import type { RenameLedger } from "../analysis/hostRenameCarry.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import { rehomeSuperTimeline, type SuperRehomeStore } from "./importSettleRehomeSuper.js";
+import { relabelSuperCopies } from "./importSettleRelabelSuper.js";
 import type { RouteContext } from "./context.js";
 import { CaseFrozenWhileWaitingError, runUnfrozenExclusive } from "./importCaseGuard.js";
 import { clearVeloImportLedger } from "./veloImportLedger.js";
@@ -54,6 +55,7 @@ export function registerImportUndoRoutes(app: Express, ctx: RouteContext): void 
         runStateExclusive: (id, fn) => runUnfrozenExclusive(ctx, id, fn),
         superTimeline: options.superTimelineStore,
         rehomeSuper: superRehomer(options.superTimelineStore),
+        relabelSuper: (id, ledger) => relabelSuperCopies(options.superTimelineStore, id, ledger),
         cloudRecords: options.cloudRecordStore, // #2301: Undo forgets / Redo remembers the import's records
         invalidateVeloLedger: (id) => clearVeloImportLedger(ctx.store, id), // #2700
       };
