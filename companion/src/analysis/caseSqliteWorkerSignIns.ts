@@ -14,20 +14,29 @@
 // proof the ledger committed.
 export const SIGN_IN_BATCH_PREFIX = "signin:";
 
-export const SIGN_IN_WORKER_SOURCE = String.raw`
+export const SIGN_IN_WORKER_SOURCE =
+  "const SIGN_IN_BATCH_LIKE = " +
+  JSON.stringify(SIGN_IN_BATCH_PREFIX + "%") +
+  ";\n" +
+  String.raw`
 const SIGN_IN_HOLDS = "SELECT 1 FROM entities h WHERE h.kind='authObservationHold' AND h.entity_id=e.entity_id";
 
 // The WHERE clause that hides undone sign-ins, and the payload column that answers with the first
 // remaining holder's own copy. A case with nothing undone reads exactly as before.
 function signInVisibility(db) {
-  if (!db.prepare(CLOUD_INACTIVE_BATCHES_SQL + " LIMIT 1").get()) return { where: "", payload: "e.payload" };
-  const live = SIGN_IN_HOLDS +
-    " AND json_extract(h.payload, '$.holdBatch') NOT IN (" + CLOUD_INACTIVE_BATCHES_SQL + ")";
+  // Only a switched-off sign-in batch can hide a row; an undone record-ledger batch alone cannot.
+  const off = db.prepare(CLOUD_INACTIVE_BATCHES_SQL + " AND entity_id LIKE ? LIMIT 1").get(SIGN_IN_BATCH_LIKE);
+  if (!off) return { where: "", payload: "e.payload" };
+  const inactive = " json_extract(h.payload, '$.holdBatch') IN (" + CLOUD_INACTIVE_BATCHES_SQL + ")";
+  // Gathered once per query: only a sign-in with a switched-off holder needs the per-row lookups.
+  const touched = "e.entity_id IN (SELECT h.entity_id FROM entities h " +
+    "WHERE h.kind='authObservationHold' AND" + inactive + ")";
+  const live = SIGN_IN_HOLDS + " AND NOT" + inactive;
   return {
-    where: " AND (NOT EXISTS(" + SIGN_IN_HOLDS + ") OR EXISTS(" + live + "))",
-    payload: "coalesce((SELECT json_extract(x.payload, '$.observation') FROM (" +
+    where: " AND (NOT " + touched + " OR EXISTS(" + live + "))",
+    payload: "(CASE WHEN " + touched + " THEN coalesce((SELECT json_extract(x.payload, '$.observation') FROM (" +
       live.replace("SELECT 1", "SELECT h.payload, h.row_id") +
-      " ORDER BY h.row_id LIMIT 1) x), e.payload)",
+      " ORDER BY h.row_id LIMIT 1) x), e.payload) ELSE e.payload END)",
   };
 }
 

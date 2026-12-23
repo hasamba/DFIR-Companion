@@ -43,20 +43,20 @@ async function harness() {
     (store as unknown as { lastPrunedAtMs: Map<string, number> }).lastPrunedAtMs.clear();
   return { cases, store, records, pipeline, switchUpload, times, repruneNow };
 }
-const up = (id: string) => ({ batch: id, label: `${id}.json` });
+const up = (id: string) => ({ batch: `signin:${id}`, label: `${id}.json` });
 
 describe("sign-in store holds (#4063)", () => {
   it("hides a held sign-in from both readers only when every holder is undone", async () => {
     const h = await harness();
     await h.store.append("c1", [obs(1), obs(2)], up("a"));
     await h.store.append("c1", [obs(2), obs(3)], up("b"));
-    await h.switchUpload("a.json", false);
+    await h.records.setBatchesActive("c1", ["signin:a"], false);
     expect(await h.times()).toEqual([obs(2).timestamp, obs(3).timestamp]);
     const window = await h.store.queryWindow("c1", obs(0).timestamp, { sprayOnly: true });
     expect(window.observations).toHaveLength(2);
-    await h.switchUpload("b.json", false);
+    await h.records.setBatchesActive("c1", ["signin:b"], false);
     expect(await h.times()).toEqual([]);
-    await h.switchUpload("a.json", true);
+    await h.records.setBatchesActive("c1", ["signin:a"], true);
     expect(await h.times()).toEqual([obs(1).timestamp, obs(2).timestamp]);
   });
 
@@ -64,7 +64,7 @@ describe("sign-in store holds (#4063)", () => {
     const h = await harness();
     await h.store.append("c1", [obs(1, { recordId: "r1", locator: "record:0" })], up("a"));
     await h.store.append("c1", [obs(1, { recordId: "r1", locator: "record:9", importBatch: "m2" })], up("b"));
-    await h.switchUpload("a.json", false);
+    await h.records.setBatchesActive("c1", ["signin:a"], false);
     const [left] = (await h.store.queryPage("c1", {})).observations;
     expect([left.locator, left.importBatch]).toEqual(["record:9", "m2"]);
   });
@@ -73,7 +73,7 @@ describe("sign-in store holds (#4063)", () => {
     const h = await harness();
     await h.store.append("c1", [obs(1)]);
     await h.store.append("c1", [obs(1)], up("b"));
-    await h.switchUpload("b.json", false);
+    await h.records.setBatchesActive("c1", ["signin:b"], false);
     expect(await h.times()).toEqual([obs(1).timestamp]);
   });
 
@@ -82,7 +82,7 @@ describe("sign-in store holds (#4063)", () => {
     await h.store.append("c1", [obs(1)], up("a"));
     await h.store.append("c1", [], { ...up("b"), shared: [obs(1), obs(2)] });
     expect(await h.times()).toEqual([obs(1).timestamp]);
-    await h.switchUpload("a.json", false);
+    await h.records.setBatchesActive("c1", ["signin:a"], false);
     expect(await h.times()).toEqual([obs(1).timestamp]);
   });
 
@@ -90,7 +90,7 @@ describe("sign-in store holds (#4063)", () => {
     const h = await harness();
     await h.store.append("c1", [obs(0)], up("a"));
     await h.store.append("c1", [obs((100 * HOUR) / 60_000)], up("late"));
-    await h.switchUpload("late.json", false);
+    await h.records.setBatchesActive("c1", ["signin:late"], false);
     h.repruneNow();
     await h.store.append("c1", [obs((-80 * HOUR) / 60_000)], up("c"));
     h.repruneNow();
@@ -106,7 +106,7 @@ describe("sign-in store holds (#4063)", () => {
     await h.store.append("c1", [obs((200 * HOUR) / 60_000)], up("b"));
     h.repruneNow();
     await h.store.append("c1", [obs(0, { recordId: "r1", locator: "record:9" })], up("c"));
-    await h.switchUpload("c.json", false);
+    await h.records.setBatchesActive("c1", ["signin:c"], false);
     expect(await h.times()).toEqual([obs((200 * HOUR) / 60_000).timestamp]);
   });
 
@@ -114,7 +114,7 @@ describe("sign-in store holds (#4063)", () => {
     const h = await harness();
     await h.store.append("c1", [obs(1, { recordId: "r1", outcome: "interrupted" })], up("a"));
     await h.store.append("c1", [obs(1, { recordId: "r1", account: "user-b@example.com" })], up("b"));
-    await h.switchUpload("a.json", false);
+    await h.records.setBatchesActive("c1", ["signin:a"], false);
     const window = await h.store.queryWindow("c1", obs(0).timestamp, { sprayOnly: true });
     expect(window.observations).toHaveLength(1);
     const page = await h.store.queryPage("c1", { account: "user-b@example.com" });

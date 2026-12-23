@@ -187,7 +187,13 @@ async function rollBackInterrupted(ctx: RouteContext, deps: RowRecoveryDeps): Pr
       // #4063: and the holds of a whole-file import that stopped before its merge.
       const { authObservationStore, stateStore } = ctx.options;
       if (stateStore)
-        await releaseInterruptedSignIns({ opts: { authObservationStore, stateStore } }, listed.caseId);
+        await releaseInterruptedSignIns({ opts: { authObservationStore, stateStore } }, listed.caseId).catch(
+          (err: unknown) =>
+            getServerLogger().warn(
+              `[import] ${listed.caseId}: could not check for sign-ins a restart left: ${errorText(err)}`,
+              { caseId: listed.caseId },
+            ),
+        );
     };
     await runInCaseScope(ctx.store.casesRoot, listed.caseId, run, generationOf(listed)).catch(
       () => undefined,

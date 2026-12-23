@@ -101,4 +101,18 @@ describe("Undo and the sign-in store (#4063)", () => {
     await undoStep(h, "undo");
     expect(await stored(h)).toEqual([]);
   }, 60_000);
+
+  it("the same file imported again after Undo counts its sign-ins again", async () => {
+    const h = await logLedgerApp();
+    const records = takeover();
+    await upload(h, records);
+    const first = await stored(h);
+    await undoStep(h, "undo");
+    expect(await stored(h)).toEqual([]);
+    await upload(h, records);
+    expect(await stored(h)).toEqual(first);
+    expect(await takeoverRow(h)).toBeDefined();
+    await upload(h, [signIn(-60, 0, OTHER)]);
+    expect((await takeoverRow(h)).description).toContain(NOTE);
+  }, 60_000);
 });

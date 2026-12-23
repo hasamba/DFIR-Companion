@@ -2,6 +2,7 @@
 // that fails or is cancelled before its merge leaves no case rows, so it must not keep holding them: a
 // later Undo of the retry would otherwise leave them in use.
 
+import { currentMergeSession } from "../mergeSession.js";
 import { getServerLogger } from "../../logging/serverLogger.js";
 import { signInBatch, type AuthObservationStore } from "../authObservationStore.js";
 import type { ImportContext } from "./importContext.js";
@@ -36,7 +37,11 @@ export async function releaseIfNotLanded(
   }
 }
 
-/** Start-up: whole-file imports a process stop cut off between storing sign-ins and the merge. */
+/**
+ * Confirms or releases every attempt not yet confirmed: at start-up (a process stopped before the
+ * merge), and after a drop batch's held merges (their save may have failed). No import of the case
+ * may be running.
+ */
 export async function releaseInterruptedSignIns(ctx: SignInCase, caseId: string): Promise<void> {
   const pending = (await ctx.opts.authObservationStore?.pending(caseId)) ?? [];
   for (const { batch, label } of pending) await releaseIfNotLanded(ctx, caseId, label, batch);
@@ -50,7 +55,8 @@ export function withSignInAttempt<O extends { idPrefix: string; label: string },
     const batch = signInBatch(opts.idPrefix);
     try {
       const result = await run(ctx, caseId, text, opts, batch);
-      await ctx.opts.authObservationStore?.settle(caseId, batch);
+      // Under a drop batch's merge hold (#3676) the merge is not saved yet: the batch checks it later.
+      if (!currentMergeSession(caseId)) await ctx.opts.authObservationStore?.settle(caseId, batch);
       return result;
     } catch (error) {
       await releaseIfNotLanded(ctx, caseId, opts.label, batch);
