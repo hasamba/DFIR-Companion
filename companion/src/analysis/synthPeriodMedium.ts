@@ -122,13 +122,11 @@ export function seatPeriodMedium(
 
   const earliest = earliestAllowance(events, classOf, shownAs);
   const held = new Set([...commandSeats.map((s) => s.event.id), ...earliest.held]);
-  // An earliest row without a seat takes one first, ahead of the waiting Medium rows.
-  const taken = new Set(earliest.unseated.map(shownAs));
-  const incomingRows: [ForensicEvent, SelectionClass][] = [
-    ...earliest.unseated.map((e): [ForensicEvent, SelectionClass] => [e, "earliest"]),
-    ...waiting
-      .filter((e) => !taken.has(shownAs(e)))
-      .map((e): [ForensicEvent, SelectionClass] => [e, "burst"]),
+  // Earliest rows without a seat go first; each seat is offered to them, then to the Medium rows.
+  const unseated = new Set(earliest.unseated.map(shownAs));
+  const queues: { cls: SelectionClass; rows: ForensicEvent[] }[] = [
+    { cls: "earliest", rows: [...earliest.unseated] },
+    { cls: "burst", rows: waiting.filter((e) => !unseated.has(shownAs(e))) },
   ];
   const rank = (e: ForensicEvent): number => EVICTION_ORDER.indexOf(classOf.get(e.id) as SelectionClass);
   const evictable = events
@@ -151,22 +149,23 @@ export function seatPeriodMedium(
   const operationSeats = [...classOf.values()].filter((c) => c === "operation").length;
   let guarded = operationShare(classOf.size, Number.MAX_SAFE_INTEGER) - operationSeats;
 
-  let next = 0;
   for (const e of evictable) {
-    if (next >= incomingRows.length) break;
-    const [incoming, incomingClass] = incomingRows[next];
-    const added = evidenceKeys(incoming);
+    const open = queues.filter((q) => q.rows.length);
+    if (!open.length) break;
     const keys = evidenceKeys(e);
     // Kept only when the swap would lose evidence: no pin, other seat or the incoming row shows it.
-    if (guarded > 0 && keys.some((k) => seated.get(k) === 1 && !pinned.has(k) && !added.includes(k))) {
+    const loses = (added: readonly string[]): boolean =>
+      keys.some((k) => seated.get(k) === 1 && !pinned.has(k) && !added.includes(k));
+    const queue = open.find((q) => guarded <= 0 || !loses(evidenceKeys(q.rows[0])));
+    if (!queue) {
       guarded--;
       continue;
     }
+    const incoming = queue.rows.shift() as ForensicEvent;
     for (const k of keys) seated.set(k, (seated.get(k) ?? 1) - 1);
-    for (const k of added) seated.set(k, (seated.get(k) ?? 0) + 1);
+    for (const k of evidenceKeys(incoming)) seated.set(k, (seated.get(k) ?? 0) + 1);
     classOf.delete(e.id);
-    classOf.set(incoming.id, incomingClass);
-    next++;
+    classOf.set(incoming.id, queue.cls);
   }
 }
 

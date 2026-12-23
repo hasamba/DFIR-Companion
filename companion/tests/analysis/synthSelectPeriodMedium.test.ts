@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { createHash } from "node:crypto";
-import { selectSynthesisEventsAnnotated } from "../../src/analysis/synthSelect.js";
+import { selectSynthesisEventsAnnotated, type SelectionClass } from "../../src/analysis/synthSelect.js";
+import { seatPeriodMedium } from "../../src/analysis/synthPeriodMedium.js";
 import { findBusyPeriod, findPriorityWindow, inBusyPeriod } from "../../src/analysis/synthBusyPeriod.js";
 import { BUDGET_CLOUD_OPERATION, operationKeys } from "../../src/analysis/synthSelectOperation.js";
 import type { ForensicEvent, Severity } from "../../src/analysis/stateTypes.js";
@@ -143,6 +144,20 @@ describe("Medium rows of the busiest period outrank out-of-period Low rows (#404
     expect(sel.classOf.has("same-op")).toBe(true);
     expect(sel.classOf.has("op-1")).toBe(false);
     expect(count(sel, "bl")).toBe(EARLY_LOWS);
+  });
+
+  // #4052: an earliest row the evidence guard keeps out of a seat must not block a Medium that fits it.
+  it("still gives the seat to a Medium when the earliest row cannot take it", () => {
+    const anchors = rows(38, "ah", 0, 20_000, "High", "vm-app");
+    const medium = cloud("same-op", 10_000, "Medium");
+    const info = cloud("info-op", -70 * HOUR, "Info");
+    const early = ev("early-low", -80 * HOUR, "Low");
+    const classOf = new Map<string, SelectionClass>(anchors.map((e) => [e.id, "anchor"]));
+    classOf.set(info.id, "spread");
+    const window = { startMs: BASE, endMs: BASE + HOUR, start: "", end: "" };
+    seatPeriodMedium([...anchors, medium, info, early], classOf, { priorityWindow: { window } }, []);
+    expect(classOf.get("same-op")).toBe("burst");
+    expect(classOf.has("info-op")).toBe(false);
   });
 
   it("keeps a reserved command seat", () => {
