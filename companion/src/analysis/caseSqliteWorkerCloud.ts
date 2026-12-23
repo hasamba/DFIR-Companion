@@ -130,9 +130,10 @@ function cloudBatchesForLabels(dbPath, labels) {
     return db.prepare(
       "SELECT entity_id FROM entities INDEXED BY entities_host_idx WHERE kind='cloudRecordBatch' " +
       "AND host IN (SELECT value FROM json_each(?)) " +
-      // #4063: an inactive sign-in batch is a dead attempt's; Redo must never switch it back on.
-      "AND NOT (entity_id LIKE ? AND coalesce(json_extract(payload, '$.inactive'), 0)=1) ORDER BY row_id"
-    ).all(JSON.stringify(labels), SIGN_IN_BATCH_LIKE).map((row) => row.entity_id);
+      // #4063, #4084: an inactive batch is a dead or undone attempt's; a new undo step never claims it,
+      // so Redo can never switch it back on.
+      "AND coalesce(json_extract(payload, '$.inactive'), 0)=0 ORDER BY row_id"
+    ).all(JSON.stringify(labels)).map((row) => row.entity_id);
   } finally {
     db.close();
   }
