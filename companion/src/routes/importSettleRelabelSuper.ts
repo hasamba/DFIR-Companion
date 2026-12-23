@@ -5,9 +5,10 @@
 // rows that live only there — and dedups by id, so they kept their old text. They are recomputed
 // from their own rows, like the rename re-home (#1508): caller names stay the raw ids.
 //
-// Only stamped rows: the settle labels a row as it stamps it, so those are the rows that would
-// carry the label had the location been uploaded first. Rows a bulk path appended directly were
-// never labelled, and rewriting them would make a re-collection append them again.
+// Only stamped rows: the settle labels a row as it stamps it, and the batched and streamed imports
+// stamp and label their own (superWriteLabel.ts, #4054), so those are the rows that would carry the
+// label had the location been uploaded first. The label is not part of a row's identity, so a
+// rewrite never makes a re-collection append the row again.
 //
 // Write only: nothing read here reaches the forensic timeline or a model (ARCHITECTURE.md → "The
 // forensic / super-timeline boundary").
