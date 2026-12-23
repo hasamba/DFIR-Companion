@@ -63,7 +63,7 @@ afterEach(async () => {
     for (const { app } of apps) app.locals.captureAnalysis?.dispose();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
-});
+}, POLL_TIMEOUT_MS * 2); // the wait and the removal retries together can pass the default hook timeout
 
 const canSymlink = async (): Promise<boolean> =>
   symlink(join(root, "config"), join(root, "probe")).then(
