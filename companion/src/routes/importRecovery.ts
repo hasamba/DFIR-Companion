@@ -21,6 +21,7 @@ import { isWindowsLogStreamKind } from "./importWindowsLogStream.js";
 import { recordImportRun } from "./importRunRecorder.js";
 import { restatePatternIds } from "./importSettleRestatePatterns.js";
 import { catchUpCallers, catchUpLocations } from "./importNameCatchUp.js";
+import { stampResumedRows } from "./importRowRecovery.js";
 import { namedLocationLedgerChanged } from "../analysis/namedLocations.js";
 import { principalLedgerChanged } from "../analysis/principalNames.js";
 import { nameCallers } from "../analysis/principalNameCarry.js";
@@ -187,6 +188,8 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
 
           // #4051: before the rows are read, so their super-timeline copies are born labelled.
           await catchUpLocations(catchUp, caseId);
+          // #4061: and stamped, before the copies and the tagger read them.
+          await stampResumedRows(catchUp, caseId, parameters.storedName);
           const imported = await options.stateStore.load(job.caseId);
           // #2909: the super-timeline copy and the tagger never see the grade mark; a row marked "held"
           // (a Watson paste's) is never offered to this plain tagger.
