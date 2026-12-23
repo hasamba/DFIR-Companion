@@ -2,6 +2,7 @@ import type { AIProvider, AnalyzeImage, ProviderError } from "../../providers/pr
 import { withTransientRetry } from "./extractionRetry.js";
 import type { CaptureMetadata } from "../../types.js";
 import { chunkToCsvText, parseCsv } from "../csvImport.js";
+import { foldedIntoImported, withAiExtraction, withoutStoredRowUpdates } from "../aiRows.js";
 import { lastImportEventSequence } from "../importResume.js";
 import {
   fingerprintItems,
@@ -149,11 +150,24 @@ export async function analyzeWindow(
       summarizedEventIds(state),
       `s${last.sequenceNumber}`,
     );
-    const next = await ctx.mergeWithAliases(state, tagScreenshotSources(ided, analyzable), {
+    // #4064: after renumbering, an id that still names a stored row is an update of that row.
+    const { delta: allowed, refused } = withoutStoredRowUpdates(ided, state.forensicTimeline, "screenshot");
+    // A count only: the text in a refused row is whatever the model wrote.
+    if (refused)
+      ctx.log.warn(`[extract] ignored ${refused} change(s) to timeline rows screenshots did not create`, {
+        caseId,
+      });
+    const tagged = withAiExtraction(tagScreenshotSources(allowed, analyzable), "screenshot");
+    const next = await ctx.mergeWithAliases(state, tagged, {
       windowSequence: last.sequenceNumber,
       timestamp: last.timestamp,
       sourceScreenshots: analyzable.map((c) => c.screenshotFile),
     });
+    const folded = foldedIntoImported(tagged, next);
+    if (folded)
+      ctx.log.warn(`[extract] ${folded} row(s) matched imported rows and changed none of their content`, {
+        caseId,
+      });
     await ctx.opts.stateStore.save(next);
     ctx.opts.onState?.(next);
     return next;
@@ -448,6 +462,7 @@ async function runBatchedImport<T>(
           // untrusted log/CSV content already has to guard against elsewhere.
           sharingMarking: undefined,
           ...(posture ? { artifactName: posture } : {}),
+          aiExtraction: spec.kind, // #4064
         })),
       };
 

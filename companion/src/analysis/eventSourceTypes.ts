@@ -1,5 +1,6 @@
 // Where a ForensicEvent's record and its time came from. Types only, so stateTypes.ts (the shared
 // layer) can carry the fields without growing past its size limit.
+import type { AiRowFields } from "./aiRowTypes.js";
 import type { FileIdentity } from "./fileIdentity.js";
 import type { TransferVolumeFields } from "./transferVolume.js";
 
@@ -43,4 +44,4 @@ export interface RecordLineageFields {
 
 /** Every optional field group above, as one ForensicEvent extends it. */
 export interface EventSourceFields
-  extends EventTimeBasisFields, FileIdentityFields, RecordLineageFields, TransferVolumeFields {} // #3235 byte counters, importer-only
+  extends AiRowFields, EventTimeBasisFields, FileIdentityFields, RecordLineageFields, TransferVolumeFields {} // #3235 byte counters, importer-only
