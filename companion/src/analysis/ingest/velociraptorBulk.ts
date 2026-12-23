@@ -446,6 +446,7 @@ async function runBulk(
     tagged: 0,
     detections: 0,
     dropped: 0,
+    inNeither: 0,
     belowFloor: 0,
     gateDemoted: 0,
   };
@@ -477,6 +478,7 @@ async function runBulk(
     // #4054: after grading, before either write — both timelines take the same text.
     events = (await sink.openNamedLabel?.(caseId))?.(events) ?? events;
     let kept = 0;
+    let inForensic: ReadonlySet<ForensicEvent> = new Set();
     if (mode === "forensic" && events.length && gate) {
       const room = forensicBudget - totals.forensicKept;
       const shown = await raiseRows(events); // #4029: gate and budget read the grade a label gives the row
@@ -491,12 +493,14 @@ async function runBulk(
         memoryCheck?.(totals.forensicKept + keep.length);
         kept = await sink.appendForensic(caseId, keep);
       }
-      toolStores?.observe(events, new Set(keep.map((e) => ownOf.get(e) ?? e)));
+      inForensic = new Set(keep.map((e) => ownOf.get(e) ?? e));
+      toolStores?.observe(events, inForensic);
     }
     let superAdded = 0;
     const toSuper = events.slice(0, Math.max(0, superBudget - superOffered));
     superOffered += toSuper.length;
     totals.dropped += events.length - toSuper.length;
+    totals.inNeither += events.slice(toSuper.length).filter((e) => !inForensic.has(e)).length;
     if (toSuper.length) {
       // #2816: held at the run's fence, so a rollback finds every row the case had before the run.
       const appended = await sink.appendSuper(caseId, toSuper, sink.commitSuperCap ? run.fence : undefined);

@@ -334,6 +334,9 @@ export function parseSentinelLinux(input: string, opts: SentinelLinuxImportOptio
   const host = dominantHost(b.hosts);
   // Each part was capped alone; re-cap the merged list so the result honours maxEvents (#2108).
   const events = finalize(capEvents([...parts.flatMap((p) => p.events), ...agg.events], capN), host);
+  // The parts recorded their own cuts; this is what the merged list and the VMConnection rows lost.
+  const offered = parts.reduce((n, p) => n + p.events.length, agg.groups);
+  opts.debug?.omitted("over_event_cap", offered - events.length);
   const iocMap = new Map<string, SiemIoc>();
   for (const ioc of [...parts.flatMap((p) => p.iocs), ...sink.values()])
     iocMap.set(`${ioc.type}|${ioc.value}`, ioc);

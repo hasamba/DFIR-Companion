@@ -12,13 +12,17 @@ import { describeFloor } from "./floorNote.js";
 import { noteEmptyImport, noteParsed, abortIfCancelled, mergeAndSaveDelta } from "./importState.js";
 import type { ImportContext } from "./importContext.js";
 
-function transcriptNote(parsed: PsTranscriptParseResult, rawCount: number): string {
+function transcriptNote(
+  parsed: PsTranscriptParseResult,
+  rawCount: number,
+  debug?: ImportDebugRecorder,
+): string {
   return (
     `PowerShell transcript import (${parsed.format}): ${parsed.events.length} event(s) from ` +
     `${parsed.transcripts} transcript(s), ${parsed.total} ${parsed.format === "log-analytics" ? "row(s)" : "file"}` +
     describeFloor(rawCount, parsed.events.length) +
     (parsed.skipped ? `, ${parsed.skipped} row(s) skipped (not a transcript line)` : "") +
-    overCapNote(parsed) +
+    overCapNote(parsed, debug) +
     (parsed.outputOmitted
       ? `, ${parsed.outputOmitted} distinct output line(s) over the per-transcript limit not kept`
       : "") +
@@ -64,7 +68,7 @@ export async function importPsTranscript(
     })),
     threadsOpened: [],
     threadsClosed: [],
-    timelineNote: transcriptNote(parsed, parsedRaw.events.length),
+    timelineNote: transcriptNote(parsed, parsedRaw.events.length, opts.debug),
     summary: "",
   });
 

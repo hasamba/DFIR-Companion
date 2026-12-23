@@ -242,7 +242,7 @@ export function importActivityEntry(
   return {
     category: "import",
     action: "import",
-    detail: `${o.source} — ${body}${cancel}`,
+    detail: `${o.source} — ${body}${cutAtLimitClause(o.counts?.cutAtLimit)}${cancel}`,
     outcome: o.ok ? "success" : "error",
   };
 }

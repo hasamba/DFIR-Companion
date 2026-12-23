@@ -94,7 +94,7 @@ export async function settleStreamedImport(
     counts.addedIocs = iDiff.added.length;
     const changed = tDiff.added.length || iDiff.added.length || tDiff.removed.length || iDiff.removed.length;
     const batchedDropped = args.superEvictions?.plus(undefined)?.count; // the runs' own, not the settle's
-    if ((changed || batchedDropped) && options.importMetaStore) {
+    if ((changed || cutAtLimit || batchedDropped) && options.importMetaStore) {
       await options.importMetaStore.record(args.caseId, {
         kind: args.kind,
         file: args.storedName,

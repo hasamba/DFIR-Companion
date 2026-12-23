@@ -175,11 +175,16 @@ export interface ImportRecord {
   cutAtLimit?: number; // rows the import row limit cut (cutAtLimitFromDebug)
 }
 
-/** Rows the import row limit cut, as the importer counted them; undefined when none were. */
+/**
+ * Rows the import row limit cut and NEITHER timeline holds; undefined when none were. An importer that
+ * still wrote some of its cut rows to the super-timeline observes them as `over_cap_in_super`.
+ */
 export function cutAtLimitFromDebug(
   debug: Pick<ImportDebugRecorder, "summary"> | undefined,
 ): number | undefined {
-  return debug?.summary().omitted.over_event_cap || undefined;
+  if (!debug) return undefined;
+  const { omitted, observations } = debug.summary();
+  return Math.max(0, (omitted.over_event_cap ?? 0) - (observations.over_cap_in_super ?? 0)) || undefined;
 }
 
 /**

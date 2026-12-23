@@ -99,7 +99,7 @@ export async function importSnort(
     timelineNote:
       `Snort import (${parsed.format}): ${parsed.events.length} alert(s) from ${parsed.total} line(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       clauses,
     summary: "",
   };

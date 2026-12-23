@@ -131,7 +131,7 @@ async function importMdeHuntingRows(
     timelineNote:
       `Defender advanced hunting import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length + derived.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       (dedupNote ? `, ${dedupNote}` : "") +
       (retentionNote ? `; ${retentionNote}` : "") +

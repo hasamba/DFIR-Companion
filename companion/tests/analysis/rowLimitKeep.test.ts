@@ -86,6 +86,20 @@ describe("which rows survive the import row limit", () => {
     expect(names(rows, 2)).toEqual(["a", "undated alert"]);
   });
 
+  it("anchors a grouped High row on the time it was High, not on the group's first, harmless time", () => {
+    const grouped = (severity: Severity, timestamp: string): MappedEvent => ({
+      ...row(`grouped ${severity}`, severity, timestamp),
+      aggKey: "grouped",
+    });
+    const rows = [
+      grouped("Low", day(1, 8)),
+      grouped("High", day(1, 20)),
+      row("beside the harmless one", "Low", day(1, 9)),
+      row("beside the alert", "Low", day(1, 21)),
+    ];
+    expect(names(rows, 2)).toEqual(["beside the alert", "grouped High"]);
+  });
+
   it("cuts a joined list the same way", () => {
     const rows = [row("day1", "Low", day(1)), row("near", "Low", day(20, 1)), row("alert", "High", day(20))];
     const { events } = aggregateEvents(rows, { maxEvents: 10 });

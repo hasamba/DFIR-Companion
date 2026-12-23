@@ -314,6 +314,7 @@ export async function persistPlasoParsed(
     importedAt: string;
     minSeverity?: Severity;
     onProgress?: (done: number, total: number) => void;
+    debug?: ImportDebugRecorder;
     signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
   },
 ): Promise<InvestigationState> {
@@ -335,7 +336,7 @@ export async function persistPlasoParsed(
     timelineNote:
       `Plaso import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       undatedTimeNote(parsedRaw.undatedTimes),
     summary: "",

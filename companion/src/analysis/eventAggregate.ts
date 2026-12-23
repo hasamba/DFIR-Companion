@@ -37,11 +37,16 @@ export function maxEventsDefault(): number {
 // How far each event is, in time, from the nearest High or Critical event of the same list. With no
 // dated one there is nothing to be near, so every distance is 0 and the older tie-breaks decide. An
 // undated event is -1, ahead of every distance: an importer's own summary row (an overflow count, a
-// skipped-file note) carries no time and must survive the cut.
-function distanceToAlerts(events: readonly SiemEvent[]): (e: SiemEvent) => number {
+// skipped-file note) carries no time and must survive the cut. `alertTimes` names when a counted row
+// WAS High, since its own start may be an earlier, harmless repeat.
+function distanceToAlerts(
+  events: readonly SiemEvent[],
+  alertTimes?: ReadonlyMap<SiemEvent, readonly string[]>,
+): (e: SiemEvent) => number {
   const alerts = events
     .filter((e) => SEVERITY_RANK[e.severity] <= SEVERITY_RANK.High)
-    .map((e) => Date.parse(e.timestamp))
+    .flatMap((e) => alertTimes?.get(e) ?? [e.timestamp])
+    .map((t) => Date.parse(t))
     .filter(Number.isFinite)
     .sort((a, b) => a - b);
   if (!alerts.length) return () => 0;
@@ -73,8 +78,9 @@ function distanceToAlerts(events: readonly SiemEvent[]): (e: SiemEvent) => numbe
 function keepComparator(
   events: readonly SiemEvent[],
   ordinal: (e: SiemEvent) => number,
+  alertTimes?: ReadonlyMap<SiemEvent, readonly string[]>,
 ): (a: SiemEvent, b: SiemEvent) => number {
-  const distance = distanceToAlerts(events);
+  const distance = distanceToAlerts(events, alertTimes);
   return (a, b) =>
     SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
     (b.count ?? 1) - (a.count ?? 1) ||
@@ -243,6 +249,13 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
   const byKey = new Map<string, SiemEvent>();
   const order: string[] = [];
   const firstOrdinal = new Map<SiemEvent, number>();
+  // When each High or Critical group was High: its first and last such time (distanceToAlerts).
+  const alertTimes = new Map<SiemEvent, [string, string]>();
+  const noteAlertTime = (e: SiemEvent, m: MappedEvent): void => {
+    if (!m.timestamp || SEVERITY_RANK[m.severity] > SEVERITY_RANK.High) return;
+    const [first, last] = alertTimes.get(e) ?? [m.timestamp, m.timestamp];
+    alertTimes.set(e, [m.timestamp < first ? m.timestamp : first, m.timestamp > last ? m.timestamp : last]);
+  };
   let arrivals = 0;
   // The case's own DFIR infrastructure, read once per aggregator (collectorDeployment.ts, #1460).
   const collector = loadCollectorInfrastructure();
@@ -261,6 +274,7 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
       const existing = byKey.get(key);
       if (existing) {
         existing.count = (existing.count ?? 1) + 1;
+        noteAlertTime(existing, m);
         if (ordinal < firstOrdinal.get(existing)!) firstOrdinal.set(existing, ordinal);
         // STICKY, unlike every identity field below: a collapsed group whose rows disagree about
         // whether the year was recorded is ambiguous as a whole, so one year-less row makes the
@@ -338,6 +352,7 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
         carryNoteMark(m, e); // a second aggregation must not rewrite this row's own notes
         noteMember(e, key, m, opts.provenance);
         firstOrdinal.set(e, ordinal);
+        noteAlertTime(e, m);
         byKey.set(key, e);
         order.push(key);
       }
@@ -364,7 +379,7 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
       // keeps the incident window, not the oldest rows (#1995). An undated row keeps its old place:
       // the importers' own summary rows (an overflow count, a skipped-file note) carry no time and
       // must survive the cut. The kept rows are still returned in the order above.
-      const byKeep = keepComparator(events, (e) => firstOrdinal.get(e)!);
+      const byKeep = keepComparator(events, (e) => firstOrdinal.get(e)!, alertTimes);
       return { events: events.sort(byKeep).slice(0, maxEvents).sort(byOrder), groups };
     },
   };

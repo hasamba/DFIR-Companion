@@ -81,7 +81,7 @@ export async function importGraphActivity(
     timelineNote:
       `Microsoft Graph activity import: ${parsed.events.length} event(s) from ${parsed.total} request record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       (extra ? `, ${extra}` : "") +
       (dedupNote ? `, ${dedupNote}` : "") +

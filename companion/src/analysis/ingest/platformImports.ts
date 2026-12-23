@@ -98,7 +98,7 @@ export async function commitSiemParsed(
     timelineNote:
       `SIEM import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
       (parsed.clockDisputed ? `; ${clockDisputeText(parsed.clockDisputed)}` : "") + // #2089
       undatedTimeNote(parsed.undatedTimes), // #3858
@@ -290,7 +290,7 @@ export async function importMemory(
       (parsed.injected > 0 ? `, ${parsed.injected} injected-code hit(s)` : "") +
       (parsed.connections > 0 ? `, ${parsed.connections} connection(s)` : "") +
       (parsed.yaraHits ? `, ${parsed.yaraHits} YARA hit(s)` : "") +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       (parsed.truncated?.length ? ` — ${intactTruncationNote(parsed.truncated)}` : "") +
       // The export's shape — zero rows, an unread layout, diagnostic-looking text — never grades
@@ -497,7 +497,7 @@ export async function importWazuh(
     timelineNote:
       `Wazuh import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
       clauses,
@@ -545,7 +545,7 @@ export async function importYara(
       `YARA import: ${parsed.events.length} match event(s) from ${parsed.total} match(es)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       `, ${parsed.iocs.length} IOC(s)` +
-      overCapNote(parsed),
+      overCapNote(parsed, opts.debug),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);
@@ -672,7 +672,7 @@ export async function commitEvtxXmlParsed(
     timelineNote:
       `Windows Event Log (XML) import: ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
       (parsed.clockDisputed ? `; ${clockDisputeText(parsed.clockDisputed)}` : "") + // #2089
       undatedTimeNote(parsed.undatedTimes), // #3858

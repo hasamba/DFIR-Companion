@@ -85,7 +85,7 @@ export async function importBashHistory(
     timelineNote:
       `Shell history import${user ? ` (${user})` : ""}: ${parsed.events.length} command(s) from ${parsed.total} line(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed),
+      overCapNote(parsed, opts.debug),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);
@@ -165,7 +165,7 @@ export async function importCombinedLog(
     timelineNote:
       `Web/proxy access-log import (${parsed.format}): ${parsed.events.length} request(s) from ${parsed.total} line(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       sigmaImportNote(sigma, parsedRaw.sigmaRowsMatched) +
       (parsedRaw.sigmaPack
         ? ` (${parsedRaw.sigmaPack.sourceId === "web-proxy" ? "proxy" : "web server"} rules — ${parsedRaw.sigmaPack.reason})`
@@ -233,7 +233,7 @@ export async function importCiscoAsa(
     timelineNote:
       `Cisco ASA import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} line(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       (dedupNote ? `, ${dedupNote}` : "") +
       (overlapNote ? `; ${overlapNote}` : ""),
     summary: "",
@@ -319,7 +319,7 @@ export async function importSyslog(
     timelineNote:
       `Syslog import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} line(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       (dedupNote ? `, ${dedupNote}` : "") +
       (overlapNote ? `; ${overlapNote}` : ""),
     summary: "",
@@ -438,7 +438,7 @@ export async function importAuditd(
     timelineNote:
       `auditd import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
       clauses,
@@ -493,7 +493,7 @@ export async function importJournald(
     timelineNote:
       `journald import: ${parsed.events.length} event(s) from ${parsed.total} entr(y/ies)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
       clauses,
@@ -553,7 +553,7 @@ export async function importSysdig(
       `sysdig/Falco import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.alerts > 0 ? `, ${parsed.alerts} Falco alert(s)` : "") +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
       clauses,

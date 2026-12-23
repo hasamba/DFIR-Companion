@@ -178,6 +178,7 @@ async function commitAzureTraffic(
   const { result, dedupNote } = finishLedgerPlan(plan, opts.debug);
   const body = deltaBody(parsed, opts.idPrefix);
   const overflow = await writeOverflow(ctx, caseId, parsedRaw, body, opts);
+  if (overflow?.retained) opts.debug?.observed("over_cap_in_super", overflow.retained);
   const detail = detailOf(parsed, overflow);
   if (
     parsed.events.length === 0 &&

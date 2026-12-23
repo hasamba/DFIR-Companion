@@ -89,7 +89,7 @@ async function importEcarRows(
     timelineNote:
       `ECAR import (${parsed.format}): ${parsed.kept} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length + crossRows.length, parsed.events.length) +
-      overCapNote(parsed) +
+      overCapNote(parsed, opts.debug) +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
       (retentionNote ? `; ${retentionNote}` : "") +
       (cutNote ? `; ${cutNote}` : ""),

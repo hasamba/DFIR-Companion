@@ -240,7 +240,9 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
           : undefined;
         addedEvents = tDiff.added.length;
         addedIocs = iDiff.added.length;
-        counts = countsFromSettled(settled ?? diffs); // #2978: the "import finished" message
+        const cutAtLimit = cutAtLimitFromDebug(debug);
+        // #2978: the "import finished" message
+        counts = { ...countsFromSettled(settled ?? diffs), ...(cutAtLimit ? { cutAtLimit } : {}) };
         // settle logs its own done line; this branch bypassed it (#1438).
         if (superOnly)
           getServerLogger().info(
@@ -256,7 +258,7 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
           );
         // Rows the cap dropped are recorded also when the import kept nothing forensic (#2816).
         const changed = addedEvents || addedIocs || tDiff.removed.length || iDiff.removed.length;
-        if ((changed || superTimelineEvicted?.count) && options.importMetaStore) {
+        if ((changed || cutAtLimit || superTimelineEvicted?.count) && options.importMetaStore) {
           await options.importMetaStore.record(caseId, {
             kind: "velociraptor",
             file: storedName,
@@ -271,7 +273,7 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
               : { superTimelineAvailable: false }),
             superTimelineEvicted,
             iocsDiff: iDiff,
-            cutAtLimit: cutAtLimitFromDebug(debug),
+            cutAtLimit,
           });
           options.onImportMeta?.(caseId);
         }
@@ -633,10 +635,12 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
             const { timelineDiff: tDiff, iocsDiff: iDiff } = settled;
             addedEvents = tDiff.added.length;
             addedIocs = iDiff.added.length;
-            counts = countsFromSettled(settled); // #2978
+            const cutAtLimit = importedKinds.reduce((n, k) => n + (cutAtLimitFromDebug(k.debug) ?? 0), 0);
+            counts = { ...countsFromSettled(settled), ...(cutAtLimit ? { cutAtLimit } : {}) }; // #2978
             // Rows a batched run's cap passes dropped are recorded also when nothing forensic changed.
             const changed = addedEvents || addedIocs || tDiff.removed.length || iDiff.removed.length;
-            if ((changed || capDropped.plus(undefined)?.count) && options.importMetaStore && lastStoredName) {
+            const told = changed || cutAtLimit || capDropped.plus(undefined)?.count;
+            if (told && options.importMetaStore && lastStoredName) {
               await options.importMetaStore.record(caseId, {
                 kind: "velociraptor",
                 file: lastStoredName,
@@ -645,7 +649,7 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
                 superTimelineAvailable: settled.superTimelineAvailable, // #3045
                 superTimelineEvicted: capDropped.plus(settled.superTimelineEvicted),
                 iocsDiff: iDiff,
-                cutAtLimit: importedKinds.reduce((n, k) => n + (cutAtLimitFromDebug(k.debug) ?? 0), 0),
+                cutAtLimit,
               });
               options.onImportMeta?.(caseId);
             }
