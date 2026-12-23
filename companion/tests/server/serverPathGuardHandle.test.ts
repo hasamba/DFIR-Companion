@@ -23,6 +23,8 @@ import { createApp, buildRuntimePipeline } from "../../src/server.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { openImportPath } from "../../src/routes/serverPathGuard.js";
 import { confirmedPath, openedPath } from "../../src/storage/handlePath.js";
+import { JobManager } from "../../src/analysis/jobManager.js";
+import { pollFor, POLL_TIMEOUT_MS } from "../helpers/poll.js";
 
 // #1834: the guard opens the file and judges the OPEN handle; the route reads only that handle.
 // These cases use the real filesystem, no mocks: a swap after the open, a hardlink alias of a case
@@ -32,6 +34,11 @@ const BENIGN = "benign evidence line\n";
 let root: string;
 let store: CaseStore;
 const savedEnvFile = process.env.DFIR_ENV_FILE;
+let started: Array<{ app: ReturnType<typeof createApp>; jobs: JobManager }> = [];
+
+/** /import-file answers 202 and imports afterwards: the job ends when those case writes are done. */
+const importDone = (jobs: JobManager) =>
+  pollFor("the background import finishing", async () => !jobs.hasActive("c1", "import") || undefined);
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "dfir-path-handle-"));
@@ -46,8 +53,17 @@ beforeEach(async () => {
 afterEach(async () => {
   if (savedEnvFile === undefined) delete process.env.DFIR_ENV_FILE;
   else process.env.DFIR_ENV_FILE = savedEnvFile;
-  await rm(root, { recursive: true, force: true });
-});
+  const apps = started;
+  started = [];
+  try {
+    // #4074: also reached when an assertion failed with the import still writing into the case.
+    await Promise.all(apps.map(({ jobs }) => importDone(jobs)));
+  } finally {
+    // Cancel the pending post-import check, as server shutdown does; retry what its tail still writes.
+    for (const { app } of apps) app.locals.captureAnalysis?.dispose();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+}, POLL_TIMEOUT_MS * 2); // the wait and the removal retries together can pass the default hook timeout
 
 const canSymlink = async (): Promise<boolean> =>
   symlink(join(root, "config"), join(root, "probe")).then(
@@ -167,26 +183,40 @@ describe("routes read the judged handle and close it (#1834)", () => {
       store,
       imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
     });
-    return createApp(store, { pipeline, stateStore, custodyStore: new CustodyStore(store) });
+    const jobs = new JobManager();
+    const custodyStore = new CustodyStore(store);
+    const built = createApp(store, { pipeline, stateStore, custodyStore, jobManager: jobs });
+    started.push({ app: built, jobs });
+    return built;
   }
 
-  it("/import-file copies the file byte for byte and releases the descriptor", async () => {
-    const evidence = join(root, "thor.jsonl");
-    const line = JSON.stringify({
-      time: "2026-05-16T08:00:00Z",
-      hostname: "WS1",
-      level: "Warning",
-      module: "Filescan",
-      message: "x",
-    });
-    await writeFile(evidence, line + "\n");
-    const res = await request(app()).post("/cases/c1/import-file").send({ path: evidence });
-    expect(res.status, JSON.stringify(res.body)).toBe(202);
-    const [stored] = await readdir(store.importsDir("c1"));
-    expect(await readFile(join(store.importsDir("c1"), stored), "utf8")).toBe(line + "\n");
-    await new Promise((r) => setTimeout(r, 50));
-    expect(await fdsOn(await realpath(evidence))).toBe(0);
-  });
+  // The timeout is above the sum of the two polls.
+  it(
+    "/import-file copies the file byte for byte and releases the descriptor",
+    async () => {
+      const evidence = join(root, "thor.jsonl");
+      const line = JSON.stringify({
+        time: "2026-05-16T08:00:00Z",
+        hostname: "WS1",
+        level: "Warning",
+        module: "Filescan",
+        message: "x",
+      });
+      await writeFile(evidence, line + "\n");
+      const server = app();
+      const res = await request(server).post("/cases/c1/import-file").send({ path: evidence });
+      expect(res.status, JSON.stringify(res.body)).toBe(202);
+      const [stored] = await readdir(store.importsDir("c1"));
+      expect(await readFile(join(store.importsDir("c1"), stored), "utf8")).toBe(line + "\n");
+      const { jobs } = started[0];
+      await importDone(jobs);
+      expect(jobs.list("c1").map((j) => j.status)).toEqual(["succeeded"]);
+      // The judged handle closes with the response, not with the job.
+      const real = await realpath(evidence);
+      await pollFor("the evidence descriptor closing", async () => (await fdsOn(real)) === 0 || undefined);
+    },
+    POLL_TIMEOUT_MS * 3,
+  );
 
   it("/import-file and POST /custody name a hardlink alias as a refusal", async () => {
     const alias = join(root, "alias.json");
