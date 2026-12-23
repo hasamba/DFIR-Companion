@@ -11,7 +11,7 @@ import { keepAnalystEdits } from "./importUndoKeepAnalyst.js";
 import { carryHostRenames, renameLedgerChanged, type RenameLedger } from "./hostRenameCarry.js";
 import { principalLedgerChanged } from "./principalNames.js";
 import { nameCallers } from "./principalNameCarry.js";
-import { namedLocationLedgerChanged } from "./namedLocations.js";
+import { namedLocationLedgerChanged, type NamedLocationLedger } from "./namedLocations.js";
 import { labelNamedAddresses } from "./namedLocationCarry.js";
 import { isPatternRowId, planPatternRestate } from "./patternRowRestate.js";
 
@@ -470,6 +470,11 @@ export interface UndoStepDeps {
    * full scan). Absent: the super-timeline keeps the host names it had.
    */
   rehomeSuper?: (caseId: string, ledger: RenameLedger) => Promise<number>;
+  /**
+   * Relabels the super-timeline against the named locations a step restored (#4049), when the step
+   * changed them; same timing as rehomeSuper. Returns true when rows may have changed. Never throws.
+   */
+  relabelSuper?: (caseId: string, ledger: NamedLocationLedger) => Promise<boolean>;
   /** The cloud-record ledger (#2301), typed by the one method a step uses. Absent: ledger untouched. */
   cloudRecords?: { setBatchesActive(caseId: string, batches: string[], active: boolean): Promise<void> };
   /**
@@ -506,6 +511,7 @@ export async function runUndoStep(
   let batchesFlipped: { batches: string[]; active: boolean } | undefined;
   let stateBefore: InvestigationState | null = null;
   let renamedSuper = false;
+  let relabelledSuper = false;
   const flipBatches = async (flip: { batches: string[]; active: boolean }): Promise<void> => {
     batchesFlipped = flip; // set first: a partial write is rolled back as well
     await deps.cloudRecords!.setBatchesActive(caseId, flip.batches, flip.active);
@@ -585,9 +591,15 @@ export async function runUndoStep(
     });
     if (stateBefore && next && deps.rehomeSuper && renameLedgerChanged(stateBefore, next))
       renamedSuper = await rehomeSuperQuietly(deps.rehomeSuper, caseId, next);
+    if (stateBefore && next && deps.relabelSuper && namedLocationLedgerChanged(stateBefore, next))
+      relabelledSuper = await deps.relabelSuper(caseId, next);
     return stepped;
   });
-  return { summary, next, superChanged: superWritten !== undefined || restated || renamedSuper };
+  return {
+    summary,
+    next,
+    superChanged: superWritten !== undefined || restated || renamedSuper || relabelledSuper,
+  };
 }
 
 // The derived sign-in rows a step brought back or rewrote (#4043).
