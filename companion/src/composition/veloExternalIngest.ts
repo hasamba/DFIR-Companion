@@ -29,6 +29,7 @@ import { bulkPathApplies, runVelociraptorBulk } from "../analysis/ingest/velocir
 import { fileRowSource } from "../analysis/ingest/velociraptorFileImport.js";
 import { probeNdjsonFileHead, UTF16_REFUSAL } from "../analysis/velociraptorFileRowStream.js";
 import { applySeverityFloor } from "../analysis/severityFloor.js";
+import { networkFields, stampAndLabelForWrite } from "../analysis/superWriteLabel.js";
 import { settleImportOrRecover } from "../routes/importRowRecovery.js";
 import { createSuperEvictionTally, type SuperEviction } from "../analysis/superTimelineStore.js";
 import { diffTimeline, type TimelineDiff } from "../analysis/timelineDiff.js";
@@ -407,8 +408,10 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
           ...(e.sha256 ? { sha256: e.sha256 } : {}),
           ...(e.md5 ? { md5: e.md5 } : {}),
           ...(e.fileIdentity ? { fileIdentity: e.fileIdentity } : {}), // the Amcache SHA1 + size, Autoruns signer (#2731)
+          ...networkFields(e), // the addresses the named-location label reads (#4066)
         }));
-        const superAdded = await options.superTimelineStore.append(caseId, events);
+        const rows = await stampAndLabelForWrite(events, options.stateStore, caseId, importedAt); // #4066
+        const superAdded = await options.superTimelineStore.append(caseId, rows);
         getServerLogger().info(`[import] ${caseId} ${storedName}: done — super +${superAdded} (super-only)`, {
           caseId,
         });
