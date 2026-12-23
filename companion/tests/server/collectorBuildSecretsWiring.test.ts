@@ -23,10 +23,17 @@ import { pollFor } from "../helpers/poll.js";
 const BUILD_ID = "abcdef01-2345-4678-9abc-def012345678";
 const roots: string[] = [];
 const jobManagers: Array<{ ready(): Promise<void> }> = [];
+const apps: Array<ReturnType<typeof createApp>> = [];
 
 afterAll(async () => {
   await Promise.allSettled(jobManagers.map((jobs) => jobs.ready()));
-  for (const r of roots) await rm(r, { recursive: true, force: true });
+  // Cancel the pending post-import check, as server shutdown does.
+  for (const app of apps) app.locals.captureAnalysis?.dispose();
+  // #4057: background work can still have the case database open for a moment, and Windows refuses
+  // to unlink an open file (EBUSY) — retry. Every root is attempted even if one of them fails.
+  await Promise.all(
+    roots.map((r) => rm(r, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })),
+  );
 });
 
 async function makeApp() {
@@ -52,6 +59,7 @@ async function makeApp() {
     imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
   });
   const app = createApp(rt.store, { ...options, pipeline });
+  apps.push(app);
   return { app, rt, options };
 }
 
