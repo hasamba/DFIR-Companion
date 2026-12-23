@@ -477,7 +477,7 @@ export interface DnsVariantKeeper<T extends DnsVariantRow> {
  */
 export function boundDnsVariants<T extends DnsVariantRow>(
   mapped: T[],
-  sink: Map<string, { sourceAggKeys?: string[] }>,
+  sink: Map<string, { sourceAggKeys?: readonly string[] }>,
   keeper?: DnsVariantKeeper<T>,
 ): void {
   const seen = new Map<string, Set<string>>();
@@ -525,7 +525,7 @@ export function boundDnsVariants<T extends DnsVariantRow>(
  * `siemDnsConnJoin.ts` links each DNS row's own IOCs once its key is final (#1642).
  */
 export function rewriteAggKeySink(
-  sink: Map<string, { sourceAggKeys?: string[] }>,
+  sink: Map<string, { sourceAggKeys?: readonly string[] }>,
   rewritten: Map<string, string>,
 ): void {
   if (!rewritten.size) return;
