@@ -152,10 +152,14 @@ function cloudBatchesSetInactive(dbPath, batches, inactive) {
   if (!existsSync(dbPath) || !Array.isArray(batches) || !batches.length) return 0;
   const db = openDatabase(dbPath);
   try {
-    return withTransaction(db, () => Number(db.prepare(
-      "UPDATE entities SET payload=json_set(payload, '$.inactive', json(?)) WHERE kind='cloudRecordBatch' " +
-      "AND entity_id IN (SELECT value FROM json_each(?))"
-    ).run(inactive ? "true" : "false", JSON.stringify(batches)).changes || 0));
+    return withTransaction(db, () => {
+      const changed = Number(db.prepare(
+        "UPDATE entities SET payload=json_set(payload, '$.inactive', json(?)) WHERE kind='cloudRecordBatch' " +
+        "AND entity_id IN (SELECT value FROM json_each(?))"
+      ).run(inactive ? "true" : "false", JSON.stringify(batches)).changes || 0);
+      signInWindowAfterSwitch(db, batches);
+      return changed;
+    });
   } finally {
     db.close();
   }

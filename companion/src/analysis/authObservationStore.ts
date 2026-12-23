@@ -110,17 +110,17 @@ export interface AuthObservationQuery {
 }
 
 // Measured in EVIDENCE time (#2301): rows older than the newest stored observation minus this span
-// are pruned. Never the wall clock — an export of last year's activity is evidence, not stale.
+// are pruned: set aside where no reader sees them, never deleted (#4070), so Undo of a later-dated
+// upload brings them back. Never the wall clock — an export of last year's activity is evidence.
 export const DEFAULT_AUTH_OBSERVATION_RETENTION_HOURS = 168; // 7 days
 // Bounds one query's memory. Matches SuperTimelineStore's own retention-cap order of magnitude
 // (DEFAULT_SUPER_MAX = 100_000) rather than a narrower figure, since a real tenant can produce
 // tens of thousands of sign-in records inside a 7-day window on its own.
 export const AUTH_OBSERVATION_QUERY_MAX = 100_000;
-const KIND = "authObservation";
 // hasEntityIds builds one JSON array for its whole `ids` list — chunked so one M365 export with
 // hundreds of thousands of candidates never builds a single multi-hundred-thousand-entry array.
 const APPEND_CHUNK_SIZE = 5_000;
-// A prune DELETE runs at most this often per case, not on every append, so a long-running case's
+// A prune runs at most this often per case, not on every append, so a long-running case's
 // steady trickle of imports never pays a prune-transaction cost on each one.
 const PRUNE_THROTTLE_MS = 60 * 60 * 1000;
 
@@ -169,7 +169,6 @@ export class AuthObservationStore {
       await caseSqliteWorker.request<number>({
         op: "pruneEntitiesBeforeNewest",
         dbPath,
-        kind: KIND,
         spanMs: this.retentionHoursValue * 3_600_000,
       });
     } catch (err) {

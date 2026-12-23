@@ -115,6 +115,10 @@ export async function importHasLedgerBatches(
   }
 }
 
+// #4071: batches of a failed import whose switch-off did not save, per case database. No read of the
+// ledger is trusted until it does (classify). Module-level: every CloudRecordStore of the process.
+const unforgotten = new Map<string, Set<string>>();
+
 export class CloudRecordStore {
   constructor(private readonly cases: CaseStore) {}
 
@@ -143,6 +147,39 @@ export class CloudRecordStore {
       batches,
       inactive: !active,
     });
+  }
+
+  /**
+   * Switches off the batches a failed or cancelled import committed, so its records are not "seen"
+   * (#4071). When that does not save, the batches are remembered and it rejects.
+   */
+  async forgetFailedAttempt(caseId: string, batches: string[]): Promise<void> {
+    const dbPath = this.databasePath(caseId);
+    try {
+      await this.setBatchesActive(caseId, batches, false);
+    } catch (err) {
+      unforgotten.set(dbPath, new Set([...(unforgotten.get(dbPath) ?? []), ...batches]));
+      throw err;
+    }
+  }
+
+  // Before a ledger read: tries the switch-offs that did not save. Refuses the import when they still
+  // do not, because the read would drop records the case has no rows for as duplicates.
+  private async forgetLeftovers(caseId: string): Promise<void> {
+    const dbPath = this.databasePath(caseId);
+    const batches = unforgotten.get(dbPath);
+    if (!batches) return;
+    try {
+      await this.setBatchesActive(caseId, [...batches], false);
+    } catch (err) {
+      throw new Error(
+        "An earlier import of this case failed and its records are still on the duplicate list; " +
+          `removing them failed again (${(err as Error)?.message ?? String(err)}). Nothing was imported. ` +
+          "Fix the cause (for example a full disk) and import again.",
+        { cause: err },
+      );
+    }
+    unforgotten.delete(dbPath);
   }
 
   /**
@@ -196,6 +233,7 @@ export class CloudRecordStore {
     pending?: ReadonlyMap<string, ReadonlySet<string>>,
   ): Promise<RecordVerdicts> {
     if (!identities.length) return { verdicts: [], duplicates: 0, conflicts: 0 };
+    await this.forgetLeftovers(caseId);
     const known = await this.knownHashes(
       caseId,
       identities.map((i) => i.key),

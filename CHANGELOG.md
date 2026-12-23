@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A failed large cloud import no longer hides its records** — if removing its records from the duplicate list also fails (a full disk), the analyst is told, the next start cleans it up, and a re-import never skips them silently (closes #4071)
 - **Named locations on every super-timeline row** — small super-only Velociraptor imports and Azure traffic over-cap groups now carry the location label, so a search for the location finds them (closes #4066)
 - **AI cannot rewrite imported evidence** — screenshot extraction and the MCP agent no longer change imported timeline rows (closes #4064)
 - **AI readings named on raised rows** — an imported row a rule raised or paired only because of an AI-read row now says so, in both timelines (closes #4077)
@@ -39,7 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Flaky cloud collection resume test** — the test waits for the first job to end before it resumes (closes #4013)
 - **Routine VM extension completions** — a completion record takes the grade of its own operation's start record instead of always Medium; a failed one keeps its own row in the AI prompt (closes #4014)
 - **Defender for Cloud alerts keep their name and VM** — Azure Activity Log alert rows import as their own High or Medium events, and a rejected Run Command keeps its script text (closes #4006)
+- **Undo brings back older sign-ins** — sign-ins that a later-dated upload pushed out of the 7-day matching window return when that upload is undone (closes #4070)
 
+- **Resumed imports grade like normal ones** — an import resumed after a restart now applies the build-time, lab-setup and Defender start-up caps, the look-alike account flag, deletion-handle grading and the hunt summary (closes #4072)
 ### Added
 - **Attacker addresses raise their events** — label an IP address attacker and its Low and Medium events become High, in existing and later imports; removing the label gives each event its own grade back; the dashboard asks before a large change and badges raised events (closes #4029)
 - **Entra ID Protection risk in findings** — Microsoft-Extractor-Suite risky-user and risk-detection CSVs import without AI, findings and the compromised-users answer show each named account's risk, and an at-risk account no finding names gets a Medium lead (closes #4012)
