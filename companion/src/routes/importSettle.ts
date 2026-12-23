@@ -272,11 +272,11 @@ export async function settleForensicImport(
       }))) ||
     NO_REGRADE;
   changed ||= sweep.offered + sweep.cleared > 0;
-  // Look-alikes, deletion handles, caps, hunt summary (importSettleGrade.ts). #2909: the rows the sweep
-  // re-graded are handed to the caps too (their candidates join this import's).
+  // Look-alikes, deletion handles, caps, hunt summary (importSettleGrade.ts). #2909, #4080: the rows the
+  // sweep re-graded go through every one of these steps with this import's own.
   const post = await gradeAfterTagger(store, lock, caseId, ledger, {
-    addedIds,
-    lookalike: candidates.lookalike,
+    addedIds: [...addedIds, ...sweep.addedIds],
+    lookalike: new Map([...candidates.lookalike, ...sweep.lookalike]),
     caps: withCapCandidates(candidates, sweep.candidates),
     scanAll,
   });

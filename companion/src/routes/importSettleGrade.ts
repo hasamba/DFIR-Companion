@@ -1,7 +1,8 @@
 /**
  * The grading an import's rows get AFTER the tagger and BEFORE demote (CLAUDE.md §7: merge-all →
- * tagger → this → demote). One function, so the live settle (routes/importSettle.ts) and the resumed
- * import (routes/importRecovery.ts) cannot grade the same rows differently (#4072).
+ * tagger → this → demote). One function, so the live settle (routes/importSettle.ts), the resumed
+ * import (routes/importRecovery.ts) and the re-grade and recovery paths (routes/importRegrade.ts
+ * `finishRegrade`) cannot grade the same rows differently (#4072, #4080).
  */
 import type { ForensicRowStore } from "../analysis/forensicRows.js";
 import type { InvestigationState } from "../analysis/stateTypes.js";
@@ -13,7 +14,7 @@ import { huntSettlePaged } from "./importSettlePaged.js";
 import type { RunExclusive } from "./importSettleRows.js";
 
 export interface PostTaggerRows {
-  /** The import's own rows: what the handle pass and the hunt summary read. */
+  /** The import's own rows (and any a re-grade finished): what the handle pass and the hunt summary read. */
   addedIds: readonly string[];
   /** The import's new accounts and group members (row id → name). */
   lookalike: ReadonlyMap<string, string>;

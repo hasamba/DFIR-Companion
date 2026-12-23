@@ -12,7 +12,8 @@
  * demoted, its stored severity kept; an unstamped row is stamped (fresh batch id, now, the settle's
  * first-party downgrade) unless the caller says it must keep its stamp; then dual-write (the
  * super-timeline copy never carries the mark) → tagger by mark (true → content tagger, "held" → the held
- * tagger only) → the three post-tagger corrections → demote (only the rows the tagger finished on may
+ * tagger only) → the post-tagger steps of a normal import (importSettleGrade.ts: look-alikes, deletion
+ * handles, caps, hunt summary) → demote (only the rows the tagger finished on may
  * leave) → the survivors lose their mark.
  *
  * LOCKS. Every function here takes only the per-step state lock. The caller holds the case's import
@@ -26,7 +27,8 @@ import { gateExempt } from "../analysis/forensicGate.js";
 import { SCAN_PAGE_ROWS, type ForensicRowStore } from "../analysis/forensicRows.js";
 import type { ForensicEvent, InvestigationState } from "../analysis/stateTypes.js";
 import { getServerLogger } from "../logging/serverLogger.js";
-import { gradeCapsScoped, type CapCandidates } from "./importSettleCap.js";
+import type { CapCandidates } from "./importSettleCap.js";
+import { gradeAfterTagger } from "./importSettleGrade.js";
 import {
   carryAndStampPaged,
   clearGradePending,
@@ -50,8 +52,12 @@ export interface RegradeDeps {
 export interface Regraded {
   /** The rows the tagger finished on: the demote may move them; their mark goes after it. */
   gradedIds: string[];
-  /** The cap candidates of the rows offered to the tagger (gradeCapsScoped reads them). */
+  /** The cap candidates of the rows offered to the tagger. */
   candidates: CapCandidates;
+  /** The rows offered to the tagger: what the handle pass and the hunt summary read. */
+  addedIds: readonly string[];
+  /** The new accounts and group members among them (row id → name). */
+  lookalike: ReadonlyMap<string, string>;
   /** Rows offered to the tagger. */
   offered: number;
   /** Exempt rows (promoted / manual / coverage note) whose mark was only removed. */
@@ -61,6 +67,8 @@ export interface Regraded {
 export const NO_REGRADE: Regraded = {
   gradedIds: [],
   candidates: { buildTimeIds: [], labSetupIds: [], engineBoot: [] },
+  addedIds: [],
+  lookalike: new Map(),
   offered: 0,
   cleared: 0,
 };
@@ -116,7 +124,7 @@ export async function regradeMarked(
       else if (!e.importBatchId && !opts.keepStamp?.(rowId)) unstamped.push(e.id);
       else {
         offered.push(e.id);
-        collect(candidates, e, false);
+        collect(candidates, e, true);
       }
     }
   }
@@ -134,27 +142,42 @@ export async function regradeMarked(
     candidates.buildTimeIds.push(...stamped.candidates.buildTimeIds);
     candidates.labSetupIds.push(...stamped.candidates.labSetupIds);
     candidates.engineBoot.push(...stamped.candidates.engineBoot);
+    for (const [id, account] of stamped.candidates.lookalike) candidates.lookalike.set(id, account);
   }
   let gradedIds: string[] = [];
   if (deps.superTimelineStore && offered.length) {
     const dualDeps = { ...deps, stateStore: store, runStateExclusive: lock };
     gradedIds = (await dualWriteAndTagPaged(dualDeps, caseId, offered)).gradedIds;
   }
-  return { gradedIds, candidates: capsOf(candidates), offered: offered.length, cleared };
+  return {
+    gradedIds,
+    candidates: capsOf(candidates),
+    addedIds: offered,
+    lookalike: candidates.lookalike,
+    offered: offered.length,
+    cleared,
+  };
 }
 
 /**
- * The back half for rows a re-grade (or the in-process recovery) just tagged: the three corrections
+ * The back half for rows a re-grade (or the in-process recovery) just tagged: the post-tagger steps
  * → demote (only `graded` may leave among marked rows) → the survivors lose their mark.
  */
 export async function finishRegrade(
   deps: RegradeDeps & { demote: (caseId: string, opts?: DemoteOptions) => Promise<unknown> },
   caseId: string,
-  done: { gradedIds: readonly string[]; candidates: CapCandidates; ledger: InvestigationState },
+  done: Pick<Regraded, "gradedIds" | "candidates" | "addedIds" | "lookalike"> & {
+    ledger: InvestigationState;
+  },
 ): Promise<void> {
   const store = deps.stateStore;
   const lock = deps.runStateExclusive ?? runUnlocked;
-  await gradeCapsScoped(store, lock, caseId, done.ledger, { scanAll: false, candidates: done.candidates });
+  await gradeAfterTagger(store, lock, caseId, done.ledger, {
+    addedIds: done.addedIds,
+    lookalike: done.lookalike,
+    caps: done.candidates,
+    scanAll: false,
+  });
   await deps.demote(caseId, { graded: new Set(done.gradedIds) });
   await clearGradePending(store, lock, caseId, done.gradedIds);
 }

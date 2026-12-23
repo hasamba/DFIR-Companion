@@ -84,7 +84,7 @@ async function settleLanded(ctx: RouteContext, caseId: string, label: string): P
   const ids = state.forensicTimeline.filter((e) => e.sourceScreenshots.includes(label)).map((e) => e.id);
   const deps = recoveryDepsFromSettle(settle);
   await catchUpHostsAndLocations(deps, caseId); // #4051: before the dual-write, so the copies carry the label
-  await gradeStampedRows(deps, caseId, ids);
+  await gradeStampedRows(deps, caseId, ids, undefined, new Set([label]));
   await catchUpCallers(deps, caseId);
 }
 

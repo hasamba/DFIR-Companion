@@ -92,7 +92,7 @@ export const emptyCandidates = (): SettleCandidates => ({
  * Add `e` to every candidate list whose step would read it — each test is the one that step applies
  * to its input. The look-alike step reads only the import's own added rows; the others read the
  * added and the touched rows alike, as they always did. Exported for the re-grade (#2909), which
- * collects the cap candidates of rows it grades with the same tests (never as `added`).
+ * collects the candidates of rows it grades with the same tests (`added` for its own rows).
  */
 export function collector(
   ledger: InvestigationState,

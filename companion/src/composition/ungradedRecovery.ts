@@ -7,7 +7,7 @@
  * case-wide demote never moves them, so nothing is lost — but they are not graded either, and Info rows
  * among them still sit in the forensic timeline. The next import's settle grades them (#2909,
  * routes/importRegrade.ts sweepLeftovers, bounded); this is the backstop that grades every case at
- * start-up, on the same core: stamp if needed → dual-write → tagger → caps → demote → remove the mark.
+ * start-up, on the same core: stamp if needed → dual-write → tagger → post-tagger steps → demote → remove the mark.
  *
  * WHAT IT SELECTS (its own contract, unlike the in-process recovery that selects by file):
  *   - exactly the marked rows. A marked row the gate never touches (promoted, manual, a coverage note)

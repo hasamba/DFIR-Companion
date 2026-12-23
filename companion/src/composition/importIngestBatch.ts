@@ -473,11 +473,13 @@ export function createDiskBatchIngest(deps: DiskBatchDeps): DiskBatchIngest {
           demote: deps.demoteForensic,
         };
         await catchUpHostsAndLocations(recovery, caseId); // #4051: before the dual-write
-        // #2909: dual-write (dedups by id, never the grade mark) → tagger by mark → demote → unmark.
+        // #2909: dual-write (dedups by id, never the grade mark) → tagger by mark → post-tagger steps → demote → unmark.
         await gradeStampedRows(
           recovery,
           caseId,
           rows.map((e) => e.id),
+          undefined,
+          named,
         );
         await catchUpCallers(recovery, caseId);
         getServerLogger().warn(
