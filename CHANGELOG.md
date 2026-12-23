@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Named locations on every super-timeline row** — small super-only Velociraptor imports and Azure traffic over-cap groups now carry the location label, so a search for the location finds them (closes #4066)
 - **AI cannot rewrite imported evidence** — screenshot extraction and the MCP agent no longer change imported timeline rows (closes #4064)
 - **Resumed imports record their import** — a resumed import now stamps its rows with import time and batch, so a named location added later labels them in both timelines (closes #4061)
 - **Undo forgets the sign-ins an upload added** — a later sign-in import no longer judges rows from evidence you undid; Redo brings them back (closes #4063)
