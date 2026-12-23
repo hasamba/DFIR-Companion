@@ -110,7 +110,7 @@ async function harness() {
     expect(found).toHaveLength(1);
     return { forensic: found[0], copy: await superTimelineStore.get("c1", found[0].id) };
   };
-  return { importFiles, rows, step, superTimelineStore };
+  return { importFiles, rows, step };
 }
 
 const shown = (e: ForensicEvent | null) =>
@@ -165,6 +165,60 @@ describe("a rebuilt derived sign-in row reads the same in both records (#4043)",
     await h.step(applyUndo);
     await h.importFiles(later(), earlier());
     const { forensic, copy } = await h.rows();
+    expect(shown(copy)).toEqual(shown(forensic));
+  });
+});
+
+// The same id-keeping rebuild: MFA fatigue (#2306) and MFA skipped through a trusted location (#4011).
+describe("the other derived sign-in rows are restated too (#4043)", () => {
+  const denied = (at: number) =>
+    signIn(at, 500121, BAD, {
+      status: { errorCode: 500121, additionalDetails: "MFA denied; user declined the authentication" },
+    });
+  // A trusted named location holding OTHER, so a no-MFA success from it after a block is a skip.
+  const location = () => ({
+    id: "Directory_1",
+    activityDisplayName: "Add named location",
+    activityDateTime: iso(-60),
+    result: "success",
+    category: "Policy",
+    initiatedBy: { user: { id: "u-admin", userPrincipalName: "admin@example.com", ipAddress: BAD } },
+    targetResources: [
+      {
+        id: "00000000-0000-4000-8000-0000000000c1",
+        displayName: "branch egress",
+        type: "Policy",
+        modifiedProperties: [
+          {
+            displayName: "NamedLocation",
+            oldValue: null,
+            newValue: JSON.stringify({
+              id: "00000000-0000-4000-8000-0000000000c1",
+              displayName: "branch egress",
+              ipRanges: [{ cidrAddress: `${OTHER}/32` }],
+              isTrusted: true,
+            }),
+          },
+        ],
+      },
+    ],
+  });
+
+  it("MFA fatigue: an earlier prompt imported later is counted in both copies", async () => {
+    const h = await harness();
+    await h.importFiles([denied(10), denied(11), denied(12), signIn(14, 0, OTHER)]);
+    await h.importFiles([denied(8)]);
+    const { forensic, copy } = await h.rows("Possible MFA fatigue");
+    expect(forensic.description).toContain("4 rejected or timed-out MFA prompts");
+    expect(shown(copy)).toEqual(shown(forensic));
+  });
+
+  it("MFA skip: a later block imported afterwards is named in both copies", async () => {
+    const h = await harness();
+    await h.importFiles([location(), signIn(0, 50079), signIn(60, 0, OTHER)]);
+    await h.importFiles([signIn(30, 50079)]);
+    const { forensic, copy } = await h.rows("MFA skipped through a trusted location");
+    expect(forensic.description).toContain(`at ${iso(30)}`);
     expect(shown(copy)).toEqual(shown(forensic));
   });
 });

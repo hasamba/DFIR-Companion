@@ -10,7 +10,7 @@ import { withoutAttackerRaise } from "./attackerAddressRaise.js";
 import type { ForensicEvent } from "./stateTypes.js";
 
 /** signInEpisodeId's ids (ingest/signInAfterFailuresRows.ts): one row per episode, rebuilt in place. */
-const PATTERN_ROW_ID = /^signin-after-failures-[0-9a-f]{16}$/;
+const PATTERN_ROW_ID = /^(?:signin-after-failures|mfa-skip|mfa-fatigue)-[0-9a-f]{16}$/;
 
 /** What a rebuild restates. The copy keeps its own severity, stamps and everything else. */
 const RESTATED = [
