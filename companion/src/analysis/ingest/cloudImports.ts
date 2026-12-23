@@ -51,6 +51,7 @@ import { undatedRowsNote } from "../m365ExportAdapters.js";
 import { undatedTimeClause, undatedTimeNote } from "../undatedTime.js";
 import { signInCutClause } from "../cloudStreamDisclosure.js";
 import { signInPatternRows } from "./signInPatternRows.js";
+import { reviewPatternRows } from "./patternRowSupportPass.js";
 import { signInEpisodeId } from "./signInAfterFailuresRows.js";
 
 /** What the four cloud/identity importers return beside the state (#1063) — coverage lives
@@ -147,7 +148,8 @@ export async function importM365(
     parsed.iocs.length === 0 &&
     !parsed.principalNames.length &&
     !parsed.namedLocations.length
-  )
+  ) {
+    await reviewPatternRows(ctx, caseId, parsedRaw); // #4048
     return {
       state: await noteEmptyImport(
         ctx,
@@ -168,6 +170,7 @@ export async function importM365(
       ),
       coverage: parsed.coverage,
     };
+  }
 
   const raw = {
     findings: [],
@@ -210,6 +213,7 @@ export async function importM365(
     return s;
   });
   await settleCloudRecords(ctx, caseId, plan, opts, parsed.events, opts.debug);
+  await reviewPatternRows(ctx, caseId, parsedRaw);
   return { state, coverage: parsed.coverage };
 }
 
@@ -338,7 +342,8 @@ export async function importMdeHunting(
   if (crossRows.length > 0) opts.debug?.fallback("cross_upload_spray", crossRows.length);
   if (signIn.fatigue.length > 0) opts.debug?.fallback("mfa_fatigue", signIn.fatigue.length);
   if (signIn.takeover.length > 0) opts.debug?.fallback("signin_after_failures", signIn.takeover.length);
-  if (parsed.events.length === 0 && parsed.iocs.length === 0)
+  if (parsed.events.length === 0 && parsed.iocs.length === 0) {
+    await reviewPatternRows(ctx, caseId, parsedRaw); // #4048
     return noteEmptyImport(
       ctx,
       caseId,
@@ -347,6 +352,7 @@ export async function importMdeHunting(
       parsed.total,
       [dedupNote, retentionNote, cutNote].filter(Boolean).join("; ") || undefined,
     );
+  }
 
   const delta = deltaSchema.parse({
     findings: [],
@@ -385,6 +391,7 @@ export async function importMdeHunting(
     return s;
   });
   await settleCloudRecords(ctx, caseId, plan, opts, parsed.events, opts.debug);
+  await reviewPatternRows(ctx, caseId, parsedRaw);
   return state;
 }
 

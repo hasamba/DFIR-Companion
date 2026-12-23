@@ -61,6 +61,7 @@ import {
 import { streamSprayRows } from "./cloudStreamSpray.js";
 import { precursorPromotionNote, promoteCrossUploadPrecursors } from "./cloudPrecursorPromote.js";
 import { signInPatternRows } from "./signInPatternRows.js";
+import { reviewPatternRows } from "./patternRowSupportPass.js";
 import { signInEpisodeId } from "./signInAfterFailuresRows.js";
 import { resolveStreamIocLinks } from "./cloudStreamIocLinks.js";
 import type { CoverageAccessUnknown } from "../cloudCoverage.js";
@@ -330,6 +331,8 @@ async function finish(
     caseId,
     acc.precursors,
   );
+  // #4048: judged after this import's rows are in — a streamed import keeps no sign-ins of its own.
+  const read = { signInObservations: acc.observations.appended, namedLocations: acc.namedLocations };
   if (
     !events.length &&
     !promoted.events.length &&
@@ -337,6 +340,7 @@ async function finish(
     !acc.principalNames.length &&
     !acc.namedLocations.length
   ) {
+    await reviewPatternRows(ctx, caseId, read);
     const detail = [...clauses, undated.slice(2)].filter(Boolean).join("; ");
     if (opts.batch) {
       opts.debug?.counts({ total: stats.records, kept: 0 });
@@ -389,5 +393,6 @@ async function finish(
     onProgress: opts.onProgress,
     signal: opts.signal,
   });
+  await reviewPatternRows(ctx, caseId, read);
   return { state, coverage, disclosure, weaknesses: acc.weaknesses };
 }

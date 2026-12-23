@@ -69,11 +69,15 @@ function compare(a: Obs, b: Obs): number {
   );
 }
 
-function episodeOf(evidence: Obs[], s: Obs): SignInAfterFailuresEpisode {
-  const identity = createHash("sha256")
+/** The row identity of an alert on this success: tenant, account, address and hour. */
+export const signInAfterFailuresIdentity = (s: Obs): string =>
+  createHash("sha256")
     .update(`${norm(s.hostOrTenant)}|${norm(s.account)}|${s.sourceIp}|${s.timestamp.slice(0, 13)}`)
     .digest("hex")
     .slice(0, 16);
+
+function episodeOf(evidence: Obs[], s: Obs): SignInAfterFailuresEpisode {
+  const identity = signInAfterFailuresIdentity(s);
   const blocks = evidence.filter(isMfaBlock);
   return {
     identity,
@@ -95,13 +99,26 @@ const explains = (s: Obs, f: Obs): boolean => sameFlow(f, s) || !elsewhere(f, s)
  * Whether the account already used this success's address and client: shortly before the failures, or
  * in a success already reported for them.
  */
-const known = (earlier: readonly Obs[], reported: readonly Obs[], s: Obs, firstFailure: number): boolean =>
-  earlier.some(
+const known = (
+  earlier: readonly Obs[],
+  reported: readonly Obs[],
+  s: Obs,
+  firstFailure: number,
+): SignInVerdict | undefined => {
+  const own = earlier.find(
     (p) =>
       !differ(p.userAgent, s.userAgent) &&
       ms(p) <= firstFailure &&
       firstFailure - ms(p) <= SIGNIN_LOOKBACK_HOURS * 3_600_000,
-  ) || reported.some((p) => !differ(p.userAgent, s.userAgent) && ms(p) >= firstFailure);
+  );
+  if (own) return { why: "own-address", at: own.timestamp };
+  const told = reported.find((p) => !differ(p.userAgent, s.userAgent) && ms(p) >= firstFailure);
+  return told ? { why: "reported", at: told.timestamp } : undefined;
+};
+
+/** Why a success does not raise the alert (#4048): the detector's own decision, for the row's note. */
+export type SignInVerdict =
+  { why: "own-address"; at: string } | { why: "reported"; at: string } | { why: "too-few"; counting: number }; // and no MFA block: one alone would be enough
 
 // A failure's Entra record and its UAL copy. `pending` is oldest first, so only its tail can match.
 function isCopy(pending: readonly Obs[], o: Obs): boolean {
@@ -113,7 +130,10 @@ function isCopy(pending: readonly Obs[], o: Obs): boolean {
 const at = (index: Map<string, Obs[]>, o: Obs): Obs[] =>
   index.get(o.sourceIp) ?? index.set(o.sourceIp, []).get(o.sourceIp)!;
 
-function accountEpisodes(group: readonly Obs[]): SignInAfterFailuresEpisode[] {
+function accountEpisodes(
+  group: readonly Obs[],
+  onQuiet?: (success: Obs, verdict: SignInVerdict) => void,
+): SignInAfterFailuresEpisode[] {
   const windowMs = SIGNIN_LOOKBACK_HOURS * 3_600_000;
   const episodes: SignInAfterFailuresEpisode[] = [];
   const successes = new Map<string, Obs[]>(); // by address
@@ -132,14 +152,15 @@ function accountEpisodes(group: readonly Obs[]): SignInAfterFailuresEpisode[] {
         evidence.some(isMfaBlock) ||
         evidence.filter((f) => !isMfaBlock(f)).length >= SIGNIN_FAILURE_THRESHOLD;
       // `interactive === true`: a row stored before the field existed cannot say what it was.
-      if (
-        o.interactive &&
-        o.sourceIp &&
-        enough &&
-        !known(at(successes, o), at(reported, o), o, ms(evidence[0]))
-      ) {
-        episodes.push(episodeOf(evidence, o));
-        at(reported, o).push(o);
+      if (o.interactive && o.sourceIp) {
+        const quiet: SignInVerdict | undefined = enough
+          ? known(at(successes, o), at(reported, o), o, ms(evidence[0]))
+          : { why: "too-few", counting: evidence.filter((f) => !isMfaBlock(f)).length };
+        if (quiet) onQuiet?.(o, quiet);
+        else {
+          episodes.push(episodeOf(evidence, o));
+          at(reported, o).push(o);
+        }
       }
       // The rest stays: the account owner signing in does not answer someone else's guessing.
       pending = pending.filter((f) => !explains(o, f));
@@ -150,7 +171,10 @@ function accountEpisodes(group: readonly Obs[]): SignInAfterFailuresEpisode[] {
 }
 
 /** Every episode in the observations, earliest success first. Pure, order-independent. */
-export function signInAfterFailuresEpisodes(observations: readonly Obs[]): SignInAfterFailuresEpisode[] {
+export function signInAfterFailuresEpisodes(
+  observations: readonly Obs[],
+  onQuiet?: (success: Obs, verdict: SignInVerdict) => void,
+): SignInAfterFailuresEpisode[] {
   const groups = new Map<string, Obs[]>();
   for (const o of observations) {
     if (!o.hostOrTenant || !norm(o.account) || !Number.isFinite(ms(o))) continue;
@@ -159,7 +183,7 @@ export function signInAfterFailuresEpisodes(observations: readonly Obs[]): SignI
     (groups.get(k) ?? groups.set(k, []).get(k)!).push(o);
   }
   return [...groups.values()]
-    .flatMap((g) => accountEpisodes(g.sort(compare)))
+    .flatMap((g) => accountEpisodes(g.sort(compare), onQuiet))
     .sort((a, b) => ms(a.success) - ms(b.success) || a.identity.localeCompare(b.identity));
 }
 

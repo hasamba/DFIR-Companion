@@ -83,14 +83,18 @@ export function mfaSkips(observations: readonly Obs[], ledger: readonly NamedLoc
   return skips.sort((a, b) => ms(a.success) - ms(b.success));
 }
 
-function skipRow(s: MfaSkip): MappedEvent {
-  const { block, success, location } = s;
-  const identity = createHash("sha256")
+/** The row identity of a skip on this success: tenant, account and second. */
+export const mfaSkipIdentity = (success: Obs): string =>
+  createHash("sha256")
     .update(
       `${success.hostOrTenant}|${success.account.trim().toLowerCase()}|${success.timestamp.slice(0, 19)}`,
     )
     .digest("hex")
     .slice(0, 16);
+
+function skipRow(s: MfaSkip): MappedEvent {
+  const { block, success, location } = s;
+  const identity = mfaSkipIdentity(success);
   const minutes = Math.round((ms(success) - ms(block)) / 60_000);
   const description = boundedTextTo(
     `MFA skipped through a trusted location: ${success.account} signed in at ${success.timestamp} from ` +

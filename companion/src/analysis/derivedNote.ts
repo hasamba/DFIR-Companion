@@ -85,6 +85,7 @@ export const DERIVED_NOTE_NAMES: readonly string[] = [
   "bidi masquerade",
   "named location", // namedLocationCarry.ts (#4011): the location an address falls in
   "attacker address", // attackerAddressRaise.ts (#4029): raised because the analyst labelled an address
+  "later evidence", // patternRowSupport.ts (#4048): a derived sign-in row its evidence no longer supports
 ];
 
 /**
@@ -154,6 +155,25 @@ export function removeLayerNote(description: string, marker: string, note: strin
   if (description === text) return "";
   const at = description.lastIndexOf(` ${text}`);
   return at < 0 ? description : description.slice(0, at) + description.slice(at + text.length + 1);
+}
+
+/** A derived sign-in row's "its evidence no longer supports it" note (patternRowSupport.ts, #4048). */
+export const LATER_EVIDENCE_MARKER = "[later evidence:";
+const ANY_LATER_EVIDENCE_NOTE = / ?\[later evidence: [^[\]]*\]/g;
+
+/** The row without the note; the same object when it holds none. */
+export function withoutLaterEvidenceNote<E extends { description: string }>(row: E): E {
+  if (!row.description.includes(LATER_EVIDENCE_MARKER)) return row;
+  return { ...row, description: row.description.replace(ANY_LATER_EVIDENCE_NOTE, "") };
+}
+
+/**
+ * A rebuild restates a row by id; it has not judged the note the stored row carries. So the note stays
+ * on the new text, and only the pass that verifies the row qualifies again takes it off.
+ */
+export function carryLaterEvidenceNote(held: string, next: string): string {
+  if (!held.includes(LATER_EVIDENCE_MARKER) || next.includes(LATER_EVIDENCE_MARKER)) return next;
+  return `${next}${(held.match(ANY_LATER_EVIDENCE_NOTE) ?? []).join("")}`;
 }
 
 // ── Forged notes (#2574) ──────────────────────────────────────────────────────────────────────────
