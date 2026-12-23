@@ -9,6 +9,7 @@ import { StateStore } from "../../src/analysis/stateStore.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { AuthObservationStore } from "../../src/analysis/authObservationStore.js";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
+import { parseLoginEvent } from "../../src/analysis/loginGraph.js";
 import { captureImportBaseline, releaseImportBaseline } from "../../src/analysis/importBaseline.js";
 import { settleForensicImport } from "../../src/routes/importSettle.js";
 import {
@@ -50,7 +51,7 @@ const takeover = () => [wrong(0), wrong(1), wrong(2), signIn(20, 0, OTHER)];
 // The owner had signed in from OTHER with the same client shortly before the failures.
 const ownerEarlier = () => [signIn(-60, 0, OTHER)];
 
-async function harness(retentionHours = 168) {
+async function harness(retentionHours = 168, demotes = false) {
   const cases = new CaseStore(await mkdtemp(join(tmpdir(), "dfir-support-")));
   await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   const stateStore = new StateStore(cases);
@@ -67,6 +68,14 @@ async function harness(retentionHours = 168) {
     imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
   });
   let n = 0;
+  const demoteForensic = async () => {
+    const rows = await stateStore.forensicRowsOutsideSeverities("c1", ["Critical", "High", "Medium", "Low"]);
+    await stateStore.deleteForensicRows(
+      "c1",
+      rows.map((r) => r.rowId),
+    );
+    return rows.map((r) => r.event);
+  };
   const importFiles = async (...files: unknown[][]) => {
     const before = await stateStore.load("c1");
     const baseline = await captureImportBaseline(stateStore, "c1");
@@ -81,7 +90,12 @@ async function harness(retentionHours = 168) {
         });
       }
       settled = await settleForensicImport(
-        { stateStore, superTimelineStore, autoTagImported: async () => {} },
+        {
+          stateStore,
+          superTimelineStore,
+          autoTagImported: async () => {},
+          ...(demotes ? { demoteForensic } : {}),
+        },
         "c1",
         baseline,
       );
@@ -151,12 +165,10 @@ describe("derived sign-in rows that later evidence no longer supports (#4048)", 
     const h = await harness();
     await h.importFiles(takeover());
     expect((await h.row()).description).not.toContain(NOTE);
-    const settled = await h.importFiles(ownerEarlier());
+    await h.importFiles(ownerEarlier());
     const row = await h.row();
     expect(row.description).toContain(`${NOTE}the account had already signed in successfully`);
     expect(row.severity).toBe("High");
-    // A note-only change still counts as a change, so Undo gets a checkpoint.
-    expect(settled!.timelineDiff.added.length).toBeGreaterThan(0);
   });
 
   it("says the failures belong to another sign-in when the count drops", async () => {
@@ -233,6 +245,24 @@ describe("derived sign-in rows that later evidence no longer supports (#4048)", 
     const row = await h.row();
     expect(row.description).not.toContain("later evidence");
     expect(row.severity).toBe("High");
+    expect(JSON.stringify(row.revisions ?? [])).not.toContain("later evidence");
+  });
+
+  it("reads the same to the login graph with and without the note", async () => {
+    const h = await harness();
+    await h.importFiles(takeover());
+    const before = parseLoginEvent(await h.row());
+    await h.importFiles(ownerEarlier());
+    expect(parseLoginEvent(await h.row())).toEqual(before);
+  });
+
+  it("shows a note-only change in the settle diff when Info rows leave the forensic timeline", async () => {
+    const h = await harness(168, true);
+    await h.importFiles(takeover());
+    const settled = await h.importFiles(ownerEarlier());
+    expect(settled!.timelineDiff.added.map((e) => e.description)).toEqual([(await h.row()).description]);
+    await h.step(applyUndo);
+    expect((await h.row()).description).not.toContain(NOTE);
   });
 
   it("Undo takes the note away and Redo brings it back", async () => {
@@ -267,50 +297,55 @@ describe("derived sign-in rows that later evidence no longer supports (#4048)", 
     expect(row.severity).toBe("High");
   });
 
-  it("notes an MFA-skip row when MFA turns out to have been completed from the blocked address", async () => {
-    const h = await harness();
-    const location = {
-      id: "Directory_1",
-      activityDisplayName: "Add named location",
-      activityDateTime: "2026-06-01T00:00:00Z",
-      result: "success",
-      category: "Policy",
-      targetResources: [
-        {
-          id: "00000000-0000-4000-8000-0000000000c1",
-          displayName: "Office",
-          type: "Policy",
-          modifiedProperties: [
-            {
-              displayName: "NamedLocation",
-              oldValue: null,
-              newValue: JSON.stringify({
-                id: "00000000-0000-4000-8000-0000000000c1",
-                displayName: "Office",
-                ipRanges: [{ cidrAddress: `${INSIDE}/32` }],
-                isTrusted: true,
-              }),
-            },
-          ],
-        },
-      ],
-    };
-    await h.importFiles([location]);
-    await h.importFiles([signIn(0, 50079), signIn(30, 0, INSIDE)]);
-    await h.row("MFA skipped through a trusted location");
-    await h.importFiles([
-      signIn(15, 0, BAD, {
-        authenticationDetails: [
+  it.each(["Office", "Office [HQ]"])(
+    "notes an MFA-skip row (%s) when MFA turns out to have been completed from the blocked address",
+    async (name) => {
+      const h = await harness();
+      const location = {
+        id: "Directory_1",
+        activityDisplayName: "Add named location",
+        activityDateTime: "2026-06-01T00:00:00Z",
+        result: "success",
+        category: "Policy",
+        targetResources: [
           {
-            authenticationMethod: "Mobile app notification",
-            succeeded: true,
-            authenticationStepRequirement: "",
+            id: "00000000-0000-4000-8000-0000000000c1",
+            displayName: name,
+            type: "Policy",
+            modifiedProperties: [
+              {
+                displayName: "NamedLocation",
+                oldValue: null,
+                newValue: JSON.stringify({
+                  id: "00000000-0000-4000-8000-0000000000c1",
+                  displayName: name,
+                  ipRanges: [{ cidrAddress: `${INSIDE}/32` }],
+                  isTrusted: true,
+                }),
+              },
+            ],
           },
         ],
-        authenticationRequirement: "multiFactorAuthentication",
-      }),
-    ]);
-    const row = await h.row("MFA skipped through a trusted location");
-    expect(row.description).toContain(`${NOTE}MFA was completed from the blocked address`);
-  });
+      };
+      await h.importFiles([location]);
+      await h.importFiles([signIn(0, 50079), signIn(30, 0, INSIDE)]);
+      await h.row("MFA skipped through a trusted location");
+      await h.importFiles([
+        signIn(15, 0, BAD, {
+          authenticationDetails: [
+            {
+              authenticationMethod: "Mobile app notification",
+              succeeded: true,
+              authenticationStepRequirement: "",
+            },
+          ],
+          authenticationRequirement: "multiFactorAuthentication",
+        }),
+      ]);
+      const row = await h.row("MFA skipped through a trusted location");
+      expect(row.description).toContain(`${NOTE}MFA was completed from the blocked address`);
+      await h.importFiles([signIn(16, 0, OTHER)]);
+      expect((await h.row("MFA skipped through a trusted location")).description.split(NOTE)).toHaveLength(2);
+    },
+  );
 });

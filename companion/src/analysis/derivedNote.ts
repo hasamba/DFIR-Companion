@@ -159,7 +159,13 @@ export function removeLayerNote(description: string, marker: string, note: strin
 
 /** A derived sign-in row's "its evidence no longer supports it" note (patternRowSupport.ts, #4048). */
 export const LATER_EVIDENCE_MARKER = "[later evidence:";
-export const ANY_LATER_EVIDENCE_NOTE = / ?\[later evidence: [^[\]]*\]/g;
+const ANY_LATER_EVIDENCE_NOTE = / ?\[later evidence: [^[\]]*\]/g;
+
+/** The row without the note; the same object when it holds none. */
+export function withoutLaterEvidenceNote<E extends { description: string }>(row: E): E {
+  if (!row.description.includes(LATER_EVIDENCE_MARKER)) return row;
+  return { ...row, description: row.description.replace(ANY_LATER_EVIDENCE_NOTE, "") };
+}
 
 /**
  * A rebuild restates a row by id; it has not judged the note the stored row carries. So the note stays

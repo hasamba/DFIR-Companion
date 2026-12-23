@@ -8,7 +8,7 @@
 // The verdict comes from the same detectors that write the rows, run over every stored sign-in of the
 // account, so import order and batching do not change it. Pure.
 
-import { ANY_LATER_EVIDENCE_NOTE, appendLayerNote, LATER_EVIDENCE_MARKER } from "./derivedNote.js";
+import { appendLayerNote, LATER_EVIDENCE_MARKER, withoutLaterEvidenceNote } from "./derivedNote.js";
 import type { StoredAuthObservation } from "./authObservationStore.js";
 import {
   mfaFatigueEpisodes,
@@ -191,21 +191,17 @@ export function patternRowSupport(
   return takeoverSupport(identity, observations, cited, all);
 }
 
-/** The row without the note. */
-export function withoutSupportNote(row: ForensicEvent): ForensicEvent {
-  const description = row.description.replace(ANY_LATER_EVIDENCE_NOTE, "");
-  return description === row.description ? row : { ...row, description };
-}
-
 /** The row as this verdict wants it; the same object when it already reads so. */
 export function withSupport(row: ForensicEvent, support: PatternSupport): ForensicEvent {
   if (support.state === "unknown") return row;
-  const bare = withoutSupportNote(row);
+  const bare = withoutLaterEvidenceNote(row);
   if (support.state === "supported") return bare;
+  // A reason quotes record values (a location's display name): a bracket in one would end the note early.
+  const reason = support.reason.replace(/\[/g, "(").replace(/\]/g, ")");
   const description = appendLayerNote(
     bare.description,
     LATER_EVIDENCE_MARKER,
-    `no longer supported — ${support.reason}`,
+    `no longer supported — ${reason}`,
   );
   return description === row.description ? row : { ...row, description };
 }

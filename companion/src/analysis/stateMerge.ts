@@ -6,7 +6,7 @@ import {
   type AnalysisDelta,
 } from "./responseSchema.js";
 import { combineMarkings } from "./tlp.js";
-import { carryLaterEvidenceNote } from "./derivedNote.js";
+import { carryLaterEvidenceNote, withoutLaterEvidenceNote } from "./derivedNote.js";
 import { vendorNote } from "./ipHygiene.js";
 import type {
   InvestigationState,
@@ -267,8 +267,10 @@ export function upsertForensicEvents(
       // A tagger-raised grade survives a re-import that restates the raw grade (#2182).
       const { severity, taggerRaisedFrom } = mergedSeverity(existing, incoming, ctx);
       const description = carryLaterEvidenceNote(existing.description, incoming.description); // #4048
-      const restated = { description, severity };
-      const revised = nextRevisions(existing, restated, ctx, revisionSource(ctx, incoming));
+      const restated = { description: incoming.description, severity };
+      // The note is a layer, not the row's wording: history never quotes it (#4048).
+      const own = withoutLaterEvidenceNote(existing);
+      const revised = nextRevisions(own, restated, ctx, revisionSource(ctx, incoming));
       if (revised) Object.assign(existing, revised);
       existing.timestamp = ts || existing.timestamp;
       existing.description = description;
