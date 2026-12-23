@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AI_EXTRACTIONS } from "./aiRowTypes.js";
 import { canonicalEventEnvelopeSchema } from "./canonicalEvent.js";
 import { tagNaiveAsUtc } from "./naiveTimestamp.js";
 import { fileIdentitySchema } from "./fileIdentity.js";
@@ -301,21 +302,18 @@ export const deltaSchema = z.object({
         fileIdentity: fileIdentitySchema.optional().catch(undefined),
         transfer: transferVolumeSchema.optional().catch(undefined), // #3235 importer-only byte counters
         chainSignature: z.string().optional(), // time-independent process-creation identity (#68)
-        // Set only by a deterministic importer whose source genuinely carries a distribution
-        // marking (currently theHiveImport.ts). A model has no way to know an external system's
-        // real TLP marking, and this is the one field class where a fabricated value REMOVES a
-        // safety gate (a synthesized GREEN/CLEAR would silently clear the analyst-confirmation
-        // requirement an unmarked event already carries) — ai/extraction.ts's own screenshot and
-        // CSV/log paths explicitly strip any model-asserted value before it reaches a delta
-        // (#933 item 21, same posture as `yearInferred`'s own "never emitted by the model"
-        // contract). `.catch(undefined)` here so a malformed value degrades to unmarked
-        // (confirmation-required) rather than rejecting the whole delta.
+        // Set only by an importer whose source carries a distribution marking (theHiveImport.ts). A
+        // fabricated value REMOVES a safety gate (a made-up GREEN/CLEAR clears the analyst
+        // confirmation an unmarked event requires), so ai/extraction.ts strips any model-asserted one
+        // (#933 item 21, like `yearInferred`). `.catch(undefined)`: a malformed value degrades to
+        // unmarked (confirmation-required) rather than rejecting the whole delta.
         sharingMarking: tlpMarking.optional().catch(undefined),
         // Phase 2 evidence-chain fields.
         action: z.enum(["write", "execute", "network_send", "network_receive"]).optional(),
         srcIp: z.string().optional(),
         dstIp: z.string().optional(),
         port: z.number().int().positive().optional(),
+        aiExtraction: z.enum(AI_EXTRACTIONS).optional(), // #4064: code-stamped, never the model's
       }),
     )
     .optional(),
@@ -698,6 +696,7 @@ export function stripAiExtractedFrom(delta: AnalysisDelta): AnalysisDelta {
         fileIdentity,
         transfer,
         taggerRaisedFrom,
+        aiExtraction,
         ...rest
       }) => withoutPostureClaim(withoutModelCounters(rest)),
     ),

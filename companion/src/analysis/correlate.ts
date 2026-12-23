@@ -13,6 +13,7 @@
 // undated one never merge on either (#957): the survivor would carry a time the undated evidence
 // never had.
 
+import { foldGroup } from "./aiRows.js";
 import {
   SEVERITY_RANK,
   worstSeverity,
@@ -762,8 +763,7 @@ export function correlateEventsTracked(
   opts: CorrelateOptions = {},
 ): { events: ForensicEvent[]; absorbedInto: Map<string, string> } {
   const absorbedInto = new Map<string, string>();
-  // Always strip any legacy corroboration note from descriptions, even for a single
-  // event, so old polluted state self-heals on the next merge/synthesis.
+  // Even a single event has a legacy corroboration note stripped: old state self-heals on merge.
   if (events.length < 2)
     return {
       events: events.map((e) =>
@@ -777,16 +777,16 @@ export function correlateEventsTracked(
   const out: ForensicEvent[] = [];
   const windowMs = (opts.windowSeconds ?? 2) * 1000;
   const parts = groups.flatMap((members) => collectorParts(members, evs, opts));
-  for (const group of parts) {
-    if (group.length > 1) {
-      const merged = mergeGroup(group, opts.sourceTrust, windowMs, opts.distinctBareHosts);
-      for (const e of group) if (e.id !== merged.id) absorbedInto.set(e.id, merged.id);
-      out.push(merged);
-    } else {
-      // Singleton: still strip any legacy corroboration note so old state self-heals.
-      const e = group[0];
-      out.push(CORRO_NOTE.test(e.description) ? { ...e, description: cleanDescription(e.description) } : e);
-    }
+  // A singleton still has any legacy corroboration note stripped, so old state self-heals.
+  const merge = ([...group]: readonly ForensicEvent[]): ForensicEvent => {
+    if (group.length > 1) return mergeGroup(group, opts.sourceTrust, windowMs, opts.distinctBareHosts);
+    const [e] = group;
+    return CORRO_NOTE.test(e.description) ? { ...e, description: cleanDescription(e.description) } : e;
+  };
+  const regroup = (es: readonly ForensicEvent[]): ForensicEvent[][] => correlationGroups(es, opts);
+  for (const { row, members } of parts.flatMap((g) => foldGroup(g, regroup, merge))) {
+    for (const e of members) if (e.id !== row.id) absorbedInto.set(e.id, row.id);
+    out.push(row);
   }
   return { events: out, absorbedInto };
 }
