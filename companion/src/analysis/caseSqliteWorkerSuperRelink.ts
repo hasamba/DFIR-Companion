@@ -1,5 +1,5 @@
 // The super-timeline relink (#2619), spliced into caseSqliteWorker.ts's WORKER_SOURCE after
-// SUPER_WORKER_SOURCE, so it runs inside the worker thread with that fragment's helpers in scope
+// SUPER_WORKER_SOURCE, so it runs inside the worker thread with that fragment's helpers in scope (the key functions come from caseSqliteWorkerSuperKey.ts)
 // (superContentKey, superBaseContentKey, superRecordId, superFoldsToBase, markSetAsideRows, bumpSuperGeneration,
 // stampSuperContent) and the worker's own (openDatabase, withTransaction, createEntityWriter,
 // entityProjection, scalarText, hasTagsTable, existsSync). Keep it backtick-free: String.raw template.
