@@ -36,7 +36,9 @@ export async function planAiReadingRestate(
     const copy = await store.get(caseId, row.id);
     if (!copy) continue;
     const source = withoutAttackerRaise(row).description;
-    const names = new Set([AI_READING_NAME, ...aiReadingNames(held ?? ""), ...aiReadingNames(source)]);
+    // The copy's own names too: a match the rules withdrew leaves the copy with it.
+    const spoken = [held ?? "", source, copy.description].flatMap(aiReadingNames);
+    const names = new Set([AI_READING_NAME, ...spoken]);
     const description = restated(copy.description, source, names);
     if (description === copy.description) continue;
     before.push(copy);

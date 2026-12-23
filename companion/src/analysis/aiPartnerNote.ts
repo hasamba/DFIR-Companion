@@ -76,21 +76,30 @@ export function withAiReading<E extends { description: string }>(row: E, names: 
   return description === row.description ? row : { ...row, description };
 }
 
-/** Per imported row id: the note names whose text this run of the chain added, rewrote or removed. */
+/** One row to re-judge: the notes whose text changed, and the names its AI reading note held before. */
+export interface NoteChange {
+  names: string[];
+  held: string[];
+}
+
+/** Per imported row id: what this run of the chain added, rewrote or removed. */
 export function changedNotes(
   input: readonly ForensicEvent[],
   output: readonly ForensicEvent[],
-): Map<string, string[]> {
-  const out = new Map<string, string[]>();
+): Map<string, NoteChange> {
+  const out = new Map<string, NoteChange>();
   if (!input.some((e) => e.aiExtraction || e.description.includes(AI_READING_MARKER))) return out;
   const before = new Map(input.map((e) => [e.id, e.description]));
   for (const row of output) {
-    const held = before.get(row.id);
-    if (row.aiExtraction || held === undefined || held === row.description) continue;
-    const was = textByName(held);
+    const earlier = before.get(row.id);
+    if (row.aiExtraction || earlier === undefined || earlier === row.description) continue;
+    const was = textByName(earlier);
     const now = textByName(row.description);
     const names = [...new Set([...was.keys(), ...now.keys()])].filter((n) => was.get(n) !== now.get(n));
-    if (names.length) out.set(row.id, names);
+    // A pass that replaces its own note can take the AI reading note with it (certutilTransfer.ts).
+    const held = aiReadingNames(earlier);
+    const lost = held.length > 0 && !row.description.includes(AI_READING_MARKER);
+    if (names.length || lost) out.set(row.id, { names, held });
   }
   return out;
 }
@@ -98,7 +107,7 @@ export function changedNotes(
 /** The rows the second, AI-free run takes, or null when no second run can tell anything. */
 export function aiFreeRows(
   clamped: readonly ForensicEvent[],
-  changed: ReadonlyMap<string, readonly string[]>,
+  changed: ReadonlyMap<string, NoteChange>,
 ): ForensicEvent[] | null {
   if (!changed.size || !clamped.some((e) => e.aiExtraction)) return null;
   return clamped.filter((e) => !e.aiExtraction);
@@ -107,17 +116,18 @@ export function aiFreeRows(
 /** `output` with each changed row's AI reading note re-judged against the AI-free run. */
 export function withAiReadingNotes(
   output: ForensicEvent[],
-  changed: ReadonlyMap<string, readonly string[]>,
+  changed: ReadonlyMap<string, NoteChange>,
   aiFree: readonly ForensicEvent[] | null,
 ): ForensicEvent[] {
   if (!changed.size) return output;
   const without = new Map(aiFree?.map((e) => [e.id, textByName(e.description)]));
   return output.map((row) => {
-    const names = changed.get(row.id);
-    if (!names) return row;
+    const change = changed.get(row.id);
+    if (!change) return row;
+    const { names } = change;
     const now = textByName(row.description);
     const leaning = aiFree ? names.filter((n) => without.get(row.id)?.get(n) !== now.get(n)) : [];
-    const kept = aiReadingNames(row.description).filter((n) => !names.includes(n));
+    const kept = change.held.filter((n) => !names.includes(n));
     return withAiReading(
       row,
       [...new Set([...kept, ...leaning])].filter((n) => now.has(n)),

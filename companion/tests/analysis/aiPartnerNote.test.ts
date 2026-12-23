@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { AI_READING_MARKER, aiReadingNames } from "../../src/analysis/aiPartnerNote.js";
+import {
+  AI_READING_MARKER,
+  aiReadingNames,
+  changedNotes,
+  withAiReadingNotes,
+} from "../../src/analysis/aiPartnerNote.js";
 import { runTimelineChain } from "../../src/analysis/timelineChain.js";
 import { runTimelineChainYielding } from "../../src/analysis/mergeYielding.js";
 import { mergeTrigger } from "../../src/analysis/mergeIndex.js";
@@ -67,6 +72,14 @@ describe("an imported row raised by an AI-created row (#4077)", () => {
   it("never notes the AI row itself", () => {
     const aiUpload = { ...upload, aiExtraction: "log" as const };
     expect(get(chain([importedStaging, aiUpload]), "up").description).not.toContain(AI_READING_MARKER);
+  });
+
+  it("keeps the note when a later pass rewrites the description around it", () => {
+    const noted = get(chain([aiStaging, upload]), "up");
+    const stripped = { ...noted, description: noted.description.split(` ${AI_READING_MARKER}`)[0] };
+    const changed = changedNotes([noted], [stripped]);
+    const [row] = withAiReadingNotes([stripped], changed, null);
+    expect(row.description).toBe(noted.description);
   });
 
   it("the yielding merge gives the same rows", async () => {

@@ -193,6 +193,15 @@ describe("a look-alike raise that only an AI reading supports (#4077)", () => {
     expect(description).toContain(AI_READING_MARKER);
   });
 
+  it("names the imported account when an AI-only one would sort first", async () => {
+    const description = await flagged([
+      known({ aiExtraction: "log", description: "Sign-in - TargetUserName=jsm1ti @ ws-lab-07" }),
+      known({ id: "k2" }),
+    ]);
+    expect(description).toContain('case account "jsmith"');
+    expect(description).not.toContain(AI_READING_MARKER);
+  });
+
   it("says nothing when an imported row names it too", async () => {
     const description = await flagged([known({ aiExtraction: "log" }), known({ id: "k2" })]);
     expect(description).toContain("[look-alike account:");

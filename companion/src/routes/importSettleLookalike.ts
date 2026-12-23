@@ -52,8 +52,10 @@ export async function flagLookalikeCandidates(
   }
   const hits = new Map<string, { name: string; match: string; aiOnly: boolean }>();
   for (const [id, name] of candidates) {
-    const match = caseLookalike(name, pool);
-    if (match) hits.set(id, { name, match, aiOnly: !caseLookalike(name, imported) });
+    // An account an imported row names is preferred, so the note never leans on a reading needlessly.
+    const own = caseLookalike(name, imported);
+    const match = own ?? caseLookalike(name, pool);
+    if (match) hits.set(id, { name, match, aiOnly: !own });
   }
   if (!hits.size) return 0;
   return rewriteByIdInPages(store, caseId, [...hits.keys()], (e) => {
