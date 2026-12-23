@@ -117,7 +117,7 @@ async function harness() {
   await mkdir(cases.importsDir("c1"), { recursive: true });
   await writeFile(join(cases.importsDir("c1"), STORED), JSON.stringify(LOCATION), "utf8");
   const checkpoints: InvestigationState[] = [];
-  const resume = async (dispatch: () => Promise<unknown>): Promise<void> => {
+  const resume = async (dispatch: () => Promise<unknown>, extra: object = {}): Promise<void> => {
     let handler: ((job: unknown, signal: AbortSignal) => Promise<unknown>) | undefined;
     const ctx = {
       store: cases,
@@ -126,6 +126,7 @@ async function harness() {
         pipeline,
         stateStore,
         superTimelineStore,
+        ...extra,
         jobManager: {
           registerResumeHandler: (_k: string, h: typeof handler) => {
             handler = h;
@@ -346,5 +347,124 @@ describe("resumed and recovered imports label the older rows (#4051)", () => {
     const h = await harness();
     await h.resume(() => learn(h));
     expect(h.checkpoints).toHaveLength(1);
+  });
+});
+
+// #4061 — a resumed import records on its rows when the case received them and which import brought
+// them, as a live import does, so a location learned later still labels their super-timeline copies.
+describe("a resumed import stamps its rows (#4061)", () => {
+  const all = async (h: Awaited<ReturnType<typeof harness>>) => [
+    ...(await h.forensic()),
+    ...(await h.copies()),
+  ];
+  const expectOneStamp = (rows: ForensicEvent[]) => {
+    expect(rows.length).toBeGreaterThan(0);
+    for (const e of rows) expect(e.importedAt).toBeTruthy();
+    expect(new Set(rows.map((e) => e.importBatchId)).size).toBe(1);
+    expect(rows[0].importBatchId).toBeTruthy();
+  };
+
+  it("stamps both records, and a location imported later labels both", async () => {
+    const h = await harness();
+    await h.resume(() => h.merge(SIGN_INS, STORED, "9"));
+    expectOneStamp(await all(h));
+    await h.run(LOCATION);
+    await h.expectAllLabelled();
+  });
+
+  it("stamps the rows the interrupted attempt had already saved", async () => {
+    const h = await harness();
+    await h.merge(SIGN_INS, STORED, "9");
+    await h.resume(() => h.merge(SIGN_INS, STORED, "9"));
+    expectOneStamp(await all(h));
+    await h.run(LOCATION);
+    await h.expectAllLabelled();
+  });
+
+  it("joins the batch the interrupted attempt had started to stamp", async () => {
+    const h = await harness();
+    await h.merge(SIGN_INS, STORED, "9");
+    const state = await h.stateStore.load("c1");
+    const first = { importedAt: "2026-06-03T00:00:00.000Z", importBatchId: "batch-first" };
+    await h.stateStore.save({
+      ...state,
+      forensicTimeline: [
+        ...state.forensicTimeline,
+        {
+          id: "stamped-early",
+          timestamp: day("12:00"),
+          description: "Entra sign-in stamped before the stop",
+          severity: "Medium",
+          mitreTechniques: [],
+          relatedFindingIds: [],
+          sourceScreenshots: [STORED],
+          ...first,
+        },
+      ],
+    });
+    await h.resume(async () => {});
+    for (const e of await h.forensic()) expect(e).toMatchObject(first);
+  });
+
+  const row = (id: string, over: Partial<ForensicEvent>): ForensicEvent => ({
+    id,
+    timestamp: day("12:00"),
+    description: `Entra sign-in ${id}`,
+    severity: "Medium",
+    mitreTechniques: [],
+    relatedFindingIds: [],
+    sourceScreenshots: [STORED],
+    ...over,
+  });
+
+  it("leaves an older import's rows, a promoted row and a corroborated older row as they were", async () => {
+    const h = await harness();
+    await h.run(SIGN_INS);
+    const older = await h.forensic();
+    const state = await h.stateStore.load("c1");
+    await h.stateStore.save({
+      ...state,
+      forensicTimeline: [
+        ...state.forensicTimeline,
+        row("promoted", { promotedAt: "2026-06-02T00:00:00Z" }),
+        row("corroborated", { sourceScreenshots: ["0002_other.json", STORED] }),
+      ],
+    });
+    await h.resume(() => h.merge(LOCATION, STORED, "9"));
+    const after = new Map((await h.forensic()).map((e) => [e.id, e]));
+    expect(after.get(older[0].id)?.importBatchId).toBe(older[0].importBatchId);
+    expect(after.get("promoted")?.importBatchId).toBeUndefined();
+    expect(after.get("corroborated")?.importBatchId).toBeUndefined();
+  });
+
+  it("leaves no row waiting for the tagger when the tagger finished", async () => {
+    const h = await harness();
+    await h.resume(() => h.merge(SIGN_INS, STORED, "9"));
+    for (const e of await all(h)) expect(e.gradePending).toBeUndefined();
+  });
+
+  it("keeps the rows waiting for the tagger when the tagger fails", async () => {
+    const h = await harness();
+    const taggerStore = { snapshot: async () => Promise.reject(new Error("bad tags file")) };
+    await h.resume(() => h.merge(SIGN_INS, STORED, "9"), { taggerStore, tagsStore: {} });
+    for (const e of await h.forensic()) expect(e.gradePending).toBe(true);
+    for (const e of await h.copies()) expect(e.gradePending).toBeUndefined();
+  });
+
+  it("files a resumed row and its copy under the host's current name", async () => {
+    const h = await harness();
+    await h.resume(async () => {
+      const state = await h.stateStore.load("c1");
+      await h.stateStore.save({
+        ...state,
+        hostRenames: [
+          { formerName: "OLD-HOST", currentName: "NEW-HOST", until: day("23:59"), basis: "analyst" },
+        ],
+        forensicTimeline: [row("renamed", { asset: "OLD-HOST", assetRecord: "OLD-HOST" })],
+      });
+    });
+    const rows = await all(h);
+    expect(rows).toHaveLength(2);
+    for (const e of rows) expect(e.asset).toBe("NEW-HOST");
   });
 });
