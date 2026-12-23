@@ -3,6 +3,7 @@ import { canonicalEventEnvelopeSchema } from "./canonicalEvent.js";
 import { tagNaiveAsUtc } from "./naiveTimestamp.js";
 import { fileIdentitySchema } from "./fileIdentity.js";
 import { transferVolumeSchema } from "./transferVolume.js";
+import { withoutPostureClaim } from "./postureRows.js";
 
 // Shared parser for a key-question status; junk falls back to "unknown".
 export const questionStatusSchema = z
@@ -698,7 +699,7 @@ export function stripAiExtractedFrom(delta: AnalysisDelta): AnalysisDelta {
         transfer,
         taggerRaisedFrom,
         ...rest
-      }) => withoutModelCounters(rest),
+      }) => withoutPostureClaim(withoutModelCounters(rest)),
     ),
   };
 }
@@ -708,10 +709,9 @@ type ModelCanonical = {
   producer?: { ruleVersions?: string[]; sigmaMatches?: unknown };
 };
 
-// #3235: nfdump's exporter-flow block carries a byte counter the Data leaving rollup reads, so a
-// model may not assert one through the envelope either.
-// #3613: nor a Sigma grading — the `sigma:` token and the matched-rule record are what KEV matching
-// trusts as a deterministic rule match, so only the import overlay and the re-grade may write them.
+// #3235: nfdump's exporter-flow block carries a byte counter the Data leaving rollup reads, and (#3613)
+// the `sigma:` token and matched-rule record are what KEV matching trusts as a deterministic match. A
+// model may assert neither through the envelope: only the import overlay and the re-grade write them.
 function withoutModelCounters<T extends { canonical?: ModelCanonical }>(e: T): T {
   const p = e.canonical?.producer;
   const claimsSigma =

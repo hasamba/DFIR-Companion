@@ -11,6 +11,7 @@ import {
 } from "../importItemCursor.js";
 import { aggregateLogLines, type AggregateStats } from "../logAggregate.js";
 import { parseLogLines } from "../logImport.js";
+import { isSecureScoreCsv, SECURE_SCORE_ARTIFACT } from "../postureRows.js";
 import { batchByBudget, estimateTokens, remainingBudget } from "../promptBudget.js";
 import { deltaSchema, stripAiExtractedFrom } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
@@ -260,6 +261,8 @@ interface ImportExtractionSpec<T> {
   payloadText: string;
   /** Every item (CSV row / log pattern) of the import, in order. */
   items: readonly T[];
+  /** Set when the file is a configuration-posture export (#4042): its rows are marked, not concluded on. */
+  postureArtifact?: string;
   /** A fingerprint of the whole item list; a resume whose list differs is refused (#3293). */
   fingerprint: string;
   /** Split items into batches. Takes the loaded state because the summary is prompt overhead. */
@@ -422,10 +425,13 @@ async function runBatchedImport<T>(
           throw err;
         });
 
+      const posture = spec.postureArtifact;
       // Renumber event ids so chunked imports don't overwrite each other (merge dedupes forensic
       // events by id, and each batch independently emits e1, e2…).
       const renumbered = {
         ...delta,
+        // #4042: a posture export states configuration, so it concludes nothing on its own.
+        ...(posture ? { findings: [], mitreTechniques: [] } : {}),
         forensicEvents: applySeverityFloor(delta.forensicEvents ?? [], opts.minSeverity).map((e) => ({
           ...e,
           id: `${opts.idPrefix}e${++evSeq}`,
@@ -441,6 +447,7 @@ async function runBatchedImport<T>(
           // clear that requirement) — exactly the prompt-injection risk this importer's own
           // untrusted log/CSV content already has to guard against elsewhere.
           sharingMarking: undefined,
+          ...(posture ? { artifactName: posture } : {}),
         })),
       };
 
@@ -493,6 +500,7 @@ export async function analyzeCsv(
     defaultSource: "CSV import",
     payloadText: csvText,
     items: rows,
+    ...(isSecureScoreCsv(headers) ? { postureArtifact: SECURE_SCORE_ARTIFACT } : {}),
     fingerprint: fingerprintItems([headers, ...rows], (r) => JSON.stringify(r)),
     // Batch by BOTH the row cap and a token budget: wide rows (long EDR/SIEM command-lines) could
     // otherwise pack 50 rows into a prompt that overflows the model context. Reserve room for the
