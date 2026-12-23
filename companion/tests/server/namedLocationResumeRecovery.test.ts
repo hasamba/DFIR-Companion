@@ -1,7 +1,7 @@
 // #4051 — an import that is resumed or recovered teaches the case a named location or a caller name
 // like any other: the older rows are labelled too, in both records. Through the real M365 import and
 // the real resume handler / recovery. All values are synthetic.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -132,9 +132,7 @@ async function harness() {
           },
           checkpoint: async () => {},
           progress: () => {},
-          warn: async (_id: string, message: string) => {
-            throw new Error(message);
-          },
+          warn: async () => {},
         },
       },
       dispatchImport: async () => dispatch(),
@@ -142,7 +140,8 @@ async function harness() {
         checkpoints.push(before);
       },
       demoteForensicForCase: async (id: string) => {
-        await demoteForensic(id);
+        // The real gate also copies what it removes, in case the earlier append failed.
+        await superTimelineStore.append(id, await demoteForensic(id));
         return stateStore.load(id);
       },
       applyWhitelistToCase: async () => ({ added: 0 }),
@@ -185,6 +184,7 @@ async function harness() {
   };
   return {
     stateStore,
+    superTimelineStore,
     settleDeps,
     merge,
     run,
@@ -238,6 +238,16 @@ describe("resumed and recovered imports label the older rows (#4051)", () => {
   it("labels the resumed file's own sign-ins in both records", async () => {
     const h = await harness();
     await h.resume(() => h.merge([...SIGN_INS, ...LOCATION], STORED, "9"));
+    await h.expectAllLabelled();
+  });
+
+  it("keeps one copy per sign-in at the start-up re-grade", async () => {
+    const h = await harness();
+    await h.run(SIGN_INS);
+    const baseline = await captureImportBaseline(h.stateStore, "c1", { markGrade: true });
+    await h.merge([...SIGN_INS, ...LOCATION], STORED, "9");
+    await releaseImportBaseline(h.stateStore, baseline);
+    await regradePendingRows(recoveryDepsFromSettle(h.settleDeps), "c1");
     await h.expectAllLabelled();
   });
 
@@ -309,6 +319,18 @@ describe("resumed and recovered imports label the older rows (#4051)", () => {
     await h.resume(() => learn(h));
     expect((await h.stateStore.load("c1")).forensicTimeline[0].description).toContain(NAMED);
     expect(h.checkpoints).toHaveLength(1);
+  });
+
+  it("keeps the raw caller id in the super-timeline when the resume's first copy fails", async () => {
+    const h = await harness();
+    const append = vi.spyOn(h.superTimelineStore, "appendReporting").mockRejectedValueOnce(new Error("full"));
+    await h.resume(async () => {
+      await seed(h, [{ ...azureRow, severity: "Info", sourceScreenshots: [STORED] }]);
+      await learn(h);
+    });
+    expect(append).toHaveBeenCalled();
+    const copy = await h.superTimelineStore.get("c1", azureRow.id);
+    expect(copy?.description).toBe(azureRow.description);
   });
 
   it("does not count a name saved before the stop as something the resume changed", async () => {

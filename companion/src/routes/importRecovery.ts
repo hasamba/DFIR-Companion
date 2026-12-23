@@ -237,16 +237,20 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
               await warn("automatic tagging failed", error);
             }
           }
-          // #4051: after the super append and the tagger, which both take the raw ids.
-          await catchUpCallers(catchUp, caseId);
           // Only rows the tagger finished on may leave among marked rows; they lose the mark after.
-          const finalState = await ctx.demoteForensicForCase(job.caseId, { graded: new Set(graded) });
+          const demotedState = await ctx.demoteForensicForCase(job.caseId, { graded: new Set(graded) });
           await clearGradePending(
             options.stateStore,
             ctx.runStateExclusive ?? runUnlocked,
             job.caseId,
             graded,
           );
+          // #4051: after demote, as the live settle does: the demote's own super-timeline copy, the
+          // fallback when the append above failed, must take the raw ids.
+          await catchUpCallers(catchUp, caseId);
+          const finalState = demotedState.principalNames?.length
+            ? await options.stateStore.load(caseId)
+            : demotedState;
           // #4043: the append skips a rebuilt row's id, the pre-crash rebuild included.
           const artifactIds = () => artifactRows.map((event) => event.id);
           if (await restatePatternIds(options.stateStore, options.superTimelineStore, caseId, artifactIds))

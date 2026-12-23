@@ -71,13 +71,14 @@ export async function regradePendingRows(deps: RowRecoveryDeps, caseId: string):
   await disarmGrade(store, caseId);
   const ids = await forensicGradePendingIds(store, caseId);
   if (!ids.length) return NOTHING;
+  // #4051: before any row is stamped or appended, as the settle does: a stored copy must carry the
+  // label before these rows are appended, or both are kept.
+  await catchUpLocations(deps, caseId);
   const ledger = await ledgerOf(store)(caseId);
   const siblings = await stampUnreachedRows(deps, caseId, ids, ledger);
   const all = [...new Set([...ids, ...siblings])];
   const done = await regradeMarked(deps, caseId, all, { ledger });
   await finishRegrade(deps, caseId, { ...done, ledger });
-  // #4051: the cut-off import never labelled the rows the case already held.
-  await catchUpLocations(deps, caseId);
   await catchUpCallers(deps, caseId);
   const still = new Set(await forensicGradePendingIds(store, caseId));
   const held = all.filter((id) => still.has(id)).length;
