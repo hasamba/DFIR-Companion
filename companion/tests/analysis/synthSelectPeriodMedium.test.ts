@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { createHash } from "node:crypto";
 import { selectSynthesisEventsAnnotated } from "../../src/analysis/synthSelect.js";
 import { findBusyPeriod, findPriorityWindow, inBusyPeriod } from "../../src/analysis/synthBusyPeriod.js";
-import { operationKeys } from "../../src/analysis/synthSelectOperation.js";
+import { BUDGET_CLOUD_OPERATION, operationKeys } from "../../src/analysis/synthSelectOperation.js";
 import type { ForensicEvent, Severity } from "../../src/analysis/stateTypes.js";
 
 // #4041: a Medium row in the busiest period must not lose its seat to a Low row from outside it.
@@ -95,6 +95,26 @@ describe("Medium rows of the busiest period outrank out-of-period Low rows (#404
   it("keeps the only row of a cloud operation, however many Mediums wait", () => {
     const sel = select([...buildAndAttack(408, 300), cloud("op-1", -71 * HOUR, "Low")], 600);
     expect(sel.classOf.has("op-1")).toBe(true);
+  });
+
+  // Build rows that each show their own operation must not all be kept as "the last of its kind".
+  const manyOperations = (distinct: number): ForensicEvent[] =>
+    buildAndAttack(408, 300).map((e, i) => {
+      if (!e.id.startsWith("bl-")) return e;
+      const row = cloud(e.id, 0, "Low");
+      const op = `Microsoft.Lab/kind${i % distinct}/write`;
+      return {
+        ...row,
+        timestamp: e.timestamp,
+        canonical: { ...row.canonical!, event: { ...row.canonical!.event, action: op } },
+      };
+    });
+
+  it.each([1, 40, 150])("keeps at most the operation share of build rows (%i operations)", (distinct) => {
+    const sel = select(manyOperations(distinct), 600);
+    const kept = count(sel, "bl");
+    expect(kept).toBeLessThanOrEqual(Math.floor(600 * BUDGET_CLOUD_OPERATION));
+    expect(count(sel, "am")).toBe(600 - 428 - kept);
   });
 
   // The Low row is the only one of its operation in the selector's pool.

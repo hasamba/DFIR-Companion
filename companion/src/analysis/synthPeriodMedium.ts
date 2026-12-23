@@ -4,7 +4,7 @@ import { resolveHost, type HostAliasIndex } from "./hostAlias.js";
 import type { SelectionClass } from "./ai/synthSelectClass.js";
 import type { CommandSeat } from "./ai/synthCommandSeats.js";
 import { busyMediumRows, inBusyPeriod, type BusyPeriod } from "./synthBusyPeriod.js";
-import { operationKeys, operationOutcomeKeys } from "./synthSelectOperation.js";
+import { operationKeys, operationOutcomeKeys, operationShare } from "./synthSelectOperation.js";
 import { signInPairKeys } from "./synthSignInSeats.js";
 import { periodMediumLeftOut, type PeriodMediumCut } from "./synthCoverageText.js";
 
@@ -15,7 +15,8 @@ import { periodMediumLeftOut, type PeriodMediumCut } from "./synthCoverageText.j
  * earliest rows do not look at severity or time, so build-day Low rows took seats while Medium alerts
  * from the attack were cut. This pass runs after them and swaps one for one. Seats held for one thing
  * each (command, account, session, cloud operation, sign-in) are not touched, nor is a row that is the
- * only seated evidence of a cloud operation or sign-in pair. With no waiting Medium row nothing moves.
+ * only seated evidence of a cloud operation or sign-in pair (up to the operation share). With no
+ * waiting Medium row nothing moves.
  */
 
 export interface PriorityWindow {
@@ -100,6 +101,10 @@ export function seatPeriodMedium(
     if (classOf.has(e.id)) for (const k of evidenceKeys(e)) seated.set(k, (seated.get(k) ?? 0) + 1);
 
   const pinned = pinnedKeys(options);
+  // Every build row can show its own operation, so what the guard keeps is held, with the operation
+  // seats, to the operation share; past it the Medium row wins and the operation is disclosed as unsent.
+  const operationSeats = [...classOf.values()].filter((c) => c === "operation").length;
+  let guarded = operationShare(classOf.size, Number.MAX_SAFE_INTEGER) - operationSeats;
 
   let next = 0;
   for (const e of evictable) {
@@ -108,7 +113,10 @@ export function seatPeriodMedium(
     const added = evidenceKeys(incoming);
     const keys = evidenceKeys(e);
     // Kept only when the swap would lose evidence: no pin, other seat or the incoming row shows it.
-    if (keys.some((k) => seated.get(k) === 1 && !pinned.has(k) && !added.includes(k))) continue;
+    if (guarded > 0 && keys.some((k) => seated.get(k) === 1 && !pinned.has(k) && !added.includes(k))) {
+      guarded--;
+      continue;
+    }
     for (const k of keys) seated.set(k, (seated.get(k) ?? 1) - 1);
     for (const k of added) seated.set(k, (seated.get(k) ?? 0) + 1);
     classOf.delete(e.id);
