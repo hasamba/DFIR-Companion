@@ -1,6 +1,6 @@
 // #4063 — Undo of an upload forgets the sign-ins that upload added to the sign-in store, and Redo
 // brings them back. A sign-in another upload also holds stays. Through the real import and undo routes.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { allEvents, importLog, logLedgerApp, undoStep, type LogLedgerApp } from "../helpers/logLedgerApp.js";
 
 const TENANT = "00000000-0000-4000-8000-00000000000a";
@@ -114,5 +114,25 @@ describe("Undo and the sign-in store (#4063)", () => {
     expect(await takeoverRow(h)).toBeDefined();
     await upload(h, [signIn(-60, 0, OTHER)]);
     expect((await takeoverRow(h)).description).toContain(NOTE);
+  }, 60_000);
+
+  // #4070: the second later upload is the one whose arrival pushes the older sign-ins out.
+  it("after Undo, a success still follows the failures a later upload had pushed out", async () => {
+    const h = await logLedgerApp();
+    const clock = Date.now.bind(Date);
+    const month = 30 * 24 * 60;
+    await upload(h, [signIn(0, 50126), signIn(1, 50126), signIn(2, 50126)]);
+    const first = await stored(h);
+    await upload(h, [signIn(month, 0, UNRELATED, "user-b@example.com")]);
+    // Past the hourly throttle of the store the import itself uses.
+    const later = vi.spyOn(Date, "now").mockImplementation(() => clock() + 2 * 3_600_000);
+    await upload(h, [signIn(month + 1, 0, UNRELATED, "user-b@example.com")]);
+    later.mockRestore();
+    expect(await stored(h)).toHaveLength(2);
+    await undoStep(h, "undo");
+    await undoStep(h, "undo");
+    expect(await stored(h)).toEqual(first);
+    await upload(h, [signIn(20, 0, OTHER)]);
+    expect(await takeoverRow(h)).toBeDefined();
   }, 60_000);
 });

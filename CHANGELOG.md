@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Resumed and recovered imports follow a renamed host** — rows the case already held move to the host's current name in both timelines (closes #4073)
+- **A failed large cloud import no longer hides its records** — if removing its records from the duplicate list also fails (a full disk), the analyst is told, the next start cleans it up, and a re-import never skips them silently (closes #4071)
 - **Named locations on every super-timeline row** — small super-only Velociraptor imports and Azure traffic over-cap groups now carry the location label, so a search for the location finds them (closes #4066)
 - **AI cannot rewrite imported evidence** — screenshot extraction and the MCP agent no longer change imported timeline rows (closes #4064)
 - **Resumed imports record their import** — a resumed import now stamps its rows with import time and batch, so a named location added later labels them in both timelines (closes #4061)
@@ -39,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Flaky cloud collection resume test** — the test waits for the first job to end before it resumes (closes #4013)
 - **Routine VM extension completions** — a completion record takes the grade of its own operation's start record instead of always Medium; a failed one keeps its own row in the AI prompt (closes #4014)
 - **Defender for Cloud alerts keep their name and VM** — Azure Activity Log alert rows import as their own High or Medium events, and a rejected Run Command keeps its script text (closes #4006)
+- **Undo brings back older sign-ins** — sign-ins that a later-dated upload pushed out of the 7-day matching window return when that upload is undone (closes #4070)
 
 ### Added
 - **Attacker addresses raise their events** — label an IP address attacker and its Low and Medium events become High, in existing and later imports; removing the label gives each event its own grade back; the dashboard asks before a large change and badges raised events (closes #4029)

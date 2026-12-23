@@ -105,39 +105,80 @@ function authObservationsPage(dbPath, query) {
   }
 }
 
-// Retention against the newest sign-in the case still has: an undone upload's later dates must not
-// prune the ones that stay.
-function pruneEntitiesBeforeNewest(dbPath, kind, spanMs) {
+// A sign-in outside the retention window is set aside, not deleted (#4070): no reader reads that
+// kind, its holds stay, and Undo of the upload whose later dates pushed it out brings it back.
+const SIGN_IN_ASIDE = "authObservationAged";
+const SIGN_IN_SPAN_KEY = "signInRetentionSpanMs";
+
+function countSignIns(db, kind, delta) {
+  if (!delta) return;
+  db.prepare(
+    "INSERT INTO entity_counts(kind, count) VALUES(?, max(?, 0)) " +
+    "ON CONFLICT(kind) DO UPDATE SET count=max(entity_counts.count+?, 0)"
+  ).run(kind, delta, delta);
+}
+
+// Back into the window: ordinals above every one in use, unique by row id.
+function restoreSignIns(db, where, value) {
+  const base = Number(db.prepare(
+    "SELECT coalesce(max(ordinal), -1) AS n FROM entities WHERE kind='authObservation'"
+  ).get().n) + 1;
+  const moved = Number(db.prepare(
+    "UPDATE entities SET kind='authObservation', ordinal=?+row_id WHERE kind=? AND " + where
+  ).run(Math.max(0, base), SIGN_IN_ASIDE, value).changes || 0);
+  countSignIns(db, "authObservation", moved);
+  countSignIns(db, SIGN_IN_ASIDE, -moved);
+}
+
+// The window is counted back from the newest sign-in the case still has, so an undone upload's later
+// dates neither set aside nor keep aside the ones that stay.
+function applySignInWindow(db, spanMs) {
+  const newest = db.prepare(
+    "SELECT max(e.timestamp_ms) AS n FROM entities e WHERE e.kind IN ('authObservation', ?)" +
+    signInVisibility(db).where
+  ).get(SIGN_IN_ASIDE).n;
+  if (newest === null || newest === undefined) return 0;
+  const cut = Number(newest) - spanMs;
+  // An older release stores a set-aside sign-in again: keep one row, the holds are by entity id.
+  const doubled = Number(db.prepare(
+    "DELETE FROM entities WHERE kind=? AND entity_id IN " +
+    "(SELECT entity_id FROM entities WHERE kind='authObservation')"
+  ).run(SIGN_IN_ASIDE).changes || 0);
+  countSignIns(db, SIGN_IN_ASIDE, -doubled);
+  restoreSignIns(db, "timestamp_ms>=?", cut);
+  const moved = Number(db.prepare(
+    "UPDATE entities SET kind=?, ordinal=-row_id WHERE kind='authObservation' AND timestamp_ms<?"
+  ).run(SIGN_IN_ASIDE, cut).changes || 0);
+  countSignIns(db, "authObservation", -moved);
+  countSignIns(db, SIGN_IN_ASIDE, moved);
+  return moved;
+}
+
+function pruneEntitiesBeforeNewest(dbPath, spanMs) {
   if (!existsSync(dbPath)) return 0;
   const db = openDatabase(dbPath);
   try {
     return withTransaction(db, () => {
-      const seen = kind === "authObservation" ? signInVisibility(db).where : "";
-      const newest = db.prepare(
-        "SELECT max(e.timestamp_ms) AS n FROM entities e WHERE e.kind=?" + seen
-      ).get(kind).n;
-      if (newest === null || newest === undefined) return 0;
-      const cut = Number(newest) - Number(spanMs);
-      // A pruned sign-in takes its holds with it: a later copy under the same id is a new one, and an
-      // old hold must not keep that visible after its own upload is undone.
-      if (kind === "authObservation") {
-        const holds = db.prepare(
-          "DELETE FROM entities WHERE kind='authObservationHold' AND entity_id IN " +
-          "(SELECT entity_id FROM entities WHERE kind=? AND timestamp_ms<?)"
-        ).run(kind, cut);
-        db.prepare("UPDATE entity_counts SET count=max(count-?, 0) WHERE kind='authObservationHold'")
-          .run(Number(holds.changes || 0));
+      const moved = applySignInWindow(db, Number(spanMs));
+      // Kept from the first time something is set aside: a later switch needs the span.
+      if (moved || db.prepare("SELECT 1 FROM storage_meta WHERE key=?").get(SIGN_IN_SPAN_KEY)) {
+        db.prepare(
+          "INSERT INTO storage_meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+        ).run(SIGN_IN_SPAN_KEY, String(Number(spanMs)));
       }
-      const result = db.prepare(
-        "DELETE FROM entities WHERE kind=? AND timestamp_ms IS NOT NULL AND timestamp_ms<?"
-      ).run(kind, cut);
-      const deleted = Number(result.changes || 0);
-      if (deleted > 0) db.prepare("UPDATE entity_counts SET count=max(count-?, 0) WHERE kind=?").run(deleted, kind);
-      return deleted;
+      return moved;
     });
   } finally {
     db.close();
   }
+}
+
+// Undo, Redo and a released attempt move the window at once, not at the next hourly prune. Runs
+// inside the switch's own transaction.
+function signInWindowAfterSwitch(db, batches) {
+  if (!batches.some((batch) => String(batch).startsWith(SIGN_IN_BATCH_LIKE.slice(0, -1)))) return;
+  const span = db.prepare("SELECT value FROM storage_meta WHERE key=?").get(SIGN_IN_SPAN_KEY);
+  if (span) applySignInWindow(db, Number(span.value));
 }
 
 // Observations and their upload's holds in one transaction. "entities" are inserted when new;
@@ -163,6 +204,10 @@ function authObservationsAppend(dbPath, entities, shared, batch, label, pending)
       };
       for (const entity of entities || []) {
         if (fresh.has(entity.id)) continue;
+        // Imported again while set aside: the same row comes back, never a second one (#4070).
+        if (!exists.get("authObservation", entity.id) && exists.get(SIGN_IN_ASIDE, entity.id)) {
+          restoreSignIns(db, "entity_id=?", entity.id);
+        }
         if (exists.get("authObservation", entity.id)) hold(entity);
         else {
           fresh.set(entity.id, entity);
@@ -170,7 +215,8 @@ function authObservationsAppend(dbPath, entities, shared, batch, label, pending)
         }
       }
       for (const entity of shared || []) {
-        if (!fresh.has(entity.id) && exists.get("authObservation", entity.id)) hold(entity);
+        const held = exists.get("authObservation", entity.id) || exists.get(SIGN_IN_ASIDE, entity.id);
+        if (!fresh.has(entity.id) && held) hold(entity);
       }
       if (fresh.size) appendKindRows(db, "authObservation", [...fresh.values()]);
       if (holds.size) {
@@ -222,7 +268,7 @@ function dispatchSignIns(message) {
     case "signInPendingBatches": return signInPendingBatches(message.dbPath);
     case "signInSettle": return signInSettle(message.dbPath, message.batch);
     case "authObservationsPage": return authObservationsPage(message.dbPath, message.query);
-    case "pruneEntitiesBeforeNewest": return pruneEntitiesBeforeNewest(message.dbPath, message.kind, message.spanMs);
+    case "pruneEntitiesBeforeNewest": return pruneEntitiesBeforeNewest(message.dbPath, message.spanMs);
     default: throw new Error("unknown SQLite worker operation: " + message.op);
   }
 }

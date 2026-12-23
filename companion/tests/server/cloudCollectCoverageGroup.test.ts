@@ -39,6 +39,7 @@ beforeEach(async () => {
   });
   const options = { stateStore, pipeline } as unknown as AppOptions;
   ctx = {
+    store: cases, // every import marks itself in flight (#4071)
     options,
     importLock: new ImportLock(),
     runStateExclusive: <T>(c: string, fn: () => Promise<T>) => lock.runExclusive(c, fn),

@@ -355,7 +355,7 @@ export async function persistPlasoParsed(
 export interface CrossUploadSprayResult {
   events: SiemEvent[];
   // Set when this batch's own evidence spans more than the store's retention (#1286, #2301).
-  // `AuthObservationStore.pruneIfDue` deletes rows older than the NEWEST stored evidence minus the
+  // `AuthObservationStore.pruneIfDue` sets aside rows older than the NEWEST stored evidence minus the
   // retention span (evidence time, never the wall clock), so this batch's own earliest
   // observations are pruned by its own latest ones — a LATER upload cannot be correlated with
   // them. Non-empty only when that condition holds, so a caller can fold it into the timeline
