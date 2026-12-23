@@ -23,6 +23,7 @@ import { readMdeHuntingRecords } from "./mdeHuntingRecords.js";
 import { isUnreadableTime, normalizeTimeOrEmpty, recordLeftUndated } from "./undatedTime.js";
 import { ahSignInEvidence, ahSignInIdentity, mapAhSignIn } from "./mdeHuntingSignIn.js";
 import { sprayPatternRows, SPRAY_PATTERNS_MAX, type SprayCandidate } from "./passwordSprayFanout.js";
+import { burstEvents, createServerCommandBurst } from "./serverCommandBurst.js";
 import type { StoredAuthObservation } from "./authObservationStore.js";
 import { mapEmailTables, type EmailTableRow } from "./mdeHuntingEmail.js";
 import { mapInventoryRow } from "./mdeHuntingInventory.js";
@@ -467,6 +468,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
     emailattachment: [],
   };
   let undatedTimes = 0;
+  const burst = createServerCommandBurst({ source: MDE_HUNTING_SOURCE, importer: "mdehunting" });
   records.forEach((raw, index) => {
     if (!isObject(raw)) {
       opts.debug?.skipped("not_an_object");
@@ -475,6 +477,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
     if (isActionRow(raw)) {
       const row = mapRow(raw, iocSink, opts.debug);
       if (leftUndated(rowTime(raw), row.timestamp)) undatedTimes++;
+      burst.note(row, index);
       mapped.push(row);
       return;
     }
@@ -531,7 +534,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
       ).events
     : [];
   return {
-    events: [...events, ...spray],
+    events: [...events, ...spray, ...burstEvents(burst, opts)],
     iocs: [...iocSink.values()].slice(0, maxIocs),
     total,
     kept: events.length,

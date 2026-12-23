@@ -56,6 +56,7 @@ import { WIN_EVENTS, channelTable, windowsDnsOverlay, type WinEventDef } from ".
 export { WIN_EVENTS, type WinEventDef };
 import { processGuid, processOverlay } from "./processAccess.js";
 import { aggregateEvents, maxEventsDefault } from "./eventAggregate.js";
+import { burstEvents, createServerCommandBurst } from "./serverCommandBurst.js";
 import { boundedAggKey, foldVolatileIds } from "./aggKey.js";
 import { firstStr, getCI, getPath, hostSource, isObject, str, TIME_KEYS } from "./siemFieldPick.js";
 import {
@@ -1388,6 +1389,7 @@ export function buildSiemResult(
   const tally = createSiemDebugTally(opts.debug, opts.minSeverity);
   const clock = createClockDisputeTally();
   let undatedTimes = 0; // #3858
+  const burst = createServerCommandBurst({ importer: "siem" });
   for (const [recordIndex, rec] of records.entries()) {
     tally.begin();
     const host = pickHost(rec);
@@ -1399,6 +1401,7 @@ export function buildSiemResult(
     if (w) clock.note(rec); // #2089
     if (siemRecordUndated(rec, m)) undatedTimes++;
     mergeRowIocsHoldingDns(iocSink, rowSink, m, dnsIocs);
+    burst.note(m, recordIndex);
     mapped.push(m);
   }
 
@@ -1418,7 +1421,7 @@ export function buildSiemResult(
   tally.flush({ total, kept: events.length, groups, dropped: Math.max(0, total - represented) });
   const clockDisputed = clock.summary();
   return {
-    events: finalEvents,
+    events: [...finalEvents, ...burstEvents(burst, opts)],
     iocs: [...iocSink.values()].slice(0, maxIocs),
     total,
     kept: events.length,
