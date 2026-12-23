@@ -28,6 +28,7 @@ import { randomUUID } from "node:crypto";
 import { disarmGrade, type DemoteOptions, type TagOutcome } from "../analysis/gradeMark.js";
 import { finishRegrade } from "./importRegrade.js";
 import { restatePatternsOfSources } from "./importSettleRestatePatterns.js";
+import { catchUpCallers, catchUpLocations } from "./importNameCatchUp.js";
 import type { CapCandidates } from "./importSettleCap.js";
 import { SCAN_PAGE_ROWS, type ForensicRowStore } from "../analysis/forensicRows.js";
 import { isManualId } from "../analysis/manualId.js";
@@ -181,6 +182,12 @@ export interface ImportRecoveryTarget {
   tag: string;
 }
 
+/** #4051: a settle that failed after grading may not have labelled the older rows. Never throws. */
+async function catchUpOlderRows(deps: RowRecoveryDeps, caseId: string): Promise<void> {
+  await catchUpLocations(deps, caseId);
+  await catchUpCallers(deps, caseId);
+}
+
 const errorText = (err: unknown): string => (err as Error)?.message ?? String(err);
 
 /** What the recovery did: rows settled, and its own failure when it failed too. */
@@ -197,10 +204,14 @@ export async function recoverImportRows(
   const names = new Set(t.storedNames.filter((n) => !!n));
   const files = [...names].join(", ");
   try {
+    // #4051: the settle's labelling did not run or did not finish. Locations first, as the settle
+    // does: a stored copy must carry the label before these rows are appended, or both are kept.
+    await catchUpLocations(deps, t.caseId);
     const settled = (await settleUnsettledRows(deps, t.caseId, (s) => names.has(s), t.batchId)) ?? 0;
     // #4043: a row the failed settle only rebuilt is not "unsettled", but its super copy is stale.
     if (await restatePatternsOfSources(deps.stateStore, deps.superTimelineStore, t.caseId, names))
       deps.onSuperTimeline?.(t.caseId);
+    await catchUpCallers(deps, t.caseId);
     getServerLogger().warn(
       `[${t.tag}] ${t.caseId}: settled ${settled} row(s) of ${files} ${t.cause} (no import record or Undo entry)`,
       { caseId: t.caseId },
@@ -237,6 +248,7 @@ export async function settleOrRecover<T>(
         `[${t.tag}] ${t.caseId}: the settle's diff/report step failed after grading completed: ${errorText(err)}`,
         { caseId: t.caseId },
       );
+      await catchUpOlderRows(deps, t.caseId);
       return null;
     }
     getServerLogger().warn(`[${t.tag}] ${t.caseId}: settle failed: ${errorText(err)}`, { caseId: t.caseId });
@@ -267,10 +279,9 @@ export async function settleImportOrRecoverThenThrow(
       importBatchId: batchId,
     });
   } catch (err) {
-    if (!failedAfterGrading(err)) {
-      const deps = recoveryDepsFromSettle(settleDeps);
-      await recoverImportRows(deps, { ...t, batchId, cause: "whose settle failed" });
-    }
+    const deps = recoveryDepsFromSettle(settleDeps);
+    if (failedAfterGrading(err)) await catchUpOlderRows(deps, t.caseId);
+    else await recoverImportRows(deps, { ...t, batchId, cause: "whose settle failed" });
     throw err;
   }
 }
