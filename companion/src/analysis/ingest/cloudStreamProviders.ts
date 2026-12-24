@@ -35,7 +35,14 @@ import { createSpSignInHistory, type SpSignInHistory } from "../entraSpSignInNov
 import { createAzureUploadHistory, type AzureUploadHistory } from "../azureUploadHistory.js";
 import { guardDutyRemoteIp, parseGuardDuty, GUARDDUTY_SOURCE } from "../guardDutyImport.js";
 import { unwrapGuardDutyRecords } from "../guardDutyRecord.js";
-import { agwJoinOverflowRows, agwRowFacts, parseAppGateway, AGW_ACCESS_SOURCE } from "../appGatewayImport.js";
+import {
+  agwJoinOverflowRows,
+  agwRowFacts,
+  parseAppGateway,
+  AGW_ACCESS_SOURCE,
+  AGW_TRANSFERS,
+} from "../appGatewayImport.js";
+import { createWebFileTransfers, transferEvents, type WebFileTransfers } from "../webFileTransfers.js";
 import { createAgwJoinLearner, type AgwJoin } from "../appGatewayJoin.js";
 import { createAgwFold, type AgwFold } from "../appGatewayFold.js";
 import {
@@ -102,6 +109,8 @@ export interface Preliminary {
   agwAttackKeys?: Set<string>;
   /** App Gateway (#3718): where the import's note reads the case's request listing from. */
   agwCase?: { store: AgwSeedDeps; caseId: string };
+  /** App Gateway: files named in requests to one page, fed batch by batch. */
+  webTransfers?: WebFileTransfers;
   dateOrder?: ReturnType<ReturnType<typeof createMailboxDateOrderLearner>["finish"]>;
   /** Azure Storage (#3709): the import's caller + container read summaries, fed batch by batch. */
   storageReads?: StorageReadGroups;
@@ -378,6 +387,7 @@ const appGateway: StreamProvider = {
         appGateway: learner.finish(),
         agwFold: createAgwFold(),
         agwAttackKeys: new Set<string>(),
+        webTransfers: createWebFileTransfers(AGW_TRANSFERS),
       }),
     };
   },
@@ -422,10 +432,14 @@ const appGateway: StreamProvider = {
       join: pre.appGateway ?? { verdicts: new Map(), overflow: 0, bound: 0 },
       sigma: ctx.sigma,
     });
+    for (const row of r.mapped ?? []) pre.webTransfers?.note(row);
     return { ...asMapping(r), signInObservations: [] };
   },
   facts: (rec) => agwRowFacts(rec),
-  summaries: (window, pre) => agwJoinOverflowRows(pre.appGateway, window),
+  summaries: (window, pre) => [
+    ...agwJoinOverflowRows(pre.appGateway, window),
+    ...(pre.webTransfers ? transferEvents(pre.webTransfers, {}) : []),
+  ],
 };
 
 // Microsoft Graph request logs (#3689): a large or gzipped MicrosoftGraphActivityLogs /

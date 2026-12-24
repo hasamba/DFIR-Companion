@@ -756,6 +756,7 @@
     "ruleFindingReasons.ts": "shared",
     "dismissedClusterFold.ts": "analysis/findings",
     "hijackLibImport.ts": "analysis/ingest",
+    "webFileTransfers.ts": "analysis/ingest",
     "webhistoryDetection.ts": "analysis/ingest",
     "applicationsDetection.ts": "analysis/ingest",
     "veloEventField.ts": "analysis/ingest",
