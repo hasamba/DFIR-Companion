@@ -18,6 +18,7 @@ import type {
 import type { GraphAsset } from "../../analysis/assetGraph.js";
 import type { ReportMeta } from "../../reports/reportMeta.js";
 import { oneLineMd, reportQuestionText } from "../../reports/mdText.js";
+import { malwareFamilies } from "../../reports/stixMalwareFamilies.js";
 import type { IrisAssetBody, IrisIocBody, IrisEventBody, IrisTaskBody } from "./irisClient.js";
 import type { PlaybookTask, PlaybookStatus } from "../../analysis/playbook.js";
 import { tacticForTechniques } from "../../analysis/mitreTactics.js";
@@ -119,6 +120,19 @@ export function resolveIocTlpId(ioc: IOC, eventById: ReadonlyMap<string, Forensi
   return IRIS_TLP_ID[label];
 }
 
+// Providers whose tags only describe the network or the file (country, owner, ports). They go last.
+const CONTEXT_SOURCES = new Set(["GeoIP", "AbuseIPDB", "Shodan", "WHOIS", "Reverse DNS", "Hashlookup"]);
+
+// IRIS splits ioc_tags on commas, so a comma inside one tag is replaced.
+// Families first, then other intel tags, then context, so the cap never drops a family for context.
+function irisEnrichTags(enr: readonly IocEnrichment[]): string[] {
+  const families = enr.flatMap((e) => malwareFamilies(e));
+  const intel = enr.filter((e) => !CONTEXT_SOURCES.has(e.source)).flatMap((e) => e.tags ?? []);
+  const context = enr.filter((e) => CONTEXT_SOURCES.has(e.source)).flatMap((e) => e.tags ?? []);
+  const safe = [...families, ...intel, ...context].map((t) => t.replace(/\s*,\s*/g, ";").trim());
+  return [...new Set(safe.filter(Boolean))].slice(0, 5);
+}
+
 // Build an IRIS add-ioc body, or null when no IRIS type matches (caller records it as skipped).
 export function mapIoc(
   ioc: IOC,
@@ -130,7 +144,7 @@ export function mapIoc(
 
   const enr = ioc.enrichments ?? [];
   const verdict = worstVerdict(enr);
-  const enrichTags = [...new Set(enr.flatMap((e) => e.tags ?? []))].slice(0, 5);
+  const enrichTags = irisEnrichTags(enr);
   const tags = [
     TAG,
     ioc.type,
