@@ -17,6 +17,7 @@ import { gradeAfterTagger } from "./importSettleGrade.js";
 import { nameCallersScoped, labelAddressesScoped } from "./importSettleNames.js";
 import { namedLocationLedgerChanged } from "../analysis/namedLocations.js";
 import { principalLedgerChanged } from "../analysis/principalNames.js";
+import { hostRenameListChanged } from "../analysis/hostRenameCarry.js";
 import { runUnlocked, settleScope, type RunExclusive } from "./importSettleRows.js";
 import { carryAndStampPaged, clearGradePending, dualWriteAndTagPaged } from "./importSettlePaged.js";
 import { relinkSuperAfterSettle } from "./importSettleRelinkSuper.js";
@@ -155,9 +156,9 @@ export interface SettledImport {
   /** The case after demote — only when a legacy `demoteForensicForCase` produced it. */
   state?: InvestigationState;
   /**
-   * The import taught the case a principal name, or a conflict (#2490). The checkpoint gates read
-   * it: an upload of Info-only sign-ins adds no forensic row or IOC, and Undo must still be able to
-   * take back the names it taught.
+   * The import taught the case a principal name or a conflict (#2490), a named location, or a host
+   * rename (#4085). The checkpoint gates read it: an upload of Info-only rows adds no forensic row or
+   * IOC, and Undo must still be able to take back what it taught.
    */
   principalNamesChanged?: boolean;
 }
@@ -339,8 +340,10 @@ export async function settleForensicImport(
       addedEvents,
       forensicCount,
       ...(demoted.state ? { state: demoted.state } : {}),
-      // Either ledger: an upload that only taught one must still be undoable.
-      ...(namesChanged || locationsChanged ? { principalNamesChanged: true } : {}),
+      // Any of the three ledgers: an upload that only taught one must still be undoable.
+      ...(namesChanged || locationsChanged || hostRenameListChanged(baseline.overview, ledger)
+        ? { principalNamesChanged: true }
+        : {}),
     };
   } catch (err) {
     throw new SettleAfterGradingError(err);

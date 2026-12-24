@@ -8,7 +8,12 @@ import { StateLock } from "./stateLock.js";
 import type { ForensicEvent, InvestigationState } from "./stateTypes.js";
 import { applyUndoDelta, computeUndoDelta, isStateDelta, type StateDelta } from "./importUndoDelta.js";
 import { keepAnalystEdits } from "./importUndoKeepAnalyst.js";
-import { carryHostRenames, renameLedgerChanged, type RenameLedger } from "./hostRenameCarry.js";
+import {
+  carryHostRenames,
+  hostRenameListChanged,
+  renameLedgerChanged,
+  type RenameLedger,
+} from "./hostRenameCarry.js";
 import { principalLedgerChanged } from "./principalNames.js";
 import { nameCallers } from "./principalNameCarry.js";
 import { namedLocationLedgerChanged, type NamedLocationLedger } from "./namedLocations.js";
@@ -630,6 +635,18 @@ async function rollBackHalf(caseId: string, what: string, undo: () => Promise<un
     const message = e instanceof Error ? e.message : String(e);
     getServerLogger().error(`[import-undo] case=${caseId} step failed and ${what} (${message})`);
   }
+}
+
+/**
+ * The import taught the case a host rename, a named location or a caller name. Such an import must be
+ * undoable even when it added no forensic row or IOC (#2490, #4085).
+ */
+export function importLedgerChanged(before: InvestigationState, after: InvestigationState): boolean {
+  return (
+    hostRenameListChanged(before, after) ||
+    namedLocationLedgerChanged(before, after) ||
+    principalLedgerChanged(before, after)
+  );
 }
 
 // The forensic half of #2221: a step that changes the ledger re-homes every row the restore keeps

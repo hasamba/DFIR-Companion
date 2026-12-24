@@ -161,6 +161,44 @@ describe("resumed and recovered imports move older rows to a renamed host (#4073
     expect(h.checkpoints[0].forensicTimeline[0].asset).toBe("OLD-HOST");
   });
 
+  it("offers Undo for a live import whose rename moves only raw-record rows, once (#4085)", async () => {
+    const h = await harness();
+    await h.stateStore.save({ ...(await h.stateStore.load("c1")), forensicTimeline: [] });
+    const teach = async () => {
+      const baseline = await captureImportBaseline(h.stateStore, "c1");
+      await h.learn([
+        row("fresh", {
+          severity: "Info",
+          asset: "NEW-HOST",
+          assetRecord: "NEW-HOST",
+          sourceScreenshots: [STORED],
+        }),
+      ]);
+      const settled = await settleForensicImport(h.settleDeps, "c1", baseline);
+      await releaseImportBaseline(h.stateStore, baseline);
+      return settled;
+    };
+    expect((await teach()).principalNamesChanged).toBe(true);
+    // The case knows the rename now: the same evidence again teaches nothing.
+    expect((await teach()).principalNamesChanged).toBeUndefined();
+  });
+
+  it("keeps an Undo step for a resume whose rename moves only raw-record rows (#4085)", async () => {
+    const h = await harness();
+    await h.stateStore.save({ ...(await h.stateStore.load("c1")), forensicTimeline: [] });
+    await h.resume(() =>
+      h.learn([
+        row("fresh", {
+          severity: "Info",
+          asset: "NEW-HOST",
+          assetRecord: "NEW-HOST",
+          sourceScreenshots: [STORED],
+        }),
+      ]),
+    );
+    expect(h.checkpoints).toHaveLength(1);
+  });
+
   it("moves them when the rename was saved before the stop", async () => {
     const h = await harness();
     await h.learn();

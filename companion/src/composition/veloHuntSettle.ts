@@ -166,8 +166,9 @@ export async function settleHuntCollect(
       options.onImportMeta?.(caseId);
     }
     // #76: snapshot the pre-collect state for undo when the hunt actually added data.
-    if (!(diff.added.length || diff.removed.length || iocsDiff.added.length || iocsDiff.removed.length))
-      return counted;
+    const moved =
+      diff.added.length || diff.removed.length || iocsDiff.added.length || iocsDiff.removed.length;
+    if (!moved && !settled.principalNamesChanged) return counted; // a ledger entry alone (#4085)
     await deps.pushImportCheckpoint(
       caseId,
       stateBefore,
