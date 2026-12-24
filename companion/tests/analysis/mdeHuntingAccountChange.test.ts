@@ -60,6 +60,18 @@ describe("Defender account change rows", () => {
     );
   });
 
+  it("names an acting account known only by its SID, and keeps two of them apart", () => {
+    const bySid = (rid: number) =>
+      reset({
+        InitiatingProcessAccountDomain: "",
+        InitiatingProcessAccountName: "",
+        InitiatingProcessAccountSid: `S-1-5-21-1111111111-2222222222-3333333333-${rid}`,
+      });
+    const texts = describeAll(bySid(1201), bySid(1202));
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toContain("by S-1-5-21-1111111111-2222222222-3333333333-1201");
+  });
+
   it("falls back to the SID of the changed account", () => {
     const [text] = describeAll(
       reset({ ActionType: "UserAccountAddedToLocalGroup", AccountName: "", AccountDomain: "" }),

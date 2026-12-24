@@ -287,7 +287,8 @@ function accountsOf(row: Row): Accounts {
     return {
       actor:
         str(row, "InitiatingProcessAccountUpn") ||
-        joinAccount(str(row, "InitiatingProcessAccountDomain"), str(row, "InitiatingProcessAccountName")),
+        joinAccount(str(row, "InitiatingProcessAccountDomain"), str(row, "InitiatingProcessAccountName")) ||
+        str(row, "InitiatingProcessAccountSid"),
       target:
         str(row, "AccountUpn") ||
         joinAccount(str(row, "AccountDomain"), str(row, "AccountName")) ||
