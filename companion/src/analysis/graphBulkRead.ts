@@ -17,6 +17,7 @@
 
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { cleanIp, normalizeTime, oneLine, type SiemEvent } from "./siemImport.js";
+import { earliestTime, latestTime } from "./timeOrder.js";
 import {
   GRAPH_ACTIVITY_SOURCE,
   graphActor,
@@ -124,8 +125,8 @@ export function createGraphBulkReadCounter(): GraphBulkReadCounter {
         const ip = cleanIp(r.ip);
         if (ip && g.ips.size < 5) g.ips.add(ip);
         const t = normalizeTime(r.time);
-        if (t && (!g.first || t < g.first)) g.first = t;
-        if (t && t > g.last) g.last = t;
+        g.first = earliestTime([g.first, t]) ?? "";
+        g.last = latestTime([g.last, t]) ?? "";
       }
     },
     finish() {

@@ -25,6 +25,7 @@ import type {
 } from "./dataLeavingTypes.js";
 import { EVIDENCE_TEXT_MAX, readFlow, rowFingerprint } from "./dataLeavingRows.js";
 import { hostVolumes } from "./dataLeavingHosts.js";
+import { earliestTime, latestTime } from "./timeOrder.js";
 import { CONFIRMED_EXFIL_MARKER, earliestStagingByHost } from "./exfilCorrelate.js";
 
 /** Events listed under one number; the count beside it is always the true one. */
@@ -113,11 +114,15 @@ function newAcc(host: string, hostBasis: HostBasis, process: string, key2: strin
   };
 }
 
+/** Widen a span by the moments, not the text: the rows come from tools with different precision (#4116). */
+function widen(span: { first: string; last: string }, first: string, last: string): void {
+  span.first = earliestTime([span.first, first]) ?? "";
+  span.last = latestTime([span.last, last]) ?? "";
+}
+
 function note(acc: Acc, r: ByteRow, bytes: number | undefined): void {
   acc.bySource.set(r.source, (acc.bySource.get(r.source) ?? 0) + (bytes ?? 0));
-  const last = r.transfer.last ?? r.timestamp;
-  if (r.timestamp && (!acc.first || r.timestamp < acc.first)) acc.first = r.timestamp;
-  if (last && (!acc.last || last > acc.last)) acc.last = last;
+  widen(acc, r.timestamp, r.transfer.last ?? r.timestamp);
   if (r.port !== undefined) acc.ports.add(r.port);
   if (r.transfer.estimate) acc.estimate = true;
   if (r.transfer.truncated || bytes === undefined) acc.partial = true;
@@ -218,8 +223,7 @@ function passUndirected(rows: readonly ByteRow[]): UndirectedRow[] {
     }
     for (const s of r.transfer.intervals) {
       // An event's own time is its group's first row; the intervals carry the real span.
-      if (s.end && (!group.acc.first || s.end < group.acc.first)) group.acc.first = s.end;
-      if (s.end && (!group.acc.last || s.end > group.acc.last)) group.acc.last = s.end;
+      widen(group.acc, s.end, s.end);
       const k = host ? `${s.scope}|${s.end}` : `${s.scope}|${s.end}|${s.row ?? ""}|${s.sent}`;
       group.samples.set(k, Math.max(group.samples.get(k) ?? 0, s.sent));
     }
@@ -312,8 +316,7 @@ function destinationTotals(pairs: ReadonlyMap<string, Pair>): DestinationTotal[]
     for (const acc of p.accs) {
       for (const s of acc.bySource.keys()) if (!d.sources.includes(s)) d.sources.push(s);
       if (acc.estimate) d.estimate = true;
-      if (acc.first && (!d.first || acc.first < d.first)) d.first = acc.first;
-      if (acc.last && (!d.last || acc.last > d.last)) d.last = acc.last;
+      widen(d, acc.first, acc.last);
       d.evidenceCount += acc.evidenceCount;
     }
     byDest.set(p.destination, d);

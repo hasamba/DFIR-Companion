@@ -12,6 +12,7 @@ import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import { maxEventsDefault } from "./siemImport.js";
 import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
 import { isDetectionToolLocation } from "./veloDetectionNoise.js";
+import { compareTimes, earliestTime, latestTime } from "./timeOrder.js";
 import { createDecisionTally, type ImportDebugRecorder } from "./rowDecisionDebug.js";
 import {
   contentMismatch,
@@ -112,6 +113,26 @@ function timestampKey(row: Row): string {
 // The scan-time key (#2684): a row dated by it says when THOR looked, not when anything happened, so
 // a coverage gap that closes on it is the wait before the collection, not a hole in the logs.
 const SCAN_TIME_KEY = "time";
+
+// Widen a repeated finding's span by one more copy's time. THOR mixes UTC times, local offsets and trimmed
+// fractions, so times are ordered by the moment they name, never as text (#4116).
+function foldTime(event: ThorEvent, timestamp: string, scanTime: boolean): void {
+  if (!timestamp) return;
+  const kept = event.timestamp;
+  const start = earliestTime([kept, timestamp]) ?? timestamp;
+  const sameMoment = kept !== "" && compareTimes(kept, timestamp) === 0;
+  event.timestamp = start;
+  // One dated copy names a moment, not a span.
+  if (kept) event.endTimestamp = latestTime([event.endTimestamp ?? kept, timestamp]);
+  if (sameMoment) {
+    // Artifact evidence at the kept time wins in either input order; it is never re-marked.
+    if (!scanTime) delete event.timeBasis;
+  } else if (start === timestamp) {
+    // The flag describes the timestamp that is kept, so it follows the copy that set it.
+    if (scanTime) event.timeBasis = "scan";
+    else delete event.timeBasis;
+  }
+}
 
 // Pull MITRE technique ids out of THOR tag/class fields (e.g. "ATTACK.T1059").
 function pickTechniques(row: Row): string[] {
@@ -333,17 +354,7 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
     const existing = bySig.get(sig);
     if (existing) {
       existing.count = (existing.count ?? 1) + 1;
-      if (timestamp && (!existing.endTimestamp || timestamp > existing.endTimestamp))
-        existing.endTimestamp = timestamp;
-      if (timestamp && timestamp < existing.timestamp) {
-        // The flag describes the timestamp that is kept, so it follows the copy that set it.
-        existing.timestamp = timestamp;
-        if (scanTime) existing.timeBasis = "scan";
-        else delete existing.timeBasis;
-      } else if (timestamp && timestamp === existing.timestamp && !scanTime) {
-        // Artifact evidence at the kept time wins in either input order; it is never re-marked.
-        delete existing.timeBasis;
-      }
+      foldTime(existing, timestamp, scanTime);
       if (!existing.asset && host) existing.asset = host;
       // The level is not in the signature, so the same finding can repeat at a higher grade: the
       // merged event takes the most severe copy's grade and its description (which names the level).
