@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { parseEvtxXml } from "../../src/analysis/evtxXmlImport.js";
 import { parseSiemExport } from "../../src/analysis/siemImport.js";
+import { runTagger } from "../../src/analysis/tagger.js";
+import { compileText } from "../../src/analysis/taggerStore.js";
 
 // The Azure Log Analytics `SecurityEvent` export writes a Security record's fields as XML text in
 // `EventData`, and a 4663 / 4656 row never showed which file it was about. Synthetic rows only.
@@ -70,6 +73,12 @@ describe("Azure SecurityEvent rows", () => {
       expect(e.description).toContain("EXAMPLE\\acting.admin");
     },
   );
+
+  it("goes on after a character number that does not exist", () => {
+    const row = azure(4663, access());
+    const broken = { ...row, EventData: row.EventData.replace("explorer.exe", "a&#x110000;b.exe") };
+    expect(parse(broken, azure(4663, access({ ObjectName: "C:\\Shares\\b.txt" }), 2))).toHaveLength(2);
+  });
 
   it("keeps a row whose EventData is not event XML", () => {
     const [e] = parse({ ...azure(4663, {}), EventData: "text <Data" });
@@ -141,5 +150,34 @@ describe("Windows event log saved as XML", () => {
         `<Data Name="TargetUserName">alice</Data><Data Name="LogonType">3</Data></EventData></Event></Events>`,
     ).events;
     expect(e.description).toContain("alice");
+  });
+});
+
+describe("the rules and the file a record names", () => {
+  const RULES = compileText(readFileSync(new URL("../../data/tags.yaml", import.meta.url), "utf8"));
+  const rulesOf = (description: string): string[] => {
+    const event = { ...parse(plain(4663, access()))[0], id: "e1", description };
+    return runTagger([event] as never, RULES).perEvent.flatMap((m) => m.ruleIds);
+  };
+  const FILES = [
+    "C:\\Tools\\SilentProcessExit\\notes.txt",
+    "C:\\Windows\\NTDS\\ntds.dit",
+    "C:\\Windows\\System32\\config\\SAM",
+    "C:\\Shares\\IT\\psexec.exe",
+  ];
+
+  it("shows an opened file without reading it as an attack: the record alone does not tell", () => {
+    for (const eid of [4656, 4663])
+      for (const file of FILES) {
+        const [e] = parse(plain(eid, access({ ObjectName: file })));
+        expect(e.description).toContain(file);
+        expect(rulesOf(e.description)).toEqual([]);
+      }
+  });
+
+  it("still reads the same names in any other record", () => {
+    expect(rulesOf("copy C:\\Windows\\NTDS\\ntds.dit D:\\out")).toContain("win_ntds_shadow");
+    expect(rulesOf("Remote service PSEXESVC installed")).toContain("win_smb_admin_share");
+    expect(rulesOf("Registry value set HKLM\\X\\SilentProcessExit\\a.exe")).toContain("win_ifeo_persistence");
   });
 });

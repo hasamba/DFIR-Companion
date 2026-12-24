@@ -22,7 +22,7 @@ export function decodeXmlEntities(s: string): string {
       default: {
         const code =
           ent[1] === "x" || ent[1] === "X" ? parseInt(ent.slice(2), 16) : parseInt(ent.slice(1), 10);
-        return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : m;
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
       }
     }
   });
