@@ -33,6 +33,7 @@ export const TRANSFER_HELD_MAX = 100_000;
 // One file asked for again within this is held as its first and last request. A window is longer than
 // this, so a window that holds any request between those two holds one of them as well.
 const REPEAT_MS = TRANSFER_WINDOW_MS / 2;
+const TARGET_KEPT = 2048;
 const LOCATORS_MAX = 50;
 const DESCRIPTION_MAX = 600;
 const NAMES_SHOWN = 8;
@@ -94,12 +95,13 @@ const decode = (v: string): string => {
 
 /** The first query value that is a full path on the server. */
 function serverFileOf(target: string): string {
-  const query = target.split("#")[0].split("?").slice(1).join("?");
-  for (const part of query.split("&")) {
-    const raw = part.slice(part.indexOf("=") + 1).replace(/\+/g, " ");
-    const once = decode(raw);
-    // Encoded twice, as a proxy or a careless script leaves it.
-    const value = (/%[0-9a-f]{2}/i.test(once) ? decode(once) : once).trim();
+  const parts = target.split("#")[0].split("?").slice(1).join("?").split("&");
+  // The importers keep this much of an address: the end of the last value may be missing.
+  if (target.length >= TARGET_KEPT) parts.pop();
+  for (const part of parts) {
+    const once = decode(part.slice(part.indexOf("=") + 1).replace(/\+/g, " ")).trim();
+    // Decoded again only when that is what makes it a path: a file name can hold a real `%20`.
+    const value = SERVER_PATH_RE.test(once) ? once : decode(once).trim();
     if (SERVER_PATH_RE.test(value)) return value;
   }
   return "";

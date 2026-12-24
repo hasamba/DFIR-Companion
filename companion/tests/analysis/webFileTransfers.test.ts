@@ -162,6 +162,28 @@ describe("many server files named in requests to one web page", () => {
     expect(alerts([at(0, 0), at(4, 0), ...others])).toHaveLength(1);
   });
 
+  it("keeps a percent sign that is part of the file name", () => {
+    const named = (name: string): string => `/up/g.aspx?p=${encodeURIComponent(`C:\\Data\\${name}`)}`;
+    const [e] = alerts([
+      ...times(N, get),
+      { at: 40, target: named("a%20b.txt") },
+      { at: 41, target: named("a b.txt") },
+    ]);
+    expect(e.description).toContain(`${N + 2} different server files`);
+    expect(e.message).toContain("a%20b.txt");
+  });
+
+  it("reads a path that was encoded twice", () => {
+    expect(alerts(times(N, (i) => ({ target: `/up/g.aspx?p=${encodeURIComponent(win(i))}` })))).toHaveLength(
+      1,
+    );
+  });
+
+  it("does not take a file name whose end was cut off", () => {
+    const long = (i: number) => `/up/g.aspx?p=${encodeURIComponent(`C:\\${"x".repeat(3000)}${i}`)}`;
+    expect(alerts([...times(N - 1, get), { at: 50, target: long(1) }])).toEqual([]);
+  });
+
   it("does not depend on the order of the lines", () => {
     const reqs = times(30, get);
     expect(alerts([...reqs].reverse())).toEqual(alerts(reqs));
