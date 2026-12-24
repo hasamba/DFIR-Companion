@@ -36,6 +36,7 @@ import { scannedText } from "./correlateSpans.js";
 import { realSources, recordKey, timeClusters, unionRecordCluster } from "./correlateRecordClusters.js";
 import { mergedLineage, unionHiddenReadings } from "./correlateLineage.js";
 import { logGroupFacts } from "./logLedgerGroup.js";
+import { isDefenderLaunch, isOwnDefenderLaunch } from "./defenderLaunch.js";
 import {
   hostScopedGroups,
   machineFact,
@@ -119,6 +120,7 @@ function unionFactsOf(e: ForensicEvent, crossHost: boolean, distinct?: ReadonlyS
     record: e.sourceRecordId?.trim() || undefined,
     ...logGroupFacts(e.sourceRecords?.group), // two imports' records stay two rows (#3294, #3361)
     act: writeOrLaunch(e),
+    launch: isOwnDefenderLaunch(e) ? readingKey(e) : undefined,
     ...networkPeerFacts(e), // a connection's peer: two peers are two rows (#1922)
   };
 }
@@ -563,14 +565,12 @@ function groupEvents(
   //    as before, so this is fully backward-compatible.
   const byHash = new Map<string, number[]>(); // "hash:action" → every index with that pair
   evs.forEach((e, i) => {
-    // Process-CREATION events (those carrying a `pid`) are correlated by host+pid in step 3, NOT by
-    // image hash: a process's hash identifies the BINARY, not the activity, and an interpreter's image
-    // hash (powershell.exe / cmd.exe / rundll32.exe) is identical across EVERY invocation — so
-    // hash-merging here collapsed all of a host's distinct PowerShell commands (e.g. a benign cmdlet,
-    // `Compress-Archive` collection and `Invoke-RestMethod` exfil) into one row, destroying the kill
-    // chain. Skipping pid-bearing events keeps distinct creations distinct; re-import dedup is still
-    // covered by step 0 (exact time+description) and genuine cross-tool pairs by step 3.
-    if (e.pid !== undefined || klass[i] === "wire") return;
+    // Process-CREATION events (a `pid`, or a Defender launch, which has none, #4112) are skipped: a hash
+    // identifies the BINARY, not the activity, and an interpreter's image hash (powershell.exe / cmd.exe
+    // / rundll32.exe) is identical across EVERY invocation — so hash-merging here collapsed all of a
+    // host's distinct PowerShell commands (a benign cmdlet, `Compress-Archive` collection and
+    // `Invoke-RestMethod` exfil) into one row. Step 0 covers a re-import, step 3 a cross-tool pair.
+    if (e.pid !== undefined || klass[i] === "wire" || isDefenderLaunch(e)) return;
     for (const h of eventHashes(e)) {
       const key = `${h}:${e.action ?? ""}`;
       (byHash.get(key) ?? byHash.set(key, []).get(key)!).push(i);
