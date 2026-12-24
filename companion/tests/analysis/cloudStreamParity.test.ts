@@ -301,6 +301,10 @@ describe("streamed CloudTrail import parity (#2362)", () => {
 // Re-pinned for #4054: a streamed super-timeline row now carries the import stamp (importedAt,
 // importBatchId), so a later named-location change reaches it. Only db:superTimeline moved; with the
 // two fields removed it reproduces the previous hash (8beed3d432925a0d).
+// Re-pinned for the AWS sweeps (awsSweeps.ts): one more Medium row, because the 20 conflict records put
+// five users' GetCallerIdentity calls on one address within 70 seconds (forensic 2347 -> 2348, graded
+// 299 -> 300; the note states the row count). With awsSweeps returning nothing, every previous count
+// and hash is reproduced.
 const PINNED = {
   counts: {
     compute: 30,
@@ -308,13 +312,13 @@ const PINNED = {
       cloudRecord: 5270,
       cloudRecordBatch: 4,
       cloudRecordMember: 2705,
-      forensicTimeline: 2347,
+      forensicTimeline: 2348,
       iocs: 65,
       superTimeline: 2500,
       timeline: 3,
     },
-    forensic: 2347,
-    graded: 299,
+    forensic: 2348,
+    graded: 300,
     iocs: 65,
     lineages: 36,
   },
@@ -323,13 +327,13 @@ const PINNED = {
     "db:cloudRecord": "55eeaad28f712d39",
     "db:cloudRecordBatch": "d7a32e76dfef0950",
     "db:cloudRecordMember": "2260533dd0f4bdd7",
-    "db:forensicTimeline": "7eeeea4e62b61b44",
+    "db:forensicTimeline": "dfe57abee89faef2",
     "db:iocs": "f56293453ff4d063",
     "db:superTimeline": "e2e137a7e6d08f66",
-    "db:timeline": "92dddb73812ed1ad",
+    "db:timeline": "25aadabb4c60221f",
     disclosures: "9446777ef7052706",
-    forensicTimeline: "f896c4c5af69ca2c",
+    forensicTimeline: "5e2059ea9ab1486f",
     iocs: "d48c8887ce9a17b5",
-    notes: "0827783fdc6edf7b",
+    notes: "8658ba7bcfcc3f66",
   },
 };

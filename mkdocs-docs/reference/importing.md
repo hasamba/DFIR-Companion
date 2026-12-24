@@ -1986,7 +1986,9 @@ any-address ingress rule recorded on a group the instance holds (2 kinds); what 
 instance and its network egress are not in CloudTrail; record retention and the trails' selectors
 are not in this evidence; terminated …]`. Built over every record of one upload, like the
 credential lineage; a lifecycle across uploads is not built. A live cloud collection counts as one
-upload here too.
+upload here too. The importer also adds a summary row for an identity that is refused on many
+different actions, and for an address that checks many identities: see
+[Advanced](advanced.md), "AWS refused-action sweep" and "AWS identity-check sweep".
 
 - **Joined through the instance id only**, scoped by the owning account (the launch response's
   `ownerId`, else the record's recipient account — never the caller's) and the region. An image
@@ -3901,8 +3903,8 @@ disk in batches of 5,000 records and never holds it whole, so memory does not gr
 - **Info rows: kept one by one in the super-timeline**, up to 50,000 per import and never more than
   the room the case's super-timeline has left (`DFIR_SUPERTIMELINE_MAX`, 100,000 rows by default), so
   one import never pushes out the rows earlier imports put there. Rows past that room are counted.
-- **Whole-export summaries** (credential lineages, compute lifecycles, privilege paths, mailbox
-  chains, service-account joins) are built over the first 25,000 records of a larger file. A live
+- **Whole-export summaries** (credential lineages, compute lifecycles, AWS sweeps, privilege paths,
+  mailbox chains, service-account joins) are built over the first 25,000 records of a larger file. A live
   collection builds them once over its first 25,000 records per log type, not per page (see
   "Collection jobs and evidence manifest").
 - **CloudTrail cross-account pairs** (the two records one cross-account action writes, one per
@@ -4015,8 +4017,8 @@ block show a collection as one row per log type and account, which grows as each
 out of the panel. The record count is a total over the pages, so a record fetched on two pages is
 counted twice.
 
-**One AWS credential lineage per collection run.** The CloudTrail credential lineages and compute
-lifecycles are not built page by page. When the last page is imported, they are built once over
+**One AWS credential lineage per collection run.** The CloudTrail credential lineages, compute
+lifecycles and sweeps are not built page by page. When the last page is imported, they are built once over
 every CloudTrail page of the run, in page order, as if the collection were one large export file:
 a key issued on page 1 and used on pages 2 to 8 gives one row that says where it was issued, with
 every source. The rows appear when the import step ends, not during it, and name

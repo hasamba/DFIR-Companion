@@ -22,9 +22,8 @@ import { mergeReplicaGroups, type ReplicaCandidate } from "./awsReplicas.js";
 import { sigmaMatchesFor, unionSigmaMatches, type SigmaGradingSnapshot } from "./sigmaImportGrade.js";
 import type { SigmaRuleRef } from "./sigmaRuleSet.js";
 import { gradeCloudTrailRows } from "./cloudTrailRowGrade.js";
-import { awsLineages, AWS_LINEAGE_MAX } from "./awsLineage.js";
 import { UPLOAD_SCOPE, type SummaryScope } from "./summaryScope.js";
-import { awsComputeLifecycles, AWS_COMPUTE_MAX } from "./awsCompute.js";
+import { trailSummaries } from "./awsTrailSummaries.js";
 import { awsCloudTrailCoverage } from "./cloudCoverageBuilders.js";
 import type { CloudCoverageDraft } from "./cloudCoverage.js";
 import type { WeaknessFile } from "./awsAccountWeakness.js";
@@ -617,34 +616,6 @@ export function parseCloudTrail(text: string, opts: AwsImportOptions = {}): AwsP
 /** The upload's CloudTrail records: JSON (tolerant) or the console CSV rebuilt as records. */
 export function readCloudTrailRecords(text: string): ReturnType<typeof readCloudRecords> {
   return readCloudRecords(text, cloudTrailConsoleRow);
-}
-
-/**
- * The whole-upload summary rows, built from the raw records alone (never from the mapped rows).
- * The credential lineages (#979): built over every record of this upload, appended AFTER the
- * source-row cap under their own bound — `maxEvents` bounds source rows, a summary never evicts
- * one, and `kept` / `dropped` / `groups` count source rows alone. Then the compute lifecycles
- * (#931 item 8), keyed with this upload's identity so an identical re-import folds and two uploads
- * about one instance stay two rows. The order is part of the result: event ids are positional.
- */
-function trailSummaries(
-  fresh: Row[],
-  uploadId: string,
-  opts: AwsImportOptions,
-  scope: SummaryScope = UPLOAD_SCOPE,
-): SiemEvent[] {
-  return [
-    ...aggregateEvents(awsLineages(fresh, scope), {
-      aggregate: opts.aggregate,
-      minSeverity: opts.minSeverity,
-      maxEvents: AWS_LINEAGE_MAX + 1,
-    }).events,
-    ...aggregateEvents(awsComputeLifecycles(fresh, uploadId, scope), {
-      aggregate: opts.aggregate,
-      minSeverity: opts.minSeverity,
-      maxEvents: AWS_COMPUTE_MAX + 1,
-    }).events,
-  ];
 }
 
 /**

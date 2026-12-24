@@ -343,6 +343,8 @@
     "cloudTrailRowGrade.ts": "analysis/ingest",
     "summaryScope.ts": "shared",
     "awsReplicas.ts": "analysis/ingest",
+    "awsSweeps.ts": "analysis/ingest",
+    "awsTrailSummaries.ts": "analysis/ingest",
     "bamRowMap.ts": "analysis/ingest",
     "bashHistoryImport.ts": "analysis/ingest",
     "beaconDetect.ts": "analysis/detect",
