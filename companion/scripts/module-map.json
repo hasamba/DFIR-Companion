@@ -854,6 +854,8 @@
     "imageLoader.ts": "analysis/privacy",
     "imageRedact.ts": "analysis/privacy",
     "flatWindowsEvent.ts": "analysis/ingest",
+    "iisLogRead.ts": "analysis/ingest",
+    "iisLogRow.ts": "analysis/ingest",
     "importDetect.ts": "analysis/ingest",
     "importDetectSources.ts": "analysis/ingest",
     "veloArtifactMap.ts": "analysis/ingest",

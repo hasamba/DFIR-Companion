@@ -63,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Resumed imports grade like normal ones** — an import resumed after a restart now applies the build-time, lab-setup and Defender start-up caps, the look-alike account flag, deletion-handle grading and the hunt summary (closes #4072)
 ### Added
+- **IIS log import** — IIS W3C logs (`u_ex*.log`) are read like Apache and nginx logs, with IIS's detailed status and the client behind a gateway
 - **AWS identity refused on many actions** — 15 or more different refused actions in 10 minutes become one Medium summary event; Low when AWS web console calls are needed to reach 15
 - **AWS address checking many identities** — 5 or more identities asking "who am I" from one address in 10 minutes become one Medium summary event; Low when it looks like Terraform or an EKS or Vault login check
 - **Database server opening a shell** — PostgreSQL, SQL Server, MySQL and others starting a command shell is Medium; their own archive and replication jobs are left out

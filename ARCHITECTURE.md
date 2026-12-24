@@ -548,7 +548,7 @@ declared root) at Low, marked `[served location: <host> <prefix>]`. Two triggers
 a location (an analyst-initiated promotion, like `explainEvent`), and an import settling on a case
 that declares one (automatic, like the other promotions in this section; through the import API, a
 file upload, a dedicated importer, a streamed push or the drop folder). An import triggers it when it
-is an Apache/nginx/Squid access log (`combinedlog`, new fetches), or when a row it added is file
+is an Apache/nginx/Squid/IIS access log (`combinedlog`, new fetches), or when a row it added is file
 evidence under a declared root on that location's host, by the panel's own test (a new listed
 resource, #3931) — then only for the locations it touched. So file evidence that arrives after the log
 and the declaration is joined on its own import. Any other import costs the location-list read and a

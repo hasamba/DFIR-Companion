@@ -101,7 +101,20 @@ export async function importBashHistory(
   });
 }
 
-// Import an Apache/Nginx/Squid combined access log (web server or forward-proxy). Deterministic
+const shortName = (host: string): string => host.toLowerCase().split(".")[0];
+
+/**
+ * An IIS log names its server by the short name only. When the analyst declared that same server by its
+ * full name, the declared name is the better one: the rows give up theirs, and take it. A log that names
+ * any other machine keeps every name it wrote.
+ */
+function withoutShortNameOf<T extends { asset?: string }>(events: readonly T[], declared: string): T[] {
+  const named = events.filter((e) => e.asset);
+  const same = named.every((e) => shortName(e.asset ?? "") === shortName(declared));
+  return named.length && same ? events.map((e) => ({ ...e, asset: undefined })) : [...events];
+}
+
+// Import a web access log: Apache/Nginx/Squid combined (web server or forward-proxy) or IIS W3C. Deterministic
 // (no AI): raw web/proxy telemetry, Info by default with a conservative bump only for an
 // access-denied response; git smart-HTTP clone/push tagged T1213. See combinedLogImport.ts.
 export async function importCombinedLog(
@@ -134,13 +147,16 @@ export async function importCombinedLog(
   // sees none of them. The row says the host was declared, the same note a KAPE row carries.
   const floored = applySeverityFloor(parsedRaw.events, opts.minSeverity);
   const hosted = opts.assetHost
-    ? stampKapeHost(floored, { host: opts.assetHost, basis: "declared" })
+    ? stampKapeHost(withoutShortNameOf(floored, opts.assetHost), { host: opts.assetHost, basis: "declared" })
     : floored;
   const parsed = { ...parsedRaw, events: hosted };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
   const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
-  if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Web/proxy access-log", parsed.total, dedupNote || undefined);
+  const unreadNote = parsedRaw.unreadLines ? `${parsedRaw.unreadLines} line(s) could not be read` : "";
+  if (parsed.events.length === 0 && parsed.iocs.length === 0) {
+    const detail = [unreadNote, dedupNote].filter(Boolean).join("; ") || undefined;
+    return noteEmptyImport(ctx, caseId, opts, "Web/proxy access-log", parsed.total, detail);
+  }
   const clauses = await ledgerClauses(ctx, caseId, "combined-log", dedupNote, parsed.events);
 
   const eventIdByAggKey = new Map<string, string>();
@@ -170,6 +186,7 @@ export async function importCombinedLog(
       (parsedRaw.sigmaPack
         ? ` (${parsedRaw.sigmaPack.sourceId === "web-proxy" ? "proxy" : "web server"} rules — ${parsedRaw.sigmaPack.reason})`
         : "") +
+      (unreadNote ? `, ${unreadNote}` : "") +
       clauses,
     summary: "",
   };
