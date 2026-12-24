@@ -581,6 +581,7 @@
     "aiRows.ts": "analysis/timeline",
     "correlateSpans.ts": "analysis/timeline",
     "correlateUnion.ts": "analysis/timeline",
+    "defenderLaunch.ts": "analysis/timeline",
     "correlateRecordClusters.ts": "analysis/timeline",
     "correlateHost.ts": "analysis/timeline",
     "correlateLineage.ts": "analysis/timeline",
