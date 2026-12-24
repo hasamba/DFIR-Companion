@@ -2,7 +2,10 @@ import { describe, it, expect } from "vitest";
 import {
   awsSweeps,
   CHECKED_IDENTITIES_MIN,
+  GUESSED_ROLES_MIN,
+  READ_SECRETS_MIN,
   REFUSED_ACTIONS_MIN,
+  STARTUP_SERVERS_MIN,
   SWEEP_ROWS_MAX,
 } from "../../src/analysis/awsSweeps.js";
 import { parseCloudTrail } from "../../src/analysis/awsImport.js";
@@ -290,5 +293,160 @@ describe("awsSweeps — bounds and wiring", () => {
     expect(
       awsSweeps(records, { kind: "collection", pages: 2, uploadId: "collection:c1" })[0].description,
     ).toContain("this collection");
+  });
+});
+
+const TERRAFORM = "APN/1.0 HashiCorp/1.0 Terraform/1.9.0 aws-sdk-go-v2/1.30.0";
+const call = (seconds: number, source: string, name: string, who: Rec, over: Rec = {}): Rec => ({
+  ...check(seconds, who),
+  eventSource: `${source}.amazonaws.com`,
+  eventName: name,
+  ...over,
+});
+const kinds = (rows: ReturnType<typeof awsSweeps>) => rows.map((r) => r.canonical?.event.action);
+
+describe("awsSweeps — one identity refused on many different roles", () => {
+  // A refused AssumeRole has no requestParameters: the role is only in the message.
+  const deniedRole = (seconds: number, role: string, over: Rec = {}): Rec =>
+    call(seconds, "sts", "AssumeRole", user("svc-a"), {
+      errorCode: "AccessDenied",
+      errorMessage: `User: arn:aws:iam::${ACCT}:user/svc-a is not authorized to perform: sts:AssumeRole on resource: arn:aws:iam::${ACCT}:role/${role}`,
+      requestParameters: null,
+      ...over,
+    });
+
+  it("reports the guessing once, Medium, and names the roles and the caller", () => {
+    const [row, ...rest] = awsSweeps(
+      times(GUESSED_ROLES_MIN + 1, (i) => deniedRole(i * 10, `team/app-${i}`)),
+    );
+    expect(rest).toEqual([]);
+    expect(row.severity).toBe("Medium");
+    expect(row.description).toContain(`AWS role-guessing sweep: user/svc-a`);
+    expect(row.description).toContain(`refused ${GUESSED_ROLES_MIN + 1} different roles`);
+    expect(row.description).toContain("app-0");
+    expect(row.canonical?.actor?.name).toBe("user/svc-a");
+    expect(row.canonical?.evidence.rawRecords).toHaveLength(GUESSED_ROLES_MIN + 1);
+  });
+
+  it("stays silent one role below the limit, on repeats, and over a longer time", () => {
+    expect(awsSweeps(times(GUESSED_ROLES_MIN - 1, (i) => deniedRole(i, `app-${i}`)))).toEqual([]);
+    expect(awsSweeps(times(50, (i) => deniedRole(i, "app")))).toEqual([]);
+    expect(awsSweeps(times(20, (i) => deniedRole(i * 400, `app-${i}`)))).toEqual([]);
+  });
+
+  it("counts one role name tried in many accounts once, as an administrator's script does", () => {
+    const over = (i: number): Rec => ({
+      errorMessage: `not authorized to perform: sts:AssumeRole on resource: arn:aws:iam::${100000000000 + i}:role/OrgAudit`,
+    });
+    expect(awsSweeps(times(40, (i) => deniedRole(i, "x", over(i))))).toEqual([]);
+  });
+
+  it("reads the role from the request when the record has one, and skips a record that names none", () => {
+    const fromRequest = times(GUESSED_ROLES_MIN, (i) =>
+      deniedRole(i, "x", {
+        errorMessage: "Access denied",
+        requestParameters: { roleArn: `arn:aws:iam::${ACCT}:role/app-${i}` },
+      }),
+    );
+    expect(kinds(awsSweeps(fromRequest))).toEqual(["role-guessing"]);
+    expect(awsSweeps(times(40, (i) => deniedRole(i, "x", { errorMessage: `denied ${i}` })))).toEqual([]);
+  });
+
+  it("does not count roles the caller was allowed to take", () => {
+    const allowed = { errorCode: undefined, errorMessage: undefined };
+    const rows = awsSweeps(
+      times(40, (i) =>
+        deniedRole(i, "x", {
+          ...allowed,
+          requestParameters: { roleArn: `arn:aws:iam::${ACCT}:role/app-${i}` },
+        }),
+      ),
+    );
+    expect(rows).toEqual([]);
+  });
+});
+
+describe("awsSweeps — startup data read from many servers", () => {
+  const read = (seconds: number, i: number, over: Rec = {}): Rec =>
+    call(seconds, "ec2", "DescribeInstanceAttribute", session("app", "s1"), {
+      requestParameters: { instanceId: `i-${String(i).padStart(17, "0")}`, attribute: "userData" },
+      ...over,
+    });
+
+  it("reports it once, Medium, and stays silent one server below the limit", () => {
+    const rows = awsSweeps(times(STARTUP_SERVERS_MIN, (i) => read(i * 5, i)));
+    expect(rows.map((r) => r.severity)).toEqual(["Medium"]);
+    expect(rows[0].description).toContain("AWS startup-data sweep: role/app");
+    expect(rows[0].description).toContain(
+      `read the startup data of ${STARTUP_SERVERS_MIN} different servers`,
+    );
+    expect(awsSweeps(times(STARTUP_SERVERS_MIN - 1, (i) => read(i, i)))).toEqual([]);
+  });
+
+  it("does not count another attribute, a refused read or one server read again", () => {
+    const other = { requestParameters: { instanceId: "i-1", attribute: "disableApiTermination" } };
+    expect(awsSweeps(times(20, (i) => read(i, i, other)))).toEqual([]);
+    expect(awsSweeps(times(20, (i) => read(i, i, { errorCode: "Client.UnauthorizedOperation" })))).toEqual(
+      [],
+    );
+    expect(awsSweeps(times(20, (i) => read(i, 1)))).toEqual([]);
+  });
+
+  it("is Low, and says why, when Terraform's calls are needed to reach the limit", () => {
+    const [row] = awsSweeps(times(20, (i) => read(i, i, { userAgent: TERRAFORM })));
+    expect(row.severity).toBe("Low");
+    expect(row.description).toContain("Terraform");
+  });
+});
+
+describe("awsSweeps — many different secrets read", () => {
+  const read = (seconds: number, secretId: string, over: Rec = {}): Rec =>
+    call(seconds, "secretsmanager", "GetSecretValue", user("svc-a"), {
+      requestParameters: { secretId },
+      ...over,
+    });
+
+  it("reports it once, Medium, over an hour, and stays silent one secret below the limit", () => {
+    const rows = awsSweeps(times(READ_SECRETS_MIN, (i) => read(i * 300, `app/key-${i}`)));
+    expect(rows.map((r) => r.severity)).toEqual(["Medium"]);
+    expect(rows[0].description).toContain("AWS secret-read sweep: user/svc-a");
+    expect(rows[0].description).toContain(`read ${READ_SECRETS_MIN} different secrets`);
+    expect(rows[0].mitre).toEqual(["T1555.006"]);
+    expect(awsSweeps(times(READ_SECRETS_MIN - 1, (i) => read(i, `app/key-${i}`)))).toEqual([]);
+  });
+
+  it("counts a secret once whether it is named or given by its ARN", () => {
+    const n = READ_SECRETS_MIN - 1;
+    const both = times(n, (i) => [
+      read(i, `app/key-${i}`),
+      read(i, `arn:aws:secretsmanager:us-east-1:${ACCT}:secret:app/key-${i}-AbC12${i % 10}`),
+    ]).flat();
+    expect(awsSweeps(both)).toEqual([]);
+  });
+
+  it("does not count a refused read, or the batch call beside the entries AWS logs for each secret", () => {
+    expect(awsSweeps(times(40, (i) => read(i, `k${i}`, { errorCode: "AccessDenied" })))).toEqual([]);
+    const batch = times(40, (i) => read(i, `k${i}`, { eventName: "BatchGetSecretValue" }));
+    expect(awsSweeps(batch)).toEqual([]);
+  });
+
+  it("is Low when Terraform's calls are needed to reach the limit", () => {
+    expect(awsSweeps(times(40, (i) => read(i, `k${i}`, { userAgent: TERRAFORM })))[0].severity).toBe("Low");
+  });
+});
+
+describe("awsSweeps — the kinds together", () => {
+  it("keeps the older kinds first, and says which kind was cut off at the row limit", () => {
+    const secrets = times(SWEEP_ROWS_MAX + 2, (u) =>
+      times(READ_SECRETS_MIN, (i) =>
+        call(i, "secretsmanager", "GetSecretValue", user(`u${u}`), {
+          requestParameters: { secretId: `k${i}` },
+        }),
+      ),
+    ).flat();
+    const rows = awsSweeps([...secrets, ...times(N, (i) => refused(i, `Do${i}`, user("svc-a")))]);
+    expect(rows).toHaveLength(1 + SWEEP_ROWS_MAX + 1);
+    expect(rows[0].description).toContain("AWS refused-action sweep");
+    expect(rows.at(-1)?.description).toContain("AWS secret-read sweep: 2 further sweeps");
   });
 });

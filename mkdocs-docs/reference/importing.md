@@ -2018,8 +2018,8 @@ instance and its network egress are not in CloudTrail; record retention and the 
 are not in this evidence; terminated …]`. Built over every record of one upload, like the
 credential lineage; a lifecycle across uploads is not built. A live cloud collection counts as one
 upload here too. The importer also adds a summary row for an identity that is refused on many
-different actions, and for an address that checks many identities: see
-[Advanced](advanced.md), "AWS refused-action sweep" and "AWS identity-check sweep".
+different actions or roles, or that reads the startup data of many servers or many secrets, and for an
+address that checks many identities: see the five AWS sweeps in [Advanced](advanced.md).
 
 - **Joined through the instance id only**, scoped by the owning account (the launch response's
   `ownerId`, else the record's recipient account — never the caller's) and the region. An image

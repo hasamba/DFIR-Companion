@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **AI Agent Forensics, rules not run** — the cloud and network rules no longer say that import handles them, because it does not
 - **Database server opening bash.exe or sh.exe** — SQL Server starting a Unix-style shell on Windows is now Medium and counted for a command burst, as cmd.exe is (closes #4094)
 - **Command-burst rows with an odd host name** — a very long or multi-line host name no longer hides the list of programs (closes #4096)
 - **STIX malware objects** — only a family a source really names becomes a malware object; GeoIP, AbuseIPDB and Shodan context tags no longer do (closes #4044)
@@ -63,6 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Resumed imports grade like normal ones** — an import resumed after a restart now applies the build-time, lab-setup and Defender start-up caps, the look-alike account flag, deletion-handle grading and the hunt summary (closes #4072)
 ### Added
+- **AWS role guessing** — an identity refused on 5 or more different roles in 10 minutes becomes one Medium summary event
+- **AWS startup data read from many servers** — 5 or more servers in 10 minutes become one Medium summary event; Low when it looks like Terraform
+- **AWS secrets read in bulk** — 10 or more different secrets in an hour become one Medium summary event; Low when it looks like Terraform
 - **IIS log import** — IIS W3C logs (`u_ex*.log`) are read like Apache and nginx logs, with IIS's detailed status and the client behind a gateway
 - **AWS identity refused on many actions** — 15 or more different refused actions in 10 minutes become one Medium summary event; Low when AWS web console calls are needed to reach 15
 - **AWS address checking many identities** — 5 or more identities asking "who am I" from one address in 10 minutes become one Medium summary event; Low when it looks like Terraform or an EKS or Vault login check
