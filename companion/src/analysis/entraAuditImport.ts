@@ -408,7 +408,7 @@ export function mapEntraAuditRows(
   }
   return changes.map((c) => {
     // #4008: a credential add the sign-in join can read without the description.
-    const added = "credential" in c ? credentialAddBlock(r, c) : undefined;
+    const added = "credential" in c ? credentialAddBlock(rec, r, c) : undefined;
     return {
       timestamp,
       description: renderAwsDescription({
@@ -453,13 +453,37 @@ export function mapEntraAuditRows(
 
 const lowerId = (s: string): string => s.trim().toLowerCase();
 
+/**
+ * The application id a record names in its additional details. A secret added to the application itself
+ * has the application's own object as its target, an id no sign-in and no Graph request carries.
+ */
+function detailsAppId(rec: Row): string {
+  const raw = getCI(rec, "additionalDetails");
+  let details: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      details = JSON.parse(raw);
+    } catch {
+      return ""; // plain text: names no application id
+    }
+  }
+  if (!Array.isArray(details)) return "";
+  const entry = details.find((d): d is Row => isObject(d) && /^appid$/i.test(str(getCI(d, "key")).trim()));
+  const id = entry ? lowerId(str(getCI(entry, "value"))) : "";
+  return isGuid(id) ? id : "";
+}
+
 /** The block a successful credential add carries; undefined for every other change. */
-function credentialAddBlock(r: EntraAuditRecord, c: EntraAppChange): EntraCredentialAddBlock | undefined {
+function credentialAddBlock(
+  rec: Row,
+  r: EntraAuditRecord,
+  c: EntraAppChange,
+): EntraCredentialAddBlock | undefined {
   if (c.kind !== "credential-added" || c.attempted || !c.credential?.keyId) return undefined;
   return {
     keyId: lowerId(c.credential.keyId),
     subjectId: lowerId(c.subject.id),
-    appId: lowerId(c.subject.appId),
+    appId: lowerId(c.subject.appId) || detailsAppId(rec),
     keyName: c.credential.displayName,
     by: r.initiator.upn || r.initiator.name || r.initiator.id || r.initiator.appId,
   };

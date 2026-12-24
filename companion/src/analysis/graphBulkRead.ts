@@ -16,6 +16,7 @@
 // TARGETS_MAX targets per reader are tracked. Pure.
 
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
+import { createAppWideReadCounter } from "./graphAppWideRead.js";
 import { cleanIp, normalizeTime, oneLine, type SiemEvent } from "./siemImport.js";
 import { earliestTime, latestTime } from "./timeOrder.js";
 import {
@@ -87,11 +88,13 @@ export interface GraphBulkReadCounter {
 /** A bounded accumulator: feed records in any order (one file, or a stream batch by batch). */
 export function createGraphBulkReadCounter(): GraphBulkReadCounter {
   const groups = new Map<string, Group>();
+  const wide = createAppWideReadCounter(); // one counter for both, so every import path has it
   return {
     add(records) {
       for (const rec of records) {
         if (!isGraphActivityRecord(rec)) continue;
         const r = readGraphRequest(rec);
+        wide.note(r);
         const template = graphPathTemplate(r.path);
         const kind = kindOf(r, template);
         if (!kind) continue;
@@ -130,7 +133,8 @@ export function createGraphBulkReadCounter(): GraphBulkReadCounter {
       }
     },
     finish() {
-      return [...groups.values()].filter((g) => g.targets.size >= GRAPH_BULK_MIN).map(summaryRow);
+      const bulk = [...groups.values()].filter((g) => g.targets.size >= GRAPH_BULK_MIN).map(summaryRow);
+      return [...bulk, ...wide.finish()];
     },
   };
 }

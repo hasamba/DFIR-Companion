@@ -67,6 +67,15 @@ export const entraAppSignInBlockSchema = z.object({
   raised: z.enum(["Medium", "High"]).optional(),
 });
 
+/** An application that read many mailboxes and file stores by itself (graphAppWideRead.ts). */
+export const entraAppReadBlockSchema = z.object({
+  spId: z.string(),
+  appId: z.string(),
+  /** Set by entraAppCredentialRead.ts, once a new credential of the application explains the row. */
+  raised: z.boolean().optional(),
+});
+
+export type EntraAppReadBlock = z.infer<typeof entraAppReadBlockSchema>;
 export type EntraCredentialAddBlock = z.infer<typeof entraCredentialAddBlockSchema>;
 export type EntraAppSignInBlock = z.infer<typeof entraAppSignInBlockSchema>;
 
@@ -75,4 +84,5 @@ export const entraEnvelopeBlocks = {
   entra: entraPathBlockSchema.optional(), // entraPrivilegePath.ts, #973
   entraCredentialAdd: entraCredentialAddBlockSchema.optional(), // #4008: a credential added to an application
   entraAppSignIn: entraAppSignInBlockSchema.optional(), // #4008: an app sign-in from a new address
+  entraAppRead: entraAppReadBlockSchema.optional(), // an app that read many mailboxes and file stores
 };
