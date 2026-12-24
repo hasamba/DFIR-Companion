@@ -29,6 +29,7 @@ import type { AtharRuleSet } from "../enrichment/athar/types.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 import { HashlookupProvider } from "../enrichment/hashlookup.js";
 import { NetApiProvider } from "../enrichment/netapi.js";
+import { VpnDetectionProvider } from "../enrichment/vpndetection.js";
 import type { CustomerExposureProvider } from "../analysis/customerExposure.js";
 import {
   DeHashedExposureProvider,
@@ -107,6 +108,10 @@ export function buildEnrichmentProviders(): EnrichmentProvider[] {
       validityHours: Number(process.env.DFIR_NETAPI_VALIDITY_HOURS) || undefined,
     }),
   );
+  // VPNDetection (#4040): whether an IP is a VPN, Tor or a relay, as context only. The key is required and
+  // `external` keeps it opt-in per case.
+  if (process.env.DFIR_VPNDETECTION_KEY?.trim())
+    providers.push(new VpnDetectionProvider({ apiKey: process.env.DFIR_VPNDETECTION_KEY }));
   // IP-infrastructure context providers (#134): reverse DNS, WHOIS-over-RDAP, and GeoIP need
   // NO API key, so they're always available — but, like all `external` providers, they're
   // opt-in per case (default OFF), so nothing is looked up off-box without analyst approval.
@@ -160,6 +165,7 @@ export function buildEnrichProviderDelayMap(): Record<string, number> | undefine
     ["SHODAN", "Shodan"],
     ["HASHLOOKUP", "Hashlookup"],
     ["NETAPI", "NetAPI"],
+    ["VPNDETECTION", "VPNDetection"],
   ];
   const map: Record<string, number> = {};
   for (const [suffix, name] of entries) {
@@ -169,6 +175,7 @@ export function buildEnrichProviderDelayMap(): Record<string, number> | undefine
   // NetAPI's own default, below its limits with headroom: keyless 30 requests a minute (2.5 s = 24),
   // with a key at least 60 a minute on every plan (1.5 s = 40). DFIR_ENRICH_DELAY_MS_NETAPI overrides.
   map["NetAPI"] ??= process.env.DFIR_NETAPI_KEY?.trim() ? 1500 : 2500;
+  map["VPNDetection"] ??= 1000;
   return map;
 }
 

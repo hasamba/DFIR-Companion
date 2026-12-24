@@ -21,6 +21,7 @@ import { RockyRaccoonProvider } from "../../src/enrichment/rockyraccoon.js";
 import { MispProvider } from "../../src/enrichment/misp.js";
 import { YetiProvider } from "../../src/enrichment/yeti.js";
 import { OpenCtiProvider } from "../../src/enrichment/opencti.js";
+import { VpnDetectionProvider } from "../../src/enrichment/vpndetection.js";
 
 const CONFIGURED_BASE = "https://intel.test";
 const CONFIGURED_HOST = "intel.test";
@@ -86,6 +87,11 @@ const CASES: Case[] = [
     build: (fetchFn) => new HashlookupProvider({ fetchFn }),
   },
   { name: "NetAPI", allowedHosts: ["netapi.com"], build: (fetchFn) => new NetApiProvider({ fetchFn }) },
+  {
+    name: "VPNDetection",
+    allowedHosts: ["api.vpndetection.io"],
+    build: (fetchFn) => new VpnDetectionProvider({ apiKey: "k", fetchFn }),
+  },
   { name: "RDAP", allowedHosts: ["rdap.org"], build: (fetchFn) => new RdapProvider({ fetchFn }) },
   {
     name: "Shodan",
@@ -145,4 +151,19 @@ describe("enrichment providers: an IOC value never becomes a connection host (#2
       }
     });
   }
+
+  it("VPNDetection asks its Entitlement endpoint on the same host, without the IOC", async () => {
+    VpnDetectionProvider.clearPauses();
+    const urls: string[] = [];
+    const fetchFn: FetchFn = async (input) => {
+      urls.push(input instanceof Request ? input.url : String(input));
+      return new Response("{}", { status: 429 });
+    };
+    await lookupAll(new VpnDetectionProvider({ apiKey: "k", fetchFn }));
+    VpnDetectionProvider.clearPauses();
+    expect(urls).toEqual([
+      `https://api.vpndetection.io/${SENTINEL_IP}`,
+      "https://api.vpndetection.io/api/v1/entitlement",
+    ]);
+  });
 });

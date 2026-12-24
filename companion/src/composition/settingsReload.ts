@@ -53,6 +53,7 @@ const ENRICHMENT_PREFIXES = new Set([
   "DFIR_ROCKYRACCOON_",
   "DFIR_GEOIP_",
   "DFIR_NETAPI_",
+  "DFIR_VPNDETECTION_",
 ]);
 // Prefixes the per-case server sets are seeded from; a reload drops the cached set clients.
 const SERVER_SET_PREFIXES = new Set(["DFIR_IRIS_", "DFIR_TIMESKETCH_", "DFIR_VELOCIRAPTOR_"]);
