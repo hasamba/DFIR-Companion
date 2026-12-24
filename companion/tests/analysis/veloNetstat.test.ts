@@ -147,3 +147,72 @@ describe("established-state grading", () => {
     expect(grade(windows, "ESTAB", raddr).severity).toBe("Low");
   });
 });
+
+// #4097 — the Linux and MacOS artifacts keep the owning process in a nested column. Shapes follow the
+// upstream artifact definitions; none has a top-level Name, and Linux.Network.Netstat has no Pid.
+describe("nested process columns", () => {
+  const nested = (pid: number, comm: string, source = "Linux.Network.Netstat/TCP4") => ({
+    Fqdn: HOST,
+    _Source: source,
+    State: "Established",
+    LocalAddr: LOCAL,
+    LocalPort: 50000,
+    RemoteAddr: REMOTE,
+    RemotePort: 443,
+    ProcessInfo: {
+      Pid: pid,
+      Command: `${comm}\n`,
+      CommandLine: comm,
+      Filename: "socket:[1]",
+      Type: "socket",
+      Inode: "1",
+    },
+  });
+
+  it.each(["Linux.Network.Netstat/TCP4", "Linux.Network.Netstat/TCP6"])(
+    "names the program and pid from ProcessInfo (%s)",
+    (source) => {
+      const result = parseVelociraptorJson(JSON.stringify([nested(4242, "curl", source)]), {
+        aggregate: true,
+      });
+      expect(result.events[0].processName).toBe("curl");
+      expect(result.events[0].description).toContain("curl (pid 4242)");
+      expect(result.iocs).toContainEqual(expect.objectContaining({ type: "process", value: "curl" }));
+    },
+  );
+
+  it("keeps a socket with no owner as an unnamed process", () => {
+    const [event] = parse([{ ...nested(0, ""), ProcessInfo: null }]);
+    expect(event.processName).toBeUndefined();
+    expect(event.description).toMatch(/^.{0,40}process - /);
+    expect(event.description).not.toContain("pid");
+  });
+
+  it("keeps two programs to one remote apart", () => {
+    const events = parse([nested(4242, "curl"), nested(812, "sshd")]);
+    expect(events.map((e) => e.processName).sort()).toEqual(["curl", "sshd"]);
+  });
+
+  it.each([
+    ["Linux.Network.NetstatEnriched", "ESTABLISHED"],
+    ["MacOS.Network.Netstat", "ESTAB"],
+  ])("names the program from ProcInfo (%s)", (source, status) => {
+    const [event] = parse([
+      {
+        Fqdn: HOST,
+        _Source: source,
+        Laddr: LOCAL,
+        Lport: 50000,
+        Raddr: REMOTE,
+        Rport: 443,
+        Pid: 4242,
+        Status: status,
+        ProcInfo: { Name: "curl", Exe: "/usr/bin/curl", CommandLine: "curl", Username: "analyst" },
+        CallChain: "systemd -> bash -> curl",
+        ChildrenTree: null,
+      },
+    ]);
+    expect(event.processName).toBe("curl");
+    expect(event.description).toContain("curl (pid 4242)");
+  });
+});

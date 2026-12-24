@@ -33,8 +33,10 @@ export function mapNetstat(
   const rport = column(row, ["Rport", "Raddr.Port", "RemotePort"]);
   const status = column(row, ["Status", "State"]);
   const proto = firstStr(row, ["Type", "Proto", "Family"]);
-  const name = str(getCI(row, "Name")).trim();
-  const pid = str(getCI(row, "Pid")).trim();
+  // Linux.Network.Netstat nests {Pid, Command} under ProcessInfo; the Linux enriched and MacOS
+  // artifacts nest the process under ProcInfo and keep Pid at the top level (#4097).
+  const name = column(row, ["Name", "ProcInfo.Name", "ProcessInfo.Command"]);
+  const pid = column(row, ["Pid", "ProcessInfo.Pid"]);
   const path = firstStr(row, ["Path", "Exe"]);
 
   // Remote IP as IOC for non-zero, non-loopback addresses
