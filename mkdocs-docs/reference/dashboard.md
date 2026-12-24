@@ -2030,7 +2030,8 @@ confirm sensitive, and the sha256 of the sensitive document.
 
 **Import the access log on that host.** A combined access log (Apache, nginx) names no server, so
 import it with the web server declared as its host (the `assetHost` field of the import API, or an
-`asset=<HOST>/` drop folder). Rows with no host are not read by this panel.
+`asset=<HOST>/` drop folder). Rows with no host are not read by this panel. An IIS log can name its
+server, but only by the short name: declare the full name when the case uses it.
 
 **Successful fetches of listed resources are brought up for you.** An access log grades a 200 as
 Info, so it lands in the super-timeline only and this panel, which reads the forensic timeline,

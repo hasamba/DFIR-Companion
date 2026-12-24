@@ -800,7 +800,7 @@ Custom declarative importers:
 ## Sigma Rules
 
 Settings → **Sigma rules** controls the SigmaHQ rules that grade AWS CloudTrail, Entra ID sign-in /
-audit and GCP Cloud Audit Log imports, and Apache / nginx / Squid access logs ([details](importing.md#sigma-rules-grade-cloudtrail-entra-and-gcp-imports)). Every setting is
+audit and GCP Cloud Audit Log imports, and Apache / nginx / Squid / IIS access logs ([details](importing.md#sigma-rules-grade-cloudtrail-entra-and-gcp-imports)). Every setting is
 read on every import, so a change applies to the next import without a restart. Cases already imported
 keep the grading they got, and their report names the release and settings that produced it.
 

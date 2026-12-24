@@ -127,7 +127,7 @@ import.
 | **Windows host triage** | KAPE/EZ Tools CSVs (Prefetch, Amcache, ShimCache, LNK, JumpLists, USN Journal, MFT, SRUM, Recycle Bin, Shellbags), Cyber Triage JSONL/JSON/CSV |
 | **EDR / SIEM** | Velociraptor native JSON/JSONL/artifact-map, Velociraptor **upload-only artifacts** (e.g. THOR) — paste the GUI's "Uploaded Files" tab URL to import just the uploaded report, skipping rows entirely; also reads `.csv`/`.txt`/`.log`/`.jsonl` uploads, not just `.json`, SIEM/EDR JSON (Elastic, Splunk, Kibana, winlogbeat, Microsoft Sentinel / Log Analytics exports — dated from `TimeGenerated` when the row has no native event time, never the collector's `TimeCollected`; a Sysmon row whose `UtcTime` is more than an hour from the record's own zoned time is dated by the record time instead, keeps `UtcTime` as its observed time, says so in its description, and the import summary counts it), Wazuh JSON, THOR Nextron JSONL (see [THOR file hits](#thor-file-hits-content-versus-name)), ECAR (EDR Common Activity Record) NDJSON, CrowdStrike Falcon sensor events (Event Search / LogScale / FDR / Next-Gen SIEM exports as JSON, NDJSON or CSV — dated by the event time, host from `ComputerName`, remote IPs, domains and hashes as IOCs, raw telemetry kept at Info for the tagger, detection rows keep Falcon's own severity), CrowdStrike Falcon API alerts and legacy detects (`composite_id` / `detection_id`, alone, as an array or in the API `resources` envelope — Falcon's severity, MITRE technique and action taken), and Next-Gen SIEM / LogScale exports of third-party data (the raw log in `@rawstring` or the parsed record under `Vendor` / `Vendor.…`) — each wrapped row goes to the importer for its real tool (Okta, Google Cloud, Microsoft 365, …) and keeps that tool's label; a row no importer reads goes to the SIEM importer, dated by `@timestamp`. The same importer reads the rows of a CrowdStrike Next-Gen SIEM search run from a CQL hunt card ([Run in Falcon](threat-hunting.md#run-crowdstrike-cql-hunts-on-next-gen-siem)) |
 | **Network** | Suricata eve.json, Zeek JSON (combined or per-stream conn/dns/http/ssl/x509/files), Zeek classic TSV logs (the default `#separator`/`#fields` writer, e.g. `conn.log`), Security Onion events |
-| **Firewall / IDS / web logs** | Cisco ASA syslog (Built/Teardown/Deny), FortiGate and PAN-OS / GlobalProtect firewall and VPN logs (see [FortiGate and PAN-OS firewall and VPN logs](#fortigate-and-pan-os-firewall-and-vpn-logs)), Snort/Suricata `alert_fast` IDS alerts, Apache/Nginx/Squid combined access logs, plain syslog (RFC 5424 / RFC 3164, Linux/Unix hosts) |
+| **Firewall / IDS / web logs** | Cisco ASA syslog (Built/Teardown/Deny), FortiGate and PAN-OS / GlobalProtect firewall and VPN logs (see [FortiGate and PAN-OS firewall and VPN logs](#fortigate-and-pan-os-firewall-and-vpn-logs)), Snort/Suricata `alert_fast` IDS alerts, Apache/Nginx/Squid combined access logs, IIS W3C logs (see [IIS logs](#iis-logs)), plain syslog (RFC 5424 / RFC 3164, Linux/Unix hosts) |
 | **Memory forensics** | Volatility 3 JSON + default text output, Rekall JSON, MemProcFS timeline CSV, MemProcFS findevil, Intact (trimmed VolWeb) `memory_payload.json` + `yarascan_results.jsonl` |
 | **Cloud IR** | AWS CloudTrail JSON, M365 Unified Audit Log (including Sentinel `OfficeActivity` exports, dated from `TimeGenerated` when `CreationTime` is absent), Entra ID sign-in/audit logs, GCP Cloud Audit Logs, Azure Activity Log — which file each cloud tool writes, and where it goes, is in [Cloud tools](#cloud-tools); **cloud flow logs** — AWS VPC Flow Logs (default v2 text), Azure virtual network flow logs (`flowLogVersion` 4 JSON), GCP VPC Flow Logs (Cloud Logging export) — see [Cloud flow logs](#cloud-flow-logs-aws-vpc-azure-vnet-gcp-vpc); **Azure traffic analytics** (NTANetAnalytics, NTAIpDetails, NTATopologyDetails JSON Lines) — see [Azure traffic analytics](#azure-traffic-analytics-ntanetanalytics-ntaipdetails); **Azure DNS query logs** — Sentinel `ASimDnsActivityLogs` and `DNSQueryLogs` (Azure DNS Private Resolver / DNS security policy) — see [Azure DNS query logs](#azure-dns-query-logs) |
 | **Identity provider** | Okta System Log, Google Workspace admin/login audit — severity comes from the event type, not the vendor's own operational grade, so IdP account-takeover tradecraft (MFA/2SV disabled, admin role granted, API token minted, OAuth grant consented, session impersonated, Workspace mail monitor added) grades above Info |
@@ -871,7 +871,7 @@ inspected at all — the row says `oversized@target (N chars, not inspected)` in
 scanning a prefix — and a decoded control character is shown as `\x00`, never written as the byte.
 ### Web access logs: Sigma rules
 
-Apache, nginx and Squid access logs, and Azure Application Gateway access logs, are also graded at
+Apache, nginx, Squid and IIS access logs, and Azure Application Gateway access logs, are also graded at
 import by the SigmaHQ **web server** and **proxy** rules (122 load from the bundled release: web
 shells, exploit attempts against named CVEs, path traversal, known attack-tool user agents and URLs).
 Application Gateway requests always use the web server rules; see
@@ -890,8 +890,37 @@ Application Gateway requests always use the web server rules; see
   rule name, ATT&CK techniques and, when allowed, a higher severity.
 
 Rules that need data these web logs do not record (cookies, the request content type, the destination
-address) are not run, and Settings → Sigma rules lists them with the reason. IIS W3C logs are not imported
-yet.
+address) are not run, and Settings → Sigma rules lists them with the reason.
+
+### IIS logs
+
+Import an IIS log file as it is: the `u_ex*.log` files under `C:\inetpub\logs\LogFiles\W3SVC<n>\`,
+in the W3C format IIS writes by default. It is recognised by its `#Fields:` line, so keep the lines that
+start with `#`. IIS rows are **Web Access Log** rows, graded like Apache rows and by the same Sigma web
+server rules. What is special to IIS:
+
+- **Any set of columns works**, and a file whose columns change half way is read correctly. A column the
+  log does not have is treated as unknown, never as empty.
+- **The detailed status is shown**, for example `[IIS 404.15]`, and two detailed statuses stay two rows.
+- **Windows sign-in is not a refusal.** Windows sign-in starts with one or two `401` answers. When no
+  credentials were sent, the row is Info with `[sign-in challenge, no credentials were sent]`. A wrong
+  password, and a `403`, stay Low.
+- **Behind a gateway or load balancer**, the address in the log is the gateway's. If the log has an
+  `X-Forwarded-For` column, the row shows it and different clients stay on different rows. The client can
+  write that header itself, so it is never used as the source address and never becomes an indicator.
+- **The server name** comes from the log when it has the `s-computername` column, which is the short name.
+  If you declare the same server by its full name for the import, the full name is used.
+- **Repeated requests are one row with a count**, so many uploads to one page read as one row. The size
+  is shown for `GET` requests only.
+- **Cookies are never shown or stored in a row**: they hold live sessions.
+- **Lines that cannot be read are counted** in the import note, for example a last line cut short because
+  the log was copied while IIS was writing it.
+
+An ordinary request is Info, so it is in the super-timeline only. A web page the attacker planted can
+have an ordinary name and get ordinary requests: search the super-timeline for its name.
+
+Not read: IIS FTP logs, `HTTPERR` logs, the older IIS and NCSA log formats, and IIS logs exported from
+Azure Log Analytics as a table.
 
 ### Web access logs: what one line establishes
 

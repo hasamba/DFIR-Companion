@@ -90,6 +90,8 @@ import { isRealUtcTime } from "./bsdTime.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
+import { looksLikeIisLog, readIisLog } from "./iisLogRead.js";
+import { IIS_SIGMA_SOURCE, mapIisRequest } from "./iisLogRow.js";
 
 export interface CombinedLogImportOptions {
   aggregate?: boolean;
@@ -119,6 +121,8 @@ export type CombinedLogParseResult = SiemParseResult & {
   /** Rows a Sigma rule matched, and which rule pack graded the import and why (#2203). */
   sigmaRowsMatched?: number;
   sigmaPack?: { sourceId: string; reason: string };
+  /** IIS only: data lines that fitted no column list, so they are in no row. */
+  unreadLines?: number;
 };
 
 export const COMBINED_LOG_SOURCE = "Web Access Log";
@@ -141,9 +145,11 @@ const LINE_RE = new RegExp(
 const unquote = (s: string | undefined): string => (s ?? "").replace(/\\(["\\])/g, "$1");
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
 
-// Is this text an Apache/Nginx/Squid combined access log? True when a meaningful share of the
-// first non-blank lines match the line shape, or the filename says so outright.
+// Is this text a web access log this importer reads? An IIS W3C log by its column header
+// (iisLogRead.ts); an Apache/Nginx/Squid combined log when a meaningful share of the first non-blank
+// lines match the line shape, or the filename says so outright.
 export function looksLikeCombinedLog(filename: string, text: string): boolean {
+  if (looksLikeIisLog(text)) return true;
   if (FILENAME_RE.test((filename ?? "").trim())) return true;
   const lines = text
     .split(/\r?\n/)
@@ -603,11 +609,40 @@ interface ReadAccessLog {
   lines: ReadLine[];
   attackMeta: Map<MappedEvent, AttackMeta>;
   pack?: { sourceId: string; reason: string };
+  format: "combined-log" | "iis-w3c";
+  unread?: number;
+}
+
+// An IIS W3C log is a second format of the same source: its rows carry this importer's id and label,
+// so everything that reads web access rows (Sigma re-grade, Web Data Exposure, the record ledger)
+// reads them too. IIS is a web server, never a forward proxy, so the web server rules always apply.
+function readIisAccessLog(text: string, opts: CombinedLogImportOptions): ReadAccessLog {
+  const attackMeta = new Map<MappedEvent, AttackMeta>();
+  const log = readIisLog(text);
+  opts.debug?.skipped("unparseable_line", log.unread);
+  return {
+    lines: log.requests.map((r) => {
+      const rowSink = new Map<string, SiemIoc>();
+      let sigmaHit = false;
+      const event = mapIisRequest(r, rowSink, attackMeta, {
+        importer: "combined-log",
+        source: COMBINED_LOG_SOURCE,
+        sigma: opts.sigma,
+        onSigmaMatch: () => void (sigmaHit = true),
+      });
+      return { line: r.line, event, rowSink, sigmaHit };
+    }),
+    attackMeta,
+    ...(opts.sigma ? { pack: { sourceId: IIS_SIGMA_SOURCE, reason: "an IIS log" } } : {}),
+    format: "iis-w3c",
+    unread: log.unread,
+  };
 }
 
 // Map every line once. The Sigma pack is chosen over the WHOLE file, never over the lines a ledger
 // keeps, so an overlapping export grades its new lines with the pack the whole file votes for.
 function readAccessLog(text: string, opts: CombinedLogImportOptions): ReadAccessLog {
+  if (looksLikeIisLog(text)) return readIisAccessLog(text, opts);
   const attackMeta = new Map<MappedEvent, AttackMeta>();
   const lines = text.split(/\r?\n/).map((l) => l.trim());
   // A LogFormat is a property of the deployment, so the trailer profile is DECLARED, never read off
@@ -638,6 +673,7 @@ function readAccessLog(text: string, opts: CombinedLogImportOptions): ReadAccess
     lines: out,
     attackMeta,
     ...(pack ? { pack: { sourceId: pack.sourceId, reason: pack.reason } } : {}),
+    format: "combined-log",
   };
 }
 
@@ -687,8 +723,9 @@ function finishAccessLog(
     kept: events.length,
     dropped: Math.max(0, mapped.length - represented),
     groups,
-    format: "combined-log",
+    format: read.format,
     hostname: "",
+    ...(read.unread !== undefined ? { unreadLines: read.unread } : {}),
     ...(read.pack ? { sigmaRowsMatched: sigmaRows, sigmaPack: read.pack } : {}),
   };
 }
