@@ -64,6 +64,15 @@ describe("the span of a counted event (#4113)", () => {
     }
   });
 
+  it("never takes an impossible time that is written like a real one", () => {
+    const impossible = ["2026-03-01T08:00:99.500Z", "2026-13-01T08:00:00.500Z", "2026-03-01T25:00:00.500Z"];
+    for (const bad of impossible)
+      for (const times of orders([WHOLE, FOUR, bad])) {
+        const [event] = aggregateEvents(times.map(row)).events;
+        expect([event.timestamp, event.endTimestamp]).toEqual([WHOLE, FOUR]);
+      }
+  });
+
   it("takes the time of a dated row when the first row has none", () => {
     const [event] = aggregateEvents(["", FOUR, WHOLE].map(row)).events;
     expect([event.timestamp, event.endTimestamp]).toEqual([WHOLE, FOUR]);
@@ -72,21 +81,20 @@ describe("the span of a counted event (#4113)", () => {
 
 describe("the span of a joined event (#4113)", () => {
   const IMAGE = "C:\\Windows\\System32\\whoami.exe";
-  const reading = (id: string, timestamp: string, over: Partial<ForensicEvent> = {}): ForensicEvent =>
-    ({
-      id,
-      timestamp,
-      description: `process start read by ${id}`,
-      severity: "Low",
-      mitreTechniques: [],
-      relatedFindingIds: [],
-      sourceScreenshots: [],
-      asset: "ws01.example.test",
-      path: IMAGE,
-      commandLine: "whoami /all",
-      sources: [`Tool ${id}`],
-      ...over,
-    });
+  const reading = (id: string, timestamp: string, over: Partial<ForensicEvent> = {}): ForensicEvent => ({
+    id,
+    timestamp,
+    description: `process start read by ${id}`,
+    severity: "Low",
+    mitreTechniques: [],
+    relatedFindingIds: [],
+    sourceScreenshots: [],
+    asset: "ws01.example.test",
+    path: IMAGE,
+    commandLine: "whoami /all",
+    sources: [`Tool ${id}`],
+    ...over,
+  });
   const span = (events: ForensicEvent[]): Array<string | undefined> => {
     const rows = correlateEvents(events);
     expect(rows).toHaveLength(1);

@@ -13,9 +13,13 @@ const momentOf = (time: string): number => Date.parse(tagNaiveAsUtc(time));
 // Date.parse stops at milliseconds, so times in one millisecond are told apart by their own digits.
 const fractionOf = (time: string): string => (FRACTION.exec(time)?.[1] ?? "").padEnd(FRACTION_DIGITS, "0");
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-/** One ISO UTC form of one length: its text order is its time order, and no date has to be parsed. */
+
+// A real UTC time by its form alone. Days 29 to 31 are left out, since not every month has them; those
+// go the long way. Two of one length sort as text in time order, so a large import parses no date.
+const PLAIN_UTC =
+  /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|1\d|2[0-8])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?Z$/;
 const sameForm = (a: string, b: string): boolean =>
-  a.length === b.length && a[10] === "T" && b[10] === "T" && a.endsWith("Z") && b.endsWith("Z");
+  a.length === b.length && PLAIN_UTC.test(a) && PLAIN_UTC.test(b);
 
 /**
  * Order two times by the moment they name; 0 when both name the same one. A time with no zone is read
@@ -37,13 +41,17 @@ function pick(times: Times, sign: 1 | -1): string | undefined {
   let best: string | undefined;
   for (const time of times) {
     if (!time || time === best) continue;
-    if (best === undefined) best = time;
-    else if (sameForm(time, best)) best = byText(time, best) * sign < 0 ? time : best;
-    else {
-      const notATime = Number(Number.isNaN(momentOf(time))) - Number(Number.isNaN(momentOf(best)));
-      const order = notATime || compareTimes(time, best) * sign || byText(time, best);
-      if (order < 0) best = time;
+    if (best === undefined) {
+      best = time;
+      continue;
     }
+    if (sameForm(time, best)) {
+      if (byText(time, best) * sign < 0) best = time;
+      continue;
+    }
+    // Text that is not a time loses to a time at both ends.
+    const invalid = Number(Number.isNaN(momentOf(time))) - Number(Number.isNaN(momentOf(best)));
+    if ((invalid || compareTimes(time, best) * sign || byText(time, best)) < 0) best = time;
   }
   return best;
 }
