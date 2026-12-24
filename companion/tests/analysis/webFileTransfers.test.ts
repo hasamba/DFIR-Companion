@@ -141,6 +141,15 @@ describe("many server files named in requests to one web page", () => {
     ]);
   });
 
+  it("says when the log gives no client address, because that can be several clients", () => {
+    const named = parseCombinedLog(
+      log(times(N, (i) => ({ ...get(i), client: `pc-${i}.example.test` }))),
+    ).events.filter(isAlert);
+    expect(named).toHaveLength(1);
+    expect(named[0].srcIp).toBeUndefined();
+    expect(named[0].description).toContain(" from one or more clients (this log gives no client address)");
+  });
+
   it("is one row for a long session and two for two sessions hours apart", () => {
     expect(alerts(times(400, (i) => ({ ...get(i), at: i * 5 })))).toHaveLength(1);
     const two = [...times(N, get), ...times(N, (i) => ({ ...get(i + 100), at: 6 * 3600 + i }))];

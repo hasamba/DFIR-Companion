@@ -184,9 +184,12 @@ function transferRow(p: Page, members: readonly Transfer[], meta: WebFileTransfe
   const start = iso(members[0].time);
   const end = iso(members[members.length - 1].time);
   const host = p.host ? ` (host ${boundedTextTo(shown(p.host), HOST_SHOWN_MAX)})` : "";
+  const from = p.client
+    ? ` from ${p.client}`
+    : " from one or more clients (this log gives no client address)";
   const lead =
     `Web file transfer: ${files.length} different server files named in ${p.method} requests to ` +
-    `${boundedTextTo(shown(p.page), PAGE_SHOWN_MAX)}${p.client ? ` from ${p.client}` : ""}${host} ` +
+    `${boundedTextTo(shown(p.page), PAGE_SHOWN_MAX)}${from}${host} ` +
     `between ${start} and ${end} `;
   const names = namesShown(files, DESCRIPTION_MAX - lead.length - "[files: ]".length);
   return {
