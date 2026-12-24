@@ -1108,6 +1108,7 @@
     "redactedDerivedKeys.ts": "analysis/privacy",
     "refutationGate.ts": "analysis/ai",
     "naiveTimestamp.ts": "shared",
+    "timeOrder.ts": "shared",
     "regexEscape.ts": "shared",
     "regexSafety.ts": "analysis/privacy",
     "campaignScope.ts": "analysis/findings",

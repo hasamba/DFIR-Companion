@@ -15,6 +15,7 @@
 // The partly read mark (#1651) is coverage provenance, not display attribution, so it too is read from
 // every member, never from the primary alone — see partlyReadArtifactOf.
 
+import { compareTimes } from "./timeOrder.js";
 import type { ForensicEvent } from "./stateTypes.js";
 
 type PromotionMarks = Pick<ForensicEvent, "provenance" | "promotedAt">;
@@ -60,7 +61,7 @@ export function partlyReadArtifactOf(events: readonly ForensicEvent[]): string |
  * claims scan time for a timestamp some record actually wrote — that would mute a gap's grade.
  */
 export function timeBasisOf(events: readonly ForensicEvent[], timestamp: string): "scan" | undefined {
-  const atTime = events.filter((e) => e.timestamp === timestamp);
+  const atTime = events.filter((e) => compareTimes(e.timestamp, timestamp) === 0); // a moment, not a spelling (#4113)
   return atTime.length > 0 && atTime.every((e) => e.timeBasis === "scan") ? "scan" : undefined;
 }
 
