@@ -57,6 +57,8 @@ const UA_PRODUCT = /^[A-Za-z][\w.-]*\/[\w.]/;
 const FORWARDED_COLUMNS = ["x-forwarded-for", "cs(x-forwarded-for)"] as const;
 /** SEC_E_NO_CREDENTIALS: the first leg of a Windows sign-in, before any password was sent. */
 const NO_CREDENTIALS_YET = "2148074254";
+// Beside it: access denied (5), or no error, as `401.2` logs for a first request without a sign-in.
+const FIRST_REQUEST_WIN32: ReadonlySet<string> = new Set(["0", "5"]);
 
 const logged = (v: string | undefined): string => (v === undefined || v === "-" ? "" : v);
 const spaced = (v: string): string => v.replace(/\+/g, " ");
@@ -100,7 +102,9 @@ function forwardedFor(r: IisRequest): { words: string; key: string } {
  */
 function isSignInChallenge(r: IisRequest, status: number): boolean {
   if (status !== 401 || logged(r.get("cs-username"))) return false;
-  return r.get("sc-substatus") === "2" || r.get("sc-win32-status") === NO_CREDENTIALS_YET;
+  const win32 = r.get("sc-win32-status");
+  if (win32 === NO_CREDENTIALS_YET) return true;
+  return r.get("sc-substatus") === "2" && (win32 === undefined || FIRST_REQUEST_WIN32.has(win32));
 }
 
 function baseSeverity(status: number, challenge: boolean): Severity {
@@ -170,6 +174,9 @@ export function mapIisRequest(
   const host = readTarget("GET", `http://${logged(r.get("cs-host")).slice(0, 200)}/`).host;
   const server = clip(showToken(logged(r.get("s-computername"))), SHORT_SHOWN);
   const site = clip(showToken(logged(r.get("s-sitename"))), SHORT_SHOWN);
+  const serverIp = r.get("s-ip") ?? "";
+  const serverAddress = isIP(serverIp) ? serverIp : "";
+  const serverPort = /^\d{1,5}$/.exec(r.get("s-port") ?? "")?.[0] ?? "";
   const subStatus = /^\d{1,4}$/.exec(r.get("sc-substatus") ?? "")?.[0] ?? "";
   const size = method === "GET" ? (/^\d{1,15}$/.exec(r.get("sc-bytes") ?? "")?.[0] ?? "") : "";
   const challenge = isSignInChallenge(r, status);
@@ -193,7 +200,7 @@ export function mapIisRequest(
   const path = target.split("?")[0];
   const prefix = [
     `iis|${method}|${status}.${subStatus}|z${size}|${client}|${host}`,
-    `${server}|${site}|${logged(r.get("s-port")).slice(0, 5)}|${challenge ? "challenge" : ""}`,
+    `${server}|${site}|${serverAddress}|${serverPort}|${challenge ? "challenge" : ""}`,
     `spill:${spill?.families.join(",") ?? ""}`,
   ]
     .join("|")
@@ -236,14 +243,13 @@ export function mapIisRequest(
     oneLine(
       `${tagged(lead)} ${method} ${shown.target} -> ${status || "-"}${size ? ` (${size}b with headers)` : ""}` +
         `${tagged(forwarded.words ? [...facts, forwarded.words] : facts)}${shown.user ? ` [${shown.user}]` : ""}${host ? ` (host ${clip(host, SHORT_SHOWN)})` : ""}` +
-        `${site ? ` (site ${site})` : ""}${shown.referer ? ` (ref ${shown.referer})` : ""}` +
+        `${serverAddress ? ` (server ${serverAddress}${serverPort ? ` port ${serverPort}` : ""})` : ""}${site ? ` (site ${site})` : ""}${shown.referer ? ` (ref ${shown.referer})` : ""}` +
         `${shown.ua ? ` (ua ${shown.ua})` : ""}`,
     ).trim() + (lossy ? identityMark(fullKey) : "");
 
-  const serverAddress = r.get("s-ip") ?? "";
-  const port = Number(/^\d{1,5}$/.exec(r.get("s-port") ?? "")?.[0] ?? 0);
+  const port = Number(serverPort);
   const destination = {
-    ...(isIP(serverAddress) ? { address: serverAddress } : {}),
+    ...(serverAddress ? { address: serverAddress } : {}),
     ...(port > 0 && port <= 65535 ? { port } : {}),
   };
   const built: MappedEvent = {

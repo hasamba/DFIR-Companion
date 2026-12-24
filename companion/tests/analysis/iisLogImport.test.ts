@@ -141,6 +141,20 @@ describe("one IIS request", () => {
     expect(events.some((e) => e.description.includes("[IIS 404.15]"))).toBe(true);
   });
 
+  it("keeps requests to two addresses or ports of one server apart, and says which", () => {
+    const { events } = parse(
+      file(FULL_FIELDS, [
+        { "s-ip": "192.0.2.10" },
+        { "s-ip": "192.0.2.10" },
+        { "s-ip": "192.0.2.11" },
+        { "s-ip": "192.0.2.11", "s-port": "8080" },
+      ]),
+    );
+    expect(events.map((e) => e.count ?? 1).sort()).toEqual([1, 1, 2]);
+    expect(new Set(events.map((e) => e.description)).size).toBe(3);
+    expect(events.some((e) => e.description.includes("(server 192.0.2.11 port 8080)"))).toBe(true);
+  });
+
   it("grades a refused request Low, but not the Windows sign-in handshake", () => {
     expect(one({ "sc-status": "403", "sc-substatus": "6" }).severity).toBe("Low");
     // A wrong password.
@@ -154,6 +168,8 @@ describe("one IIS request", () => {
       expect(e.severity).toBe("Info");
       expect(e.description).toContain("[sign-in challenge, no user name was logged]");
     }
+    // 401.2 with another error is a failure of its own, not a step of the sign-in.
+    expect(one({ "sc-status": "401", "sc-substatus": "2", "sc-win32-status": "1326" }).severity).toBe("Low");
     // A log without the detail columns cannot tell them apart, so the refusal keeps its grade.
     const short = "date time cs-method cs-uri-stem c-ip sc-status";
     expect(one({ "sc-status": "401" }, short).severity).toBe("Low");
@@ -414,6 +430,13 @@ describe("importing an IIS log into a case", () => {
   it("uses the declared host when the log names no server", async () => {
     const state = await importLog(file(DEFAULT_FIELDS, [{}]), "web01.example.test");
     expect(state.forensicTimeline[0].asset).toBe("web01.example.test");
+  });
+
+  it("says that lines could not be read when none could", async () => {
+    const state = await importLog(
+      `${file(FULL_FIELDS, [])}\r\n2026-03-01 08:00:00 cut\r\n2026-03-01 08:00:01 cut`,
+    );
+    expect(state.timeline.map((e) => e.description).join("\n")).toContain("2 line(s) could not be read");
   });
 
   it("feeds the Web Data Exposure panel, which reads requests per server", async () => {

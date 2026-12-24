@@ -152,8 +152,11 @@ export async function importCombinedLog(
   const parsed = { ...parsedRaw, events: hosted };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
   const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
-  if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Web/proxy access-log", parsed.total, dedupNote || undefined);
+  const unreadNote = parsedRaw.unreadLines ? `${parsedRaw.unreadLines} line(s) could not be read` : "";
+  if (parsed.events.length === 0 && parsed.iocs.length === 0) {
+    const detail = [unreadNote, dedupNote].filter(Boolean).join("; ") || undefined;
+    return noteEmptyImport(ctx, caseId, opts, "Web/proxy access-log", parsed.total, detail);
+  }
   const clauses = await ledgerClauses(ctx, caseId, "combined-log", dedupNote, parsed.events);
 
   const eventIdByAggKey = new Map<string, string>();
@@ -183,7 +186,7 @@ export async function importCombinedLog(
       (parsedRaw.sigmaPack
         ? ` (${parsedRaw.sigmaPack.sourceId === "web-proxy" ? "proxy" : "web server"} rules — ${parsedRaw.sigmaPack.reason})`
         : "") +
-      (parsedRaw.unreadLines ? `, ${parsedRaw.unreadLines} line(s) could not be read` : "") +
+      (unreadNote ? `, ${unreadNote}` : "") +
       clauses,
     summary: "",
   };
