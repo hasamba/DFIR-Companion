@@ -1035,6 +1035,7 @@
     "ocrSearch.ts": "analysis/privacy",
     "mdeHuntingEmail.ts": "analysis/ingest",
     "mdeHuntingFields.ts": "analysis/ingest",
+    "mdeHuntingDistinct.ts": "analysis/ingest",
     "mdeHuntingImport.ts": "analysis/ingest",
     "mdeHuntingInventory.ts": "analysis/ingest",
     "mdeHuntingProcess.ts": "analysis/ingest",
