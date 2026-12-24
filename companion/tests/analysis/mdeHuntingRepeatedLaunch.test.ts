@@ -75,6 +75,27 @@ describe("repeated launches in a Defender export (#4112)", () => {
     expect(rows.filter((e) => e.description.startsWith("ProcessCreated"))).toHaveLength(2);
   });
 
+  it("does not join two launches through two file rows that share the hash", () => {
+    const seen = (id: string, timestamp: string) =>
+      event({
+        id,
+        timestamp,
+        description: `File seen ${id}`,
+        sha256: HASH,
+        sources: ["Other EDR"],
+        path: IMAGE,
+      });
+    const launches = stored([launch(MORNING), launch(EVENING, { AccountName: "admin" })]);
+    const rows = correlateEvents([
+      ...launches,
+      seen("x", "2026-03-01T08:00:01Z"),
+      seen("y", "2026-03-01T21:00:01Z"),
+    ]);
+    const texts = rows.map((e) => e.description).join("\n");
+    expect(texts).toMatch(/by svc/);
+    expect(texts).toMatch(/by admin/);
+  });
+
   it("keeps the write of a file apart from its launch", () => {
     const write = launch("2026-03-01T07:00:00Z", {
       ActionType: "FileCreated",

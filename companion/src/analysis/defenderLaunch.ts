@@ -19,3 +19,12 @@ const LAUNCH_TEXT = /^ProcessCreated(?:UsingWmiQuery)?(?=\s|$)/i;
 export function isDefenderLaunch(e: Pick<ForensicEvent, "description" | "sources">): boolean {
   return LAUNCH_TEXT.test(e.description) && !!e.sources?.includes(DEFENDER_HUNTING_SOURCE);
 }
+
+/**
+ * True for a launch as Defender alone reported it. Two of them are two launches, so no third row may
+ * tie them together. A row that also holds another tool's reading takes the earliest time and the best
+ * text of both, so it no longer names one Defender record and must still take that record's re-import.
+ */
+export function isOwnDefenderLaunch(e: Pick<ForensicEvent, "description" | "sources">): boolean {
+  return e.sources?.length === 1 && isDefenderLaunch(e);
+}

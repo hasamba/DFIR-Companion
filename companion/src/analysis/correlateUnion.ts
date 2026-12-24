@@ -51,6 +51,8 @@ export interface UnionFacts {
   chainsawGroup?: string;
   /** "file-write" or "process-start" for a typed row; unset when the row's act is not one of them (#1557). */
   act?: string;
+  /** One Defender launch, by its time and text (#4112): the row has no pid or record id to tell it by. */
+  launch?: string;
   /** The destination address of a network connection, lowercased (#1922). */
   dstAddr?: string;
   /** The destination port, as a decimal string (#1922). */
@@ -98,6 +100,7 @@ const FACT_KEYS = [
   "exec",
   "record",
   "act",
+  "launch",
   "dstAddr",
   "dstPort",
   "proto",
