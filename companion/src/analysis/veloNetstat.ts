@@ -1,6 +1,7 @@
 // A Velociraptor netstat row → one connection event with structured addresses (#4079). Lifted out of
 // velociraptorImport.ts (a ledgered oversized file), which still collects the row's IOCs and hashes.
 
+import { isInternalIp, isInternalIpv6 } from "./anonymize.js";
 import { addIoc, cleanIp, firstStr, getCI, str, type MappedEvent, type SiemIoc } from "./siemImport.js";
 import type { Severity } from "./stateTypes.js";
 import { netstatAggKey } from "./veloAggKeys.js";
@@ -42,9 +43,17 @@ export function mapNetstat(
   if (rAddrIsReal) addIoc(sink, "ip", raddr);
   if (name) addIoc(sink, "process", name);
 
-  // ESTABLISHED connections to non-RFC-1918 remote IPs are Low (worth reviewing)
-  const isExternal = rAddrIsReal && !/^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(raddr);
-  const severity: Severity = status === "ESTABLISHED" && isExternal ? "Low" : "Info";
+  // Local = source, remote = destination, as the memory importer's netscan rows have it.
+  const srcIp = cleanIp(laddr);
+  const dstIp = cleanIp(raddr);
+  const port = Number(rport);
+
+  // An established connection to an outside peer is Low (worth reviewing). The stock artifacts write
+  // ESTAB, Established or ESTABLISHED (#4089). cleanIp has already dropped loopback and unwrapped
+  // ::ffff:, so what is left to rule out is the internal ranges of either family.
+  const established = /^estab(lished)?$/i.test(status);
+  const isExternal = !!dstIp && !isInternalIp(dstIp) && !isInternalIpv6(dstIp);
+  const severity: Severity = established && isExternal ? "Low" : "Info";
 
   // "svchost.exe (pid 896) - TCP - LISTEN - 0.0.0.0:135 → 0.0.0.0"
   const src = lport ? `${laddr}:${lport}` : laddr;
@@ -54,11 +63,6 @@ export function mapNetstat(
   if (status) description += ` - ${status}`;
   description += ` - ${src} → ${dst}`;
   description = capWithHostSuffix(description, host, 600);
-
-  // Local = source, remote = destination, as the memory importer's netscan rows have it.
-  const srcIp = cleanIp(laddr);
-  const dstIp = cleanIp(raddr);
-  const port = Number(rport);
 
   return {
     timestamp: pickTime(row),

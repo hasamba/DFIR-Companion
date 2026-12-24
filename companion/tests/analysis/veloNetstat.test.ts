@@ -100,3 +100,50 @@ describe("named location", () => {
     expect(row.description).toContain("Test Egress");
   });
 });
+
+// #4089 — the stock artifacts write the established state as ESTAB (Windows, MacOS), Established
+// (Linux) or ESTABLISHED (NetstatEnriched on Linux). Only a public peer is worth a Low.
+describe("established-state grading", () => {
+  const grade = (shape: Shape, state: string, raddr = REMOTE) => {
+    const row = shape({ raddr });
+    const key = "State" in row ? "State" : "Status";
+    return parse([{ ...row, [key]: state }])[0];
+  };
+
+  it.each([
+    ["ESTAB", windows],
+    ["Established", linux],
+    ["ESTABLISHED", enriched],
+  ])("grades %s to an outside address Low and keeps the spelling", (state, shape) => {
+    const event = grade(shape, state);
+    expect(event.severity).toBe("Low");
+    expect(event.description).toContain(` - ${state} - `);
+  });
+
+  it.each(["LISTEN", "Listening", "TIME_WAIT", "ESTABLISHING"])("leaves %s as Info", (state) => {
+    expect(grade(windows, state).severity).toBe("Info");
+  });
+
+  it.each([
+    "10.0.0.9",
+    "172.16.0.9",
+    "192.168.1.9",
+    "fe80::1",
+    "fe90::1",
+    "fd00::5",
+    "100.64.0.5",
+    "169.254.1.1",
+    "127.0.0.53",
+    "::1",
+    "0.0.0.0",
+    "::",
+    "::ffff:10.0.0.9",
+    "::ffff:127.0.0.1",
+  ])("leaves an established connection to %s as Info", (raddr) => {
+    expect(grade(windows, "ESTAB", raddr).severity).toBe("Info");
+  });
+
+  it.each(["2001:db8::20", "::ffff:203.0.113.20"])("grades an outside peer %s Low", (raddr) => {
+    expect(grade(windows, "ESTAB", raddr).severity).toBe("Low");
+  });
+});
