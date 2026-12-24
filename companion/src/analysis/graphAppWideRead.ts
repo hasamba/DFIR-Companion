@@ -186,7 +186,12 @@ export function createAppWideReadCounter(): AppWideReadCounter {
       };
       apps.set(appKey, app);
       const slot = Math.floor(time / BUCKET_MS);
-      const bucket = app.buckets.get(slot) ?? { places: new Map(), perKind: {}, first: time, last: time };
+      const bucket: Bucket = app.buckets.get(slot) ?? {
+        places: new Map(),
+        perKind: {},
+        first: time,
+        last: time,
+      };
       const key = `${place.kind} ${place.id}`;
       if (!bucket.places.has(key)) {
         if (held >= HELD_MAX) {
