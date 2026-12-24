@@ -24,6 +24,7 @@
 // (AGWPerformanceLogs, another resource's diagnostics) are counted and not read.
 
 import type { Severity } from "./stateTypes.js";
+import { createWebFileTransfers, transferEvents } from "./webFileTransfers.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import {
   addIoc,
@@ -255,6 +256,9 @@ function countRecord(
   if (row.canonical?.agwAccess && !row.canonical.agwAccess.total) counts.unjoinable++;
 }
 
+/** Web file transfers (webFileTransfers.ts), for a whole file and for a streamed one. */
+export const AGW_TRANSFERS = { source: AGW_ACCESS_SOURCE, importer: "azure-app-gateway" } as const;
+
 /** Parse an App Gateway export (or the records the ingest layer pre-read). */
 export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}): AppGatewayParseResult {
   const { records, repairs } = opts.records
@@ -313,6 +317,8 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
   if (opts.rowsOnly)
     return { ...common, events: [], kept: 0, dropped: 0, groups: 0, format, mapped, rowRecords };
   if (!mapped.length) return { ...common, events: [], kept: 0, dropped: total, groups: 0, format };
+  const transfers = createWebFileTransfers(AGW_TRANSFERS);
+  for (const row of mapped) transfers.note(row);
   const aggregated = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
@@ -324,7 +330,7 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
   return {
     ...common,
     unchecked: stamped.unchecked,
-    events: stamped.events,
+    events: [...stamped.events, ...transferEvents(transfers, opts)],
     kept: aggregated.events.length,
     dropped: Math.max(0, total - represented),
     groups: aggregated.groups,

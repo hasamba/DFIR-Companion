@@ -30,6 +30,7 @@ import type { WeaknessFile } from "../awsAccountWeakness.js";
 import { openCloudRecordStream, type CloudStreamStats } from "../cloudStreamReader.js";
 import { createOutputBudget, defaultBudgets } from "../cloudOutputBudget.js";
 import { createPreGrader, preGradeTimeoutNote } from "../cloudStreamPreGrade.js";
+import { runInImportPreGrade } from "../importPreGradeScope.js";
 import { sigmaImportNote } from "../sigmaImportGrade.js";
 import { undatedRowsNote } from "../m365ExportAdapters.js";
 import { undatedTimeNote } from "../undatedTime.js";
@@ -288,7 +289,10 @@ async function finish(
     events: [...budgeted.individual, ...budgeted.aggregates],
     clauses: [],
   };
-  const summaries = acc.window.length ? provider.summaries(acc.window, pre) : [];
+  // Graded by the tagger's rules before the severity floor below, as a whole-file import grades them.
+  const summaries = acc.window.length
+    ? await runInImportPreGrade(deps.grader, async () => provider.summaries(acc.window, pre))
+    : [];
   const spray =
     provider.kind === "m365" && acc.observations.appended && !opts.skipSummaries
       ? await streamSprayRows(ctx, caseId, opts.idPrefix, acc.observations.earliest)
