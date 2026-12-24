@@ -116,6 +116,7 @@ describe("the possible-aof label", () => {
   it("is given by exactly the rules this list names", () => {
     const giving = RULES.rules.filter((r) => r.tags.includes(LABEL)).map((r) => r.id);
     expect(giving.sort()).toEqual([
+      "database_server_shell_burst_repeat",
       "database_server_shell_child",
       "possible_aof_aws_sweep",
       "possible_aof_command_burst",

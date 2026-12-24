@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Fewer repeats under a command burst** — of the single commands a database server ran inside a burst, the first five stay Medium and the rest are Low; the burst row says when commands scanned the network
+
 ### Fixed
 - **Question chat and automatic labels** — labels that a detection rule added are no longer shown to the AI as your own judgement
 - **AI Agent Forensics, rules not run** — the cloud and network rules no longer say that import handles them, because it does not
