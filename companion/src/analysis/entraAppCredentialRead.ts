@@ -6,6 +6,10 @@
 // The two halves come from different logs (Entra audit, Graph requests), usually separate uploads, so
 // this is a merge-chain pass over blocks the importers stamp, never over description text, as the
 // new-credential sign-in is (entraAppCredentialSignIn.ts, #4008). Only raises.
+//
+// The credential must come before the app's FIRST wide read in the upload. An app that read this way
+// already, a backup service whose secret is changed on schedule, stays as it is: raising it would give a
+// High for every routine change. The credential itself is graded by the audit import in both cases.
 
 import type { EntraAppReadBlock, EntraCredentialAddBlock } from "./canonicalEntra.js";
 import { appendDerivedNote } from "./derivedNote.js";

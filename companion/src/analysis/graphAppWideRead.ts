@@ -11,7 +11,8 @@
 // simulated intrusion; how often a product of this kind crosses it in a large tenant is not known.
 //
 // Counted in half-hour buckets, two neighbours at a time, so records may come in any order. Bounded:
-// PLACES_MAX places per bucket and HELD_MAX over the import; past the second a row says so. Pure.
+// PLACES_MAX places of one kind per bucket (the row then shows "100+") and HELD_MAX over the import;
+// past the second a row says so. Counts inside one import, as graphBulkRead.ts does. Pure.
 
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
@@ -47,11 +48,13 @@ const PLACES: ReadonlyArray<{ kind: PlaceKind; re: RegExp }> = [
 
 interface Bucket {
   places: Map<string, PlaceKind>; // by kind and id
+  perKind: Partial<Record<PlaceKind, number>>;
   first: number;
   last: number;
 }
 
 interface App {
+  tenantId: string;
   appId: string;
   servicePrincipalId: string;
   ips: Set<string>;
@@ -86,9 +89,10 @@ function busyBuckets(app: App): Bucket[] {
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
-function countWords(places: ReadonlyMap<string, PlaceKind>, capped: boolean): string {
+function countWords(places: ReadonlyMap<string, PlaceKind>, buckets: readonly Bucket[]): string {
   const parts = KINDS.flatMap((kind) => {
     const n = [...places.values()].filter((k) => k === kind).length;
+    const capped = buckets.some((b) => (b.perKind[kind] ?? 0) >= PLACES_MAX);
     return n ? [`${n}${capped ? "+" : ""} ${n === 1 ? kind : PLURAL[kind]}`] : [];
   });
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? "");
@@ -99,17 +103,17 @@ function summaryRow(app: App, buckets: readonly Bucket[]): SiemEvent {
   const kinds = new Set(places.values());
   const mail = kinds.has("mailbox");
   const files = kinds.size > (mail ? 1 : 0);
-  const capped = buckets.some((b) => b.places.size >= PLACES_MAX);
-  const first = iso(Math.min(...buckets.map((b) => b.first)));
-  const last = iso(Math.max(...buckets.map((b) => b.last)));
+  // The buckets are in time order: the first holds the earliest read, the last one the latest.
+  const first = iso(buckets[0].first);
+  const last = iso(buckets[buckets.length - 1].last);
   const id = app.appId || app.servicePrincipalId;
-  const key = boundedAggKey(`graph-app-wide|${id}|${first}`.toLowerCase());
+  const key = boundedAggKey(`graph-app-wide|${app.tenantId}|${id}|${first}`.toLowerCase());
   const from = app.ips.size ? ` from ${[...app.ips].sort().join(", ")}` : "";
   return {
     timestamp: first,
     ...(last !== first ? { endTimestamp: last } : {}),
     description: boundedTextTo(
-      oneLine(`Graph API app ${id} read ${countWords(places, capped)} on its own, without a user${from}`),
+      oneLine(`Graph API app ${id} read ${countWords(places, buckets)} on its own, without a user${from}`),
       600,
     ),
     severity: mail && files ? "Medium" : "Low",
@@ -172,28 +176,32 @@ export function createAppWideReadCounter(): AppWideReadCounter {
       const place = placeOf(r.path);
       const time = place ? Date.parse(normalizeTime(r.time)) : Number.NaN;
       if (!place || !Number.isFinite(time)) return;
-      const app: App = apps.get(id) ?? {
+      const appKey = `${r.tenantId.toLowerCase()}|${id}`;
+      const app: App = apps.get(appKey) ?? {
+        tenantId: r.tenantId,
         appId: r.appId,
         servicePrincipalId: r.servicePrincipalId,
         ips: new Set(),
         buckets: new Map(),
       };
-      apps.set(id, app);
+      apps.set(appKey, app);
       const slot = Math.floor(time / BUCKET_MS);
-      const bucket = app.buckets.get(slot) ?? { places: new Map(), first: time, last: time };
+      const bucket = app.buckets.get(slot) ?? { places: new Map(), perKind: {}, first: time, last: time };
       const key = `${place.kind} ${place.id}`;
       if (!bucket.places.has(key)) {
         if (held >= HELD_MAX) {
           unchecked += 1;
           return;
         }
-        if (bucket.places.size < PLACES_MAX) {
+        const same = bucket.perKind[place.kind] ?? 0;
+        if (same < PLACES_MAX) {
           bucket.places.set(key, place.kind);
+          bucket.perKind[place.kind] = same + 1;
           held += 1;
         }
       }
       app.buckets.set(slot, {
-        places: bucket.places,
+        ...bucket,
         first: Math.min(bucket.first, time),
         last: Math.max(bucket.last, time),
       });

@@ -68,6 +68,31 @@ describe("an app that reads many mailboxes and file stores on its own", () => {
     expect(wide(five.map((i) => byApp(`${G}/users/${person(i)}`)))).toEqual([]);
   });
 
+  it("counts each tenant alone: one app id can serve several", () => {
+    const rows = [mail(1), mail(2), mail(3), drive(1), site(1), site(2)];
+    const split = rows.map((u, i) => byApp(u, i, { AadTenantId: person(900 + (i % 2)) }));
+    expect(wide(split)).toEqual([]);
+    const both = [900, 901].flatMap((t) => rows.map((u, i) => byApp(u, i, { AadTenantId: person(t) })));
+    expect(wide(both)).toHaveLength(2);
+  });
+
+  it("grades mail and files the same in any order, however many mailboxes there are", () => {
+    const rows = [...Array.from({ length: 150 }, (_, i) => byApp(mail(i))), byApp(site(1))];
+    const [there] = wide(rows);
+    const [back] = wide([...rows].reverse());
+    expect([there.severity, back.severity]).toEqual(["Medium", "Medium"]);
+    expect(there.description).toContain("100+ mailboxes and 1 site ");
+    expect(back.description).toBe(there.description);
+  });
+
+  it("survives an app that never stops", () => {
+    const c = createGraphBulkReadCounter();
+    const template = byApp(mail(0));
+    for (let hour = 0; hour < 26_000; hour += 1)
+      c.add(five.map((i) => ({ ...template, RequestUri: mail(i), TimeGenerated: at(hour * 30) })) as never[]);
+    expect(c.finish()).toHaveLength(1);
+  });
+
   it("reads records in any order and in batches, as a large file is read", () => {
     const rows = [mail(1), mail(2), mail(3), drive(1), site(1), site(2)].map((u, i) => byApp(u, i * 4));
     const c = createGraphBulkReadCounter();
