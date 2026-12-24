@@ -41,7 +41,10 @@ export interface IisLog {
 
 const FIELDS_RE = /^#Fields:\s*(.*)$/i;
 const DATE_RE = /^#Date:\s*(\d{4}-\d{2}-\d{2})\b/i;
-const REQUIRED = ["cs-method", "cs-uri-stem", "sc-status"] as const;
+const IIS_SOFTWARE_RE = /^#Software:\s*Microsoft Internet Information Services\b/i;
+const REQUIRED = ["cs-method", "cs-uri-stem"] as const;
+// Without IIS's own `#Software:` line the status column is asked for too, as the third sign.
+const REQUIRED_UNNAMED = [...REQUIRED, "sc-status"] as const;
 const FOREIGN_FIELD_RE = /^x-(?:edge-|session$|fullpath$)/;
 const FTP_VERB_RE =
   /^(?:\[\d+\])?(?:USER|PASS|ACCT|CWD|CDUP|PWD|XPWD|QUIT|PORT|PASV|EPSV|EPRT|TYPE|RETR|STOR|STOU|APPE|RNFR|RNTO|DELE|RMD|MKD|LIST|NLST|SYST|FEAT|OPTS|NOOP|AUTH|PBSZ|PROT|SIZE|MDTM|sent|created|closed|(?:Control|Data)Channel\w+)$/i;
@@ -51,7 +54,7 @@ const HALF_DAY_S = 43_200;
 const DAY_MS = 86_400_000;
 
 /** The column names of a `#Fields:` line when it describes web requests, else null. */
-function webColumns(line: string): string[] | null {
+function webColumns(line: string, namedIis: boolean): string[] | null {
   const text = FIELDS_RE.exec(line)?.[1];
   if (text === undefined || text.includes("\t")) return null;
   const names = text
@@ -59,7 +62,7 @@ function webColumns(line: string): string[] | null {
     .split(/ +/)
     .map((n) => n.toLowerCase());
   if (names.some((n) => FOREIGN_FIELD_RE.test(n))) return null;
-  return REQUIRED.every((r) => names.includes(r)) ? names : null;
+  return (namedIis ? REQUIRED : REQUIRED_UNNAMED).every((r) => names.includes(r)) ? names : null;
 }
 
 const linesOf = (text: string): string[] => text.split(/\r?\n/).map((l) => l.replace(/\u0000+/g, "").trim());
@@ -67,9 +70,10 @@ const linesOf = (text: string): string[] => text.split(/\r?\n/).map((l) => l.rep
 export function looksLikeIisLog(text: string): boolean {
   // A bounded head: detection runs on every upload, and the header is at the top.
   const lines = linesOf(text.slice(0, 256 * 1024)).slice(0, DETECT_LINES);
-  const at = lines.findIndex((l) => webColumns(l) !== null);
+  const namedIis = lines.some((l) => IIS_SOFTWARE_RE.test(l));
+  const at = lines.findIndex((l) => webColumns(l, namedIis) !== null);
   if (at < 0) return false;
-  const method = webColumns(lines[at])!.indexOf("cs-method");
+  const method = webColumns(lines[at], namedIis)!.indexOf("cs-method");
   const verbs = lines
     .slice(at + 1)
     .filter((l) => l && !l.startsWith("#"))
@@ -106,7 +110,10 @@ export function readIisLog(text: string): IisLog {
   let headerDay = "";
   let lastSecond = NaN;
 
-  linesOf(text).forEach((line, i) => {
+  const lines = linesOf(text);
+  const namedIis = lines.some((l) => IIS_SOFTWARE_RE.test(l));
+
+  lines.forEach((line, i) => {
     if (!line) return;
     if (line.startsWith("#")) {
       const day = DATE_RE.exec(line)?.[1];
@@ -115,7 +122,7 @@ export function readIisLog(text: string): IisLog {
         lastSecond = NaN;
       }
       if (!FIELDS_RE.test(line)) return;
-      const names = webColumns(line);
+      const names = webColumns(line, namedIis);
       // The first of a repeated name wins; a custom column may borrow a standard one's name.
       columns = names && new Map(names.map((n, at): [string, number] => [n, at]).reverse());
       width = names?.length ?? 0;

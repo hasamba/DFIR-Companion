@@ -129,6 +129,7 @@ function sigmaMatches(r: IisRequest, p: SigmaParts, snapshot: SigmaGradingSnapsh
     ...(r.get("cs-uri-query") === undefined ? ["cs-uri-query"] : []),
     ...(r.get("cs-host") === undefined ? ["cs-host"] : []),
     ...(r.get("c-ip") === undefined ? ["c-ip"] : []),
+    ...(r.get("sc-status") === undefined ? ["sc-status"] : []),
   ];
   const known = Array.isArray(record.__sigmaIncomplete) ? (record.__sigmaIncomplete as string[]) : [];
   const incomplete = [...new Set([...known, ...missing])];
@@ -194,7 +195,9 @@ export function mapIisRequest(
     .join("|")
     .toLowerCase();
   const pathKey = `|p${path.length}:${path}`;
-  const variant = attack ? `|attack:${attack.families.join(",")}:${attack.digest}` : forwarded.key;
+  // Two forwarded clients sending one payload stay two rows; the bound counts the pair as one variant.
+  const attackKey = attack ? `|attack:${attack.families.join(",")}:${attack.digest}` : "";
+  const variant = `${attackKey}${forwarded.key}`;
   const fullKey = `${prefix}${variant}${pathKey}`;
 
   const lead = attack
@@ -304,7 +307,7 @@ export function mapIisRequest(
       prefix,
       path: pathKey,
       families: [...(attack?.families ?? []), ...refs.map((ref) => `sigma ${ref.title}`)],
-      digest: attack ? attack.digest : forwarded.key,
+      digest: variant,
       hasAttack: Boolean(attack),
       overflowTail: `${method} ${clip(showToken(path), TARGET_SHOWN)} -> ${status || "-"}${packTags(facts, ATTACK_SHOWN)}`,
     });

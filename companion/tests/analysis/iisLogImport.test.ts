@@ -207,6 +207,21 @@ describe("requests that repeat", () => {
     expect(events.some((e) => e.description.includes("2001:db8::9"))).toBe(true);
   });
 
+  it("behind a gateway, keeps two clients sending the same attack apart", () => {
+    const attack = { "cs-uri-stem": "/view.aspx", "cs-uri-query": "f=../../../windows/win.ini" };
+    const { events } = parse(
+      file(FULL_FIELDS, [
+        { ...attack, "X-Forwarded-For": "198.51.100.7:50001" },
+        { ...attack, "X-Forwarded-For": "198.51.100.7:50002" },
+        { ...attack, "X-Forwarded-For": "198.51.100.8:50003" },
+      ]),
+    );
+    expect(events.map((e) => e.count ?? 1).sort()).toEqual([1, 2]);
+    expect(events.every((e) => e.severity === "Medium")).toBe(true);
+    for (const client of ["198.51.100.7", "198.51.100.8"])
+      expect(events.some((e) => e.description.includes(client))).toBe(true);
+  });
+
   it("bounds a flood of invented forwarded addresses on one page", () => {
     const rows = Array.from({ length: 500 }, (_, i) => ({
       "X-Forwarded-For": `198.51.${Math.floor(i / 250)}.${i % 250}`,
@@ -214,6 +229,30 @@ describe("requests that repeat", () => {
     const { events } = parse(file(FULL_FIELDS, rows));
     expect(events.length).toBeLessThan(80);
     expect(events.reduce((n, e) => n + (e.count ?? 1), 0)).toBe(500);
+  });
+});
+
+describe("an IIS log whose status column is switched off", () => {
+  const NO_STATUS = "date time s-ip cs-method cs-uri-stem cs-uri-query c-ip cs(User-Agent)";
+
+  it("is still read, and says no answer was recorded", () => {
+    const text = file(NO_STATUS, [{}]);
+    expect(detectImportKind("u_ex260301.log", text)).toBe("combinedlog");
+    const [e] = parse(text).events;
+    expect(e.severity).toBe("Info");
+    expect(e.canonical?.web?.statusCode).toBeUndefined();
+    expect(e.canonical?.web?.responseState).toBe("not recorded");
+  });
+
+  it("is read on after the column disappears in the middle of the file", () => {
+    const r = parse(`${file(FULL_FIELDS, [{}])}\r\n${file(NO_STATUS, [{ "cs-uri-stem": "/later" }])}`);
+    expect(r.unreadLines).toBe(0);
+    expect(r.events).toHaveLength(2);
+  });
+
+  it("is not claimed when nothing says IIS wrote it", () => {
+    const text = file(NO_STATUS, [{}]).replace(/^#Software.*\r\n/, "");
+    expect(detectImportKind("x.log", text)).not.toBe("combinedlog");
   });
 });
 
