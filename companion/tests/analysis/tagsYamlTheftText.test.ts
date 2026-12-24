@@ -95,6 +95,8 @@ describe("net user sets a domain password", () => {
     "net user bob ******** /do", // Defender hides the password
     "net user bob N3w-Passw0rd /active:yes /domain",
     'cmd.exe /c "net user bob N3w-Passw0rd /domain"',
+    "cmd.exe /c cd C:\\Temp && net user bob N3w-Passw0rd /domain",
+    '"C:\\Windows\\System32\\net.exe" user bob N3w-Passw0rd /domain',
   ])("is Medium: %s", (line) => {
     const r = command(line);
     expect(r.ruleIds).toEqual(["net_user_domain_password_set"]);
@@ -115,6 +117,7 @@ describe("net user sets a domain password", () => {
     "net user bob > out.txt /domain",
     "net user bob & net user carol /domain",
     "net group admins bob /domain",
+    "cmd.exe /c echo net user bob N3w-Passw0rd /domain",
   ])("is not: %s", (line) => {
     expect(command(line).ruleIds).toEqual([]);
   });
@@ -122,7 +125,10 @@ describe("net user sets a domain password", () => {
 
 describe("a transcript shows saved passwords or keys", () => {
   const HEX = "0123456789ABCDEF".repeat(2);
-  const KEY = "QUJD".repeat(30);
+  // What a login file holds: the PEM text of a key, in base64. Built here, so no key is in this file.
+  const pem = (what: string) =>
+    Buffer.from(`${"-".repeat(5)}BEGIN ${what}${"-".repeat(5)}\n${"x".repeat(60)}`);
+  const KEY = pem("EC PRIVATE KEY").toString("base64");
 
   it("is Medium when it lists the files of the Windows credential store", () => {
     const rows = transcript(
@@ -144,19 +150,50 @@ describe("a transcript shows saved passwords or keys", () => {
     expect(hit[0].mitre).toContain("T1552.001");
   });
 
+  it("reads the usual folder listing, where the folder stands above the file names", () => {
+    const rows = transcript(
+      "gci -Force $dir",
+      "",
+      "    Directory: C:\\Users\\alice\\AppData\\Local\\Microsoft\\Credentials",
+      "",
+      "Mode                 LastWriteTime         Length Name",
+      "----                 -------------         ------ ----",
+      `-a-hs-          3/1/2026   8:00 AM          11068 ${HEX}`,
+    );
+    expect(rows.flatMap((r) => r.ruleIds)).toEqual(["transcript_saved_password_files"]);
+  });
+
+  it("reads the key in JSON too", () => {
+    const rows = transcript("$text", "{", `  "client-key-data": "${KEY}"`);
+    expect(rows.flatMap((r) => r.ruleIds)).toEqual(["transcript_kube_private_key"]);
+  });
+
+  it("is quiet for a typed command that only names such a file or key", () => {
+    for (const typed of [
+      `Test-Path C:\\Users\\alice\\AppData\\Local\\Microsoft\\Credentials\\${HEX}`,
+      `Write-Output "client-key-data: ${KEY}" > $null`,
+    ])
+      expect(transcript(typed, "False").flatMap((r) => r.ruleIds)).toEqual([]);
+  });
+
   it("is quiet for the folder alone, a hidden key, a public certificate, and plain output", () => {
     for (const line of [
       "C:\\Users\\alice\\AppData\\Local\\Microsoft\\Credentials",
       "    client-key-data: DATA+OMITTED",
       "    client-key-data: REDACTED",
       `    client-certificate-data: ${KEY}`,
+      `    client-key-data: ${"QUJD".repeat(30)}`, // an example, not a key
       "example\\alice",
     ])
       expect(transcript("$text", "first line", line).flatMap((r) => r.ruleIds)).toEqual([]);
   });
 
   it("reads transcripts only", () => {
-    const row = { description: "File created", severity: "Low", sources: ["Sysmon"] };
+    const row = {
+      description: "PowerShell transcript output copied into another log",
+      severity: "Low",
+      sources: ["Sysmon"],
+    };
     const text = `C:\\Users\\alice\\AppData\\Local\\Microsoft\\Credentials\\${HEX} client-key-data: ${KEY}`;
     expect(graded([{ ...row, message: text }])[0].ruleIds).toEqual([]);
   });
