@@ -346,3 +346,18 @@ Polska (https://cert.pl/). Every NetAPI badge carries this credit in its hover
 text. Changes made: the answer is mapped to this program's verdicts (IPs as
 context only, a domain as malicious only when its exact name is listed now) and
 given a validity period. NetAPI does not endorse this program.
+
+
+================================================================================
+Agentic Attack Detections — ThreatDefence Pty Ltd and contributors
+================================================================================
+
+Used in: companion/src/analysis/awsSweeps.ts
+
+Two patterns follow ideas described in
+https://github.com/ThreatDefence/agentic-attack-detections (MIT License,
+Copyright (c) 2026 ThreatDefence Pty Ltd and contributors), read at upstream
+commit 2200180bcb1874b16d3c5dfe8f8a11c09fb43d5d (2026-12-22): one identity
+refused on many different AWS actions, and one address checking many AWS
+identities. The code, the thresholds and the exclusions are this project's own;
+none of that project's files are copied into this repository.

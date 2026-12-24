@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Resumed imports grade like normal ones** — an import resumed after a restart now applies the build-time, lab-setup and Defender start-up caps, the look-alike account flag, deletion-handle grading and the hunt summary (closes #4072)
 ### Added
+- **AWS identity refused on many actions** — 15 or more different refused actions in 10 minutes become one Medium summary event; Low when AWS web console calls are needed to reach 15
+- **AWS address checking many identities** — 5 or more identities asking "who am I" from one address in 10 minutes become one Medium summary event; Low when it looks like Terraform or an EKS or Vault login check
 - **Database server opening a shell** — PostgreSQL, SQL Server, MySQL and others starting a command shell is Medium; their own archive and replication jobs are left out
 - **Command burst under a web or database server** — 10 or more different commands in 5 minutes become one summary event, High for a database server and Medium for a web server
 - **Attacker addresses raise their events** — label an IP address attacker and its Low and Medium events become High, in existing and later imports; removing the label gives each event its own grade back; the dashboard asks before a large change and badges raised events (closes #4029)

@@ -56,7 +56,8 @@ these are true:
   differences. The same identity at any other time is not tagged;
 - it is one of the read calls the collector makes. **A write, or any other call, by the collector's
   identity is never tagged**: the collector role is read-only, so such a row stands out;
-- it is a row for one call. Summary rows (credential lineage, compute lifecycles, privilege paths)
+- it is a row for one call. Summary rows (credential lineage, compute lifecycles, AWS sweeps, privilege
+  paths)
   are never tagged.
 
 Hover the tag to see which collection's identity and run window the row matches. The tag changes

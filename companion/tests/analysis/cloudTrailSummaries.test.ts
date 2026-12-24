@@ -101,6 +101,20 @@ const WINDOWS: Record<string, Rec[]> = {
     ...Array.from({ length: 40 }, (_, i) => rec(10 + i)),
     usedSession(60),
   ],
+  "both sweeps": [
+    ...Array.from({ length: 20 }, (_, i) =>
+      rec(3 * i, { eventName: `DescribeThing${i}`, errorCode: "Client.UnauthorizedOperation" }),
+    ).map((r) => ({ ...r, eventTime: "2026-11-01T00:00:00Z", userIdentity: rec(0).userIdentity })),
+    ...Array.from({ length: 8 }, (_, i) =>
+      rec(100 + i, {
+        eventTime: "2026-11-01T00:01:00Z",
+        eventSource: "sts.amazonaws.com",
+        eventName: "GetCallerIdentity",
+        sourceIPAddress: "198.51.100.77",
+        userIdentity: { type: "IAMUser", arn: `arn:aws:iam::${ACCT}:user/u${i}`, accountId: ACCT },
+      }),
+    ),
+  ],
 };
 
 describe("cloudTrailSummaries (#2362)", () => {
@@ -109,6 +123,11 @@ describe("cloudTrailSummaries (#2362)", () => {
       expect(cloudTrailSummaries(window)).toEqual(wholeFile(window));
     });
   }
+
+  it("the sweep window really holds one row of each sweep", () => {
+    const rows = cloudTrailSummaries(WINDOWS["both sweeps"]).filter((e) => / sweep: /.test(e.description));
+    expect(rows.map((e) => e.canonical?.event.action)).toEqual(["refused-actions", "identity-checks"]);
+  });
 
   it("the mixed window really exercises both summary kinds, in order", () => {
     const rows = cloudTrailSummaries(WINDOWS["mixed: lineages, compute, blanked and unmappable records"]);
