@@ -56,6 +56,7 @@ const SITES: Record<string, number> = {
   "awsImport.ts": 1,
   "awsComputeRow.ts": 1,
   "awsLineage.ts": 1,
+  "awsSweeps.ts": 1, // CloudTrail sourceIPAddress, same basis as awsImport; only when the sweep has one address
   "azureStorageLogImport.ts": 1,
   "graphActivityImport.ts": 1, // #3689: Graph activity IPAddress / IpAddress, recorded by Graph's front end
   "cloudActivityImport.ts": 2,

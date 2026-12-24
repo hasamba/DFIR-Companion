@@ -84,7 +84,12 @@ describe("streamed CloudTrail import folds a principal's failed reads (#2481)", 
       batchRecords: 25,
     });
 
-    const scannerRows = state.forensicTimeline.filter((e) => e.description.includes("GetProbeTarget"));
+    // The scan is also one refused-action sweep (awsSweeps.ts): a summary row, not one of the calls.
+    const isSweep = (d: string) => d.startsWith("AWS refused-action sweep: role/CSPMScanner");
+    expect(state.forensicTimeline.filter((e) => isSweep(e.description))).toHaveLength(1);
+    const scannerRows = state.forensicTimeline.filter(
+      (e) => e.description.includes("GetProbeTarget") && !isSweep(e.description),
+    );
     const groups = scannerRows.filter((e) => e.description.includes("failed read-only call(s)"));
     expect(groups).toHaveLength(1);
     const g = groups[0];
