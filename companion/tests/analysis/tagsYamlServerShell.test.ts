@@ -190,6 +190,19 @@ describe("a database server opening a shell", () => {
     expect(tag(siem(security4688(SQLSERVR, CMD, '"cmd.exe" /c dir'))[0]).ruleIds).toContain(RULE);
   });
 
+  it.each(["bash.exe", "sh.exe"])("grades SQL Server starting %s Medium, as it does cmd.exe", (shell) => {
+    const image = `C:\\Program Files\\Git\\bin\\${shell}`;
+    const commandLine = `"${image}" -c "ls /srv"`;
+    for (const e of [
+      mde(defenderProcess(SQLSERVR, image, commandLine))[0],
+      siem(security4688(SQLSERVR, image, commandLine))[0],
+    ]) {
+      const r = tag(e);
+      expect(r.ruleIds).toContain(RULE);
+      expect(r.severity).toBe("Medium");
+    }
+  });
+
   const WAL = "pg_wal/0000000100000000000000A1";
   it.each([
     `sh -c -- 'pgbackrest --stanza=main archive-push ${WAL}'`,

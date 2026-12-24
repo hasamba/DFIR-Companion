@@ -18,6 +18,7 @@ import { createHash } from "node:crypto";
 import { aggregateEvents } from "./eventAggregate.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import { showToken } from "./recordIdentity.js";
 import type { MappedEvent, SiemEvent } from "./siemImport.js";
 import type { Severity } from "./stateTypes.js";
 
@@ -37,11 +38,12 @@ const REPEAT_MS = 60_000;
 const PROGRAMS_SHOWN = 12;
 const LOCATORS_MAX = 50;
 const DESCRIPTION_MAX = 600;
+const HOST_SHOWN_MAX = 253; // the longest DNS name
 
 const WEB_SERVER_RE = /^(?:tomcat\d*|w3wp|httpd|apache\d*|nginx|php-cgi|caddy)\.exe$/;
 const DATABASE_RE = /^(?:postgres|postmaster|mysqld|mariadbd|mongod|redis-server|sqlservr|oracle)(?:\.exe)?$/;
 const COUNTED_CHILD_RE =
-  /^(?:(?:ba|da|z|k|a)?sh|pwsh|(?:cmd|powershell|pwsh|wscript|cscript|mshta|certutil|bitsadmin|rundll32|regsvr32|whoami|net1?|ipconfig|tasklist|hostname|systeminfo|nltest|quser|query)\.exe)$/;
+  /^(?:(?:(?:ba|da|z|k|a)?sh|pwsh)(?:\.exe)?|(?:cmd|powershell|wscript|cscript|mshta|certutil|bitsadmin|rundll32|regsvr32|whoami|net1?|ipconfig|tasklist|hostname|systeminfo|nltest|quser|query)\.exe)$/;
 // The database server's own jobs. Keep in step with database_server_shell_child in data/tags.yaml.
 const MAINTENANCE_RES = [
   /^\S*sh -c (?:-- )?["']?(?:[\w./-]*\/)?(?:pgbackrest|wal-[eg]|barman-(?:cloud-)?wal-(?:archive|restore)|wsrep_sst_\w+)(?: [^;&|`$<>#\n]*)?$/,
@@ -158,11 +160,13 @@ function burstRow({ server, members }: Burst, meta: ServerCommandBurstMeta): Map
   const distinct = new Set(members.map((m) => m.command)).size;
   // A database server needs no shell to do its work; a web application sometimes runs commands itself.
   const severity: Severity = server.kind === "database" ? "High" : "Medium";
+  // The host is a log field, so it may hold anything: shown on one line, without tag brackets, bounded.
+  const host = boundedTextTo(showToken(server.host), HOST_SHOWN_MAX);
   return {
     timestamp: start,
     description: boundedTextTo(
       `Command burst: ${distinct} different commands started under ${server.kind} server ${server.name}` +
-        `${server.host ? ` on ${server.host}` : ""} between ${start} and ${end} ` +
+        `${host ? ` on ${host}` : ""} between ${start} and ${end} ` +
         `[programs: ${programList(members)}]`,
       DESCRIPTION_MAX,
     ),

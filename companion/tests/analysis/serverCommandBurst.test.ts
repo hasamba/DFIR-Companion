@@ -68,6 +68,28 @@ describe("server command burst", () => {
     expect(out.map((e) => e.severity)).toEqual(["Medium"]);
   });
 
+  it.each(["bash.exe", "sh.exe"])("counts commands run through %s on Windows", (shell) => {
+    const out = burst(
+      many(12).map((r) => ({
+        ...r,
+        parentName: "sqlservr.exe",
+        processName: `C:\\Program Files\\Git\\bin\\${shell}`,
+        commandLine: (r.commandLine ?? "").replace(/^sh -c --/, `${shell} -c`),
+      })),
+    );
+    expect(out.map((e) => e.severity)).toEqual(["High"]);
+    expect(out[0].description).toContain("whoami");
+  });
+
+  it("shows an odd host name on one short line, so it cannot hide the programs", () => {
+    const asset = `db01\nSECOND LINE [web-attack: none] ${"A".repeat(700)}`;
+    const [out] = burst(many(12, 10, { asset }));
+    expect(out.description).not.toContain("\n");
+    expect(out.description).not.toContain("[web-attack");
+    expect(out.description).toMatch(/\[programs: [^\]]*whoami[^\]]*\]$/);
+    expect(out.asset).toBe(asset); // the field the case joins on stays as the log wrote it
+  });
+
   it("stays silent below ten commands, or when they are spread out", () => {
     expect(burst(many(9))).toEqual([]);
     expect(burst(many(30, 60))).toEqual([]);
