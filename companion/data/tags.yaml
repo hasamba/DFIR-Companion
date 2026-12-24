@@ -454,6 +454,7 @@ database_server_shell_child:
     - { field: parentName, regex: '(?:^|[\\/])(?:postgres|postmaster|mysqld|mariadbd|mongod|redis-server|sqlservr|oracle)(?:\.exe)?$', flags: 'i' }
     - { field: processName, regex: '(?:^|[\\/])(?:(?:(?:ba|da|z|k|a)?sh|pwsh)(?:\.exe)?|(?:cmd|powershell)\.exe)$', flags: 'i' }
   none:
+    - { field: message, regex: '^Repeat inside a command burst: ' }   # graded by the next rule
     - { field: commandLine, regex: '^(?:"[^"\n]*sh(?:\.exe)?"|\S*sh(?:\.exe)?) -c (?:-- )?["'']?(?:[\w./-]*/)?(?:pgbackrest|wal-[eg]|barman-(?:cloud-)?wal-(?:archive|restore)|wsrep_sst_\w+)(?: [^;&|`$<>#\n]*)?$' }
     - { field: commandLine, regex: '^(?:"[^"\n]*sh(?:\.exe)?"|\S*sh(?:\.exe)?) -c (?:-- )?["'']?(?:test ! -f (?:[\w./-]+|"[\w ./-]+") && )?(?:cp|rsync)(?: -[\w-]+){0,4} "?(?:[\w./-]*/)?pg_wal/[0-9A-F]{8}[\w.]*"? (?:[\w./-]+|"[\w ./-]+")["'']?$' }
     - { field: commandLine, regex: '^(?:[\w.:\\]*\\)?cmd(?:\.exe)? /c "?copy "?(?:[\w.:\\/ -]*[\\/])?pg_wal[\\/][0-9A-F]{8}[\w.]*"? (?:[\w.:\\/-]+|"[\w.:\\/ -]+")"?$', flags: 'i' }
@@ -462,8 +463,27 @@ database_server_shell_child:
   severity: Medium
   view: 'Database-server spawned shells'
 
+# The same shell inside a command burst. The burst row (serverCommandBurst.ts) is High and reports the
+# whole session; one session can hold hundreds of single commands, and at Medium they buried the rest of
+# the timeline. The import marks every command past the burst's first five in the first line of its
+# details, before any text the attacker wrote. Low, not Info: they stay in the forensic timeline.
+database_server_shell_burst_repeat:
+  description: Database server (PostgreSQL, SQL Server, MySQL, MongoDB, Redis, Oracle) starting a command shell again, inside a command burst that already has its own row
+  all:
+    - { field: message, regex: '^Repeat inside a command burst: ' }
+    - { field: parentName, regex: '(?:^|[\\/])(?:postgres|postmaster|mysqld|mariadbd|mongod|redis-server|sqlservr|oracle)(?:\.exe)?$', flags: 'i' }
+    - { field: processName, regex: '(?:^|[\\/])(?:(?:(?:ba|da|z|k|a)?sh|pwsh)(?:\.exe)?|(?:cmd|powershell)\.exe)$', flags: 'i' }
+  none:
+    - { field: commandLine, regex: '^(?:"[^"\n]*sh(?:\.exe)?"|\S*sh(?:\.exe)?) -c (?:-- )?["'']?(?:[\w./-]*/)?(?:pgbackrest|wal-[eg]|barman-(?:cloud-)?wal-(?:archive|restore)|wsrep_sst_\w+)(?: [^;&|`$<>#\n]*)?$' }
+    - { field: commandLine, regex: '^(?:"[^"\n]*sh(?:\.exe)?"|\S*sh(?:\.exe)?) -c (?:-- )?["'']?(?:test ! -f (?:[\w./-]+|"[\w ./-]+") && )?(?:cp|rsync)(?: -[\w-]+){0,4} "?(?:[\w./-]*/)?pg_wal/[0-9A-F]{8}[\w.]*"? (?:[\w./-]+|"[\w ./-]+")["'']?$' }
+    - { field: commandLine, regex: '^(?:[\w.:\\]*\\)?cmd(?:\.exe)? /c "?copy "?(?:[\w.:\\/ -]*[\\/])?pg_wal[\\/][0-9A-F]{8}[\w.]*"? (?:[\w.:\\/-]+|"[\w.:\\/ -]+")"?$', flags: 'i' }
+  tags: ['database-server-shell', 'execution', 'possible-aof']
+  mitre: ['T1059']
+  severity: Low
+  view: 'Database-server spawned shells'
+
 # ── possible-aof: an event that may come from an agentic offensive framework (AOF), an AI agent that
-# runs an attack by itself. Three rules give it: the two below and database_server_shell_child above.
+# runs an attack by itself. Four rules give it: the two below and the two database_server_shell rules above.
 # They mark what such an agent leaves: many different steps in a few minutes, and the database server
 # shell it works through. It is POSSIBLE only. No rule here can tell an agent from a person with a
 # script or from an ordinary scanner, so none says plain "aof", and the label changes no grade and no

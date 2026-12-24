@@ -23,7 +23,7 @@ import {
   type HeldDnsIocs,
   type SiemConnCandidate,
 } from "./siemDnsConnJoin.js";
-import { burstEvents, createServerCommandBurst, type ServerCommandBurst } from "./serverCommandBurst.js";
+import { createServerCommandBurst, withBursts, type ServerCommandBurst } from "./serverCommandBurst.js";
 import { createSiemDebugTally, type SiemDebugTally } from "./siemImportDebug.js";
 import { createClockDisputeTally } from "./siemFieldPick.js";
 
@@ -158,7 +158,7 @@ export class WindowsEventBuilder {
     this.tally.flush({ total: this.total, kept: events.length, groups, dropped });
     const clockDisputed = this.clock.summary();
     return {
-      events: [...finalEvents, ...burstEvents(this.burst, this.opts)],
+      events: withBursts(finalEvents, this.burst, this.opts),
       iocs: [...this.iocSink.values()].slice(0, this.opts.maxIocs ?? 5000),
       total: this.total,
       kept: events.length,

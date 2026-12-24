@@ -18,6 +18,7 @@ import { createHash } from "node:crypto";
 import { aggregateEvents } from "./eventAggregate.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import { currentImportPreGrader } from "./importPreGradeScope.js";
 import { showToken } from "./recordIdentity.js";
 import type { MappedEvent, SiemEvent } from "./siemImport.js";
 import type { Severity } from "./stateTypes.js";
@@ -34,6 +35,13 @@ export const BURST_ROWS_MAX = 64;
  */
 export const BURST_HELD_PER_SERVER = 20_000;
 export const BURST_HELD_MAX = 200_000;
+/** Single database-server commands of one burst that keep their Medium grade; the rest become Low. */
+export const BURST_KEPT = 5;
+/** First line of a lowered row's details. The rules in data/tags.yaml read it: keep them in step. */
+export const BURST_REPEAT_NOTE = "Repeat inside a command burst: ";
+const REPEAT_NOTE = `${BURST_REPEAT_NOTE}the burst row of this server reports the whole session, so only its first ${BURST_KEPT} commands stay Medium.`;
+/** Commands that must test ports before the row speaks of scanning; a loop or a scanner is enough alone. */
+const SCAN_COMMANDS = 3;
 const REPEAT_MS = 60_000;
 const PROGRAMS_SHOWN = 12;
 const LOCATORS_MAX = 50;
@@ -58,12 +66,19 @@ const WRAPPER_LAYERS = 4;
 const QUOTED_PROGRAM_RE = /^[\s(]*["'][^"']*[\\/]([^"'\\/\s]+\.(?:exe|com|bat|cmd))["']/i;
 const PLAIN_PROGRAM_RE = /^[a-z0-9_][a-z0-9_.-]{0,39}$/;
 
+const PORT_TEST_RE =
+  /\bnc(?:at)?(?:\.exe)?\s(?:[^|;&]*\s)?-\w*z|\/dev\/(?:tcp|udp)\/|\bTest-NetConnection\b|\bNet\.Sockets\.TcpClient\b/i;
+const SCANNER_RE = /\b(?:nmap|masscan|zmap|rustscan|fscan|naabu)(?:\.exe)?\s+(?:-|\d)/i;
+const LOOP_RE = /\bfor\b|\bforeach\b|\bxargs\b|\bseq\b/i;
+
 type ServerKind = "web" | "database";
+type ScanSign = "none" | "port-test" | "scan";
 
 interface Command {
   time: number;
   command: string; // a digest: enough to tell commands apart, and small
   program: string;
+  scan: ScanSign;
   index: number;
 }
 
@@ -75,6 +90,7 @@ interface Server {
 }
 
 interface Burst {
+  key: string;
   server: Server;
   members: Command[];
 }
@@ -89,6 +105,8 @@ export interface ServerCommandBurst {
   note(row: MappedEvent, index: number): void;
   /** The summary rows, earliest first, bounded by BURST_ROWS_MAX plus two notes. */
   rows(): MappedEvent[];
+  /** Tells a single database-server command that a reported burst covers, past its first few. */
+  repeats(): (event: SiemEvent) => boolean;
 }
 
 const baseName = (path: string): string => (path.split(/[\\/]/).pop() ?? "").toLowerCase();
@@ -117,6 +135,23 @@ function programOf(command: string): string {
   }
   return baseName(/^[^\s;&|"')]+/.exec(rest)?.[0] ?? "").replace(/\.exe$/, "");
 }
+
+/** What a command says about scanning: a scanner or a loop of port tests, one port test, or nothing. */
+function scanSign(line: string): ScanSign {
+  const command = line.slice(0, COMMAND_READ);
+  if (SCANNER_RE.test(command)) return "scan";
+  if (!PORT_TEST_RE.test(command)) return "none";
+  return LOOP_RE.test(command) ? "scan" : "port-test";
+}
+
+/** Different commands of the burst that test network ports, or 0 when there is too little to call it scanning. */
+function scanCommands(members: readonly Command[]): number {
+  const signs = new Map(members.filter((m) => m.scan !== "none").map((m) => [m.command, m.scan]));
+  return signs.size >= SCAN_COMMANDS || [...signs.values()].includes("scan") ? signs.size : 0;
+}
+
+const digestOf = (line: string): string => createHash("sha256").update(line).digest("base64").slice(0, 22);
+const serverKey = (host: string, name: string): string => `${host.toLowerCase()}|${name}`;
 
 /** The members of every window that qualifies, joined into sessions. `commands` is in time order. */
 function sessions(commands: readonly Command[]): Command[][] {
@@ -168,15 +203,17 @@ function burstRow({ server, members }: Burst, meta: ServerCommandBurstMeta): Map
   const severity: Severity = server.kind === "database" ? "High" : "Medium";
   // The host is a log field, so it may hold anything: shown on one line, without tag brackets, bounded.
   const host = boundedTextTo(showToken(server.host), HOST_SHOWN_MAX);
+  const scans = scanCommands(members);
   const lead =
     `Command burst: ${distinct} different commands started under ${server.kind} server ${server.name}` +
-    `${host ? ` on ${host}` : ""} between ${start} and ${end} `;
+    `${host ? ` on ${host}` : ""} between ${start} and ${end} ` +
+    (scans ? `[scanning: ${scans} command${scans === 1 ? "" : "s"} test network ports] ` : "");
   const programs = programList(members, DESCRIPTION_MAX - lead.length - "[programs: ]".length);
   return {
     timestamp: start,
     description: boundedTextTo(`${lead}[programs: ${programs}]`, DESCRIPTION_MAX),
     severity,
-    mitre: ["T1059"],
+    mitre: ["T1059", ...(scans ? ["T1046"] : [])],
     // No processName / parentName: this row is a count, not a process, and the per-row rules that read
     // those fields already graded the commands themselves.
     ...(server.host ? { asset: server.host } : {}),
@@ -230,8 +267,21 @@ export function createServerCommandBurst(meta: ServerCommandBurstMeta): ServerCo
   const servers = new Map<string, Server>();
   let held = 0;
   let unchecked = 0;
+  let sorted: Burst[] | undefined; // built once, when the import has no more rows
+  const found = (): Burst[] => {
+    sorted ??= [...servers.entries()]
+      .flatMap(([key, server]) => {
+        const inOrder = [...server.commands.values()].sort(
+          (a, b) => a.time - b.time || a.command.localeCompare(b.command),
+        );
+        return sessions(inOrder).map((members) => ({ key, server, members }));
+      })
+      .sort((a, b) => a.members[0].time - b.members[0].time || a.key.localeCompare(b.key));
+    return sorted;
+  };
   return {
     note(row, index) {
+      sorted = undefined;
       if (!row.parentName || !row.processName || !row.commandLine) return;
       const name = baseName(row.parentName);
       const kind = serverKind(name);
@@ -239,9 +289,9 @@ export function createServerCommandBurst(meta: ServerCommandBurstMeta): ServerCo
       const time = Date.parse(row.timestamp);
       if (!Number.isFinite(time) || isServerMaintenance(row.commandLine)) return;
       const line = oneSpaced(row.commandLine);
-      const command = createHash("sha256").update(line).digest("base64").slice(0, 22);
+      const command = digestOf(line);
       const host = row.asset ?? "";
-      const key = `${host.toLowerCase()}|${name}`;
+      const key = serverKey(host, name);
       const server = servers.get(key) ?? { host, name, kind, commands: new Map<string, Command>() };
       servers.set(key, server);
       const slot = `${command}|${Math.floor(time / REPEAT_MS)}`;
@@ -256,36 +306,72 @@ export function createServerCommandBurst(meta: ServerCommandBurstMeta): ServerCo
         return;
       }
       held += 1;
-      server.commands.set(slot, { time, command, program: programOf(line), index });
+      server.commands.set(slot, { time, command, program: programOf(line), scan: scanSign(line), index });
     },
     rows() {
-      const bursts = [...servers.entries()]
-        .flatMap(([key, server]) => {
-          const sorted = [...server.commands.values()].sort(
-            (a, b) => a.time - b.time || a.command.localeCompare(b.command),
-          );
-          return sessions(sorted).map((members) => ({ key, server, members }));
-        })
-        .sort((a, b) => a.members[0].time - b.members[0].time || a.key.localeCompare(b.key));
+      const bursts = found();
       return [
         ...bursts.slice(0, BURST_ROWS_MAX).map((b) => burstRow(b, meta)),
         ...(bursts.length > BURST_ROWS_MAX ? [overflowRow(bursts.length - BURST_ROWS_MAX, meta)] : []),
         ...(unchecked ? [uncheckedRow(unchecked, meta)] : []),
       ];
     },
+    repeats() {
+      const covered = new Map<string, Array<{ start: number; end: number; kept: ReadonlySet<string> }>>();
+      for (const { key, server, members } of found().slice(0, BURST_ROWS_MAX)) {
+        if (server.kind !== "database") continue;
+        const kept = new Set([...new Set(members.map((m) => m.command))].slice(0, BURST_KEPT));
+        const span = { start: members[0].time, end: members[members.length - 1].time, kept };
+        covered.set(key, [...(covered.get(key) ?? []), span]);
+      }
+      return (event) => {
+        if (!covered.size || !event.parentName || !event.processName || !event.commandLine) return false;
+        const spans = covered.get(serverKey(event.asset ?? "", baseName(event.parentName)));
+        if (!spans || !COUNTED_CHILD_RE.test(baseName(event.processName))) return false;
+        if (isServerMaintenance(event.commandLine)) return false;
+        const from = Date.parse(event.timestamp);
+        const to = event.endTimestamp ? Date.parse(event.endTimestamp) : from;
+        const span = spans.find((x) => from >= x.start && to <= x.end);
+        return !!span && !span.kept.has(digestOf(oneSpaced(event.commandLine)));
+      };
+    },
   };
 }
 
-/** The finished summary events, under their own bound: appended after the importer's own row limit. */
-export function burstEvents(
+/**
+ * A repeat, with the note that lowers it. The import's rules may have raised the row already, before
+ * the burst was known: it goes back to its own grade and is graded again with the note on it, so any
+ * other rule that matches the command still raises it.
+ */
+function asRepeat(event: SiemEvent): SiemEvent {
+  const { taggerRaisedFrom, ...own } = event;
+  const noted: SiemEvent = {
+    ...own,
+    severity: taggerRaisedFrom ?? event.severity,
+    message: event.message ? `${REPEAT_NOTE}\n${event.message}` : REPEAT_NOTE,
+  };
+  const again = currentImportPreGrader()?.gradeOne({ ...noted, mitre: noted.mitreTechniques, aggKey: "" });
+  return again?.taggerRaisedFrom
+    ? { ...noted, severity: again.severity, taggerRaisedFrom: again.taggerRaisedFrom }
+    : noted;
+}
+
+/**
+ * The import's events with their burst rows: the repeats a burst row covers are marked, and the burst
+ * rows come last, under their own bound, so they never push out an event of the source.
+ */
+export function withBursts(
+  events: readonly SiemEvent[],
   burst: ServerCommandBurst,
   opts: { aggregate?: boolean; minSeverity?: Severity },
 ): SiemEvent[] {
   const rows = burst.rows();
-  if (!rows.length) return [];
-  return aggregateEvents(rows, {
+  if (!rows.length) return [...events];
+  const isRepeat = burst.repeats();
+  const summary = aggregateEvents(rows, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: BURST_ROWS_MAX + 2,
   }).events;
+  return [...events.map((e) => (isRepeat(e) ? asRepeat(e) : e)), ...summary];
 }
