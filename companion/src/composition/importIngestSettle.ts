@@ -42,6 +42,8 @@ export interface StreamedSettled {
   addedEvents: number;
   addedIocs: number;
   counts?: ImportCounts;
+  /** Set when the settled import added a row or IOC, or taught a ledger entry (#4085). */
+  undoNeeded?: boolean;
 }
 
 /** The deps every import seam hands settleForensicImport, from the app's wiring. */
@@ -92,6 +94,7 @@ export async function settleStreamedImport(
     const { timelineDiff: tDiff, iocsDiff: iDiff } = settled;
     counts.addedEvents = tDiff.added.length;
     counts.addedIocs = iDiff.added.length;
+    if (tDiff.added.length || iDiff.added.length || settled.principalNamesChanged) counts.undoNeeded = true;
     const changed = tDiff.added.length || iDiff.added.length || tDiff.removed.length || iDiff.removed.length;
     const batchedDropped = args.superEvictions?.plus(undefined)?.count; // the runs' own, not the settle's
     if ((changed || cutAtLimit || batchedDropped) && options.importMetaStore) {

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { InvestigationState, IOC, IocEnrichment } from "../analysis/stateTypes.js";
 import { actionableAssertions, assertionLabel, lastKnownAssertions } from "../analysis/intelViews.js";
 import { retiredFindingIds } from "../analysis/intelRetirement.js";
+import { malwareFamilies } from "./stixMalwareFamilies.js";
 import { escapeBidiControls, hasBidiControl } from "../analysis/bidiControl.js";
 
 // Build a STIX 2.1 bundle (https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html) from the
@@ -14,7 +15,7 @@ import { escapeBidiControls, hasBidiControl } from "../analysis/bidiControl.js";
 //   report        — the case itself, object_refs pointing at everything in the bundle
 //   indicator     — one per IOC that maps to a STIX observable, with a STIX `pattern`
 //   attack-pattern— one per MITRE technique referenced (ATT&CK external_reference)
-//   malware       — one per distinct family/classification tag from threat-intel enrichment
+//   malware       — one per distinct family a threat-intel enrichment names (stixMalwareFamilies.ts)
 //   relationship  — indicator →indicates→ attack-pattern (from findings) and → malware
 //
 // Every object id is a deterministic UUIDv5 (namespace + case id + content). `created` is the
@@ -330,16 +331,16 @@ export function buildStixBundle(state: InvestigationState, opts: StixExportOptio
     );
   }
 
-  // --- malware (one per distinct enrichment family/classification tag) -----
-  // Threat-intel tags ARE family/classification labels (see IocEnrichment.tags). Group by a
-  // case-insensitive key, keeping the first-seen casing, and remember which IOCs carried each
+  // --- malware (one per distinct family an enrichment names) ---------------
+  // Tags also carry context (country, ISP, file type), so only those malwareFamilies() accepts for
+  // the source become objects (#4044). Group by a case-insensitive key, keeping the first-seen casing, and remember which IOCs carried each
   // so we can wire indicator →indicates→ malware edges.
   const malwareIocs = new Map<string, Set<string>>(); // tagKey → ioc ids
   const malwareName = new Map<string, string>(); // tagKey → display name
   // Only actionable assertions name a malware family (#1024): a revoked or expired tag is history.
   for (const ioc of state.iocs) {
     for (const e of actionableAssertions(ioc)) {
-      for (const tag of e.tags ?? []) {
+      for (const tag of malwareFamilies(e)) {
         const name = tag.trim();
         if (!name) continue;
         const key = name.toLowerCase();

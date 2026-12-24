@@ -637,7 +637,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
           const s = await dispatchAndSettle(baseline);
           // From the baseline while the section is held (#3339). A committed ledger batch counts (#3370).
           const ledgered = (l: string) => importHasLedgerBatches(options.cloudRecordStore, caseId, l);
-          if (undoLabel && baseline && (s.addedEvents > 0 || s.addedIocs > 0 || (await ledgered(undoLabel))))
+          if (undoLabel && baseline && (s.undoNeeded || (await ledgered(undoLabel))))
             await deps.pushImportCheckpoint(caseId, baseline, undoLabel);
           return s;
         } finally {

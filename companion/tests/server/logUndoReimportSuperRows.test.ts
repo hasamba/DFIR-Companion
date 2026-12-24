@@ -49,3 +49,25 @@ describe.each(CASES)("$source: undo, then import the same file again (#3361)", (
     expect(await superRows(h)).toHaveLength(before.length);
   });
 });
+
+// #4086: a note written onto the copy after the dual-write is not part of its identity either.
+describe.each(CASES.filter((c) => ["Hayabusa", "Wazuh", "syslog"].includes(c.source)))(
+  "$source: undo, then import again a file whose copy carries a later note (#4086)",
+  ({ file, text }) => {
+    it("leaves the super-timeline with the rows it had", async () => {
+      const h = await logLedgerApp();
+      await importLog(h, text(), `a-${file}`);
+      const rows = await h.superTimelineStore.collect("c1", (e) => e);
+      const note = " [look-alike account: synthetic]";
+      await h.superTimelineStore.rehome(
+        "c1",
+        rows.map((e) => ({ ...e, description: e.description + note })),
+      );
+
+      await undoStep(h, "undo");
+      await importLog(h, text(), `a2-${file}`);
+
+      expect(await superRows(h)).toHaveLength(rows.length);
+    });
+  },
+);

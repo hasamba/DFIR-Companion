@@ -101,7 +101,8 @@ export function pslistAggKey(host: string, name: string, ppid: string, subject: 
   );
 }
 
-// A netstat row. Ports and the remote address fold as they always have; only the host stays exact.
+// A netstat row. Ports fold as they always have; the host and the remote address stay exact, so two
+// peers are two events and each keeps its own destination (#4079).
 export function netstatAggKey(
   host: string,
   name: string,
@@ -110,8 +111,9 @@ export function netstatAggKey(
   raddr: string,
   rport: string,
 ): string {
+  const lead = foldVolatileIds(`${name}|${status}|${lport}`.toLowerCase());
   return boundedAggKey(
-    `vr-netstat|${host.toLowerCase()}|${foldVolatileIds(`${name}|${status}|${lport}|${raddr}|${rport}`.toLowerCase())}`,
+    `vr-netstat|${host.toLowerCase()}|${lead}|${raddr.toLowerCase()}|${foldVolatileIds(rport)}`,
   );
 }
 

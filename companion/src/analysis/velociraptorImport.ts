@@ -97,7 +97,6 @@ import {
   usnAggKey,
   actionAggKey,
   pslistAggKey,
-  netstatAggKey,
   sigmaOverlayAggKey,
   withMessageFingerprint,
 } from "./veloAggKeys.js";
@@ -117,6 +116,7 @@ import { prefetchSignal } from "./prefetchExecution.js";
 import { isSamAccountRow, mapSamAccount } from "./samAccountImport.js";
 import { isAutorunsRow, mapStartupRow, mapTaskScheduler } from "./veloAutorunsMap.js"; // Autoruns keeps entry, path, signer (#2731); tasks (#2748)
 import { amcacheFileIdentity } from "./veloAmcacheIdentity.js";
+import { mapNetstat } from "./veloNetstat.js";
 
 type Row = Record<string, unknown>;
 
@@ -1263,55 +1263,6 @@ function mapPslist(row: Row, host: string, sink: Map<string, SiemIoc>): MappedEv
   };
 }
 
-function mapNetstat(row: Row, host: string, sink: Map<string, SiemIoc>): MappedEvent {
-  const { sha256, md5 } = collectRowIocs(row, sink);
-
-  const laddr = str(getCI(row, "Laddr")).trim();
-  const lport = str(getCI(row, "Lport")).trim();
-  const raddr = str(getCI(row, "Raddr")).trim();
-  const rport = str(getCI(row, "Rport")).trim();
-  const status = str(getCI(row, "Status")).trim();
-  const proto = firstStr(row, ["Type", "Proto", "Family"]);
-  const name = str(getCI(row, "Name")).trim();
-  const pid = str(getCI(row, "Pid")).trim();
-  const path = firstStr(row, ["Path", "Exe"]);
-
-  // Remote IP as IOC for non-zero, non-loopback addresses
-  const rAddrIsReal =
-    raddr && raddr !== "0.0.0.0" && raddr !== "::" && raddr !== "::1" && raddr !== "127.0.0.1";
-  if (rAddrIsReal) addIoc(sink, "ip", raddr);
-  if (name) addIoc(sink, "process", name);
-
-  // ESTABLISHED connections to non-RFC-1918 remote IPs are Low (worth reviewing)
-  const isExternal = rAddrIsReal && !/^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(raddr);
-  const severity: Severity = status === "ESTABLISHED" && isExternal ? "Low" : "Info";
-
-  // "svchost.exe (pid 896) - TCP - LISTEN - 0.0.0.0:135 → 0.0.0.0"
-  const src = lport ? `${laddr}:${lport}` : laddr;
-  const dst = rport && rport !== "0" ? `${raddr}:${rport}` : raddr;
-  let description = `${name || "process"}${pid ? ` (pid ${pid})` : ""}`;
-  if (proto) description += ` - ${proto}`;
-  if (status) description += ` - ${status}`;
-  description += ` - ${src} → ${dst}`;
-  description = capWithHostSuffix(description, host, 600);
-
-  const aggKey = netstatAggKey(host, name, status, lport, raddr, rport);
-
-  return {
-    timestamp: pickTime(row),
-    description,
-    severity,
-    mitre: [],
-    aggKey,
-    sources: ["Velociraptor"],
-    ...(sha256 ? { sha256 } : {}),
-    ...(md5 && !sha256 ? { md5 } : {}),
-    ...(path ? { path } : {}),
-    ...(host ? { asset: host } : {}),
-    ...(name ? { processName: name } : {}),
-  };
-}
-
 function mapDownload(row: Row, host: string, sink: Map<string, SiemIoc>): MappedEvent {
   // Velociraptor renders NTFS device paths with a leading \\.\  — strip it for readability.
   const raw = str(getCI(row, "DownloadedFilePath"));
@@ -1476,7 +1427,7 @@ function mapRowToEvents(row: Row, ctx: VrParseCtx): { events: MappedEvent[]; det
     } else if (kind === "pslist") {
       ms = [mapPslist(row, host, rowSink)];
     } else if (kind === "netstat") {
-      ms = [mapNetstat(row, host, rowSink)];
+      ms = [mapNetstat(row, host, rowSink, collectRowIocs(row, rowSink))];
     } else if (kind === "download") {
       ms = [mapDownload(row, host, rowSink)];
     } else if (kind === "startup") {

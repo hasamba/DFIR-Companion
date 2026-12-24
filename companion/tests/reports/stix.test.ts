@@ -208,7 +208,8 @@ describe("buildStixBundle", () => {
           {
             source: "ThreatFox",
             verdict: "malicious",
-            tags: ["Emotet", "Loader"],
+            score: "Emotet, payload delivery (75% confidence)",
+            tags: ["Emotet", "payload_delivery", "Loader"],
             fetchedAt: "t",
             status: "live",
           },
@@ -217,12 +218,55 @@ describe("buildStixBundle", () => {
     );
     const objects = buildStixBundle(state).objects;
     const malware = ofType(objects, "malware");
-    expect(malware.map((m) => m.name).sort()).toEqual(["Emotet", "Loader"]);
+    expect(malware.map((m) => m.name)).toEqual(["Emotet"]);
     expect(malware.every((m) => m.is_family === true)).toBe(true);
     const indicator = ofType(objects, "indicator")[0];
     const rels = ofType(objects, "relationship").filter((r) => malware.some((m) => m.id === r.target_ref));
-    expect(rels).toHaveLength(2);
+    expect(rels).toHaveLength(1);
     expect(rels.every((r) => r.source_ref === indicator.id)).toBe(true);
+  });
+
+  // #4044: context tags (country, ISP, network) are not malware family names.
+  const geoIp = {
+    source: "GeoIP",
+    verdict: "unknown" as const,
+    tags: ["US", "Springfield", "AS64500", "Example Hosting"],
+    fetchedAt: "t",
+    status: "live" as const,
+  };
+  const abuseIpdb = {
+    source: "AbuseIPDB",
+    verdict: "malicious" as const,
+    tags: ["US", "Example Hosting"],
+    fetchedAt: "t",
+    status: "live" as const,
+  };
+  const stixFor = (enrichments: NonNullable<IOC["enrichments"]>) => {
+    const state = emptyState("c1");
+    state.iocs.push(ioc({ id: "i1", value: "203.0.113.9", enrichments }));
+    return buildStixBundle(state).objects;
+  };
+
+  it("makes no malware object from GeoIP or AbuseIPDB context tags", () => {
+    for (const e of [geoIp, abuseIpdb]) {
+      const objects = stixFor([e]);
+      expect(ofType(objects, "malware")).toEqual([]);
+      const relTargets = ofType(objects, "relationship").map((r) => String(r.target_ref));
+      expect(relTargets.some((t) => t.startsWith("malware--"))).toBe(false);
+    }
+  });
+
+  it("names only the family when context sources sit beside a ThreatFox hit", () => {
+    const threatFox = {
+      source: "ThreatFox",
+      verdict: "malicious" as const,
+      score: "Emotet, botnet cc (90% confidence)",
+      tags: ["Emotet", "botnet_cc"],
+      fetchedAt: "t",
+      status: "live" as const,
+    };
+    const objects = stixFor([geoIp, abuseIpdb, threatFox]);
+    expect(ofType(objects, "malware").map((m) => m.name)).toEqual(["Emotet"]);
   });
 
   // #1325: a client-reported IOC (#1266) must not leave the full bundle byte-identical to a

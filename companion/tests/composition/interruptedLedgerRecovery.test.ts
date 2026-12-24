@@ -17,6 +17,8 @@ import { CloudRecordStore } from "../../src/analysis/cloudRecordStore.js";
 import { ImportUndoStore } from "../../src/analysis/importUndo.js";
 import { ImportLock } from "../../src/analysis/importLock.js";
 import { ActivityLogStore } from "../../src/analysis/activityLog.js";
+import { JobManager } from "../../src/analysis/jobManager.js";
+import { JobLedgerStore } from "../../src/analysis/jobLedgerStore.js";
 import { getServerLogger } from "../../src/logging/serverLogger.js";
 import {
   ledgerBatchOfGroup,
@@ -46,6 +48,7 @@ afterEach(async () => {
 interface Booted extends LogLedgerApp {
   activity: ActivityLogStore;
   regrade: () => Promise<void>;
+  jobManager: JobManager;
 }
 
 /** One server process over the shared cases root. */
@@ -61,7 +64,10 @@ async function boot(create = false): Promise<Booted> {
     store: cases,
     imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
   });
+  const jobManager = new JobManager({ ledger: new JobLedgerStore(cases) });
+  await jobManager.ready();
   const app = createApp(cases, {
+    jobManager,
     pipeline,
     stateStore,
     superTimelineStore,
@@ -74,7 +80,7 @@ async function boot(create = false): Promise<Booted> {
   if (create)
     await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   const regrade = app.locals.regradeUngraded as () => Promise<void>;
-  return { app, stateStore, superTimelineStore, records, importLock, activity, regrade };
+  return { app, stateStore, superTimelineStore, records, importLock, activity, regrade, jobManager };
 }
 
 const never = <T>(): Promise<T> => new Promise<T>(() => {});
@@ -148,6 +154,22 @@ describe("start-up rollback of an import whose record ledger never committed (#3
     // The crashed import's ledger rows were forgotten with its rows: the re-import adds them once.
     await importLog(restarted, hayabusaExport(0, RECORDS), `again-${FILE}`);
     expect(await hayabusaCount(restarted)).toBe(RECORDS); // not 0, not 2 × RECORDS
+  });
+
+  it("counts a resumed import's rows once when the same export is imported again (#4091)", async () => {
+    await crashedImport("recordMembers");
+
+    const restarted = await boot();
+    await restarted.regrade();
+    const [job] = restarted.jobManager.list("c1");
+    expect((await request(restarted.app).post(`/api/jobs/${job.id}/resume`)).status).toBe(202);
+    await pollFor("the resumed import", async () =>
+      restarted.jobManager.get(job.id)?.status === "succeeded" ? true : null,
+    );
+    expect(await hayabusaCount(restarted)).toBe(RECORDS);
+
+    await importLog(restarted, hayabusaExport(0, RECORDS), `again-${FILE}`);
+    expect(await hayabusaCount(restarted)).toBe(RECORDS); // not 2 × RECORDS
   });
 
   it("holds an import that arrives while the start-up rollback has not reached its case (#3803)", async () => {

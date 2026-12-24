@@ -114,6 +114,39 @@ describe("irisMap", () => {
     expect(String(body.ioc_tags)).toContain("emotet");
   });
 
+  // #4090: the enrichment tags that follow `dfir-companion,ip,malicious`, as IRIS splits them.
+  function irisEnrichmentTags(...found: [source: string, tags: string[], score?: string][]): string[] {
+    const enrichments = found.map(([source, tags, score]) => ({
+      source,
+      tags,
+      score,
+      verdict: "malicious" as const,
+      fetchedAt: "t",
+    }));
+    const body = mapIoc(ioc({ value: "203.0.113.9", type: "ip", enrichments }), IOC_TYPES, NO_EVENTS)!;
+    return String(body.ioc_tags).split(",").slice(3);
+  }
+
+  it("never lets IRIS split a tag that holds a comma (#4090)", () => {
+    expect(irisEnrichmentTags(["Shodan", ["ports 22,80"]])).toEqual(["ports 22;80"]);
+  });
+
+  it("puts a malware family first, ahead of earlier intel tags (#4090)", () => {
+    const tags = irisEnrichmentTags(
+      ["MISP", ["a", "b", "c", "d", "e"]],
+      ["MalwareBazaar", ["ExampleRAT"], "known: ExampleRAT"],
+    );
+    expect(tags).toEqual(["ExampleRAT", "a", "b", "c", "d"]);
+  });
+
+  it("never lets context tags push out a classification tag (#4090)", () => {
+    const tags = irisEnrichmentTags(
+      ["GeoIP", ["US", "Springfield", "AS64500", "Example Hosting", "proxy"]],
+      ["OpenCTI", ["ExampleRAT"]],
+    );
+    expect(tags).toEqual(["ExampleRAT", "US", "Springfield", "AS64500", "Example Hosting"]);
+  });
+
   it("maps ip/domain/url/sha256 IOC types and returns null for an unmappable kind", () => {
     expect(mapIoc(ioc({ value: "8.8.8.8", type: "ip" }), IOC_TYPES, NO_EVENTS)!.ioc_type_id).toBe(5);
     expect(mapIoc(ioc({ value: "evil.com", type: "domain" }), IOC_TYPES, NO_EVENTS)!.ioc_type_id).toBe(9);
