@@ -78,9 +78,9 @@ import { joinSubjectParts, renderSubjectField, subjectBudget } from "./renderCom
 import { interpreterTechniques } from "./processInterpreter.js";
 import {
   objectAccessIdentity,
+  objectSubjectKeys,
   regWriteIdentity,
   regWritePath,
-  regWriteKeys,
 } from "./securityRegistryWrite.js";
 import { isPsPolicyTestFile } from "./psPolicyTestFile.js";
 import { powerShellCanonicalParts } from "./psSession.js";
@@ -691,7 +691,11 @@ export function mapWindows(
   const head = `${tool} ${def.label} (EID ${eid})${accts.length ? ` - ${accts.join(", ")}` : ""}`;
   const hostTail = host ? ` @ ${host}` : "";
   const subjectKeys = def.kind === "dns" ? SUBJECT_KEYS : [...SUBJECT_KEYS, "QueryName"]; // the overlay owns it
-  const subject = renderFields(ed, regWriteKeys(subjectKeys, channel, eid), subjectBudget(head, hostTail)); // #1416, #1670
+  const subject = renderFields(
+    ed,
+    objectSubjectKeys(subjectKeys, channel, eid, ed),
+    subjectBudget(head, hostTail),
+  ); // #1416, #1670
   let description = defender
     ? defenderDescription(def.label, eid, accts, subject, host)
     : `${head}${subject ? ` - ${subject}` : ""}${hostTail}`.slice(0, 600);

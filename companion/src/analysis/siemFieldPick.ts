@@ -4,6 +4,8 @@
 // they selected (#1736) without the ledger growing. siemImport re-exports every helper here, so each
 // importer that has always taken them from that module keeps its unchanged import site. Pure.
 
+import { eventDataFromXml } from "./windowsEventXml.js";
+
 type Row = Record<string, unknown>;
 
 export function isObject(v: unknown): v is Row {
@@ -83,12 +85,12 @@ export function setFieldPickSink(sink: FieldPickSink | undefined): void {
  * EventData only look up named Windows fields, so the record's own envelope keys are inert here.
  */
 export function windowsEventDataRaw(rec: Row): unknown {
-  return (
-    getCI(rec, "event_data") ??
-    getPath(rec, "winlog.event_data") ??
-    getCI(rec, "EventData") ??
-    (isFlatWindowsRecord(rec) ? rec : undefined)
-  );
+  const data = getCI(rec, "event_data") ?? getPath(rec, "winlog.event_data") ?? getCI(rec, "EventData") ?? "";
+  if (typeof data !== "string") return data;
+  // The Azure Log Analytics SecurityEvent table (#4119) writes the event's own XML there, as text, for
+  // some events, and leaves it empty for the others, whose fields are the record's own columns.
+  if (!data.trim()) return isFlatWindowsRecord(rec) ? rec : undefined;
+  return eventDataFromXml(rec, data) ?? data;
 }
 
 function isFlatWindowsRecord(rec: Row): boolean {

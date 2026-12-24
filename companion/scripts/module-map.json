@@ -1239,6 +1239,7 @@
     "winEventTables.ts": "analysis/ingest",
     "winAccountRoles.ts": "analysis/ingest",
     "winAddressFields.ts": "analysis/ingest",
+    "windowsEventXml.ts": "analysis/ingest",
     "objectAccess.ts": "analysis/ingest",
     "sqliteRuntime.ts": "storage",
     "srumNetwork.ts": "analysis/ingest",
