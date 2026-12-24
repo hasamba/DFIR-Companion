@@ -7,7 +7,8 @@
  * case-wide demote never moves them, so nothing is lost — but they are not graded either, and Info rows
  * among them still sit in the forensic timeline. The next import's settle grades them (#2909,
  * routes/importRegrade.ts sweepLeftovers, bounded); this is the backstop that grades every case at
- * start-up, on the same core: stamp if needed → dual-write → tagger → post-tagger steps → demote → remove the mark.
+ * start-up, on the same core: stamp if needed → dual-write → tagger → post-tagger steps → demote → remove the mark,
+ * then the notes onto the super-timeline copies (#4086).
  *
  * WHAT IT SELECTS (its own contract, unlike the in-process recovery that selects by file):
  *   - exactly the marked rows. A marked row the gate never touches (promoted, manual, a coverage note)
@@ -42,6 +43,7 @@ import { finishRegrade, regradeMarked } from "../routes/importRegrade.js";
 import { carryAndStampPaged } from "../routes/importSettlePaged.js";
 import { rowPages, runUnlocked } from "../routes/importSettleRows.js";
 import { catchUpCallers, catchUpHostsAndLocations } from "../routes/importNameCatchUp.js";
+import { restateAllAiReadingCopies } from "../routes/importSettleRestateAiReading.js";
 import { rollBackInterruptedCase } from "./interruptedLedgerRecovery.js";
 import { forgetInterruptedStreamsOf } from "./interruptedStreamRecovery.js";
 import { holdImportsDuring } from "./veloHuntRecovery.js";
@@ -80,6 +82,8 @@ export async function regradePendingRows(deps: RowRecoveryDeps, caseId: string):
   const all = [...new Set([...ids, ...siblings])];
   const done = await regradeMarked(deps, caseId, all, { ledger });
   await finishRegrade(deps, caseId, { ...done, ledger });
+  // #4086: the interrupted import's merge may have noted older rows, which are not marked.
+  if (await restateAllAiReadingCopies(store, deps.superTimelineStore, caseId)) deps.onSuperTimeline?.(caseId);
   await catchUpCallers(deps, caseId);
   const still = new Set(await forensicGradePendingIds(store, caseId));
   const held = all.filter((id) => still.has(id)).length;

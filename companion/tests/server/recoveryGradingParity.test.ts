@@ -118,7 +118,7 @@ async function harness() {
     (await stateStore.load("c1")).forensicTimeline
       .map(({ importedAt: _at, importBatchId: _batch, ...e }) => e)
       .sort((a, b) => a.id.localeCompare(b.id));
-  return { stateStore, deps, merge, run, graded, huntSaw };
+  return { stateStore, superTimelineStore, deps, merge, run, graded, huntSaw };
 }
 
 type Harness = Awaited<ReturnType<typeof harness>>;
@@ -173,6 +173,34 @@ describe.each(Object.entries(PATHS))("%s grades like an uninterrupted import (#4
     const r = await both(HANDLE_ROWS);
     expect(r.liveSaw).toEqual(["del-access", "deleted", "open"]);
     expect(r.saw).toEqual(r.liveSaw);
+  });
+});
+
+describe.each(Object.entries(PATHS))("%s restates the super-timeline copies (#4086)", (_name, recover) => {
+  it("puts the look-alike note on the copy and keeps the copy's severity", async () => {
+    const h = await harness();
+    await recover(h, ACCOUNT_ROWS);
+    const noted = (await h.graded()).find((e) => e.description.includes("[look-alike"))!;
+    const copy = (await h.superTimelineStore.get("c1", noted.id))!;
+    expect(copy.description).toBe(noted.description);
+    expect(copy.severity).toBe(ACCOUNT_ROWS.find((e) => e.id === noted.id)!.severity);
+  });
+});
+
+describe("a start-up re-grade and the older rows the interrupted merge noted (#4086)", () => {
+  it("restates their copies too", async () => {
+    const h = await harness();
+    const older = ev("older", "2026-05-01T00:00:00Z", { sourceScreenshots: ["0001_old.json"] });
+    await h.run([older]);
+    await interrupted(h, [ev("fresh", "2026-05-02T00:00:00Z")]);
+    const state = await h.stateStore.load("c1");
+    const description = `${older.description} [confirmed exfiltration: preceded by archive staging]`;
+    await h.stateStore.save({
+      ...state,
+      forensicTimeline: state.forensicTimeline.map((e) => (e.id === "older" ? { ...e, description } : e)),
+    });
+    await regradePendingRows(h.deps, "c1");
+    expect((await h.superTimelineStore.get("c1", "older"))!.description).toBe(description);
   });
 });
 

@@ -13,13 +13,14 @@
  * first-party downgrade) unless the caller says it must keep its stamp; then dual-write (the
  * super-timeline copy never carries the mark) → tagger by mark (true → content tagger, "held" → the held
  * tagger only) → the post-tagger steps of a normal import (importSettleGrade.ts: look-alikes, deletion
- * handles, caps, hunt summary) → demote (only the rows the tagger finished on may
+ * handles, caps, hunt summary) → the noted rows' super-timeline copies → demote (only the rows the tagger finished on may
  * leave) → the survivors lose their mark.
  *
  * LOCKS. Every function here takes only the per-step state lock. The caller holds the case's import
  * section, which is not re-entrant: the settle and the in-process recovery run inside their import's
  * section, start-up takes it once per case. Nothing here calls anything that takes the section.
- * Reads the forensic timeline only — never the super-timeline.
+ * Reads the forensic timeline only. The super-timeline is written to (the dual-write, and the notes
+ * the post-tagger steps add, restated onto the copies before the demote), never read into it.
  */
 import type { DemoteOptions, TagOutcome } from "../analysis/gradeMark.js";
 import { forensicGradePendingIds, isGradePending } from "../analysis/gradeMark.js";
@@ -29,6 +30,7 @@ import type { ForensicEvent, InvestigationState } from "../analysis/stateTypes.j
 import { getServerLogger } from "../logging/serverLogger.js";
 import type { CapCandidates } from "./importSettleCap.js";
 import { gradeAfterTagger } from "./importSettleGrade.js";
+import { restateRowsAiReadingCopies } from "./importSettleRestateAiReading.js";
 import {
   carryAndStampPaged,
   clearGradePending,
@@ -161,7 +163,7 @@ export async function regradeMarked(
 
 /**
  * The back half for rows a re-grade (or the in-process recovery) just tagged: the post-tagger steps
- * → demote (only `graded` may leave among marked rows) → the survivors lose their mark.
+ * → their notes onto the super-timeline copies (#4086) → demote (only `graded` may leave among marked rows) → the survivors lose their mark.
  */
 export async function finishRegrade(
   deps: RegradeDeps & { demote: (caseId: string, opts?: DemoteOptions) => Promise<unknown> },
@@ -178,6 +180,8 @@ export async function finishRegrade(
     caps: done.candidates,
     scanAll: false,
   });
+  if (await restateRowsAiReadingCopies(store, deps.superTimelineStore, caseId, done.addedIds))
+    deps.onSuperTimeline?.(caseId);
   await deps.demote(caseId, { graded: new Set(done.gradedIds) });
   await clearGradePending(store, lock, caseId, done.gradedIds);
 }

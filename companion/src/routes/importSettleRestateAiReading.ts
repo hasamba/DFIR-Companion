@@ -56,6 +56,30 @@ export async function restateAiReadingCopies(
   }
 }
 
+/** A re-grade's own rows (routes/importRegrade.ts), before its demote. Non-fatal. */
+export async function restateRowsAiReadingCopies(
+  store: ForensicRowStore,
+  superStore: Partial<PatternCopyStore> | undefined,
+  caseId: string,
+  ids: readonly string[],
+): Promise<number> {
+  if (!superStore?.get || !ids.length) return 0;
+  try {
+    const noted: ForensicEvent[] = [];
+    for (let i = 0; i < ids.length; i += SCAN_PAGE_ROWS) {
+      const rows = await store.forensicRowsById(caseId, ids.slice(i, i + SCAN_PAGE_ROWS));
+      noted.push(...rows.map((r) => r.event).filter(hasRestatedNote));
+    }
+    return await restateAiReadingRows(superStore, caseId, noted);
+  } catch (error) {
+    getServerLogger().warn(
+      `[import] ${caseId}: super-timeline copies of noted rows not updated — ${error instanceof Error ? error.message : String(error)}`,
+      { caseId },
+    );
+    return 0;
+  }
+}
+
 /** A recovered or resumed import: the row it raised may come from any earlier source, so all are read. */
 export async function restateAllAiReadingCopies(
   store: ForensicRowStore,
