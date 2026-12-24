@@ -46,8 +46,8 @@ const COUNTED_CHILD_RE =
   /^(?:(?:(?:ba|da|z|k|a)?sh|pwsh)(?:\.exe)?|(?:cmd|powershell|wscript|cscript|mshta|certutil|bitsadmin|rundll32|regsvr32|whoami|net1?|ipconfig|tasklist|hostname|systeminfo|nltest|quser|query)\.exe)$/;
 // The database server's own jobs. Keep in step with database_server_shell_child in data/tags.yaml.
 const MAINTENANCE_RES = [
-  /^\S*sh(?:\.exe)? -c (?:-- )?["']?(?:[\w./-]*\/)?(?:pgbackrest|wal-[eg]|barman-(?:cloud-)?wal-(?:archive|restore)|wsrep_sst_\w+)(?: [^;&|`$<>#\n]*)?$/,
-  /^\S*sh(?:\.exe)? -c (?:-- )?["']?(?:test ! -f (?:[\w./-]+|"[\w ./-]+") && )?(?:cp|rsync)(?: -[\w-]+){0,4} "?(?:[\w./-]*\/)?pg_wal\/[0-9A-F]{8}[\w.]*"? (?:[\w./-]+|"[\w ./-]+")["']?$/,
+  /^(?:"[^"\n]*sh(?:\.exe)?"|\S*sh(?:\.exe)?) -c (?:-- )?["']?(?:[\w./-]*\/)?(?:pgbackrest|wal-[eg]|barman-(?:cloud-)?wal-(?:archive|restore)|wsrep_sst_\w+)(?: [^;&|`$<>#\n]*)?$/,
+  /^(?:"[^"\n]*sh(?:\.exe)?"|\S*sh(?:\.exe)?) -c (?:-- )?["']?(?:test ! -f (?:[\w./-]+|"[\w ./-]+") && )?(?:cp|rsync)(?: -[\w-]+){0,4} "?(?:[\w./-]*\/)?pg_wal\/[0-9A-F]{8}[\w.]*"? (?:[\w./-]+|"[\w ./-]+")["']?$/,
   /^(?:[\w.:\\]*\\)?cmd(?:\.exe)? \/c "?copy "?(?:[\w.:\\/ -]*[\\/])?pg_wal[\\/][0-9A-F]{8}[\w.]*"? (?:[\w.:\\/-]+|"[\w.:\\/ -]+")"?$/i,
 ];
 const COMMAND_READ = 2000; // characters of a command line the exclusion and the program name read
