@@ -98,6 +98,11 @@ describe("the possible-aof label", () => {
   it("is not on a single AWS call, the not-checked note, or a log line that copies a row's first words", () => {
     for (const row of [
       { description: "AWS AssumeRole (sts) by user/a - FAILED (AccessDenied)", sources: ["AWS CloudTrail"] },
+      {
+        description:
+          "AWS secret-read sweep: 2 further sweeps in this upload beyond the 64 reported, not shown",
+        sources: ["AWS CloudTrail"],
+      },
       { description: "Command burst check: 9 commands were not checked for bursts, because" },
       { description: "AWS role-guessing sweep: user/a was refused 9 different roles", sources: ["Syslog"] },
       {

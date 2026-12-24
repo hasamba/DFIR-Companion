@@ -474,6 +474,8 @@ possible_aof_aws_sweep:
   all:
     - { field: description, regex: '^AWS (?:refused-action|identity-check|role-guessing|startup-data|secret-read) sweep: ' }
     - { field: sources, equals: 'AWS CloudTrail' }
+  none:
+    - { field: description, regex: '^AWS [\w-]+ sweep: \d+ further sweeps? ' }   # the notice that counts what is not shown
   tags: ['possible-aof']
   view: 'Possible AI-agent attack'
 
