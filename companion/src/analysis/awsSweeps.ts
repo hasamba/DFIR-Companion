@@ -341,14 +341,20 @@ function guessedRole(rec: Row, request: Row): string {
   return arn && arn.includes(":role/") ? arn.slice(arn.lastIndexOf("/") + 1) : "";
 }
 
-/** A secret by its name: an ARN carries the name and six random characters after it. */
-function secretName(id: string): string {
-  const inArn = /^arn:[^:]*:secretsmanager:[^:]*:[^:]*:secret:(.+)$/i.exec(id)?.[1];
-  return inArn ? inArn.replace(/-[A-Za-z0-9]{6}$/, "") : id;
+/**
+ * One secret: its account, region and name. An ARN states all three, with six random characters after
+ * the name; a bare name is a secret of the record's own account and region.
+ */
+function secretOf(id: string, rec: Row): { key: string; name: string } {
+  const arn = /^arn:[^:]*:secretsmanager:([^:]*):([^:]*):secret:(.+)$/i.exec(id);
+  const region = arn?.[1] || str(getCI(rec, "awsRegion")).trim();
+  const account = arn?.[2] || str(getCI(rec, "recipientAccountId")).trim();
+  const name = arn ? arn[3].replace(/-[A-Za-z0-9]{6}$/, "") : id;
+  return { key: name && `${account}|${region}|${name}`, name };
 }
 
 /** What a caller who was let through read that the later kinds count. */
-function readCall(service: string, action: string, request: Row, agent: string): Counted[] {
+function readCall(rec: Row, service: string, action: string, request: Row, agent: string): Counted[] {
   const soft = terraformClaimed(agent);
   if (service === "ec2" && action === "describeinstanceattribute") {
     const server = str(getCI(request, "instanceId")).trim();
@@ -356,8 +362,8 @@ function readCall(service: string, action: string, request: Row, agent: string):
     return [{ kind: "startup-data", value: server.toLowerCase(), shown: show(server), soft }];
   }
   if (service === "secretsmanager" && action === "getsecretvalue") {
-    const secret = secretName(str(getCI(request, "secretId")).trim());
-    return secret ? [{ kind: "secret-reads", value: secret, shown: show(secret), soft }] : [];
+    const { key, name } = secretOf(str(getCI(request, "secretId")).trim(), rec);
+    return key ? [{ kind: "secret-reads", value: key, shown: show(name), soft }] : [];
   }
   return [];
 }
@@ -400,7 +406,7 @@ export function awsSweeps(records: readonly Row[], scope: SummaryScope = UPLOAD_
     const denied = isDenial(error);
     const asked = getCI(rec, "requestParameters");
     const request = isObject(asked) ? asked : {};
-    const reads = error ? [] : readCall(service, name.toLowerCase(), request, agent);
+    const reads = error ? [] : readCall(rec, service, name.toLowerCase(), request, agent);
     if (!denied && !checking && !reads.length) return;
     const time = Date.parse(normalizeTime(str(getCI(rec, "eventTime"))));
     const identity = readAwsIdentity(rec);

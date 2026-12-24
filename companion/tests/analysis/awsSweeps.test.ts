@@ -424,6 +424,23 @@ describe("awsSweeps — many different secrets read", () => {
     expect(awsSweeps(both)).toEqual([]);
   });
 
+  it("counts one name in two regions, or in two accounts, as two secrets", () => {
+    const n = Math.ceil(READ_SECRETS_MIN / 2);
+    const arn = (region: string, account: string, i: number) =>
+      `arn:aws:secretsmanager:${region}:${account}:secret:app/key-${i}-AbC123`;
+    const pair = (a: (i: number) => Rec, b: (i: number) => Rec) => times(n, (i) => [a(i), b(i)]).flat();
+    const byName = pair(
+      (i) => read(i, `app/key-${i}`),
+      (i) => read(i, `app/key-${i}`, { awsRegion: "eu-west-1" }),
+    );
+    const byArn = pair(
+      (i) => read(i, arn("us-east-1", ACCT, i)),
+      (i) => read(i, arn("us-east-1", "210987654321", i)),
+    );
+    expect(awsSweeps(byName)).toHaveLength(1);
+    expect(awsSweeps(byArn)).toHaveLength(1);
+  });
+
   it("does not count a refused read, or the batch call beside the entries AWS logs for each secret", () => {
     expect(awsSweeps(times(40, (i) => read(i, `k${i}`, { errorCode: "AccessDenied" })))).toEqual([]);
     const batch = times(40, (i) => read(i, `k${i}`, { eventName: "BatchGetSecretValue" }));
