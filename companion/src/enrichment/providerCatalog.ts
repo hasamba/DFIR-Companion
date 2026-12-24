@@ -9,6 +9,7 @@ export const ALL_KNOWN_PROVIDERS: Array<{ name: string; scope: "local" | "extern
   { name: "Shodan", scope: "external", keyHint: "DFIR_SHODAN_KEY" },
   { name: "Hashlookup", scope: "external", keyHint: "" },
   { name: "NetAPI", scope: "external", keyHint: "" },
+  { name: "VPNDetection", scope: "external", keyHint: "DFIR_VPNDETECTION_KEY" },
   { name: "Reverse DNS", scope: "external", keyHint: "" },
   { name: "WHOIS", scope: "external", keyHint: "" },
   { name: "GeoIP", scope: "external", keyHint: "" },

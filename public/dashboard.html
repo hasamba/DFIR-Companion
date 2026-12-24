@@ -2539,6 +2539,11 @@
         <div class="sfield-row">
           <div class="sfield"><label for="env-DFIR_NETAPI_VALIDITY_HOURS">Hit validity (hours)<span class="sfield-hint">DFIR_NETAPI_VALIDITY_HOURS — how long a NetAPI hit stays actionable before it is re-checked (default 24, 1–168)</span></label><input id="env-DFIR_NETAPI_VALIDITY_HOURS" placeholder="24" /></div>
         </div>
+        <div class="settings-group-head">VPNDetection (VPN / Tor / relay context for an IP)</div>
+        <p class="rm-hint" data-safe-style="font-size:11px;color:var(--text-muted);margin:2px 0 8px">Needs a key (a free one works), sent as a Bearer header, never in the URL or the logs. VPNDetection keeps each looked-up address with its time, key and organization for 13 months (https://vpndetection.io/privacy?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=integration-dfir-companion).</p>
+        <div class="sfield-row">
+          <div class="sfield"><label for="env-DFIR_VPNDETECTION_KEY">API key<span class="sfield-hint">DFIR_VPNDETECTION_KEY</span></label><input id="env-DFIR_VPNDETECTION_KEY" type="password" placeholder="(not set)" autocomplete="new-password" /></div>
+        </div>
         <div class="settings-group-head" data-essential>IP infrastructure context (Reverse DNS / WHOIS / GeoIP / Shodan)</div>
         <p class="rm-hint" data-safe-style="font-size:11px;color:var(--text-muted);margin:2px 0 8px">These providers are keyless by default and always-on — they return infrastructure context (PTR hostnames, WHOIS netblock/country, GeoIP city/ASN) rather than a reputation verdict, so they never send IOCs to a third-party threat-intel service. Shodan (Exposed Hosts) requires an API key set on the Exposure tab.</p>
         <div class="sfield-row">
@@ -2593,6 +2598,9 @@
         <div class="sfield-row">
           <div class="sfield"><label for="env-DFIR_ENRICH_DELAY_MS_SHODAN">Shodan (Exposed Hosts)<span class="sfield-hint">DFIR_ENRICH_DELAY_MS_SHODAN — Shodan lookup delay (default 1000)</span></label><input id="env-DFIR_ENRICH_DELAY_MS_SHODAN" placeholder="1000" /></div>
           <div class="sfield"><label for="env-DFIR_ENRICH_DELAY_MS_NETAPI">NetAPI<span class="sfield-hint">DFIR_ENRICH_DELAY_MS_NETAPI — NetAPI lookup delay (default 2500 keyless, 1500 with a key)</span></label><input id="env-DFIR_ENRICH_DELAY_MS_NETAPI" placeholder="2500" /></div>
+        </div>
+        <div class="sfield-row">
+          <div class="sfield"><label for="env-DFIR_ENRICH_DELAY_MS_VPNDETECTION">VPNDetection<span class="sfield-hint">DFIR_ENRICH_DELAY_MS_VPNDETECTION — VPNDetection lookup delay (default 1000)</span></label><input id="env-DFIR_ENRICH_DELAY_MS_VPNDETECTION" placeholder="1000" /></div>
         </div>
         <div class="settings-group-head">Read-only enrichment settings</div>
         <div class="sfield-row">
