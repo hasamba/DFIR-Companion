@@ -52,6 +52,8 @@ const WEB_SERVER_RE = /^(?:tomcat\d*|w3wp|httpd|apache\d*|nginx|php-cgi|caddy)\.
 const DATABASE_RE = /^(?:postgres|postmaster|mysqld|mariadbd|mongod|redis-server|sqlservr|oracle)(?:\.exe)?$/;
 const COUNTED_CHILD_RE =
   /^(?:(?:(?:ba|da|z|k|a)?sh|pwsh)(?:\.exe)?|(?:cmd|powershell|wscript|cscript|mshta|certutil|bitsadmin|rundll32|regsvr32|whoami|net1?|ipconfig|tasklist|hostname|systeminfo|nltest|quser|query)\.exe)$/;
+// The shells database_server_shell_child in data/tags.yaml grades: only these are repeats of it.
+const SHELL_CHILD_RE = /^(?:(?:(?:ba|da|z|k|a)?sh|pwsh)(?:\.exe)?|(?:cmd|powershell)\.exe)$/;
 // The database server's own jobs. Keep in step with database_server_shell_child in data/tags.yaml.
 const MAINTENANCE_RES = [
   /^(?:"[^"\n]*sh(?:\.exe)?"|\S*sh(?:\.exe)?) -c (?:-- )?["']?(?:[\w./-]*\/)?(?:pgbackrest|wal-[eg]|barman-(?:cloud-)?wal-(?:archive|restore)|wsrep_sst_\w+)(?: [^;&|`$<>#\n]*)?$/,
@@ -66,9 +68,15 @@ const WRAPPER_LAYERS = 4;
 const QUOTED_PROGRAM_RE = /^[\s(]*["'][^"']*[\\/]([^"'\\/\s]+\.(?:exe|com|bat|cmd))["']/i;
 const PLAIN_PROGRAM_RE = /^[a-z0-9_][a-z0-9_.-]{0,39}$/;
 
-const PORT_TEST_RE =
-  /\bnc(?:at)?(?:\.exe)?\s(?:[^|;&]*\s)?-\w*z|\/dev\/(?:tcp|udp)\/|\bTest-NetConnection\b|\bNet\.Sockets\.TcpClient\b/i;
-const SCANNER_RE = /\b(?:nmap|masscan|zmap|rustscan|fscan|naabu)(?:\.exe)?\s+(?:-|\d)/i;
+const NETCAT_TEST_RE = /\bnc(?:at)?(?:\.exe)?\s(?:[^|;&]*\s)?-\w*z/i;
+const POWERSHELL_TEST_RE = /\bTest-NetConnection\b|\bNet\.Sockets\.TcpClient\b/i;
+const SOCKET_FILE_RE = /[<>]\s*["']?\/dev\/(?:tcp|udp)\//i; // `echo >/dev/tcp/host/port`
+const SCANNER_RE =
+  /(?:^|\bxargs\s(?:[^;]*\s)?)(?:[^\s"']*[\\/])?(?:nmap|masscan|zmap|rustscan|fscan|naabu)(?:\.exe)?\s+(?:-|\d)/i;
+const COMMAND_SPLIT_RE = /[;&|\n]+|\b(?:do|then|else)\b/;
+const RUN_BY_RE = /^(?:sudo|nohup|time|timeout(?:\s+-\S+)*\s+[\d.]+[smh]?)\s+/i;
+// Programs that print or look for text: a scanner's name behind one of them was not run.
+const TEXT_PROGRAM_RE = /^(?:echo|printf|write-(?:host|output)|which|type|man|e?grep|findstr|cat|ls|dir)\b/i;
 const LOOP_RE = /\bfor\b|\bforeach\b|\bxargs\b|\bseq\b/i;
 
 type ServerKind = "web" | "database";
@@ -79,6 +87,7 @@ interface Command {
   command: string; // a digest: enough to tell commands apart, and small
   program: string;
   scan: ScanSign;
+  shell: boolean; // started as a shell, so the database rule grades it on its own
   index: number;
 }
 
@@ -98,7 +107,13 @@ interface Burst {
 export interface ServerCommandBurstMeta {
   source?: string; // stamped on the row's `sources`; unset, the import names its own
   importer: string; // canonical.producer.importer
+  heldPerServer?: number;
 }
+
+type CommandRow = Pick<
+  SiemEvent,
+  "timestamp" | "endTimestamp" | "asset" | "parentName" | "processName" | "commandLine"
+>;
 
 export interface ServerCommandBurst {
   /** Look at one mapped row; `index` is its record's position in the source. */
@@ -106,7 +121,7 @@ export interface ServerCommandBurst {
   /** The summary rows, earliest first, bounded by BURST_ROWS_MAX plus two notes. */
   rows(): MappedEvent[];
   /** Tells a single database-server command that a reported burst covers, past its first few. */
-  repeats(): (event: SiemEvent) => boolean;
+  repeats(): (event: CommandRow) => boolean;
 }
 
 const baseName = (path: string): string => (path.split(/[\\/]/).pop() ?? "").toLowerCase();
@@ -124,8 +139,8 @@ export function isServerMaintenance(commandLine: string): boolean {
   return command.length <= COMMAND_READ && MAINTENANCE_RES.some((re) => re.test(command));
 }
 
-/** The program a command line really runs, behind any `sh -c` / `cmd /c` layers. */
-function programOf(command: string): string {
+/** A command line without its `sh -c` / `cmd /c` layers, from the first program on. */
+function unwrapped(command: string): string {
   let rest = command.slice(0, COMMAND_READ);
   for (let i = 0; i < WRAPPER_LAYERS; i += 1) {
     const unquoted = rest.replace(QUOTED_PROGRAM_RE, "$1").replace(/^[\s"'(]+/, "");
@@ -133,14 +148,28 @@ function programOf(command: string): string {
     rest = inner;
     if (inner === unquoted) break;
   }
-  return baseName(/^[^\s;&|"')]+/.exec(rest)?.[0] ?? "").replace(/\.exe$/, "");
+  return rest;
 }
 
-/** What a command says about scanning: a scanner or a loop of port tests, one port test, or nothing. */
+/** The program a command line really runs, behind any `sh -c` / `cmd /c` layers. */
+const programOf = (command: string): string =>
+  baseName(/^[^\s;&|"')]+/.exec(unwrapped(command))?.[0] ?? "").replace(/\.exe$/, "");
+
+/** What one part of a command line says about scanning. */
+function partSign(part: string): ScanSign {
+  const run = unwrapped(part.trim()).replace(RUN_BY_RE, "");
+  if (SOCKET_FILE_RE.test(run)) return "port-test";
+  if (TEXT_PROGRAM_RE.test(run)) return "none";
+  if (SCANNER_RE.test(run)) return "scan";
+  return NETCAT_TEST_RE.test(run) || POWERSHELL_TEST_RE.test(run) ? "port-test" : "none";
+}
+
+/** A scanner or a loop of port tests, one port test, or nothing. */
 function scanSign(line: string): ScanSign {
   const command = line.slice(0, COMMAND_READ);
-  if (SCANNER_RE.test(command)) return "scan";
-  if (!PORT_TEST_RE.test(command)) return "none";
+  const signs = unwrapped(command).split(COMMAND_SPLIT_RE).map(partSign);
+  if (signs.includes("scan")) return "scan";
+  if (!signs.includes("port-test")) return "none";
   return LOOP_RE.test(command) ? "scan" : "port-test";
 }
 
@@ -265,6 +294,7 @@ function uncheckedRow(count: number, meta: ServerCommandBurstMeta): MappedEvent 
 
 export function createServerCommandBurst(meta: ServerCommandBurstMeta): ServerCommandBurst {
   const servers = new Map<string, Server>();
+  const heldPerServer = meta.heldPerServer ?? BURST_HELD_PER_SERVER;
   let held = 0;
   let unchecked = 0;
   let sorted: Burst[] | undefined; // built once, when the import has no more rows
@@ -301,12 +331,19 @@ export function createServerCommandBurst(meta: ServerCommandBurstMeta): ServerCo
         if (time < same.time) server.commands.set(slot, { ...same, time, index });
         return;
       }
-      if (server.commands.size >= BURST_HELD_PER_SERVER || held >= BURST_HELD_MAX) {
+      if (server.commands.size >= heldPerServer || held >= BURST_HELD_MAX) {
         unchecked += 1;
         return;
       }
       held += 1;
-      server.commands.set(slot, { time, command, program: programOf(line), scan: scanSign(line), index });
+      server.commands.set(slot, {
+        time,
+        command,
+        program: programOf(line),
+        scan: scanSign(line),
+        shell: SHELL_CHILD_RE.test(baseName(row.processName)),
+        index,
+      });
     },
     rows() {
       const bursts = found();
@@ -317,38 +354,51 @@ export function createServerCommandBurst(meta: ServerCommandBurstMeta): ServerCo
       ];
     },
     repeats() {
-      const covered = new Map<string, Array<{ start: number; end: number; kept: ReadonlySet<string> }>>();
+      const covered = new Map<string, Array<{ start: number; end: number; repeats: ReadonlySet<string> }>>();
       for (const { key, server, members } of found().slice(0, BURST_ROWS_MAX)) {
         if (server.kind !== "database") continue;
-        const kept = new Set([...new Set(members.map((m) => m.command))].slice(0, BURST_KEPT));
-        const span = { start: members[0].time, end: members[members.length - 1].time, kept };
+        const shells = [...new Set(members.filter((m) => m.shell).map((m) => m.command))];
+        const repeats = new Set(shells.slice(BURST_KEPT));
+        const span = { start: members[0].time, end: members[members.length - 1].time, repeats };
         covered.set(key, [...(covered.get(key) ?? []), span]);
       }
       return (event) => {
         if (!covered.size || !event.parentName || !event.processName || !event.commandLine) return false;
         const spans = covered.get(serverKey(event.asset ?? "", baseName(event.parentName)));
-        if (!spans || !COUNTED_CHILD_RE.test(baseName(event.processName))) return false;
-        if (isServerMaintenance(event.commandLine)) return false;
+        if (!spans || !SHELL_CHILD_RE.test(baseName(event.processName))) return false;
         const from = Date.parse(event.timestamp);
         const to = event.endTimestamp ? Date.parse(event.endTimestamp) : from;
         const span = spans.find((x) => from >= x.start && to <= x.end);
-        return !!span && !span.kept.has(digestOf(oneSpaced(event.commandLine)));
+        return !!span && span.repeats.has(digestOf(oneSpaced(event.commandLine)));
       };
     },
   };
 }
 
+const isMarked = (row: { message?: string }): boolean => !!row.message?.startsWith(REPEAT_NOTE);
+const withNote = (message: string | undefined): string =>
+  message ? `${REPEAT_NOTE}\n${message}` : REPEAT_NOTE;
+
 /**
- * A repeat, with the note that lowers it. The import's rules may have raised the row already, before
- * the burst was known: it goes back to its own grade and is graded again with the note on it, so any
- * other rule that matches the command still raises it.
+ * The mapped rows with the repeats marked, for an import that holds them all: done before the row
+ * limit, so repeats are graded Low there too and never push out another server's Medium event.
+ */
+export function markRepeats(rows: readonly MappedEvent[], burst: ServerCommandBurst): MappedEvent[] {
+  const isRepeat = burst.repeats();
+  return rows.map((r) => (isRepeat(r) ? { ...r, message: withNote(r.message) } : r));
+}
+
+/**
+ * A repeat found after the row limit, by an import that reads its rows one at a time. The import's
+ * rules raised the row before the burst was known: it goes back to its own grade and is graded again
+ * with the note on it, so any other rule that matches the command still raises it.
  */
 function asRepeat(event: SiemEvent): SiemEvent {
   const { taggerRaisedFrom, ...own } = event;
   const noted: SiemEvent = {
     ...own,
     severity: taggerRaisedFrom ?? event.severity,
-    message: event.message ? `${REPEAT_NOTE}\n${event.message}` : REPEAT_NOTE,
+    message: withNote(event.message),
   };
   const again = currentImportPreGrader()?.gradeOne({ ...noted, mitre: noted.mitreTechniques, aggKey: "" });
   return again?.taggerRaisedFrom
@@ -373,5 +423,5 @@ export function withBursts(
     minSeverity: opts.minSeverity,
     maxEvents: BURST_ROWS_MAX + 2,
   }).events;
-  return [...events.map((e) => (isRepeat(e) ? asRepeat(e) : e)), ...summary];
+  return [...events.map((e) => (!isMarked(e) && isRepeat(e) ? asRepeat(e) : e)), ...summary];
 }

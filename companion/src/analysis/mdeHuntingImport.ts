@@ -23,7 +23,7 @@ import { readMdeHuntingRecords } from "./mdeHuntingRecords.js";
 import { isUnreadableTime, normalizeTimeOrEmpty, recordLeftUndated } from "./undatedTime.js";
 import { ahSignInEvidence, ahSignInIdentity, mapAhSignIn } from "./mdeHuntingSignIn.js";
 import { sprayPatternRows, SPRAY_PATTERNS_MAX, type SprayCandidate } from "./passwordSprayFanout.js";
-import { createServerCommandBurst, withBursts } from "./serverCommandBurst.js";
+import { createServerCommandBurst, markRepeats, withBursts } from "./serverCommandBurst.js";
 import type { StoredAuthObservation } from "./authObservationStore.js";
 import { mapEmailTables, type EmailTableRow } from "./mdeHuntingEmail.js";
 import { mapInventoryRow } from "./mdeHuntingInventory.js";
@@ -519,7 +519,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
   });
   mapped.push(...mapEmailTables(email.email, email.emailurl, email.emailattachment, iocSink));
 
-  const { events, groups } = aggregateEvents(mapped, {
+  const { events, groups } = aggregateEvents(markRepeats(mapped, burst), {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),

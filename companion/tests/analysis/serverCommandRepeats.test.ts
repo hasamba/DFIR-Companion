@@ -1,7 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { BURST_KEPT, BURST_REPEAT_NOTE } from "../../src/analysis/serverCommandBurst.js";
+import {
+  BURST_KEPT,
+  BURST_REPEAT_NOTE,
+  createServerCommandBurst,
+} from "../../src/analysis/serverCommandBurst.js";
 import { createPreGrader } from "../../src/analysis/cloudStreamPreGrade.js";
 import { runInImportPreGrade } from "../../src/analysis/importPreGradeScope.js";
 import { compileText } from "../../src/analysis/taggerStore.js";
@@ -64,6 +68,7 @@ const single = (rows: ForensicEvent[]) => rows.filter((e) => !e.description.star
 const bursts = (rows: ForensicEvent[]) => rows.filter((e) => e.description.startsWith("Command burst"));
 const inOrder = (rows: ForensicEvent[]) =>
   [...single(rows)].sort((a, b) => a.timestamp.localeCompare(b.timestamp)).map((e) => e.severity);
+const others: Cmd[] = [1, 2, 3].map((i) => ({ s: 7200 * i, line: `other ${i}` }));
 const EXPECTED = [...Array(BURST_KEPT).fill("Medium"), ...Array(TOTAL - BURST_KEPT).fill("Low")];
 
 describe("single database shell commands a burst row already reports", () => {
@@ -120,6 +125,46 @@ describe("single database shell commands a burst row already reports", () => {
     expect(rows.map((e) => e.severity)).toEqual(["Medium"]);
   });
 
+  it.each<[string, (max: number) => { events: SiemEvent[] }]>([
+    [
+      "a Defender export",
+      (maxEvents) =>
+        parseMdeHunting(text([...defender(commands()), ...defender(others, "mysqld")]), { maxEvents }),
+    ],
+    [
+      "a Windows log",
+      (maxEvents) =>
+        parseSiemExport(text([...windows(commands()), ...windows(others, "C:\\my\\mysqld.exe")]), {
+          maxEvents,
+        }),
+    ],
+  ])("do not push other Medium events out of the row limit in %s", async (_n, read) => {
+    const rows = await graded(() => read(BURST_KEPT + others.length));
+    expect(single(rows).filter((e) => e.commandLine?.includes("other"))).toHaveLength(others.length);
+  });
+
+  it("keep their five Medium places for shells, not for programs started without one", async () => {
+    const direct = ["whoami", "hostname", "ipconfig", "systeminfo", "tasklist", "quser"].map((name, i) => ({
+      ...windows([{ s: i, line: "" }])[0],
+      NewProcessName: `C:\\Windows\\System32\\${name}.exe`,
+      CommandLine: `${name}.exe`,
+    }));
+    const shells = windows(commands().map((c) => ({ ...c, s: c.s + 10 })));
+    const rows = await graded(() => parseSiemExport(text([...direct, ...shells])));
+    const cmd = rows.filter((e) => e.commandLine?.startsWith("cmd.exe"));
+    expect(cmd.filter((e) => e.severity === "Medium")).toHaveLength(BURST_KEPT);
+  });
+
+  it("stay Medium when the burst did not count them", () => {
+    const burst = createServerCommandBurst({ importer: "test", heldPerServer: 12 });
+    const rows = parseMdeHunting(text(defender(commands(14)))).events.filter((e) => e.commandLine);
+    rows.forEach((e, i) => burst.note({ ...e, mitre: [], aggKey: "" }, i));
+    burst.note({ ...rows[13], timestamp: rows[6].timestamp, mitre: [], aggKey: "" }, 99);
+    const isRepeat = burst.repeats();
+    expect(isRepeat(rows[8])).toBe(true);
+    expect(isRepeat({ ...rows[13], timestamp: rows[6].timestamp })).toBe(false);
+  });
+
   it("stay Medium for a burst past the row limit, which is not shown", async () => {
     const hosts = Array.from({ length: 66 }, (_, h) =>
       defender(commands()).map((r) => ({ ...r, DeviceName: `h${String(h).padStart(2, "0")}` })),
@@ -142,6 +187,8 @@ describe("a burst that scans the network", () => {
     ["one loop over addresses", ["for i in 1 2 3; do timeout 1 nc -zv -w1 192.0.2.$i 22; done"], 1],
     ["single checks", [1, 2, 3].map((i) => `echo >/dev/tcp/192.0.2.${i}/445`), 3],
     ["a scanner", ["nmap -sT 192.0.2.0/24"], 1],
+    ["a scanner by its path, after another command", ["cd /tmp && sudo /opt/x/nmap -sT 192.0.2.0/24"], 1],
+    ["a nested shell", ['seq 1 9 | xargs -I@ sh -c "timeout 1 nc -z -w1 192.0.2.@ 22"'], 1],
     ["PowerShell checks", [1, 2, 3].map((i) => `powershell Test-NetConnection 192.0.2.${i} -Port 445`), 3],
   ])("says so for %s", (_n, extra, count) => {
     const e = read(extra);
@@ -156,6 +203,8 @@ describe("a burst that scans the network", () => {
     ["ordinary commands", []],
     ["one connection check", ["nc -z 192.0.2.5 443"]],
     ["asking whether a scanner is installed", ["which nmap nc masscan"]],
+    ["printing a scanner's example", ["echo nmap -sT 192.0.2.0/24"]],
+    ["searching for a scanner in a file", ["ls /opt; grep -r masscan 10 /opt/notes.txt"]],
   ])("does not say so for %s", (_n, extra) => {
     const e = read(extra);
     expect(e.description).not.toContain("scanning");
