@@ -7,6 +7,7 @@ import {
   type Severity,
 } from "./stateTypes.js";
 import { escapeRegExp } from "./regexEscape.js";
+import { earliestTime, latestTime } from "./timeOrder.js";
 import { isInternalIp } from "./anonymize.js";
 import { countryCentroid } from "./countryCentroids.js";
 import { isMentionedIoc } from "./iocMentioned.js";
@@ -214,9 +215,8 @@ export function buildGeoMap(state: InvestigationState, opts: GeoMapOptions = {})
       a.sev = worstSeverity(a.sev, e.severity);
       a.count++;
       for (const s of e.sources ?? []) a.sources.add(s);
-      if (!a.first || e.timestamp < a.first) a.first = e.timestamp;
-      const t = e.endTimestamp ?? e.timestamp;
-      if (!a.last || t > a.last) a.last = t;
+      a.first = earliestTime([a.first, e.timestamp]);
+      a.last = latestTime([a.last, e.timestamp, e.endTimestamp]);
     }
   }
   const ipById = new Map(ipIocs.map((i) => [i.id, i] as const));
