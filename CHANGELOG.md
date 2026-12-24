@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Question chat and automatic labels** — labels that a detection rule added are no longer shown to the AI as your own judgement
 - **AI Agent Forensics, rules not run** — the cloud and network rules no longer say that import handles them, because it does not
 - **Database server opening bash.exe or sh.exe** — SQL Server starting a Unix-style shell on Windows is now Medium and counted for a command burst, as cmd.exe is (closes #4094)
 - **Command-burst rows with an odd host name** — a very long or multi-line host name no longer hides the list of programs (closes #4096)
@@ -64,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Resumed imports grade like normal ones** — an import resumed after a restart now applies the build-time, lab-setup and Defender start-up caps, the look-alike account flag, deletion-handle grading and the hunt summary (closes #4072)
 ### Added
+- **Label for a possible AI-agent attack** — AWS sweeps, command bursts under a server and database servers opening a shell get the label `possible-aof`, so you can filter for them; no grade changes
 - **AWS role guessing** — an identity refused on 5 or more different roles in 10 minutes becomes one Medium summary event
 - **AWS startup data read from many servers** — 5 or more servers in 10 minutes become one Medium summary event; Low when it looks like Terraform
 - **AWS secrets read in bulk** — 10 or more different secrets in an hour become one Medium summary event; Low when it looks like Terraform

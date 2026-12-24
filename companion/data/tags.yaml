@@ -457,10 +457,35 @@ database_server_shell_child:
     - { field: commandLine, regex: '^(?:"[^"\n]*sh(?:\.exe)?"|\S*sh(?:\.exe)?) -c (?:-- )?["'']?(?:[\w./-]*/)?(?:pgbackrest|wal-[eg]|barman-(?:cloud-)?wal-(?:archive|restore)|wsrep_sst_\w+)(?: [^;&|`$<>#\n]*)?$' }
     - { field: commandLine, regex: '^(?:"[^"\n]*sh(?:\.exe)?"|\S*sh(?:\.exe)?) -c (?:-- )?["'']?(?:test ! -f (?:[\w./-]+|"[\w ./-]+") && )?(?:cp|rsync)(?: -[\w-]+){0,4} "?(?:[\w./-]*/)?pg_wal/[0-9A-F]{8}[\w.]*"? (?:[\w./-]+|"[\w ./-]+")["'']?$' }
     - { field: commandLine, regex: '^(?:[\w.:\\]*\\)?cmd(?:\.exe)? /c "?copy "?(?:[\w.:\\/ -]*[\\/])?pg_wal[\\/][0-9A-F]{8}[\w.]*"? (?:[\w.:\\/-]+|"[\w.:\\/ -]+")"?$', flags: 'i' }
-  tags: ['database-server-shell', 'execution']
+  tags: ['database-server-shell', 'execution', 'possible-aof']
   mitre: ['T1059']
   severity: Medium
   view: 'Database-server spawned shells'
+
+# ── possible-aof: an event that may come from an agentic offensive framework (AOF), an AI agent that
+# runs an attack by itself. Three rules give it: the two below and database_server_shell_child above.
+# They mark what such an agent leaves: many different steps in a few minutes, and the database server
+# shell it works through. It is POSSIBLE only. No rule here can tell an agent from a person with a
+# script or from an ordinary scanner, so none says plain "aof", and the label changes no grade and no
+# technique. The two rules below read the summary rows this app builds itself (awsSweepKinds.ts,
+# serverCommandBurst.ts); the second condition keeps out a log line that copies a row's first words.
+possible_aof_aws_sweep:
+  description: AWS sweep (refused actions, identity checks, role guessing, startup data or secrets) that may come from an attacking AI agent
+  all:
+    - { field: description, regex: '^AWS (?:refused-action|identity-check|role-guessing|startup-data|secret-read) sweep: ' }
+    - { field: sources, equals: 'AWS CloudTrail' }
+  none:
+    - { field: description, regex: '^AWS [\w-]+ sweep: \d+ further sweeps? ' }   # the notice that counts what is not shown
+  tags: ['possible-aof']
+  view: 'Possible AI-agent attack'
+
+possible_aof_command_burst:
+  description: Burst of different commands under one web or database server that may come from an attacking AI agent
+  all:
+    - { field: description, regex: '^Command burst: \d+ different commands started under (?:web|database) server ' }
+    - { field: mitreTechniques, equals: 'T1059' }
+  tags: ['possible-aof']
+  view: 'Possible AI-agent attack'
 
 # A server-side script CREATED under a web root is how a webshell lands. The rules above grade the
 # server SPAWNING a shell; nothing graded the write itself, so a shell dropped and not yet used — or

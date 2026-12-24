@@ -79,7 +79,9 @@ export async function analystDecisionBlocks(
     o.hostScopeStore?.load(caseId) ?? [],
     o.dwellWindowStore?.list(caseId) ?? [],
     o.huntOutcomeStore?.load(caseId) ?? [],
-    o.tagsStore?.load(caseId) ?? [],
+    // Only the analyst's own: the model is told to weigh these as the analyst's judgement, and a label a
+    // detection rule attached is not that.
+    o.tagsStore?.loadAnalyst(caseId).then((r) => r.tags) ?? [],
     o.commentsStore?.load(caseId) ?? [],
     loadNotebookIfOptedIn(ctx, caseId),
   ]);

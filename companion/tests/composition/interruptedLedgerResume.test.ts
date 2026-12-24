@@ -31,6 +31,9 @@ const FILE = "vnet-lab-traffic.jsonl";
 const EXPORT = jsonl([1, 2, 3, 4].map((i) => netRow({ DestPort: 440 + i, FlowStatus: "Denied" })));
 const ALL_ROWS = 5;
 
+// Windows refuses to delete a database file (EBUSY) while a last write still has it open.
+const REMOVE = { recursive: true, force: true, maxRetries: 10, retryDelay: 100 };
+
 let root: string;
 let source: string;
 
@@ -43,8 +46,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  await rm(root, { recursive: true, force: true });
-  await rm(source, { recursive: true, force: true });
+  await rm(root, REMOVE);
+  await rm(source, REMOVE);
 });
 
 /** One server process over the shared cases root. */
