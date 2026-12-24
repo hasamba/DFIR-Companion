@@ -68,6 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Resumed imports grade like normal ones** — an import resumed after a restart now applies the build-time, lab-setup and Defender start-up caps, the look-alike account flag, deletion-handle grading and the hunt summary (closes #4072)
 ### Added
+- **Rule for sensitive files a website hands out** — a database backup, settings file or private key that a web server answered with 200 is now Medium instead of Info
 - **Alert for many files moved through one web page** — ten or more server files named in requests to one page within ten minutes become one row that lists them, for Apache, nginx, IIS and Azure Application Gateway logs
 - **Label for a possible AI-agent attack** — AWS sweeps, command bursts under a server and database servers opening a shell get the label `possible-aof`, so you can filter for them; no grade changes
 - **AWS role guessing** — an identity refused on 5 or more different roles in 10 minutes becomes one Medium summary event
