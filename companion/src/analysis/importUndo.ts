@@ -469,6 +469,7 @@ export interface UndoStepDeps {
   superTimeline?: {
     rehome(caseId: string, events: ForensicEvent[]): Promise<number>;
     get?(caseId: string, id: string): Promise<ForensicEvent | null>;
+    getMany?(caseId: string, ids: readonly string[]): Promise<ForensicEvent[]>;
   };
   /**
    * Re-homes the super-timeline against the ledger a step restored (#2221). Called only when the
@@ -550,7 +551,10 @@ export async function runUndoStep(
             await superTimeline.rehome(caseId, result.superRows.restore);
           }
           if (superTimeline?.get) {
-            const copies = { get: superTimeline.get.bind(superTimeline) };
+            const copies = {
+              get: superTimeline.get.bind(superTimeline),
+              getMany: superTimeline.getMany?.bind(superTimeline),
+            };
             const changed = changedRows(state.forensicTimeline, saved.forensicTimeline);
             const patterns = await planPatternRestate(copies, caseId, changed);
             const [was, now] = [state.forensicTimeline, saved.forensicTimeline]; // #4077

@@ -1,45 +1,94 @@
-// The super-timeline half of the AI reading note (#4077). A rule can raise a row the super-timeline
-// already holds, and the store keeps the text it first saw. So the copy takes, from the forensic row,
-// the AI reading note and the match notes it names; its own base text, severity and other notes stay.
+// The super-timeline half of the derived notes (#4077, #4086). A rule can note a row the
+// super-timeline already holds (the AI reading note, a match a later import completes, a settle
+// step), and the store keeps the text it first saw. So the copy takes the forensic row's notes; its
+// own base text and severity stay.
 //
 // Write only: the copy is read to be rewritten, and nothing of it reaches the forensic timeline or a
 // model (ARCHITECTURE.md → "The forensic / super-timeline boundary").
 
-import { AI_READING_MARKER, AI_READING_NAME, aiReadingNames, noteSpans } from "./aiPartnerNote.js";
+import { noteSpans } from "./aiPartnerNote.js";
 import { withoutAttackerRaise } from "./attackerAddressRaise.js";
+import { SUPER_RESTATED_NOTE_NAMES } from "./derivedNoteNames.js";
 import type { PatternCopyStore } from "./patternRowRestate.js";
 import type { ForensicEvent } from "./stateTypes.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 
-export const hasAiReading = (e: ForensicEvent): boolean => e.description.includes(AI_READING_MARKER);
+const RESTATED: ReadonlySet<string> = new Set(SUPER_RESTATED_NOTE_NAMES);
 
-/** `copy` with the named notes and the AI reading note as `source` has them. */
-function restated(copy: string, source: string, names: ReadonlySet<string>): string {
-  const owned = (text: string) => noteSpans(text).notes.filter((n) => names.has(n.name));
-  const bare = owned(copy).reduce((d, n) => d.replace(` ${n.text}`, "").replace(n.text, ""), copy);
-  return [bare, ...owned(source).map((n) => n.text)].filter(Boolean).join(" ");
+const ownedNotes = (text: string): string[] =>
+  noteSpans(text)
+    .notes.filter((n) => RESTATED.has(n.name))
+    .map((n) => n.text);
+
+/** True when the row carries a note its super copy takes from it. */
+export const hasRestatedNote = (e: Pick<ForensicEvent, "description">): boolean =>
+  e.description.includes("[") && ownedNotes(e.description).length > 0;
+
+/** `copy` with the restated notes as `source` has them; `copy` itself when it has them already. */
+function restated(copy: string, source: string): string {
+  const held = ownedNotes(copy);
+  const owned = ownedNotes(source);
+  if (held.length === owned.length && held.every((note, i) => note === owned[i])) return copy;
+  const bare = held.reduce((d, note) => d.replace(` ${note}`, "").replace(note, ""), copy);
+  return [bare, ...owned].filter(Boolean).join(" ");
 }
 
-/** The copies of `rows` that no longer say what the forensic rows say: as stored, and as they should be. */
-export async function planAiReadingRestate(
-  store: Pick<PatternCopyStore, "get">,
+const READ_PAGE = 500;
+
+type CopyReader = Pick<PatternCopyStore, "get" | "getMany">;
+
+/** The stored copies of `rows`, by id, read a page at a time where the store can. */
+async function copiesOf(
+  store: CopyReader,
   caseId: string,
   rows: readonly ForensicEvent[],
-  earlier: readonly ForensicEvent[] = [],
+): Promise<Map<string, ForensicEvent>> {
+  const found: ForensicEvent[] = [];
+  for (let i = 0; i < rows.length; i += READ_PAGE) {
+    const ids = rows.slice(i, i + READ_PAGE).map((row) => row.id);
+    if (store.getMany) found.push(...(await store.getMany(caseId, ids)));
+    else
+      for (const id of ids) {
+        const copy = await store.get(caseId, id);
+        if (copy) found.push(copy);
+      }
+  }
+  return new Map(found.map((copy) => [copy.id, copy]));
+}
+
+/** With `earlier`, only a row whose text changed and that holds, or held, a note is worth a read. */
+function changedNoted(
+  rows: readonly ForensicEvent[],
+  earlier: readonly ForensicEvent[] | undefined,
+): readonly ForensicEvent[] {
+  if (!earlier) return rows;
+  const was = new Map(earlier.map((e) => [e.id, e.description]));
+  return rows.filter((row) => {
+    const held = was.get(row.id);
+    if (held === row.description) return false;
+    return hasRestatedNote(row) || hasRestatedNote({ description: held ?? "" });
+  });
+}
+
+/**
+ * The copies of `rows` that no longer say what the forensic rows say: as stored, and as they should
+ * be. With `earlier` (the rows as they read before), only the rows whose text changed and that hold,
+ * or held, a note. Without it every row given is checked, so a note that is gone leaves the copy.
+ */
+export async function planAiReadingRestate(
+  store: CopyReader,
+  caseId: string,
+  rows: readonly ForensicEvent[],
+  earlier?: readonly ForensicEvent[],
 ): Promise<{ before: ForensicEvent[]; after: ForensicEvent[] }> {
-  const was = new Map(earlier.filter(hasAiReading).map((e) => [e.id, e.description]));
+  const candidates = changedNoted(rows, earlier);
+  const copies = await copiesOf(store, caseId, candidates);
   const before: ForensicEvent[] = [];
   const after: ForensicEvent[] = [];
-  for (const row of rows) {
-    const held = was.get(row.id);
-    if (held === undefined && !hasAiReading(row)) continue;
-    const copy = await store.get(caseId, row.id);
+  for (const row of candidates) {
+    const copy = copies.get(row.id);
     if (!copy) continue;
-    const source = withoutAttackerRaise(row).description;
-    // The copy's own names too: a match the rules withdrew leaves the copy with it.
-    const spoken = [held ?? "", source, copy.description].flatMap(aiReadingNames);
-    const names = new Set([AI_READING_NAME, ...spoken]);
-    const description = restated(copy.description, source, names);
+    const description = restated(copy.description, withoutAttackerRaise(row).description);
     if (description === copy.description) continue;
     before.push(copy);
     after.push({ ...copy, description });
@@ -48,24 +97,24 @@ export async function planAiReadingRestate(
 }
 
 /**
- * Restate the copies of `rows`. `earlier` holds those rows as they read before, so a note that went
- * away leaves the copy too. Non-fatal, like every super-timeline write: a failure is logged.
+ * Restate the copies of `rows` (`earlier`: see planAiReadingRestate). Non-fatal, like every
+ * super-timeline write: a failure is logged.
  */
 export async function restateAiReadingRows(
   superStore: Partial<PatternCopyStore> | undefined,
   caseId: string,
   rows: readonly ForensicEvent[],
-  earlier: readonly ForensicEvent[] = [],
+  earlier?: readonly ForensicEvent[],
 ): Promise<number> {
-  const { get, rehome } = superStore ?? {};
+  const { get, getMany, rehome } = superStore ?? {};
   if (!get || !rehome) return 0;
   try {
-    const copies = { get: get.bind(superStore) };
+    const copies = { get: get.bind(superStore), getMany: getMany?.bind(superStore) };
     const { after } = await planAiReadingRestate(copies, caseId, rows, earlier);
     return after.length ? await rehome.call(superStore, caseId, after) : 0;
   } catch (error) {
     getServerLogger().warn(
-      `[import] ${caseId}: super-timeline copies of rows with an AI reading note not updated — ${error instanceof Error ? error.message : String(error)}`,
+      `[import] ${caseId}: super-timeline copies of noted rows not updated — ${error instanceof Error ? error.message : String(error)}`,
       { caseId },
     );
     return 0;

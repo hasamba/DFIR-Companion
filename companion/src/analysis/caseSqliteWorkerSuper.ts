@@ -269,6 +269,7 @@ function storedSuperContentKeys(db, keys) {
 function writeSuperEvents(db, events, max, protectIds, setAsideMarkers, relinkCandidates, holdRowId) {
   return withTransaction(db, () => {
     rekeyLocationRows(db);
+    rekeyNoteRows(db);
     const writer = createEntityWriter(db);
     const incoming = events || [];
     const incomingIds = [...new Set(incoming.map((event) => scalarText(event && event.id)).filter(Boolean))];
@@ -644,14 +645,19 @@ function scanSuper(dbPath, query) {
   }
 }
 
-function getSuper(dbPath, id) {
-  if (!existsSync(dbPath)) return null;
+// Stored rows by id, with one open (#4086: the settle's note restate reads every touched row). The index
+// is named because ORDER BY ordinal otherwise walks the ordinal index, a whole-table pass per id.
+function getSuperMany(dbPath, ids) {
+  if (!existsSync(dbPath)) return [];
   const db = openDatabase(dbPath);
   try {
-    const row = db.prepare(
-      "SELECT payload FROM entities WHERE kind='superTimeline' AND entity_id=? ORDER BY ordinal LIMIT 1"
-    ).get(id);
-    return row ? JSON.parse(row.payload) : null;
+    const find = db.prepare(
+      "SELECT payload FROM entities INDEXED BY entities_id_idx WHERE kind='superTimeline' AND entity_id=? ORDER BY ordinal LIMIT 1"
+    );
+    return (ids || []).flatMap((id) => {
+      const row = find.get(id);
+      return row ? [JSON.parse(row.payload)] : [];
+    });
   } finally {
     db.close();
   }

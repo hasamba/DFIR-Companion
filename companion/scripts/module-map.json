@@ -609,6 +609,7 @@
     "deobfuscate.ts": "analysis/privacy",
     "deobfuscateLayers.ts": "analysis/privacy",
     "derivedNote.ts": "analysis/timeline",
+    "derivedNoteNames.ts": "shared",
     "eventRevision.ts": "analysis/timeline",
     "eventRevisionTypes.ts": "shared",
     "eventSourceTypes.ts": "shared",

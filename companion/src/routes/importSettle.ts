@@ -283,6 +283,9 @@ export async function settleForensicImport(
   });
   changed ||= post.changed;
   const graded = [...gradedIds, ...sweep.gradedIds, ...(opts.preGraded ?? [])];
+  // #4086: before demote, while a row a note lowers to Info is still here; again after the relink.
+  if (await restateAiReadingCopies(store, deps.superTimelineStore, caseId, baseline))
+    deps.onSuperTimeline?.(caseId);
   const demoted = await demote(deps, caseId, { graded: new Set(graded) });
   changed ||= demoted.removed > 0;
   // #2891: the survivors the tagger finished on lose their mark — still unfinished grading, so a failure
@@ -310,9 +313,8 @@ export async function settleForensicImport(
     // #4043: last, so the copy takes the row's final text.
     if (await restatePatternCopies(store, deps.superTimelineStore, caseId, scope))
       deps.onSuperTimeline?.(caseId);
-    if (await restateAiReadingCopies(store, deps.superTimelineStore, caseId, scope))
-      // #4077
-      deps.onSuperTimeline?.(caseId);
+    if (await restateAiReadingCopies(store, deps.superTimelineStore, caseId, baseline))
+      deps.onSuperTimeline?.(caseId); // #4077, #4086
     // #1874: from the rows that can change it, not a keyed read of the whole timeline (importSettleDiff.ts).
     const { timelineDiff, forensicCount } = await settleTimelineDiff(store, caseId, baseline);
     debug(

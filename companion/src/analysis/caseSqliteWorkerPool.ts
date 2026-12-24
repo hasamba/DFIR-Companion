@@ -45,7 +45,7 @@ export const READ_OPS: ReadonlySet<string> = new Set([
   "scanSuper",
   "querySuper",
   "pageSuperWindow", // #3345: the second look's lean window read
-  "getSuper",
+  "getSuperMany",
   "listSuperProtected",
   "superMeta",
   "superOriginCounts", // #2217: the Sigma coverage card's per-origin row counts
