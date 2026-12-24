@@ -1,13 +1,16 @@
-// Two AWS sweeps a single CloudTrail row cannot show, counted over the raw records of one upload or
+// The AWS sweeps a single CloudTrail row cannot show, counted over the raw records of one upload or
 // one live collection (awsTrailSummaries.ts):
 //
 //   refused actions — one identity is refused on many DIFFERENT actions within ten minutes: someone
 //     finding out what a credential may do. One refusal is an everyday event, and so is one job
 //     retrying the same refused call, so repeats of one action count once;
 //   identity checks — one address asks "who am I" (sts GetCallerIdentity) as many different
-//     identities within ten minutes: someone testing a set of collected credentials.
+//     identities within ten minutes: someone testing a set of collected credentials;
+//   role guessing — one identity is refused on many different ROLES within ten minutes;
+//   startup data — one identity reads the startup data (user data) of many servers within ten minutes;
+//   secret reads — one identity reads many different secrets within an hour.
 //
-// The two patterns are described in ThreatDefence/agentic-attack-detections (MIT, see NOTICE); the
+// The first two patterns are described in ThreatDefence/agentic-attack-detections (MIT, see NOTICE); the
 // thresholds, the exclusions and the code are this project's own.
 //
 // What is left out, or graded Low, so that ordinary work stays quiet:
@@ -16,6 +19,8 @@
 //     they would pool strangers into one "identity" or one "address";
 //   - a sweep that needs AWS web console calls to reach the threshold is Low: one console page asks
 //     for many things at once, and a user with few rights is refused on most of them;
+//   - a startup-data or secret-read sweep that needs Terraform's calls to reach the limit is Low;
+//   - one role NAME tried in many accounts is one role: an administrator's script does that;
 //   - an identity-check sweep that needs calls from Terraform, or from the bare Go client that EKS
 //     and Vault use to check a login somebody else signed, is Low. The user agent is the caller's own
 //     text, so the row is lowered and says why; it is never dropped.
@@ -25,7 +30,9 @@
 // is a person, and a team shares the role. For the identity checks the same role NAME in several
 // accounts is also one, because an administrator's script walks one role over every account.
 //
-// Known limit: a denied AssumeRole counts as one action however many roles were tried.
+// A refused AssumeRole is one refused ACTION however many roles were tried; the roles are counted by
+// their own kind. AWS leaves the request out of that record, so the role is read from the message.
+// AWS logs one GetSecretValue for each secret of a batch read, so the batch call itself is not counted.
 //
 // Memory: at most one small entry per record, and the callers bound the records (a file past
 // CLOUD_STREAM_MIN_BYTES is streamed into a window of SUMMARY_RECORDS_MAX).
@@ -38,18 +45,24 @@ import { shownUserAgent, terraformClaimed } from "./awsClientHint.js";
 import { isDenial } from "./awsEnumerationBurst.js";
 import { readAwsIdentity, type AwsIdentity } from "./awsIdentity.js";
 import { awsPrincipal } from "./awsIocCandidates.js";
+import { SWEEP_KINDS, SWEEPS, type SweepKind } from "./awsSweepKinds.js";
 import { breakHashRuns, showToken } from "./recordIdentity.js";
 import { cleanIp, getCI, isObject, normalizeTime, str, type MappedEvent } from "./siemImport.js";
 import { scopeNoun, UPLOAD_SCOPE, type SummaryScope } from "./summaryScope.js";
 
 type Row = Record<string, unknown>;
 
-export const REFUSED_ACTIONS_MIN = 15;
-export const CHECKED_IDENTITIES_MIN = 5;
-export const SWEEP_WINDOW_MS = 10 * 60_000;
+export {
+  CHECKED_IDENTITIES_MIN,
+  GUESSED_ROLES_MIN,
+  READ_SECRETS_MIN,
+  REFUSED_ACTIONS_MIN,
+  STARTUP_SERVERS_MIN,
+} from "./awsSweepKinds.js";
+
 /** Sweeps closer together than this are one, reported once. */
 const SWEEP_JOIN_MS = 10 * 60_000;
-/** Rows for each of the two sweeps; the rest are counted in one more row. */
+/** Rows for each kind of sweep; the rest are counted in one more row. */
 export const SWEEP_ROWS_MAX = 64;
 const VALUES_SHOWN = 8;
 const ADDRESSES_SHOWN = 4;
@@ -65,12 +78,10 @@ const FORWARDED_CHECK_RE = /^\[?Go-http-client\/[\d.]+\]?$/i;
 /** A command line or script client: never the web console, whatever issued its credential. */
 const SCRIPT_CLIENT_RE = /^\[?(?:aws-cli|boto3?|botocore)\//i;
 
-type SweepKind = "refused-actions" | "identity-checks";
-
 interface Hit {
   time: number;
   index: number;
-  /** What is counted: the action, or the identity. */
+  /** What is counted: the action, the identity, the role, the server or the secret. */
   value: string;
   shown: string;
   /** An ordinary reason for this call is likely: it alone never makes the sweep Medium. */
@@ -161,14 +172,15 @@ class Distinct {
 }
 
 /** The windows of one subject that reach `min` different values, joined into sweeps. */
-function sweepsOf(kind: SweepKind, subject: Subject, min: number): Sweep[] {
+function sweepsOf(kind: SweepKind, subject: Subject): Sweep[] {
+  const { min, windowMs } = SWEEPS[kind];
   const hits = [...subject.hits].sort((a, b) => a.time - b.time || a.index - b.index);
   const seen = new Distinct();
   const spans: Array<{ from: number; to: number; strong: boolean }> = [];
   let from = 0;
   hits.forEach((hit, to) => {
     seen.move(hit, 1);
-    for (; hit.time - hits[from].time > SWEEP_WINDOW_MS; from += 1) seen.move(hits[from], -1);
+    for (; hit.time - hits[from].time > windowMs; from += 1) seen.move(hits[from], -1);
     if (seen.total < min) return;
     const strong = seen.strong >= min;
     const last = spans.at(-1);
@@ -205,29 +217,11 @@ const mostUsed = (values: readonly string[]): string => {
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
 };
 
-const LOW_REASON: Record<SweepKind, string> = {
-  "refused-actions":
-    "Low because it takes calls from the AWS web console to reach the limit, and one console page asks for many things at once",
-  "identity-checks":
-    "Low because it takes calls whose user agent looks like Terraform or an EKS or Vault login check to reach the limit; a user agent can be forged",
-};
-/** What else looks like this, so the row is read as a lead and not as a verdict. */
-const ALSO: Record<SweepKind, string> = {
-  "refused-actions": "an approved security scanner, or a tool missing its permissions, can look the same",
-  "identity-checks": "a build server, or an office behind one address, can look the same",
-};
-const MITRE: Record<SweepKind, string[]> = {
-  "refused-actions": ["T1580", "T1526"],
-  "identity-checks": ["T1078.004", "T1087.004"],
-};
-
 function headline({ kind, subject, hits }: Sweep, start: string, end: string): string {
-  const between = `between ${start} and ${end}`;
+  const { title, did, things } = SWEEPS[kind];
   const distinct = new Set(hits.map((h) => h.value)).size;
   const account = subject.account ? ` (account ${show(subject.account, 12)})` : "";
-  return kind === "refused-actions"
-    ? `AWS refused-action sweep: ${subject.shown}${account} was refused ${distinct} different actions ${between}`
-    : `AWS identity-check sweep: ${subject.shown} asked AWS "who am I" as ${distinct} different identities ${between}`;
+  return `${title}: ${subject.shown}${account} ${did} ${distinct} ${things} between ${start} and ${end}`;
 }
 
 function sweepRow(sweep: Sweep, scope: SummaryScope): MappedEvent {
@@ -237,17 +231,18 @@ function sweepRow(sweep: Sweep, scope: SummaryScope): MappedEvent {
   const severity: Severity = strong ? "Medium" : "Low";
   const addresses = [...new Set(hits.map((h) => h.address).filter(Boolean))];
   const agent = mostUsed(hits.map((h) => h.agent));
-  const refused = kind === "refused-actions";
+  const words = SWEEPS[kind];
+  const byIdentity = words.subject === "identity";
   const details = [
-    ...(strong ? [] : [LOW_REASON[kind]]),
-    `${refused ? "actions" : "identities"}: ${named(
+    ...(strong ? [] : [words.lowReason].filter(Boolean)),
+    `${words.list}: ${named(
       hits.map((h) => h.shown),
       VALUES_SHOWN,
     )}`,
-    ...(refused && addresses.length ? [`from ${named(addresses, ADDRESSES_SHOWN)}`] : []),
+    ...(byIdentity && addresses.length ? [`from ${named(addresses, ADDRESSES_SHOWN)}`] : []),
     ...(agent ? [`client ${show(shownUserAgent(agent, AGENT_MAX), AGENT_MAX)}`] : []),
     `${plural(hits.length, "record")} of this ${scopeNoun(scope)}`,
-    ALSO[kind],
+    words.also,
   ];
   const regions = new Set(hits.map((h) => h.region));
   const identity = createHash("sha256").update(subject.key).digest("hex").slice(0, 32);
@@ -255,12 +250,12 @@ function sweepRow(sweep: Sweep, scope: SummaryScope): MappedEvent {
     timestamp: normalizeTime(start),
     description: boundedTextTo(`${headline(sweep, start, end)} [${details.join("; ")}]`, DESCRIPTION_MAX),
     severity,
-    mitre: MITRE[kind],
+    mitre: words.mitre,
     aggKey: boundedAggKey(`aws-sweep|${kind}|${identity}|${start}`),
     sources: ["AWS CloudTrail"],
     canonical: createCanonicalEvent({
       event: { category: "cloud", type: "aws-sweep", action: kind, outcome: "pattern" },
-      ...(refused ? { actor: { kind: "cloud_principal", name: subject.shown, id: subject.id } } : {}),
+      ...(byIdentity ? { actor: { kind: "cloud_principal", name: subject.shown, id: subject.id } } : {}),
       ...(addresses.length === 1
         ? { network: { source: { address: addresses[0], provenance: "edge-observed" } } }
         : {}),
@@ -285,10 +280,9 @@ function sweepRow(sweep: Sweep, scope: SummaryScope): MappedEvent {
 
 function omittedRow(kind: SweepKind, omitted: readonly Sweep[], scope: SummaryScope): MappedEvent {
   const n = omitted.length;
-  const name = kind === "refused-actions" ? "AWS refused-action sweep" : "AWS identity-check sweep";
   return {
     timestamp: "",
-    description: `${name}: ${n} further ${n === 1 ? "sweep" : "sweeps"} in this ${scopeNoun(scope)} beyond the ${SWEEP_ROWS_MAX} reported, not shown`,
+    description: `${SWEEPS[kind].title}: ${n} further ${n === 1 ? "sweep" : "sweeps"} in this ${scopeNoun(scope)} beyond the ${SWEEP_ROWS_MAX} reported, not shown`,
     severity: omitted.some((s) => s.strong) ? "Medium" : "Low",
     mitre: [],
     aggKey: `aws-sweep|${kind}|omitted|${n}`,
@@ -296,11 +290,11 @@ function omittedRow(kind: SweepKind, omitted: readonly Sweep[], scope: SummarySc
   };
 }
 
-function rowsOf(kind: SweepKind, subjects: Iterable<Subject>, min: number, scope: SummaryScope) {
+function rowsOf(kind: SweepKind, subjects: Iterable<Subject>, scope: SummaryScope) {
   const byTime = (a: Sweep, b: Sweep): number =>
     a.hits[0].time - b.hits[0].time || a.subject.key.localeCompare(b.subject.key);
   const ranked = [...subjects]
-    .flatMap((s) => sweepsOf(kind, s, min))
+    .flatMap((s) => sweepsOf(kind, s))
     .sort((a, b) => Number(b.strong) - Number(a.strong) || byTime(a, b));
   const omitted = ranked.slice(SWEEP_ROWS_MAX);
   return [
@@ -328,13 +322,77 @@ function add(subjects: Map<string, Subject>, subject: Omit<Subject, "hits">, hit
   else subjects.set(subject.key, { ...subject, hits: [hit] });
 }
 
-/** The most rows awsSweeps can return: both kinds full, each with its "not shown" row. */
-export const AWS_SWEEPS_MAX = 2 * (SWEEP_ROWS_MAX + 1);
+/** The most rows awsSweeps can return: every kind full, each with its "not shown" row. */
+export const AWS_SWEEPS_MAX = SWEEP_KINDS.length * (SWEEP_ROWS_MAX + 1);
 
-/** The sweep rows of one upload or collection: refused actions first, then identity checks. */
+/** One record's part in one kind of sweep. */
+interface Counted {
+  kind: SweepKind;
+  value: string;
+  shown: string;
+  soft: boolean;
+}
+
+const ROLE_IN_MESSAGE_RE = /\bon resource: (arn:[\w-]+:iam::\d{12}:role\/[^\s"',]+)/i;
+
+/** The name of the role a refused AssumeRole asked for, "" when the record does not say. */
+function guessedRole(rec: Row, request: Row): string {
+  const arn = str(getCI(request, "roleArn")) || ROLE_IN_MESSAGE_RE.exec(str(getCI(rec, "errorMessage")))?.[1];
+  return arn && arn.includes(":role/") ? arn.slice(arn.lastIndexOf("/") + 1) : "";
+}
+
+/**
+ * One secret: its account, region and name. An ARN states all three, with six random characters after
+ * the name; a bare name is a secret of the record's own account and region.
+ */
+function secretOf(id: string, rec: Row): { key: string; name: string } {
+  const arn = /^arn:[^:]*:secretsmanager:([^:]*):([^:]*):secret:(.+)$/i.exec(id);
+  const region = arn?.[1] || str(getCI(rec, "awsRegion")).trim();
+  const account = arn?.[2] || str(getCI(rec, "recipientAccountId")).trim();
+  const name = arn ? arn[3].replace(/-[A-Za-z0-9]{6}$/, "") : id;
+  return { key: name && `${account}|${region}|${name}`, name };
+}
+
+/** What a caller who was let through read that the later kinds count. */
+function readCall(rec: Row, service: string, action: string, request: Row, agent: string): Counted[] {
+  const soft = terraformClaimed(agent);
+  if (service === "ec2" && action === "describeinstanceattribute") {
+    const server = str(getCI(request, "instanceId")).trim();
+    if (!server || str(getCI(request, "attribute")).toLowerCase() !== "userdata") return [];
+    return [{ kind: "startup-data", value: server.toLowerCase(), shown: show(server), soft }];
+  }
+  if (service === "secretsmanager" && action === "getsecretvalue") {
+    const { key, name } = secretOf(str(getCI(request, "secretId")).trim(), rec);
+    return key ? [{ kind: "secret-reads", value: key, shown: show(name), soft }] : [];
+  }
+  return [];
+}
+
+function refusedCall(
+  rec: Row,
+  service: string,
+  name: string,
+  request: Row,
+  agent: string,
+  identity: AwsIdentity,
+): Counted[] {
+  const role = service === "sts" && name.toLowerCase() === "assumerole" ? guessedRole(rec, request) : "";
+  return [
+    {
+      kind: "refused-actions",
+      value: `${service}|${name.toLowerCase()}`,
+      shown: show(`${service} ${name}`),
+      soft: identity.session.fromConsole && !outsideConsole(rec, agent),
+    },
+    ...(role
+      ? [{ kind: "role-guessing" as const, value: role.toLowerCase(), shown: show(role), soft: false }]
+      : []),
+  ];
+}
+
+/** The sweep rows of one upload or collection, kind by kind in the order of SWEEP_KINDS. */
 export function awsSweeps(records: readonly Row[], scope: SummaryScope = UPLOAD_SCOPE): MappedEvent[] {
-  const refusals = new Map<string, Subject>();
-  const checks = new Map<string, Subject>();
+  const subjects = new Map(SWEEP_KINDS.map((kind) => [kind, new Map<string, Subject>()]));
   records.forEach((rec, index) => {
     const name = str(getCI(rec, "eventName")).trim();
     const service = str(getCI(rec, "eventSource"))
@@ -342,28 +400,27 @@ export function awsSweeps(records: readonly Row[], scope: SummaryScope = UPLOAD_
       .toLowerCase()
       .replace(/\.amazonaws\.com$/, "");
     if (!name || !service) return;
-    const denied = isDenial(str(getCI(rec, "errorCode")));
+    const error = str(getCI(rec, "errorCode"));
+    const agent = str(getCI(rec, "userAgent")).trim();
     const checking = service === "sts" && name.toLowerCase() === "getcalleridentity";
-    if (!denied && !checking) return;
+    const denied = isDenial(error);
+    const asked = getCI(rec, "requestParameters");
+    const request = isObject(asked) ? asked : {};
+    const reads = error ? [] : readCall(rec, service, name.toLowerCase(), request, agent);
+    if (!denied && !checking && !reads.length) return;
     const time = Date.parse(normalizeTime(str(getCI(rec, "eventTime"))));
     const identity = readAwsIdentity(rec);
     const who = Number.isFinite(time)
       ? identityOf(identity, awsPrincipal(getCI(rec, "userIdentity")).id ?? "")
       : null;
     if (!who) return;
-    const agent = str(getCI(rec, "userAgent")).trim();
     const address = cleanIp(str(getCI(rec, "sourceIPAddress")));
     const seen = { time, index, address, agent, region: str(getCI(rec, "awsRegion")).trim() };
-    if (denied)
-      add(refusals, who, {
-        ...seen,
-        value: `${service}|${name.toLowerCase()}`,
-        shown: show(`${service} ${name}`),
-        soft: identity.session.fromConsole && !outsideConsole(rec, agent),
-      });
+    const counted = [...reads, ...(denied ? refusedCall(rec, service, name, request, agent, identity) : [])];
+    for (const { kind, ...hit } of counted) add(subjects.get(kind)!, who, { ...seen, ...hit });
     if (checking && address)
       add(
-        checks,
+        subjects.get("identity-checks")!,
         { key: address, shown: address, account: "", id: "" },
         {
           ...seen,
@@ -373,8 +430,5 @@ export function awsSweeps(records: readonly Row[], scope: SummaryScope = UPLOAD_
         },
       );
   });
-  return [
-    ...rowsOf("refused-actions", refusals.values(), REFUSED_ACTIONS_MIN, scope),
-    ...rowsOf("identity-checks", checks.values(), CHECKED_IDENTITIES_MIN, scope),
-  ];
+  return SWEEP_KINDS.flatMap((kind) => rowsOf(kind, subjects.get(kind)!.values(), scope));
 }

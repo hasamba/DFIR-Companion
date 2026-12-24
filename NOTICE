@@ -358,6 +358,7 @@ Two patterns follow ideas described in
 https://github.com/ThreatDefence/agentic-attack-detections (MIT License,
 Copyright (c) 2026 ThreatDefence Pty Ltd and contributors), read at upstream
 commit 2200180bcb1874b16d3c5dfe8f8a11c09fb43d5d (2026-12-22): one identity
-refused on many different AWS actions, and one address checking many AWS
-identities. The code, the thresholds and the exclusions are this project's own;
+refused on many different AWS actions or roles, one address checking many AWS
+identities, and one identity reading the startup data of many servers or many
+secrets. The code, the thresholds and the exclusions are this project's own;
 none of that project's files are copied into this repository.

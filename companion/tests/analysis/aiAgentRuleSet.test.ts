@@ -140,6 +140,9 @@ describe("AI-agent rule set: Sigma split (pinned so a re-sync shows coverage dri
     const reasons = (r: string) => set.notRun.filter((n) => n.reason.startsWith(r)).length;
     expect(reasons(NOT_RUN_REASONS.llmLogs)).toBe(7);
     expect(reasons(NOT_RUN_REASONS.cloud)).toBe(18);
+    // Import does not run these rules either, so the reason must not send the analyst there.
+    expect(NOT_RUN_REASONS.cloud).not.toMatch(/handled by/);
+    expect(NOT_RUN_REASONS.cloud).toContain("not run at import either");
     expect(reasons(NOT_RUN_REASONS.fileRead)).toBe(1); // mcp_credential_access: a read, not a write
     expect(reasons(NOT_RUN_REASONS.linux)).toBe(3);
     expect(reasons(NOT_RUN_REASONS.correlation)).toBe(10);

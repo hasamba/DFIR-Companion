@@ -44,7 +44,8 @@ export interface AiAgentSigmaDoc {
 export const NOT_RUN_REASONS = {
   llmLogs: "needs LLM application logs, not endpoint data",
   correlation: "correlation rule (counts or sequences events over time)",
-  cloud: "cloud or network log source, handled by import-time Sigma, not this run",
+  cloud:
+    "needs cloud or network logs; this run reads endpoints only, and the rule is not run at import either",
   linux: "Linux rule; this version runs on Windows endpoints only",
   fileRead: "needs file-read auditing (Security 4663 with an audit SACL); Sysmon does not log reads",
   noScope: "no scope assignment yet (new upstream rule file)",
