@@ -24,6 +24,9 @@ import { tempCase } from "../helpers/cloudCollectFakes.js";
 // Many different server files named in requests to one web page: what a web shell's upload or download
 // page looks like in an access log. Synthetic lines only: RFC 5737 addresses and .test hosts.
 
+const RULES = compileText(
+  readFileSync(fileURLToPath(new URL("../../data/tags.yaml", import.meta.url)), "utf8"),
+);
 const N = TRANSFER_FILES;
 const START = Date.parse("2026-03-01T08:00:00Z");
 const MONTHS = ["Jan", "Feb", "Mar"];
@@ -88,9 +91,6 @@ describe("many server files named in requests to one web page", () => {
   });
 
   it("is raised to High by the content tagger when a listed file is a password dump", () => {
-    const rules = compileText(
-      readFileSync(fileURLToPath(new URL("../../data/tags.yaml", import.meta.url)), "utf8"),
-    );
     const [e] = alerts([
       ...times(N, get),
       { at: 50, target: `/up/g.aspx?p=${encodeURIComponent("C:\\Temp\\lsass.dmp")}` },
@@ -101,7 +101,7 @@ describe("many server files named in requests to one web page", () => {
       relatedFindingIds: [],
       sourceScreenshots: [],
     } as unknown as ForensicEvent;
-    const [result] = runTagger([event], rules).perEvent;
+    const [result] = runTagger([event], RULES).perEvent;
     expect(applyToForensicEvent(event, result).severity).toBe("High");
   });
 
@@ -154,6 +154,12 @@ describe("many server files named in requests to one web page", () => {
     expect(alerts(times(400, (i) => ({ ...get(i), at: i * 5 })))).toHaveLength(1);
     const two = [...times(N, get), ...times(N, (i) => ({ ...get(i + 100), at: 6 * 3600 + i }))];
     expect(alerts(two)).toHaveLength(2);
+  });
+
+  it("counts a file asked for again, when only the second request falls in the window", () => {
+    const at = (minute: number, i: number): Req => ({ ...get(i), at: minute * 60 + i });
+    const others = Array.from({ length: N - 1 }, (_, i) => at(12, i + 1));
+    expect(alerts([at(0, 0), at(4, 0), ...others])).toHaveLength(1);
   });
 
   it("does not depend on the order of the lines", () => {
@@ -242,6 +248,27 @@ describe("web file transfers in the other web logs", () => {
     expect(found.map((e) => e.srcIp)).toEqual(["198.51.100.4"]);
   });
 
+  it("keeps the same session on two IIS servers apart", () => {
+    const rows = ["WEB01", "WEB02"].flatMap((server) =>
+      Array.from(
+        { length: N },
+        (_, i) =>
+          `2026-03-01 08:00:${String(i).padStart(2, "0")} ${server} GET /up/g.ashx p=${win(i)} 198.51.100.4 200`,
+      ),
+    );
+    const text = [
+      "#Software: Microsoft Internet Information Services 10.0",
+      "#Fields: date time s-computername cs-method cs-uri-stem cs-uri-query c-ip sc-status",
+      ...rows,
+    ].join("\r\n");
+    expect(
+      parseCombinedLog(text)
+        .events.filter(isAlert)
+        .map((e) => e.asset)
+        .sort(),
+    ).toEqual(["WEB01", "WEB02"]);
+  });
+
   it("reads an Azure Application Gateway log", () => {
     const found = parseAppGateway(jsonl(records)).events.filter(isAlert);
     expect(found).toHaveLength(1);
@@ -263,5 +290,24 @@ describe("web file transfers in the other web logs", () => {
       s.forensicTimeline.filter((e) => e.description.startsWith("Web file transfer: "));
     expect(found((await run(1)).state)).toHaveLength(1);
     expect(found((await run(2)).state)).toHaveLength(1);
+  });
+
+  it("grades a streamed session before a High severity limit is applied", async () => {
+    const t = await tempCase();
+    const path = join(t.root, "agw.jsonl");
+    const dump = accessRow(40, {
+      RequestUri: "/up/g.aspx",
+      RequestQuery: `p=${encodeURIComponent("C:\\Temp\\lsass.dmp")}`,
+    });
+    await writeFile(path, jsonl([...records, dump]));
+    const { state } = await t.pipeline.importCloudFile("c1", "azureappgateway", path, {
+      label: "agw.jsonl",
+      idPrefix: "agw",
+      importedAt: "2026-12-02T00:00:00Z",
+      minSeverity: "High",
+      preGradeRules: RULES,
+    });
+    const found = state.forensicTimeline.filter((e) => e.description.startsWith("Web file transfer: "));
+    expect(found.map((e) => e.severity)).toEqual(["High"]);
   });
 });

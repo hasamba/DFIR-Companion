@@ -30,7 +30,9 @@ export const TRANSFER_FILES_LISTED = 1000;
 export const TRANSFER_LIST_MAX = 60_000;
 /** Files held for one import; past it a row says so. */
 export const TRANSFER_HELD_MAX = 100_000;
-const REPEAT_MS = TRANSFER_WINDOW_MS / 2; // one file asked for again within this is held once
+// One file asked for again within this is held as its first and last request. A window is longer than
+// this, so a window that holds any request between those two holds one of them as well.
+const REPEAT_MS = TRANSFER_WINDOW_MS / 2;
 const LOCATORS_MAX = 50;
 const DESCRIPTION_MAX = 600;
 const NAMES_SHOWN = 8;
@@ -56,13 +58,18 @@ interface Transfer {
   locator: string;
 }
 
+interface Repeats {
+  first: Transfer;
+  last: Transfer;
+}
+
 interface Page {
   method: string;
   page: string;
   client: string;
   host: string;
   asset: string;
-  files: Map<string, Transfer>;
+  files: Map<string, Repeats>;
 }
 
 export interface WebFileTransfersMeta {
@@ -202,7 +209,9 @@ function transferRow(p: Page, members: readonly Transfer[], meta: WebFileTransfe
     message: fileList(files),
     ...(p.client ? { srcIp: p.client } : {}),
     ...(p.asset ? { asset: p.asset } : {}),
-    aggKey: boundedAggKey(`web-file-transfer|${p.method}|${p.client}|${start}|${p.host}|${p.page}`),
+    aggKey: boundedAggKey(
+      `web-file-transfer|${p.method}|${p.client}|${start}|${p.asset}|${p.host}|${p.page}`,
+    ),
     ...(meta.source ? { sources: [meta.source] } : {}),
     canonical: createCanonicalEvent({
       event: { category: "network", type: "web-file-transfer", outcome: "pattern" },
@@ -257,8 +266,10 @@ export function createWebFileTransfers(meta: WebFileTransfersMeta): WebFileTrans
       const slot = `${Math.floor(time / REPEAT_MS)}|${key}`;
       const same = p.files.get(slot);
       const locator = row.canonical?.evidence.rawRecords[0]?.locator ?? "";
+      const now: Transfer = { time, file, key, locator };
       if (same) {
-        if (time < same.time) p.files.set(slot, { ...same, time, locator });
+        if (time < same.first.time) p.files.set(slot, { ...same, first: now });
+        else if (time > same.last.time) p.files.set(slot, { ...same, last: now });
         return;
       }
       if (held >= heldMax) {
@@ -266,15 +277,15 @@ export function createWebFileTransfers(meta: WebFileTransfersMeta): WebFileTrans
         return;
       }
       held += 1;
-      p.files.set(slot, { time, file, key, locator });
+      p.files.set(slot, { first: now, last: now });
       pages.set(pageKey, p);
     },
     rows() {
       const found = [...pages.entries()]
         .flatMap(([key, page]) => {
-          const sorted = [...page.files.values()].sort(
-            (a, b) => a.time - b.time || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
-          );
+          const sorted = [...page.files.values()]
+            .flatMap((r) => (r.first === r.last ? [r.first] : [r.first, r.last]))
+            .sort((a, b) => a.time - b.time || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
           return sessions(sorted).map((members) => ({ key, page, members }));
         })
         .sort((a, b) => a.members[0].time - b.members[0].time || (a.key < b.key ? -1 : 1));
