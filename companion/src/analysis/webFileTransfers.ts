@@ -56,7 +56,7 @@ interface Transfer {
   time: number;
   file: string;
   key: string;
-  locator: string;
+  record: { source: string; locator: string };
 }
 
 interface Repeats {
@@ -93,18 +93,18 @@ const decode = (v: string): string => {
   }
 };
 
-/** The first query value that is a full path on the server. */
-function serverFileOf(target: string): string {
+/** The query values that are full paths on the server. */
+function serverFilesOf(target: string): string[] {
   const parts = target.split("#")[0].split("?").slice(1).join("?").split("&");
   // The importers keep this much of an address: the end of the last value may be missing.
   if (target.length >= TARGET_KEPT) parts.pop();
-  for (const part of parts) {
-    const once = decode(part.slice(part.indexOf("=") + 1).replace(/\+/g, " ")).trim();
-    // Decoded again only when that is what makes it a path: a file name can hold a real `%20`.
-    const value = SERVER_PATH_RE.test(once) ? once : decode(once).trim();
-    if (SERVER_PATH_RE.test(value)) return value;
-  }
-  return "";
+  return parts
+    .map((part) => {
+      const once = decode(part.slice(part.indexOf("=") + 1).replace(/\+/g, " ")).trim();
+      // Decoded again only when that is what makes it a path: a file name can hold a real `%20`.
+      return SERVER_PATH_RE.test(once) ? once : decode(once).trim();
+    })
+    .filter((value) => SERVER_PATH_RE.test(value));
 }
 
 const isWindowsPath = (file: string): boolean => !file.startsWith("/");
@@ -220,7 +220,7 @@ function transferRow(p: Page, members: readonly Transfer[], meta: WebFileTransfe
       ...(p.client ? { network: { source: { address: p.client, provenance: "edge-observed" } } } : {}),
       time: { observed: start, normalized: start },
       evidence: {
-        rawRecords: files.slice(0, LOCATORS_MAX).map((f) => ({ source: meta.importer, locator: f.locator })),
+        rawRecords: files.slice(0, LOCATORS_MAX).map((f) => f.record),
       },
       producer: {
         importer: meta.importer,
@@ -256,31 +256,34 @@ export function createWebFileTransfers(meta: WebFileTransfersMeta): WebFileTrans
       const method = web.method.toUpperCase();
       const time = Date.parse(row.timestamp);
       if (!METHODS.has(method) || !Number.isFinite(time)) return;
-      const file = serverFileOf(web.target);
-      if (!file) return;
+      const files = serverFilesOf(web.target);
+      if (!files.length) return;
       const page = web.target.split("?")[0];
       const client = row.srcIp ?? "";
       const host = web.host ?? "";
       const asset = row.asset ?? "";
       const pageKey = JSON.stringify([method, client, host.toLowerCase(), asset.toLowerCase(), page]);
       const p = pages.get(pageKey) ?? { method, page, client, host, asset, files: new Map() };
-      const key = isWindowsPath(file) ? file.toLowerCase().replace(/\//g, "\\") : file;
-      const slot = `${Math.floor(time / REPEAT_MS)}|${key}`;
-      const same = p.files.get(slot);
-      const locator = row.canonical?.evidence.rawRecords[0]?.locator ?? "";
-      const now: Transfer = { time, file, key, locator };
-      if (same) {
-        if (time < same.first.time) p.files.set(slot, { ...same, first: now });
-        else if (time > same.last.time) p.files.set(slot, { ...same, last: now });
-        return;
+      const raw = row.canonical?.evidence.rawRecords[0];
+      const record = { source: raw?.source ?? meta.importer, locator: raw?.locator ?? "" };
+      let full = false;
+      for (const file of files) {
+        const key = isWindowsPath(file) ? file.toLowerCase().replace(/\//g, "\\") : file;
+        const slot = `${Math.floor(time / REPEAT_MS)}|${key}`;
+        const same = p.files.get(slot);
+        const now: Transfer = { time, file, key, record };
+        if (same) {
+          if (time < same.first.time) p.files.set(slot, { ...same, first: now });
+          else if (time > same.last.time) p.files.set(slot, { ...same, last: now });
+        } else if (held >= heldMax) {
+          full = true;
+        } else {
+          held += 1;
+          p.files.set(slot, { first: now, last: now });
+        }
       }
-      if (held >= heldMax) {
-        unchecked += 1;
-        return;
-      }
-      held += 1;
-      p.files.set(slot, { first: now, last: now });
-      pages.set(pageKey, p);
+      if (full) unchecked += 1;
+      if (p.files.size) pages.set(pageKey, p);
     },
     rows() {
       const found = [...pages.entries()]

@@ -173,6 +173,25 @@ describe("many server files named in requests to one web page", () => {
     expect(e.message).toContain("a%20b.txt");
   });
 
+  it("counts every file a request names, as a copy page takes a source and a target", () => {
+    const [e] = alerts(
+      times(N, (i) => ({
+        target: `/up/c.aspx?to=${win(i)}&from=${encodeURIComponent("C:\\Data\\one.txt")}`,
+      })),
+    );
+    expect(e.description).toContain(`${N + 1} different server files`);
+    expect(alerts(times(N, (i) => ({ target: `/up/c.aspx?from=${win("one")}&to=${win(i)}` })))).toHaveLength(
+      1,
+    );
+  });
+
+  it("points its evidence at the log the requests came from", () => {
+    const [e] = alerts(times(N, get));
+    expect(new Set(e.canonical?.evidence.rawRecords.map((x) => x.source))).toEqual(
+      new Set(["combined-access-log"]),
+    );
+  });
+
   it("reads a path that was encoded twice", () => {
     expect(alerts(times(N, (i) => ({ target: `/up/g.aspx?p=${encodeURIComponent(win(i))}` })))).toHaveLength(
       1,
