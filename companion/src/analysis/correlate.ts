@@ -37,6 +37,7 @@ import { realSources, recordKey, timeClusters, unionRecordCluster } from "./corr
 import { mergedLineage, unionHiddenReadings } from "./correlateLineage.js";
 import { logGroupFacts } from "./logLedgerGroup.js";
 import { isDefenderLaunch, isOwnDefenderLaunch } from "./defenderLaunch.js";
+import { compareTimes, earliestTime, latestTime } from "./timeOrder.js";
 import {
   hostScopedGroups,
   machineFact,
@@ -298,14 +299,9 @@ function mergeGroup(
   const primary = primaryOf(events, trustMap); // its description is the canonical shown text
   const uniq = <T>(xs: T[]): T[] => [...new Set(xs)];
   const sources = realSources(events);
-  const times = events
-    .map((e) => e.timestamp)
-    .filter(Boolean)
-    .sort();
-  const ends = events
-    .map((e) => e.endTimestamp || e.timestamp)
-    .filter(Boolean)
-    .sort();
+  // By the moment, not the text: tools record one event with different precision (#4113).
+  const start = earliestTime(events.map((e) => e.timestamp)) ?? primary.timestamp;
+  const end = latestTime(events.flatMap((e) => [e.timestamp, e.endTimestamp]));
 
   // The primary is chosen for trust and length, not for which member carried a derived note. Two
   // things follow. Its description must keep any explanation the group carried — stripping it left
@@ -341,7 +337,7 @@ function mergeGroup(
     ...(fileModified ? { fileModified } : {}),
     severity: hold?.severity ?? events.reduce<Severity>((acc, e) => worstSeverity(acc, e.severity), "Info"),
     ...(hold ? { origin: hold.origin } : {}),
-    timestamp: times[0] ?? primary.timestamp,
+    timestamp: start,
     mitreTechniques: uniq(events.flatMap((e) => e.mitreTechniques)),
     relatedFindingIds: uniq(events.flatMap((e) => e.relatedFindingIds)),
     sourceScreenshots: uniq(events.flatMap((e) => e.sourceScreenshots)),
@@ -376,7 +372,7 @@ function mergeGroup(
     message: primary.message ?? donors.find((e) => e.message)?.message,
     veloUrl: primary.veloUrl ?? events.find((e) => e.veloUrl)?.veloUrl,
     partlyReadArtifact: partlyReadArtifactOf(events), // every member, not the primary (#1651)
-    timeBasis: timeBasisOf(events, times[0] ?? primary.timestamp), // follows the kept time (#2684)
+    timeBasis: timeBasisOf(events, start), // follows the kept time (#2684)
     sha256: events.find((e) => e.sha256)?.sha256,
     md5: events.find((e) => e.md5)?.md5,
     fileIdentity: primary.fileIdentity, // #2731: the hash, size and signer of the row that is shown
@@ -399,8 +395,8 @@ function mergeGroup(
     // primary threw away the importer's action/outcome/object the episode pass reads.
     ...(events.some((e) => e.canonical) ? { canonical: mergeGroupCanonical(primary, events) } : {}),
   };
-  const lastEnd = ends[ends.length - 1];
-  if (lastEnd && lastEnd !== merged.timestamp) merged.endTimestamp = lastEnd;
+  if (end && compareTimes(end, start) > 0) merged.endTimestamp = end;
+  else delete merged.endTimestamp;
   // `count` is OCCURRENCES of the underlying activity (see ForensicEvent.count), not how many rows
   // reported it — so merging deliberately does NOT sum it. Two tools describing one event, and a
   // re-import of a file already in the case, both arrive here as separate members; summing would show

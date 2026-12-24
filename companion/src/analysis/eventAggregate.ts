@@ -13,6 +13,7 @@ import { carryNoteMark, neutraliseRowNotes } from "./derivedNote.js";
 import { mergeFileIdentity } from "./fileIdentity.js";
 import { foldTransfer } from "./transferVolume.js";
 import { currentImportPreGrader } from "./importPreGradeScope.js";
+import { earliestTime, latestTime } from "./timeOrder.js";
 
 /**
  * The aggregation half of the shared import path: collapse mapped rows into counted events, apply
@@ -254,7 +255,7 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
   const noteAlertTime = (e: SiemEvent, m: MappedEvent): void => {
     if (!m.timestamp || SEVERITY_RANK[m.severity] > SEVERITY_RANK.High) return;
     const [first, last] = alertTimes.get(e) ?? [m.timestamp, m.timestamp];
-    alertTimes.set(e, [m.timestamp < first ? m.timestamp : first, m.timestamp > last ? m.timestamp : last]);
+    alertTimes.set(e, [earliestTime([first, m.timestamp])!, latestTime([last, m.timestamp])!]);
   };
   let arrivals = 0;
   // The case's own DFIR infrastructure, read once per aggregator (collectorDeployment.ts, #1460).
@@ -288,8 +289,8 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
           // Seed the end from the group's first time BEFORE the start can move (#2502): a group
           // created from its newest row (newest-first exports) otherwise lost that time as its end.
           if (!existing.endTimestamp && existing.timestamp) existing.endTimestamp = existing.timestamp;
-          if (!existing.timestamp || t < existing.timestamp) existing.timestamp = t;
-          if (!existing.endTimestamp || t > existing.endTimestamp) existing.endTimestamp = t;
+          existing.timestamp = earliestTime([existing.timestamp, t])!;
+          existing.endTimestamp = latestTime([existing.endTimestamp, t]);
         }
         for (const mt of m.mitre)
           if (!existing.mitreTechniques.includes(mt)) existing.mitreTechniques.push(mt);

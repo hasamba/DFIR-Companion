@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Fewer repeats under a command burst** — of the single commands a database server ran inside a burst, the first five stay Medium and the rest are Low; the burst row says when commands scanned the network
 
 ### Fixed
+- **Event that ended before it started** — start and end of an event built from several records now follow the real time when some records hold fractions of a second and others do not (closes #4113)
 - **Repeated program launches in a Defender export** — the same program run again later, or by another user, stays its own event in the forensic timeline instead of joining the first one (closes #4112)
 - **Defender commands started at the same moment** — two different commands with the same recorded time stay two events instead of one with a count, and rows that would read the same now name the command or folder (closes #4109)
 - **Question chat and automatic labels** — labels that a detection rule added are no longer shown to the AI as your own judgement
