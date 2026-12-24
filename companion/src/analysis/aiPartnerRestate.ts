@@ -8,17 +8,38 @@
 
 import { noteSpans } from "./aiPartnerNote.js";
 import { withoutAttackerRaise } from "./attackerAddressRaise.js";
-import { SUPER_RESTATED_NOTE_NAMES } from "./derivedNoteNames.js";
+import { SUPER_RESTATED_NOTE_NAMES, UNNAMED_SUFFIX_OPENERS } from "./derivedNoteNames.js";
 import type { PatternCopyStore } from "./patternRowRestate.js";
 import type { ForensicEvent } from "./stateTypes.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 
 const RESTATED: ReadonlySet<string> = new Set(SUPER_RESTATED_NOTE_NAMES);
 
-const ownedNotes = (text: string): string[] =>
-  noteSpans(text)
-    .notes.filter((n) => RESTATED.has(n.name))
-    .map((n) => n.text);
+const UNNAMED_AT_END = new RegExp(`${UNNAMED_SUFFIX_OPENERS}[^\\[\\]]*\\]$`);
+
+/**
+ * The restated notes in the run at the END of a text, first one first, as the super content key reads
+ * it (caseSqliteWorkerSuperKey.ts): the same words in the middle are the source's own.
+ */
+function trailingOwned(text: string): { start: number; text: string }[] {
+  let from = 0;
+  const spans = noteSpans(text).notes.map((note) => {
+    const start = text.indexOf(note.text, from);
+    from = start + note.text.length;
+    return { ...note, start, end: from };
+  });
+  const found: { start: number; text: string }[] = [];
+  let head = text.trimEnd().length;
+  for (;;) {
+    const span = spans.find((s) => s.end === head && s.text.endsWith("]"));
+    const start = span ? span.start : (UNNAMED_AT_END.exec(text.slice(0, head))?.index ?? -1);
+    if (start < 0) return found;
+    if (span && RESTATED.has(span.name)) found.unshift(span);
+    head = text.slice(0, start).trimEnd().length;
+  }
+}
+
+const ownedNotes = (text: string): string[] => trailingOwned(text).map((n) => n.text);
 
 /** True when the row carries a note its super copy takes from it. */
 export const hasRestatedNote = (e: Pick<ForensicEvent, "description">): boolean =>
@@ -26,10 +47,15 @@ export const hasRestatedNote = (e: Pick<ForensicEvent, "description">): boolean 
 
 /** `copy` with the restated notes as `source` has them; `copy` itself when it has them already. */
 function restated(copy: string, source: string): string {
-  const held = ownedNotes(copy);
+  const spans = trailingOwned(copy);
+  const held = spans.map((n) => n.text);
   const owned = ownedNotes(source);
   if (held.length === owned.length && held.every((note, i) => note === owned[i])) return copy;
-  const bare = held.reduce((d, note) => d.replace(` ${note}`, "").replace(note, ""), copy);
+  // Cut by place, last one first: the source may hold the same words earlier in its text.
+  const bare = spans.reduceRight(
+    (d, n) => d.slice(0, n.start).trimEnd() + d.slice(n.start + n.text.length),
+    copy,
+  );
   return [bare, ...owned].filter(Boolean).join(" ");
 }
 

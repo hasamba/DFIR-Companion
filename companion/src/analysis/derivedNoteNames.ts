@@ -85,3 +85,10 @@ export const SUPER_KEYLESS_NOTE_NAMES: readonly string[] = DERIVED_NOTE_NAMES.fi
 export const SUPER_RESTATED_NOTE_NAMES: readonly string[] = SUPER_KEYLESS_NOTE_NAMES.filter(
   (name) => !["attacker address", "named location", "later evidence"].includes(name),
 );
+
+/**
+ * How the product's own bracketed suffixes with no registered name open. A rule's note may stand
+ * before one, so both readers of a text's trailing notes (the super key, the restate) read past it.
+ */
+export const UNNAMED_SUFFIX_OPENERS =
+  "\\[(?:DFIR collector |first-party update traffic |generic Sysmon alert |event identifier shared |hides mail\\s*;|[^\\[\\]]{0,200}?granted to a user created within 24 hours)";

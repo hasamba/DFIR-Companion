@@ -16,7 +16,8 @@ import {
   SUPER_KEYLESS_NOTE_NAMES,
   SUPER_RESTATED_NOTE_NAMES,
 } from "../../src/analysis/derivedNoteNames.js";
-import { noteSpans } from "../../src/analysis/aiPartnerNote.js";
+import { restateAiReadingRows } from "../../src/analysis/aiPartnerRestate.js";
+import { parseThorReport } from "../../src/analysis/thorImport.js";
 import { captureImportBaseline, releaseImportBaseline } from "../../src/analysis/importBaseline.js";
 import {
   applyRedo,
@@ -268,17 +269,73 @@ describe("a note is not part of a super-timeline row's identity (#4086)", () => 
     expect(await w.superCount()).toBe(count);
   });
 
-  it("strips in the worker what noteSpans reads as a keyless note", () => {
-    const superWithoutNotes = runInNewContext(`${SUPER_KEY_WORKER_SOURCE}; superWithoutNotes`) as (
-      text: string,
-    ) => string;
+  const stripper = () =>
+    runInNewContext(`${SUPER_KEY_WORKER_SOURCE}; superWithoutNotes`) as (text: string) => string;
+
+  it("strips in the worker the keyless notes at the end of a text", () => {
+    const superWithoutNotes = stripper();
     for (const name of DERIVED_NOTE_NAMES) {
-      const text = `base [risk: high] [${name}: a [b] c] tail`;
-      const expected = name === "host source" ? text : "base [risk: high] tail";
+      const text = `base [risk: high] [${name}: a [b] c]`;
+      const expected = name === "host source" ? text : "base [risk: high]";
       expect(superWithoutNotes(text), name).toBe(expected);
+      expect(superWithoutNotes(`base [${name}: a] tail`), name).toBe(`base [${name}: a] tail`);
     }
-    expect(superWithoutNotes("base [build-time: cut off")).toBe("base");
-    expect(noteSpans("base [build-time: cut off").rest).toBe("base");
+    expect(superWithoutNotes("base [build-time: cut off")).toBe("base [build-time: cut off");
+  });
+
+  it("reads past the product's own suffixes and keeps them", () => {
+    const superWithoutNotes = stripper();
+    for (const suffix of [
+      "[host source: folder name]",
+      "[DFIR collector footprint — spawned by the Velociraptor client]",
+      "[first-party update traffic — vendor]",
+      "[generic Sysmon alert — registry]",
+      "[event identifier shared by records with different facts]",
+    ])
+      expect(superWithoutNotes(`base [build-time: x] ${suffix} [lab-setup: y]`)).toBe(`base ${suffix}`);
+  });
+
+  // THOR writes its message as it is, so note-shaped source text reaches the raw record.
+  const thor = (value: number) => {
+    const [event] = parseThorReport(
+      JSON.stringify({
+        time: "2026-06-02T03:00:00Z",
+        hostname: "ws-lab-07",
+        level: "Alert",
+        module: "Filescan",
+        message: `step [build-time: ${value}] done`,
+      }),
+    ).events;
+    return row(`t${value}`, { description: event.description });
+  };
+
+  it("keeps two source rows that differ only in note-like text in the middle", async () => {
+    expect(thor(10).description).toContain("[build-time: 10] done");
+    const w = await world([thor(10)]);
+    expect(await w.superTimelineStore.append("c1", [thor(11)])).toBe(1);
+    // ... and after a rekey of the stored rows.
+    const db = new DatabaseSync(join(w.cases.stateDir("c1"), INVESTIGATION_DB_FILENAME));
+    db.prepare("DELETE FROM storage_meta WHERE key='super_note_keys'").run();
+    db.close();
+    expect(await w.superTimelineStore.append("c1", [thor(12)])).toBe(1);
+    expect(
+      await w.superTimelineStore.append(
+        "c1",
+        [thor(10), thor(11)].map((e) => ({ ...e, id: `${e.id}b` })),
+      ),
+    ).toBe(0);
+  });
+
+  it("leaves note-like source text in place when a rule notes the row", async () => {
+    const w = await world([thor(10)]);
+    const description = `${thor(10).description} [lab-setup: synthetic]`;
+    await restateAiReadingRows(w.superTimelineStore, "c1", [{ ...thor(10), description }]);
+    expect((await w.copy("t10")).description).toBe(description);
+    expect(await w.superTimelineStore.append("c1", [{ ...thor(10), id: "again" }])).toBe(0);
+    expect(await w.superTimelineStore.append("c1", [thor(11)])).toBe(1);
+    // ... and a withdrawn note leaves the source's words alone.
+    await restateAiReadingRows(w.superTimelineStore, "c1", [thor(10)]);
+    expect((await w.copy("t10")).description).toBe(thor(10).description);
   });
 
   it("keys out every note the restate can write", () => {

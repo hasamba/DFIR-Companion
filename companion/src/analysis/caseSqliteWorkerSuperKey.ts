@@ -1,30 +1,53 @@
 // The super-timeline's content key: what makes two rows the same observation to the dedup. Spliced
 // into caseSqliteWorker.ts's WORKER_SOURCE as plain text beside SUPER_WORKER_SOURCE, which uses it
 // (as do the relink and adopt fragments). Keep it backtick-free: the fragment is a String.raw template.
-import { SUPER_KEYLESS_NOTE_NAMES } from "./derivedNoteNames.js";
+import { SUPER_KEYLESS_NOTE_NAMES, UNNAMED_SUFFIX_OPENERS } from "./derivedNoteNames.js";
 
 export const SUPER_KEY_WORKER_SOURCE = String.raw`
 const SUPER_KEYLESS_NOTES = new Set(${JSON.stringify(SUPER_KEYLESS_NOTE_NAMES)});
 
-// The text without the notes a later pass can add (#4086). Read as noteSpans does (aiPartnerNote.ts):
-// a body may hold brackets of its own, and an unclosed note runs to the end.
-function superWithoutNotes(text) {
-  const opener = /\[([^\[\]:]+):/g;
-  let rest = "";
-  let end = 0;
-  for (let m = opener.exec(text); m !== null; m = opener.exec(text)) {
-    if (m.index < end || !SUPER_KEYLESS_NOTES.has(m[1])) continue;
+// "host source" and the suffixes with no registered name stay part of the key.
+const SUPER_KEPT_SUFFIX = new RegExp("^(?:\\[host source:|" + ${JSON.stringify(UNNAMED_SUFFIX_OPENERS)} + ")");
+
+// The closed notes and suffixes of a text, in order. Read as noteSpans does (aiPartnerNote.ts): a
+// body may hold brackets of its own.
+function superNoteSpans(text) {
+  const spans = [];
+  for (let start = text.indexOf("["); start >= 0; start = text.indexOf("[", start + 1)) {
+    const head = text.slice(start, start + 260);
+    const name = /^\[([^\[\]:]+):/.exec(head);
+    const keyless = !!name && SUPER_KEYLESS_NOTES.has(name[1]);
+    if (!keyless && !SUPER_KEPT_SUFFIX.test(head)) continue;
     let depth = 0;
-    let close = m.index;
+    let close = start;
     while (close < text.length) {
       const ch = text[close++];
       if (ch === "[") depth++;
       else if (ch === "]" && --depth === 0) break;
     }
-    rest += text.slice(end, m.index).trimEnd();
-    end = close;
+    if (depth !== 0) continue;
+    spans.push({ start, end: close, keyless });
+    start = close - 1;
   }
-  return rest + text.slice(end);
+  return spans;
+}
+
+// The text without the notes a later pass can add (#4086). Those are appended, so only the run at the
+// END of the text is read: the same words in the middle are the source's own, and two records that
+// differ there are two rows.
+function superWithoutNotes(text) {
+  const spans = superNoteSpans(text);
+  let head = text.length;
+  let kept = "";
+  let stripped = false;
+  for (let i = spans.length - 1; i >= 0; i--) {
+    const span = spans[i];
+    if (text.slice(span.end, head).trim() !== "") break;
+    if (span.keyless) stripped = true;
+    else kept = " " + text.slice(span.start, span.end) + kept;
+    head = span.start;
+  }
+  return !stripped ? text : (text.slice(0, head).trimEnd() + kept).trim();
 }
 
 // The pre-#2140 content key: timestamp + description + host. Still what a row WITHOUT a source
@@ -33,8 +56,12 @@ function superBaseContentKey(event) {
   // A derived note (a rule's match, the named-location label #4054) comes from the case, not from the
   // record, and a row can be stored with it, without it or with an older one (#4086): it is not part
   // of the row's identity.
-  const description = superWithoutNotes(String((event && event.description) || ""))
-    .replace(/(?<!\s)\s*\[corroborated by \d+ sources?:[^\]]*\]\s*$/i, "").trim();
+  // The named-location label (#4054) leaves wherever it stands, as stored keys already have it.
+  const corroboration = /(?<!\s)\s*\[corroborated by \d+ sources?:[^\]]*\]\s*$/i;
+  const labelled = String((event && event.description) || "")
+    .replace(/(?<!\s)\s*\[named location: [^[\]]*\]/g, "")
+    .replace(corroboration, "");
+  const description = superWithoutNotes(labelled).replace(corroboration, "").trim();
   const host = (event && event.asset) || "(no host)";
   return String((event && event.timestamp) || "") + " " + description + " " + host;
 }
@@ -92,10 +119,12 @@ function rekeyNoteRows(db) {
   ).all();
   const read = db.prepare("SELECT payload FROM entities WHERE row_id=?");
   const update = db.prepare("UPDATE entities SET content_key=? WHERE row_id=?");
+  // A stored key ends in the host, so its notes are not at its end: the row's text decides.
   for (const row of rows) {
     const key = String(row.content_key);
-    if (superWithoutNotes(key) === key) continue;
-    update.run(superContentKey(JSON.parse(read.get(row.row_id).payload)), row.row_id);
+    if (!superNoteSpans(key).some((span) => span.keyless)) continue;
+    const next = superContentKey(JSON.parse(read.get(row.row_id).payload));
+    if (next !== key) update.run(next, row.row_id);
   }
   db.prepare("INSERT INTO storage_meta(key,value) VALUES('super_note_keys','1')").run();
 }
