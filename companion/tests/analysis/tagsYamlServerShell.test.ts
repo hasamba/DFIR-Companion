@@ -210,6 +210,8 @@ describe("a database server opening a shell", () => {
     `sh -c -- 'test ! -f /mnt/archive/0000000100000000000000A1 && cp ${WAL} /mnt/archive/0000000100000000000000A1'`,
     `sh -c cp ${WAL} /mnt/archive/0000000100000000000000A1`,
     `sh -c 'wsrep_sst_rsync --role joiner --address 192.0.2.7'`,
+    `bash.exe -c "cp ${WAL} /mnt/archive/0000000100000000000000A1"`,
+    `sh.exe -c "pgbackrest --stanza=main archive-push ${WAL}"`,
     `sh -c 'cp "${WAL}" "/mnt/wal archive/0000000100000000000000A1"'`,
     `sh -c -- 'test ! -f "/mnt/wal archive/A1" && cp "${WAL}" "/mnt/wal archive/A1"'`,
     `C:\\Windows\\system32\\cmd.exe /c copy "pg_wal\\0000000100000000000000A1" "D:\\wal archive\\0000000100000000000000A1"`,
@@ -223,6 +225,7 @@ describe("a database server opening a shell", () => {
 
   it.each([
     `sh -c -- 'pgbackrest --version; ls /srv'`,
+    `bash.exe -c "pgbackrest --version; ls /srv"`,
     `sh -c -- 'cp ${WAL} /mnt/archive/a && ls /srv'`,
     `sh -c -- 'pgbackrest $(ls /srv)'`,
     `sh -c 'cp "${WAL}" "/mnt/$(ls /srv)"'`,

@@ -90,6 +90,22 @@ describe("server command burst", () => {
     expect(out.asset).toBe(asset); // the field the case joins on stays as the log wrote it
   });
 
+  it("ends the program list at a whole name, however long the names and the host are", () => {
+    const name = (i: number) => `tool${i % 12}${"x".repeat(33)}`;
+    const long = many(24, 10, { asset: `${"h".repeat(60)}.`.repeat(4) }).map((r, i) => ({
+      ...r,
+      commandLine: `sh -c '${name(i)} ${i}'`,
+    }));
+    const [out] = burst(long);
+    expect(out.description.length).toBeLessThanOrEqual(600);
+    const list = /\[programs: ([^\]]+)\]$/.exec(out.description)?.[1].split(", ") ?? [];
+    expect(list.length).toBeGreaterThan(2);
+    expect(list.at(-1)).toMatch(/^\d+ more$/);
+    const names = new Set(long.map((_, i) => name(i)));
+    expect(list.slice(0, -1).every((n) => names.has(n))).toBe(true);
+    expect(list.length - 1 + Number.parseInt(list.at(-1) ?? "", 10)).toBe(names.size);
+  });
+
   it("stays silent below ten commands, or when they are spread out", () => {
     expect(burst(many(9))).toEqual([]);
     expect(burst(many(30, 60))).toEqual([]);
