@@ -26,11 +26,12 @@ export function mapNetstat(
   sink: Map<string, SiemIoc>,
   { sha256, md5 }: { sha256?: string; md5?: string },
 ): MappedEvent {
-  // Column names: NetstatEnriched / MacOS, then Windows.Network.Netstat, then Linux.Network.Netstat.
-  const laddr = column(row, ["Laddr", "Laddr.IP", "LocalAddr"]);
-  const lport = column(row, ["Lport", "Laddr.Port", "LocalPort"]);
-  const raddr = column(row, ["Raddr", "Raddr.IP", "RemoteAddr"]);
-  const rport = column(row, ["Rport", "Raddr.Port", "RemotePort"]);
+  // Column names: NetstatEnriched / MacOS, then Windows.Network.Netstat, then Linux.Network.Netstat,
+  // flat and then the older nested {IP, Port} objects (#4099).
+  const laddr = column(row, ["Laddr", "Laddr.IP", "LocalAddr", "LocalAddr.IP"]);
+  const lport = column(row, ["Lport", "Laddr.Port", "LocalPort", "LocalAddr.Port"]);
+  const raddr = column(row, ["Raddr", "Raddr.IP", "RemoteAddr", "RemoteAddr.IP"]);
+  const rport = column(row, ["Rport", "Raddr.Port", "RemotePort", "RemoteAddr.Port"]);
   const status = column(row, ["Status", "State"]);
   const proto = firstStr(row, ["Type", "Proto", "Family"]);
   // Linux.Network.Netstat nests {Pid, Command} under ProcessInfo; the Linux enriched and MacOS

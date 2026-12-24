@@ -41,6 +41,17 @@ const linux: Shape = ({ raddr = REMOTE, rport = 443, lport = 50000 }) => ({
   RemoteAddr: raddr,
   RemotePort: rport,
 });
+// Linux.Network.Netstat before 2025-08: nested address objects, no top-level Pid/Name (#4099).
+const linuxOld: Shape = ({ raddr = REMOTE, rport = 443, lport = 50000 }) => ({
+  Fqdn: HOST,
+  _Source: "Linux.Network.Netstat",
+  inode: "1",
+  State: "Established",
+  uid: "0",
+  ProcessInfo: { Pid: 100, Command: "svc.exe\n" },
+  LocalAddr: { IP: LOCAL, Port: lport },
+  RemoteAddr: { IP: raddr, Port: rport },
+});
 // Windows.Network.NetstatEnriched: flat columns.
 const enriched: Shape = ({ raddr = REMOTE, rport = 443, lport = 50000 }) => ({
   ...base,
@@ -57,6 +68,7 @@ const parse = (rows: object[]) => parseVelociraptorJson(JSON.stringify(rows), { 
 describe.each([
   ["Windows.Network.Netstat (dotted columns)", windows],
   ["Linux.Network.Netstat", linux],
+  ["Linux.Network.Netstat, nested address objects", linuxOld],
   ["Windows.Network.NetstatEnriched (flat)", enriched],
 ])("%s", (_name, shape) => {
   it("stores the addresses and remote port, and keeps them in the text", () => {
@@ -114,6 +126,7 @@ describe("established-state grading", () => {
     ["ESTAB", windows],
     ["Established", linux],
     ["ESTABLISHED", enriched],
+    ["Established", linuxOld],
   ])("grades %s to an outside address Low and keeps the spelling", (state, shape) => {
     const event = grade(shape, state);
     expect(event.severity).toBe("Low");
@@ -151,6 +164,12 @@ describe("established-state grading", () => {
 // #4097 — the Linux and MacOS artifacts keep the owning process in a nested column. Shapes follow the
 // upstream artifact definitions; none has a top-level Name, and Linux.Network.Netstat has no Pid.
 describe("nested process columns", () => {
+  it("names the program on a row with nested address objects", () => {
+    const [event] = parse([linuxOld({})]);
+    expect(event.processName).toBe("svc.exe");
+    expect(event.description).toContain("svc.exe (pid 100)");
+  });
+
   const nested = (pid: number, comm: string, source = "Linux.Network.Netstat/TCP4") => ({
     Fqdn: HOST,
     _Source: source,
