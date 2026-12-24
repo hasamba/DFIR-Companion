@@ -75,6 +75,7 @@ const SITES: Record<string, number> = {
   "combinedLogImport.ts": 1,
   "appGatewayAccess.ts": 1, // App Gateway access ClientIp — the gateway's immediate TCP peer, same basis as the combined log (#3692)
   "iisLogRow.ts": 1, // IIS c-ip — the TCP peer IIS itself saw; X-Forwarded-For is never written here
+  "webFileTransfers.ts": 1, // copies the srcIp of the web rows it counts, and those come only from the three files above
   // Found by this sweep, each verified against the file's own raw-field read (#1265):
   "siemImport.ts": 1, // Windows EVTX IpAddress/SourceIp/SourceAddress — OS kernel-level
   "awsFlowLogImport.ts": 1, // VPC Flow Log srcaddr — AWS network plane

@@ -71,6 +71,7 @@ import {
   maxEventsDefault,
 } from "./siemImport.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
+import { createWebFileTransfers, transferEvents } from "./webFileTransfers.js";
 import { boundedAggKey } from "./aggKey.js";
 import { boundRecordVariants, type AttackMeta } from "./webAttackVariants.js";
 import { identityMark, showToken } from "./recordIdentity.js";
@@ -693,6 +694,8 @@ function finishAccessLog(
     if (meta) attackMeta.set(event, meta); // a stamped row is a new object: its meta follows it
   }
   const mapped = kept.map((k) => k.event);
+  const transfers = createWebFileTransfers({ source: COMBINED_LOG_SOURCE, importer: "combined-log" });
+  for (const row of mapped) transfers.note(row);
   // With aggregation off nothing is folded, so nothing may be rewritten either: every row keeps its
   // own payload — the no-aggregation mode exists to preserve exactly that.
   const rewritten =
@@ -717,7 +720,7 @@ function finishAccessLog(
   recordMappedAggregation(opts.debug, mapped, opts.minSeverity, { groups, kept: events.length });
 
   return {
-    events,
+    events: [...events, ...transferEvents(transfers, opts)],
     iocs: [...sink.values()].slice(0, opts.maxIocs ?? 5000),
     total: read.lines.length,
     kept: events.length,
