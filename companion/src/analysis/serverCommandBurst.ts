@@ -18,6 +18,7 @@ import { createHash } from "node:crypto";
 import { aggregateEvents } from "./eventAggregate.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import { showToken } from "./recordIdentity.js";
 import type { MappedEvent, SiemEvent } from "./siemImport.js";
 import type { Severity } from "./stateTypes.js";
 
@@ -37,15 +38,16 @@ const REPEAT_MS = 60_000;
 const PROGRAMS_SHOWN = 12;
 const LOCATORS_MAX = 50;
 const DESCRIPTION_MAX = 600;
+const HOST_SHOWN_MAX = 253; // the longest DNS name
 
 const WEB_SERVER_RE = /^(?:tomcat\d*|w3wp|httpd|apache\d*|nginx|php-cgi|caddy)\.exe$/;
 const DATABASE_RE = /^(?:postgres|postmaster|mysqld|mariadbd|mongod|redis-server|sqlservr|oracle)(?:\.exe)?$/;
 const COUNTED_CHILD_RE =
-  /^(?:(?:ba|da|z|k|a)?sh|pwsh|(?:cmd|powershell|pwsh|wscript|cscript|mshta|certutil|bitsadmin|rundll32|regsvr32|whoami|net1?|ipconfig|tasklist|hostname|systeminfo|nltest|quser|query)\.exe)$/;
+  /^(?:(?:(?:ba|da|z|k|a)?sh|pwsh)(?:\.exe)?|(?:cmd|powershell|wscript|cscript|mshta|certutil|bitsadmin|rundll32|regsvr32|whoami|net1?|ipconfig|tasklist|hostname|systeminfo|nltest|quser|query)\.exe)$/;
 // The database server's own jobs. Keep in step with database_server_shell_child in data/tags.yaml.
 const MAINTENANCE_RES = [
-  /^\S*sh -c (?:-- )?["']?(?:[\w./-]*\/)?(?:pgbackrest|wal-[eg]|barman-(?:cloud-)?wal-(?:archive|restore)|wsrep_sst_\w+)(?: [^;&|`$<>#\n]*)?$/,
-  /^\S*sh -c (?:-- )?["']?(?:test ! -f (?:[\w./-]+|"[\w ./-]+") && )?(?:cp|rsync)(?: -[\w-]+){0,4} "?(?:[\w./-]*\/)?pg_wal\/[0-9A-F]{8}[\w.]*"? (?:[\w./-]+|"[\w ./-]+")["']?$/,
+  /^(?:"[^"\n]*sh(?:\.exe)?"|\S*sh(?:\.exe)?) -c (?:-- )?["']?(?:[\w./-]*\/)?(?:pgbackrest|wal-[eg]|barman-(?:cloud-)?wal-(?:archive|restore)|wsrep_sst_\w+)(?: [^;&|`$<>#\n]*)?$/,
+  /^(?:"[^"\n]*sh(?:\.exe)?"|\S*sh(?:\.exe)?) -c (?:-- )?["']?(?:test ! -f (?:[\w./-]+|"[\w ./-]+") && )?(?:cp|rsync)(?: -[\w-]+){0,4} "?(?:[\w./-]*\/)?pg_wal\/[0-9A-F]{8}[\w.]*"? (?:[\w./-]+|"[\w ./-]+")["']?$/,
   /^(?:[\w.:\\]*\\)?cmd(?:\.exe)? \/c "?copy "?(?:[\w.:\\/ -]*[\\/])?pg_wal[\\/][0-9A-F]{8}[\w.]*"? (?:[\w.:\\/-]+|"[\w.:\\/ -]+")"?$/i,
 ];
 const COMMAND_READ = 2000; // characters of a command line the exclusion and the program name read
@@ -142,14 +144,20 @@ function sessions(commands: readonly Command[]): Command[][] {
   return spans.map((s) => commands.slice(s.from, s.to + 1));
 }
 
-function programList(members: readonly Command[]): string {
+/** The programs, most used first, as whole names within `room` characters; the rest are counted. */
+function programList(members: readonly Command[], room: number): string {
   const counts = new Map<string, number>();
   for (const m of members) counts.set(m.program, (counts.get(m.program) ?? 0) + 1);
   const names = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
   // A program name is attacker-chosen text, so only a plain one is printed.
   const plain = names.filter((n) => PLAIN_PROGRAM_RE.test(n)).slice(0, PROGRAMS_SHOWN);
-  const more = names.length - plain.length;
-  return [...plain, ...(more > 0 ? [`${more} more`] : [])].join(", ");
+  const list = (shown: number): string => {
+    const more = names.length - shown;
+    return [...plain.slice(0, shown), ...(more > 0 ? [`${more} more`] : [])].join(", ");
+  };
+  let shown = plain.length;
+  while (shown > 0 && list(shown).length > room) shown -= 1;
+  return list(shown);
 }
 
 function burstRow({ server, members }: Burst, meta: ServerCommandBurstMeta): MappedEvent {
@@ -158,14 +166,15 @@ function burstRow({ server, members }: Burst, meta: ServerCommandBurstMeta): Map
   const distinct = new Set(members.map((m) => m.command)).size;
   // A database server needs no shell to do its work; a web application sometimes runs commands itself.
   const severity: Severity = server.kind === "database" ? "High" : "Medium";
+  // The host is a log field, so it may hold anything: shown on one line, without tag brackets, bounded.
+  const host = boundedTextTo(showToken(server.host), HOST_SHOWN_MAX);
+  const lead =
+    `Command burst: ${distinct} different commands started under ${server.kind} server ${server.name}` +
+    `${host ? ` on ${host}` : ""} between ${start} and ${end} `;
+  const programs = programList(members, DESCRIPTION_MAX - lead.length - "[programs: ]".length);
   return {
     timestamp: start,
-    description: boundedTextTo(
-      `Command burst: ${distinct} different commands started under ${server.kind} server ${server.name}` +
-        `${server.host ? ` on ${server.host}` : ""} between ${start} and ${end} ` +
-        `[programs: ${programList(members)}]`,
-      DESCRIPTION_MAX,
-    ),
+    description: boundedTextTo(`${lead}[programs: ${programs}]`, DESCRIPTION_MAX),
     severity,
     mitre: ["T1059"],
     // No processName / parentName: this row is a count, not a process, and the per-row rules that read

@@ -452,10 +452,10 @@ database_server_shell_child:
   description: Database server (PostgreSQL, SQL Server, MySQL, MongoDB, Redis, Oracle) starting a command shell
   all:
     - { field: parentName, regex: '(?:^|[\\/])(?:postgres|postmaster|mysqld|mariadbd|mongod|redis-server|sqlservr|oracle)(?:\.exe)?$', flags: 'i' }
-    - { field: processName, regex: '(?:^|[\\/])(?:(?:ba|da|z|k|a)?sh|(?:cmd|powershell)\.exe|pwsh(?:\.exe)?)$', flags: 'i' }
+    - { field: processName, regex: '(?:^|[\\/])(?:(?:(?:ba|da|z|k|a)?sh|pwsh)(?:\.exe)?|(?:cmd|powershell)\.exe)$', flags: 'i' }
   none:
-    - { field: commandLine, regex: '^\S*sh -c (?:-- )?["'']?(?:[\w./-]*/)?(?:pgbackrest|wal-[eg]|barman-(?:cloud-)?wal-(?:archive|restore)|wsrep_sst_\w+)(?: [^;&|`$<>#\n]*)?$' }
-    - { field: commandLine, regex: '^\S*sh -c (?:-- )?["'']?(?:test ! -f (?:[\w./-]+|"[\w ./-]+") && )?(?:cp|rsync)(?: -[\w-]+){0,4} "?(?:[\w./-]*/)?pg_wal/[0-9A-F]{8}[\w.]*"? (?:[\w./-]+|"[\w ./-]+")["'']?$' }
+    - { field: commandLine, regex: '^(?:"[^"\n]*sh(?:\.exe)?"|\S*sh(?:\.exe)?) -c (?:-- )?["'']?(?:[\w./-]*/)?(?:pgbackrest|wal-[eg]|barman-(?:cloud-)?wal-(?:archive|restore)|wsrep_sst_\w+)(?: [^;&|`$<>#\n]*)?$' }
+    - { field: commandLine, regex: '^(?:"[^"\n]*sh(?:\.exe)?"|\S*sh(?:\.exe)?) -c (?:-- )?["'']?(?:test ! -f (?:[\w./-]+|"[\w ./-]+") && )?(?:cp|rsync)(?: -[\w-]+){0,4} "?(?:[\w./-]*/)?pg_wal/[0-9A-F]{8}[\w.]*"? (?:[\w./-]+|"[\w ./-]+")["'']?$' }
     - { field: commandLine, regex: '^(?:[\w.:\\]*\\)?cmd(?:\.exe)? /c "?copy "?(?:[\w.:\\/ -]*[\\/])?pg_wal[\\/][0-9A-F]{8}[\w.]*"? (?:[\w.:\\/-]+|"[\w.:\\/ -]+")"?$', flags: 'i' }
   tags: ['database-server-shell', 'execution']
   mitre: ['T1059']

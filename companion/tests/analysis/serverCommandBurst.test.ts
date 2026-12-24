@@ -68,6 +68,44 @@ describe("server command burst", () => {
     expect(out.map((e) => e.severity)).toEqual(["Medium"]);
   });
 
+  it.each(["bash.exe", "sh.exe"])("counts commands run through %s on Windows", (shell) => {
+    const out = burst(
+      many(12).map((r) => ({
+        ...r,
+        parentName: "sqlservr.exe",
+        processName: `C:\\Program Files\\Git\\bin\\${shell}`,
+        commandLine: (r.commandLine ?? "").replace(/^sh -c --/, `${shell} -c`),
+      })),
+    );
+    expect(out.map((e) => e.severity)).toEqual(["High"]);
+    expect(out[0].description).toContain("whoami");
+  });
+
+  it("shows an odd host name on one short line, so it cannot hide the programs", () => {
+    const asset = `db01\nSECOND LINE [web-attack: none] ${"A".repeat(700)}`;
+    const [out] = burst(many(12, 10, { asset }));
+    expect(out.description).not.toContain("\n");
+    expect(out.description).not.toContain("[web-attack");
+    expect(out.description).toMatch(/\[programs: [^\]]*whoami[^\]]*\]$/);
+    expect(out.asset).toBe(asset); // the field the case joins on stays as the log wrote it
+  });
+
+  it("ends the program list at a whole name, however long the names and the host are", () => {
+    const name = (i: number) => `tool${i % 12}${"x".repeat(33)}`;
+    const long = many(24, 10, { asset: `${"h".repeat(60)}.`.repeat(4) }).map((r, i) => ({
+      ...r,
+      commandLine: `sh -c '${name(i)} ${i}'`,
+    }));
+    const [out] = burst(long);
+    expect(out.description.length).toBeLessThanOrEqual(600);
+    const list = /\[programs: ([^\]]+)\]$/.exec(out.description)?.[1].split(", ") ?? [];
+    expect(list.length).toBeGreaterThan(2);
+    expect(list.at(-1)).toMatch(/^\d+ more$/);
+    const names = new Set(long.map((_, i) => name(i)));
+    expect(list.slice(0, -1).every((n) => names.has(n))).toBe(true);
+    expect(list.length - 1 + Number.parseInt(list.at(-1) ?? "", 10)).toBe(names.size);
+  });
+
   it("stays silent below ten commands, or when they are spread out", () => {
     expect(burst(many(9))).toEqual([]);
     expect(burst(many(30, 60))).toEqual([]);

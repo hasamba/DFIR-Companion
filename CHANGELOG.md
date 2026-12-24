@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Database server opening bash.exe or sh.exe** — SQL Server starting a Unix-style shell on Windows is now Medium and counted for a command burst, as cmd.exe is (closes #4094)
+- **Command-burst rows with an odd host name** — a very long or multi-line host name no longer hides the list of programs (closes #4096)
 - **STIX malware objects** — only a family a source really names becomes a malware object; GeoIP, AbuseIPDB and Shodan context tags no longer do (closes #4044)
 - **Velociraptor netstat addresses** — netstat rows keep their source and destination addresses, read the stock Windows and Linux columns, and keep different remote addresses apart, so named-location labels and search find them (closes #4079)
 - **Recovered imports grade like normal ones** — start-up re-grade, failed-settle recovery and the leftover-row sweep now flag look-alike accounts, grade deletion handles and update the hunt summary (closes #4080)
