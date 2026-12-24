@@ -105,6 +105,21 @@ function cloudMembersAppend(dbPath, entities) {
 // #2305: the configuration-snapshot observations (cloudStateStore.ts) share the batch rows, so one
 // Undo forgets both; only these two kinds may be written this way.
 const CLOUD_LEDGER_KINDS = ["cloudRecord", "cloudStateObservation"];
+
+// #4091: a batch that is off belongs to a dead or undone attempt whose rows are not in the case. An
+// append under the same id (a resumed job) starts it again from nothing.
+function discardBatch(db, batch) {
+  const counted = db.prepare("UPDATE entity_counts SET count=count-? WHERE kind=?");
+  for (const kind of CLOUD_LEDGER_KINDS) {
+    const gone = db.prepare(
+      "DELETE FROM entities WHERE kind=? AND json_extract(payload, '$.importBatch')=?"
+    ).run(kind, batch).changes;
+    if (gone) counted.run(Number(gone), kind);
+  }
+  const rows = db.prepare("DELETE FROM entities WHERE kind='cloudRecordBatch' AND entity_id=?").run(batch).changes;
+  counted.run(Number(rows), "cloudRecordBatch");
+}
+
 function cloudLedgerAppend(dbPath, entities, batch, label, kind) {
   const rowKind = kind === undefined ? "cloudRecord" : kind;
   if (!CLOUD_LEDGER_KINDS.includes(rowKind)) throw new Error("cloudLedgerAppend does not write " + rowKind);
@@ -112,9 +127,11 @@ function cloudLedgerAppend(dbPath, entities, batch, label, kind) {
   try {
     return withTransaction(db, () => {
       const known = db.prepare(
-        "SELECT 1 FROM entities WHERE kind='cloudRecordBatch' AND entity_id=? LIMIT 1"
+        "SELECT coalesce(json_extract(payload, '$.inactive'), 0) AS off FROM entities " +
+        "WHERE kind='cloudRecordBatch' AND entity_id=? LIMIT 1"
       ).get(batch);
-      if (!known) appendKindRows(db, "cloudRecordBatch", [{ id: batch, asset: label, inactive: false }]);
+      if (known && known.off) discardBatch(db, batch);
+      if (!known || known.off) appendKindRows(db, "cloudRecordBatch", [{ id: batch, asset: label, inactive: false }]);
       appendKindRows(db, rowKind, entities || []);
       return (entities || []).length;
     });

@@ -90,6 +90,17 @@ describe("CloudRecordStore (#2301)", () => {
     expect(after.verdicts).toEqual(["new", "duplicate"]);
   });
 
+  it("an append to a switched-off batch starts it again, without the dead attempt's records (#4091)", async () => {
+    const ids = [ual("dead-only"), ual("both")];
+    await store.commit("c1", ids, ["new", "new"], "7", "0007_x.json");
+    await store.setBatchesActive("c1", ["7"], false);
+    await store.commit("c1", [ual("both")], ["new"], "7", "0007_x.json");
+    expect((await store.classify("c1", ids)).verdicts).toEqual(["new", "duplicate"]);
+    expect(await store.claimBatches("c1", "m365 (0007_x.json)")).toEqual(["7"]);
+    await store.setBatchesActive("c1", ["7"], false);
+    expect((await store.classify("c1", ids)).verdicts).toEqual(["new", "new"]);
+  });
+
   it("pages members of one group in order and keeps groups apart", async () => {
     await store.recordMembers("c1", [
       { group: "g1", ref: "r1", locator: "record:0" },
