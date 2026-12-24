@@ -21,6 +21,28 @@ The IOC panel's enrichment system checks indicators against external and interna
 | CrowdStrike Falcon Intel | Hashes, IPs, domains, URLs via Indicators + MalQuery | Yes (`DFIR_CROWDSTRIKE_CLIENT_ID` / `_SECRET`) |
 | Shodan | IP host lookup (open ports, services, CVEs) | Yes (`DFIR_SHODAN_KEY`) |
 | CIRCL hashlookup | File hashes (NSRL-derived, free) | No |
+| NetAPI | IPs and domains, against NetAPI's compromised-host lists | No (`DFIR_NETAPI_KEY` optional, raises the limits) |
+| VPNDetection | IP addresses: VPN, Tor or privacy relay | Yes (`DFIR_VPNDETECTION_KEY`; a [free key](https://app.vpndetection.io/auth/signup) works) |
+
+**NetAPI** — an IP hit is context only: the address attacked NetAPI's sensors in the last 48 hours or the
+last 30 days. A domain is `malicious` only when that exact name is listed now; a listed parent domain or
+a past listing is context. Without a key, NetAPI allows 30 lookups a minute and 1,000 a day.
+
+**VPNDetection** — context only, never a verdict. The badge names what was found and the day of the
+lookup, for example *VPNDetection reports: VPN (checked 2026-12-23)*. It describes the address on that
+day, not at the time of the incident. An address that is none of the three reads *checked, no intel*; an
+incomplete answer is an error, never a clean result. VPNDetection keeps each looked-up address with its
+time, key and organization for 13 months ([privacy policy](https://vpndetection.io/privacy)).
+
+For both:
+
+- **Hits age out.** A hit is valid for 24 hours. After that, the next enrichment run checks the IOC
+  again, and the earlier answer stays in its history. For NetAPI, `DFIR_NETAPI_VALIDITY_HOURS` changes
+  this (1–168).
+- **A used quota pauses the provider.** The IOCs it skipped say *not checked*, and the other providers
+  keep running. Waiting cases resume when the quota resets: at 00:00 UTC for NetAPI, at the end of the
+  quota period for VPNDetection. While VPNDetection is paused, the companion asks it at most once an hour
+  whether the quota has reset; that request carries your key but no IOC.
 
 ### Local (no OPSEC concern by default)
 
@@ -116,6 +138,7 @@ facts, each of its kind, against the case time:
   host's `firstseen`; a payload's `firstseen` / `lastseen`; a nested URL list cut by the API's
   own limit is said as *truncated*. Every backend reports its own outcome — a backend that errors
   is neither "no hit" nor cached as checked.
+- **NetAPI** — `first_seen` / `last_seen` as *observed by the provider*, when the listing gives them.
 - Every other provider is **undated**: *the provider reports no dates; the lookup ran on …, N
   days after the case time*.
 
