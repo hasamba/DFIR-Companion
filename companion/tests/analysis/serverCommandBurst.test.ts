@@ -311,6 +311,52 @@ describe("container command burst", () => {
     expect(burst([...start, ...start.map((_, i) => created(i, i * 10))])).toEqual([]);
   });
 
+  it("takes out the started program itself, not any other command, when replicas start alike", () => {
+    const replicas = Array.from({ length: 6 }, (_, i) => ({
+      ...inside(1)[0],
+      timestamp: at(60 + i * 3),
+      commandLine: "python3 /srv/app.py",
+    }));
+    const starts = replicas.map((_, i) => created(i, 60 + i * 3));
+    const work = inside(10).map((r, i) => ({ ...r, timestamp: at(100 + i * 5) }));
+    const out = burst([...replicas, ...starts, ...work]);
+    expect(out).toHaveLength(1);
+    expect(out[0].description).toContain("10 different commands");
+  });
+
+  it("reports a burst although one of its commands comes back now and then on other days", () => {
+    const later = [1, 2, 3, 4, 5, 6].map((day) => ({ ...inside(1)[0], timestamp: at(day * 86_400) }));
+    expect(burst([...inside(10), ...later])).toHaveLength(1);
+  });
+
+  it("knows health checks after a few rounds, in a short capture of a rollout", () => {
+    const checks = Array.from({ length: 8 }, (_, round) =>
+      inside(12, 1).map((r, i) => ({ ...r, timestamp: at(round * 15 + i) })),
+    ).flat();
+    expect(burst(checks)).toEqual([]);
+  });
+
+  it("reads a month of health checks in seconds", () => {
+    const checks = Array.from({ length: 20_000 }, (_, minute) => ({
+      ...inside(1)[0],
+      timestamp: at(minute * 60),
+    }));
+    const begun = Date.now();
+    expect(burst(checks)).toEqual([]);
+    expect(Date.now() - begun).toBeLessThan(8000);
+  });
+
+  it("never pushes a web or database server's burst out of the report", () => {
+    const nodes = Array.from({ length: 70 }, (_, k) =>
+      inside(12).map((r) => ({ ...r, asset: `node-${k}.example.test` })),
+    ).flat();
+    const database = many(12).map((r, i) => ({ ...r, timestamp: at(7200 + i * 10) }));
+    const out = burst([...nodes, ...database]);
+    expect(out.filter((r) => r.description.includes("database server postgres"))).toHaveLength(1);
+    expect(out.filter((r) => r.description.includes("inside containers"))).toHaveLength(64);
+    expect(out.filter((r) => r.description.includes("6 further bursts"))).toHaveLength(1);
+  });
+
   it("still reports commands run on top of a few container starts", () => {
     expect(burst([...inside(14), created(1, 5), created(2, 15)])).toHaveLength(1);
   });

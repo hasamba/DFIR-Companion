@@ -15,8 +15,8 @@
 //   - web servers on Linux are left out: httpd or php-fpm running helpers through `sh` is plain CGI.
 //
 // Commands run inside containers are counted the same way, all containers of one node together. There
-// every program counts, and two more things are left out (containerCommands.ts): one command for each
-// container that starts, and commands that come back all the time, such as health checks.
+// every program counts, and two more things are left out (containerCommands.ts): the program a container
+// starts with, and commands that keep coming back, such as health checks.
 
 import { createHash } from "node:crypto";
 import { aggregateEvents } from "./eventAggregate.js";
@@ -27,8 +27,8 @@ import {
   createdContainer,
   isContainerRuntime,
   isRuntimeOwnChild,
-  startCounter,
-  withoutScheduled,
+  RUNS_KEPT,
+  typedCommands,
 } from "./containerCommands.js";
 import { currentImportPreGrader } from "./importPreGradeScope.js";
 import { showToken } from "./recordIdentity.js";
@@ -96,6 +96,7 @@ type ScanSign = "none" | "port-test" | "scan";
 
 interface Command {
   time: number;
+  runs: readonly number[]; // inside containers, each run in this minute; elsewhere the first one
   command: string; // a digest: enough to tell commands apart, and small
   program: string;
   scan: ScanSign;
@@ -131,7 +132,7 @@ type CommandRow = Pick<
 export interface ServerCommandBurst {
   /** Look at one mapped row; `index` is its record's position in the source. */
   note(row: MappedEvent, index: number): void;
-  /** The summary rows, earliest first, bounded by BURST_ROWS_MAX plus two notes. */
+  /** The summary rows, earliest first, bounded by BURST_ROWS_MAX for servers, the same for containers, plus two notes. */
   rows(): MappedEvent[];
   /** Tells a single database-server command that a reported burst covers, past its first few. */
   repeats(): (event: CommandRow) => boolean;
@@ -200,7 +201,7 @@ const countsChild = (kind: ServerKind, child: string): boolean =>
   kind === "container" ? !isRuntimeOwnChild(child) : COUNTED_CHILD_RE.test(child);
 
 /** The members of every window that qualifies, joined into sessions. `commands` is in time order. */
-function sessions(commands: readonly Command[], startsIn: (from: number, to: number) => number): Command[][] {
+function sessions(commands: readonly Command[]): Command[][] {
   const lines = new Map<string, number>();
   const programs = new Map<string, number>();
   const bump = (m: Map<string, number>, key: string, by: 1 | -1): void => {
@@ -218,7 +219,6 @@ function sessions(commands: readonly Command[], startsIn: (from: number, to: num
       bump(programs, commands[from].program, -1);
     }
     if (lines.size < BURST_COMMANDS || programs.size < BURST_PROGRAMS) return;
-    if (lines.size - startsIn(commands[from].time, c.time) < BURST_COMMANDS) return;
     const last = spans.at(-1);
     if (last && commands[from].time - commands[last.to].time <= BURST_JOIN_MS) last.to = to;
     else spans.push({ from, to });
@@ -229,9 +229,9 @@ function sessions(commands: readonly Command[], startsIn: (from: number, to: num
 /** The sessions of one server, from the commands that can count for its kind. */
 function serverSessions(server: Server): Command[][] {
   const all = [...server.commands.values()];
-  const counted = server.kind === "container" ? withoutScheduled(all) : all;
+  const counted = server.kind === "container" ? typedCommands(all, server.starts.values()) : all;
   const inOrder = [...counted].sort((a, b) => a.time - b.time || a.command.localeCompare(b.command));
-  return sessions(inOrder, startCounter(server.starts.values()));
+  return sessions(inOrder);
 }
 
 /** The programs, most used first, as whole names within `room` characters; the rest are counted. */
@@ -296,10 +296,10 @@ function burstRow({ server, members }: Burst, meta: ServerCommandBurstMeta): Map
   };
 }
 
-function overflowRow(count: number, meta: ServerCommandBurstMeta): MappedEvent {
+function overflowRow(count: number, shown: number, meta: ServerCommandBurstMeta): MappedEvent {
   return {
     timestamp: "",
-    description: `Command burst: ${count} further burst${count === 1 ? "" : "s"} in this import beyond the ${BURST_ROWS_MAX} reported, not shown`,
+    description: `Command burst: ${count} further burst${count === 1 ? "" : "s"} in this import beyond the ${shown} reported, not shown`,
     severity: "Medium",
     mitre: [],
     aggKey: `server-command-burst|omitted|${count}`,
@@ -324,7 +324,7 @@ function uncheckedRow(count: number, meta: ServerCommandBurstMeta): MappedEvent 
 export function createServerCommandBurst(meta: ServerCommandBurstMeta): ServerCommandBurst {
   const servers = new Map<string, Server>();
   const heldPerServer = meta.heldPerServer ?? BURST_HELD_PER_SERVER;
-  let held = 0;
+  const held = { servers: 0, containers: 0 };
   let unchecked = 0;
   let sorted: Burst[] | undefined; // built once, when the import has no more rows
   const serverOf = (host: string, name: string, kind: ServerKind): Server => {
@@ -338,6 +338,15 @@ export function createServerCommandBurst(meta: ServerCommandBurstMeta): ServerCo
       .flatMap(([key, server]) => serverSessions(server).map((members) => ({ key, server, members })))
       .sort((a, b) => a.members[0].time - b.members[0].time || a.key.localeCompare(b.key));
     return sorted;
+  };
+  // Containers have their own bound, so a busy node never pushes out a web or database server's burst.
+  const reported = (): Burst[] => {
+    const of = (containers: boolean): Burst[] =>
+      found()
+        .filter((b) => (b.server.kind === "container") === containers)
+        .slice(0, BURST_ROWS_MAX);
+    const shown = new Set([...of(false), ...of(true)]);
+    return found().filter((b) => shown.has(b));
   };
   return {
     note(row, index) {
@@ -358,21 +367,25 @@ export function createServerCommandBurst(meta: ServerCommandBurstMeta): ServerCo
       if (!Number.isFinite(time) || isServerMaintenance(row.commandLine)) return;
       const line = oneSpaced(row.commandLine);
       const command = digestOf(line);
+      const pool = kind === "container" ? "containers" : "servers";
       const server = serverOf(host, kind === "container" ? CONTAINERS : parent, kind);
       const slot = `${command}|${Math.floor(time / REPEAT_MS)}`;
       const same = server.commands.get(slot);
       if (same) {
         // The earliest of the repeats, whatever order the export lists them in.
-        if (time < same.time) server.commands.set(slot, { ...same, time, index });
+        const runs = kind === "container" && same.runs.length < RUNS_KEPT ? [...same.runs, time] : same.runs;
+        const first = time < same.time ? { time, index } : {};
+        if (runs !== same.runs || time < same.time) server.commands.set(slot, { ...same, ...first, runs });
         return;
       }
-      if (server.commands.size >= heldPerServer || held >= BURST_HELD_MAX) {
+      if (server.commands.size >= heldPerServer || held[pool] >= BURST_HELD_MAX) {
         unchecked += 1;
         return;
       }
-      held += 1;
+      held[pool] += 1;
       server.commands.set(slot, {
         time,
+        runs: [time],
         command,
         program: programOf(line),
         scan: scanSign(line),
@@ -381,16 +394,17 @@ export function createServerCommandBurst(meta: ServerCommandBurstMeta): ServerCo
       });
     },
     rows() {
-      const bursts = found();
+      const shown = reported();
+      const more = found().length - shown.length;
       return [
-        ...bursts.slice(0, BURST_ROWS_MAX).map((b) => burstRow(b, meta)),
-        ...(bursts.length > BURST_ROWS_MAX ? [overflowRow(bursts.length - BURST_ROWS_MAX, meta)] : []),
+        ...shown.map((b) => burstRow(b, meta)),
+        ...(more ? [overflowRow(more, shown.length, meta)] : []),
         ...(unchecked ? [uncheckedRow(unchecked, meta)] : []),
       ];
     },
     repeats() {
       const covered = new Map<string, Array<{ start: number; end: number; repeats: ReadonlySet<string> }>>();
-      for (const { key, server, members } of found().slice(0, BURST_ROWS_MAX)) {
+      for (const { key, server, members } of reported()) {
         if (server.kind !== "database") continue;
         const shells = [...new Set(members.filter((m) => m.shell).map((m) => m.command))];
         const repeats = new Set(shells.slice(BURST_KEPT));
@@ -456,7 +470,7 @@ export function withBursts(
   const summary = aggregateEvents(rows, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
-    maxEvents: BURST_ROWS_MAX + 2,
+    maxEvents: 2 * BURST_ROWS_MAX + 2,
   }).events;
   return [...events.map((e) => (!isMarked(e) && isRepeat(e) ? asRepeat(e) : e)), ...summary];
 }
