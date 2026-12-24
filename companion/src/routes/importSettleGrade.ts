@@ -16,6 +16,8 @@ import type { RunExclusive } from "./importSettleRows.js";
 export interface PostTaggerRows {
   /** The import's own rows (and any a re-grade finished): what the handle pass and the hunt summary read. */
   addedIds: readonly string[];
+  /** More rows the deletion-handle step alone pairs over (a sweep cut short by its budget). */
+  handleIds?: readonly string[];
   /** The import's new accounts and group members (row id → name). */
   lookalike: ReadonlyMap<string, string>;
   /** The rows each cap reads: the import's own and the older ones it touched. */
@@ -36,7 +38,8 @@ export async function gradeAfterTagger(
   // added a new account or group member.
   const lookalikes = await lock(caseId, () => flagLookalikeCandidates(store, caseId, rows.lookalike));
   // Handle context for a deletion (#3920): the Info 4656 / 4660 tied to a DELETE 4663 rise to Low.
-  const handleRaised = await gradeDeletionHandles(store, lock, caseId, rows.addedIds);
+  const handleIds = rows.handleIds ? [...new Set([...rows.addedIds, ...rows.handleIds])] : rows.addedIds;
+  const handleRaised = await gradeDeletionHandles(store, lock, caseId, handleIds);
   // Merge-all → tagger → CAP → demote (#1529). The tagger has had its one promotion window above;
   // now the rows inside a corroborated provisioning window are capped at Low with a stated reason,
   // before demote decides what leaves the forensic timeline.

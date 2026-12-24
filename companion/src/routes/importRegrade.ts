@@ -60,6 +60,11 @@ export interface Regraded {
   addedIds: readonly string[];
   /** The new accounts and group members among them (row id → name). */
   lookalike: ReadonlyMap<string, string>;
+  /**
+   * Set when a sweep's row budget left rows behind: every waiting gate-reachable row, for the deletion-handle step
+   * only, so a budget boundary never splits a handle's 4656 / 4660 from its DELETE 4663.
+   */
+  handleIds?: readonly string[];
   /** Rows offered to the tagger. */
   offered: number;
   /** Exempt rows (promoted / manual / coverage note) whose mark was only removed. */
@@ -191,6 +196,12 @@ export const LEFTOVER_BUDGET = 10 * SCAN_PAGE_ROWS;
 /** After a sweep the tagger finished on nothing, the case's sweeps pause this long (start-up still runs). */
 export const SWEEP_BACKOFF_MS = 10 * 60 * 1000;
 const sweepFailedAt = new Map<string, number>();
+let sweepBudget = LEFTOVER_BUDGET;
+
+/** Test seam: a smaller row budget per sweep; no argument restores LEFTOVER_BUDGET. */
+export function setSweepBudget(rows: number = LEFTOVER_BUDGET): void {
+  sweepBudget = rows;
+}
 
 /** Test seam: forget every case's sweep back-off. */
 export function resetSweepBackoff(): void {
@@ -206,12 +217,21 @@ export interface SweepArgs extends RegradeOptions {
   preGraded?: readonly string[];
 }
 
+/** `ids` without the rows the gate never touches: no grading step may read a promoted or manual row. */
+async function gateReachable(store: ForensicRowStore, caseId: string, ids: readonly string[]) {
+  const out: string[] = [];
+  for await (const rows of rowPages(store, caseId, ids))
+    out.push(...rows.filter((r) => !gateExempt(r.event)).map((r) => r.event.id));
+  return out;
+}
+
 /**
  * The next import's sweep (#2909): grade the marked rows earlier imports left — a tagger failure, an
  * importer that threw after a partial merge, a crash. Bounded: skipped when this import's own tagger
  * pass finished on none of its rows (a broken tags file would only re-tag the same rows on every
  * Velociraptor monitor poll), or while the case is in back-off after a sweep that graded nothing; at
- * most LEFTOVER_BUDGET rows per settle. Null when it did not run or found nothing.
+ * most LEFTOVER_BUDGET rows per settle. Null when it did not run or found nothing. The deletion-handle
+ * step alone reads every waiting row the gate reaches (`handleIds`), so a pair is never split by the budget.
  */
 export async function sweepLeftovers(
   deps: RegradeDeps,
@@ -225,7 +245,7 @@ export async function sweepLeftovers(
   const marked = await forensicGradePendingIds(deps.stateStore, caseId);
   const leftovers = marked.filter((id) => !skip.has(id));
   if (!leftovers.length) return null;
-  const done = await regradeMarked(deps, caseId, leftovers.slice(0, LEFTOVER_BUDGET), args);
+  const done = await regradeMarked(deps, caseId, leftovers.slice(0, sweepBudget), args);
   if (done.offered && !done.gradedIds.length) sweepFailedAt.set(caseId, Date.now());
   else sweepFailedAt.delete(caseId);
   getServerLogger().warn(
@@ -233,5 +253,6 @@ export async function sweepLeftovers(
       `waiting for the content tagger (${leftovers.length} waiting, ${done.cleared} promoted/manual unmarked)`,
     { caseId },
   );
-  return done;
+  if (leftovers.length <= sweepBudget) return done;
+  return { ...done, handleIds: await gateReachable(deps.stateStore, caseId, leftovers) };
 }

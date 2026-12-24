@@ -277,6 +277,7 @@ export async function settleForensicImport(
   // sweep re-graded go through every one of these steps with this import's own.
   const post = await gradeAfterTagger(store, lock, caseId, ledger, {
     addedIds: [...addedIds, ...sweep.addedIds],
+    handleIds: sweep.handleIds,
     lookalike: new Map([...candidates.lookalike, ...sweep.lookalike]),
     caps: withCapCandidates(candidates, sweep.candidates),
     scanAll,

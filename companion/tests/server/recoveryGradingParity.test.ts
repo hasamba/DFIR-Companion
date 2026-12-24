@@ -1,7 +1,7 @@
 // #4080 — the start-up re-grade, the failed-settle recovery and the next import's sweep flag, grade
 // and summarise rows the same way an uninterrupted import does. The same synthetic rows go once
 // through the live settle and once through each recovery path.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, onTestFinished } from "vitest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +17,7 @@ import {
   recoverImportRows,
   recoveryDepsFromSettle,
 } from "../../src/routes/importRowRecovery.js";
+import { setSweepBudget } from "../../src/routes/importRegrade.js";
 import { regradePendingRows } from "../../src/composition/ungradedRecovery.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
@@ -91,10 +92,10 @@ async function harness() {
   });
   const demoteForensic = async (id: string): Promise<ForensicEvent[]> => {
     const state = await stateStore.load(id);
-    const gone = state.forensicTimeline.filter((e) => e.severity === "Info");
+    const gone = state.forensicTimeline.filter((e) => e.severity === "Info" && !e.promotedAt);
     await stateStore.save({
       ...state,
-      forensicTimeline: state.forensicTimeline.filter((e) => e.severity !== "Info"),
+      forensicTimeline: state.forensicTimeline.filter((e) => !gone.includes(e)),
     });
     return gone;
   };
@@ -201,6 +202,42 @@ describe("a start-up re-grade and the older rows the interrupted merge noted (#4
     });
     await regradePendingRows(h.deps, "c1");
     expect((await h.superTimelineStore.get("c1", "older"))!.description).toBe(description);
+  });
+});
+
+// The sweep grades at most LEFTOVER_BUDGET rows per import: a deletion can stand on both sides of it.
+describe.each([
+  ["the handle open before the limit", ["open"], ["del-access", "deleted"]],
+  ["the access before the limit", ["del-access"], ["open", "deleted"]],
+  ["the delete before the limit", ["deleted"], ["open", "del-access"]],
+])("the sweep's row budget, %s (#4080)", (_name, inside, outside) => {
+  it("keeps the deletion's rows together like a normal settle", async () => {
+    setSweepBudget(4);
+    onTestFinished(() => setSweepBudget());
+    const h = await harness();
+    const pick = (ids: string[]) => HANDLE_ROWS.filter((r) => ids.includes(r.id));
+    const filler = Array.from({ length: 4 - inside.length }, (_, i) =>
+      ev(`fill${i}`, "2026-05-01T00:00:00Z"),
+    );
+    await interrupted(h, [...pick(inside), ...filler, ...pick(outside)]);
+    const next = (n: number) =>
+      ev(`later${n}`, `2026-12-0${n}T00:00:00Z`, { sourceScreenshots: ["0010_next.json"] });
+    await h.run([next(1)]);
+    await h.run([next(2)]);
+    const kept = (await h.graded()).filter((e) => HANDLE_ROWS.some((r) => r.id === e.id));
+    expect(kept.map((e) => `${e.id} ${e.severity}`)).toEqual(["del-access Low", "deleted Low", "open Low"]);
+  });
+});
+
+describe("a promoted row beyond the sweep's budget (#4080)", () => {
+  it("keeps its stored severity", async () => {
+    setSweepBudget(1);
+    onTestFinished(() => setSweepBudget());
+    const h = await harness();
+    const [, access, deleted] = HANDLE_ROWS;
+    await interrupted(h, [access, { ...deleted, promotedAt: "2026-06-02T00:00:00.000Z" }]);
+    await h.run([ev("later", "2026-12-01T00:00:00Z", { sourceScreenshots: ["0010_next.json"] })]);
+    expect((await h.graded()).find((e) => e.id === "deleted")!.severity).toBe("Info");
   });
 });
 
