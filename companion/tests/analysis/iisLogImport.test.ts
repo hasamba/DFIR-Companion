@@ -6,11 +6,12 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { detectImportKind } from "../../src/analysis/importDetect.js";
-import { parseCombinedLog } from "../../src/analysis/combinedLogImport.js";
+import { parseCombinedLog, parseCombinedLogGated } from "../../src/analysis/combinedLogImport.js";
 import { loadBundledSigmaRuleSet } from "../../src/analysis/sigmaBundledRules.js";
 import { createSigmaImportGrader } from "../../src/analysis/sigmaImportGrade.js";
 import { planSigmaRegrade, type StoredRow } from "../../src/analysis/sigmaRegrade.js";
 import { reparseForRegrade, sigmaRuleMitreIndex } from "../../src/analysis/sigmaRegradeSources.js";
+import { fakeLedger } from "../helpers/logLedgerFixtures.js";
 import { servedExposure } from "../../src/analysis/servedExposure.js";
 import { validateServedLocation } from "../../src/analysis/servedLocation.js";
 
@@ -115,8 +116,10 @@ describe("one IIS request", () => {
       target: "/shop/view.aspx?id=7",
       host: "shop.example.test",
       statusCode: 200,
-      responseBodyLen: 1200,
     });
+    // IIS counts the response headers too, so its number is shown but never read as a body size.
+    expect(e.canonical?.web?.responseBodyLen).toBeUndefined();
+    expect(e.description).toContain("(1200b with headers)");
   });
 
   it("makes no indicator out of the site's own name, the cookie or a forwarded address", () => {
@@ -149,7 +152,7 @@ describe("one IIS request", () => {
     ]) {
       const e = one({ "sc-status": "401", "sc-substatus": sub, "sc-win32-status": win32 });
       expect(e.severity).toBe("Info");
-      expect(e.description).toContain("sign-in challenge");
+      expect(e.description).toContain("[sign-in challenge, no user name was logged]");
     }
     // A log without the detail columns cannot tell them apart, so the refusal keeps its grade.
     const short = "date time cs-method cs-uri-stem c-ip sc-status";
@@ -242,6 +245,14 @@ describe("an IIS log whose status column is switched off", () => {
     expect(e.severity).toBe("Info");
     expect(e.canonical?.web?.statusCode).toBeUndefined();
     expect(e.canonical?.web?.responseState).toBe("not recorded");
+  });
+
+  it("is recognised when the columns move and a user is called like an FTP command", () => {
+    const moved = "date time cs-username cs-method cs-uri-stem c-ip sc-status";
+    const first = "date time cs-method cs-uri-stem c-ip sc-status";
+    const rows = Array.from({ length: 6 }, () => ({ "cs-username": "user" }));
+    const text = `${file(first, [{}])}\r\n${file(moved, rows)}`;
+    expect(detectImportKind("u_ex260301.log", text)).toBe("combinedlog");
   });
 
   it("is read on after the column disappears in the middle of the file", () => {
@@ -418,5 +429,16 @@ describe("importing an IIS log into a case", () => {
     const [loc] = servedExposure(state, [v.location]).locations;
     expect(loc.read.webRows).toBe(1);
     expect(loc.unevidencedRequests.map((r) => r.path)).toContain("backup/db.sql");
+  });
+
+  it("tells the same line on two days apart when the log has no date column, and drops a repeat", async () => {
+    const day = (d: string) =>
+      file("time cs-method cs-uri-stem c-ip sc-status", [{}]).replace(/^#Date:.*$/m, `#Date: ${d} 00:00:00`);
+    const first = fakeLedger();
+    await parseCombinedLogGated(day("2026-03-01"), { recordLedger: first.ledger });
+    const read = async (d: string) =>
+      (await parseCombinedLogGated(day(d), { recordLedger: fakeLedger(first.keys()).ledger })).events.length;
+    expect(await read("2026-03-02")).toBe(1);
+    expect(await read("2026-03-01")).toBe(0);
   });
 });

@@ -23,8 +23,8 @@
 import { isRealUtcTime } from "./bsdTime.js";
 
 export interface IisRequest {
-  /** The exact line, for the record's identity. */
-  line: string;
+  /** The record's identity: the exact line, after its day when the line itself does not state one. */
+  identity: string;
   /** Its 1-based place in the file. */
   lineNumber: number;
   /** ISO time, or "" when the line states no real one. */
@@ -71,14 +71,18 @@ export function looksLikeIisLog(text: string): boolean {
   // A bounded head: detection runs on every upload, and the header is at the top.
   const lines = linesOf(text.slice(0, 256 * 1024)).slice(0, DETECT_LINES);
   const namedIis = lines.some((l) => IIS_SOFTWARE_RE.test(l));
-  const at = lines.findIndex((l) => webColumns(l, namedIis) !== null);
-  if (at < 0) return false;
-  const method = webColumns(lines[at], namedIis)!.indexOf("cs-method");
-  const verbs = lines
-    .slice(at + 1)
-    .filter((l) => l && !l.startsWith("#"))
-    .slice(0, DETECT_ROWS)
-    .map((l) => l.split(/ +/)[method] ?? "");
+  const verbs: string[] = [];
+  let method = -1;
+  let web = false;
+  for (const line of lines) {
+    if (FIELDS_RE.test(line)) {
+      method = webColumns(line, namedIis)?.indexOf("cs-method") ?? -1;
+      web ||= method >= 0;
+    } else if (line && !line.startsWith("#") && method >= 0 && verbs.length < DETECT_ROWS) {
+      verbs.push(line.split(/ +/)[method] ?? "");
+    }
+  }
+  if (!web) return false;
   const ftp = verbs.filter((v) => FTP_VERB_RE.test(v)).length;
   return ftp === 0 || ftp * 2 < verbs.length;
 }
@@ -140,13 +144,19 @@ export function readIisLog(text: string): IisLog {
     };
     const clock = get("time") ?? "";
     let day = get("date");
+    const dated = day !== undefined;
     if (day === undefined) {
       const second = secondsOf(clock);
       if (lastSecond - second > HALF_DAY_S) headerDay = nextDay(headerDay);
       if (Number.isFinite(second)) lastSecond = second;
       day = headerDay;
     }
-    requests.push({ line, lineNumber: i + 1, time: isoTime(day, clock), get });
+    requests.push({
+      identity: dated ? line : `${day} ${line}`,
+      lineNumber: i + 1,
+      time: isoTime(day, clock),
+      get,
+    });
   });
   return { requests, unread };
 }

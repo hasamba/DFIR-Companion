@@ -902,9 +902,9 @@ server rules. What is special to IIS:
 - **Any set of columns works**, and a file whose columns change half way is read correctly. A column the
   log does not have is treated as unknown, never as empty.
 - **The detailed status is shown**, for example `[IIS 404.15]`, and two detailed statuses stay two rows.
-- **Windows sign-in is not a refusal.** Windows sign-in starts with one or two `401` answers. When no
-  credentials were sent, the row is Info with `[sign-in challenge, no credentials were sent]`. A wrong
-  password, and a `403`, stay Low.
+- **Windows sign-in is not a refusal.** Windows sign-in starts with one or two `401` answers. Such a
+  row is Info with `[sign-in challenge, no user name was logged]`. A wrong password, and a `403`, stay
+  Low.
 - **Behind a gateway or load balancer**, the address in the log is the gateway's. If the log has an
   `X-Forwarded-For` column, the row shows it and different clients stay on different rows. The client can
   write that header itself, so it is never used as the source address and never becomes an indicator.
@@ -912,6 +912,8 @@ server rules. What is special to IIS:
   If you declare the same server by its full name for the import, the full name is used.
 - **Repeated requests are one row with a count**, so many uploads to one page read as one row. The size
   is shown for `GET` requests only.
+- **The size includes the response headers**, so it does not prove that a file was sent. The Web Data
+  Exposure panel therefore shows an IIS request as a retrieval request, never as a confirmed disclosure.
 - **Cookies are never shown or stored in a row**: they hold live sessions.
 - **Lines that cannot be read are counted** in the import note, for example a last line cut short because
   the log was copied while IIS was writing it.

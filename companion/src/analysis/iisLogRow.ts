@@ -93,7 +93,11 @@ function forwardedFor(r: IisRequest): { words: string; key: string } {
   };
 }
 
-/** A 401 that only asks for credentials: none were sent, so nobody was refused. */
+/**
+ * A 401 that is a step of the sign-in itself: `401.2` answers the first, anonymous request (win32 5 or
+ * 2148074254) and win32 2148074254 asks the client to go on. A rejected account is 401.1 with its own
+ * win32 code.
+ */
 function isSignInChallenge(r: IisRequest, status: number): boolean {
   if (status !== 401 || logged(r.get("cs-username"))) return false;
   return r.get("sc-substatus") === "2" || r.get("sc-win32-status") === NO_CREDENTIALS_YET;
@@ -208,7 +212,7 @@ export function mapIisRequest(
     : [];
   const facts = [
     subStatus && subStatus !== "0" ? `IIS ${status}.${subStatus}` : "",
-    challenge ? "sign-in challenge, no credentials were sent" : "",
+    challenge ? "sign-in challenge, no user name was logged" : "",
     statusWords(status),
     readSize(method, status, size),
     reading.words,
@@ -230,7 +234,7 @@ export function mapIisRequest(
     shown.user !== user;
   const description =
     oneLine(
-      `${tagged(lead)} ${method} ${shown.target} -> ${status || "-"}${size ? ` (${size}b)` : ""}` +
+      `${tagged(lead)} ${method} ${shown.target} -> ${status || "-"}${size ? ` (${size}b with headers)` : ""}` +
         `${tagged(forwarded.words ? [...facts, forwarded.words] : facts)}${shown.user ? ` [${shown.user}]` : ""}${host ? ` (host ${clip(host, SHORT_SHOWN)})` : ""}` +
         `${site ? ` (site ${site})` : ""}${shown.referer ? ` (ref ${shown.referer})` : ""}` +
         `${shown.ua ? ` (ua ${shown.ua})` : ""}`,
@@ -266,7 +270,7 @@ export function mapIisRequest(
         targetForm: reading.form,
         ...(status ? { statusCode: status } : {}),
         responseState: status ? "recorded" : "not recorded",
-        ...(size ? { responseBodyLen: Number(size) } : {}),
+        // No responseBodyLen: IIS's sc-bytes counts the headers too, so it proves no body was sent.
         bodies: [],
         bodiesTotal: 0,
         records: 1,

@@ -630,7 +630,7 @@ function readIisAccessLog(text: string, opts: CombinedLogImportOptions): ReadAcc
         sigma: opts.sigma,
         onSigmaMatch: () => void (sigmaHit = true),
       });
-      return { line: r.line, event, rowSink, sigmaHit };
+      return { line: r.identity, event, rowSink, sigmaHit };
     }),
     attackMeta,
     ...(opts.sigma ? { pack: { sourceId: IIS_SIGMA_SOURCE, reason: "an IIS log" } } : {}),
