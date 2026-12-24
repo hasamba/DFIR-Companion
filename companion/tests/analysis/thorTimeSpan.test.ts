@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { parseThorReport } from "../../src/analysis/thorImport.js";
 import { mergeDelta } from "../../src/analysis/stateMerge.js";
 import { emptyState, type ForensicEvent, type IOC } from "../../src/analysis/stateTypes.js";
+import { detectTimelineGaps } from "../../src/analysis/gapDetect.js";
 import { buildGeoMap } from "../../src/analysis/geoMap.js";
 import { buildDataLeaving } from "../../src/analysis/dataLeaving.js";
 import { isByteRow, projectByteRow } from "../../src/analysis/dataLeavingRows.js";
@@ -80,6 +81,35 @@ describe("the span of a repeated THOR finding (#4116)", () => {
       expect(only(rows).timeBasis).toBe("scan");
     for (const rows of orders([artifact(LOCAL_EIGHT), scanned(UTC_NINE)]))
       expect(only(rows).timeBasis).toBeUndefined();
+  });
+
+  it("does not let the scan time extend a finding an artifact dates", () => {
+    const evening = "2026-03-01T20:00:00Z";
+    for (const rows of orders([artifact(WHOLE), artifact(UTC_NINE), scanned(evening)]))
+      expect(span(rows)).toEqual([WHOLE, UTC_NINE]);
+    for (const rows of orders([artifact("n/a"), scanned(WHOLE), scanned(evening)]))
+      expect(span(rows)).toEqual([WHOLE, evening]);
+  });
+
+  it("does not hide a silence in the record behind the scan time", () => {
+    const at = (h: string) => `2026-03-01T${h}:00:00Z`;
+    const other = (id: string, timestamp: string): ForensicEvent => ({
+      id,
+      timestamp,
+      description: `logon ${id}`,
+      severity: "Medium",
+      mitreTechniques: [],
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+    });
+    for (const rows of orders([artifact(at("08")), scanned(at("20"))])) {
+      const finding = { ...only(rows), id: "t1", relatedFindingIds: [], sourceScreenshots: [] };
+      const [gap] = detectTimelineGaps([other("a", at("07")), finding, other("b", at("21"))], {
+        minGapMinutes: 120,
+        densityFactor: 0,
+      });
+      expect([gap?.startTimestamp, gap?.endTimestamp]).toEqual([at("08"), at("21")]);
+    }
   });
 
   it("is saved in UTC with the right first and last time", () => {
