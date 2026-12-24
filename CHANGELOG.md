@@ -14,6 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **STIX malware objects** — only a family a source really names becomes a malware object; GeoIP, AbuseIPDB and Shodan context tags no longer do (closes #4044)
+- **Velociraptor netstat addresses** — netstat rows keep their source and destination addresses, read the stock Windows and Linux columns, and keep different remote addresses apart, so named-location labels and search find them (closes #4079)
+- **Recovered imports grade like normal ones** — start-up re-grade, failed-settle recovery and the leftover-row sweep now flag look-alike accounts, grade deletion handles and update the hunt summary (closes #4080)
+- **Redo after a failed import** — Redo no longer switches a failed attempt's duplicate list back on (closes #4084)
+- **Undo for rename-only imports** — an import that only teaches a host rename now records an Undo step, and tool runs, hunt collect and "Run tools" record one when only a location or caller name changed (closes #4085)
+- **IRIS tags keep the malware family** — family and classification tags go ahead of context tags, and a tag with a comma is no longer split in two (closes #4090)
+- **Resumed import re-imports** — importing the same file again after a resumed import no longer adds its rows a second time (closes #4091)
+- **Netstat grading** — established connections written as ESTAB or Established to outside addresses are graded Low, and internal ranges no longer count as outside (closes #4089)
+- **Resume after a restart reads an Azure traffic file again** — it no longer reports success while the rows the start-up recovery removed stay missing (closes #4092)
+- **Netstat process names** — Linux and MacOS Velociraptor netstat rows name the program holding the connection when the artifact nests it (closes #4097)
+- **Older Linux netstat collections** — addresses and ports are read again from collections made by Velociraptor versions that nest them (closes #4099)
+- **Super-timeline notes** — rows noted by a later import or rule show the same note in the super-timeline, without duplicate rows on re-import (closes #4086)
 - **The import row limit keeps what surrounds an attack** — rows of equal grade are kept by how close they are to the file's High and Critical rows, not earliest first
 - **Rows cut by the import row limit are reported** — the last import line and the activity log say how many rows are in neither timeline, and what to do
 - **Web server opening a shell, in every Windows log** — the High grade now also covers Security 4688 records and Defender XDR exports, which it missed
