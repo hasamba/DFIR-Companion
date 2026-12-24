@@ -89,7 +89,7 @@ describe("an app that reads many mailboxes and file stores on its own", () => {
     const c = createGraphBulkReadCounter();
     const template = byApp(mail(0));
     for (let hour = 0; hour < 26_000; hour += 1)
-      c.add(five.map((i) => ({ ...template, RequestUri: mail(i), TimeGenerated: at(hour * 30) })) as never[]);
+      c.add(five.map((i) => ({ ...template, RequestUri: mail(i), TimeGenerated: at(hour * 30) })));
     expect(c.finish()).toHaveLength(1);
   });
 
@@ -97,7 +97,7 @@ describe("an app that reads many mailboxes and file stores on its own", () => {
     const rows = [mail(1), mail(2), mail(3), drive(1), site(1), site(2)].map((u, i) => byApp(u, i * 4));
     const c = createGraphBulkReadCounter();
     for (const r of [...rows].reverse()) c.add([r] as never[]);
-    expect(c.finish()).toEqual(graphBulkReadSummaries(rows as never[]));
+    expect(c.finish()).toEqual(graphBulkReadSummaries(rows));
   });
 });
 
