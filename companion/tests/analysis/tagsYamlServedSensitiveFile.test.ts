@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { createPreGrader } from "../../src/analysis/cloudStreamPreGrade.js";
+import { runInImportPreGrade } from "../../src/analysis/importPreGradeScope.js";
 import { compileText } from "../../src/analysis/taggerStore.js";
 import { runTagger, applyToForensicEvent } from "../../src/analysis/tagger.js";
 import { parseCombinedLog } from "../../src/analysis/combinedLogImport.js";
@@ -123,6 +125,36 @@ describe("a website that hands out a backup, settings or key file", () => {
     ["a download from another site through a proxy", { target: "http://files.example.test/shop.sql" }],
   ])("stays silent for %s", (_n, req) => {
     expect(apache(req).hit).toBe(false);
+  });
+
+  it.each([
+    ["a long browser name", "/shop.sql", "x".repeat(900)],
+    ["a long query", `/shop.sql?q=${"b".repeat(900)}`, "curl/8.0"],
+  ])("is not hidden by %s, which changes how the row is written", (_n, target, agent) => {
+    const read = (status: number, bytes: number) =>
+      grade(
+        parseCombinedLog(
+          `203.0.113.5 - - [01/Mar/2026:08:00:00 +0000] "GET ${target} HTTP/1.1" ${status} ${bytes} "-" "${agent}"`,
+        ).events[0],
+      ).hit;
+    expect([read(200, 5120), read(206, 5120)]).toEqual([true, true]);
+    expect([read(404, 5120), read(200, 0)]).toEqual([false, false]);
+  });
+
+  it("is not hidden by a long query in a gateway log", () => {
+    expect(gateway({ target: `/shop.sql?q=${"b".repeat(900)}` }).hit).toBe(true);
+  });
+
+  it("does not trust a long path that was cut for display", () => {
+    expect(apache({ target: `/${"x".repeat(195)}.sql${"y".repeat(500)}` }).hit).toBe(false);
+  });
+
+  it("is not hidden behind an empty answer for the same file", async () => {
+    const answers = [0, 5120].map((SentBytes, i) => accessRow(i + 1, { RequestUri: "/shop.sql", SentBytes }));
+    const { events } = await runInImportPreGrade(createPreGrader(RULES), async () =>
+      parseAppGateway(jsonl(answers)),
+    );
+    expect(events.map((e) => e.severity)).toContain("Medium");
   });
 
   it("does not trust a long gateway address that was cut for display", () => {
