@@ -149,6 +149,10 @@ describe("a website that hands out a backup, settings or key file", () => {
     expect(apache({ target: `/${"x".repeat(195)}.sql${"y".repeat(500)}` }).hit).toBe(false);
   });
 
+  it("reads a long path that an Apache row shows in full", () => {
+    expect(apache({ target: `/${"x".repeat(320)}.sql` }).hit).toBe(true);
+  });
+
   it("is not hidden behind an empty answer for the same file", async () => {
     const answers = [0, 5120].map((SentBytes, i) => accessRow(i + 1, { RequestUri: "/shop.sql", SentBytes }));
     const { events } = await runInImportPreGrade(createPreGrader(RULES), async () =>
