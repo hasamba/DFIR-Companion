@@ -64,13 +64,10 @@ export async function importAzureTrafficFile(
   ctx: ImportContext,
   caseId: string,
   storedPath: string,
-  opts: AzureTrafficImportOptions & { startBatch?: number },
+  opts: AzureTrafficImportOptions,
 ): Promise<InvestigationState> {
-  if ((opts.startBatch ?? 0) >= 1) {
-    // A resumed job whose one batch already committed.
-    await opts.onProgress?.(1, 1);
-    return ctx.opts.stateStore.load(caseId);
-  }
+  // A resumed job reads the file again even when its one batch shows as done (#4092): the start-up
+  // rollback can have removed the rows, and the record ledger skips whatever is still held.
   const plan = planLogRecords(ctx, caseId, opts.idPrefix);
   const seed = await seedKnownThreats(ctx.opts.stateStore, caseId);
   const parsed = await parseAzureTrafficFile(

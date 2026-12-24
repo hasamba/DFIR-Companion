@@ -24,8 +24,7 @@ import { restateAllAiReadingCopies } from "./importSettleRestateAiReading.js";
 import { catchUpCallers, catchUpHostsAndLocations } from "./importNameCatchUp.js";
 import { stampResumedRows } from "./importRowRecovery.js";
 import { gradeResumedRows } from "./importResumeGrade.js";
-import { namedLocationLedgerChanged } from "../analysis/namedLocations.js";
-import { principalLedgerChanged } from "../analysis/principalNames.js";
+import { importLedgerChanged } from "../analysis/importUndo.js";
 import { nameCallers } from "../analysis/principalNameCarry.js";
 import { logImportSettled } from "./importSettle.js";
 import { createSuperEvictionTally, type SuperEviction } from "../analysis/superTimelineStore.js";
@@ -345,9 +344,8 @@ export function registerImportResumeHandler(ctx: RouteContext): void {
             timelineDiff.removed.length ||
             iocDiff.added.length ||
             iocDiff.removed.length ||
-            // A location or name learned alone must still be undoable, as on the live routes.
-            namedLocationLedgerChanged(before, finalState) ||
-            principalLedgerChanged(before, finalState);
+            // A rename, location or name learned alone must still be undoable, as on the live routes.
+            importLedgerChanged(before, finalState);
           try {
             if (changed || (await importHasLedgerBatches(options.cloudRecordStore, caseId, label))) {
               await ctx.pushImportCheckpoint(caseId, before, label, finalState);

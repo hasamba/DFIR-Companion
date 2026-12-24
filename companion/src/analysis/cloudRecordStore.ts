@@ -125,7 +125,8 @@ export class CloudRecordStore {
   /**
    * The ledger batches the import an undo checkpoint label names committed. Read from the batch
    * rows each ledger commit writes in the SAME transaction as its ledger rows (#2301), so every
-   * committed row is claimable whatever failed after it.
+   * committed row is claimable whatever failed after it. Only batches that are on are returned:
+   * an off batch is a dead or undone attempt's (#4063, #4084).
    */
   async claimBatches(
     caseId: string,

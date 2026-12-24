@@ -26,6 +26,7 @@ export const isPatternRowId = (id: string): boolean => PATTERN_ROW_ID.test(id);
 
 export interface PatternCopyStore {
   get(caseId: string, id: string): Promise<ForensicEvent | null>;
+  getMany?(caseId: string, ids: readonly string[]): Promise<ForensicEvent[]>;
   rehome(caseId: string, events: ForensicEvent[]): Promise<number>;
 }
 

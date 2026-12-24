@@ -105,6 +105,21 @@ function cloudMembersAppend(dbPath, entities) {
 // #2305: the configuration-snapshot observations (cloudStateStore.ts) share the batch rows, so one
 // Undo forgets both; only these two kinds may be written this way.
 const CLOUD_LEDGER_KINDS = ["cloudRecord", "cloudStateObservation"];
+
+// #4091: a batch that is off belongs to a dead or undone attempt whose rows are not in the case. An
+// append under the same id (a resumed job) starts it again from nothing.
+function discardBatch(db, batch) {
+  const counted = db.prepare("UPDATE entity_counts SET count=count-? WHERE kind=?");
+  for (const kind of CLOUD_LEDGER_KINDS) {
+    const gone = db.prepare(
+      "DELETE FROM entities WHERE kind=? AND json_extract(payload, '$.importBatch')=?"
+    ).run(kind, batch).changes;
+    if (gone) counted.run(Number(gone), kind);
+  }
+  const rows = db.prepare("DELETE FROM entities WHERE kind='cloudRecordBatch' AND entity_id=?").run(batch).changes;
+  counted.run(Number(rows), "cloudRecordBatch");
+}
+
 function cloudLedgerAppend(dbPath, entities, batch, label, kind) {
   const rowKind = kind === undefined ? "cloudRecord" : kind;
   if (!CLOUD_LEDGER_KINDS.includes(rowKind)) throw new Error("cloudLedgerAppend does not write " + rowKind);
@@ -112,9 +127,11 @@ function cloudLedgerAppend(dbPath, entities, batch, label, kind) {
   try {
     return withTransaction(db, () => {
       const known = db.prepare(
-        "SELECT 1 FROM entities WHERE kind='cloudRecordBatch' AND entity_id=? LIMIT 1"
+        "SELECT coalesce(json_extract(payload, '$.inactive'), 0) AS off FROM entities " +
+        "WHERE kind='cloudRecordBatch' AND entity_id=? LIMIT 1"
       ).get(batch);
-      if (!known) appendKindRows(db, "cloudRecordBatch", [{ id: batch, asset: label, inactive: false }]);
+      if (known && known.off) discardBatch(db, batch);
+      if (!known || known.off) appendKindRows(db, "cloudRecordBatch", [{ id: batch, asset: label, inactive: false }]);
       appendKindRows(db, rowKind, entities || []);
       return (entities || []).length;
     });
@@ -130,9 +147,10 @@ function cloudBatchesForLabels(dbPath, labels) {
     return db.prepare(
       "SELECT entity_id FROM entities INDEXED BY entities_host_idx WHERE kind='cloudRecordBatch' " +
       "AND host IN (SELECT value FROM json_each(?)) " +
-      // #4063: an inactive sign-in batch is a dead attempt's; Redo must never switch it back on.
-      "AND NOT (entity_id LIKE ? AND coalesce(json_extract(payload, '$.inactive'), 0)=1) ORDER BY row_id"
-    ).all(JSON.stringify(labels), SIGN_IN_BATCH_LIKE).map((row) => row.entity_id);
+      // #4063, #4084: an inactive batch is a dead or undone attempt's; a new undo step never claims it,
+      // so Redo can never switch it back on.
+      "AND coalesce(json_extract(payload, '$.inactive'), 0)=0 ORDER BY row_id"
+    ).all(JSON.stringify(labels)).map((row) => row.entity_id);
   } finally {
     db.close();
   }

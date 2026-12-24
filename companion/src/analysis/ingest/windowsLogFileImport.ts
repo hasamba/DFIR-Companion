@@ -72,7 +72,7 @@ export async function importWindowsLogFile(
     return importAzureDnsFile(ctx, caseId, storedPath, rest);
   }
   if (kind === "azuretraffic") {
-    const { assetHost: _h, fromVelociraptor: _v, onParseProgress: _p, ...rest } = opts;
+    const { assetHost: _h, fromVelociraptor: _v, startBatch: _batch, onParseProgress: _p, ...rest } = opts;
     return importAzureTrafficFile(ctx, caseId, storedPath, rest);
   }
   const siem = { debug: opts.debug };

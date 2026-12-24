@@ -8,9 +8,13 @@
 // on after character 700, and the next pass's slice(0, 700) took it off again (#939 review).
 //
 // So: split the description at the first registered note, clip only the base, keep every existing
-// note intact, append the new one. The registry below is the list of names; a note whose name is
-// not here is base text to the clip, and a later pass removes it. tests/analysis/derivedNote.test.ts
+// note intact, append the new one. The registry (derivedNoteNames.ts) is the list of names; a note whose name is
+// not there (derivedNoteNames.ts) is base text to the clip, and a later pass removes it. tests/analysis/derivedNote.test.ts
 // reads every *_MARKER constant under src/analysis and fails when one is missing from this list.
+
+import { DERIVED_NOTE_NAMES } from "./derivedNoteNames.js";
+
+export { DERIVED_NOTE_NAMES };
 
 export const DESCRIPTION_BASE_MAX = 700;
 // The wider base cap for passes that run on every merged event and read the description as a command
@@ -22,80 +26,13 @@ export const WIDE_DESCRIPTION_BASE_MAX = 1600;
 // fails when a pass under src/analysis passes a cap that is not one of these shared constants.
 export const DERIVED_NOTE_BASE_CLIPS: readonly number[] = [DESCRIPTION_BASE_MAX, WIDE_DESCRIPTION_BASE_MAX];
 
-export const DERIVED_NOTE_NAMES: readonly string[] = [
-  "host source", // kapeHost.ts (#3610): where an EZ Tools row's host came from
-  "confirmed exfiltration",
-  "initial access",
-  "unexpected parent",
-  "sacrificial process",
-  "timestomp corroboration",
-  "ransomware precursors",
-  "ransomware precursor",
-  "BEC pairing",
-  "threat address", // azureThreatMerge.ts (#3724): a flow joined to an NTAIpDetails threat from another upload
-  "waf verdict", // agwJoinMerge.ts (#3718): an App Gateway request joined to a WAF verdict from another upload
-  "new credential sign-in", // entraAppCredentialSignIn.ts (#4008)
-  "certutil transfer",
-  "metadata credential access",
-  "cloud bulk read",
-  "noninteractive account browsing",
-  "container escape",
-  "jndi injection",
-  "download-marked file executed",
-  "ran a download-marked file",
-  "stream referenced by a command line",
-  "command line references a stream",
-  "injection sequence",
-  "hollowing sequence",
-  "after Defender",
-  "persistence executed",
-  "infection window",
-  "app corroboration",
-  "smb-staged file executed",
-  "ran a share-staged file",
-  "service/task creation after a pipe call",
-  "preceded by a service-control pipe call",
-  "flow resource attribution",
-  "flow identity/execution",
-  "flow sensitive-data",
-  "downloaded from a visited page",
-  "referrer page visited",
-  "preceded a download mark",
-  "matches a download mark",
-  "sandbox verdict",
-  "download record",
-  "persisted as",
-  "origin page visited",
-  "download URL visited",
-  "preceded a quarantine record",
-  "ran a quarantine-marked file",
-  "quarantine-marked file used",
-  "a quarantine-marked file",
-  "renamed binary",
-  "build-time",
-  "shared source mtime",
-  "inherited modified time",
-  "CLR usage log",
-  "own-child handle",
-  "normal OS behaviour",
-  "transfer tool staged",
-  "attack tool store",
-  "lab-setup",
-  "look-alike account",
-  "bidi masquerade",
-  "named location", // namedLocationCarry.ts (#4011): the location an address falls in
-  "attacker address", // attackerAddressRaise.ts (#4029): raised because the analyst labelled an address
-  "later evidence", // patternRowSupport.ts (#4048): a derived sign-in row its evidence no longer supports
-  "AI reading", // aiPartnerNote.ts (#4077): the other half of a match on this row is an AI reading
-];
-
 /**
- * The subset of the names above whose pass LOWERS a grade rather than raising one (#1535).
+ * The subset of DERIVED_NOTE_NAMES whose pass LOWERS a grade rather than raising one (#1535).
  *
  * The super-timeline's cap evicts a row that a named rule deliberately graded Info AFTER ordinary
  * bulk Info telemetry (analysis/setAsideRows.ts), and this is how a pass that states its reason
  * through the shared helper qualifies without the store learning its name. If you are adding a
- * `*_MARKER` above and your pass lowers a severity, add the name here too.
+ * `*_MARKER` to the registry and your pass lowers a severity, add the name here too.
  */
 export const DERIVED_NOTE_DOWNGRADES: readonly string[] = [
   "build-time",

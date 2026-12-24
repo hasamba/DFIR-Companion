@@ -17,7 +17,7 @@
  * its import time, and the rows it did not reach get that same time: one instant, one batch. Rows an
  * analyst or Watson promoted and manual rows are never the import's. Nothing selected → no demote.
  *
- * Not recovered: the import record, the Undo checkpoint, and the settle's look-alike / cap passes.
+ * Not recovered: the import record and the Undo checkpoint.
  *
  * In routes/ (not composition/) because both route layers and composition call it, and routes may
  * not import composition. It takes no lock: every caller already holds the case's import section,
@@ -30,7 +30,6 @@ import { finishRegrade } from "./importRegrade.js";
 import { restatePatternsOfSources } from "./importSettleRestatePatterns.js";
 import { restateAllAiReadingCopies } from "./importSettleRestateAiReading.js";
 import { catchUpCallers, catchUpHostsAndLocations } from "./importNameCatchUp.js";
-import type { CapCandidates } from "./importSettleCap.js";
 import { SCAN_PAGE_ROWS, type ForensicRowStore } from "../analysis/forensicRows.js";
 import { isManualId } from "../analysis/manualId.js";
 import { getServerLogger } from "../logging/serverLogger.js";
@@ -40,6 +39,7 @@ import {
   dualWriteAndTagPaged,
   emptyCandidates,
   type DualWriteDeps,
+  type SettleCandidates,
 } from "./importSettlePaged.js";
 import { rowPages, runUnlocked, type RunExclusive } from "./importSettleRows.js";
 import {
@@ -158,43 +158,61 @@ export async function settleUnsettledRows(
 }
 
 /**
- * The seam's back half for rows already stamped: dual-write → tagger → the settle's three corrections
- * (#2909: build-time and lab-setup caps, Defender engine start-up, on these rows' candidates) → demote
+ * The seam's back half for rows already stamped: dual-write → tagger → the post-tagger steps of a
+ * normal import (importSettleGrade.ts, on these rows' candidates) → demote
  * → remove the grade mark from the survivors the tagger finished on (#2891). Takes no import lock (the
- * caller holds the section). Without `caps` the candidates are read from the rows themselves.
+ * caller holds the section). Without `caps` the candidates are read from the rows themselves, and
+ * the look-alike, handle and hunt steps read only the import's own among them (never a promoted or
+ * manual row, nor — with `storedNames` — a row another file also sources). With `caps`, `ids` are own.
  */
 export async function gradeStampedRows(
   deps: RowRecoveryDeps,
   caseId: string,
   ids: readonly string[],
-  caps?: { ledger: InvestigationState; candidates: CapCandidates },
+  caps?: { ledger: InvestigationState; candidates: SettleCandidates },
+  storedNames?: ReadonlySet<string>,
 ): Promise<void> {
   const store = deps.stateStore;
   const lock = deps.runStateExclusive ?? runUnlocked;
   // A caller without the stamp's candidates (a landed cloud page, an interrupted drop batch) gets
   // them read here with the stamp's own tests, before the tagger: the corrections always run (#2909).
-  const corrections = caps ?? (await capsOf(store, caseId, ids));
+  const corrections = caps ? { ...caps, ownIds: ids } : await capsOf(store, caseId, ids, storedNames);
   let gradedIds: string[] = [];
   if (deps.superTimelineStore && ids.length) {
     const dualDeps = { ...deps, stateStore: store, runStateExclusive: lock };
     gradedIds = (await dualWriteAndTagPaged(dualDeps, caseId, ids)).gradedIds;
   }
-  await finishRegrade(deps, caseId, { gradedIds, ...corrections });
+  await finishRegrade(deps, caseId, {
+    gradedIds,
+    ledger: corrections.ledger,
+    candidates: corrections.candidates,
+    addedIds: corrections.ownIds,
+    lookalike: corrections.candidates.lookalike,
+  });
 }
 
 async function capsOf(
   store: ForensicRowStore,
   caseId: string,
   ids: readonly string[],
-): Promise<{ ledger: InvestigationState; candidates: CapCandidates }> {
+  storedNames: ReadonlySet<string> | undefined,
+): Promise<{ ledger: InvestigationState; candidates: SettleCandidates; ownIds: string[] }> {
   const ledger = store.loadOverviewWithoutIocs
     ? await store.loadOverviewWithoutIocs(caseId)
     : await store.loadOverview(caseId);
   const candidates = emptyCandidates();
   const collect = collector(ledger);
+  const ownIds: string[] = [];
   for await (const rows of rowPages(store, caseId, ids))
-    for (const r of rows) collect(candidates, r.event, false);
-  return { ledger, candidates };
+    for (const { event: e } of rows) {
+      const own =
+        !e.promotedAt &&
+        !isManualId(e.id) &&
+        (!storedNames || e.sourceScreenshots.every((s) => storedNames.has(s)));
+      if (own) ownIds.push(e.id);
+      collect(candidates, e, own);
+    }
+  return { ledger, candidates, ownIds };
 }
 
 /** The recovery deps from the deps an import already hands settleForensicImport. */

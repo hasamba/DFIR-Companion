@@ -131,13 +131,21 @@ function rehome(e: ForensicEvent, map: HostRenameMap): ForensicEvent {
 export type RenameLedger = Pick<InvestigationState, "hostRenames" | "collectorHostnames">;
 
 /**
+ * The rename list alone: what an Undo step is recorded for (#4085). A new collector name does not
+ * count, or every collection that learned one would push an Undo level with nothing to take back.
+ */
+export function hostRenameListChanged(before: RenameLedger, after: RenameLedger): boolean {
+  return JSON.stringify(before.hostRenames ?? []) !== JSON.stringify(after.hostRenames ?? []);
+}
+
+/**
  * True when what the ledger says about any host differs: a rename learned, unlearned or re-bounded,
  * or a collector identity that now vetoes a fold. Content, not identity — the importer rebuilds the
  * state object on every save.
  */
 export function renameLedgerChanged(before: RenameLedger, after: RenameLedger): boolean {
   return (
-    JSON.stringify(before.hostRenames ?? []) !== JSON.stringify(after.hostRenames ?? []) ||
+    hostRenameListChanged(before, after) ||
     JSON.stringify(before.collectorHostnames ?? []) !== JSON.stringify(after.collectorHostnames ?? [])
   );
 }

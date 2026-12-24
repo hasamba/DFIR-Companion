@@ -702,3 +702,35 @@ describe("start-up recovery runs the settle for an interrupted import only (#285
     }
   });
 });
+
+describe("a hunt collect that only teaches a host rename can be undone (#4085)", () => {
+  it("records an Undo step", async () => {
+    const before = await stateStore.load("c1");
+    await stateStore.save({
+      ...before,
+      hostRenames: [
+        { formerName: "OLD-HOST", currentName: "NEW-HOST", until: "2026-05-02T23:59:00Z", basis: "analyst" },
+      ],
+    });
+    await addRows([ev("plain-1", "Info")]);
+    const { d } = deps([]);
+    const pushImportCheckpoint = vi.fn();
+    const settled = await settleHuntCollect(
+      {
+        options: d.options,
+        autoTagImported: d.autoTagImported,
+        demoteForensicForCase: createImportDemote({ options: d.options, runStateExclusive: runExclusive })
+          .demoteForensicForCase,
+        runStateExclusive: runExclusive,
+        pushImportCheckpoint,
+      },
+      {
+        ...{ caseId: "c1", huntId: "H.1", stateBefore: before, importedAny: true, lastFile: MINE },
+        ...{ bundleName: "B", artifactCount: 1, superTimelineAddedCount: 0 },
+        ...{ capDropped: createHuntEvictions(), importBatchId: "B-1" },
+      },
+    );
+    expect(settled).toMatchObject({ addedEvents: 0, addedIocs: 0, checkpointed: true });
+    expect(pushImportCheckpoint).toHaveBeenCalledTimes(1);
+  });
+});

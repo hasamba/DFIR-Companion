@@ -48,6 +48,7 @@ import {
 } from "../integrations/tools/toolConfig.js";
 import { createToolRunCache } from "../integrations/tools/toolProvenance.js";
 import { registerImportUndoRoutes } from "./importUndoRoutes.js";
+import { importLedgerChanged } from "../analysis/importUndo.js";
 import type { Severity, InvestigationState } from "../analysis/stateTypes.js";
 import type { PendingRawInput } from "../analysis/dropStatus.js";
 import { closedCaseDropNote } from "./dropClosedCase.js";
@@ -216,6 +217,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
           !s ||
           s.forensicTimeline.length !== before.forensicTimeline.length ||
           s.iocs.length !== before.iocs.length ||
+          importLedgerChanged(before, s) ||
           (await importHasLedgerBatches(options.cloudRecordStore, caseId, label, storedOutputs))
         ) {
           await pushImportCheckpoint(caseId, before, label, s ?? undefined, undefined, storedOutputs);

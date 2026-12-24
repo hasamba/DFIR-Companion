@@ -77,6 +77,30 @@ describe("CloudRecordStore (#2301)", () => {
     expect(await store.commit("c1", [ual("b")], ["duplicate"], "m2")).toBe(0);
   });
 
+  it("an undo step never claims a failed attempt's batch, so Redo leaves it off (#4084)", async () => {
+    const label = "0001_x.json";
+    await store.commit("c1", [ual("only-failed")], ["new"], "m1.aaaa", label);
+    await store.forgetFailedAttempt("c1", ["m1.aaaa"]);
+    await store.commit("c1", [ual("kept")], ["new"], "m1.bbbb", label);
+    const claimed = await store.claimBatches("c1", `m365 (${label})`);
+    expect(claimed).toEqual(["m1.bbbb"]);
+    await store.setBatchesActive("c1", claimed, false);
+    await store.setBatchesActive("c1", claimed, true);
+    const after = await store.classify("c1", [ual("only-failed"), ual("kept")]);
+    expect(after.verdicts).toEqual(["new", "duplicate"]);
+  });
+
+  it("an append to a switched-off batch starts it again, without the dead attempt's records (#4091)", async () => {
+    const ids = [ual("dead-only"), ual("both")];
+    await store.commit("c1", ids, ["new", "new"], "7", "0007_x.json");
+    await store.setBatchesActive("c1", ["7"], false);
+    await store.commit("c1", [ual("both")], ["new"], "7", "0007_x.json");
+    expect((await store.classify("c1", ids)).verdicts).toEqual(["new", "duplicate"]);
+    expect(await store.claimBatches("c1", "m365 (0007_x.json)")).toEqual(["7"]);
+    await store.setBatchesActive("c1", ["7"], false);
+    expect((await store.classify("c1", ids)).verdicts).toEqual(["new", "new"]);
+  });
+
   it("pages members of one group in order and keeps groups apart", async () => {
     await store.recordMembers("c1", [
       { group: "g1", ref: "r1", locator: "record:0" },

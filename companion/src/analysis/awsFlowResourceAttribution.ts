@@ -22,9 +22,8 @@
 //     duplicate CloudTrail data) states ambiguity and names no instance;
 //   - re-runs on every merge (stateMerge's whole chain does), so once BOTH a CloudTrail upload
 //     and a flow-log upload exist in a case, the NEXT merge produces correct attribution
-//     regardless of which was imported first. What does NOT self-heal: the super-timeline's own
-//     already-settled copy of a row is not retroactively rewritten by a later merge — a stale,
-//     unattributed copy can persist there even after the forensic-timeline copy is annotated.
+//     regardless of which was imported first. The super-timeline's already-stored copy of the row
+//     takes the note from the forensic row at settle (aiPartnerRestate.ts, #4086).
 
 import type { ForensicEvent } from "./stateTypes.js";
 import { appendDerivedNote } from "./derivedNote.js";
