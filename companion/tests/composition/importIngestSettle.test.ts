@@ -285,6 +285,26 @@ describe("settleStreamedImport carries the settled counts for the import message
     expect(r.counts).toMatchObject({ added: 2, highCritical: 2 });
   });
 
+  it("asks for an Undo step when the import only taught a host rename (#4085)", async () => {
+    const { d } = settleDeps();
+    const baseline = await captureImportBaseline(stateStore, "c1");
+    await stateStore.save({
+      ...(await stateStore.load("c1")),
+      hostRenames: [
+        { formerName: "OLD-HOST", currentName: "NEW-HOST", until: "2026-05-02T23:59:00Z", basis: "analyst" },
+      ],
+    });
+    const r = await settleStreamedImport(d, { caseId: "c1", kind: "evtx", storedName: MINE, baseline });
+    await releaseImportBaseline(stateStore, baseline);
+    expect(r).toMatchObject({ addedEvents: 0, addedIocs: 0, undoNeeded: true });
+  });
+
+  it("asks for no Undo step when the import added and taught nothing", async () => {
+    const { d } = settleDeps();
+    const r = await streamedImport(d, [ev("plain-1", "Info")]);
+    expect(r.undoNeeded).toBeUndefined();
+  });
+
   it("a settle it had to recover returns no counts — unknown, never zero", async () => {
     const { d } = settleDeps();
     const r = await streamedImport(d, [ev("plain-1", "Info")], false);

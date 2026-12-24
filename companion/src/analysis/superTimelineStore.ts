@@ -25,11 +25,15 @@ import { eventMatchesExclude, eventMatchesSearch } from "./searchFilter.js";
 import { SET_ASIDE_NOTE_MARKERS, SET_ASIDE_REGISTRY_VERSION } from "./setAsideRows.js";
 import { withoutAttackerRaise } from "./attackerAddressRaise.js";
 import { upgradeForensicEvent } from "./canonicalEvent.js";
-import { openSuperEvictionHold, superEvictionsHeld } from "./superEvictionHold.js";
+import { NO_EVICTION, openSuperEvictionHold, superEvictionsHeld } from "./superEvictionHold.js";
+import type { SuperEviction } from "./superEvictionHold.js";
 import { searchPrefilterPlan, type SearchPrefilterPlan } from "./searchFoldPrefilter.js";
 import { MAX_QUERY_PAGE, candidateBatches, searchPrefilterQuery } from "./superTimelineScan.js";
 import { superScanPages, type RawSuperScanRow } from "./superTimelineScan.js";
 import type { OperationalMetricsStore, QueryIndex } from "./operationalMetrics.js";
+
+export { createSuperEvictionTally, mergeEvictions } from "./superEvictionHold.js";
+export type { SuperEviction, SuperEvictionTally } from "./superEvictionHold.js";
 
 /** What the legacy migration skipped (#3185): which file, and a short reason with no file content. */
 interface MigrateSuperResult {
@@ -110,20 +114,6 @@ const SCAN_BATCH_SIZE = 1_000;
 // A whole-store scan row, its event upgraded on read.
 type SuperScanRow = RawSuperScanRow;
 
-/**
- * What one run of the cap dropped (#1535). `from`/`to` are the earliest and latest EVENT times
- * among the evicted rows and are "" when every one of them was undated — a span, not a window:
- * nothing says the cap took every row between them. Eviction age itself is insertion order, not
- * event time, so these two never describe which rows went, only what the analyst lost sight of.
- */
-export interface SuperEviction {
-  count: number;
-  /** How many of them were rows a named rule had deliberately set aside. */
-  setAside: number;
-  from: string;
-  to: string;
-}
-
 export interface SuperTimelineMeta {
   rows: number;
   generation: number;
@@ -160,44 +150,6 @@ export interface SuperRelink {
   fromId: string;
   toId: string;
   severity: string;
-}
-
-const NO_EVICTION: SuperEviction = { count: 0, setAside: 0, from: "", to: "" };
-
-/**
- * One import can append many times — a hunt writes one file per artifact. Its card must report the
- * whole collection, so the summaries add up: counts sum, and the span widens to cover both. An
- * absent span contributes nothing rather than an empty bound.
- */
-export function mergeEvictions(a: SuperEviction | undefined, b: SuperEviction | undefined): SuperEviction {
-  if (!a?.count) return b?.count ? { ...b } : { ...NO_EVICTION };
-  if (!b?.count) return { ...a };
-  const spans = [a.from, b.from, a.to, b.to].filter(Boolean).sort();
-  return {
-    count: a.count + b.count,
-    setAside: a.setAside + b.setAside,
-    from: spans[0] ?? "",
-    to: spans[spans.length - 1] ?? "",
-  };
-}
-
-/**
- * What one import's batched runs said the cap dropped (#2816), kept by the import itself — not by
- * the store or the case — until its record is written. A batched forensic run returns the case
- * state only, and its later settle cannot see rows the run's own cap passes already removed.
- */
-export interface SuperEvictionTally {
-  add(evicted: SuperEviction): void;
-  /** The import's settle result with the runs' reports added; unchanged when no run reported. */
-  plus(settled: SuperEviction | undefined): SuperEviction | undefined;
-}
-
-export function createSuperEvictionTally(): SuperEvictionTally {
-  let total: SuperEviction | undefined;
-  return {
-    add: (evicted) => void (total = mergeEvictions(total, evicted)),
-    plus: (settled) => (total?.count ? mergeEvictions(total, settled) : settled),
-  };
 }
 
 const throwIfAborted = (signal: AbortSignal | undefined): void => {
@@ -549,13 +501,18 @@ export class SuperTimelineStore {
   }
 
   async get(caseId: string, id: string): Promise<ForensicEvent | null> {
+    return (await this.getMany(caseId, [id]))[0] ?? null;
+  }
+
+  /** `get` for many ids in one read; an id the store does not hold is left out. */
+  async getMany(caseId: string, ids: readonly string[]): Promise<ForensicEvent[]> {
     await this.ensureMigrated(caseId);
-    const event = await caseSqliteWorker.request<ForensicEvent | null>({
-      op: "getSuper",
+    const events = await caseSqliteWorker.request<ForensicEvent[]>({
+      op: "getSuperMany",
       dbPath: this.databasePath(caseId),
-      id,
+      ids,
     });
-    return event ? upgradeForensicEvent(event) : null;
+    return events.map(upgradeForensicEvent);
   }
 
   /**

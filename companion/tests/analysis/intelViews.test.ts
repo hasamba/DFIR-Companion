@@ -165,10 +165,20 @@ describe("consumers act on the actionable view only", () => {
 describe("code round 1 — malware tags and the intel-only grade read actionable assertions only", () => {
   it("a revoked assertion's family tag creates no malware object or relationship in the STIX bundle", () => {
     const state = emptyState("c1");
-    state.iocs.push(ioc([live({ status: "revoked", revoked: true, tags: ["Emotet"] })]));
+    state.iocs.push(
+      ioc([
+        live({
+          source: "ThreatFox",
+          score: "Emotet, payload delivery",
+          status: "revoked",
+          revoked: true,
+          tags: ["Emotet"],
+        }),
+      ]),
+    );
     const bundle = buildStixBundle(state);
     expect(bundle.objects.some((o) => o.type === "malware")).toBe(false);
-    state.iocs[0] = ioc([live({ tags: ["Emotet"] })]);
+    state.iocs[0] = ioc([live({ source: "ThreatFox", score: "Emotet, payload delivery", tags: ["Emotet"] })]);
     expect(buildStixBundle(state).objects.some((o) => o.type === "malware")).toBe(true);
   });
 });

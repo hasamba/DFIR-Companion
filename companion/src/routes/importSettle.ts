@@ -17,6 +17,7 @@ import { gradeAfterTagger } from "./importSettleGrade.js";
 import { nameCallersScoped, labelAddressesScoped } from "./importSettleNames.js";
 import { namedLocationLedgerChanged } from "../analysis/namedLocations.js";
 import { principalLedgerChanged } from "../analysis/principalNames.js";
+import { hostRenameListChanged } from "../analysis/hostRenameCarry.js";
 import { runUnlocked, settleScope, type RunExclusive } from "./importSettleRows.js";
 import { carryAndStampPaged, clearGradePending, dualWriteAndTagPaged } from "./importSettlePaged.js";
 import { relinkSuperAfterSettle } from "./importSettleRelinkSuper.js";
@@ -155,9 +156,9 @@ export interface SettledImport {
   /** The case after demote — only when a legacy `demoteForensicForCase` produced it. */
   state?: InvestigationState;
   /**
-   * The import taught the case a principal name, or a conflict (#2490). The checkpoint gates read
-   * it: an upload of Info-only sign-ins adds no forensic row or IOC, and Undo must still be able to
-   * take back the names it taught.
+   * The import taught the case a principal name or a conflict (#2490), a named location, or a host
+   * rename (#4085). The checkpoint gates read it: an upload of Info-only rows adds no forensic row or
+   * IOC, and Undo must still be able to take back what it taught.
    */
   principalNamesChanged?: boolean;
 }
@@ -272,16 +273,20 @@ export async function settleForensicImport(
       }))) ||
     NO_REGRADE;
   changed ||= sweep.offered + sweep.cleared > 0;
-  // Look-alikes, deletion handles, caps, hunt summary (importSettleGrade.ts). #2909: the rows the sweep
-  // re-graded are handed to the caps too (their candidates join this import's).
+  // Look-alikes, deletion handles, caps, hunt summary (importSettleGrade.ts). #2909, #4080: the rows the
+  // sweep re-graded go through every one of these steps with this import's own.
   const post = await gradeAfterTagger(store, lock, caseId, ledger, {
-    addedIds,
-    lookalike: candidates.lookalike,
+    addedIds: [...addedIds, ...sweep.addedIds],
+    handleIds: sweep.handleIds,
+    lookalike: new Map([...candidates.lookalike, ...sweep.lookalike]),
     caps: withCapCandidates(candidates, sweep.candidates),
     scanAll,
   });
   changed ||= post.changed;
   const graded = [...gradedIds, ...sweep.gradedIds, ...(opts.preGraded ?? [])];
+  // #4086: before demote, while a row a note lowers to Info is still here; again after the relink.
+  if (await restateAiReadingCopies(store, deps.superTimelineStore, caseId, baseline))
+    deps.onSuperTimeline?.(caseId);
   const demoted = await demote(deps, caseId, { graded: new Set(graded) });
   changed ||= demoted.removed > 0;
   // #2891: the survivors the tagger finished on lose their mark — still unfinished grading, so a failure
@@ -309,9 +314,8 @@ export async function settleForensicImport(
     // #4043: last, so the copy takes the row's final text.
     if (await restatePatternCopies(store, deps.superTimelineStore, caseId, scope))
       deps.onSuperTimeline?.(caseId);
-    if (await restateAiReadingCopies(store, deps.superTimelineStore, caseId, scope))
-      // #4077
-      deps.onSuperTimeline?.(caseId);
+    if (await restateAiReadingCopies(store, deps.superTimelineStore, caseId, baseline))
+      deps.onSuperTimeline?.(caseId); // #4077, #4086
     // #1874: from the rows that can change it, not a keyed read of the whole timeline (importSettleDiff.ts).
     const { timelineDiff, forensicCount } = await settleTimelineDiff(store, caseId, baseline);
     debug(
@@ -339,8 +343,10 @@ export async function settleForensicImport(
       addedEvents,
       forensicCount,
       ...(demoted.state ? { state: demoted.state } : {}),
-      // Either ledger: an upload that only taught one must still be undoable.
-      ...(namesChanged || locationsChanged ? { principalNamesChanged: true } : {}),
+      // Any of the three ledgers: an upload that only taught one must still be undoable.
+      ...(namesChanged || locationsChanged || hostRenameListChanged(baseline.overview, ledger)
+        ? { principalNamesChanged: true }
+        : {}),
     };
   } catch (err) {
     throw new SettleAfterGradingError(err);

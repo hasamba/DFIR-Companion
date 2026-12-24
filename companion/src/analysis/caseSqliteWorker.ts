@@ -705,7 +705,7 @@ async function dispatch(message) {
     case "scanSuper": return scanSuper(message.dbPath, message.query || {});
     case "querySuper": return querySuper(message.dbPath, message.query || {});
     case "pageSuperWindow": return pageSuperWindow(message.dbPath, message.query || {}); // #3345
-    case "getSuper": return getSuper(message.dbPath, message.id);
+    case "getSuperMany": return getSuperMany(message.dbPath, message.ids);
     case "setSuperLabels": return setSuperLabels(message.dbPath, message.eventId, message.labels);
     case "protectSuper": return protectSuper(message.dbPath, message.eventId);
     case "unprotectSuper": return unprotectSuper(message.dbPath, message.eventId, message.max);

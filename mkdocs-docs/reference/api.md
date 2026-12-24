@@ -464,6 +464,9 @@ In the STIX bundle and the STIX block-list, each object's `created` is the time 
 created and `modified` is the case's last change. A re-export after an edit keeps the object ids
 and `created`, so a TIP sees a new version of the same object.
 
+The STIX bundle holds a `malware` object only when a threat-intelligence source names a malware
+family. Context tags, such as the country, provider or file type, do not make one.
+
 The report template is a case setting, not a query parameter:
 `PUT /cases/<id>/report-template` with `{"templateId": "standard"}`.
 
