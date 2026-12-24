@@ -384,6 +384,6 @@ describe("container command burst", () => {
     const rows = inside(12);
     const b = createServerCommandBurst({ source: "Test log", importer: "test" });
     rows.forEach((r, i) => b.note(r, i));
-    expect(rows.some((r) => b.repeats()({ ...r } as never))).toBe(false);
+    expect(rows.some((r) => b.repeats()({ ...r }))).toBe(false);
   });
 });
