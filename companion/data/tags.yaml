@@ -626,6 +626,8 @@ sharepoint_layouts_page_created:
 # must be a GET of a path on this server (never a full URL, which is a proxy's log) that names the file
 # before any `?`, and the status must be 200 or 206 with a size other than 0. Scanners ask for hundreds
 # of these and get 404: those stay as they were.
+# An address of exactly 300 characters is one the gateway row cut for display, so its end is not known.
+# Apache writes `-` for an empty answer and the row then shows no size, so an empty file still matches.
 # Left out on purpose: `appsettings.json` (every Blazor page loads it from the browser; the named
 # environments are kept), `wp-config.php` itself (it runs and sends nothing), `.pem`, `.crt` and `.key`
 # (public certificates and video keys), and plain archives outside a backup folder.
@@ -634,7 +636,7 @@ sharepoint_layouts_page_created:
 web_sensitive_file_served:
   description: Website handed out a database backup, a settings file or a private key (GET answered 200 or 206)
   all:
-    - { field: description, regex: '^(?:\[[^\n]{0,400}\] )?GET /(?:[^\s?#]*/)?(?:[^\s?#/]+\.(?:sql|bak|bacpac|mdf|dump|tfstate|kdbx|pfx|p12|ppk)(?:\.(?:gz|zip|bz2|xz|7z|bak))?|(?:\.|%2e)env(?:\.[\w.-]+)?|appsettings\.[\w-]+\.json|web\.config(?:\.\w+)?|wp-config\.php(?:\.\w+|~)|(?:\.|%2e)(?:htpasswd|pgpass|my\.cnf|git-credentials)|(?:\.|%2e)aws/credentials|(?:\.|%2e)kube/config|id_(?:rsa|dsa|ecdsa|ed25519)|backups?/[^\s?#]+\.(?:zip|tar|tgz|gz|7z|rar|bz2|xz))(?:[?#]\S*)? -> (?:200|206)(?!\d)(?! \(0b)', flags: 'i' }
+    - { field: description, regex: '^(?:\[[^\n]{0,400}\] )?GET (?!\S{300} )/(?:[^\s?#]*/)?(?:[^\s?#/]+\.(?:sql|bak|bacpac|mdf|dump|tfstate|kdbx|pfx|p12|ppk)(?:\.(?:gz|zip|bz2|xz|7z|bak))?|(?:\.|%2e)env(?:\.[\w.-]+)?|appsettings\.[\w-]+\.json|web\.config(?:\.\w+)?|wp-config\.php(?:\.\w+|~)|(?:\.|%2e)(?:htpasswd|pgpass|my\.cnf|git-credentials)|(?:\.|%2e)aws/credentials|(?:\.|%2e)kube/config|id_(?:rsa|dsa|ecdsa|ed25519)|backups?/[^\s?#]+\.(?:zip|tar|tgz|gz|7z|rar|bz2|xz))(?:[?#]\S*)? -> (?:200|206)(?!\d)(?! \(0b)', flags: 'i' }
   tags: ['sensitive-file-served', 'credential-access']
   mitre: ['T1190', 'T1552.001']
   severity: Medium

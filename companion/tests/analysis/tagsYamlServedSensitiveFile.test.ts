@@ -125,6 +125,11 @@ describe("a website that hands out a backup, settings or key file", () => {
     expect(apache(req).hit).toBe(false);
   });
 
+  it("does not trust a long gateway address that was cut for display", () => {
+    const target = `/${"x".repeat(295)}.sql.html`; // the row shows the first 300 characters: "….sql"
+    expect(gateway({ target }).hit).toBe(false);
+  });
+
   it("does not read a file name in the browser name or the referring page", () => {
     const line = `203.0.113.5 - - [01/Mar/2026:08:00:00 +0000] "GET / HTTP/1.1" 200 12 "https://a.test/x.sql -> 200" "GET /x.sql -> 200"`;
     expect(grade(parseCombinedLog(line).events[0]).hit).toBe(false);
