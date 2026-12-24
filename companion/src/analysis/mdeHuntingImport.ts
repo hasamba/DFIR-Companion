@@ -23,6 +23,8 @@ import { readMdeHuntingRecords } from "./mdeHuntingRecords.js";
 import { isUnreadableTime, normalizeTimeOrEmpty, recordLeftUndated } from "./undatedTime.js";
 import { ahSignInEvidence, ahSignInIdentity, mapAhSignIn } from "./mdeHuntingSignIn.js";
 import { sprayPatternRows, SPRAY_PATTERNS_MAX, type SprayCandidate } from "./passwordSprayFanout.js";
+import { boundedAggKey } from "./aggKey.js";
+import { tellApart } from "./mdeHuntingDistinct.js";
 import { createServerCommandBurst, markRepeats, withBursts } from "./serverCommandBurst.js";
 import type { StoredAuthObservation } from "./authObservationStore.js";
 import { mapEmailTables, type EmailTableRow } from "./mdeHuntingEmail.js";
@@ -432,11 +434,12 @@ function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorde
     ...(sha256 && /^[0-9a-f]{64}$/.test(sha256) ? { sha256 } : {}),
     // Time is part of the key: only exact duplicate rows collapse. Two replication requests minutes
     // apart are two DCSync attempts, not one event with a count. The process, object and threat are
-    // too (#3707): two same-second rows about different files are two pieces of evidence.
-    aggKey:
-      `mde|${keyTime}|${view.action}|${view.device}|${proc.processName}|${proc.path}|${proc.threat}|${view.destDevice}|${actor}|${view.dn}|${view.filter}|${ip}`
-        .toLowerCase()
-        .slice(0, 400),
+    // too (#3707): two same-second rows about different files are two pieces of evidence. So is the
+    // command line (#4109): last, as the unbounded part, and in its own case, which Linux tells apart.
+    aggKey: boundedAggKey(
+      `mde|${keyTime}|${view.action}|${view.device}|${proc.processName}|${proc.path}|${proc.threat}|${view.destDevice}|${actor}|${view.dn}|${view.filter}|${ip}|`.toLowerCase() +
+        proc.commandLine,
+    ),
     sources: [MDE_HUNTING_SOURCE],
   };
 }
@@ -519,7 +522,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
   });
   mapped.push(...mapEmailTables(email.email, email.emailurl, email.emailattachment, iocSink));
 
-  const { events, groups } = aggregateEvents(markRepeats(mapped, burst), {
+  const { events, groups } = aggregateEvents(markRepeats(tellApart(mapped), burst), {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
