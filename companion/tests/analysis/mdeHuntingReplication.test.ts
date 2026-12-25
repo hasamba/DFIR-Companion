@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseMdeHunting } from "../../src/analysis/mdeHuntingImport.js";
 import {
+  REPLICATION_BURST_MIN,
   STEADY_REPLICATION_MARKER,
   STEADY_REPLICATION_MIN,
   STEADY_REPLICATION_SPAN_MS,
@@ -48,8 +49,11 @@ describe("steady replication requests of one server (#4140)", () => {
   });
 
   it("do not depend on an even pace or on the order in the file", () => {
-    const early = run(STEADY_REPLICATION_MIN, 5 * MINUTE);
-    const rows = [...early, request(START + STEADY_REPLICATION_SPAN_MS + DAY)];
+    const rows = [
+      ...run(STEADY_REPLICATION_MIN, DAY),
+      ...run(12, 40 * MINUTE).slice(1),
+      request(START + 2 * DAY),
+    ];
     const forward = parse(rows);
     expect(forward).toHaveLength(1);
     expect(parse([...rows].reverse())).toEqual(forward);
@@ -63,6 +67,25 @@ describe("steady replication requests of one server (#4140)", () => {
     expect(parse(run(STEADY_REPLICATION_MIN, STEADY_REPLICATION_SPAN_MS - 1000))).toHaveLength(
       STEADY_REPLICATION_MIN,
     );
+  });
+
+  it("leave a burst of requests in the middle on their own, with their times", () => {
+    const burst = Array.from({ length: REPLICATION_BURST_MIN }, (_, i) =>
+      request(START + 7 * 60 * MINUTE + 90_000 + i * 2_000),
+    );
+    const events = parse([...run(289, DAY), ...burst]);
+    const summary = events.filter((e) => e.description.includes(STEADY_REPLICATION_MARKER));
+    expect(summary).toHaveLength(1);
+    const own = events.filter((e) => !summary.includes(e));
+    expect(own.map((e) => e.timestamp)).toEqual(expect.arrayContaining(burst.map((b) => b.Timestamp)));
+    expect(own.every((e) => e.severity === "High" && e.count === undefined)).toBe(true);
+    expect(events.reduce((n, e) => n + (e.count ?? 1), 0)).toBe(289 + burst.length);
+  });
+
+  it("one more request hours later does not hide a burst", () => {
+    const events = parse([...run(20, 5 * MINUTE), request(START + 3 * 60 * MINUTE)]);
+    expect(events).toHaveLength(21);
+    expect(events.some((e) => e.description.includes(STEADY_REPLICATION_MARKER))).toBe(false);
   });
 
   it("copies of one request do not make a run", () => {

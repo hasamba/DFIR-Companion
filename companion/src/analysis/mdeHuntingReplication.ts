@@ -10,7 +10,9 @@
 // attacker on that server, or with its account, asks in the same way, so the row stays High.
 //
 // The test is how many and how long, not an even pace: a real sync server pauses for hours and also
-// asks twice in a second. A burst of many requests in a few minutes keeps its rows. Pure.
+// asks twice in a second. But it was never seen to ask more than 5 times in 10 minutes, and a tool that
+// takes every password asks many times in a row: the requests of such a burst keep their own rows,
+// with their times, also in the middle of a steady series. Pure.
 
 import { STEADY_REPLICATION_MARKER, appendRowNote, carryNoteMark } from "./derivedNote.js";
 import type { MappedEvent } from "./siemImport.js";
@@ -18,6 +20,8 @@ import type { MappedEvent } from "./siemImport.js";
 export { STEADY_REPLICATION_MARKER };
 export const STEADY_REPLICATION_MIN = 20;
 export const STEADY_REPLICATION_SPAN_MS = 2 * 60 * 60_000;
+export const REPLICATION_BURST_MIN = 10;
+export const REPLICATION_BURST_WINDOW_MS = 10 * 60_000;
 export const STEADY_REPLICATION_NOTE =
   "many requests over hours, as a directory sync server makes them; check that this server is one";
 
@@ -27,13 +31,42 @@ export interface ReplicationRequest {
   series: string;
 }
 
-function isSteady(requests: readonly ReplicationRequest[]): boolean {
+/** One request: its time, and every row that is a copy of its record. */
+interface TimedRequest {
+  at: number;
+  rows: MappedEvent[];
+}
+
+function requestsInOrder(group: readonly ReplicationRequest[]): TimedRequest[] {
   // Copies of one record have one key, and are one request.
-  if (new Set(requests.map((r) => r.row.aggKey)).size < STEADY_REPLICATION_MIN) return false;
-  const times = requests.map((r) => Date.parse(r.row.timestamp)).filter(Number.isFinite);
-  const last = times.reduce((a, b) => Math.max(a, b), -Infinity);
-  const first = times.reduce((a, b) => Math.min(a, b), Infinity);
-  return last - first >= STEADY_REPLICATION_SPAN_MS;
+  const byKey = new Map<string, TimedRequest>();
+  for (const { row } of group) {
+    const at = Date.parse(row.timestamp);
+    if (!Number.isFinite(at)) continue; // no time, no place in a time range
+    const known = byKey.get(row.aggKey);
+    if (known) known.rows.push(row);
+    else byKey.set(row.aggKey, { at, rows: [row] });
+  }
+  return [...byKey.values()].sort((a, b) => a.at - b.at);
+}
+
+/** The requests that are not part of a burst: REPLICATION_BURST_MIN of them inside one window. */
+function outsideBursts(requests: readonly TimedRequest[]): TimedRequest[] {
+  let burstUntil = -1; // the last index known to be in a burst
+  const calm: TimedRequest[] = [];
+  requests.forEach((r, i) => {
+    const end = requests[i + REPLICATION_BURST_MIN - 1];
+    if (end && end.at - r.at <= REPLICATION_BURST_WINDOW_MS) burstUntil = i + REPLICATION_BURST_MIN - 1;
+    if (i > burstUntil) calm.push(r);
+  });
+  return calm;
+}
+
+function steadyRows(group: readonly ReplicationRequest[]): MappedEvent[] {
+  const calm = outsideBursts(requestsInOrder(group));
+  if (calm.length < STEADY_REPLICATION_MIN) return [];
+  if (calm[calm.length - 1].at - calm[0].at < STEADY_REPLICATION_SPAN_MS) return [];
+  return calm.flatMap((r) => r.rows);
 }
 
 /** The rows, with one shared key and a note on the requests of each steady series. */
@@ -43,14 +76,12 @@ export function foldSteadyReplication(
 ): MappedEvent[] {
   const bySeries = new Map<string, ReplicationRequest[]>();
   for (const r of requests) {
-    if (!r.row.timestamp) continue; // no time, no place in a time range
     const group = bySeries.get(r.series);
     if (group) group.push(r);
     else bySeries.set(r.series, [r]);
   }
   const folded = new Map<MappedEvent, string>();
-  for (const [series, group] of bySeries)
-    if (isSteady(group)) for (const { row } of group) folded.set(row, series);
+  for (const [series, group] of bySeries) for (const row of steadyRows(group)) folded.set(row, series);
   if (!folded.size) return [...rows];
   return rows.map((row) => {
     const series = folded.get(row);
