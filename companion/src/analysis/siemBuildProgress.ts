@@ -1,4 +1,5 @@
 import { stampSourceArtifactHash } from "./canonicalEvent.js";
+import { azureEventTableRow } from "./azureEventTableRow.js";
 import { boundDnsVariants } from "./dnsRecord.js";
 import { createDnsVariantKeeper } from "./dnsVariantPreGrade.js";
 import { isOsBehaviourCandidateRow, OsBehaviourLedger } from "./osBehaviourRules.js";
@@ -94,7 +95,8 @@ export class WindowsEventBuilder {
     );
   }
 
-  add(record: Row, recordIndex: number): void {
+  add(raw: Row, recordIndex: number): void {
+    const record = azureEventTableRow(raw); // #4120 — parseSiemExport does the same
     this.total++;
     this.tally.begin();
     const host = pickHost(record);

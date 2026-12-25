@@ -7,6 +7,7 @@
 // the record, and synthesis quoted a window that no longer existed. The note must travel with its
 // record, never alone.
 
+import { SETTING_READ_MARKER } from "./derivedNote.js";
 import { SEVERITY_RANK, worstSeverity, type ForensicEvent, type Severity } from "./stateTypes.js";
 
 /** The derived note the build-time cap writes; registered in derivedNote.ts DERIVED_NOTE_NAMES. */
@@ -43,8 +44,9 @@ export function mergedBuildTime(
 
 /**
  * Every derived note across the members (deduplicated, member order), the build-time record the merged
- * row keeps, and the notes it keeps: a build-time note only beside a record. A collector grade is final
- * (#1477), so a collector-graded merge carries no record to restore later.
+ * row keeps, and the notes it keeps: a build-time note only beside a record, a "setting only read" note
+ * only when every member has it. A collector grade is final (#1477), so a collector-graded merge carries
+ * no record to restore later.
  */
 export function mergeDerivedNotes(
   primary: ForensicEvent,
@@ -56,5 +58,10 @@ export function mergeDerivedNotes(
     ...new Set(members.flatMap((e) => Array.from(e.description.matchAll(noteRe), (m) => m[0].trim()))),
   ];
   const buildTime = collectorGraded ? undefined : mergedBuildTime(primary, members);
-  return { buildTime, allNotes, notes: allNotes.filter((n) => buildTime || !isBuildTimeNote(n)) };
+  // "Only read" is true of the merged row when it is true of every member: a write with the same time and
+  // the same clipped text is a different record, and the note would hide it from the tag rule.
+  const onlyRead = members.every((e) => e.description.includes(SETTING_READ_MARKER));
+  const keeps = (n: string): boolean =>
+    (!!buildTime || !isBuildTimeNote(n)) && (onlyRead || !n.startsWith(SETTING_READ_MARKER));
+  return { buildTime, allNotes, notes: allNotes.filter(keeps) };
 }

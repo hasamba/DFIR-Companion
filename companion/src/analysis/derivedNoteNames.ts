@@ -58,6 +58,7 @@ export const DERIVED_NOTE_NAMES: readonly string[] = [
   "CLR usage log",
   "own-child handle",
   "normal OS behaviour",
+  "setting only read", // powershellSettingRead.ts: a Defender setting a pipeline read, not changed
   "transfer tool staged",
   "attack tool store",
   "lab-setup",

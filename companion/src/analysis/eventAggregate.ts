@@ -7,6 +7,7 @@ import {
   type CollectorInfrastructure,
 } from "./collectorDeployment.js";
 import { annotateBenignOsActivity } from "./benignOsActivity.js";
+import { annotateSettingRead } from "./powershellSettingRead.js";
 import { annotateBidiMasquerade } from "./bidiMasquerade.js";
 import { combineMarkings } from "./tlp.js";
 import { carryNoteMark, neutraliseRowNotes } from "./derivedNote.js";
@@ -239,6 +240,7 @@ export function prepareAggregatedRow(
   // recognised for every source at once. Before the floor, so a demoted row is floored as Info.
   annotateCollectorDeployment(row, collector);
   annotateBenignOsActivity(row); // ordinary Windows behaviour with a grader-visible shape (#1593)
+  annotateSettingRead(row); // a security setting PowerShell only read, which a tag rule would raise
   annotateBidiMasquerade(row); // a bidi control in a file/process name: T1036.002, escaped text (#2027)
 }
 

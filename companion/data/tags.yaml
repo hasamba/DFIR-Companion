@@ -2804,6 +2804,10 @@ win_defender_registry_tamper:
     - { field: description, regex: '\\windows defender\b[^\n]*(?:disableantispyware|disableantivirus|disablerealtimemonitoring|exclusions)\b', flags: 'i' }
     - { field: description, regex: '\\windows advanced threat protection\\', flags: 'i' }
     - { field: description, regex: '\\services\\(?:windefend|wdnissvc|wdfilter|wdboot|sense|securityhealthservice|wscsvc|mpssvc)[^\n]*\bstart\b', flags: 'i' }
+  none:
+    # PowerShell 4103 that only read or printed the setting: the importer checked every command it ran.
+    # Text in a record cannot imitate the note (its brackets are replaced on import).
+    - { field: description, contains: ['[setting only read: PowerShell read or printed it'] }
   tags: ['defender-tamper', 'defense-evasion']
   mitre: ['T1562.001']
   severity: High
