@@ -171,6 +171,16 @@ hidden from the list below, and each is a per-case choice remembered like the co
 Whenever a filter — either of these included — is actually hiding something, the panel header switches
 from a plain count to **(N of M findings)**, so a hidden finding is never silently absent.
 
+**How auto-flagged rows are grouped.** Rows share one auto-flagged finding when they are on the same
+host, by the same account, with no quiet stretch longer than 30 minutes, and have the same wording or the
+same specific ATT&CK technique. So one credential dump that left nine different rows is one finding. Its
+title gives the technique, host, account and start time, and its description lists the different actions,
+accounts, targets and outcomes. Rows of two named accounts never share a new finding. The same act on another
+host, or hours later, is a separate finding. Rows with neither a host nor an account are grouped by
+wording only. Findings already in a case keep their rows, ID and title, except that an open one that
+mixed accounts is split. A dismissal covers its own rows and repeats of the same wording in the same
+episode. The same wording hours later, a new wording, or a Critical row opens a new finding.
+
 **Cited AI answers** — supporting events/findings referenced by a finding, a Watson answer, Explain Event,
 or an AI-suggested hunt appear as numbered, clickable citations — click a citation number to jump
 straight to the event or finding it's grounded in. Citations carry through to the exported report.

@@ -77,6 +77,16 @@ const TECHNIQUE_NAMES: Readonly<Record<string, string>> = {
   T1218: "System Binary Proxy Execution",
   "T1218.007": "System Binary Proxy Execution: Msiexec",
   "T1555.003": "Credentials from Password Stores: Credentials from Web Browsers",
+  // ── named in the titles of grouped automatic findings (#4169) ──
+  "T1003.004": "OS Credential Dumping: LSA Secrets",
+  "T1053.005": "Scheduled Task/Job: Scheduled Task",
+  "T1098.001": "Account Manipulation: Additional Cloud Credentials",
+  "T1134.002": "Access Token Manipulation: Create Process with Token",
+  "T1505.003": "Server Software Component: Web Shell",
+  "T1552.005": "Unsecured Credentials: Cloud Instance Metadata API",
+  "T1556.009": "Modify Authentication Process: Conditional Access Policies",
+  T1558: "Steal or Forge Kerberos Tickets",
+  T1649: "Steal or Forge Authentication Certificates",
 };
 
 // One guarded read of the table, shared by both exports below.

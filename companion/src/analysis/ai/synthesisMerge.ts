@@ -282,7 +282,7 @@ export async function foldSynthesisDelta(
 
   // The backfills are restricted to the events synthesis actually considered.
   const eligibleIds = new Set(scopedEvents.map((e) => e.id));
-  const netted = applyBackfills(linked, scopedEvents, eligibleIds, ts, state);
+  const netted = applyBackfills(linked, scopedEvents, eligibleIds, ts, state, markers);
   // #4012: an account Entra rates at risk that no finding above names gets its own lead.
   const leadInput = { scope: input.scope ?? {}, markers, prior: state.findings, timestamp: ts };
   const withRiskLeads = backfillEntraRiskLeads(netted.state, leadInput);
@@ -552,6 +552,7 @@ function applyBackfills(
   eligibleIds: Set<string>,
   ts: string,
   prior: InvestigationState,
+  markers: FalsePositiveMarker[],
 ): { state: InvestigationState; highSeverityBackfillCount: number } {
   // The Defender episode finding first (#964): it links the start row it raised to High, so the
   // generic backfill below does not also mint a confidence-100 finding on it.
@@ -560,11 +561,14 @@ function applyBackfills(
   const priorAutoFindings = new Map(
     prior.findings.filter((f) => f.id.startsWith(AUTO_FINDING_ID_PREFIX)).map((f) => [f.id, f] as const),
   );
+  // One marked false positive is only filtered from view: new rows must not join it unseen (#4169).
+  const live = new Set(applyFalsePositive(prior, markers).findings.map((f) => f.id));
+  const markedIds = new Set([...priorAutoFindings.keys()].filter((id) => !live.has(id)));
   // An echoed f-auto-* id keeps the tags its cited events carry, not the model's (#1684). After the
   // backfill, which links the events it reads as uncovered, and before the script-command pass,
   // which reads those tags as coverage and adds its own onto the f-auto finding.
   const backfilled = rederiveAutoFindingTechniques(
-    backfillHighSeverityFindings(withDefender, eligibleIds, ts, priorAutoFindings),
+    backfillHighSeverityFindings(withDefender, eligibleIds, ts, priorAutoFindings, markedIds),
   );
   const highSeverityBackfillCount = backfilled.findings.length - withDefender.findings.length;
   // Commands in a logged script block that NO finding on the row accounts for (#1531). After the
