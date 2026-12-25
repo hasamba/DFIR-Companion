@@ -78,6 +78,24 @@ function reconcileSetAside(db, markers, version) {
   });
 }
 
+// The moment a row names, as text that sorts in time order (#4126): UTC, no "Z", every digit of the
+// fraction the row carries, so a whole second is a prefix of its own fractions and comes first. It
+// orders times as timeOrder.ts does, which this thread cannot import; superEvictionSpan.test.ts holds
+// the two together. A time with no zone reads as UTC from its text, because timestamp_ms read it in
+// the server's zone. NULL for a row the store holds as undated.
+const SPAN_MINUTE = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][T ][0-9][0-9]:[0-9][0-9]";
+const SPAN_SECOND = SPAN_MINUTE + ":[0-9][0-9]";
+const SPAN_KEY = "CASE WHEN ms IS NULL THEN NULL " +
+  "WHEN ts GLOB '" + SPAN_SECOND + "*' AND substr(ts,20) NOT GLOB '*[^.0-9Z]*' THEN rtrim(replace(ts,' ','T'),'Z') " +
+  "WHEN ts GLOB '" + SPAN_MINUTE + "' THEN replace(ts,' ','T')||':00' " +
+  "WHEN ts GLOB '" + SPAN_SECOND + "*[-+][0-9][0-9]:[0-9][0-9]' THEN " +
+  "strftime('%Y-%m-%dT%H:%M:%S', substr(ts,1,19)||substr(ts,-6))||substr(ts,20,length(ts)-25) " +
+  "ELSE strftime('%Y-%m-%dT%H:%M:%f', ms/1000.0, 'unixepoch') END";
+// An aggregate keeps one value, so the row's own spelling rides behind its key; char(1) sorts below
+// every character of a key.
+const SPAN_END = "(" + SPAN_KEY + ")||char(1)||ts";
+const spanEndText = (end) => (end ? String(end).slice(String(end).indexOf("\u0001") + 1) : "");
+
 // The cap bounds UNPROTECTED rows; every protected row is kept (#958). Runs inside the caller's
 // transaction after anything that adds rows or drops protection, so the store never rests above
 // the cap. NOT EXISTS, not NOT IN: a row with no entity_id must stay evictable, and
@@ -112,7 +130,7 @@ function enforceSuperCap(db, max, holdRowId) {
     // headroom bounds. Summing the ordering flag would have reported an over-headroom loss as
     // ordinary telemetry.
     const doomed =
-      "SELECT e.row_id AS row_id, e.timestamp AS ts, " +
+      "SELECT e.row_id AS row_id, e.timestamp AS ts, e.timestamp_ms AS ms, " +
       "(CASE WHEN EXISTS(SELECT 1 FROM super_set_aside s WHERE s.event_id=e.entity_id) THEN 1 ELSE 0 END) AS member, " +
       "(CASE WHEN e.row_id>=? AND EXISTS(SELECT 1 FROM super_set_aside s WHERE s.event_id=e.entity_id) THEN 1 ELSE 0 END) AS aside " +
       "FROM entities e WHERE e.kind='superTimeline' " +
@@ -121,7 +139,7 @@ function enforceSuperCap(db, max, holdRowId) {
     // Summarized with one aggregate over the same ordered subquery rather than by reading the ids
     // back: a bulk import can evict hundreds of thousands of rows, and none of them is materialized.
     const summary = db.prepare(
-      "SELECT count(*) AS n, coalesce(sum(member),0) AS asides, min(nullif(ts,'')) AS t0, max(nullif(ts,'')) AS t1 " +
+      "SELECT count(*) AS n, coalesce(sum(member),0) AS asides, min(" + SPAN_END + ") AS t0, max(" + SPAN_END + ") AS t1 " +
       "FROM (" + doomed + ") WHERE row_id>?"
     ).get(floorRowId, excess, hold);
     deleted = db.prepare("DELETE FROM entities WHERE row_id IN (SELECT row_id FROM (" + doomed + ") WHERE row_id>?)").run(floorRowId, excess, hold).changes;
@@ -132,8 +150,8 @@ function enforceSuperCap(db, max, holdRowId) {
     evicted = {
       count: deleted,
       setAside: Number(summary.asides || 0),
-      from: summary.t0 ? String(summary.t0) : "",
-      to: summary.t1 ? String(summary.t1) : "",
+      from: spanEndText(summary.t0),
+      to: spanEndText(summary.t1),
     };
     recordSuperEviction(db, evicted);
     if (deleted > 0) stampSuperContent(db);
