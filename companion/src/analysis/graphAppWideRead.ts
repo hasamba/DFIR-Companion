@@ -12,7 +12,7 @@
 //
 // Counted in half-hour buckets, two neighbours at a time, so records may come in any order. Bounded:
 // PLACES_MAX places of one kind per bucket (the row then shows "100+") and HELD_MAX over the import;
-// past the second a row says so. Counts inside one import, as graphBulkRead.ts does. Pure.
+// past the second a row says so. An app is kept only with a place, so HELD_MAX bounds the apps too. Counts inside one import, as graphBulkRead.ts does. Pure.
 
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
@@ -165,7 +165,7 @@ function uncheckedRow(count: number): SiemEvent {
 }
 
 /** A bounded accumulator: requests in any order, from one file or from a stream batch by batch. */
-export function createAppWideReadCounter(): AppWideReadCounter {
+export function createAppWideReadCounter(heldMax: number = HELD_MAX): AppWideReadCounter {
   const apps = new Map<string, App>();
   let held = 0;
   let unchecked = 0;
@@ -184,7 +184,6 @@ export function createAppWideReadCounter(): AppWideReadCounter {
         ips: new Set(),
         buckets: new Map(),
       };
-      apps.set(appKey, app);
       const slot = Math.floor(time / BUCKET_MS);
       const bucket: Bucket = app.buckets.get(slot) ?? {
         places: new Map(),
@@ -194,7 +193,7 @@ export function createAppWideReadCounter(): AppWideReadCounter {
       };
       const key = `${place.kind} ${place.id}`;
       if (!bucket.places.has(key)) {
-        if (held >= HELD_MAX) {
+        if (held >= heldMax) {
           unchecked += 1;
           return;
         }
@@ -205,6 +204,8 @@ export function createAppWideReadCounter(): AppWideReadCounter {
           held += 1;
         }
       }
+      // Only now, with a place held: an app refused by the limit leaves nothing behind (#4127).
+      apps.set(appKey, app);
       app.buckets.set(slot, {
         ...bucket,
         first: Math.min(bucket.first, time),

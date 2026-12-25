@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseGraphActivity } from "../../src/analysis/graphActivityImport.js";
+import { readGraphRequest } from "../../src/analysis/graphActivityRecord.js";
+import { createAppWideReadCounter } from "../../src/analysis/graphAppWideRead.js";
 import { createGraphBulkReadCounter, graphBulkReadSummaries } from "../../src/analysis/graphBulkRead.js";
 import { raiseAppCredentialReads } from "../../src/analysis/entraAppCredentialRead.js";
 import { mergeLoadAlways, mergeTrigger } from "../../src/analysis/mergeIndex.js";
@@ -51,6 +53,23 @@ describe("an app that reads many mailboxes and file stores on its own", () => {
   it("is Low when it reads only mail, or only files: a mail or backup service does this all day", () => {
     expect(wide(five.map((i) => byApp(mail(i), i))).map((e) => e.severity)).toEqual(["Low"]);
     expect(wide(five.map((i) => byApp(site(i), i))).map((e) => e.severity)).toEqual(["Low"]);
+  });
+
+  it("keeps nothing about an app whose reads all came after the limit (#4127)", () => {
+    const counter = createAppWideReadCounter(5);
+    const stored = vi.spyOn(Map.prototype, "set");
+    const note = (row: object) => counter.note(readGraphRequest(row as never));
+    five.forEach((i) => note(byApp(mail(i), i)));
+    five.forEach((i) => note(byApp(mail(i), i, { AppId: person(900 + i) })));
+    note(byApp(mail(0), 6)); // the first app's own place is still followed
+    const kept = stored.mock.calls.map(([key]) => String(key)).filter((key) => key.includes("|"));
+    stored.mockRestore();
+    expect(kept.some((key) => key.endsWith(APP.toLowerCase()))).toBe(true);
+    expect(kept.filter((key) => key.includes(person(900).slice(0, -3)))).toEqual([]);
+    const rows = counter.finish();
+    expect(rows).toHaveLength(2);
+    expect(rows[0].endTimestamp).toBe(at(6));
+    expect(rows[1].description).toContain("5 request(s) were not checked");
   });
 
   it("is one row per app, however many hours it goes on", () => {
