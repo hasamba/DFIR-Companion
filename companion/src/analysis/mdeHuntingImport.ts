@@ -25,6 +25,7 @@ import { ahSignInEvidence, ahSignInIdentity, mapAhSignIn } from "./mdeHuntingSig
 import { sprayPatternRows, SPRAY_PATTERNS_MAX, type SprayCandidate } from "./passwordSprayFanout.js";
 import { boundedAggKey } from "./aggKey.js";
 import { tellApart } from "./mdeHuntingDistinct.js";
+import { foldSteadyReplication, type ReplicationRequest } from "./mdeHuntingReplication.js";
 import { createServerCommandBurst, markRepeats, withBursts } from "./serverCommandBurst.js";
 import type { StoredAuthObservation } from "./authObservationStore.js";
 import { mapEmailTables, type EmailTableRow } from "./mdeHuntingEmail.js";
@@ -316,18 +317,20 @@ interface GradeRule {
   mitre: string[];
 }
 
+// DCSync: replication requested by a device that is not the replication destination.
+const DCSYNC_RULE: GradeRule = {
+  match: (v) =>
+    REPLICATION_ACTION_RE.test(v.action) &&
+    !!v.device &&
+    !!v.destDevice &&
+    v.device.toLowerCase() !== v.destDevice.toLowerCase(),
+  severity: "High",
+  mitre: ["T1003.006"],
+};
+
 // Ordered; first match wins.
 const GRADE_RULES: readonly GradeRule[] = [
-  {
-    // DCSync: replication requested by a device that is not the replication destination.
-    match: (v) =>
-      REPLICATION_ACTION_RE.test(v.action) &&
-      !!v.device &&
-      !!v.destDevice &&
-      v.device.toLowerCase() !== v.destDevice.toLowerCase(),
-    severity: "High",
-    mitre: ["T1003.006"],
-  },
+  DCSYNC_RULE,
   {
     // AD FS DKM key read: the container holding the key that decrypts the token-signing cert.
     match: (v) => LDAP_ACTION_RE.test(v.action) && ADFS_DKM_DN_RE.test(v.dn),
@@ -432,7 +435,12 @@ function rowLeftUndated(raw: string, rows: readonly { timestamp: string }[]): bo
   return raw.trim() === "" ? rows.some((r) => r.timestamp === "") : recordLeftUndated(raw, rows);
 }
 
-function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorder): MappedEvent {
+function mapRow(
+  row: Row,
+  sink: Map<string, SiemIoc>,
+  replication: ReplicationRequest[],
+  debug?: ImportDebugRecorder,
+): MappedEvent {
   const af = parseAdditionalFields(readField(row, "AdditionalFields"));
   const view: RowView = {
     action: str(row, "ActionType"),
@@ -454,7 +462,17 @@ function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorde
   const keyTime = normalizeTime(time);
   const timestamp = normalizeTimeOrEmpty(time);
   if (leftUndated(time, timestamp)) debug?.observed("empty_timestamp");
-  return {
+  // Time is part of the key: only exact duplicate rows collapse. Two replication requests minutes
+  // apart are two DCSync attempts, not one event with a count; only the all-day requests of a sync
+  // server are (#4140, mdeHuntingReplication.ts). The process, object and threat are part of it
+  // too (#3707): two same-second rows about different files are two pieces of evidence. So is the
+  // command line (#4109): last, as the unbounded part, and in its own case, which Linux tells apart.
+  const keyAt = (when: string): string =>
+    boundedAggKey(
+      `mde|${when}|${view.action}|${view.device}|${proc.processName}|${proc.path}|${proc.threat}|${view.destDevice}|${actor}|${who.target}|${view.dn}|${view.filter}|${ip}|`.toLowerCase() +
+        proc.commandLine,
+    );
+  const mapped: MappedEvent = {
     timestamp,
     description: describe(row, view, proc, who, ip),
     severity,
@@ -467,16 +485,11 @@ function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorde
     ...(proc.path ? { path: proc.path } : {}),
     ...(proc.detail ? { message: proc.detail } : {}),
     ...(sha256 && /^[0-9a-f]{64}$/.test(sha256) ? { sha256 } : {}),
-    // Time is part of the key: only exact duplicate rows collapse. Two replication requests minutes
-    // apart are two DCSync attempts, not one event with a count. The process, object and threat are
-    // too (#3707): two same-second rows about different files are two pieces of evidence. So is the
-    // command line (#4109): last, as the unbounded part, and in its own case, which Linux tells apart.
-    aggKey: boundedAggKey(
-      `mde|${keyTime}|${view.action}|${view.device}|${proc.processName}|${proc.path}|${proc.threat}|${view.destDevice}|${actor}|${who.target}|${view.dn}|${view.filter}|${ip}|`.toLowerCase() +
-        proc.commandLine,
-    ),
+    aggKey: keyAt(keyTime),
     sources: [MDE_HUNTING_SOURCE],
   };
+  if (DCSYNC_RULE.match(view)) replication.push({ row: mapped, series: keyAt("steady") });
+  return mapped;
 }
 
 export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {}): MdeHuntingParseResult {
@@ -502,6 +515,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
 
   const iocSink = new Map<string, SiemIoc>();
   const mapped: MappedEvent[] = [];
+  const replication: ReplicationRequest[] = [];
   const sprayCandidates: SprayCandidate[] = [];
   const signInObservations: MdeHuntingParseResult["signInObservations"] = [];
   const sharedSignIns: MdeHuntingParseResult["sharedSignIns"] = [];
@@ -518,7 +532,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
       return;
     }
     if (isActionRow(raw)) {
-      const row = mapRow(raw, iocSink, opts.debug);
+      const row = mapRow(raw, iocSink, replication, opts.debug);
       if (leftUndated(rowTime(raw), row.timestamp)) undatedTimes++;
       if (isProcessCreation(str(raw, "ActionType"))) burst.note(row, index);
       mapped.push(row);
@@ -557,7 +571,8 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
   });
   mapped.push(...mapEmailTables(email.email, email.emailurl, email.emailattachment, iocSink));
 
-  const { events, groups } = aggregateEvents(markRepeats(tellApart(mapped), burst), {
+  const rows = foldSteadyReplication(markRepeats(tellApart(mapped), burst), replication);
+  const { events, groups } = aggregateEvents(rows, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),

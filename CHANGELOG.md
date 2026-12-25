@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Defender settings that PowerShell only read** — the Defender tampering rule no longer grades a PowerShell pipeline (event 4103) High when every command in it only reads or prints; writes, unknown commands and reads of the exclusion list stay High
 - **Windows' own per-user services** — the clipboard, Bluetooth, notification and other services Windows copies at a logon are Info instead of Medium service installs (event 4697); an install that differs in name, program, type or installer keeps its grade
+- **Replication requests of a directory sync server** — the all-day requests of one server in a Defender export are one High row with a count and a time range, so a real DCSync stands out (closes #4140)
 - **Fewer repeats under a command burst** — of the single commands a database server ran inside a burst, the first five stay Medium and the rest are Low; the burst row says when commands scanned the network
 
 ### Fixed
