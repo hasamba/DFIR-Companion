@@ -48,12 +48,12 @@ import { tradecraftSignal, scriptBlockSignal, STRONG_CMD, SUSP_CMD } from "./tra
 import { decodeDefenderEvent, defenderDescription } from "./defenderEvents.js";
 import { commandCandidates } from "./commandNormalize.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
-import { windowsShapeEvent, windowsShapeOverlay } from "./windowsRecordShape.js";
+import { windowsEventDef, windowsShapeEvent, windowsShapeOverlay } from "./windowsRecordShape.js";
 import { streamOverlay } from "./ntfsStreams.js";
 import { boundDnsVariants } from "./dnsRecord.js";
 import { createDnsVariantKeeper } from "./dnsVariantPreGrade.js";
 import { mergeRowIocsHoldingDns, runWindowsDnsConnJoin, type HeldDnsIocs } from "./siemDnsConnJoin.js";
-import { WIN_EVENTS, channelTable, windowsDnsOverlay, type WinEventDef } from "./winEventTables.js";
+import { WIN_EVENTS, windowsDnsOverlay, type WinEventDef } from "./winEventTables.js";
 export { WIN_EVENTS, type WinEventDef };
 import { processGuid, processOverlay } from "./processAccess.js";
 import { aggregateEvents, maxEventsDefault } from "./eventAggregate.js";
@@ -673,7 +673,7 @@ export function mapWindows(
   // behind the 600-char description.
   const rawMessage = firstStr(rec, ["message", "Message"]).trim();
   const def: WinEventDef = defender?.def ??
-    channelTable(channel)[eid] ?? {
+    windowsEventDef(channel, eid, rec) ?? {
       label: oneLine(rawMessage.split(/[\r\n]/)[0] || `Event ${eid}`).slice(0, 120),
       severity: "Info",
     };
@@ -895,8 +895,8 @@ export function mapWindows(
                 : def.kind === "dns"
                   ? "query"
                   : (defender?.eventType ?? def.fileAction ?? def.kind ?? "event"),
-      ...(roles.event?.outcome
-        ? { outcome: roles.event.outcome }
+      ...((def.outcome ?? roles.event?.outcome)
+        ? { outcome: def.outcome ?? roles.event?.outcome }
         : isLogon
           ? { outcome: eid === 4624 ? "success" : "failed" }
           : pa
@@ -1084,7 +1084,7 @@ export function mapWindows(
     // srv-a stay one host); a host-less export keys on "". pid keeps process creations distinct; a
     // Sysmon 15 stream carries its exact path's digest and the host file's hash (ntfsStreams.ts).
     aggKey:
-      `win|${host}|${channel}|${eid}|${accts.join(",")}${isSysmon && accountName ? `|u=${accountName}` : ""}|${pa ? "" : subject}${pid !== undefined ? `|pid=${pid}` : ""}${defender ? `|${defender.identity}` : ""}${ads?.identity ?? ""}${pa?.identity ?? ""}${dq?.identity ?? ""}${regWriteIdentity(channel, eid, ed)}${objectAccessIdentity(channel, eid, ed, normalizedTimestamp)}`.toLowerCase(),
+      `win|${host}|${channel}|${eid}|${accts.join(",")}${isSysmon && accountName ? `|u=${accountName}` : ""}|${pa ? "" : subject}${pid !== undefined ? `|pid=${pid}` : ""}${defender ? `|${defender.identity}` : ""}${ads?.identity ?? ""}${pa?.identity ?? ""}${dq?.identity ?? ""}${regWriteIdentity(channel, eid, ed)}${objectAccessIdentity(channel, eid, ed, normalizedTimestamp)}${def.outcome ? `|${def.outcome}` : ""}`.toLowerCase(),
     ...(sha256 ? { sha256 } : {}),
     ...(md5 ? { md5 } : {}),
     ...(imagePath ? { path: imagePath } : regWritePath(channel, eid, ed)), // 4657: the written key (#1670)

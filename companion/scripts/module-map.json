@@ -803,6 +803,7 @@
     "windowsSessionLogon.ts": "analysis/ingest",
     "powershellSettingRead.ts": "analysis/ingest",
     "windowsRecordShape.ts": "analysis/ingest",
+    "windowsShareAccess.ts": "analysis/ingest",
     "persistenceGenerationComparator.ts": "analysis/workflow",
     "mobileBackupGenerationStore.ts": "analysis/workflow",
     "mobileAppPresenceComparator.ts": "analysis/workflow",

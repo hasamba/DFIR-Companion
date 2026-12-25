@@ -233,6 +233,7 @@ function toFlatRecord(event: Row): { rec: Row; host: string } {
   const rec: Row = {
     event_id: getCI(sys, "EventID"), // mapWindows unwraps a {#text} form
     channel,
+    Keywords: getCI(sys, "Keywords"), // the audit success / failure mark (#4152)
     // The record's own number, carried through so mapWindows can mint the cross-parser record
     // identity (#688) — without it, the same Security.evtx read by Chainsaw and by Hayabusa
     // produced two unrelatable timeline rows for one Windows record.

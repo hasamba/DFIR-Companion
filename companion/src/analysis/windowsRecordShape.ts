@@ -6,6 +6,8 @@ import { settingReadEvent } from "./powershellSettingRead.js";
 import type { Severity } from "./stateTypes.js";
 import { isWindowsSessionLogon, windowsSessionLogonEvent } from "./windowsSessionLogon.js";
 
+export { windowsEventDef } from "./windowsShareAccess.js";
+
 /**
  * What a record that changes accounts or services, or uses explicit credentials, is worth. Null: as
  * graded. `mitre` only when it changes: Windows signing in its own account is no use of an account.

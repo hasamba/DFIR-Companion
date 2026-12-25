@@ -20,6 +20,7 @@ export interface WinEventDef {
   kind?: "process" | "network" | "dns" | "procaccess" | "file" | "service" | "stream" | "thread" | "tamper";
   /** For `kind: "file"`: what the record says happened to the file it names (its TargetFilename). */
   fileAction?: "create" | "delete";
+  outcome?: "success" | "failed"; // what the record's own audit mark says (windowsShareAccess.ts)
   dns?: DnsEventSchema; // the DNS fields THIS event defines (dnsRecord.ts)
 }
 

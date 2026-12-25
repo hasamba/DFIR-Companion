@@ -284,7 +284,8 @@ function readUse(e: ForensicEvent): UseReading | null {
     ...(c.authentication?.logonType !== undefined ? { logonType: c.authentication.logonType } : {}),
     ...(c.network?.source?.address ? { sourceAddress: c.network.source.address } : {}),
     ...(detail ? { detail } : {}),
-    failed: ev.outcome === "failed",
+    // A refused share access (#4152) is still the account in use: it signed in and tried a share.
+    failed: ev.outcome === "failed" && kind !== "share-access",
   };
 }
 

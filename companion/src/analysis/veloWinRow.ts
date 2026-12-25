@@ -52,6 +52,7 @@ export function winRowToFlat(row: Row): { rec: Row; host: string } | null {
       rec: {
         event_id: eid,
         channel,
+        Keywords: getCI(sys, "Keywords"), // the audit success / failure mark (#4152)
         event_data: isObject(edRaw) ? edRaw : {},
         "@timestamp": vrTime(getCI(sys, "TimeCreated")),
         message,
@@ -70,6 +71,7 @@ export function winRowToFlat(row: Row): { rec: Row; host: string } | null {
     rec: {
       event_id: eidFlat,
       channel: str(getCI(row, "Channel")),
+      Keywords: getCI(row, "Keywords"), // the audit success / failure mark (#4152)
       event_data: isObject(edRaw) ? edRaw : {},
       "@timestamp": pickTime(row),
       message: str(getCI(row, "Message")),

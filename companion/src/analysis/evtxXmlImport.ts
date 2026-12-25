@@ -79,6 +79,7 @@ export function parseEventBlock(block: string): Row | undefined {
     Provider: provider,
     Computer: elText(sys, "Computer"),
     Level: elText(sys, "Level"),
+    Keywords: elText(sys, "Keywords"), // the audit success / failure mark (#4152)
     EventRecordID: elText(sys, "EventRecordID"),
     ExecutionProcessID: attr(sys, "Execution", "ProcessID"), // the PowerShell session key (#2078)
     "@timestamp": attr(sys, "TimeCreated", "SystemTime"),

@@ -2140,8 +2140,8 @@ by bit: `0x1` is *ReadData or ListDirectory* — the same bit for a file read an
 and the record cannot tell which. It becomes a **data read** only when the object is evidenced as
 a file at that time by the case's own file rows (a create / write, an MFT or listing row, with no
 delete between). Writes, deletes, metadata and attribute rights are read as what they are. A 4656
-is a *handle request*, never an access; a 5145 is a share object check; a Key object is not a
-document.
+is a *handle request*, never an access; a 5145 is a share object check, and it can be a denied one;
+a Key object is not a document.
 
 **Candidates, never established.** No object-access record carries a stable process or session
 id. The **process instance** is a candidate when exactly one process-start row on the host has

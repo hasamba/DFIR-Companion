@@ -473,6 +473,20 @@ describe("kerberoastChain — stages over exact identity", () => {
       ["u2", "available", true],
     ]);
   });
+  it("#4152: a refused share access after the request is still a use, and no failed logon", () => {
+    const refused = ev({
+      id: "u1",
+      timestamp: at(12),
+      asset: "FS01",
+      ...canon({
+        event: { category: "network", type: "share-access", outcome: "failed" },
+        actor: { kind: "account", name: "CORP\\svc_sql", domain: "CORP" },
+      }),
+    });
+    const a = kerberoastChain(stateOf([tgs("svc_sql", at(10), { id: "t1" }), refused]), NOW).accounts[0];
+    expect(a.uses.map((u) => [u.eventId, u.kind])).toEqual([["u1", "share-access"]]);
+    expect(a.failedLogonsAfter).toBe(0);
+  });
   it("Codex code round 1: identity is checked before the quota — thousands of OTHER\\svc_sql rows never hide the CORP\\svc_sql use; account cap applied before analysis", () => {
     const noise = Array.from({ length: USE_ROWS_PER_ACCOUNT_MAX + 5 }, (_, i) =>
       logon("OTHER\\svc_sql", "FS01", at(12 + i / 100000), { id: `n${i}` }),
