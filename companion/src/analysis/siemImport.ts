@@ -71,6 +71,7 @@ export { firstStr, getCI, getPath, isObject, str };
 import { createSiemDebugTally } from "./siemImportDebug.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { evtxRecordIdentity } from "./evtxRecordId.js";
+import { azureEventTableRow } from "./azureEventTableRow.js";
 import { LOLBINS, NOISY_LOLBINS, SUSP_PATH } from "./winProcessBaseline.js";
 import { extractDomains, TEXT_DOMAIN_SKIP_RE, TEXT_FILE_EXT_RE, hasPlausibleTld } from "./textDomains.js";
 import { trimSentencePunctuation } from "../ingest/textUriTrim.js";
@@ -1374,10 +1375,9 @@ function detectVendor(rec: Row): string | undefined {
 
 // ───────────────────────────── top-level parse ─────────────────────────────
 
-// Map a flat array of already-extracted records to the SIEM result (Windows per-EID mapping,
-// generic field auto-detection fallback, aggregation + caps). Shared by parseSiemExport (which
-// unwraps JSON/NDJSON containers first) and the Windows-Event-XML importer (which parses the XML
-// envelope to the same record shape) so both produce an identical SiemParseResult. Pure.
+// Map already-extracted records to the SIEM result (Windows per-EID mapping, generic fallback,
+// aggregation + caps). parseSiemExport unwraps the JSON / NDJSON container first; siemBuildProgress.ts
+// is the incremental twin (Windows Event XML, files read from disk). Pure.
 export function buildSiemResult(
   records: Row[],
   format: string,
@@ -1440,5 +1440,5 @@ export function buildSiemResult(
 
 export function parseSiemExport(text: string, opts: SiemImportOptions = {}): SiemParseResult {
   const { records, format } = extractRecords(text);
-  return buildSiemResult(records, format, opts, text);
+  return buildSiemResult(records.map(azureEventTableRow), format, opts, text);
 }

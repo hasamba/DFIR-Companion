@@ -796,6 +796,7 @@
     "containmentLoad.ts": "analysis/workflow",
     "containmentStore.ts": "analysis/workflow",
     "collectionGenerationStore.ts": "analysis/workflow",
+    "azureEventTableRow.ts": "analysis/ingest",
     "perUserServiceInstall.ts": "analysis/ingest",
     "powershellSettingRead.ts": "analysis/ingest",
     "windowsRecordShape.ts": "analysis/ingest",
