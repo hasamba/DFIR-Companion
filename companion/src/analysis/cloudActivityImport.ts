@@ -16,7 +16,7 @@
 import type { Severity } from "./stateTypes.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { azureCallOf } from "./azureCall.js";
-import { createAzureCallFold } from "./azureCallFold.js";
+import { planAzureCalls } from "./azureCallFold.js";
 import { gcpRows } from "./gcpRow.js";
 import { show as neutral } from "./gcpIdentity.js";
 import { matchGcpRule } from "./gcpSeverityRules.js";
@@ -695,10 +695,8 @@ function parseActivityRecords(
   }
 
   // One row per Run Command call (#4136), as the streamed import's output budget does.
-  const calls = createAzureCallFold();
-  const rowsIn =
-    opts.aggregate === false ? mapped : mapped.map((m) => ({ ...m, aggKey: calls.groupKey(m) ?? m.aggKey }));
-  const aggregated = aggregateEvents(rowsIn, {
+  const calls = planAzureCalls(opts.aggregate === false ? [] : mapped);
+  const aggregated = aggregateEvents(opts.aggregate === false ? mapped : calls.rows, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),

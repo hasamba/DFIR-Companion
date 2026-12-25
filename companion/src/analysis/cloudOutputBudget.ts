@@ -27,7 +27,7 @@
 
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import type { MappedEvent, SiemEvent } from "./siemImport.js";
-import { createAzureCallFold } from "./azureCallFold.js";
+import { isCallStage, planAzureCalls } from "./azureCallFold.js";
 import { createEventAggregator, type AggregateProvenance, type EventAggregator } from "./eventAggregate.js";
 import {
   AGGREGATE_GROUPS_MAX,
@@ -126,7 +126,8 @@ export function createOutputBudget(opts: {
     maxEvents: Infinity,
     provenance: opts.provenance,
   });
-  const calls = createAzureCallFold();
+  // Held until every row is seen, which is when the stages of a call can be told apart (#4136).
+  const callRows: MappedEvent[] = [];
   const callAgg = createEventAggregator({
     aggregate: true,
     maxEvents: Infinity,
@@ -289,8 +290,7 @@ export function createOutputBudget(opts: {
       if (sev === "Critical" || sev === "High") {
         if (sev === "Critical") d.individual.critical++;
         else d.individual.high++;
-        const callKey = calls.groupKey(row);
-        if (callKey) callAgg.add({ ...row, aggKey: callKey });
+        if (isCallStage(row)) callRows.push(row);
         else individualAgg.add(row);
         return "forensic";
       }
@@ -299,10 +299,12 @@ export function createOutputBudget(opts: {
     },
     finish() {
       // Each aggregator sorts most-severe first; mediumAgg holds only Medium. Ids are given in this order.
+      const calls = planAzureCalls(callRows);
+      calls.rows.forEach((row) => callAgg.add(row));
       const severe = [...individualAgg.finish().events, ...callAgg.finish().events.map(calls.describe)];
       severe.sort((x, y) => SEVERITY_RANK[x.severity] - SEVERITY_RANK[y.severity]);
       const individual = [...severe, ...mediumAgg.finish().events];
-      d.callStagesJoined = calls.joined();
+      d.callStagesJoined = calls.joined;
       const aggregates = aggregateAgg.finish().events.map((e) => {
         const failed = failedReadGroups.get(e.aggKey ?? "");
         return failed

@@ -111,6 +111,35 @@ describe.each(PATHS)("one row per Azure command: %s", (_name, run) => {
     }
   });
 
+  it("overlapping commands under one id stay one row per record, with nothing guessed", () => {
+    const [a, , doneA] = call("same", "10:00:00.1", "10:09:00.1");
+    const [b, , failedB] = call("same", "10:01:00.1", "10:05:00.1", "Failed");
+    const records = [a, b, failedB, doneA];
+    for (const list of [records, [...records].reverse(), [b, doneA, a, failedB]]) {
+      const rows = run(list);
+      expect(rows).toHaveLength(4);
+      for (const e of rows) expect(e.description).not.toContain("[Azure command:");
+      expect(rows.filter((e) => e.description.includes("[Failed]"))).toHaveLength(1);
+    }
+  });
+
+  it("an unfinished or canceled command counts as neither success nor failure", () => {
+    const [started] = call("call-1");
+    expect(run([started])[0].canonical?.event.outcome).toBe("unknown");
+    const [e] = run(call("call-1", "10:00:00.1", "10:00:33.3", "Canceled"));
+    expect(e.description).toContain("[Azure command: Canceled, took 33 s]");
+    expect(e.canonical?.event.outcome).toBe("unknown");
+  });
+
+  it("many commands under one id are read quickly", () => {
+    const records = Array.from({ length: 6000 }, (_, i) =>
+      rec("Started", new Date(i * 1000).toISOString().slice(11, 23), { correlationId: "same" }),
+    );
+    const start = performance.now();
+    run(records);
+    expect(performance.now() - start).toBeLessThan(8000);
+  });
+
   it("says when the result or the start is not in the file", () => {
     const [started, , done] = call("call-1");
     expect(run([started])[0].description).toContain("[Azure command: Started, no result in this file]");
@@ -157,9 +186,63 @@ describe("what the joined row keeps", () => {
     for (const m of mapped ?? []) budget.route(m, { rule: "op", actor: "a", ip: "" });
     const { individual, disclosure } = budget.finish();
     expect(individual[0].sourceRecords?.count).toBe(3);
-    expect(members).toEqual(identities.map((i) => i.key));
+    expect([...members].sort()).toEqual(identities.map((i) => i.key).sort());
     expect(disclosure.callStagesJoined).toBe(2);
     expect(disclosure.individual.high).toBe(3);
+  });
+
+  it("keeps the importer's own key, which links addresses to rows", () => {
+    const records = call("call-1");
+    const { mapped } = parseCloudActivity("", { records, rowsOnly: true });
+    expect(mapped?.map((m) => m.aggKey)).toContain(streamed(records).individual[0].aggKey);
+  });
+
+  it("stages a detection rule matched differently stay apart, so no match is lost", () => {
+    const { mapped } = parseCloudActivity("", { records: call("call-1"), rowsOnly: true });
+    const budget = createOutputBudget({ budgets: defaultBudgets(0) });
+    (mapped ?? []).forEach((m, i) =>
+      budget.route(i === 0 ? { ...m, aggKey: `${m.aggKey}|sigma:rule-1` } : m, {
+        rule: "op",
+        actor: "a",
+        ip: "",
+      }),
+    );
+    const rows = budget.finish().individual;
+    expect(rows).toHaveLength(3);
+    for (const e of rows) expect(e.description).not.toContain("[Azure command:");
+  });
+
+  it("the record a rule graded higher keeps its words and grade", () => {
+    const { mapped } = parseCloudActivity("", {
+      records: call("call-1", "10:00:00.1", "10:00:33.3", "Failed"),
+      rowsOnly: true,
+    });
+    const budget = createOutputBudget({ budgets: defaultBudgets(0) });
+    (mapped ?? []).forEach((m, i) =>
+      budget.route(i === 2 ? { ...m, severity: "Critical", description: "raised words" } : m, {
+        rule: "op",
+        actor: "a",
+        ip: "",
+      }),
+    );
+    const [e, ...rest] = budget.finish().individual;
+    expect(rest).toHaveLength(0);
+    expect(e.severity).toBe("Critical");
+    expect(e.description).toContain("raised words");
+  });
+
+  it("records with a conflicting id, and overlapping calls, keep a row and a key each", () => {
+    const route = (over: object, records: Records) => {
+      const { mapped } = parseCloudActivity("", { records, rowsOnly: true });
+      const budget = createOutputBudget({ budgets: defaultBudgets(0) });
+      for (const m of mapped ?? []) budget.route({ ...m, ...over }, { rule: "op", actor: "a", ip: "" });
+      return { rows: budget.finish().individual, keys: (mapped ?? []).map((m) => m.aggKey) };
+    };
+    const conflict = route({ recordConflict: true }, call("call-1"));
+    expect(conflict.rows).toHaveLength(3);
+    const twoStarts = route({}, [rec("Started", "10:00:00.1"), rec("Started", "10:00:05.1")]);
+    expect(twoStarts.rows).toHaveLength(2);
+    for (const e of twoStarts.rows) expect(twoStarts.keys).toContain(e.aggKey);
   });
 
   it("counts every record as kept", () => {
