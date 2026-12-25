@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Event numbers of other Windows logs** — event 1102 of the Remote Desktop client, or 104 of the Task Scheduler, is no longer shown as a cleared log (High); only the Security and System logs use those meanings (closes #4133)
 - **Time span of rows the cap dropped** — the import card's span covers every dropped row when some times have a fraction of a second or a UTC offset and others do not (closes #4126)
 - **New secret on an application** — the check for a sign-in with a new secret also works when the secret was added to the application itself and the sign-in names no key
+- **Windows' own display logons** — the "explicit credentials" logons (4648) Windows makes for its UMFD and DWM accounts are Info instead of Medium (closes #4141)
 - **Windows Security logs exported from Azure** — sign-ins, process starts and other rows of the SecurityEvent table show their account, program, command line and address, instead of joining into a few blank events; expect more events from this table (closes #4119)
 - **File name in object access rows** — Windows events 4663 and 4656 now name the file that was opened
 - **Windows event log saved as XML** — the field after an empty field is no longer lost
