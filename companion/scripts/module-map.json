@@ -796,6 +796,7 @@
     "containmentLoad.ts": "analysis/workflow",
     "containmentStore.ts": "analysis/workflow",
     "collectionGenerationStore.ts": "analysis/workflow",
+    "azureEventTableRow.ts": "analysis/ingest",
     "perUserServiceInstall.ts": "analysis/ingest",
     "persistenceGenerationComparator.ts": "analysis/workflow",
     "mobileBackupGenerationStore.ts": "analysis/workflow",
