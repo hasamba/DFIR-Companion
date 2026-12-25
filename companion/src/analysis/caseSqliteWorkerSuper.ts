@@ -88,8 +88,10 @@ const SPAN_SECOND = SPAN_MINUTE + ":[0-9][0-9]";
 const SPAN_KEY = "CASE WHEN ms IS NULL THEN NULL " +
   "WHEN ts GLOB '" + SPAN_SECOND + "*' AND substr(ts,20) NOT GLOB '*[^.0-9Z]*' THEN rtrim(replace(ts,' ','T'),'Z') " +
   "WHEN ts GLOB '" + SPAN_MINUTE + "' THEN replace(ts,' ','T')||':00' " +
-  "WHEN ts GLOB '" + SPAN_SECOND + "*[-+][0-9][0-9]:[0-9][0-9]' THEN " +
-  "strftime('%Y-%m-%dT%H:%M:%S', substr(ts,1,19)||substr(ts,-6))||substr(ts,20,length(ts)-25) " +
+  // An offset in any spelling (+02:00, +0200): the stored moment's whole second, then the row's own digits.
+  "WHEN ts GLOB '" + SPAN_SECOND + "*[-+][0-9][0-9]*' THEN " +
+  "strftime('%Y-%m-%dT%H:%M:%S', (ms-((ms%1000)+1000)%1000)/1000, 'unixepoch')||" +
+  "rtrim(substr(ts,20,instr(replace(substr(ts,20),'-','+'),'+')-1)) " +
   "ELSE strftime('%Y-%m-%dT%H:%M:%f', ms/1000.0, 'unixepoch') END";
 // An aggregate keeps one value, so the row's own spelling rides behind its key; char(1) sorts below
 // every character of a key.
