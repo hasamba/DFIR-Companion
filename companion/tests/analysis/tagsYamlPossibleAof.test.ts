@@ -90,6 +90,22 @@ describe("the possible-aof label", () => {
     expect(p?.severity).toBeUndefined();
   });
 
+  it("is on a burst of commands inside containers", () => {
+    const burst = createServerCommandBurst({ importer: "windows-event" });
+    for (let i = 0; i < 12; i += 1)
+      burst.note(
+        {
+          timestamp: at(i),
+          asset: "node-01",
+          parentName: "runc",
+          processName: ["id", "cat", "ls"][i % 3],
+          commandLine: `${["id", "cat", "ls"][i % 3]} ${i}`,
+        } as never,
+        i,
+      );
+    expect(labels(mapped(burst.rows()[0]))).toContain(LABEL);
+  });
+
   it("is on a database server that opens a shell", () => {
     const row = { description: "x", parentName: "postgres", processName: "sh", commandLine: "sh -c 'id'" };
     expect(labels(row)).toContain(LABEL);

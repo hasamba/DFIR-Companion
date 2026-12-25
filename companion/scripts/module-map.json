@@ -1054,6 +1054,7 @@
     "osqueryImport.ts": "analysis/ingest",
     "passwordSprayFanout.ts": "analysis/ingest",
     "serverCommandBurst.ts": "analysis/ingest",
+    "containerCommands.ts": "analysis/ingest",
     "pesieveImport.ts": "analysis/ingest",
     "persistenceSniperImport.ts": "analysis/ingest",
     "persistenceStockOs.ts": "analysis/ingest",

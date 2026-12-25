@@ -502,9 +502,9 @@ possible_aof_aws_sweep:
   view: 'Possible AI-agent attack'
 
 possible_aof_command_burst:
-  description: Burst of different commands under one web or database server that may come from an attacking AI agent
+  description: Burst of different commands under one web or database server, or inside containers, that may come from an attacking AI agent
   all:
-    - { field: description, regex: '^Command burst: \d+ different commands started under (?:web|database) server ' }
+    - { field: description, regex: '^Command burst: \d+ different commands started (?:under (?:web|database) server|inside containers) ' }
     - { field: mitreTechniques, equals: 'T1059' }
   tags: ['possible-aof']
   view: 'Possible AI-agent attack'
