@@ -16,11 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Domain password set with `net user`** — setting the password of a domain account from the command line is Medium
 - **Secrets shown in a PowerShell transcript** — a list of the files Windows keeps saved passwords in is Medium, and the private key of a Kubernetes login file is High
+- **Command burst inside containers** — many different commands run inside the containers of one node within minutes become one High event, labelled `possible-aof`; container starts and health checks do not count
 
 ### Changed
 - **Fewer repeats under a command burst** — of the single commands a database server ran inside a burst, the first five stay Medium and the rest are Low; the burst row says when commands scanned the network
 
 ### Fixed
+- **Windows Security logs exported from Azure** — sign-ins, process starts and other rows of the SecurityEvent table show their account, program, command line and address, instead of joining into a few blank events; expect more events from this table (closes #4119)
+- **File name in object access rows** — Windows events 4663 and 4656 now name the file that was opened
+- **Windows event log saved as XML** — the field after an empty field is no longer lost
+- **Who changed an account, in Defender rows** — a password reset or other account change now names the account that was changed and the account that did it, instead of showing the changed one as the one who acted (closes #4118)
 - **THOR findings keep their first time** — a repeated finding whose lines use different time zones or fractions of a second now starts and ends at the right moments (closes #4116)
 - **Event that ended before it started** — start and end of an event built from several records now follow the real time when some records hold fractions of a second and others do not (closes #4113)
 - **Repeated program launches in a Defender export** — the same program run again later, or by another user, stays its own event in the forensic timeline instead of joining the first one (closes #4112)
