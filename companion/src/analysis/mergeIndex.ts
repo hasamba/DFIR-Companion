@@ -127,6 +127,7 @@ const INERT_NOTES = new Set([
   "own-child handle",
   "normal OS behaviour",
   "setting only read", // powershellSettingRead: written by the import seam, no chain pass reads it
+  "steady replication", // mdeHuntingReplication (#4140): written at import, no chain pass reads it
   "transfer tool staged", // transferToolStaging: its rows are LOAD rows, read on every merge
   "attack tool store", // toolStoreFolder: its rows are LOAD rows, read on every merge
   "look-alike account", // lookalikeCaseAccount: written by the import settle, no chain pass reads it

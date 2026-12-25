@@ -98,6 +98,9 @@ export function removeLayerNote(description: string, marker: string, note: strin
 /** A security setting a PowerShell pipeline only read (powershellSettingRead.ts); a merge reads it too. */
 export const SETTING_READ_MARKER = "[setting only read:";
 
+/** The all-day replication requests of one server, as one row (mdeHuntingReplication.ts, #4140). */
+export const STEADY_REPLICATION_MARKER = "[steady replication:";
+
 /** A derived sign-in row's "its evidence no longer supports it" note (patternRowSupport.ts, #4048). */
 export const LATER_EVIDENCE_MARKER = "[later evidence:";
 const ANY_LATER_EVIDENCE_NOTE = / ?\[later evidence: [^[\]]*\]/g;
