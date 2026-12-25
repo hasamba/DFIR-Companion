@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Fewer repeats under a command burst** — of the single commands a database server ran inside a burst, the first five stay Medium and the rest are Low; the burst row says when commands scanned the network
 
 ### Fixed
+- **Event numbers of other Windows logs** — event 1102 of the Remote Desktop client, or 104 of the Task Scheduler, is no longer shown as a cleared log (High); only the Security and System logs use those meanings (closes #4133)
 - **New secret on an application** — the check for a sign-in with a new secret also works when the secret was added to the application itself and the sign-in names no key
 - **Windows Security logs exported from Azure** — sign-ins, process starts and other rows of the SecurityEvent table show their account, program, command line and address, instead of joining into a few blank events; expect more events from this table (closes #4119)
 - **File name in object access rows** — Windows events 4663 and 4656 now name the file that was opened

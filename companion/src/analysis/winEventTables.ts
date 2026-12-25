@@ -148,13 +148,21 @@ export const DNS_SERVER_EVENTS: Record<number, WinEventDef> = {
   259: { label: "DNS Server: query ignored", severity: "Low", kind: "dns" },
 };
 
-/** The channel's own table: the DNS Client's / Server's (dnsRecord.ts), Sysmon's, PowerShell's, else Security's. */
+// A log that is neither Security nor System: `<provider>/Operational` and its kin, or Application. Its
+// event numbers are its own, and WIN_EVENTS is keyed by number alone.
+const OTHER_LOG = /\/|^\s*application(?:\.evtx)?\s*$/i;
+const NO_EVENTS: Record<number, WinEventDef> = {};
+
+/**
+ * The channel's own table: the DNS Client's / Server's (dnsRecord.ts), Sysmon's, PowerShell's, none for
+ * another provider's log, else Security's and System's.
+ */
 export function channelTable(channel: string): Record<number, WinEventDef> {
   if (/dns[ -]?client/i.test(channel)) return DNS_CLIENT_EVENTS;
   if (/dns[ -]?server/i.test(channel)) return DNS_SERVER_EVENTS;
   if (/sysmon/i.test(channel)) return SYSMON_EVENTS;
   if (/powershell/i.test(channel)) return POWERSHELL_EVENTS;
-  return WIN_EVENTS;
+  return OTHER_LOG.test(channel) ? NO_EVENTS : WIN_EVENTS;
 }
 
 /**
