@@ -1,3 +1,5 @@
+import { earliestTime, latestTime } from "./timeOrder.js";
+
 // #3572: which case databases have a batched import open whose super-timeline evictions are held
 // (#2816). While one is, the analyst-driven cap passes — an unstar, and the protection re-derive an
 // unstar triggers — evict nothing; the import's commit cap pass carries out whatever they would have
@@ -49,12 +51,12 @@ export const NO_EVICTION: SuperEviction = { count: 0, setAside: 0, from: "", to:
 export function mergeEvictions(a: SuperEviction | undefined, b: SuperEviction | undefined): SuperEviction {
   if (!a?.count) return b?.count ? { ...b } : { ...NO_EVICTION };
   if (!b?.count) return { ...a };
-  const spans = [a.from, b.from, a.to, b.to].filter(Boolean).sort();
+  const ends = [a.from, b.from, a.to, b.to];
   return {
     count: a.count + b.count,
     setAside: a.setAside + b.setAside,
-    from: spans[0] ?? "",
-    to: spans[spans.length - 1] ?? "",
+    from: earliestTime(ends) ?? "",
+    to: latestTime(ends) ?? "",
   };
 }
 
