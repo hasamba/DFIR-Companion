@@ -2,6 +2,8 @@ import type { AnalysisRunManifest } from "./analysisRunTypes.js";
 
 export interface ReplayEnvironment {
   artifacts: Record<string, string>;
+  /** Stored files an import replay cannot read: it needs the whole file as one string (#4137). */
+  oversizedArtifacts?: string[];
   eventIds: string[];
   providerModels: Array<{ provider: string; model: string }>;
   promptHashes: string[];
@@ -25,7 +27,9 @@ export function checkReplayAvailability(
   const blockers: string[] = [];
   for (const artifact of run.input.artifacts) {
     const current = environment.artifacts[artifact.path];
-    if (!current) blockers.push(`source artifact unavailable: ${artifact.path}`);
+    if (environment.oversizedArtifacts?.includes(artifact.path))
+      blockers.push(`source artifact too large to replay (512 MB at most): ${artifact.path}`);
+    else if (!current) blockers.push(`source artifact unavailable: ${artifact.path}`);
     else if (current !== artifact.sha256) blockers.push(`source artifact changed: ${artifact.path}`);
   }
   const eventIds = new Set(environment.eventIds);
