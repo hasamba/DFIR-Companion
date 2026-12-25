@@ -2,6 +2,7 @@ import { hashFile } from "../analysis/custody.js";
 import { liftRaises, relayRaises } from "../analysis/attackerAddressRaise.js";
 import { resyncAttackerRows } from "./attackerRows.js";
 import type { Express, Request, Response } from "express";
+import { constants } from "node:buffer";
 import { readFile, stat } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { compareAnalysisRuns } from "../analysis/analysisRunCompare.js";
@@ -77,19 +78,22 @@ async function artifactHashes(
   ctx: RouteContext,
   caseId: string,
   run: AnalysisRunManifest,
-): Promise<Record<string, string>> {
+): Promise<Pick<ReplayEnvironment, "artifacts" | "oversizedArtifacts">> {
   const base = resolve(ctx.store.caseDir(caseId));
-  const out: Record<string, string> = {};
+  const artifacts: Record<string, string> = {};
+  const oversizedArtifacts: string[] = [];
   for (const artifact of run.input.artifacts) {
     const path = resolve(base, artifact.path);
     if (path !== base && !path.startsWith(`${base}${sep}`)) continue;
     try {
-      out[artifact.path] = await hashFile(path);
+      if (run.kind === "import" && (await stat(path)).size > constants.MAX_STRING_LENGTH)
+        oversizedArtifacts.push(artifact.path);
+      else artifacts[artifact.path] = await hashFile(path);
     } catch {
       // Absence is represented by an omitted key; the preflight produces the actionable blocker.
     }
   }
-  return out;
+  return { artifacts, oversizedArtifacts };
 }
 
 async function replayEnvironment(
@@ -112,7 +116,7 @@ async function replayEnvironment(
     ...ctx.importerRegistry().meta.map((entry) => `${entry.id}/custom-v1`),
   ];
   return {
-    artifacts: await artifactHashes(ctx, caseId, run),
+    ...(await artifactHashes(ctx, caseId, run)),
     eventIds: [...foundEvents],
     providerModels: options.pipeline?.analysisProviderModels() ?? [],
     promptHashes: [
