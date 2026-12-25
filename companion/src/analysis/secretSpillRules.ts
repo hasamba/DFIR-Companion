@@ -44,6 +44,13 @@ const MASKED = /\*{3,}|x{6,}|•{3,}|\[?\bREDACTED\b\]?|<[A-Z_]{3,}>|\.{5,}/i;
 // column-padding both look like that, and neither is a secret.
 const DEGENERATE = /^(.)\1+$/;
 
+// An AI provider's key: `sk-`, the kind, then 32 or more characters of mixed key material. The key may
+// follow a URL-encoded character (`%3Dsk-…`), whose last letter is no part of a word.
+function aiKey(kind: string): RegExp {
+  const mixed = ["[A-Z]", "[a-z]", "[0-9]"].map((c) => `(?=[A-Za-z0-9_-]{0,64}${c})`).join("");
+  return new RegExp(`(?:(?<![A-Za-z0-9_-])|(?<=%[0-9A-Fa-f]{2}))sk-${kind}(${mixed}[A-Za-z0-9_-]{32,})`);
+}
+
 export const SECRET_SPILL_RULES: SecretSpillRule[] = [
   // ───────────── Cloud provider keys ─────────────
   // AWS access key id: AKIA/ASIA/AGPA/AIDA + 16 uppercase-alnum. The prefix is assigned by AWS and
@@ -66,6 +73,16 @@ export const SECRET_SPILL_RULES: SecretSpillRule[] = [
   // Stripe secret / restricted key. The publishable `pk_` prefix is deliberately NOT here: it is
   // designed to be public and appears in every checkout page's source.
   { family: "stripe_key", re: /\b(?:sk|rk)_(?:test|live)_[A-Za-z0-9]{16,}\b/ },
+
+  // ───────────── AI provider keys (#4142) ─────────────
+  // The body of a real key is long and mixes upper case, lower case and digits. That is asked for,
+  // because the prefix alone also starts names (a deployment or a host, all in lower case).
+  // Every key matched here is one that anonSecrets.ts masks.
+  // OpenAI: a project, service account or admin key, and the older key with its "OpenAI" marker.
+  { family: "openai_key", re: aiKey("(?:proj|svcacct|admin)-") },
+  { family: "openai_key", re: /sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}(?![A-Za-z0-9])/ },
+  // Anthropic: the kind and its version come first (api03, admin01, oat01, …).
+  { family: "anthropic_key", re: aiKey("ant-[a-z]{2,10}\\d{2}-") },
 
   // ───────────── Structured tokens ─────────────
   // JWT: three base64url segments. The header segment is anchored on the `eyJ` that any JSON header

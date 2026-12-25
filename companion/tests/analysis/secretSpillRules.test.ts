@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { redactSecretText } from "../../src/analysis/anonSecrets.js";
+import { parseCombinedLog } from "../../src/analysis/combinedLogImport.js";
 import { secretSpillSignal } from "../../src/analysis/secretSpillRules.js";
 
 // Fixtures for the eleven surfaces exercised by the EvidenceForge `spillage-full-matrix-test`
@@ -200,5 +202,81 @@ describe("secretSpillRules — a masked value never hides a real one on the same
     // the second line, where its key sits.
     expect(secretSpillSignal(`${"pad ".repeat(20)}${AWS_KEY}`)?.families).toEqual(["aws_iam"]);
     expect(secretSpillSignal(`${AWS_KEY} trailing`)?.families).toEqual(["aws_iam"]);
+  });
+});
+
+// #4142: keys of AI providers. Shape-accurate and worthless, assembled at runtime like the rest.
+describe("secretSpillRules — AI provider keys", () => {
+  const BODY = `${FAKE}0Yl4nQxsCkGvHzTbWpF_wPnd-DbHjZm7Rt`;
+  const MARK = ["T3Blbk", "FJ"].join("");
+  const key = (...head: string[]): string => ["sk", ...head, BODY].join("-");
+  const named = (...parts: string[]): string => ["sk", ...parts].join("-");
+  const OPENAI: [string, string][] = [
+    ["project", key("proj")],
+    ["service account", key("svcacct")],
+    ["admin", key("admin")],
+    ["older", `sk-${"aB3dE6gH9k".repeat(2)}${MARK}${"mN2pQ5sT8v".repeat(2)}`],
+  ];
+  const ANTHROPIC: [string, string][] = [
+    ["API", key("ant", "api03")],
+    ["admin", key("ant", "admin01")],
+    ["sign-in", key("ant", "oat01")],
+  ];
+  const ALL = [
+    ...OPENAI.map(([name, value]) => ["openai_key", name, value] as const),
+    ...ANTHROPIC.map(([name, value]) => ["anthropic_key", name, value] as const),
+  ];
+
+  it.each(ALL)("reports an %s (%s) wherever it is written, and masking hides it", (family, _name, value) => {
+    for (const text of [
+      `app[311]: request failed, key ${value} was refused`,
+      `curl -H "x-api-key: ${value}" https://api.example.test/v1`,
+      `GET /cb?k=${value}&n=1 HTTP/1.1`,
+      `GET /cb?next=%2Fv1%3Fk%3D${value}%26n%3D1 HTTP/1.1`,
+      `{"k":"${value}"}`,
+      `env K='${value}'`,
+    ]) {
+      expect(secretSpillSignal(text)?.families, text).toContain(family);
+      expect(redactSecretText(text), text).not.toContain(value.slice(-24));
+    }
+  });
+
+  it.each(ALL)("an %s (%s) in a web address or referrer is a Medium row", (_family, _name, value) => {
+    const line = (target: string, referer: string): string =>
+      `192.0.2.7 - - [01/Mar/2026:08:00:00 +0000] "GET ${target} HTTP/1.1" 200 12 "${referer}" "agent"`;
+    for (const text of [line(`/cb?k=${value}`, "-"), line("/", `https://app.example.test/?k%3D${value}`)]) {
+      const [event] = parseCombinedLog(text).events;
+      expect(event.severity).toBe("Medium");
+      expect(event.mitreTechniques).toContain("T1552.001");
+    }
+  });
+
+  it("stays quiet on names, placeholders, masked values and short pieces", () => {
+    for (const text of [
+      `deploy ${named("proj", "billing", "service", "production", "westeurope", "2")} finished`,
+      `host ${named("admin", "fileserver", "01")}.example.test is up`,
+      `k: ${named("proj", "YOUR_API_KEY_GOES_HERE_1234567890")}`,
+      `k: sk-proj-${"*".repeat(40)}`,
+      `k: sk-ant-api03-${"x".repeat(40)}`,
+      `k: ${key("proj").slice(0, 16)}...${BODY.slice(-4)}`,
+      `k: sk-ant-api03-${BODY.slice(0, 12)}`,
+      `desk-proj-${BODY}`,
+      "task-ant-api03-rollout",
+      `sk-${"0123456789abcdef".repeat(4)}`,
+    ]) {
+      expect(secretSpillSignal(text), text).toBeNull();
+    }
+  });
+
+  it("a masked key does not hide a real one after it", () => {
+    const text = `old sk-ant-api03-Ab1${"x".repeat(40)} new ${key("ant", "api03")}`;
+    expect(secretSpillSignal(text)?.families).toEqual(["anthropic_key"]);
+  });
+
+  it("reads a long line of near misses in a moment", () => {
+    const started = performance.now();
+    expect(secretSpillSignal("sk-proj-".repeat(20_000))).toBeNull();
+    expect(secretSpillSignal(`sk-ant-api03-${"a".repeat(200_000)}`)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 });
