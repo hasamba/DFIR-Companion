@@ -319,7 +319,7 @@ Then open **Diagnostics** and check that no active role is named as one that can
 
 ## Enrichment
 
-Lists all 13 enrichment providers. Each shows:
+Lists every enrichment provider. Each shows:
 
 - Current status (configured / key missing)
 - Which environment variable to set
