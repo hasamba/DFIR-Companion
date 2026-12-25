@@ -279,8 +279,8 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 | **Security Onion** | SOC Alerts/Hunt events (ECS); pushed by the extension or a SOC API export | `event.severity_label` (Suricata/SO label) |
 | **SO-CRATES** | Suricata alerts + YARA file matches (`/api/events`) and Sigma detections (`/api/sigma-alerts`); pushed by the extension or a raw export | Suricata priority / Sigma level / YARA match |
 | **Cyber Triage** | JSONL / JSON / CSV timeline | Cyber Triage item score |
-| **Defender XDR** | Advanced-hunting exports (hosts + accounts) | Tradecraft table - replication from a non-DC and AD FS DKM LDAP reads → High |
-| **Microsoft Sentinel / Log Analytics** | SecurityEvent, OfficeActivity, Syslog-wrapped auditd/AUOMS, Sysmon for Linux, VMConnection flows (dated from `TimeGenerated`) | Per-source tables; full Linux command lines graded |
+| **Defender XDR** | Advanced-hunting exports, JSON or the portal's CSV (hosts, accounts, sign-ins, email, inventory) | Tradecraft table - replication from a non-DC and AD FS DKM LDAP reads → High |
+| **Microsoft Sentinel / Log Analytics** | SecurityEvent, the `Event` table (Sysmon, PowerShell, System, Defender), OfficeActivity, Syslog-wrapped auditd/AUOMS, Sysmon for Linux, VMConnection flows (dated from `TimeGenerated`) | Per-source tables; full Linux command lines graded |
 | **M365 / Entra ID** | UAL (classic and Graph), Entra sign-in + audit logs, Log Analytics / diagnostic exports; MES mailbox rules, OAuth grants and MFA state as observed state | BEC tradecraft table / Entra riskLevel; SigmaHQ Entra + Suzaku M365 rules |
 | **CrowdStrike Falcon** | Event Search / LogScale / FDR / Next-Gen SIEM exports (JSON, NDJSON, CSV) and Falcon API alerts; third-party logs stored in Falcon go to their own importer | Falcon's own detection severity; sensor events Info + tradecraft rules |
 | **Okta** | System Log export | IdP tradecraft table (MFA disabled, admin grant, API token minted, session impersonated) - not the vendor's operational grade |
@@ -291,6 +291,9 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 | **AWS CloudTrail** | Records JSON, NDJSON, Athena, console CSV; millions of rows streamed from disk | API action table (IAM/logging/S3/secrets); SigmaHQ + Suzaku CloudTrail rules; TrailDiscover-ported rules |
 | **AWS GuardDuty** | Exported findings, or collected live per region | GuardDuty's own severity (archived → Info); MITRE from the finding type |
 | **GCP / Azure** | Cloud Audit Logs, Azure Activity Log | Action table (IAM/logging/secrets); SigmaHQ GCP + Azure Activity rules, Suzaku Azure rules |
+| **Azure data-plane logs** | Application Gateway access + WAF, storage reads (StorageBlobLogs), DNS queries, traffic analytics, Microsoft Graph activity (Log Analytics exports) | WAF and web-server Sigma rules; SAS read bursts, threat verdicts, large outbound volume, app credential and consent changes |
+| **PowerShell transcripts** | Transcript `.txt` files and Log Analytics `PSTranscript_CL` rows, one event per command | Graded like 4104 script blocks |
+| **Nuclei** | Scan results as JSONL or JSON | Nuclei's own severity; an exposure at scan time, not attacker activity |
 | **Kubernetes audit** | API-server audit log (`audit.k8s.io` JSON-lines / EventList) | (verb, resource) table - pod exec/attach T1609, secret access T1552.007, RBAC change T1098, privileged-pod T1610/T1611, anonymous access T1078 |
 | **osquery** | scheduled-query result log (differential `columns` + `snapshot`) | Info telemetry; conservative tradecraft bump on a command-line column |
 | **Plaso** | `psort` CSV (dynamic + l2tcsv) | - (Info events) |
@@ -329,6 +332,9 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Mobile origin tags** - every iLEAPP / ALEAPP row says whether its content was recorded on this device, synced or received, from a registry pinned to upstream
 - **Masquerade and look-alike detection** (T1036.002) - a file name hiding a right-to-left override is High and shows as `<RLO>` in every view and export; a new account named one edit from a built-in or case account is High
 - **Remote access, webshells and web scanners** - AnyDesk/ScreenConnect/TeamViewer/Atera in Prefetch or Amcache → Medium (T1219); an IIS worker writing a page into a web root, including SharePoint's LAYOUTS folder → High (T1505.003); sqlmap, dirsearch and similar scanners → Medium, exploit modes High
+- **Possible AI-agent attack** (label `possible-aof`) - bursts of different commands under a web or database server or inside containers, database servers opening a shell, and fast AWS sweeps (role guessing, bulk secret reads, one address checking many identities) become summary events you can filter for; the label means possible, never proven
+- **Files and keys a server gave away** - a backup, settings file or private key a website answered with 200, and many server files moved through one page, are graded Medium or summarised; AWS, GitHub, Slack, OpenAI and Anthropic keys written in a log are Medium
+- **Sign-in after failures or an MFA block** - an Entra or UAL sign-in from elsewhere after 3+ failures or an MFA block is High; addresses in a Conditional Access named location carry its name, and a sign-in that skips MFA through one after a block is High
 - **SigmaHQ and Suzaku rules at import** - bundled rules grade CloudTrail, Entra, Microsoft 365, Azure Activity, GCP, Google Workspace and Apache/nginx/Squid/IIS logs (high/critical raise, lower levels tag); check, install and roll back releases, exclude benign values, re-grade an imported case, dry-run a pasted rule, and see per-source coverage in the Hunt Workbench
 - **Log4Shell shape** (T1190 / T1203) - a JVM LDAP/RMI lookup followed by the JVM spawning a shell → High
 - **Persistence executed** (T1547.001) - a process that runs a Run/RunOnce value already in the case is raised (High for script and proxy hosts)
@@ -420,6 +426,7 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Content-based event tagger** (Timesketch-style `tags.yaml`) - rule engine tags events, raises severity, and unions MITRE techniques
 - **Response Playbook** - trackable checklist (status/priority/assignee/due/custom tasks); opt-in IR-templates expand findings into Contain→Investigate→Eradicate→Recover
 - **Triage tags & comments** - label entities + attach notes; live WebSocket sync; survive synthesis
+- **Attacker addresses raise their events** - label an IP address attacker and its Low and Medium events become High, in existing and later imports; removing the label gives each event its own grade back
 - **Activity log** - a chronological, filterable record of every security-relevant action taken on a case (imports, mark/unmark false-positive, AI runs, enrichment/anonymization toggles, settings changes, playbook edits, comments/tags, hunt runs, exports)
 - **Bulk actions** - multi-select events/IOCs/findings: star/tag/mark-false-positive/enrich/copy
 - **IOC whitelist** (Settings) - CIDR/exact/regex patterns auto-mark matching IOCs false-positive; global; opt-in
@@ -474,6 +481,7 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Sources** - VirusTotal, Hunting.ch (MalwareBazaar/ThreatFox/URLhaus/YARAify), CrowdStrike Falcon TI, AbuseIPDB, MISP, YETI, OpenCTI, RockyRaccoon (process prevalence + anomalous parent/child), CIRCL hashlookup (keyless known-file / known-good hash lookup - cuts false positives)
 - **Lookalike / typosquat domain detection** - offline provider flags domains impersonating common brands (T1566/T1583.001); on by default
 - **IP infrastructure** - Reverse DNS (PTR hostnames), WHOIS over RDAP (netblock/ASN/abuse-contact), GeoIP (country/city/ASN/org), Shodan host (hosted domains/ports/services/CVEs); the "where from / who owns it / what's hosted" context layer - Reverse DNS/WHOIS/GeoIP are keyless, Shodan reuses `DFIR_SHODAN_KEY`
+- **VPN, Tor and compromised-host context** - VPNDetection says whether an IP is a VPN, Tor or a relay (`DFIR_VPNDETECTION_KEY`), and NetAPI whether an IP or domain is on its compromised lists (keyless); GeoIP can also use IP2Location.io
 - **Athar fingerprints from Shodan data** - the Shodan lookup tests the bundled Athar rules (C2 panels, offensive consoles, malware panels, phishing kits) against each service Shodan saw, without contacting the host; a suspicious verdict raises the IP's linked events
 - **Local vs external** - MISP/YETI/OpenCTI on-box; third-party SaaS opt-in per case; enabling source re-checks all existing IOCs
 - **Dated, sourced verdicts** - each hit carries the provider's dates, origin and creator; expired and revoked assertions are kept and marked, and **Intel Retirement Review** lists findings whose intel went stale
@@ -1144,6 +1152,10 @@ Add a key to enable that provider. All external providers are opt-in per case fr
 | `DFIR_GEOIP_KEY` | - | Optional GeoIP key (fills `{key}`, else appended as `?token=`) for a paid/self-hosted backend. Optional for IP2Location.io: keyless use allows 1,000 lookups a day, a free key from https://www.ip2location.io/sign-up allows 50,000 a month |
 | `DFIR_SHODAN_KEY` | - | Shodan API key - also powers the Shodan host-lookup IP enricher (shared with customer exposure) |
 | `DFIR_HASHLOOKUP_URL` | `https://hashlookup.circl.lu` | CIRCL hashlookup base (keyless known-file lookup for hash IOCs); override for a self-hosted / air-gapped mirror |
+| `DFIR_NETAPI_KEY` | - | Optional NetAPI key (raises the keyless 30 lookups a minute and 1,000 a day) |
+| `DFIR_NETAPI_URL` | `https://netapi.com` | NetAPI base (`https://` required; `http://` only for localhost) |
+| `DFIR_NETAPI_VALIDITY_HOURS` | `24` | How long a NetAPI hit stays actionable before a re-check |
+| `DFIR_VPNDETECTION_KEY` | - | VPNDetection key (required for this provider; a free key works) |
 | `DFIR_ENRICH_DELAY_MS` | `1500` | Throttle between lookups (ms) |
 | `DFIR_ENRICH_JITTER_MS` | `0` | ± random jitter added to the inter-call wait (ms); spreads out aligned/parallel runs so they don't all hit a provider's rate-limit window together |
 | `DFIR_ENRICH_RETRIES` | `2` | Retry attempts for a provider call that hits a 429, honouring `Retry-After` when the provider sends one, before it's counted as an error |

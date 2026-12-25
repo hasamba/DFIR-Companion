@@ -13,45 +13,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-25
+
 ### Added
-- **Azure `Event` table** — Sysmon, PowerShell, System and Defender logs exported from Azure Log Analytics (JSON or JSON Lines) are read and graded as Windows events; before, every row was a generic Low line (closes #4120)
-- **App that reads many mailboxes and sites** — an app that goes through five or more mailboxes, drives and sites within an hour without a user gets one summary event: Low for one kind, Medium for mail and files together, High when the app was given a new secret in the 24 hours before
+
+- **Azure `Event` table** — Sysmon, PowerShell, System and Defender logs exported from Azure Log Analytics are read and graded as Windows events (closes #4120)
+- **App that reads many mailboxes and sites** — an app that goes through five or more mailboxes, drives and sites in an hour gets one summary event, graded Low to High
 - **OpenAI and Anthropic keys in logs** — a key written in a log, web address or command is Medium, as for AWS, GitHub and Slack (closes #4142)
 - **Domain password set with `net user`** — setting the password of a domain account from the command line is Medium
 - **Secrets shown in a PowerShell transcript** — a list of the files Windows keeps saved passwords in is Medium, and the private key of a Kubernetes login file is High
-- **Command burst inside containers** — many different commands run inside the containers of one node within minutes become one High event, labelled `possible-aof`; container starts and health checks do not count
+- **Command burst inside containers** — many different commands run inside the containers of one node within minutes become one High event, labelled `possible-aof`
+- **Rule for sensitive files a website hands out** — a database backup, settings file or private key that a web server answered with 200 is now Medium instead of Info
+- **Alert for many files moved through one web page** — ten or more server files named in requests to one page within ten minutes become one row that lists them
+- **Label for a possible AI-agent attack** — AWS sweeps, command bursts under a server and database servers opening a shell get the label `possible-aof`, so you can filter for them; no grade changes
+- **AWS role guessing** — an identity refused on 5 or more different roles in 10 minutes becomes one Medium summary event
+- **AWS startup data read from many servers** — 5 or more servers in 10 minutes become one Medium summary event; Low when it looks like Terraform
+- **AWS secrets read in bulk** — 10 or more different secrets in an hour become one Medium summary event; Low when it looks like Terraform
+- **IIS log import** — IIS W3C logs (`u_ex*.log`) are read like Apache and nginx logs, with IIS's detailed status and the client behind a gateway
+- **AWS identity refused on many actions** — 15 or more different refused actions in 10 minutes become one Medium summary event; Low when AWS web console calls are needed to reach 15
+- **AWS address checking many identities** — 5 or more identities asking "who am I" from one address in 10 minutes become one Medium summary event
+- **Database server opening a shell** — PostgreSQL, SQL Server, MySQL and others starting a command shell is Medium; their own archive and replication jobs are left out
+- **Command burst under a web or database server** — 10 or more different commands in 5 minutes become one summary event, High for a database server and Medium for a web server
+- **Attacker addresses raise their events** — label an IP address attacker and its Low and Medium events become High; removing the label gives each its own grade back (closes #4029)
+- **Entra ID Protection risk in findings** — risky-user and risk-detection CSVs import without AI, and findings show each named account's risk (closes #4012)
+- **Sign-in after failures or an MFA block is High** — an interactive Entra or UAL sign-in from elsewhere within 24 hours of 3+ failures or an MFA block gets its own High row (closes #4010)
+- **Conditional Access named locations** — adding or widening a trusted location is Medium, addresses carry the location's name, and an MFA skip through one after an MFA block is High (closes #4011)
+- **AI Agent Forensics covers 17 coding tools** — the scan adds Aider, Windsurf, Zed, Amp, Kiro, Goose, Continue and OpenClaw, and keeps their secret stores out (closes #3976)
+- **AI Agent Forensics inventory lists every scanned tool** — Zed, Amp, Kiro, Goose, OpenClaw and Visual Studio Code now show as installed when present (closes #3979)
+- **AI-agent rule pack carries the KapeFiles MIT notice** — the standalone pack now ships the licence of the globs it bundles (closes #3978)
+- **IP2Location as a GeoIP backend** — setting the GeoIP URL to IP2Location.io looks IPs up there, with an optional key, and flags known proxies (#3942)
+- **VPNDetection** — an optional IP provider that says whether an address is a VPN, Tor or a relay, as dated context only (closes #4040)
+- **NetAPI compromised check** — an optional keyless IP and domain provider: IPs as context, a domain `malicious` only when its exact name is listed now (closes #3958)
+- **Key Vault reads, upload probing, GPP passwords and extension pushes graded** — unusual secret reads, rejected script uploads, SYSVOL GPP password reads and extension pushes from new addresses are above Low (closes #3827)
+- **App Gateway WAF join across uploads** — access and WAF logs imported as separate files are joined in either order, with an "N of M" verdict note (closes #3718)
+- **App Gateway Sigma web grading** — App Gateway access rows are graded by the web-server Sigma rules with the status veto, and can be re-graded (closes #3719)
+- **Defender XDR advanced-hunting CSV import** — the portal's CSV Export is read and graded by the advanced-hunting importer instead of the AI CSV importer (closes #3714)
+- **Azure StorageBlobLogs import** — one row per storage request and a graded read summary per caller and container, so a SAS read burst reaches the forensic timeline (closes #3709)
+- **Azure traffic analytics import** — flows with VM names and bytes each way, graded on threat verdicts, large outbound volume and denied-then-allowed (closes #3693)
+- **Azure Application Gateway access and WAF logs import** — access and firewall logs become web requests and WAF detections graded by rule, joined per transaction (closes #3692)
+- **Defender XDR sign-in, email and inventory tables import** — sign-in tables grade like Entra sign-ins, email tables join on the message id, inventory tables become searchable rows (closes #3688)
+- **Microsoft Graph activity logs import** — credential, role, consent and Conditional Access changes are High, routine reads are grouped, bulk mailbox and drive reads summarised (closes #3689)
+- **Drop folder decompresses any `.gz`** — a gzip that is not a cloud export is decompressed beside itself and imports on the next sweep, with an 8 GB limit
+- **Azure DNS query logs import** — lookups are grouped; policy blocks, alerts, threat tags and tunnelling-shaped names are graded up, and queried domains become IOCs (closes #3691)
+- **PowerShell transcript import** — transcript files and Log Analytics `PSTranscript_CL` rows become one event per command, graded like 4104 script blocks (closes #3694)
+- **Nuclei scan results import** — Nuclei JSONL / JSON findings become exposure findings at scan time, with Nuclei's severity, CVE ids and the scanned hosts as IOCs (closes #3637)
+- **Background-loading chip** — a header chip shows how many panels are still loading after the case opens, and says when the server is short of memory and loads them one at a time (closes #3626)
+- **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags (closes #3628)
 
 ### Changed
-- **Defender settings that PowerShell only read** — the Defender tampering rule no longer grades a PowerShell pipeline (event 4103) High when every command in it only reads or prints; writes, unknown commands and reads of the exclusion list stay High
-- **Windows' own per-user services** — the clipboard, Bluetooth, notification and other services Windows copies at a logon are Info instead of Medium service installs (event 4697); an install that differs in name, program, type or installer keeps its grade
-- **Replication requests of a directory sync server** — the all-day requests of one server in a Defender export are one High row with a count and a time range, so a real DCSync stands out (closes #4140)
-- **Fewer repeats under a command burst** — of the single commands a database server ran inside a burst, the first five stay Medium and the rest are Low; the burst row says when commands scanned the network
+
+- **Defender settings that PowerShell only read** — a PowerShell pipeline (event 4103) that only reads or prints Defender settings is no longer High
+- **Windows' own per-user services** — the clipboard, Bluetooth and other services Windows copies at a logon are Info instead of Medium service installs (event 4697)
+- **Replication requests of a directory sync server** — the all-day requests of one server in a Defender export are one High row with a count, so a real DCSync stands out (closes #4140)
+- **Fewer repeats under a command burst** — the first five single commands of a database server's burst stay Medium, the rest are Low; the burst row names network scans
 
 ### Fixed
-- **Event numbers of other Windows logs** — event 1102 of the Remote Desktop client, or 104 of the Task Scheduler, is no longer shown as a cleared log (High); only the Security and System logs use those meanings (closes #4133)
+
+- **Event numbers of other Windows logs** — event 1102 or 104 of another Windows log is no longer shown as a cleared log (High) (closes #4133)
 - **Time span of rows the cap dropped** — the import card's span covers every dropped row when some times have a fraction of a second or a UTC offset and others do not (closes #4126)
 - **New secret on an application** — the check for a sign-in with a new secret also works when the secret was added to the application itself and the sign-in names no key
 - **Windows' own display logons** — the "explicit credentials" logons (4648) Windows makes for its UMFD and DWM accounts are Info instead of Medium (closes #4141)
-- **Windows Security logs exported from Azure** — sign-ins, process starts and other rows of the SecurityEvent table show their account, program, command line and address, instead of joining into a few blank events; expect more events from this table (closes #4119)
+- **Windows Security logs exported from Azure** — SecurityEvent rows show their account, program, command line and address instead of joining into a few blank events (closes #4119)
 - **File name in object access rows** — Windows events 4663 and 4656 now name the file that was opened
 - **Windows event log saved as XML** — the field after an empty field is no longer lost
-- **Who changed an account, in Defender rows** — a password reset or other account change now names the account that was changed and the account that did it, instead of showing the changed one as the one who acted (closes #4118)
+- **Who changed an account, in Defender rows** — a password reset or other account change names both the changed account and the account that did it (closes #4118)
 - **THOR findings keep their first time** — a repeated finding whose lines use different time zones or fractions of a second now starts and ends at the right moments (closes #4116)
-- **One row per Azure Run Command** — the Started, Accepted and Succeeded or Failed records of one command share a row that shows its name, result and duration, instead of two or three identical High rows (closes #4136)
+- **One row per Azure Run Command** — the Started, Accepted and Succeeded or Failed records of one command share a row with its name, result and duration (closes #4136)
 - **Event that ended before it started** — start and end of an event built from several records now follow the real time when some records hold fractions of a second and others do not (closes #4113)
-- **Repeated program launches in a Defender export** — the same program run again later, or by another user, stays its own event in the forensic timeline instead of joining the first one (closes #4112)
-- **Defender commands started at the same moment** — two different commands with the same recorded time stay two events instead of one with a count, and rows that would read the same now name the command or folder (closes #4109)
+- **Repeated program launches in a Defender export** — the same program run again later, or by another user, stays its own event in the forensic timeline (closes #4112)
+- **Defender commands started at the same moment** — two different commands with the same recorded time stay two events (closes #4109)
 - **Question chat and automatic labels** — labels that a detection rule added are no longer shown to the AI as your own judgement
 - **AI Agent Forensics, rules not run** — the cloud and network rules no longer say that import handles them, because it does not
 - **Database server opening bash.exe or sh.exe** — SQL Server starting a Unix-style shell on Windows is now Medium and counted for a command burst, as cmd.exe is (closes #4094)
 - **Imports over 2 GB** — the import is no longer shown as failed after its rows were saved, and the steps after it run (closes #4137)
-- **Different keys sent to one web address** — in Apache, nginx, IIS and Azure Application Gateway logs each different key gets its own row, up to five for one client and page, instead of one row that shows only the first key (closes #4146)
+- **Different keys sent to one web address** — in Apache, nginx, IIS and Application Gateway logs each key gets its own row, up to five for one client and page (closes #4146)
 - **Command-burst rows with an odd host name** — a very long or multi-line host name no longer hides the list of programs (closes #4096)
 - **STIX malware objects** — only a family a source really names becomes a malware object; GeoIP, AbuseIPDB and Shodan context tags no longer do (closes #4044)
-- **Velociraptor netstat addresses** — netstat rows keep their source and destination addresses, read the stock Windows and Linux columns, and keep different remote addresses apart, so named-location labels and search find them (closes #4079)
-- **Recovered imports grade like normal ones** — start-up re-grade, failed-settle recovery and the leftover-row sweep now flag look-alike accounts, grade deletion handles and update the hunt summary (closes #4080)
+- **Velociraptor netstat addresses** — netstat rows keep their source and destination addresses, and different remote addresses stay apart (closes #4079)
+- **Recovered imports grade like normal ones** — start-up re-grade and recovery now flag look-alike accounts, grade deletion handles and update the hunt summary (closes #4080)
 - **Redo after a failed import** — Redo no longer switches a failed attempt's duplicate list back on (closes #4084)
-- **Undo for rename-only imports** — an import that only teaches a host rename now records an Undo step, and tool runs, hunt collect and "Run tools" record one when only a location or caller name changed (closes #4085)
+- **Undo for rename-only imports** — an import that only teaches a host rename, or only changes a location or caller name, records an Undo step (closes #4085)
 - **IRIS tags keep the malware family** — family and classification tags go ahead of context tags, and a tag with a comma is no longer split in two (closes #4090)
 - **Resumed import re-imports** — importing the same file again after a resumed import no longer adds its rows a second time (closes #4091)
 - **Netstat grading** — established connections written as ESTAB or Established to outside addresses are graded Low, and internal ranges no longer count as outside (closes #4089)
@@ -64,23 +105,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Web server opening a shell, in every Windows log** — the High grade now also covers Security 4688 records and Defender XDR exports, which it missed
 - **Planted web pages in Defender logs** — a page the IIS worker wrote under a web root or in SharePoint LAYOUTS is High, as it already was from Sysmon
 - **Resumed and recovered imports follow a renamed host** — rows the case already held move to the host's current name in both timelines (closes #4073)
-- **A failed large cloud import no longer hides its records** — if removing its records from the duplicate list also fails (a full disk), the analyst is told, the next start cleans it up, and a re-import never skips them silently (closes #4071)
-- **Named locations on every super-timeline row** — small super-only Velociraptor imports and Azure traffic over-cap groups now carry the location label, so a search for the location finds them (closes #4066)
+- **A failed large cloud import no longer hides its records** — if its records cannot be removed from the duplicate list, the analyst is told and the next start cleans it up (closes #4071)
+- **Named locations on every super-timeline row** — super-only Velociraptor imports and Azure traffic over-cap groups carry the location label too (closes #4066)
 - **AI cannot rewrite imported evidence** — screenshot extraction and the MCP agent no longer change imported timeline rows (closes #4064)
 - **AI readings named on raised rows** — an imported row a rule raised or paired only because of an AI-read row now says so, in both timelines (closes #4077)
 - **Resumed imports record their import** — a resumed import now stamps its rows with import time and batch, so a named location added later labels them in both timelines (closes #4061)
 - **Undo forgets the sign-ins an upload added** — a later sign-in import no longer judges rows from evidence you undid; Redo brings them back (closes #4063)
-- **One super-timeline copy, named location or not** — large Velociraptor and streamed cloud imports now write the location label, and the label no longer makes a re-import add a second row (closes #4054)
+- **One super-timeline copy, named location or not** — large Velociraptor and streamed cloud imports write the location label, and a re-import adds no second row (closes #4054)
 - **Resumed and recovered imports label older rows** — a new named location or caller name now reaches the rows the case already held, after a resume or a recovery (closes #4051)
 - **A synthesis answer can no longer write evidence** — timeline rows in the AI answer are ignored, so imported rows are never added or rewritten by synthesis (closes #4056)
 - **The first rows of a case stay in the AI prompt** — up to 15 of the earliest rows above Info keep their seats even when attack-time Medium alerts are waiting (closes #4052)
 - **Secure Score rows are configuration, not activity** — a finding that cites only these rows is Low and says why (closes #4042)
 - **A named location imported later labels both timelines** — the super-timeline copies of older rows now get the label too, and Undo takes it off (closes #4049)
-- **Attack-time Medium alerts keep their place in the AI prompt** — older Low rows no longer take their seats, and the analyst and the AI are told per host when the size limit still cuts some (closes #4041)
-- **Derived sign-in rows read the same in both timelines** — sign-in after failures, MFA fatigue and MFA skip rows rebuilt by a later import or an Undo update the super-timeline copy too (closes #4043)
+- **Attack-time Medium alerts keep their place in the AI prompt** — older Low rows no longer take their seats, and the run says per host when the size limit still cuts some (closes #4041)
+- **Derived sign-in rows read the same in both timelines** — rows rebuilt by a later import or an Undo update the super-timeline copy too (closes #4043)
 - **A derived sign-in row says when later evidence no longer supports it** — the row stays, at High, with a note giving the reason in both timelines; the note goes if it qualifies again (closes #4048)
 - **Large imports with one repeated address** — import time no longer grows with the square of the row count; a 20,000-row flow file takes about 6 s, not 20 s or more (closes #4032)
-- **Log Analytics service principal and managed identity sign-ins** — the flat tables are recognised and read their outcome, time, resource and tenant, so a rejected credential is Medium and the new-credential rule can fire; conflicting columns never read as success (closes #4023)
+- **Log Analytics service principal and managed identity sign-ins** — the flat tables read their outcome, time, resource and tenant, so a rejected credential is Medium (closes #4023)
 - **Capped sign-in history is disclosed** — the import note says when the sign-in checks did not read the stored history in full, even when no row fired (closes #4018)
 - **Provider sign-ins stay out of error text** — a password or key held in a provider address is redacted in enrichment and customer-exposure errors (closes #4030)
 - **Health check errors no longer show a provider sign-in** — also in MISP connection messages, and for a password holding `#`, `/` or `?` (closes #4033)
@@ -88,62 +129,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **AI-agent direct uploads** — a `**` inside a location pattern no longer drops the file mask after it or widens the upload to every file (closes #3986)
 - **KEV coverage list updated** — the 2026.12.22 snapshot is reviewed and 13 more server products are on the watch list (closes #4028)
 - **Flaky cloud collection resume test** — the test waits for the first job to end before it resumes (closes #4013)
-- **Routine VM extension completions** — a completion record takes the grade of its own operation's start record instead of always Medium; a failed one keeps its own row in the AI prompt (closes #4014)
+- **Routine VM extension completions** — a completion record takes the grade of its own operation's start record instead of always Medium (closes #4014)
 - **Defender for Cloud alerts keep their name and VM** — Azure Activity Log alert rows import as their own High or Medium events, and a rejected Run Command keeps its script text (closes #4006)
 - **Undo brings back older sign-ins** — sign-ins that a later-dated upload pushed out of the 7-day matching window return when that upload is undone (closes #4070)
-
-- **Resumed imports grade like normal ones** — an import resumed after a restart now applies the build-time, lab-setup and Defender start-up caps, the look-alike account flag, deletion-handle grading and the hunt summary (closes #4072)
-### Added
-- **Rule for sensitive files a website hands out** — a database backup, settings file or private key that a web server answered with 200 is now Medium instead of Info
-- **Alert for many files moved through one web page** — ten or more server files named in requests to one page within ten minutes become one row that lists them, for Apache, nginx, IIS and Azure Application Gateway logs
-- **Label for a possible AI-agent attack** — AWS sweeps, command bursts under a server and database servers opening a shell get the label `possible-aof`, so you can filter for them; no grade changes
-- **AWS role guessing** — an identity refused on 5 or more different roles in 10 minutes becomes one Medium summary event
-- **AWS startup data read from many servers** — 5 or more servers in 10 minutes become one Medium summary event; Low when it looks like Terraform
-- **AWS secrets read in bulk** — 10 or more different secrets in an hour become one Medium summary event; Low when it looks like Terraform
-- **IIS log import** — IIS W3C logs (`u_ex*.log`) are read like Apache and nginx logs, with IIS's detailed status and the client behind a gateway
-- **AWS identity refused on many actions** — 15 or more different refused actions in 10 minutes become one Medium summary event; Low when AWS web console calls are needed to reach 15
-- **AWS address checking many identities** — 5 or more identities asking "who am I" from one address in 10 minutes become one Medium summary event; Low when it looks like Terraform or an EKS or Vault login check
-- **Database server opening a shell** — PostgreSQL, SQL Server, MySQL and others starting a command shell is Medium; their own archive and replication jobs are left out
-- **Command burst under a web or database server** — 10 or more different commands in 5 minutes become one summary event, High for a database server and Medium for a web server
-- **Attacker addresses raise their events** — label an IP address attacker and its Low and Medium events become High, in existing and later imports; removing the label gives each event its own grade back; the dashboard asks before a large change and badges raised events (closes #4029)
-- **Entra ID Protection risk in findings** — Microsoft-Extractor-Suite risky-user and risk-detection CSVs import without AI, findings and the compromised-users answer show each named account's risk, and an at-risk account no finding names gets a Medium lead (closes #4012)
-- **Sign-in after failures or an MFA block is High** — an interactive Entra or UAL sign-in that follows 3+ failures or an MFA block on the account within 24 hours, from another address or client, gets its own High row naming them, across uploads (closes #4010)
-- **Conditional Access named locations** — adding or widening a trusted location is Medium, addresses inside a location are labelled with its name and trusted flag on rows and in the AI prompt, and a sign-in that skips MFA through a trusted location after an MFA block is High (closes #4011)
-- **AI Agent Forensics covers 17 coding tools** — the scan adds Aider, Windsurf, Zed, Amp, Kiro, Goose, Continue and OpenClaw from KapeFiles AICodingAgents v1.5, keeps their secret stores out, and uploads hits an older server would not preserve (closes #3976)
-- **AI Agent Forensics inventory lists every scanned tool** — Zed, Amp, Kiro, Goose, OpenClaw and Visual Studio Code now show as installed when present (closes #3979)
-- **AI-agent rule pack carries the KapeFiles MIT notice** — the standalone pack now ships the licence of the globs it bundles (closes #3978)
-- **IP2Location as a GeoIP backend** — setting the GeoIP URL to IP2Location.io looks IPs up there, with an optional key, and flags known proxies (#3942)
-- **VPNDetection** — an IP provider (opt-in per case, `DFIR_VPNDETECTION_KEY` required) that says whether an address is a VPN, Tor or a relay, as dated context only; a used monthly quota pauses it until the reset (closes #4040)
-- **NetAPI compromised check** — a keyless IP / domain provider (opt-in per case): IPs as context, a domain `malicious` only when its exact name is listed now, a 24 h validity with a re-check, a daily-quota pause until 00:00 UTC with the skipped IOCs named on their rows, an optional `DFIR_NETAPI_KEY` (an invalid key or a non-https URL is reported by setting name and sends nothing; redirects refused), a paused provider never takes the IOC cap from other providers (closes #3958)
-- **Key Vault reads, upload probing, GPP passwords and extension pushes graded** — secret reads by an app or managed identity from an unusual network or client, bursts of rejected script uploads, SYSVOL GPP password reads, and an extension push from an address the caller only just started using are graded above Low (closes #3827)
-- **App Gateway WAF join across uploads** — access and WAF logs imported as separate files are joined in either order, with an "N of M" verdict note (closes #3718)
-- **App Gateway Sigma web grading** — App Gateway access rows are graded by the web-server Sigma rules with the status veto, and can be re-graded (closes #3719)
-- **Defender XDR advanced-hunting CSV import** — the portal's CSV Export is read and graded by the advanced-hunting importer instead of the AI CSV importer (closes #3714)
-- **Azure StorageBlobLogs import** — Log Analytics storage tables import one row per request and a graded read summary per caller and container, so a SAS read burst reaches the forensic timeline (closes #3709)
-- **Azure traffic analytics import** — NTANetAnalytics flows become counted flow events with VM names and bytes each way, graded on threat verdicts, large outbound volume and denied-then-allowed; NTAIpDetails threats become IOCs (closes #3693)
-- **Azure Application Gateway access and WAF logs import** — `AGWAccessLogs` / `AGWFirewallLogs` and the older `AzureDiagnostics` form become web requests and WAF detections graded by rule, joined per transaction in one upload (closes #3692)
-- **Defender XDR sign-in, email and inventory tables import** — advanced-hunting sign-in tables grade like Entra sign-ins (old and new table names count once), email tables join on the message id, and inventory tables become searchable Info rows (closes #3688)
-- **Microsoft Graph activity logs import** — MicrosoftGraphActivityLogs and Defender XDR GraphAPIAuditEvents become one event per request: app credential, role, consent and Conditional Access changes graded High, routine reads aggregated in the super-timeline, bulk mailbox / drive reads summarised (closes #3689)
-- **Drop folder decompresses any `.gz`** — a gzip that is not a cloud export is decompressed beside itself and imports on the next sweep, with an 8 GB limit
-- **Azure DNS query logs import** — ASimDnsActivityLogs and DNSQueryLogs are read from disk and aggregated per lookup; policy blocks, alerts, threat tags and tunnelling-shaped names are graded up, queried domains become IOCs (closes #3691)
-- **PowerShell transcript import** — transcript `.txt` files and Log Analytics `PSTranscript_CL` rows become one event per command, graded like 4104 script blocks, plus each launch and its output (closes #3694)
-- **Nuclei scan results import** — Nuclei JSONL / JSON findings become exposure findings at scan time, with Nuclei's severity, CVE ids and the scanned hosts as IOCs (closes #3637)
-- **Background-loading chip** — a header chip shows how many panels are still loading after the case opens, and says when the server is short of memory and loads them one at a time (closes #3626)
-- **Detection rules refreshed** — Athar web rules re-synced (8 new passive rules, incl. the Virga C2 panel) and four TrailDiscover cloud calls added as search tags, incl. cloudtrail DescribeTrails (closes #3628)
-
-### Fixed
-- **Collection-time rows are not incident activity** — MES snapshot rows and the collector's own PowerShell transcript no longer set the busiest period, a second wave or a dwell gap, and the collecting machine is not proposed for collection (closes #4007)
-- **Synthesis sends an extension write's start row** — a successful completion row with no caller address now hands its seat to the start row, which states the completion time and outcome (closes #4009)
-- **App sign-in right after a new secret is graded** — a secret or certificate sign-in from an address new for the app, within 24 hours of the credential add, is Medium (High for an attacker address) and names the add (closes #4008)
+- **Resumed imports grade like normal ones** — an import resumed after a restart applies the same caps, account flags, deletion grading and hunt summary (closes #4072)
+- **Collection-time rows are not incident activity** — collector snapshot rows and transcripts no longer set the busiest period, a second wave or a dwell gap (closes #4007)
+- **Synthesis sends an extension write's start row** — a completion row with no caller address hands its seat to the start row, which states the outcome (closes #4009)
+- **App sign-in right after a new secret is graded** — a secret or certificate sign-in from a new address within 24 hours of the credential add is Medium, High for an attacker address (closes #4008)
 - **Request item limit** — a request with more than 250,000 list items is refused before it can exhaust memory; evidence imports and `/push` are exempt.
 - **Server package security updates** — 12 packages with known holes updated, including `cross-spawn` and `proxy-addr`.
 - **Build and docs tool security updates** — small updates with security fixes for `form-data`, `js-yaml`, `postcss`, `source-map-js`, `brace-expansion` and `certifi`.
 - **Test and build tool security updates** — vitest 5, vite 8, esbuild 0.28 and typescript-eslint 8.77 clear every known hole in the tools.
 - **Telegram mirror refuses before saving** — a button press from a user off the allowlist is refused and audited before anything is written, and saved mirror records get length caps (closes #3971)
 - **Auto findings follow Watson at once** — when Watson dismisses or demotes an AI finding, the auto findings it covers follow immediately, and undo puts them back (closes #3832)
-- **Extension pushes compared by network** — an Azure VM extension write from a new address in a network the caller already uses is no longer graded Medium; a first-party caller list is wired but empty (part of #3836)
+- **Extension pushes compared by network** — an Azure VM extension write from a new address in a network the caller already uses is no longer Medium (part of #3836)
 - **NEW badge host key pinned** — a test keeps the dashboard's NEW-event host key in step with the server's (closes #3972)
-- **Word report is complete** — the .docx carries chain-of-custody records, the notebook, hypotheses, playbook tasks and the other report.md sections, and never claims "no custody records" when they exist (closes #3897)
+- **Word report is complete** — the .docx carries custody records, the notebook, hypotheses, playbook tasks and the other Markdown report sections (closes #3897)
 - **HTML report parity** — report.html applies the compliance framework filter and carries second-look leads, coverage, model performance and lateral-path dismissals (closes #3898)
 - **Timesketch re-push is safe** — a non-JSON upload reply fails the push, and the old timeline is deleted only after the new one is confirmed (closes #3899)
 - **ClickUp, Notion and IRIS** — a non-JSON success page is reported as a failure, never as a created item with an empty id (closes #3900)
@@ -169,14 +170,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Telegram questions queued at a crash** — every accepted question is kept; after a restart each unanswered one shows with the "answer was lost" note in the dashboard and Telegram (closes #3938)
 - **Watson Apply after a crash** — a proposal whose change is already in the case completes instead of refusing with "case changed" (closes #3939)
 - **Telegram button presses at a crash** — an Apply/Reject press accepted just before a hard stop is decided once after the restart instead of being dropped (closes #3941)
-- **Watson audit records after a crash** — a decision, CrowdStrike search, Velociraptor launch or promotion whose activity record a hard stop lost gets exactly one restored record at startup (closes #3945, closes #3946)
+- **Watson audit records after a crash** — a decision, search, launch or promotion whose activity record a hard stop lost gets it back at startup (closes #3945, closes #3946)
 - **Telegram double press** — a press repeated while the first is still being handled says "Still being handled." instead of "Already handled." (closes #3943)
 - **Deletion grading speed** — pairing file-delete events with their handles is no longer quadratic on large Security logs (closes #3949)
 - **Web Data Exposure path check** — a file path that climbs out of the declared root with `..` is no longer listed as served (closes #3950)
 - **Import receipt per host** — rows with the same time and message on different hosts are counted separately (closes #3951)
-- **Input checks** — wrong-typed served-location fields, finding assignees and huge timeline offsets get a clear 400 instead of a 500 or a stored "[object Object]"; an unknown finding id is refused (closes #3952, closes #3953, closes #3954)
+- **Input checks** — wrong-typed served-location fields, finding assignees and timeline offsets, and unknown finding ids, get a clear 400 (closes #3952, closes #3953, closes #3954)
 - **KEV and NSRL import-file** — a device or over-size file is refused instead of stalling the server (closes #3955)
-- **AI reports on a case closed mid-run** — executive summary, remediation plan, hypothesis review, starred report, view summary and memory next steps write nothing into a case closed while they ran (closes #3956, closes #3959)
+- **AI reports on a case closed mid-run** — six kinds of AI report write nothing into a case that was closed while they ran (closes #3956, closes #3959)
 - **Drop folder on a closed case** — the drop status says files are waiting because the case is closed (closes #3957)
 - **Narrative kept on an empty AI reply** — Generate no longer replaces the saved narrative with nothing, and says the model returned no narrative (closes #3961)
 - **Manual view table** — the Lead, Executive, Report and Deep-Dive rows list the Data leaving panel (closes #3962)
@@ -246,16 +247,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Damaged IOC allow-list** — read as empty for matching, with the file named, and never overwritten (closes #3857)
 - **SIEM unreadable times** — impossible dates and the SQL zero date in SIEM imports count as unreadable times (closes #3858)
 - **Push resume without duplicates** — a resumed CSV/log push repeats only the batch that was in flight (closes #3859)
-- **Busiest period stops at the attack on cloud cases** — one setup account's build rows count at most 10 an hour, hours must keep half the peak, and the run warning says why the window was chosen (closes #3828)
+- **Busiest period stops at the attack on cloud cases** — routine build rows no longer stretch the period, and the run warning says why the window was chosen (closes #3828)
 - **Azure traffic analytics fleet egress** — bulk traffic from most hosts to one external address in a day grades each host Low with one Medium summary row; a standout host stays High (closes #3829)
-- **Closed case gets no background AI writes** — Close/Archive stops a running second opinion, missed-evidence review, containment check, Watson round or second look; a late result is discarded with a clear 409 (closes #3776)
+- **Closed case gets no background AI writes** — Close or Archive stops running AI reviews and Watson rounds, and a late result is discarded (closes #3776)
 - **Hunt collects wait for reopen** — a Velociraptor hunt collect is held while its case is closed and collected after reopen (closes #3777)
 - **Crash-safe import rollback** — an import a restart cut off is rolled back before any new import starts, so a re-import never doubles or silently loses rows (closes #3778, closes #3803)
 - **Case-id probing closed in team mode** — create, import and role routes no longer reveal whether a case you cannot open exists (closes #3779, closes #3820)
 - **Report review on missing versions** — approve, self-approve and request-changes refuse a report version that no longer exists (closes #3780)
 - **JSON 404 for unknown API routes** — instead of Express's HTML page (closes #3781)
 - **Bidi controls visible in the HTML report** — right-to-left override characters show as markers instead of reordering text (closes #3782)
-- **Unreadable times stay undated** — a record whose time is not a time imports undated (with a count) in every cloud and platform importer instead of keeping the text as its time (closes #3783, closes #3806)
+- **Unreadable times stay undated** — a record whose time is not a time imports undated, with a count, in every cloud and platform importer (closes #3783, closes #3806)
 - **Crash-safe case delete** — a delete cut off by a crash is finished at startup instead of leaving a half-deleted case (closes #3784)
 - **AI pill tells the truth after a restart** — no "up to date" over evidence that was never synthesized, or whose scheduled synthesis a restart cut off (closes #3785, closes #3818)
 - **Handoff brief link safety** — link and image syntax in finding text is broken in the pasteable brief (closes #3786)
@@ -286,46 +287,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Monitors and SO-CRATES wait for reopen** — a live Velociraptor monitor and SO-CRATES results are held while the case is closed (closes #3804, closes #3816)
 - **Second look and rule re-scan stop on close** — nothing more is written after the case closes mid-run (closes #3817)
 - **Live monitors never skip rows** — a poll window over the row or output-size limit is split instead of skipped, with a warning only if one second does not fit (closes #3819, closes #3821)
-- **Both outcomes of a cloud operation reach the AI** — an operation that mostly succeeded is no longer shown to synthesis as its failed rows only, and its rows carry the success/failure counts (closes #3824)
-- **Auto findings follow the AI finding that explains them** — an open High auto finding whose rows are all cited by one AI finding the AI dismissed (or rated Low) is dismissed or lowered with a note naming it, and goes back when that finding is reopened (closes #3826)
-- **Duplicate-host hold alert after import** — the "Analysis on hold" push is sent once per set of pairs, after the import finishes, and the panel no longer stays hidden during a busy import (closes #3822)
+- **Both outcomes of a cloud operation reach the AI** — an operation that mostly succeeded is no longer shown to synthesis as its failed rows only (closes #3824)
+- **Auto findings follow the AI finding that explains them** — an auto finding covered by an AI finding that was dismissed or rated Low follows it, and returns on reopen (closes #3826)
+- **Duplicate-host hold alert after import** — the "Analysis on hold" push is sent once per set of pairs, after the import finishes (closes #3822)
 - **App Gateway WAF rows keep their own row** — a WAF row no longer merges into an unrelated access row from another file with the same record number (closes #3774)
 - **Defender processes started through WMI** — `ProcessCreatedUsingWmiQuery` rows are graded and shown like `ProcessCreated`, with WmiPrvSE as the parent (closes #3745)
 - **Collector-held merged rows** — a merged group of collector and matching EDR readings stays held at Info, and an unmarked merged row takes no text from collector members (closes #3768)
 - **Zeek/Suricata DNS pre-grade** — a lookup a tagger rule raises survives the DNS shape bound and the DNS event budget (closes #3769)
-- **Zeek/Suricata flow, TLS, web and SMB pre-grade** — raised rows survive each family's budget, shape bound and 65,536-record read bound; rows left ungraded past a cap are counted in the import note (closes #3770)
+- **Zeek/Suricata flow, TLS, web and SMB pre-grade** — raised rows survive each family's limits; rows left ungraded past a cap are counted in the import note (closes #3770)
 - **Collector rows no longer hide real rows** — a collector self-scan or footprint row and a different Info row on the same file stay two rows, so a matching rule can raise the real one (closes #3764)
-- **Large disk reads, Azure DNS and Google Workspace summaries grade with tagger rules before their own cuts** — SIEM, EVTX XML, Hayabusa and Azure traffic files read from disk, Azure DNS lookups past its group bound, and the OAuth, Takeout and Drive-exposure summaries no longer cut a row a tagger rule grades High (closes #3752)
-- **SIEM DNS answers past the variant bound grade with tagger rules before they fold** — a fast-flux lookup whose one known-bad returned address a rule grades High stays its own row instead of folding into an overflow row that shows none of the answers (closes #3765)
-- **THOR self-scan rows in a Velociraptor collection stay at Info** — a THOR finding collected through Velociraptor on the collector's own client exe or Tools tree is marked as the collector's own, so the tagger no longer raises it back into the forensic timeline (closes #3760)
-- **THOR self-scan rows stay at Info after import** — a THOR finding on the collector's own client exe or Tools tree is marked as the collector's own, so the tagger no longer raises it back into the forensic timeline (closes #3754)
-- **Azure traffic analytics flows keep a tagger rule's grade** — the importer's own flow grading no longer overwrites a grade a tagger rule set, so the flow is not cut at the event limit (closes #3753)
+- **Large disk reads, Azure DNS and Google Workspace summaries grade with tagger rules before their own cuts** — SIEM, EVTX XML, Hayabusa, Azure and Workspace reads no longer cut a row a tagger rule grades High (closes #3752)
+- **SIEM DNS answers past the variant bound grade with tagger rules before they fold** — a lookup whose one known-bad address a rule grades High stays its own row (closes #3765)
+- **THOR self-scan rows in a Velociraptor collection stay at Info** — a finding on the collector's own files, collected through Velociraptor, is no longer raised into the forensic timeline (closes #3760)
+- **THOR self-scan rows stay at Info after import** — a finding on the collector's own client or Tools tree is no longer raised into the forensic timeline (closes #3754)
+- **Azure traffic analytics flows keep a tagger rule's grade** — the importer's own flow grading no longer overwrites a grade a tagger rule set (closes #3753)
 - **Azure traffic analytics minimum severity is one decision** — kept and over-limit flows are floored on the same rows, so a rule-raised High flow no longer gets past a Critical floor (closes #3757)
-- **Azure traffic analytics graded flows survive the group limit** — past 200,000 flow groups a new group that a tagger rule or the importer grades above Info is still held (up to 10,000 more); ordinary groups are dropped as before (closes #3758)
-- **Import run records name the rules that graded** — a whole-file import, and an import replay, record the tagger rules pack its pre-grade read, not the pack active when the record is written (closes #3747)
-- **THOR and Azure DNS imports grade with tagger rules before their own event limit** — a finding or lookup a tagger rule grades High is no longer cut by the importer's own cap, large Azure DNS files included (closes #3746)
-- **Tagger-graded rows survive the event cap and severity floor** — whole-file imports grade with the content tagger before the 2,000-group cap and the minimum-severity floor, so a row a rule grades High is no longer cut first; the over-cap note says to raise `DFIR_MAX_EVENTS` or search the raw file (closes #3727)
-- **Defender advanced-hunting sign-ins feed spray and MFA-fatigue detection** — AADSignInEventsBeta / EntraIdSignInEvents user sign-ins record sign-in observations like Graph exports, without double-counting a sign-in held in both (closes #3713)
-- **Defender process command lines graded** — ProcessCreated rows are graded by the shared command tables like Sysmon: shadow-copy / backup deletion High (T1490), encoded PowerShell and temp-path or uncommon built-in tools Medium (closes #3744)
+- **Azure traffic analytics graded flows survive the group limit** — past 200,000 flow groups, a group graded above Info is still held (up to 10,000 more) (closes #3758)
+- **Import run records name the rules that graded** — the record names the tagger rules pack the import graded with, not the pack active when it was written (closes #3747)
+- **THOR and Azure DNS imports grade with tagger rules before their own event limit** — a finding or lookup a tagger rule grades High is no longer cut by the importer's own limit (closes #3746)
+- **Tagger-graded rows survive the event cap and severity floor** — imports grade with the content tagger before the row cap and the minimum severity, so a raised row is not cut first (closes #3727)
+- **Defender advanced-hunting sign-ins feed spray and MFA-fatigue detection** — user sign-ins from these tables count like Graph exports, and a sign-in held in both counts once (closes #3713)
+- **Defender process command lines graded** — shadow-copy or backup deletion is High; encoded PowerShell, temp paths and uncommon built-in tools are Medium (closes #3744)
 - **Entra permission names stay whole** — failed, revoked and self-grant permission rows keep the whole permission name, the grantee and the consent reach (closes #3742)
 - **Entra credential rows stay whole** — certificate and secret add/remove rows keep the whole key id, key name and app on every outcome (closes #3743)
 - **Entra role and owner names stay whole** — eligible, failed and self-grant role rows and failed owner adds keep the whole role or owner name (closes #3723)
 - **Azure DNS lookup counts read from text** — an ASIM `EventCount` of 100,000 or more given as text is counted, not read as 1 (closes #3730)
 - **Same-id recreate debounce test is stable on slow runners** — the test drives the debounce on a fake clock (closes #3741)
-- **S3 precursor join finds a stored change in a large case** — the lookup of an access key's earlier privileged change now filters by the key, so a change stored past the first 5,000 forensic rows still joins (closes #3739)
-- **Azure configuration snapshots are skipped, not imported** — diagnostic-settings, VM-extension and other ARM resource lists are refused on upload and moved to the drop folder's `_skipped/` with a SKIPPED line that says what they are (closes #3731)
-- **Azure traffic analytics threat join across uploads** — an NTAIpDetails file imported on its own re-grades the flows already in the case (allowed High, denied Low, demoted flows promoted), and flows imported after it are graded as in one upload (closes #3724)
-- **Azure traffic analytics over-cap flows reach the super-timeline** — ordinary flow groups past `DFIR_MAX_EVENTS` are searchable in the super-timeline instead of dropped; the note still counts them (closes #3725)
-- **PowerShell shadow-copy creation recognised** — `Invoke-CimMethod` / `Invoke-WmiMethod` / `[WMIClass]` calls that create a Win32_ShadowCopy are read like `vssadmin create shadow`, tagged NTDS dumping only beside ntds.dit or the SAM hive (closes #3728)
-- **Synthesis budget favours the attack burst on large cloud cases** — Activity Log operations exported twice reach the model once, the busiest suspicious period keeps half the anchor seats plus seats for its Medium sign-in rows, and the run shows how many sent rows fell inside it (closes #3708)
-- **Azure Activity operations get their own synthesis seat** — a rare Run Command, VM extension or vault-secret read is no longer crowded out by thousands of repeats of one routine operation (closes #3732)
-- **Suspicious cloud sign-ins before the attack burst keep their seats** — Medium-or-higher sign-ins outside the busiest period get up to 3% of the prompt (at most 20), one per account and source address, earliest first; the run shows how many (closes #3733)
-- **Offensive tools and Defender detections graded up** — Defender antivirus detections are High (and no longer lost behind thousands of Low rows), Rubeus / Certify / Mimikatz / secretsdump runs High, SharpHound Medium, esentutl copying SAM / SECURITY / ntds.dit High, and an Azure VM extension write from an IP new for its caller Medium (closes #3707)
-- **Entra grant rows keep who received the grant** — a role, permission or owner grant shows its target user or app to the AI even when a Sigma title makes the row long, and a long UPN is no longer clipped when stored (closes #3706)
-- **Drop-folder runs of small exports merge with one save** — runs of small uncompressed Defender advanced-hunting, SIEM and GCP / Azure activity files are batched and written to the case once per batch step instead of once per file (100k events, 8 files: ~256 s → ~112 s) (closes #3676)
-- **Drop folder never fills the evidence disk** — a dropped `.gz` or a hunt zip's large result file is only written when the disk keeps 1 GB free; a hunt zip waits in the drop folder until space is freed (closes #3673)
-- **Faster imports into a large case** — each file merged into a case with correlation-trigger rows takes about half the time it did (100k events: ~20 s → ~11 s per file), with the same results (part of #3676)
-- **No freeze from the playbook, asset graph, host ranking and IOC-risk panels** — on a large case they now compute in small steps, so the server keeps answering; the playbook's first build reuses the case copy already in memory (closes #3664)
+- **S3 precursor join finds a stored change in a large case** — an access key's earlier privileged change still joins when it is stored past the first 5,000 forensic rows (closes #3739)
+- **Azure configuration snapshots are skipped, not imported** — ARM resource lists are refused on upload, or moved to `_skipped/` with a line that says what they are (closes #3731)
+- **Azure traffic analytics threat join across uploads** — an NTAIpDetails file imported on its own re-grades the flows already in the case, and the other way round (closes #3724)
+- **Azure traffic analytics over-cap flows reach the super-timeline** — ordinary flow groups past `DFIR_MAX_EVENTS` are searchable instead of dropped (closes #3725)
+- **PowerShell shadow-copy creation recognised** — CIM and WMI calls that create a shadow copy are read like `vssadmin create shadow` (closes #3728)
+- **Synthesis budget favours the attack burst on large cloud cases** — the busiest suspicious period keeps half the anchor seats, and operations exported twice reach the model once (closes #3708)
+- **Azure Activity operations get their own synthesis seat** — a rare Run Command, VM extension or vault-secret read is no longer crowded out by thousands of routine repeats (closes #3732)
+- **Suspicious cloud sign-ins before the attack burst keep their seats** — Medium-or-higher sign-ins outside the busiest period get up to 20 seats, one per account and address (closes #3733)
+- **Offensive tools and Defender detections graded up** — Defender antivirus detections and Rubeus, Certify, Mimikatz and secretsdump runs are High; SharpHound is Medium (closes #3707)
+- **Entra grant rows keep who received the grant** — a role, permission or owner grant shows its target to the AI even when a Sigma title makes the row long (closes #3706)
+- **Drop-folder runs of small exports merge with one save** — small Defender, SIEM and cloud activity files are saved once per batch instead of once per file, about twice as fast (closes #3676)
+- **Drop folder never fills the evidence disk** — a dropped `.gz` or large hunt result is written only when the disk keeps 1 GB free (closes #3673)
+- **Faster imports into a large case** — merging a file into a case with correlation-trigger rows takes about half the time, with the same results (part of #3676)
+- **No freeze from the playbook, asset graph, host ranking and IOC-risk panels** — on a large case they compute in small steps, so the server keeps answering (closes #3664)
 - **No freeze from the Known Unknowns panel** — its host ranking and collection directives compute in small steps instead of one long block (closes #3666)
 - **Faster evidence graph** — a quadratic duplicate check is gone and the panel and playbook build it in small steps (closes #3667)
 - **No freeze from the cockpit story** — the story computes in small steps on every cockpit open and card action (closes #3668)
@@ -334,28 +335,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Faster timeline gap detection** — each timestamp is parsed once, with identical gaps (closes #3672)
 - **KEV coverage list updated** — Broadcom-filed vCenter and ONLYOFFICE are watched; VMware Tools and Broadcom-filed ESXi are excluded (closes #3663)
 - **Hunt-folder restart test is no longer flaky** — the test waits for the stopped sweep's file moves before restarting (closes #3658)
-- **Live updates wait out a busy server** — a slow case-state read now says "server busy — waiting for the case state" and keeps waiting instead of giving up with "could not be refreshed" (closes #3677)
+- **Live updates wait out a busy server** — a slow case read says "server busy — waiting for the case state" and keeps waiting instead of giving up (closes #3677)
 - **Reconnect catch-up no longer leaves panels stale** — after a reconnect, the case-state refresh is retried if it hangs and never runs twice beside a live update (closes #3679)
 - **Repetitive cloud exports no longer refused as a gzip bomb** — the streamed cloud import's decompression-ratio limit is raised from 100× to 1,000×
-- **No server freeze while a large case opens** — the case's events now arrive from the database in small pieces instead of one huge reply that froze the server for 11-14 s during the open (closes #3660)
+- **No server freeze while a large case opens** — events arrive from the database in small pieces instead of one reply that froze the server for 11-14 s (closes #3660)
 - **No server freeze while a large case's IOC badges load** — the badge read now arrives in small pieces instead of one huge reply that froze the server for 10-30 s during the open (part of #3660)
-- **Background-loading chip backs off on a busy server** — after its server check runs out of time it waits 10 s, then 20 s, before the next, so it no longer holds a connection most of the time (closes #3656)
-- **A large case no longer runs the server out of memory** — after the memory wait a case read starts only if what one read needs fits; if it never does, the panels answer busy instead of the server being killed (part of #3625)
+- **Background-loading chip backs off on a busy server** — after its server check runs out of time it waits 10 s, then 20 s, before the next (closes #3656)
+- **A large case no longer runs the server out of memory** — a case read starts only when its memory fits; if it never does, the panels answer busy (part of #3625)
 - **A large case opens faster on a machine short of memory** — panels that reuse the case copy the server already holds no longer each wait 30 s for memory (closes #3625)
-- **A drop file waiting for a tool no longer restarts an import every poll** — an unchanged raw file with no auto-run tool is swept once, keeps its banner, and is looked at again only when it or the tool setup changes (closes #3624)
-- **Clicks no longer wait behind live refreshes** — after a mark or other live change, the dashboard's background reloads stay within four of the browser's six connections, so a click such as the false-positive preview goes out at once (part of #3620)
-- **Clicks no longer wait behind the dashboard's own reads** — every read the dashboard sends by itself (page start-up checks, a case's opening reads, the Watson and SO-CRATES polls) shares four of the browser's six connections, so a click goes out at once even while a large case opens (closes #3620)
+- **A drop file waiting for a tool no longer restarts an import every poll** — an unchanged raw file with no auto-run tool is looked at once and keeps its banner (closes #3624)
+- **Clicks no longer wait behind live refreshes** — the dashboard's background reloads stay within four of the browser's six connections (part of #3620)
+- **Clicks no longer wait behind the dashboard's own reads** — reads the dashboard sends by itself share four of the browser's six connections, also while a large case opens (closes #3620)
 - **Panels keep loading while the server is busy** — a read told "server busy" gives its background connection back while it waits to retry, so other panels still load (closes #3623)
 - **Sigma rule descriptions no longer stall the server** — the description head is stripped once per rule, not once per rule × count (closes #3616)
 - **The Now panel follows the case's time scope** — its story, stage and decision cards use the active window like every other panel; "is there evidence at all" stays case-wide (#3618)
 - **Unapplied scope dates are shown** — when the date fields differ from the active window, the scope chip says "new dates not applied — press Apply" and Apply is outlined (#3621)
 - **The asset graph says when it failed to load** — a failed load shows an error line with Retry instead of "No assets yet"; a failed refresh keeps the last good graph (closes #3634)
 - **The Word export no longer crashes on a large case** — a very large report gets a clear "too large for Word, use HTML or Markdown" answer instead of a stack overflow (closes #3633)
-- **Fifteen more panels say a failed load failed** — beacons, evidence gaps, cloud coverage, playbook match, attack phases, host ranking, anomalies, adversary hints, evidence graph, lateral paths, geo map, activity log, pinned strip, notebook and live monitors show "Could not load" with Retry, and never show the previous case's data (closes #3642)
+- **Fifteen more panels say a failed load failed** — they show "Could not load" with Retry, and never show the previous case's data (closes #3642)
 - **Panels stay blank while their read is out** — the notebook, live monitors and pinned strip no longer say "nothing here" before their answer arrives (closes #3648)
 - **Very large reports no longer overflow the stack** — the Markdown, HTML and Word reports and the AI agent run report build on a case with very many shared-host links (closes #3643)
 - **A too-large Word export is refused at once** — the refusal comes before the report is built, not after ~2 minutes, and no longer loses to "server busy" (closes #3644)
-- **A refused export stays on the dashboard** — Word, deck, timeline CSV, ATT&CK layer and STIX exports show the server's message on the status line instead of replacing the page with raw JSON (closes #3646)
+- **A refused export stays on the dashboard** — Word, deck, CSV, ATT&CK layer and STIX exports show the server's message instead of a page of raw JSON (closes #3646)
 - **Report failures show the server's reason** — HTML, Markdown and PDF report errors show the server's text, not just "HTTP 500" (closes #3649)
 - **Past 200 waiting drop files, no import loop** — an idle poll no longer re-sweeps every waiting file once more than 200 wait (closes #3629)
 - **A removed drop file leaves the banner** — a waiting file deleted from drop/ is dropped from the banner on the next poll (closes #3635)
@@ -2468,7 +2469,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Localhost companion server; evidence-first ingest; two-phase AI analysis; provider abstraction; investigation scope; CSV (Velociraptor/EDR) import.
 
-[Unreleased]: https://github.com/hasamba/DFIR-Companion/compare/v0.50.0...HEAD
+[Unreleased]: https://github.com/hasamba/DFIR-Companion/compare/v0.51.0...HEAD
+[0.51.0]: https://github.com/hasamba/DFIR-Companion/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/hasamba/DFIR-Companion/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/hasamba/DFIR-Companion/compare/v0.48.0...v0.49.0
 [0.48.0]: https://github.com/hasamba/DFIR-Companion/compare/v0.47.0...v0.48.0
