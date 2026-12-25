@@ -1,4 +1,4 @@
-// Two shapes of ordinary Windows behaviour that graded as findings on INC-2026-005 (#1593).
+// Shapes of ordinary Windows behaviour that graded as findings (#1593).
 //
 // EVERY RULE HERE LOWERS A GRADE, so each one is bound to facts the OS wrote, never to a name alone.
 //
@@ -11,12 +11,15 @@
 //    module-backed start (`LoadLibraryW` is the DLL-injection shape), or no start at all keeps its
 //    grade. Per row, at the shared aggregation seam, so every importer gets it.
 //
+// 2. Windows' own per-user service copies, logged as service installs: perUserServiceInstall.ts.
+//
 // The AppX firewall-update pair needs the raw record and a second row, so it lives in
 // appxFirewallChurn.ts, in the collector ledger's seam.
 
 import type { MappedEvent } from "./siemImport.js";
 import { descriptionField } from "./collectorDeployment.js";
 import { appendRowNote, neutraliseRowNotes } from "./derivedNote.js";
+import { isPerUserServiceInstall, PER_USER_SERVICE_NOTE } from "./perUserServiceInstall.js";
 
 export const OS_BEHAVIOUR_MARKER = "[normal OS behaviour:";
 export const DWM_THREAD_NOTE =
@@ -56,7 +59,9 @@ export function isDwmCsrssCallback(m: MappedEvent): boolean {
 
 /** The per-row rules, applied at the aggregation seam (eventAggregate.ts). Idempotent. */
 export function annotateBenignOsActivity(m: MappedEvent): void {
-  if (m.severity !== "Critical" && isDwmCsrssCallback(m)) gradeBenign(m, DWM_THREAD_NOTE);
+  if (m.severity === "Critical") return;
+  if (isDwmCsrssCallback(m)) gradeBenign(m, DWM_THREAD_NOTE);
+  else if (isPerUserServiceInstall(m)) gradeBenign(m, PER_USER_SERVICE_NOTE);
 }
 
 export function gradeBenign(m: MappedEvent, note: string): void {
