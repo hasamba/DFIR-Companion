@@ -20,7 +20,13 @@ import { filterEventsByScope, NO_SCOPE, type ScopeWindow } from "../scope.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import type { ForensicEvent, InvestigationState, Severity } from "../stateTypes.js";
 import { renderStructuredTags } from "../synthEvidence.js";
-import { collapseForPrompt, groupEnvOptions, maxPromptEvents, promptCandidates } from "../synthGroup.js";
+import {
+  collapseForPrompt,
+  groupEnvOptions,
+  maxPromptEvents,
+  promptCandidates,
+  renderFoldSuffix,
+} from "../synthGroup.js";
 import { inputTokenBudget } from "../promptBudget.js";
 import { getObservePrompt, getSynthesisPrompt } from "./prompts/index.js";
 import { synthesize, type SynthesisContext } from "./synthesis.js";
@@ -64,7 +70,7 @@ function renderBatchRows(rows: readonly ForensicEvent[]): string {
     .map(
       (e) =>
         // No alias index here: the deep pass renders raw evidence excerpts, not the synthesis prompt.
-        `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptDescription(e.description)}${renderStructuredTags(e)}`,
+        `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptDescription(e.description)}${renderStructuredTags(e)}${renderFoldSuffix(e)}`,
     )
     .join("\n");
 }

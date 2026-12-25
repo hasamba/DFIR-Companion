@@ -1,5 +1,6 @@
 import type { ForensicEvent } from "../stateTypes.js";
 import { renderStructuredTags } from "../synthEvidence.js";
+import { renderFoldSuffix } from "../synthGroup.js";
 import { promptDescription } from "./promptDescription.js";
 
 function lineDescription(e: ForensicEvent): string {
@@ -26,8 +27,8 @@ export function renderEventLine(e: ForensicEvent): string {
  * asset, this line spells it `<host:…>` after the description, where renderEventLine puts `<asset>`
  * before it. The two lines are identical exactly when renderStructuredTags(e) is empty: no asset,
  * and no tag-producing fact, including facts read from the description or message text (a URL, an
- * ip:port, a renamed-binary note).
+ * ip:port, a renamed-binary note). A row folded at import also says its count and last time (#4149).
  */
 export function renderTaggedEventLine(e: ForensicEvent): string {
-  return `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${lineDescription(e)}${renderStructuredTags(e)}`;
+  return `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${lineDescription(e)}${renderStructuredTags(e)}${renderFoldSuffix(e)}`;
 }

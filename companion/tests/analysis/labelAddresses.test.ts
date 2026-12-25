@@ -97,7 +97,9 @@ describe("label addresses (#4029)", () => {
       responseStatus: { code: 200 },
     });
     const { events } = parseK8sAudit(
-      [get(["198.51.100.9"]), get(["198.51.100.7", BAD])].map((e) => JSON.stringify(e)).join("\n"),
+      [get(["198.51.100.9"]), get(["198.51.100.9", "198.51.100.7", BAD])]
+        .map((e) => JSON.stringify(e))
+        .join("\n"),
     );
     expect(events).toHaveLength(1);
     const e = stamped(events[0]);

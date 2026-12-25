@@ -1,4 +1,4 @@
-import { eventPrevalence, buildPrevalenceIndex, prevalenceTag, rarityScore } from "../prevalence.js";
+import { eventPrevalence, buildPrevalenceIndex, isRare, prevalenceTag, rarityScore } from "../prevalence.js";
 import type { HonouredTrust } from "../trustedSourceMarks.js";
 import { trustedPromptTag, type TrustedRows } from "./synthesisTrust.js";
 import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
@@ -6,6 +6,7 @@ import { resolveHost, type HostAliasIndex } from "../hostAlias.js";
 import { renderStructuredTags } from "../synthEvidence.js";
 import {
   collapseForPrompt,
+  renderFoldSuffix,
   renderGroupSuffix,
   groupEnvOptions,
   groupingEnabled,
@@ -481,13 +482,15 @@ interface RenderContext {
  */
 function renderPromptEvent(e: ForensicEvent, ctx: RenderContext): string {
   // Grouped rows carry their own count/host-spread/span suffix, which supersedes the prevalence
-  // tag — showing both would state the same repetition twice in different words.
+  // tag — showing both would state the same repetition twice in different words. A row the importer
+  // folded says how many records it holds and until when (#4149).
   const group = ctx.grouping.groupById.get(e.id);
-  const groupTag = group ? renderGroupSuffix(group) : "";
+  const groupTag = group ? renderGroupSuffix(group) : renderFoldSuffix(e);
   // Prevalence baseline tag (#15): only the informative extremes (clearly common / clearly rare) are
   // tagged, so the model knows a 500× pattern is routine and a 1-off is anomalous.
+  // The index counts ROWS, so "rare: seen 1×" on a folded row would deny its own count (#4149).
   const p = group ? null : eventPrevalence(e, ctx.prevalenceIndex);
-  const prevTag = p ? prevalenceTag(p) : "";
+  const prevTag = p && !((e.count ?? 1) > 1 && isRare(p)) ? prevalenceTag(p) : "";
   // "~" prefix (investigation-guidance #4): this row is supporting CONTEXT (pulled in to explain an
   // anchor), not itself a primary verdict-bearing event — so the model weights it as background.
   const prefix = ctx.isContext(e.id) ? "~" : "";
