@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
+import { hashFile } from "./custody.js";
 import { claimSnapshot, hashManifestValue } from "./analysisRunHash.js";
 import { emptyState, type InvestigationState } from "./stateTypes.js";
 import type { InvestigationStateStorage } from "./stateStore.js";
@@ -23,10 +22,10 @@ export async function importedArtifact(
   caseId: string,
   storedName: string,
 ): Promise<AnalysisRunArtifact> {
-  const data = await readFile(join(cases.importsDir(caseId), storedName));
+  // Read in pieces: Node refuses to load a file over 2 GiB whole (#4137).
   return {
     path: `imports/${storedName}`,
-    sha256: createHash("sha256").update(data).digest("hex"),
+    sha256: await hashFile(join(cases.importsDir(caseId), storedName)),
   };
 }
 

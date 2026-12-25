@@ -1,7 +1,7 @@
+import { hashFile } from "../analysis/custody.js";
 import { liftRaises, relayRaises } from "../analysis/attackerAddressRaise.js";
 import { resyncAttackerRows } from "./attackerRows.js";
 import type { Express, Request, Response } from "express";
-import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { compareAnalysisRuns } from "../analysis/analysisRunCompare.js";
@@ -84,9 +84,7 @@ async function artifactHashes(
     const path = resolve(base, artifact.path);
     if (path !== base && !path.startsWith(`${base}${sep}`)) continue;
     try {
-      out[artifact.path] = createHash("sha256")
-        .update(await readFile(path))
-        .digest("hex");
+      out[artifact.path] = await hashFile(path);
     } catch {
       // Absence is represented by an omitted key; the preflight produces the actionable blocker.
     }
