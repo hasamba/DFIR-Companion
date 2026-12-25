@@ -33,6 +33,9 @@ describe("event numbers belong to their log", () => {
       "Activation of discovered snapshots completed.",
     ],
     ["Application", 1102, "Compilation finished"],
+    ["TaskSch", 104, "Task Scheduler failed to log on"], // the short names some tools write
+    ["App", 1102, "Compilation finished"],
+    ["C:/logs/Application.evtx", 1102, "Compilation finished"],
   ])("%s %i shows its own message at Info", (channel, eid, message) => {
     const e = only(channel, eid, message);
     expect(e.severity).toBe("Info");
@@ -46,6 +49,9 @@ describe("event numbers belong to their log", () => {
     ["security", 1102],
     ["Security.evtx", 1102],
     ["Sec", 1102],
+    ["C:/Windows/System32/winevt/Logs/Security.evtx", 1102],
+    ["C:\\Windows\\System32\\winevt\\Logs\\Security.evtx", 1102],
+    ["/evidence/ws01/System.evtx", 104],
     ["Microsoft-Windows-Security-Auditing", 1102], // an export that names the provider, not the log
     ["System", 104],
     ["Sys", 104],

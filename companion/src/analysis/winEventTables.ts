@@ -1,3 +1,4 @@
+import { canonicalChannel } from "./evtxChannel.js";
 import type { Severity } from "./stateTypes.js";
 import {
   DNS_CLIENT_EVENTS,
@@ -149,8 +150,10 @@ export const DNS_SERVER_EVENTS: Record<number, WinEventDef> = {
 };
 
 // A log that is neither Security nor System: `<provider>/Operational` and its kin, or Application. Its
-// event numbers are its own, and WIN_EVENTS is keyed by number alone.
-const OTHER_LOG = /\/|^\s*application(?:\.evtx)?\s*$/i;
+// event numbers are its own, and WIN_EVENTS is keyed by number alone. A slash also separates folders, so
+// a log given as a file is known by its file name.
+const OTHER_LOG = /\/|^application$/i;
+const LOG_FILE = /^(?:.*[\\/])?([^\\/]+)\.evtx$/i;
 const NO_EVENTS: Record<number, WinEventDef> = {};
 
 /**
@@ -162,7 +165,8 @@ export function channelTable(channel: string): Record<number, WinEventDef> {
   if (/dns[ -]?server/i.test(channel)) return DNS_SERVER_EVENTS;
   if (/sysmon/i.test(channel)) return SYSMON_EVENTS;
   if (/powershell/i.test(channel)) return POWERSHELL_EVENTS;
-  return OTHER_LOG.test(channel) ? NO_EVENTS : WIN_EVENTS;
+  const log = canonicalChannel(channel.trim().replace(LOG_FILE, "$1"));
+  return OTHER_LOG.test(log) ? NO_EVENTS : WIN_EVENTS;
 }
 
 /**
