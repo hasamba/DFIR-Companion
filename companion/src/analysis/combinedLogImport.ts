@@ -70,6 +70,7 @@ import {
   type SiemParseResult,
   maxEventsDefault,
 } from "./siemImport.js";
+import { createSecretRows, secretFamilyRow, type SecretRows } from "./secretRowVariants.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
 import { createWebFileTransfers, transferEvents } from "./webFileTransfers.js";
 import { boundedAggKey } from "./aggKey.js";
@@ -305,6 +306,7 @@ export function mapCombinedLogLine(
   attackMeta?: Map<MappedEvent, AttackMeta>,
   profile: TrailerProfile | null = null,
   sigma?: WebSigmaContext,
+  secretRows: SecretRows = secretFamilyRow,
 ): MappedEvent | null {
   const m = LINE_RE.exec(line);
   if (!m) return null;
@@ -445,7 +447,7 @@ export function mapCombinedLogLine(
   // server answered with different sizes are two facts, and a served-exposure reading must not
   // inherit one row's size for the group. Bounded by its own frame, like the path below.
   const sizeKey = /^\d{1,19}$/.test((bytesRaw ?? "").trim()) ? `|z${bytesRaw.trim()}` : "|z-";
-  const baseKey = `weblog|${method}|${status}${sizeKey}|${client}|${host}${recordKey}${spill ? `|spill:${spill.families.join(",")}` : ""}`;
+  const requestKey = `weblog|${method}|${status}${sizeKey}|${client}|${host}${recordKey}`;
   // The path is the one attacker-controlled part of the key, so it is FRAMED with its own length:
   // `|p<len>:<path>`. Unframed, a path could spell out another segment — `squid:tcp_hit:none|
   // trailer:overflow|foo` — and collide with the overflow row's key, hiding it inside an ordinary
@@ -453,6 +455,10 @@ export function mapCombinedLogLine(
   // choose (#933 item 1).
   const path = uri.split("?")[0];
   const pathKey = `|p${path.length}:${path}`;
+  // Two different keys in the query are two rows, up to a limit (#4146).
+  const secret = secretRows(requestKey.toLowerCase() + pathKey, spill);
+  const baseKey = `${requestKey}${spill ? `|spill:${secret.segment}` : ""}`;
+  if (secret.words) tags.unshift(secret.words);
 
   // A row with no attack signal keeps today's layout byte-for-byte. A row with one takes a
   // FIXED-SLOT layout: prefix, then the status in its own slot, then one match slot per firing
@@ -467,7 +473,9 @@ export function mapCombinedLogLine(
   // The path keeps its case (#930 item 4): on a case-sensitive root `/Secret` and `/secret` are two
   // files, and folding them here would hand one representative's target to both. Method, status,
   // client, host and the variant segments fold as before.
-  const fullKey = `${baseKey}${attackSegment}${attack ? "" : trailer.variantKey}`.toLowerCase() + pathKey;
+  // A row with a key takes the same trade: it is told apart by the key, not by a request time (#4146).
+  const trailerKey = attack || spill?.keys.length ? "" : trailer.variantKey;
+  const fullKey = `${baseKey}${attackSegment}${trailerKey}`.toLowerCase() + pathKey;
   const mark = identityMark(fullKey);
   // Shown text that is not the record's own: a trailer (clipped per token and packed as a tag), a
   // neutralised bracket or control character in any client field.
@@ -571,15 +579,16 @@ export function mapCombinedLogLine(
     : built;
   // Every row whose identity carries a variant — an attack payload, an unlabelled trailer, or
   // both — is bounded per base key, so neither can multiply groups without limit.
-  if ((attack || trailer.variantKey) && attackMeta) {
+  if ((attack || trailerKey) && attackMeta) {
     attackMeta.set(event, {
-      base: baseKey.toLowerCase() + pathKey,
+      // One bound for every key on the page, so the keys do not multiply it (#4146).
+      base: `${requestKey}${spill ? "|spill" : ""}`.toLowerCase() + pathKey,
       prefix: baseKey.toLowerCase(),
       path: pathKey,
       // A Sigma-matched row names its rules among the families, so an overflow row's union still
       // says which rules fired (#2203, Codex plan review).
       families: [...(attack?.families ?? []), ...sigmaRefs.map((r) => `sigma ${r.title}`)],
-      digest: attack ? attack.digest : trailer.variantKey,
+      digest: `${secret.segment}|${attack ? attack.digest : trailerKey}`,
       hasAttack: Boolean(attack),
       // Whole tags here too (packTags): the overflow row is the one the analyst reads when the
       // bound fires, so it must not end in a half-open `[redirect`.
@@ -619,6 +628,7 @@ interface ReadAccessLog {
 // reads them too. IIS is a web server, never a forward proxy, so the web server rules always apply.
 function readIisAccessLog(text: string, opts: CombinedLogImportOptions): ReadAccessLog {
   const attackMeta = new Map<MappedEvent, AttackMeta>();
+  const secretRows = createSecretRows();
   const log = readIisLog(text);
   opts.debug?.skipped("unparseable_line", log.unread);
   return {
@@ -629,6 +639,7 @@ function readIisAccessLog(text: string, opts: CombinedLogImportOptions): ReadAcc
         importer: "combined-log",
         source: COMBINED_LOG_SOURCE,
         sigma: opts.sigma,
+        secretRows,
         onSigmaMatch: () => void (sigmaHit = true),
       });
       return { line: r.identity, event, rowSink, sigmaHit };
@@ -661,11 +672,12 @@ function readAccessLog(text: string, opts: CombinedLogImportOptions): ReadAccess
       : undefined;
   const out: ReadLine[] = [];
   let unparsed = 0;
+  const secretRows = createSecretRows();
   for (const line of lines) {
     if (!line) continue;
     const rowSink = new Map<string, SiemIoc>();
     hit = false;
-    const event = mapCombinedLogLine(line, rowSink, attackMeta, profile, sigma);
+    const event = mapCombinedLogLine(line, rowSink, attackMeta, profile, sigma, secretRows);
     if (event) out.push({ line, event, rowSink, sigmaHit: hit });
     else unparsed++; // not a combined/common-format access-log line
   }
