@@ -13,6 +13,8 @@
 //
 // 2. Windows' own per-user service copies, logged as service installs: perUserServiceInstall.ts.
 //
+// 3. Windows' logons for its own display accounts: windowsSessionLogon.ts.
+//
 // The AppX firewall-update pair needs the raw record and a second row, so it lives in
 // appxFirewallChurn.ts, in the collector ledger's seam.
 
@@ -20,6 +22,7 @@ import type { MappedEvent } from "./siemImport.js";
 import { descriptionField } from "./collectorDeployment.js";
 import { appendRowNote, neutraliseRowNotes } from "./derivedNote.js";
 import { PER_USER_SERVICE_ACTION, PER_USER_SERVICE_NOTE } from "./perUserServiceInstall.js";
+import { SESSION_LOGON_ACTION, SESSION_LOGON_NOTE } from "./windowsSessionLogon.js";
 
 export const OS_BEHAVIOUR_MARKER = "[normal OS behaviour:";
 export const DWM_THREAD_NOTE =
@@ -57,13 +60,19 @@ export function isDwmCsrssCallback(m: MappedEvent): boolean {
   );
 }
 
+/** The shapes the Windows mapper recognised and graded Info, by the mark it left on the record. */
+const MAPPED_SHAPES: ReadonlyMap<string, string> = new Map([
+  [PER_USER_SERVICE_ACTION, PER_USER_SERVICE_NOTE],
+  [SESSION_LOGON_ACTION, SESSION_LOGON_NOTE],
+]);
+
 /** The per-row rules, applied at the aggregation seam (eventAggregate.ts). Idempotent. */
 export function annotateBenignOsActivity(m: MappedEvent): void {
   if (m.severity === "Critical") return;
-  if (isDwmCsrssCallback(m)) gradeBenign(m, DWM_THREAD_NOTE);
-  // The importer graded this one; a row raised since then (a Sigma verdict) is left alone.
-  else if (m.severity === "Info" && m.canonical?.event.action === PER_USER_SERVICE_ACTION)
-    gradeBenign(m, PER_USER_SERVICE_NOTE);
+  if (isDwmCsrssCallback(m)) return gradeBenign(m, DWM_THREAD_NOTE);
+  // The importer graded these; a row raised since then (a Sigma verdict) is left alone.
+  const mapped = MAPPED_SHAPES.get(m.canonical?.event.action ?? "");
+  if (mapped && m.severity === "Info") gradeBenign(m, mapped);
 }
 
 export function gradeBenign(m: MappedEvent, note: string): void {

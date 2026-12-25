@@ -800,6 +800,7 @@
     "collectionGenerationStore.ts": "analysis/workflow",
     "azureEventTableRow.ts": "analysis/ingest",
     "perUserServiceInstall.ts": "analysis/ingest",
+    "windowsSessionLogon.ts": "analysis/ingest",
     "powershellSettingRead.ts": "analysis/ingest",
     "windowsRecordShape.ts": "analysis/ingest",
     "persistenceGenerationComparator.ts": "analysis/workflow",

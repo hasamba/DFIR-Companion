@@ -48,7 +48,7 @@ import { tradecraftSignal, scriptBlockSignal, STRONG_CMD, SUSP_CMD } from "./tra
 import { decodeDefenderEvent, defenderDescription } from "./defenderEvents.js";
 import { commandCandidates } from "./commandNormalize.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
-import { systemChangeOverlay, windowsShapeEvent } from "./windowsRecordShape.js";
+import { windowsShapeEvent, windowsShapeOverlay } from "./windowsRecordShape.js";
 import { streamOverlay } from "./ntfsStreams.js";
 import { boundDnsVariants } from "./dnsRecord.js";
 import { createDnsVariantKeeper } from "./dnsVariantPreGrade.js";
@@ -768,9 +768,9 @@ export function mapWindows(
       eid === 4697 || eid === 7045 ? serviceExe : eid === 4698 || eid === 4702 ? rawMessage : "";
     if (payload && (isSuspiciousCmd(payload, payload) || tradecraftSignal("", payload)))
       severity = worst(severity, "High");
-    // New account / group add: a privileged group or a look-alike name is High. Per-user service: Info.
-    const acct = systemChangeOverlay(eid, (k) => str(getCI(ed, k)), description, severity);
-    if (acct) ({ description, severity } = acct);
+    // New account / group add: a privileged group or a look-alike name is High. Windows' own: Info.
+    const acct = windowsShapeOverlay(eid, (k) => str(getCI(ed, k)), description, severity);
+    if (acct) ({ description, severity, mitre = mitre } = acct);
   }
   // Sysmon 10/8/25: what the record establishes — rights, call trace, thread start, both process
   // identities — decides (processAccess.ts, #932 item 9); the table's technique was the overclaim.
