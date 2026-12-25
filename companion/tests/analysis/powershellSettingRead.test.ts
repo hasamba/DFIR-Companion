@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { correlateEvents } from "../../src/analysis/correlate.js";
 import { parseSiemExport, type SiemEvent } from "../../src/analysis/siemImport.js";
 import { applyToForensicEvent, runTagger } from "../../src/analysis/tagger.js";
 import { compileText } from "../../src/analysis/taggerStore.js";
@@ -85,6 +86,9 @@ describe("stays High", () => {
     ["a script's own function", [run("Write-Log"), bind("Write-Log", "Message", ATP + "\\")].join("\r\n")],
     ["a key object, which can be opened for writing", read(ATP, "Get-Item")],
     ["a script block in the pipeline", `${read(ATP)}\r\n${run("ForEach-Object")}`],
+    ["Select-Object, whose computed column can run code", `${read(ATP)}\r\n${run("Select-Object")}`],
+    ["Sort-Object, likewise", `${read(ATP)}\r\n${run("Sort-Object")}`],
+    ["Format-List, likewise", `${read(ATP)}\r\n${run("Format-List")}`],
     ["New-Object", `${run("New-Object")}\r\n${bind("New-Object", "ArgumentList", ATP + "\\")}`],
     ["a read that feeds a write", `${read(ATP)}\r\n${run("Set-ItemProperty")}`],
     [
@@ -132,6 +136,30 @@ describe("stays High", () => {
       JSON.stringify([record(long), record(`${long}\r\n${run("Set-ItemProperty")}`)]),
     );
     expect(events.map((e) => tag(e).severity).sort()).toEqual(["High", "Info"]);
+  });
+
+  it.each([false, true])(
+    "a write merged with a read of the same time and clipped text (reversed: %s)",
+    (rev) => {
+      const long = `${read(ATP)}\r\n${bind("Get-ItemProperty", "Name", "x".repeat(900))}`;
+      const rows = [long, `${long}\r\n${run("Set-ItemProperty")}`].map((payload, i) => {
+        const [event] = parseSiemExport(JSON.stringify([record(payload)])).events;
+        return { ...event, id: `e${i}`, relatedFindingIds: [], sourceScreenshots: [] } as ForensicEvent;
+      });
+      const merged = correlateEvents(rev ? [...rows].reverse() : rows);
+      expect(merged).toHaveLength(1);
+      expect(tag(merged[0] as unknown as SiemEvent).rules).toContain(RULE);
+    },
+  );
+
+  it("two copies of one read keep the note", () => {
+    const rows = [0, 1].map((i) => {
+      const [event] = parseSiemExport(JSON.stringify([record(read(ATP))])).events;
+      return { ...event, id: `e${i}`, relatedFindingIds: [], sourceScreenshots: [] } as ForensicEvent;
+    });
+    const merged = correlateEvents(rows);
+    expect(merged).toHaveLength(1);
+    expect(tag(merged[0] as unknown as SiemEvent).rules).not.toContain(RULE);
   });
 
   it("another finding on a read-only row keeps its grade", () => {

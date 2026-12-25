@@ -10,13 +10,14 @@
 //     module-qualified name or a script block in the pipeline is not known to, so the row is left alone;
 //   - Get-Item, Get-ChildItem, Get-Acl and New-Object are left out on purpose: they return objects a
 //     script can write through, and 4103 does not log a .NET call;
+//   - Select-Object, Sort-Object, Measure-Object, Format-* and ConvertTo-Html are left out too: a
+//     computed column is a script block. Out-File stays, it writes files and never a registry value;
 //   - the payload is short enough to be whole. Windows cuts one event at about 32,000 characters.
 // Reading the EXCLUSION list keeps its grade: it shows an intruder where Defender does not look. Pure.
 
 import type { MappedEvent } from "./siemImport.js";
-import { appendRowNote } from "./derivedNote.js";
+import { appendRowNote, SETTING_READ_MARKER } from "./derivedNote.js";
 
-export const SETTING_READ_MARKER = "[setting only read:";
 export const SETTING_READ_NOTE = "PowerShell read or printed it, no command in this record changes it";
 const SETTING_READ_ACTION = "security-setting-read";
 const SETTING_READ_AGG_SUFFIX = "|setting-read";
@@ -50,17 +51,9 @@ const READS_OR_PRINTS: ReadonlySet<string> = new Set([
   "out-default",
   "out-host",
   "out-file",
-  "select-object",
   "select-string",
-  "sort-object",
-  "measure-object",
-  "format-table",
-  "format-list",
-  "format-wide",
-  "format-custom",
   "convertto-json",
   "convertto-csv",
-  "convertto-html",
   "convertto-xml",
   "join-path",
   "split-path",

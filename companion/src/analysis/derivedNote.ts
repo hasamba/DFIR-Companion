@@ -95,6 +95,9 @@ export function removeLayerNote(description: string, marker: string, note: strin
   return at < 0 ? description : description.slice(0, at) + description.slice(at + text.length + 1);
 }
 
+/** A security setting a PowerShell pipeline only read (powershellSettingRead.ts); a merge reads it too. */
+export const SETTING_READ_MARKER = "[setting only read:";
+
 /** A derived sign-in row's "its evidence no longer supports it" note (patternRowSupport.ts, #4048). */
 export const LATER_EVIDENCE_MARKER = "[later evidence:";
 const ANY_LATER_EVIDENCE_NOTE = / ?\[later evidence: [^[\]]*\]/g;
