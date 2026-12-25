@@ -157,7 +157,9 @@ win_ntds_shadow:
   # used to STEAL the hive still matches, because the path it reads names ntds.dit or config\sam.
   any:
     - { field: message, contains: ['ntds.dit', 'ntdsutil', '\system32\config\sam'] }
-    - { field: description, contains: ['ntds.dit', 'ntdsutil', '\system32\config\sam'] }
+    # Not the file name of a Security 4656 / 4663 record (#4119): a domain controller opens its own
+    # ntds.dit all the time. The same holds for the two other rules with this lookahead.
+    - { field: description, regex: '^(?![^\n]*\(EID 46(?:56|63)\))[\s\S]*(?:ntds\.dit|ntdsutil|\\system32\\config\\sam)', flags: 'i' }
     - { field: path, contains: ['ntds.dit'] }
   tags: ['ntds', 'credential-access']
   mitre: ['T1003.003']
@@ -350,7 +352,7 @@ win_smb_admin_share:
   description: Admin share / PsExec-style service execution (ADMIN$, PSEXESVC)
   any:
     - { field: message, contains: ['ADMIN$', 'PSEXESVC', '\\*\C$', 'psexec'] }
-    - { field: description, contains: ['ADMIN$', 'PSEXESVC', '\\*\C$', 'psexec'] }
+    - { field: description, regex: '^(?![^\n]*\(EID 46(?:56|63)\))[\s\S]*(?:ADMIN\$|PSEXESVC|\\\\\*\\C\$|psexec)', flags: 'i' }
     - { field: processName, contains: ['psexec', 'psexesvc'] }
   tags: ['smb-admin-share', 'lateral-movement']
   mitre: ['T1021.002', 'T1570']
@@ -482,6 +484,51 @@ database_server_shell_burst_repeat:
   severity: Low
   view: 'Database-server spawned shells'
 
+# A domain account's password set with `net user <name> <new password> /domain`. A lookup has no word
+# between the name and `/domain`; creating and deleting an account are other events. Defender hides the
+# password as `*******`, and can hide `/domain` the same way, so a hidden LAST word is not a password.
+# A help desk that works from the command line does this too. Checked on one simulated intrusion only,
+# where no ordinary user did it, so how often it fires on normal work is not known.
+net_user_domain_password_set:
+  description: Password of a domain account set from the command line with net user
+  all:
+    - { field: commandLine, regex: '(?:^|[&|;(]|\s/[ck]\s)\s*"?(?:[^\s"&|]*[\\/])?net1?(?:\.exe)?"?\s+user\s+(?:"[^"\n]+"|(?!["/&|<>]|\d>)[^\s"]+)\s+(?:"[^"\n]+"|(?!["/&|<>]|\d>)[^\s"]+)\s+(?:/[^\n&|]{0,200}\s)?/do(?:main)?\b', flags: 'i' }
+  none:
+    - { field: commandLine, regex: '\s/(?:add|del(?:ete)?)\b', flags: 'i' }
+  tags: ['password-reset', 'persistence']
+  mitre: ['T1098']
+  severity: Medium
+  view: 'Account changes'
+
+# What a PowerShell transcript SHOWS, not what was typed: the output rows arrive as Info and only these
+# rules read them for stolen secrets. Files in ...\Microsoft\Credentials with a 32-character name are
+# the ones Windows keeps saved passwords in; a listing of them is a search for passwords. The name
+# follows the folder directly, or stands in a table below it.
+transcript_saved_password_files:
+  description: PowerShell transcript lists the files Windows keeps saved passwords in
+  all:
+    - { field: sources, equals: 'PowerShell transcript' }
+    - { field: description, regex: '^PowerShell transcript output' }
+    - { field: message, regex: '\\Microsoft\\+Credentials(?:\\+|\s*\n[\s\S]{0,1500}?\s)[0-9A-F]{32}\b', flags: 'i' }
+  tags: ['credential-store', 'credential-access']
+  mitre: ['T1555.004']
+  severity: Medium
+  view: 'Credential store theft'
+
+# A Kubernetes admin file shown on screen with its private key: whoever reads it controls the cluster.
+# A key is PEM text in base64, so it begins like "-----BEGIN"; an example value does not.
+# `kubectl config view` prints DATA+OMITTED or REDACTED there, which is not a key.
+transcript_kube_private_key:
+  description: PowerShell transcript shows the private key of a Kubernetes login file
+  all:
+    - { field: sources, equals: 'PowerShell transcript' }
+    - { field: description, regex: '^PowerShell transcript output' }
+    - { field: message, regex: '\b[Cc]lient-key-data"?\s*:\s*["'']?LS0tLS1CRUdJTi[A-Za-z0-9+/=]{26,}' }
+  tags: ['kubernetes-key', 'credential-access']
+  mitre: ['T1552.001']
+  severity: High
+  view: 'Credential store theft'
+
 # ── possible-aof: an event that may come from an agentic offensive framework (AOF), an AI agent that
 # runs an attack by itself. Four rules give it: the two below and the two database_server_shell rules above.
 # They mark what such an agent leaves: many different steps in a few minutes, and the database server
@@ -500,9 +547,9 @@ possible_aof_aws_sweep:
   view: 'Possible AI-agent attack'
 
 possible_aof_command_burst:
-  description: Burst of different commands under one web or database server that may come from an attacking AI agent
+  description: Burst of different commands under one web or database server, or inside containers, that may come from an attacking AI agent
   all:
-    - { field: description, regex: '^Command burst: \d+ different commands started under (?:web|database) server ' }
+    - { field: description, regex: '^Command burst: \d+ different commands started (?:under (?:web|database) server|inside containers) ' }
     - { field: mitreTechniques, equals: 'T1059' }
   tags: ['possible-aof']
   view: 'Possible AI-agent attack'
@@ -2722,7 +2769,7 @@ win_ifeo_persistence:
   description: Image File Execution Options / SilentProcessExit debugger hijack
   any:
     - { field: description, regex: '\\image file execution options\\[^\n]*\bdebugger\b', flags: 'i' }
-    - { field: description, regex: '\\silentprocessexit\\', flags: 'i' }
+    - { field: description, regex: '^(?![^\n]*\(EID 46(?:56|63)\))[\s\S]*\\silentprocessexit\\', flags: 'i' }
   tags: ['ifeo', 'persistence', 'defense-evasion']
   mitre: ['T1546.012']
   severity: High

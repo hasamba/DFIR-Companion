@@ -13,11 +13,23 @@
 //     command lines and one program;
 //   - the database's own archive and replication commands are left out;
 //   - web servers on Linux are left out: httpd or php-fpm running helpers through `sh` is plain CGI.
+//
+// Commands run inside containers are counted the same way, all containers of one node together. There
+// every program counts, and two more things are left out (containerCommands.ts): the program a container
+// starts with, and commands that keep coming back, such as health checks.
 
 import { createHash } from "node:crypto";
 import { aggregateEvents } from "./eventAggregate.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import {
+  CONTAINERS,
+  createdContainer,
+  isContainerRuntime,
+  isRuntimeOwnChild,
+  RUNS_KEPT,
+  typedCommands,
+} from "./containerCommands.js";
 import { currentImportPreGrader } from "./importPreGradeScope.js";
 import { showToken } from "./recordIdentity.js";
 import type { MappedEvent, SiemEvent } from "./siemImport.js";
@@ -79,11 +91,12 @@ const RUN_BY_RE = /^(?:sudo|nohup|time|timeout(?:\s+-\S+)*\s+[\d.]+[smh]?)\s+/i;
 const TEXT_PROGRAM_RE = /^(?:echo|printf|write-(?:host|output)|which|type|man|e?grep|findstr|cat|ls|dir)\b/i;
 const LOOP_RE = /\bfor\b|\bforeach\b|\bxargs\b|\bseq\b/i;
 
-type ServerKind = "web" | "database";
+type ServerKind = "web" | "database" | "container";
 type ScanSign = "none" | "port-test" | "scan";
 
 interface Command {
   time: number;
+  runs: readonly number[]; // inside containers, each run in this minute; elsewhere the first one
   command: string; // a digest: enough to tell commands apart, and small
   program: string;
   scan: ScanSign;
@@ -96,6 +109,7 @@ interface Server {
   name: string;
   kind: ServerKind;
   commands: Map<string, Command>; // by command and minute
+  starts: Map<string, number>; // containers created on this node, by id
 }
 
 interface Burst {
@@ -118,7 +132,7 @@ type CommandRow = Pick<
 export interface ServerCommandBurst {
   /** Look at one mapped row; `index` is its record's position in the source. */
   note(row: MappedEvent, index: number): void;
-  /** The summary rows, earliest first, bounded by BURST_ROWS_MAX plus two notes. */
+  /** The summary rows, earliest first, bounded by BURST_ROWS_MAX for servers, the same for containers, plus two notes. */
   rows(): MappedEvent[];
   /** Tells a single database-server command that a reported burst covers, past its first few. */
   repeats(): (event: CommandRow) => boolean;
@@ -127,6 +141,7 @@ export interface ServerCommandBurst {
 const baseName = (path: string): string => (path.split(/[\\/]/).pop() ?? "").toLowerCase();
 
 function serverKind(name: string): ServerKind | null {
+  if (isContainerRuntime(name)) return "container";
   if (WEB_SERVER_RE.test(name)) return "web";
   return DATABASE_RE.test(name) ? "database" : null;
 }
@@ -182,6 +197,9 @@ function scanCommands(members: readonly Command[]): number {
 const digestOf = (line: string): string => createHash("sha256").update(line).digest("base64").slice(0, 22);
 const serverKey = (host: string, name: string): string => `${host.toLowerCase()}|${name}`;
 
+const countsChild = (kind: ServerKind, child: string): boolean =>
+  kind === "container" ? !isRuntimeOwnChild(child) : COUNTED_CHILD_RE.test(child);
+
 /** The members of every window that qualifies, joined into sessions. `commands` is in time order. */
 function sessions(commands: readonly Command[]): Command[][] {
   const lines = new Map<string, number>();
@@ -208,6 +226,14 @@ function sessions(commands: readonly Command[]): Command[][] {
   return spans.map((s) => commands.slice(s.from, s.to + 1));
 }
 
+/** The sessions of one server, from the commands that can count for its kind. */
+function serverSessions(server: Server): Command[][] {
+  const all = [...server.commands.values()];
+  const counted = server.kind === "container" ? typedCommands(all, server.starts.values()) : all;
+  const inOrder = [...counted].sort((a, b) => a.time - b.time || a.command.localeCompare(b.command));
+  return sessions(inOrder);
+}
+
 /** The programs, most used first, as whole names within `room` characters; the rest are counted. */
 function programList(members: readonly Command[], room: number): string {
   const counts = new Map<string, number>();
@@ -228,13 +254,16 @@ function burstRow({ server, members }: Burst, meta: ServerCommandBurstMeta): Map
   const start = new Date(members[0].time).toISOString();
   const end = new Date(members[members.length - 1].time).toISOString();
   const distinct = new Set(members.map((m) => m.command)).size;
-  // A database server needs no shell to do its work; a web application sometimes runs commands itself.
-  const severity: Severity = server.kind === "database" ? "High" : "Medium";
+  // A database server needs no shell to do its work, and people rarely work inside containers by hand;
+  // a web application sometimes runs commands itself.
+  const severity: Severity = server.kind === "web" ? "Medium" : "High";
+  const where =
+    server.kind === "container" ? "inside containers" : `under ${server.kind} server ${server.name}`;
   // The host is a log field, so it may hold anything: shown on one line, without tag brackets, bounded.
   const host = boundedTextTo(showToken(server.host), HOST_SHOWN_MAX);
   const scans = scanCommands(members);
   const lead =
-    `Command burst: ${distinct} different commands started under ${server.kind} server ${server.name}` +
+    `Command burst: ${distinct} different commands started ${where}` +
     `${host ? ` on ${host}` : ""} between ${start} and ${end} ` +
     (scans ? `[scanning: ${scans} command${scans === 1 ? "" : "s"} test network ports] ` : "");
   const programs = programList(members, DESCRIPTION_MAX - lead.length - "[programs: ]".length);
@@ -242,7 +271,7 @@ function burstRow({ server, members }: Burst, meta: ServerCommandBurstMeta): Map
     timestamp: start,
     description: boundedTextTo(`${lead}[programs: ${programs}]`, DESCRIPTION_MAX),
     severity,
-    mitre: ["T1059", ...(scans ? ["T1046"] : [])],
+    mitre: ["T1059", ...(server.kind === "container" ? ["T1609"] : []), ...(scans ? ["T1046"] : [])],
     // No processName / parentName: this row is a count, not a process, and the per-row rules that read
     // those fields already graded the commands themselves.
     ...(server.host ? { asset: server.host } : {}),
@@ -267,10 +296,10 @@ function burstRow({ server, members }: Burst, meta: ServerCommandBurstMeta): Map
   };
 }
 
-function overflowRow(count: number, meta: ServerCommandBurstMeta): MappedEvent {
+function overflowRow(count: number, shown: number, meta: ServerCommandBurstMeta): MappedEvent {
   return {
     timestamp: "",
-    description: `Command burst: ${count} further burst${count === 1 ? "" : "s"} in this import beyond the ${BURST_ROWS_MAX} reported, not shown`,
+    description: `Command burst: ${count} further burst${count === 1 ? "" : "s"} in this import beyond the ${shown} reported, not shown`,
     severity: "Medium",
     mitre: [],
     aggKey: `server-command-burst|omitted|${count}`,
@@ -284,7 +313,7 @@ function uncheckedRow(count: number, meta: ServerCommandBurstMeta): MappedEvent 
     timestamp: "",
     description:
       `Command burst check: ${count} command${count === 1 ? " was" : "s were"} not checked for bursts, ` +
-      `because this import holds too many different commands under one web or database server`,
+      `because this import holds too many different commands under one server`,
     severity: "Low",
     mitre: [],
     aggKey: `server-command-burst|unchecked|${count}`,
@@ -295,67 +324,87 @@ function uncheckedRow(count: number, meta: ServerCommandBurstMeta): MappedEvent 
 export function createServerCommandBurst(meta: ServerCommandBurstMeta): ServerCommandBurst {
   const servers = new Map<string, Server>();
   const heldPerServer = meta.heldPerServer ?? BURST_HELD_PER_SERVER;
-  let held = 0;
+  const held = { servers: 0, containers: 0 };
   let unchecked = 0;
   let sorted: Burst[] | undefined; // built once, when the import has no more rows
+  const serverOf = (host: string, name: string, kind: ServerKind): Server => {
+    const key = serverKey(host, name);
+    const server = servers.get(key) ?? { host, name, kind, commands: new Map(), starts: new Map() };
+    servers.set(key, server);
+    return server;
+  };
   const found = (): Burst[] => {
     sorted ??= [...servers.entries()]
-      .flatMap(([key, server]) => {
-        const inOrder = [...server.commands.values()].sort(
-          (a, b) => a.time - b.time || a.command.localeCompare(b.command),
-        );
-        return sessions(inOrder).map((members) => ({ key, server, members }));
-      })
+      .flatMap(([key, server]) => serverSessions(server).map((members) => ({ key, server, members })))
       .sort((a, b) => a.members[0].time - b.members[0].time || a.key.localeCompare(b.key));
     return sorted;
+  };
+  // Containers have their own bound, so a busy node never pushes out a web or database server's burst.
+  const reported = (): Burst[] => {
+    const of = (containers: boolean): Burst[] =>
+      found()
+        .filter((b) => (b.server.kind === "container") === containers)
+        .slice(0, BURST_ROWS_MAX);
+    const shown = new Set([...of(false), ...of(true)]);
+    return found().filter((b) => shown.has(b));
   };
   return {
     note(row, index) {
       sorted = undefined;
       if (!row.parentName || !row.processName || !row.commandLine) return;
-      const name = baseName(row.parentName);
-      const kind = serverKind(name);
-      if (!kind || !COUNTED_CHILD_RE.test(baseName(row.processName))) return;
+      const child = baseName(row.processName);
       const time = Date.parse(row.timestamp);
+      const host = row.asset ?? "";
+      const container = createdContainer(child, row.commandLine);
+      if (container && Number.isFinite(time)) {
+        const { starts } = serverOf(host, CONTAINERS, "container");
+        if (starts.size < heldPerServer) starts.set(container, time);
+        return;
+      }
+      const parent = baseName(row.parentName);
+      const kind = serverKind(parent);
+      if (!kind || !countsChild(kind, child)) return;
       if (!Number.isFinite(time) || isServerMaintenance(row.commandLine)) return;
       const line = oneSpaced(row.commandLine);
       const command = digestOf(line);
-      const host = row.asset ?? "";
-      const key = serverKey(host, name);
-      const server = servers.get(key) ?? { host, name, kind, commands: new Map<string, Command>() };
-      servers.set(key, server);
+      const pool = kind === "container" ? "containers" : "servers";
+      const server = serverOf(host, kind === "container" ? CONTAINERS : parent, kind);
       const slot = `${command}|${Math.floor(time / REPEAT_MS)}`;
       const same = server.commands.get(slot);
       if (same) {
         // The earliest of the repeats, whatever order the export lists them in.
-        if (time < same.time) server.commands.set(slot, { ...same, time, index });
+        const runs = kind === "container" && same.runs.length < RUNS_KEPT ? [...same.runs, time] : same.runs;
+        const first = time < same.time ? { time, index } : {};
+        if (runs !== same.runs || time < same.time) server.commands.set(slot, { ...same, ...first, runs });
         return;
       }
-      if (server.commands.size >= heldPerServer || held >= BURST_HELD_MAX) {
+      if (server.commands.size >= heldPerServer || held[pool] >= BURST_HELD_MAX) {
         unchecked += 1;
         return;
       }
-      held += 1;
+      held[pool] += 1;
       server.commands.set(slot, {
         time,
+        runs: [time],
         command,
         program: programOf(line),
         scan: scanSign(line),
-        shell: SHELL_CHILD_RE.test(baseName(row.processName)),
+        shell: SHELL_CHILD_RE.test(child),
         index,
       });
     },
     rows() {
-      const bursts = found();
+      const shown = reported();
+      const more = found().length - shown.length;
       return [
-        ...bursts.slice(0, BURST_ROWS_MAX).map((b) => burstRow(b, meta)),
-        ...(bursts.length > BURST_ROWS_MAX ? [overflowRow(bursts.length - BURST_ROWS_MAX, meta)] : []),
+        ...shown.map((b) => burstRow(b, meta)),
+        ...(more ? [overflowRow(more, shown.length, meta)] : []),
         ...(unchecked ? [uncheckedRow(unchecked, meta)] : []),
       ];
     },
     repeats() {
       const covered = new Map<string, Array<{ start: number; end: number; repeats: ReadonlySet<string> }>>();
-      for (const { key, server, members } of found().slice(0, BURST_ROWS_MAX)) {
+      for (const { key, server, members } of reported()) {
         if (server.kind !== "database") continue;
         const shells = [...new Set(members.filter((m) => m.shell).map((m) => m.command))];
         const repeats = new Set(shells.slice(BURST_KEPT));
@@ -421,7 +470,7 @@ export function withBursts(
   const summary = aggregateEvents(rows, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
-    maxEvents: BURST_ROWS_MAX + 2,
+    maxEvents: 2 * BURST_ROWS_MAX + 2,
   }).events;
   return [...events.map((e) => (!isMarked(e) && isRepeat(e) ? asRepeat(e) : e)), ...summary];
 }
