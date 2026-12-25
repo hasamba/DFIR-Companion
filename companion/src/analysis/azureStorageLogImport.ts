@@ -63,6 +63,7 @@ import {
   normalizeStorageRecord,
   stripPort,
 } from "./azureStorageLogRecord.js";
+import { STORAGE_LOG_TALLIED_VERSION } from "./canonicalStorageKeyUse.js";
 import { createStorageReadGroups, type StorageReadGroups } from "./azureStorageReadGroups.js";
 
 type Row = Record<string, unknown>;
@@ -256,8 +257,8 @@ export function mapAzureStorageLogRecord(
       producer: {
         importer: "azure-storage-log",
         parserVersion: "1",
-        mappingVersion: "azure-storage-log-v1",
-        ruleVersions: ["azure-storage-log-v1"],
+        mappingVersion: STORAGE_LOG_TALLIED_VERSION,
+        ruleVersions: [STORAGE_LOG_TALLIED_VERSION],
       },
     }),
   };

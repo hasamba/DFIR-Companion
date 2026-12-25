@@ -28,12 +28,20 @@ function listing(over: { time?: number; account?: string; outcome?: string } = {
 }
 
 function read(
-  over: { time?: number; account?: string; mechanism?: string; outcome?: string; count?: number } = {},
+  over: {
+    time?: number;
+    account?: string;
+    mechanism?: string;
+    outcome?: string;
+    count?: number;
+    text?: string;
+    mappingVersion?: string;
+  } = {},
 ): ForensicEvent {
   return {
     id: `r${++seq}`,
     timestamp: at(over.time ?? 0),
-    description: "Azure Storage GetBlob (StorageRead)",
+    description: `Azure Storage ${over.text ?? "GetBlob (StorageRead)"}`,
     severity: "Low",
     mitreTechniques: [],
     relatedFindingIds: [],
@@ -43,6 +51,26 @@ function read(
       event: { category: "cloud", type: "storage-object-op", outcome: over.outcome ?? "success" },
       cloud: { resource: `${over.account ?? "acct1"}/cont1/obj1` },
       authentication: { mechanism: over.mechanism ?? "account-key" },
+      ...(over.mappingVersion ? { producer: { mappingVersion: over.mappingVersion } } : {}),
+    },
+  } as unknown as ForensicEvent;
+}
+
+/** The "Storage account-key use" row of one import (#4155): exact 1 ms buckets at the given hours. */
+function use(buckets: [hour: number, reads: number, writes: number, deletes: number][]): ForensicEvent {
+  const dated = buckets.map(([hour, ...n]) => [Date.parse(at(hour)), ...n]);
+  return {
+    id: `u${++seq}`,
+    timestamp: at(buckets[0][0]),
+    description: "Storage account-key use on acct1",
+    severity: "Low",
+    mitreTechniques: [],
+    relatedFindingIds: [],
+    sourceScreenshots: [],
+    canonical: {
+      event: { category: "cloud", type: "storage-key-use", outcome: "success" },
+      cloud: { resource: "acct1" },
+      storageKeyUse: { account: "acct1", width: 1, buckets: dated, undated: 0 },
     },
   } as unknown as ForensicEvent;
 }
@@ -105,6 +133,35 @@ describe("correlateStorageKeyToRead", () => {
     const joins = out.filter((e) => e.description.includes("Storage key listed"));
     expect(joins).toHaveLength(1);
     expect(joins[0].timestamp).toBe(at(5)); // the nearer listing, not the one at t=0
+  });
+
+  // #4155: a case imported before the use rows has only its operation rows, split by their category.
+  it("splits the rows of an earlier import by class and says the numbers can be incomplete", () => {
+    const out = correlateStorageKeyToRead([
+      listing({ time: 0 }),
+      read({ time: 1, count: 3 }),
+      read({ time: 2, count: 4, text: "PutBlob (StorageWrite)" }),
+      read({ time: 3, text: "DeleteBlob (StorageDelete)" }),
+    ]);
+    const join = out.find((e) => e.description.includes("Storage key listed"))!;
+    expect(join.description).toContain("3 account-key-authenticated read(s), 4 write(s) and 1 delete(s)");
+    expect(join.description).toContain("counted from the kept rows of an earlier import");
+    expect(join.count).toBe(8);
+  });
+
+  it("adds an earlier import to a new one, and does not count a new import's rows twice", () => {
+    const out = correlateStorageKeyToRead([
+      listing({ time: 0 }),
+      read({ time: 1, count: 3 }),
+      use([
+        [2, 5, 0, 0],
+        [3, 0, 7, 0],
+      ]),
+      read({ time: 2, count: 5, mappingVersion: "azure-storage-log-v2" }),
+    ]);
+    const join = out.find((e) => e.description.includes("Storage key listed"))!;
+    expect(join.description).toContain("8 account-key-authenticated read(s), 7 write(s) and 0 delete(s)");
+    expect(join.description).toContain("counted from the kept rows of an earlier import");
   });
 
   it("caps total joins and discloses the overflow", () => {

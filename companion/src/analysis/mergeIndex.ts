@@ -194,8 +194,8 @@ export function mergeTrigger(e: ForensicEvent): string | null {
  * groups cloud object reads — checked before the asset test, because cloud rows often carry none —
  * and, once it has output, also reads role assumptions and S3 object records and replaces its own
  * rows by id, so those are LOAD rows too (#2544; incrementalMergeBulkTail.ts places what it re-emits).
- * The storage key → read join (azureStorageKeyToRead.ts, #2539) reads key listings and account-key
- * object ops — also checked before the asset test (Azure rows carry none); the merge falls back
+ * The storage key → read join (azureStorageKeyToRead.ts, #2539) reads key listings, account-key
+ * use rows and object ops — also checked before the asset test (Azure rows carry none); the merge falls back
  * whenever those rows form a join. The instance-metadata passes are per-row rewrites and need
  * nothing here; AWS compute summaries and flows are counted instead (MERGE_FLAG_AWS_LAUNCH/FLOW),
  * because flow rows are numerous and reading them all would hit the read limit.

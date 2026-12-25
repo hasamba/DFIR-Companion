@@ -28,6 +28,7 @@ import { cleanIp, normalizeTime, oneLine } from "./siemImport.js";
 import { getCI, isObject, str } from "./siemFieldPick.js";
 import { addressReach } from "./publicAddress.js";
 import { boundedAggKey } from "./aggKey.js";
+import { createStorageKeyUse } from "./azureStorageKeyUse.js";
 import {
   byteCount,
   containerObjectFromUri,
@@ -219,6 +220,7 @@ function summaryRow(g: Group, n: number): SiemEvent {
 /** The accumulator one import feeds with every record it has not seen before. */
 export function createStorageReadGroups(): StorageReadGroups {
   const groups = new Map<string, Group>();
+  const keyUse = createStorageKeyUse(); // #4155: every record, for the key listing join
   let overflow = 0;
   const admit = (r: Read): Group | null => {
     const have = groups.get(r.key);
@@ -236,6 +238,7 @@ export function createStorageReadGroups(): StorageReadGroups {
   };
   return {
     add(rec) {
+      keyUse.add(rec);
       const r = readOf(rec);
       if (!r) return;
       const g = admit(r);
@@ -253,7 +256,7 @@ export function createStorageReadGroups(): StorageReadGroups {
           mitreTechniques: [],
           sources: [READ_SUMMARY_SOURCE],
         });
-      return out;
+      return [...out, ...keyUse.rows()];
     },
   };
 }

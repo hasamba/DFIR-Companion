@@ -72,7 +72,7 @@ describe("one event per operation (#3709)", () => {
       ]),
     );
     expect(r.total).toBe(3);
-    const ops = r.events.filter((e) => !e.description.startsWith("Storage read summary"));
+    const ops = r.events.filter((e) => !/^Storage (?:read summary|account-key use)/.test(e.description));
     expect(ops).toHaveLength(3);
     const read = ops.find((e) => /GetBlob/.test(e.description))!;
     expect(read.description).toContain(`${ACCOUNT}/${CONTAINER}/payroll_2026-11.csv`);
