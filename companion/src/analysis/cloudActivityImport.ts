@@ -15,6 +15,8 @@
 
 import type { Severity } from "./stateTypes.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
+import { azureCallOf } from "./azureCall.js";
+import { createAzureCallFold } from "./azureCallFold.js";
 import { gcpRows } from "./gcpRow.js";
 import { show as neutral } from "./gcpIdentity.js";
 import { matchGcpRule } from "./gcpSeverityRules.js";
@@ -361,6 +363,7 @@ function mapAzure(
       "OperationId",
     ]),
   );
+  const correlationId = pickStr(rec, ["correlationId", "CorrelationId"]);
   const script = exec && failed ? azureFailedScript(rec) : null;
   // A diagnostic-setting or log-profile operation is read for the state its request body
   // establishes (#931 item 14); the reading's grade replaces the table's blanket High.
@@ -423,6 +426,7 @@ function mapAzure(
       `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}${script ? `|${script.key}` : ""}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${ext ? `|ext:${resource}|${ext.keyPart}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}` : ""}`.toLowerCase(),
     ),
     sources: ["Azure Activity"],
+    ...(exec ? { azureCall: azureCallOf({ operation: op, resource, caller, correlationId, status }) } : {}),
     ...(logging
       ? {
           canonical: createCanonicalEvent({
@@ -690,7 +694,11 @@ function parseActivityRecords(
     return { events: [], iocs: [], total, kept: 0, dropped: total, groups: 0, format: "empty", coverage };
   }
 
-  const aggregated = aggregateEvents(mapped, {
+  // One row per Run Command call (#4136), as the streamed import's output budget does.
+  const calls = createAzureCallFold();
+  const rowsIn =
+    opts.aggregate === false ? mapped : mapped.map((m) => ({ ...m, aggKey: calls.groupKey(m) ?? m.aggKey }));
+  const aggregated = aggregateEvents(rowsIn, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
@@ -741,7 +749,7 @@ function parseActivityRecords(
       }).events
     : [];
   const rows = [
-    ...aggregated.events,
+    ...aggregated.events.map(calls.describe),
     ...summaries,
     ...azureLifecycles,
     ...azureVmssLifecycles,
