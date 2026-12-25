@@ -47,7 +47,7 @@ import { tradecraftSignal, scriptBlockSignal, STRONG_CMD, SUSP_CMD } from "./tra
 import { decodeDefenderEvent, defenderDescription } from "./defenderEvents.js";
 import { commandCandidates } from "./commandNormalize.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
-import { perUserServiceEvent, systemChangeOverlay } from "./perUserServiceInstall.js";
+import { systemChangeOverlay, windowsShapeEvent } from "./windowsRecordShape.js";
 import { streamOverlay } from "./ntfsStreams.js";
 import { boundDnsVariants } from "./dnsRecord.js";
 import { createDnsVariantKeeper } from "./dnsVariantPreGrade.js";
@@ -902,7 +902,7 @@ export function mapWindows(
             ? { action: pa.action }
             : defender
               ? defender.event
-              : perUserServiceEvent(eid, (k) => str(getCI(ed, k)))),
+              : windowsShapeEvent(eid, isPwsh, (k) => str(getCI(ed, k)))),
     },
     ...(roles.actor ? { actor: roles.actor } : {}),
     ...(host ? { target: { kind: "host" as const, name: host } } : {}),
