@@ -21,6 +21,7 @@ import { boundedAggKey } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import type { IisRequest } from "./iisLogRead.js";
 import { breakHashRuns, identityMark, keyDigest } from "./recordIdentity.js";
+import { secretFamilyRow, type SecretRows } from "./secretRowVariants.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
 import { applySigmaMatches, sigmaMatchesFor, type SigmaGradingSnapshot } from "./sigmaImportGrade.js";
 import type { SigmaRuleRef } from "./sigmaRuleSet.js";
@@ -44,6 +45,8 @@ export interface IisRowContext {
   source: string;
   sigma?: SigmaGradingSnapshot;
   onSigmaMatch?: () => void;
+  /** One import's count of the different keys a client sent to a page (#4146). */
+  secretRows?: SecretRows;
 }
 
 const METHOD_MAX = 24;
@@ -198,14 +201,16 @@ export function mapIisRequest(
   // Bounded and server-written parts first; the path, which the client writes, last and framed with its
   // length (aggKey.ts). What makes a row a VARIANT of its path is bounded by boundRecordVariants.
   const path = target.split("?")[0];
-  const prefix = [
+  const requestKey = [
     `iis|${method}|${status}.${subStatus}|z${size}|${client}|${host}`,
     `${server}|${site}|${serverAddress}|${serverPort}|${challenge ? "challenge" : ""}`,
-    `spill:${spill?.families.join(",") ?? ""}`,
   ]
     .join("|")
     .toLowerCase();
   const pathKey = `|p${path.length}:${path}`;
+  // Two different keys in the query are two rows, up to a limit (#4146).
+  const secret = (ctx.secretRows ?? secretFamilyRow)(requestKey + pathKey, spill);
+  const prefix = `${requestKey}|spill:${secret.segment}`;
   // Two forwarded clients sending one payload stay two rows; the bound counts the pair as one variant.
   const attackKey = attack ? `|attack:${attack.families.join(",")}:${attack.digest}` : "";
   const variant = `${attackKey}${forwarded.key}`;
@@ -218,6 +223,7 @@ export function mapIisRequest(
       ]
     : [];
   const facts = [
+    secret.words,
     subStatus && subStatus !== "0" ? `IIS ${status}.${subStatus}` : "",
     challenge ? "sign-in challenge, no user name was logged" : "",
     statusWords(status),

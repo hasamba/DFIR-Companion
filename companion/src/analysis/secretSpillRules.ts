@@ -30,10 +30,17 @@
 //
 // Pure + table-driven + unit-tested. No AI.
 
+import { createHash } from "node:crypto";
+
 export interface SecretSpillRule {
   /** Vendor/family label, matching the EvidenceForge spillage family names. */
   family: string;
   re: RegExp;
+  /**
+   * A sign-in token or a password: an application may write a new one each time, so its value does not
+   * tell one exposed key from another (`keys` below, #4146).
+   */
+  changing?: true;
 }
 
 // A run of characters that reads as MASKED rather than as key material: three or more consecutive
@@ -84,7 +91,7 @@ export const SECRET_SPILL_RULES: SecretSpillRule[] = [
   // JWT: three base64url segments. The header segment is anchored on the `eyJ` that any JSON header
   // base64-encodes to, and BOTH remaining segments are required so a bare header (which carries no
   // secret) does not match.
-  { family: "jwt", re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/ },
+  { family: "jwt", changing: true, re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/ },
 
   // ───────────── Connection strings ─────────────
   // A database/broker URI carrying inline credentials — `scheme://user:password@host`. The password
@@ -106,11 +113,12 @@ export const SECRET_SPILL_RULES: SecretSpillRule[] = [
   // English words following the noun are single-case and carry no digits or symbols.
   {
     family: "password_generic",
+    changing: true,
     re: /\b(?:pass(?:word|wd|phrase)?|pwd|secret|api[_-]?key|api[_-]?token|auth[_-]?token|access[_-]?token|bearer)\b["']?\s*[=:]?\s*["']?([A-Za-z0-9][A-Za-z0-9!@#$%^&*()_+=.,\/~-]{11,})/i,
   },
 ];
 
-// Every occurrence of the rule is inspected until one is real or the text is exhausted. A
+// The real occurrences, in order. Each is inspected, until the caller stops or the text ends. A
 // masked-shaped occurrence — `AKIAXXXX…` (a vendor's own masked example), `password=****…` — is
 // evidence of correct handling and is skipped, but it must not hide a real token later on the same
 // line, and no occurrence cap is applied: a cap of N is exactly N decoys before the real key.
@@ -118,22 +126,27 @@ export const SECRET_SPILL_RULES: SecretSpillRule[] = [
 // message, a request line + Referer). The global regex is built per call from the rule's source: a
 // shared `/g` instance carries `lastIndex` between calls, and a leaked index skips the start of the
 // next line.
-function hasRealOccurrence(rule: SecretSpillRule, text: string): boolean {
+function* realOccurrences(rule: SecretSpillRule, text: string): Generator<string> {
   const re = new RegExp(rule.re.source, rule.re.flags.includes("g") ? rule.re.flags : `${rule.re.flags}g`);
   for (let m = re.exec(text); m; m = re.exec(text)) {
     // Masking is judged on the secret-bearing VALUE (the capture group where a rule has one), not
     // the whole match: a redacted username beside a real password is still a spill. The generic
     // rule's value must also clear the key-material gate.
     const material = m[1] ?? m[0];
-    if (rule.family === "password_generic" ? looksLikeKeyMaterial(material) : !MASKED.test(material))
-      return true;
+    if (rule.family === "password_generic" ? looksLikeKeyMaterial(material) : !MASKED.test(material)) {
+      yield m[0];
+      continue;
+    }
     // A rejected occurrence may have swallowed the NEXT value — the generic value class runs over
     // `&`, `=` and `,`, so `TOKEN=xxxxxxxxxxxx&TOKEN=<real>` is one match whose masked head hides
     // the real tail. Resume just past the rejected match's START, not its end.
     re.lastIndex = m.index + 1;
   }
-  return false;
 }
+
+const KEY_ID = 16;
+/** Tells one key from another without holding it. */
+const keyId = (value: string): string => createHash("sha256").update(value).digest("hex").slice(0, KEY_ID);
 
 // Extra gate for the generic rule only: the captured value must look like key material rather than
 // like the next English word in a sentence.
@@ -153,16 +166,26 @@ function looksLikeKeyMaterial(value: string): boolean {
  * Surface-agnostic by design: callers pass whatever text they already build for the event
  * description (a shell command, a syslog message, a request line + Referer, a process command
  * line), so the same secret grades identically regardless of which sensor reported it.
+ *
+ * `keys` holds one id for each different long-lived key, sorted: for a caller that groups its rows and
+ * must not fold two keys into one (secretRowVariants.ts). Empty for a `changing` secret.
  */
-export function secretSpillSignal(text: string): { families: string[]; mitre: string[] } | null {
+export function secretSpillSignal(
+  text: string,
+): { families: string[]; keys: string[]; mitre: string[] } | null {
   if (!text || !text.trim()) return null;
 
   const families = new Set<string>();
+  const keys = new Set<string>();
   for (const rule of SECRET_SPILL_RULES) {
-    if (hasRealOccurrence(rule, text)) families.add(rule.family);
+    for (const value of realOccurrences(rule, text)) {
+      families.add(rule.family);
+      if (rule.changing) break; // one is enough: its value is not read
+      keys.add(keyId(value));
+    }
   }
   if (!families.size) return null;
   // T1552.001 (Unsecured Credentials: Credentials In Files) is the technique every surface here
   // maps to — the credential is at rest in a log, a history file, or a URL that gets logged.
-  return { families: [...families], mitre: ["T1552.001"] };
+  return { families: [...families], keys: [...keys].sort(), mitre: ["T1552.001"] };
 }

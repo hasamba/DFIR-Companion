@@ -57,6 +57,7 @@ import { createCanonicalEvent } from "./canonicalEvent.js";
 import { createAgwFold } from "./appGatewayFold.js";
 import { agwBlockIds } from "./appGatewayAccess.js";
 import { AGW_ACCESS_SOURCE, mapAgwAccess } from "./appGatewayAccess.js";
+import { createSecretRows, type SecretRows } from "./secretRowVariants.js";
 import { AGW_WAF_SOURCE } from "./vendorGrade.js";
 import type { SigmaGradingSnapshot } from "./sigmaImportGrade.js";
 import { sigmaMatchRecordOf } from "./sigmaMatchRecord.js";
@@ -93,6 +94,8 @@ export interface AppGatewayImportOptions extends CloudRecordParseOptions {
   seed?: ReadonlyMap<string, AgwFacts>;
   /** This import's Sigma snapshot (#3719); absent → no Sigma grading, the pre-#3719 output. */
   sigma?: SigmaGradingSnapshot;
+  /** The whole import's count of different keys (#4146), when this call is one batch of it. */
+  secretRows?: SecretRows;
 }
 
 export interface AppGatewayParseResult {
@@ -281,6 +284,7 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
     unrecognized: 0,
   };
   let sigmaRows = 0;
+  const secretRows = opts.secretRows ?? createSecretRows();
   records.forEach((rec, i) => {
     if (isDuplicateRecord(gate, i)) return;
     const f = agwFields(rec);
@@ -291,7 +295,9 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
       return;
     }
     const row =
-      kind === "waf" ? mapAgwWaf(f, sink, base + i, join) : mapAgwAccess(f, sink, base + i, join, opts.sigma);
+      kind === "waf"
+        ? mapAgwWaf(f, sink, base + i, join)
+        : mapAgwAccess(f, sink, base + i, join, opts.sigma, secretRows);
     countRecord(kind, f, row, join, counts, attackKeys);
     for (const r of gateRows(gate, i, [row])) {
       mapped.push(r);

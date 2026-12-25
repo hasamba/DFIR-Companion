@@ -36,6 +36,7 @@ import { addIoc, cleanIp, oneLine, type MappedEvent, type SiemIoc } from "./siem
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { inspectRequestFields } from "./webRequestDecode.js";
 import { readSize, readTarget, showToken, statusWords } from "./webRecordFields.js";
+import { secretFamilyRow, type SecretRows } from "./secretRowVariants.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { agwGateway, agwTime, field, type AgwFields } from "./appGatewayRecord.js";
@@ -190,6 +191,7 @@ export function mapAgwAccess(
   index: number,
   join?: AgwJoin,
   sigma?: SigmaGradingSnapshot,
+  secretRows: SecretRows = secretFamilyRow,
 ): MappedEvent {
   const rawClient = field(f, "clientip");
   const client = isIP(rawClient) ? rawClient : "";
@@ -236,10 +238,21 @@ export function mapAgwAccess(
     ...new Set([...(attack || verdict?.families.length ? ["T1190"] : []), ...(spill?.mitre ?? [])]),
   ];
 
+  // Bounded discriminators first, the attacker-controlled path last and framed (aggKey.ts rule).
+  const path = target.split("?")[0];
+  const pathKey = `|p${path.length}:${path}`;
+  const requestKey =
+    `agw|${method}|${status}|${client}|${host}|waf:${words}${verdict?.seeded ? "|x" : ""}` +
+    `|attack:${attack?.families.join(",") ?? ""}`;
+  // Two different keys in the query are two rows, up to a limit (#4146).
+  const secret = secretRows(requestKey.toLowerCase() + pathKey, spill);
+  const aggKey = boundedAggKey(`${requestKey}|spill:${secret.segment}`.toLowerCase() + pathKey);
+
   const sent = field(f, "sentbytes");
   const bytes = /^\d{1,19}$/.test(sent) ? sent : "";
   const tags = [
     ownWords && `waf: ${ownWords}${ownLetThrough ? " — answered 2xx" : ""}`,
+    secret.words,
     attack && `web-attack: ${attack.labels.join(",").slice(0, 120)}`,
     statusWords(status),
     method ? readSize(method, status, bytes) : "",
@@ -255,13 +268,6 @@ export function mapAgwAccess(
     DESCRIPTION_MAX,
   );
 
-  // Bounded discriminators first, the attacker-controlled path last and framed (aggKey.ts rule).
-  const path = target.split("?")[0];
-  const key =
-    `agw|${method}|${status}|${client}|${host}|waf:${words}${verdict?.seeded ? "|x" : ""}` +
-    `|attack:${attack?.families.join(",") ?? ""}` +
-    `|spill:${spill?.families.join(",") ?? ""}`;
-  const aggKey = boundedAggKey(`${key.toLowerCase()}|p${path.length}:${path}`);
   const time = agwTime(f);
   const ids = agwBlockIds(f);
   const block: AgwAccessBlock = {

@@ -1161,6 +1161,7 @@
     "secondOpinionReopen.ts": "analysis/ai",
     "secondOpinionTargets.ts": "analysis/ai",
     "secondOpinionGuard.ts": "analysis/ai",
+    "secretRowVariants.ts": "analysis/ingest",
     "secretSpillRules.ts": "analysis/privacy",
     "ssmExecution.ts": "analysis/detect",
     "securityOnionImport.ts": "analysis/ingest",
