@@ -60,6 +60,7 @@ export const DERIVED_NOTE_NAMES: readonly string[] = [
   "own-child handle",
   "normal OS behaviour",
   "setting only read", // powershellSettingRead.ts: a Defender setting a pipeline read, not changed
+  "steady replication", // mdeHuntingReplication.ts (#4140): one server's all-day replication requests
   "transfer tool staged",
   "attack tool store",
   "lab-setup",
