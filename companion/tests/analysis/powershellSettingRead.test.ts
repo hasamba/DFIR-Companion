@@ -4,7 +4,6 @@ import { correlateEvents } from "../../src/analysis/correlate.js";
 import { parseSiemExport, type SiemEvent } from "../../src/analysis/siemImport.js";
 import { applyToForensicEvent, runTagger } from "../../src/analysis/tagger.js";
 import { compileText } from "../../src/analysis/taggerStore.js";
-import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 // win_defender_registry_tamper matches a Defender registry PATH in the text. PowerShell 4103 logs the
 // commands of a pipeline with their arguments, so a script that only read the setting was High.
@@ -31,7 +30,7 @@ const record = (payload: string, over: Record<string, unknown> = {}) => ({
 });
 const RULES = compileText(readFileSync(new URL("../../data/tags.yaml", import.meta.url), "utf8"));
 const tag = (event: SiemEvent) => {
-  const row = { ...event, relatedFindingIds: [], sourceScreenshots: [] } as ForensicEvent;
+  const row = { ...event, relatedFindingIds: [], sourceScreenshots: [] };
   const [match] = runTagger([row], RULES).perEvent;
   return {
     rules: match?.ruleIds ?? [],
@@ -144,22 +143,22 @@ describe("stays High", () => {
       const long = `${read(ATP)}\r\n${bind("Get-ItemProperty", "Name", "x".repeat(900))}`;
       const rows = [long, `${long}\r\n${run("Set-ItemProperty")}`].map((payload, i) => {
         const [event] = parseSiemExport(JSON.stringify([record(payload)])).events;
-        return { ...event, id: `e${i}`, relatedFindingIds: [], sourceScreenshots: [] } as ForensicEvent;
+        return { ...event, id: `e${i}`, relatedFindingIds: [], sourceScreenshots: [] };
       });
       const merged = correlateEvents(rev ? [...rows].reverse() : rows);
       expect(merged).toHaveLength(1);
-      expect(tag(merged[0] as unknown as SiemEvent).rules).toContain(RULE);
+      expect(tag(merged[0]).rules).toContain(RULE);
     },
   );
 
   it("two copies of one read keep the note", () => {
     const rows = [0, 1].map((i) => {
       const [event] = parseSiemExport(JSON.stringify([record(read(ATP))])).events;
-      return { ...event, id: `e${i}`, relatedFindingIds: [], sourceScreenshots: [] } as ForensicEvent;
+      return { ...event, id: `e${i}`, relatedFindingIds: [], sourceScreenshots: [] };
     });
     const merged = correlateEvents(rows);
     expect(merged).toHaveLength(1);
-    expect(tag(merged[0] as unknown as SiemEvent).rules).not.toContain(RULE);
+    expect(tag(merged[0]).rules).not.toContain(RULE);
   });
 
   it("another finding on a read-only row keeps its grade", () => {
