@@ -19,7 +19,7 @@
 import type { MappedEvent } from "./siemImport.js";
 import { descriptionField } from "./collectorDeployment.js";
 import { appendRowNote, neutraliseRowNotes } from "./derivedNote.js";
-import { isPerUserServiceInstall, PER_USER_SERVICE_NOTE } from "./perUserServiceInstall.js";
+import { PER_USER_SERVICE_ACTION, PER_USER_SERVICE_NOTE } from "./perUserServiceInstall.js";
 
 export const OS_BEHAVIOUR_MARKER = "[normal OS behaviour:";
 export const DWM_THREAD_NOTE =
@@ -61,7 +61,9 @@ export function isDwmCsrssCallback(m: MappedEvent): boolean {
 export function annotateBenignOsActivity(m: MappedEvent): void {
   if (m.severity === "Critical") return;
   if (isDwmCsrssCallback(m)) gradeBenign(m, DWM_THREAD_NOTE);
-  else if (isPerUserServiceInstall(m)) gradeBenign(m, PER_USER_SERVICE_NOTE);
+  // The importer graded this one; a row raised since then (a Sigma verdict) is left alone.
+  else if (m.severity === "Info" && m.canonical?.event.action === PER_USER_SERVICE_ACTION)
+    gradeBenign(m, PER_USER_SERVICE_NOTE);
 }
 
 export function gradeBenign(m: MappedEvent, note: string): void {

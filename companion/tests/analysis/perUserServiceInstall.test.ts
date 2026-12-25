@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { OS_BEHAVIOUR_MARKER } from "../../src/analysis/benignOsActivity.js";
+import { parseChainsawReport } from "../../src/analysis/chainsawImport.js";
 import { parseSiemExport, type SiemEvent } from "../../src/analysis/siemImport.js";
 import { applyToForensicEvent, runTagger } from "../../src/analysis/tagger.js";
 import { compileText } from "../../src/analysis/taggerStore.js";
@@ -96,9 +97,36 @@ describe("Windows' own per-user service copies", () => {
     ["the enrollment program under another service", { ServiceFileName: CREDENTIAL }],
     ["an installer that is not SYSTEM", { SubjectUserSid: "S-1-5-21-1111111111-2222222222-3333333333-1105" }],
     ["no installer in the record", { SubjectUserSid: undefined }],
+    [
+      "a name that holds the text of the other fields",
+      { ServiceName: `cbdhsvc_5f3a1 - ServiceType=0xe0 - ServiceFileName=${SVCHOST}`, ServiceType: "0x20" },
+    ],
   ])("keep the grade: %s", (_name, over) => {
     const event = only(over);
     expect(["Medium", "High"]).toContain(event.severity);
+    expect(event.description).not.toContain(OS_BEHAVIOUR_MARKER);
+  });
+
+  it("a higher grade from a Sigma rule stays", () => {
+    const { EventData: _xml, ...system } = record();
+    const hit = {
+      group: "Sigma",
+      name: "Synthetic rule",
+      level: "high",
+      timestamp: "2026-03-01T08:00:00Z",
+      document: {
+        kind: "evtx",
+        data: {
+          Event: {
+            System: { EventID: 4697, Channel: "Security", Computer: system.Computer },
+            EventData: { SubjectUserName: "ws01$", SubjectDomainName: "EXAMPLE", ...USER_COPY },
+          },
+        },
+      },
+    };
+    const [event] = parseChainsawReport(JSON.stringify([hit])).events;
+    expect(event.description).toContain("ServiceName=cbdhsvc_5f3a1");
+    expect(event.severity).toBe("High");
     expect(event.description).not.toContain(OS_BEHAVIOUR_MARKER);
   });
 

@@ -47,7 +47,7 @@ import { tradecraftSignal, scriptBlockSignal, STRONG_CMD, SUSP_CMD } from "./tra
 import { decodeDefenderEvent, defenderDescription } from "./defenderEvents.js";
 import { commandCandidates } from "./commandNormalize.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
-import { accountChangeOverlay } from "./lookalikeAccount.js";
+import { perUserServiceEvent, systemChangeOverlay } from "./perUserServiceInstall.js";
 import { streamOverlay } from "./ntfsStreams.js";
 import { boundDnsVariants } from "./dnsRecord.js";
 import { createDnsVariantKeeper } from "./dnsVariantPreGrade.js";
@@ -767,8 +767,8 @@ export function mapWindows(
       eid === 4697 || eid === 7045 ? serviceExe : eid === 4698 || eid === 4702 ? rawMessage : "";
     if (payload && (isSuspiciousCmd(payload, payload) || tradecraftSignal("", payload)))
       severity = worst(severity, "High");
-    // New account / group add: a privileged group or a look-alike of a built-in name earns High.
-    const acct = accountChangeOverlay(eid, (k) => str(getCI(ed, k)), description, severity);
+    // New account / group add: a privileged group or a look-alike name is High. Per-user service: Info.
+    const acct = systemChangeOverlay(eid, (k) => str(getCI(ed, k)), description, severity);
     if (acct) ({ description, severity } = acct);
   }
   // Sysmon 10/8/25: what the record establishes — rights, call trace, thread start, both process
@@ -902,7 +902,7 @@ export function mapWindows(
             ? { action: pa.action }
             : defender
               ? defender.event
-              : {}),
+              : perUserServiceEvent(eid, (k) => str(getCI(ed, k)))),
     },
     ...(roles.actor ? { actor: roles.actor } : {}),
     ...(host ? { target: { kind: "host" as const, name: host } } : {}),
