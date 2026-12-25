@@ -9,6 +9,10 @@
 // which is why the row is Medium and says only what the log shows: which files were NAMED in GET or
 // POST requests, never that their content was sent.
 //
+// One later download from such a page is no burst, and alone it reads like any other request. So once a
+// page has a row here, each later request to it that names a server file is a follow-up row, whoever
+// sends it. A page is known inside one import only, and only from its first reported session on.
+//
 // It reads the mapped rows (`canonical.web`), so every web log importer can feed it, and it runs before
 // the row limit. Its rows are added AFTER the limit under their own bound, as the command bursts are.
 
@@ -24,13 +28,17 @@ export const TRANSFER_WINDOW_MS = 10 * 60_000;
 /** Runs closer together than this are one session, reported once. */
 export const TRANSFER_JOIN_MS = 30 * 60_000;
 export const TRANSFER_ROWS_MAX = 64;
+/** Follow-up rows for one page; past them one row counts the rest. */
+export const TRANSFER_FOLLOWUPS_MAX = 10;
+// Every row this check can make: the sessions, each page's follow-ups with their count, two notes.
+const TRANSFER_EVENTS_MAX = TRANSFER_ROWS_MAX * (1 + TRANSFER_FOLLOWUPS_MAX + 1) + 2;
 /** Files listed in one row's details; the row says how many more there were. */
 export const TRANSFER_FILES_LISTED = 1000;
 /** Characters of one row's file list. A path can be long, so the count alone is no bound. */
 export const TRANSFER_LIST_MAX = 60_000;
 /** Files held for one import; past it a row says so. */
 export const TRANSFER_HELD_MAX = 100_000;
-// One file asked for again within this is held as its first and last request. A window is longer than
+// One file asked for again within this is held as its first, last and largest request. A window is longer than
 // this, so a window that holds any request between those two holds one of them as well.
 const REPEAT_MS = TRANSFER_WINDOW_MS / 2;
 const TARGET_KEPT = 2048;
@@ -39,6 +47,7 @@ const DESCRIPTION_MAX = 600;
 const NAMES_SHOWN = 8;
 const NAME_SHOWN_MAX = 60;
 const PAGE_SHOWN_MAX = 160;
+const FOLLOWUP_PAGE_SHOWN_MAX = 100; // its text is longer, and the file name must still fit
 const HOST_SHOWN_MAX = 120;
 const PATH_LISTED_MAX = 260;
 
@@ -57,11 +66,19 @@ interface Transfer {
   file: string;
   key: string;
   record: { source: string; locator: string };
+  size?: AnswerSize;
+}
+
+/** The size the log gives for an answer. IIS counts the headers in it. */
+export interface AnswerSize {
+  bytes: number;
+  withHeaders?: boolean;
 }
 
 interface Repeats {
   first: Transfer;
   last: Transfer;
+  largest: Transfer;
 }
 
 interface Page {
@@ -73,6 +90,13 @@ interface Page {
   files: Map<string, Repeats>;
 }
 
+/** Requests to one page by one method and client, in time order. */
+interface Run {
+  key: string;
+  page: Page;
+  members: Transfer[];
+}
+
 export interface WebFileTransfersMeta {
   source?: string; // stamped on the row's `sources`; unset, the import names its own
   importer: string; // canonical.producer.importer
@@ -80,8 +104,9 @@ export interface WebFileTransfersMeta {
 }
 
 export interface WebFileTransfers {
-  note(row: MappedEvent): void;
-  /** The summary rows, earliest first, bounded by TRANSFER_ROWS_MAX plus two notes. */
+  /** `size`: the answer's size, when the row's own `web.responseBodyLen` does not hold it. */
+  note(row: MappedEvent, size?: AnswerSize): void;
+  /** The summary rows, earliest first, then the follow-ups and notes; at most TRANSFER_EVENTS_MAX. */
   rows(): MappedEvent[];
 }
 
@@ -113,8 +138,8 @@ const tail = (text: string, max: number): string =>
   text.length <= max ? text : `…${text.slice(text.length - max + 1)}`;
 const iso = (time: number): string => new Date(time).toISOString();
 
-/** The members of every window that qualifies, joined into sessions. `all` is in time order. */
-function sessions(all: readonly Transfer[]): Transfer[][] {
+/** The members of every window that qualifies, joined into sessions, and the requests in none. `all` is in time order. */
+function sessions(all: readonly Transfer[]): { found: Transfer[][]; rest: Transfer[] } {
   const held = new Map<string, number>();
   const spans: Array<{ from: number; to: number }> = [];
   let from = 0;
@@ -130,7 +155,23 @@ function sessions(all: readonly Transfer[]): Transfer[][] {
     if (last && all[from].time - all[last.to].time <= TRANSFER_JOIN_MS) last.to = to;
     else spans.push({ from, to });
   });
-  return spans.map((s) => all.slice(s.from, s.to + 1));
+  const gaps = [...spans, { from: all.length, to: all.length }];
+  return {
+    found: spans.map((s) => all.slice(s.from, s.to + 1)),
+    rest: gaps.flatMap((s, i) => all.slice(i ? gaps[i - 1].to + 1 : 0, s.from)),
+  };
+}
+
+/** Split where nothing was asked for longer than TRANSFER_JOIN_MS. `all` is in time order. */
+function splitAtGaps(all: readonly Transfer[]): Transfer[][] {
+  const starts = all.flatMap((t, i) => (i && t.time - all[i - 1].time <= TRANSFER_JOIN_MS ? [] : [i]));
+  return starts.map((from, i) => all.slice(from, starts[i + 1]));
+}
+
+/** The request with the larger answer; of two equal ones the earlier. */
+function larger(a: Transfer, b: Transfer): Transfer {
+  const more = (b.size?.bytes ?? -1) - (a.size?.bytes ?? -1);
+  return more > 0 || (more === 0 && b.time < a.time) ? b : a;
 }
 
 /** Each file once, at its first request. */
@@ -188,18 +229,34 @@ function fileList(files: readonly Transfer[]): string {
   ].join("\n");
 }
 
-function transferRow(p: Page, members: readonly Transfer[], meta: WebFileTransfersMeta): MappedEvent {
-  const files = distinctFiles(members);
+const FOLLOWUP_LEAD = "Request for a server file through a page already reported for web file transfer:";
+
+/** The start of a row's text, up to its file names. */
+function leadOf(p: Page, members: readonly Transfer[], files: number, followUp: boolean): string {
   const start = iso(members[0].time);
   const end = iso(members[members.length - 1].time);
   const host = p.host ? ` (host ${boundedTextTo(shown(p.host), HOST_SHOWN_MAX)})` : "";
   const from = p.client
     ? ` from ${p.client}`
     : " from one or more clients (this log gives no client address)";
-  const lead =
-    `Web file transfer: ${files.length} different server files named in ${p.method} requests to ` +
-    `${boundedTextTo(shown(p.page), PAGE_SHOWN_MAX)}${from}${host} ` +
-    `between ${start} and ${end} `;
+  const to = (max: number): string =>
+    `named in ${p.method} requests to ${boundedTextTo(shown(p.page), max)}${from}${host}`;
+  if (!followUp)
+    return `Web file transfer: ${files} different server files ${to(PAGE_SHOWN_MAX)} between ${start} and ${end} `;
+  const { size } = members.reduce(larger);
+  return (
+    `${FOLLOWUP_LEAD} ${files} server file${files === 1 ? "" : "s"} ${to(FOLLOWUP_PAGE_SHOWN_MAX)} ` +
+    `${start === end ? `at ${start}` : `between ${start} and ${end}`} ` +
+    (size ? `[largest answer ${size.bytes} bytes${size.withHeaders ? " with headers" : ""}] ` : "")
+  );
+}
+
+/** One session's row, or, with the request that opened the page's first session, a follow-up's. */
+function transferRow({ page: p, members }: Run, meta: WebFileTransfersMeta, opened?: Transfer): MappedEvent {
+  const files = distinctFiles(members);
+  const start = iso(members[0].time);
+  const kind = opened ? "web-file-transfer-followup" : "web-file-transfer";
+  const lead = leadOf(p, members, files.length, opened !== undefined);
   const names = namesShown(files, DESCRIPTION_MAX - lead.length - "[files: ]".length);
   return {
     timestamp: start,
@@ -211,22 +268,25 @@ function transferRow(p: Page, members: readonly Transfer[], meta: WebFileTransfe
     message: fileList(files),
     ...(p.client ? { srcIp: p.client } : {}),
     ...(p.asset ? { asset: p.asset } : {}),
-    aggKey: boundedAggKey(
-      `web-file-transfer|${p.method}|${p.client}|${start}|${p.asset}|${p.host}|${p.page}`,
-    ),
+    aggKey: boundedAggKey(`${kind}|${p.method}|${p.client}|${start}|${p.asset}|${p.host}|${p.page}`),
     ...(meta.source ? { sources: [meta.source] } : {}),
     canonical: createCanonicalEvent({
-      event: { category: "network", type: "web-file-transfer", outcome: "pattern" },
+      event: { category: "network", type: kind, outcome: "pattern" },
       ...(p.client ? { network: { source: { address: p.client, provenance: "edge-observed" } } } : {}),
       time: { observed: start, normalized: start },
       evidence: {
-        rawRecords: files.slice(0, LOCATORS_MAX).map((f) => f.record),
+        // A follow-up also points to the burst it rests on. With its own request alone it would carry
+        // the same record as that request's row, and the Sigma re-grade pairs rows by record.
+        rawRecords: [
+          ...files.slice(0, LOCATORS_MAX - (opened ? 1 : 0)).map((f) => f.record),
+          ...(opened ? [opened.record] : []),
+        ],
       },
       producer: {
         importer: meta.importer,
         parserVersion: "1",
-        mappingVersion: "web-file-transfer-v1",
-        ruleVersions: ["web-file-transfer-v1"],
+        mappingVersion: `${kind}-v1`,
+        ruleVersions: [`${kind}-v1`],
       },
     }),
   };
@@ -243,13 +303,66 @@ function noteRow(kind: string, severity: Severity, description: string, source?:
   };
 }
 
+const inOrder = (runs: readonly Run[]): Run[] =>
+  [...runs].sort((a, b) => a.members[0].time - b.members[0].time || (a.key < b.key ? -1 : 1));
+
+/** One page of one server, whoever asks for it and how. */
+const pageId = (p: Page): string => JSON.stringify([p.host.toLowerCase(), p.asset.toLowerCase(), p.page]);
+
+function followUpsLeft(p: Page, left: number, source?: string): MappedEvent {
+  const at = [p.host, p.asset].filter(Boolean).join(", ");
+  const row = noteRow(
+    "followup-omitted",
+    "Medium",
+    `${FOLLOWUP_LEAD} ${left} further session${left === 1 ? "" : "s"} of requests to ` +
+      `${boundedTextTo(shown(p.page), FOLLOWUP_PAGE_SHOWN_MAX)}` +
+      `${at ? ` (${boundedTextTo(shown(at), HOST_SHOWN_MAX)})` : ""} ` +
+      `beyond the ${TRANSFER_FOLLOWUPS_MAX} reported, not shown`,
+    source,
+  );
+  // The page is cut in the text, so the key names it whole: two long addresses stay two rows.
+  return { ...row, aggKey: boundedAggKey(`web-file-transfer|followup-omitted|${pageId(p)}`) };
+}
+
+/** The later requests to the pages `reported` holds, from `rest`: the requests that are in no session. */
+function followUpRows(
+  reported: readonly Run[],
+  rest: readonly Run[],
+  meta: WebFileTransfersMeta,
+): MappedEvent[] {
+  const opened = new Map<string, Transfer>();
+  for (const { page, members } of reported) {
+    const id = pageId(page);
+    if (!opened.has(id)) opened.set(id, members[0]);
+  }
+  const byPage = new Map<string, Run[]>();
+  for (const run of rest) {
+    const id = pageId(run.page);
+    const since = opened.get(id)?.time ?? Infinity;
+    const later = splitAtGaps(run.members.filter((m) => m.time > since));
+    if (!later.length) continue;
+    const runs = byPage.get(id) ?? [];
+    for (const members of later) runs.push({ ...run, members });
+    byPage.set(id, runs);
+  }
+  return [...byPage].flatMap(([id, runs]) => {
+    const left = runs.length - TRANSFER_FOLLOWUPS_MAX;
+    return [
+      ...inOrder(runs)
+        .slice(0, TRANSFER_FOLLOWUPS_MAX)
+        .map((run) => transferRow(run, meta, opened.get(id))),
+      ...(left > 0 ? [followUpsLeft(runs[0].page, left, meta.source)] : []),
+    ];
+  });
+}
+
 export function createWebFileTransfers(meta: WebFileTransfersMeta): WebFileTransfers {
   const pages = new Map<string, Page>();
   const heldMax = meta.heldMax ?? TRANSFER_HELD_MAX;
   let held = 0;
   let unchecked = 0;
   return {
-    note(row) {
+    note(row, size) {
       const web = row.canonical?.web;
       const status = web?.statusCode ?? 0;
       if (!web?.target?.includes("?") || status < 200 || status > 299) return;
@@ -266,37 +379,45 @@ export function createWebFileTransfers(meta: WebFileTransfersMeta): WebFileTrans
       const p = pages.get(pageKey) ?? { method, page, client, host, asset, files: new Map() };
       const raw = row.canonical?.evidence.rawRecords[0];
       const record = { source: raw?.source ?? meta.importer, locator: raw?.locator ?? "" };
+      const answer = size ?? (web.responseBodyLen !== undefined ? { bytes: web.responseBodyLen } : undefined);
       let full = false;
       for (const file of files) {
         const key = isWindowsPath(file) ? file.toLowerCase().replace(/\//g, "\\") : file;
         const slot = `${Math.floor(time / REPEAT_MS)}|${key}`;
         const same = p.files.get(slot);
-        const now: Transfer = { time, file, key, record };
+        const now: Transfer = { time, file, key, record, ...(answer ? { size: answer } : {}) };
         if (same) {
-          if (time < same.first.time) p.files.set(slot, { ...same, first: now });
-          else if (time > same.last.time) p.files.set(slot, { ...same, last: now });
+          p.files.set(slot, {
+            first: time < same.first.time ? now : same.first,
+            last: time > same.last.time ? now : same.last,
+            largest: larger(same.largest, now),
+          });
         } else if (held >= heldMax) {
           full = true;
         } else {
           held += 1;
-          p.files.set(slot, { first: now, last: now });
+          p.files.set(slot, { first: now, last: now, largest: now });
         }
       }
       if (full) unchecked += 1;
       if (p.files.size) pages.set(pageKey, p);
     },
     rows() {
-      const found = [...pages.entries()]
-        .flatMap(([key, page]) => {
-          const sorted = [...page.files.values()]
-            .flatMap((r) => (r.first === r.last ? [r.first] : [r.first, r.last]))
-            .sort((a, b) => a.time - b.time || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-          return sessions(sorted).map((members) => ({ key, page, members }));
-        })
-        .sort((a, b) => a.members[0].time - b.members[0].time || (a.key < b.key ? -1 : 1));
+      const read = [...pages.entries()].map(([key, page]) => {
+        const sorted = [...page.files.values()]
+          .flatMap((r) => [...new Set([r.first, r.largest, r.last])])
+          .sort((a, b) => a.time - b.time || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+        return { key, page, ...sessions(sorted) };
+      });
+      const found = inOrder(
+        read.flatMap(({ key, page, found: runs }) => runs.map((members) => ({ key, page, members }))),
+      );
+      const reported = found.slice(0, TRANSFER_ROWS_MAX);
+      const rest = read.map(({ key, page, rest: members }) => ({ key, page, members }));
       const more = found.length - TRANSFER_ROWS_MAX;
       return [
-        ...found.slice(0, TRANSFER_ROWS_MAX).map((f) => transferRow(f.page, f.members, meta)),
+        ...reported.map((run) => transferRow(run, meta)),
+        ...followUpRows(reported, rest, meta),
         ...(more > 0
           ? [
               noteRow(
@@ -332,6 +453,6 @@ export function transferEvents(
   return aggregateEvents(rows, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
-    maxEvents: TRANSFER_ROWS_MAX + 2,
+    maxEvents: TRANSFER_EVENTS_MAX,
   }).events;
 }

@@ -72,7 +72,7 @@ import {
 } from "./siemImport.js";
 import { createSecretRows, secretFamilyRow, type SecretRows } from "./secretRowVariants.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
-import { createWebFileTransfers, transferEvents } from "./webFileTransfers.js";
+import { createWebFileTransfers, transferEvents, type AnswerSize } from "./webFileTransfers.js";
 import { boundedAggKey } from "./aggKey.js";
 import { boundRecordVariants, type AttackMeta } from "./webAttackVariants.js";
 import { identityMark, showToken } from "./recordIdentity.js";
@@ -613,6 +613,7 @@ interface ReadLine {
   event: MappedEvent;
   rowSink: Map<string, SiemIoc>;
   sigmaHit: boolean;
+  size?: AnswerSize; // only what the row's own web record must not hold: see readIisAccessLog
 }
 
 interface ReadAccessLog {
@@ -642,7 +643,10 @@ function readIisAccessLog(text: string, opts: CombinedLogImportOptions): ReadAcc
         secretRows,
         onSigmaMatch: () => void (sigmaHit = true),
       });
-      return { line: r.identity, event, rowSink, sigmaHit };
+      // sc-bytes counts the headers, so it is never the row's body size: the transfer check gets it here.
+      const bytes = /^\d{1,15}$/.exec(r.get("sc-bytes") ?? "")?.[0];
+      const size = bytes ? { size: { bytes: Number(bytes), withHeaders: true } } : {};
+      return { line: r.identity, event, rowSink, sigmaHit, ...size };
     }),
     attackMeta,
     ...(opts.sigma ? { pack: { sourceId: IIS_SIGMA_SOURCE, reason: "an IIS log" } } : {}),
@@ -707,7 +711,7 @@ function finishAccessLog(
   }
   const mapped = kept.map((k) => k.event);
   const transfers = createWebFileTransfers({ source: COMBINED_LOG_SOURCE, importer: "combined-log" });
-  for (const row of mapped) transfers.note(row);
+  for (const { from, event } of kept) transfers.note(event, from.size);
   // With aggregation off nothing is folded, so nothing may be rewritten either: every row keeps its
   // own payload — the no-aggregation mode exists to preserve exactly that.
   const rewritten =
