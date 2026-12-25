@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Fewer repeats under a command burst** — of the single commands a database server ran inside a burst, the first five stay Medium and the rest are Low; the burst row says when commands scanned the network
 
 ### Fixed
+- **Windows Security logs exported from Azure** — sign-ins, process starts and other rows of the SecurityEvent table show their account, program, command line and address, instead of joining into a few blank events; expect more events from this table (closes #4119)
+- **File name in object access rows** — Windows events 4663 and 4656 now name the file that was opened
+- **Windows event log saved as XML** — the field after an empty field is no longer lost
 - **Who changed an account, in Defender rows** — a password reset or other account change now names the account that was changed and the account that did it, instead of showing the changed one as the one who acted (closes #4118)
 - **THOR findings keep their first time** — a repeated finding whose lines use different time zones or fractions of a second now starts and ends at the right moments (closes #4116)
 - **Event that ended before it started** — start and end of an event built from several records now follow the real time when some records hold fractions of a second and others do not (closes #4113)

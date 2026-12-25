@@ -37,6 +37,22 @@ export function regWriteKeys(base: readonly string[], channel: string, eid: numb
   return isSecurity4657(channel, eid) ? [...base, ...SUBJECT_KEYS] : [...base];
 }
 
+const FILE_ACCESS = new Set([4656, 4663]);
+
+// The file a 4663 / 4656 is about (#4119). Files only: a registry key shown here would read as a
+// written key to the rules that look for one, and these records are mostly reads.
+function namesFile(channel: string, eid: number, ed: Row): boolean {
+  if (!FILE_ACCESS.has(eid) || !SECURITY_LOG.test(channel.trim())) return false;
+  const type = field(ed, "ObjectType").toLowerCase();
+  return type === "file" || (!type && !/^\\registry\\/i.test(field(ed, "ObjectName")));
+}
+
+/** The subject keys of one record: the shared list, a 4657's key and value, a file access's file. */
+export function objectSubjectKeys(base: readonly string[], channel: string, eid: number, ed: Row): string[] {
+  const keys = regWriteKeys(base, channel, eid);
+  return namesFile(channel, eid, ed) ? ["ObjectName", ...keys] : keys;
+}
+
 /** The written key as the row's `path`, where the tagger reads it uncapped; `{}` for any other event. */
 export function regWritePath(channel: string, eid: number, ed: Row): { path?: string } {
   const key = isSecurity4657(channel, eid) ? field(ed, "ObjectName") : "";
