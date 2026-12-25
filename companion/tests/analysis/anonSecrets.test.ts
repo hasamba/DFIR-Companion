@@ -2,6 +2,16 @@ import { describe, it, expect } from "vitest";
 import { expectLinearScan } from "../helpers/growth.js";
 import { redactSecretText, SECRET_PLACEHOLDER as PH } from "../../src/analysis/anonSecrets.js";
 import { isSecretKey } from "../../src/analysis/anonSecretKeys.js";
+import {
+  fakeAppSecret,
+  fakeCertDer,
+  fakePemBase64,
+  fakePfxBer,
+  fakePfxDer,
+  fakeTicket,
+  ordinaryBase64,
+  wrap,
+} from "../helpers/printedSecretSamples.js";
 import { createAnonymizer, type AnonPolicy, type KnownEntities } from "../../src/analysis/anonymize.js";
 
 // Every fixture secret is assembled at runtime from a split vendor prefix and a word-like body, so
@@ -278,5 +288,51 @@ describe("redactSecretText — pretty-printed and nested values", () => {
     expect(redactSecretText("tokens: [abc\n2026-01-01 INFO started pid=5")).toBe(
       `tokens: [${PH}\n2026-01-01 INFO started pid=5`,
     );
+  });
+});
+
+// #4162: what an attacker prints to carry out: the AI must not get the value either.
+describe("redactSecretText — printed secrets", () => {
+  const files: [string, string][] = [
+    ["a PFX", fakePfxDer()],
+    ["a PFX of indefinite length", fakePfxBer()],
+    ["a Kerberos ticket", fakeTicket()],
+    ["a base64 private key", fakePemBase64("PRIVATE KEY")],
+    ["a base64 RSA private key", fakePemBase64("RSA PRIVATE KEY")],
+  ];
+
+  it.each([["an application secret", fakeAppSecret()], ...files])(
+    "hides %s, bare and labelled",
+    (_n, value) => {
+      expect(redactSecretText(value)).toBe(PH);
+      expect(redactSecretText(`Value : ${value} end`)).toBe(`Value : ${PH} end`);
+      expect(redactSecretText(`{"data":"${value}"}`)).toBe(`{"data":"${PH}"}`);
+    },
+  );
+
+  it.each(files)("hides every line of %s that is wrapped", (_n, value) => {
+    for (const newline of ["\n", "\r\n", "\n      "]) {
+      const out = redactSecretText(["before", ...wrap(value, 76), "after"].join(newline));
+      expect(out.startsWith(`before${newline}${PH}`)).toBe(true);
+      expect(out.endsWith(`${newline}after`)).toBe(true);
+      for (const line of wrap(value, 76).filter((l) => l.length >= 40)) expect(out).not.toContain(line);
+    }
+  });
+
+  it("keeps certificates, public keys, ordinary base64 and hashes readable", () => {
+    for (const text of [
+      fakeCertDer(),
+      fakePemBase64("CERTIFICATE"),
+      fakePemBase64("PUBLIC KEY"),
+      ordinaryBase64(),
+      `${SHA256} ${SHA1} ${MD5}`,
+    ])
+      expect(redactSecretText(text)).toBe(text);
+  });
+
+  it("stays linear on repeated file heads", () => {
+    const line = `${fakePfxBer().slice(0, 76)}\n`;
+    expectLinearScan("wrapped heads", (n) => redactSecretText(line.repeat(n)), 200);
+    expectLinearScan("bare heads", (n) => redactSecretText("MIACAQMwg.".repeat(n)), 2000);
   });
 });

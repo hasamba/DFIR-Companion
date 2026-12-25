@@ -2,7 +2,7 @@
 // Analytics custom table (`PSTranscript_CL`) holding one transcript line per row. The line model and
 // the two rebuilds live in psTranscriptParse.ts; this module turns a rebuilt transcript into events.
 //
-// Two kinds of event, each graded on its own text only:
+// Two kinds of graded event, each graded on its own text only:
 //  - one per COMMAND typed at a prompt, graded exactly as a logged 4104 script block is in
 //    siemImport.mapWindows: Info by default (the 4104 table's grade), raised by scriptBlockSignal
 //    (strong → High, weak → Medium; discovery techniques tag without raising). The content tagger
@@ -12,6 +12,10 @@
 //    line), graded by the same signal: this is where `-EncodedCommand`, a hidden window or a
 //    download cradle on the command line shows. The launch line is never part of a command's text,
 //    so a suspicious launch does not lend its grade to the ordinary commands that followed it.
+//
+// What the commands PRINTED is kept as Info output rows. A secret among it (#4162: a token, a private
+// key, a Kerberos ticket) gets a row of its own, graded by its kind, that names the kind and never the
+// value. The output row is not raised for it: it holds up to 12,000 characters, the secret among them.
 //
 // Not a script-block record: a transcript command is a line a person or script entered and the
 // engine ran, so the rows carry their own source ("PowerShell transcript") and never the 4104 head
@@ -44,6 +48,7 @@ import {
   parseTranscriptText,
   type Transcript,
   type TranscriptHeader,
+  type TranscriptSecret,
 } from "./psTranscriptParse.js";
 
 export { looksLikePsTranscriptRow } from "./psTranscriptParse.js";
@@ -53,6 +58,9 @@ const IMPORTER = "pstranscript";
 const DESCRIPTION_CAP = 600;
 const MESSAGE_CAP = 16_000;
 const OUTPUT_CHUNK_CHARS = 12_000; // leaves room in MESSAGE_CAP for the context lines
+/** Different values of one kind of printed secret that get their own row, per computer. */
+const SECRET_ROWS_MAX = 5;
+const SECRET_ID_SHOWN = 6;
 const LOCAL_CLOCK_ZONE = "unknown (host local clock)";
 
 export interface PsTranscriptParseResult extends SiemParseResult {
@@ -104,7 +112,7 @@ function contextLines(t: Transcript, h: TranscriptHeader): string[] {
   ].filter(Boolean);
 }
 
-type EventKind = "command" | "launch" | "output";
+type EventKind = "command" | "launch" | "output" | "secret";
 
 const HEADS: Record<EventKind, { head: string; lead: string; action: string }> = {
   command: { head: "PowerShell transcript command", lead: "Command", action: "powershell-command" },
@@ -114,6 +122,12 @@ const HEADS: Record<EventKind, { head: string; lead: string; action: string }> =
     action: "powershell-start",
   },
   output: { head: "PowerShell transcript output", lead: "Output", action: "powershell-output" },
+  secret: {
+    // No "secret:" in either text: the AI masking would hide the kind that follows it.
+    head: "PowerShell transcript shows a secret in the output",
+    lead: "Printed in the output",
+    action: "powershell-secret-output",
+  },
 };
 
 interface EventInput {
@@ -231,6 +245,81 @@ function transcriptEvents(
   return { ran: [...launches, ...commands], output };
 }
 
+interface SecretSighting {
+  t: Transcript;
+  secret: TranscriptSecret;
+  locator: string;
+  /** The values of this kind on this computer, in time order: value id → its place. */
+  places: Map<string, number>;
+  /** The computer and the kind. */
+  group: string;
+}
+
+/** Every line that shows a secret, in time order, each knowing the values seen on its computer. */
+function secretSightings(transcripts: readonly Transcript[]): SecretSighting[] {
+  const key = (s: SecretSighting) => s.secret.timestamp || "~";
+  const groups = new Map<string, Map<string, number>>();
+  const all = transcripts.flatMap((t) =>
+    (t.output?.secrets ?? []).map((secret, i) => {
+      const group = `${t.host.toLowerCase()}|${secret.kind}`;
+      const places = groups.get(group) ?? new Map<string, number>();
+      groups.set(group, places);
+      return { t, secret, locator: `${t.file}#secret${i + 1}`, places, group };
+    }),
+  );
+  const sorted = [...all].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+  for (const { secret, places } of sorted) if (!places.has(secret.id)) places.set(secret.id, places.size);
+  return sorted;
+}
+
+/**
+ * The rows of the printed secrets: one per computer, kind and different value, and one more that counts
+ * the values past SECRET_ROWS_MAX. The aggregator folds the lines that share a row into its count. The id
+ * in the text keeps two values printed in one second apart (the merge compares time, text and host), and
+ * is the same when the file is imported again.
+ */
+function secretEvents(transcripts: readonly Transcript[]): MappedEvent[] {
+  return secretSightings(transcripts).map(({ t, secret, locator, places, group }) => {
+    const h = secret.header ?? t.commands[0]?.header ?? t.header;
+    const { timestamp, observed, label, severity, mitre, id } = secret;
+    const further = (places.get(id) ?? 0) >= SECRET_ROWS_MAX ? places.size - SECRET_ROWS_MAX : 0;
+    const { head, lead } = HEADS.secret;
+    const shown = id ? `value not shown, id ${id.slice(0, SECRET_ID_SHOWN)}` : "value not shown";
+    const message = [
+      `${lead}: ${label}`,
+      further ? `Further different values: ${further}, after the first ${SECRET_ROWS_MAX}` : "",
+      "The value is in this transcript's output rows, or in the transcript itself where output was cut",
+      ...contextLines(t, h),
+    ];
+    const localClock = t.output?.localClock ?? false;
+    const input = {
+      t,
+      kind: "secret" as const,
+      text: label,
+      timestamp,
+      observed,
+      localClock,
+      locator,
+      header: h,
+    };
+    return {
+      timestamp,
+      description: (further
+        ? `PowerShell transcript shows ${further} further different printed value${further === 1 ? "" : "s"}: ${label} (not shown)`
+        : `${head}${userTag(h)}: ${label} (${shown})`
+      ).slice(0, DESCRIPTION_CAP),
+      severity,
+      mitre: [...mitre],
+      message: message.filter(Boolean).join("\n").slice(0, MESSAGE_CAP),
+      aggKey: `${IMPORTER}|secret|${group}|${further ? "further" : id}`,
+      sources: [PSTRANSCRIPT_SOURCE],
+      artifactName: t.file,
+      ...(t.host ? { asset: t.host } : {}),
+      canonical: canonicalFor(input, h.user ?? ""),
+    };
+  });
+}
+
 /** Whole lines, packed into chunks that each fit one event's message — nothing is cut off. */
 function outputChunks(lines: readonly string[]): string[] {
   const chunks: string[] = [];
@@ -266,11 +355,11 @@ function buildResult(
 ): PsTranscriptParseResult {
   const sink = new Map<string, SiemIoc>();
   const parts = transcripts.map((t) => transcriptEvents(t, sink));
-  const ranMapped = byTime(parts.flatMap((p) => p.ran));
+  const ranMapped = byTime([...parts.flatMap((p) => p.ran), ...secretEvents(transcripts)]);
   const outMapped = byTime(parts.flatMap((p) => p.output));
   const mapped = [...ranMapped, ...outMapped];
-  // Commands and launches take the event budget first; output fills what is left, so a long run of
-  // printed lines can never push a command the analyst typed out of the import.
+  // Commands, launches and printed secrets take the event budget first; output fills what is left, so a
+  // long run of printed lines can never push a command the analyst typed out of the import.
   const cap = opts.maxEvents ?? maxEventsDefault();
   const agg = { aggregate: opts.aggregate, minSeverity: opts.minSeverity };
   const ran = aggregateEvents(ranMapped, { ...agg, maxEvents: cap });

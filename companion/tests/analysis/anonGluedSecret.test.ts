@@ -55,6 +55,7 @@ const SAMPLES = [
   join("S", "G.", rep("Ab12Cd34", 22), ".", rep("Mn34Op56", 43)),
   join("np", "m_", rep("N1p2", 40)),
   join("np", "m_", rep("N1p2", 36)),
+  join("aB", "c8", "Q~", rep("Ab12_Cd.34~", 34)), // Entra application secret (#4162)
   join("twilio ", "AC", rep("0123456789ABCDEF", 32)),
 ];
 

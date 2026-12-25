@@ -28,6 +28,7 @@
 //    with the one before it. Each prompt line is a command at its own row's time, and a header field
 //    is used only when the whole file agrees on ONE value for it.
 
+import { printedSecrets, type PrintedSecret } from "./printedSecrets.js";
 import { getCI, isObject, str } from "./siemImport.js";
 
 type Row = Record<string, unknown>;
@@ -62,6 +63,15 @@ export interface TranscriptSession {
   header: TranscriptHeader;
 }
 
+/** A secret one output line shows (#4162): its kind and an id, never the value. */
+export interface TranscriptSecret extends PrintedSecret {
+  /** The line's own time, not the transcript's first output. */
+  timestamp: string;
+  observed: string;
+  /** The session it was printed in; absent for unordered rows. */
+  header?: TranscriptHeader;
+}
+
 /**
  * What the transcript recorded besides commands and headers: command output and the engine's error
  * records. In a Log Analytics export it cannot be tied to the command that printed it, so it is kept
@@ -71,6 +81,8 @@ export interface TranscriptOutput {
   lines: string[];
   /** Distinct lines past OUTPUT_LINES_CAP, not kept. */
   omitted: number;
+  /** The secrets on every distinct line, also on those not kept. */
+  secrets: TranscriptSecret[];
   timestamp: string;
   observed: string;
   localClock: boolean;
@@ -158,15 +170,26 @@ function promptLine(line: string): PromptLine | null {
 
 const OUTPUT_LINES_CAP = 2000;
 
-/** Collects distinct output lines, first-seen order, with the time of the first one. */
+/**
+ * Collects distinct output lines, first-seen order, with the time of the first one. Each distinct line is
+ * read for secrets HERE, before any limit: past this point lines are dropped, cut and lose their own time.
+ */
 class OutputSink {
   private readonly seen = new Set<string>();
   private readonly over = new Set<string>();
+  private readonly secrets: TranscriptSecret[] = [];
   private first: { time: string; observed: string } | null = null;
   constructor(private readonly localClock: boolean) {}
-  add(line: string, time: string, observed: string): void {
+  add(line: string, time: string, observed: string, header?: TranscriptHeader): void {
     const l = line.trimEnd();
-    if (!l.trim() || this.seen.has(l)) return;
+    if (!l.trim() || this.seen.has(l) || this.over.has(l)) return;
+    for (const secret of printedSecrets(l))
+      this.secrets.push({
+        ...secret,
+        timestamp: time,
+        observed,
+        ...(header ? { header: { ...header } } : {}),
+      });
     if (this.seen.size >= OUTPUT_LINES_CAP) {
       if (this.over.size < OUTPUT_LINES_CAP * 10) this.over.add(l); // counted, bounded
       return;
@@ -179,6 +202,7 @@ class OutputSink {
     return {
       lines: [...this.seen],
       omitted: this.over.size,
+      secrets: this.secrets,
       timestamp: this.first.time,
       observed: this.first.observed,
       localClock: this.localClock,
@@ -263,7 +287,7 @@ function orderedLine(t: Transcript, s: OrderedState, line: string): void {
   if (p?.kind !== "command") {
     if (p) s.pendingTime = ""; // host noise or an error record used this command's start time
     if (p?.kind === "noise") s.muted = true;
-    else if (!s.muted || p) s.output.add(p?.text ?? line, transcriptTime(s.lastTime), s.lastTime);
+    else if (!s.muted || p) s.output.add(p?.text ?? line, transcriptTime(s.lastTime), s.lastTime, s.header);
     s.open = null; // output ends a command's continuation lines
     return;
   }

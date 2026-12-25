@@ -526,7 +526,7 @@ transcript_kube_private_key:
   all:
     - { field: sources, equals: 'PowerShell transcript' }
     - { field: description, regex: '^PowerShell transcript output' }
-    - { field: message, regex: '\b[Cc]lient-key-data"?\s*:\s*["'']?LS0tLS1CRUdJTi[A-Za-z0-9+/=]{26,}' }
+    - { field: message, regex: '\b[Cc]lient-key-data"?\s*[:=]\s*["'']?LS0tLS1CRUdJTi[A-Za-z0-9+/=]{26,}' }
   tags: ['kubernetes-key', 'credential-access']
   mitre: ['T1552.001']
   severity: High

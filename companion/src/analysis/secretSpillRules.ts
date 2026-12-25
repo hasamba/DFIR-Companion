@@ -127,7 +127,7 @@ export const SECRET_SPILL_RULES: SecretSpillRule[] = [
 // message, a request line + Referer). The global regex is built per call from the rule's source: a
 // shared `/g` instance carries `lastIndex` between calls, and a leaked index skips the start of the
 // next line.
-function* realOccurrences(rule: SecretSpillRule, text: string): Generator<string> {
+export function* realOccurrences(rule: SecretSpillRule, text: string): Generator<string> {
   const re = new RegExp(rule.re.source, rule.re.flags.includes("g") ? rule.re.flags : `${rule.re.flags}g`);
   for (let m = re.exec(text); m; m = re.exec(text)) {
     // Masking is judged on the secret-bearing VALUE (the capture group where a rule has one), not

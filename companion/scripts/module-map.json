@@ -1097,6 +1097,7 @@
     "presidioPending.ts": "analysis/privacy",
     "presidioPersonFilter.ts": "analysis/privacy",
     "prevalence.ts": "analysis/detect",
+    "printedSecrets.ts": "analysis/privacy",
     "detectionRuleHead.ts": "analysis/detect",
     "processInterpreter.ts": "analysis/ingest",
     "psPolicyTestFile.ts": "analysis/ingest",

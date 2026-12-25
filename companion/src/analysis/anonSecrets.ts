@@ -28,6 +28,19 @@ export const SECRET_PLACEHOLDER = "[REDACTED_SECRET]";
 const PEM_PRIVATE_KEY =
   /-{4,5} ?BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)? ?-{4,5}(?:[\s\S]{0,8192}?-{4,5} ?END [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)? ?-{4,5}|[A-Za-z0-9+/=\s]{0,8192})/g;
 
+// A private key, a certificate file with its key (PFX) or a Kerberos ticket as base64 (#4162), known by the
+// fixed start of its file format, so ordinary base64, certificates and hashes stay readable. The shapes
+// are those of printedSecrets.ts, which says how each start is built. Wrapped output goes too: each
+// following line that starts with 40 or more base64 characters, indented as ticket tools print it.
+const BASE64_KEY_FILES: readonly RegExp[] = [
+  "LS0tLS1CRUdJTi(?:BQUklWQVRFIEtF|BSU0EgUFJJVkFURSBL|BFQyBQUklWQVRFIEtF|BPUEVOU1NIIFBSSVZBVEUg|BFTkNSWVBURUQgUFJJVkFURSBL)[A-Za-z0-9+/]{20,}",
+  "(?:MIACAQMwg|MI[I-L][A-Za-z0-9+/]{2}[AQgw]IBAzC)[A-Za-z0-9+/]{30,}",
+  "do[I-L][A-Za-z0-9+/]{2}[DTjz]CC[A-Za-z0-9+/]{2}[CGKOSWaeimquy26+]gAwIBBaEDAgEW[A-Za-z0-9+/]{20,}",
+].map(
+  (shape) =>
+    new RegExp(`(?<![A-Za-z0-9+/])${shape}={0,2}(?:\\r?\\n[ \\t]{0,16}[A-Za-z0-9+/]{40,}={0,2})*`, "g"),
+);
+
 // Top-level domains an e-mail address glued to a JWT is read under (#3034): common and internal ones.
 const MAIL_TLDS =
   "com|net|org|edu|gov|mil|int|info|biz|io|ai|app|dev|cloud|online|local|localdomain|internal|intranet|lan|corp|home|private";
@@ -97,6 +110,8 @@ export const VENDOR_SECRETS: readonly RegExp[] = [
   /SG\.[A-Za-z0-9_-]{20,24}\.[A-Za-z0-9_-]{40,46}(?![A-Za-z0-9_-])/g, // ... glued to a word: ~69 characters
   /\bnpm_[A-Za-z0-9]{36,}/g, // npm token
   /npm_[A-Za-z0-9]{36}(?![A-Za-z0-9]{4})/g, // ... glued to a word
+  // Entra application secret: 3 characters, a digit, "Q~", then 31 to 34 more (#4162).
+  /(?<![A-Za-z0-9_~.-])[A-Za-z0-9_~.-]{3}\dQ~[A-Za-z0-9_~.-]{31,34}(?![A-Za-z0-9_~.-])/g,
   // Twilio SID / key: AC or SK + 32 hex, ONLY beside a Twilio label — on its own the shape is just
   // hex. The look-ahead runs first, so the bounded look-behind is tried only at real candidates.
   /\b(?=(?:AC|SK)[0-9A-F]{32}\b)(?<=(?:twilio[^\n]{0,60}|\b(?:account_?sid|auth_?token)["']?[ \t]{0,4}[=:][ \t]{0,4}["']?))(?:AC|SK)[0-9A-F]{32}\b/gi,
@@ -213,6 +228,7 @@ function redactPrefixed(text: string): string {
 /** One-way redact every credential in `text`. Pure; the result never contains a reversible token. */
 export function redactSecretText(text: string): string {
   let out = text.replace(PEM_PRIVATE_KEY, SECRET_PLACEHOLDER);
+  for (const re of BASE64_KEY_FILES) out = out.replace(re, SECRET_PLACEHOLDER);
   out = redactPrefixed(out);
   out = redactCliFlagSecrets(out, SECRET_PLACEHOLDER);
   out = redactKeyedSecrets(out, SECRET_PLACEHOLDER);

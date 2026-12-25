@@ -6,6 +6,7 @@ import { applyToForensicEvent, runTagger } from "../../src/analysis/tagger.js";
 import { parseMdeHunting } from "../../src/analysis/mdeHuntingImport.js";
 import { parsePsTranscript } from "../../src/analysis/psTranscriptImport.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { fakePfxDer, fakeTicket, fakeToken } from "../helpers/printedSecretSamples.js";
 
 // Three signs of theft that an importer keeps but nothing graded: a domain password set with
 // `net user`, and two things a PowerShell transcript shows on screen: the files Windows keeps saved
@@ -168,6 +169,22 @@ describe("a transcript shows saved passwords or keys", () => {
     expect(rows.flatMap((r) => r.ruleIds)).toEqual(["transcript_kube_private_key"]);
   });
 
+  // #4162: `kubectl config set-credentials` style and .env style listings write `=`.
+  it("reads the key after an equals sign, and gives no second row for it", () => {
+    for (const line of [`client-key-data=${KEY}`, `client-key-data = "${KEY}"`]) {
+      const rows = transcript("$text", line);
+      expect(rows.filter((r) => r.severity !== "Info").map((r) => [r.ruleIds, r.severity])).toEqual([
+        [["transcript_kube_private_key"], "High"],
+      ]);
+    }
+  });
+
+  it("does not raise the row that names a printed secret (#4162)", () => {
+    const rows = transcript("$text", fakePfxDer(), fakeTicket(), fakeToken());
+    expect(rows.map((r) => r.severity).sort()).toEqual(["High", "Info", "Info", "Info", "Medium", "Medium"]);
+    expect(rows.flatMap((r) => r.ruleIds)).toEqual([]);
+  });
+
   it("is quiet for a typed command that only names such a file or key", () => {
     for (const typed of [
       `Test-Path C:\\Users\\alice\\AppData\\Local\\Microsoft\\Credentials\\${HEX}`,
@@ -181,6 +198,7 @@ describe("a transcript shows saved passwords or keys", () => {
       "C:\\Users\\alice\\AppData\\Local\\Microsoft\\Credentials",
       "    client-key-data: DATA+OMITTED",
       "    client-key-data: REDACTED",
+      "    client-key-data=REDACTED",
       `    client-certificate-data: ${KEY}`,
       `    client-key-data: ${"QUJD".repeat(30)}`, // an example, not a key
       "example\\alice",

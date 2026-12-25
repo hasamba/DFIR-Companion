@@ -1,0 +1,116 @@
+// Which secrets one line of a PowerShell transcript's OUTPUT holds (#4162). An attacker who runs commands
+// remotely prints a token or a key to carry it out in the output, and output rows are Info, so nothing
+// told the analyst or the AI which secret must be revoked.
+//
+// The vendor shapes come from the shared table (secretSpillRules.ts), except its generic password rule:
+// that one fires on ordinary field listings and on the source line PowerShell repeats in an error record.
+// The shapes below are for transcript output ONLY. The shared table has many callers (commands, syslog, web
+// logs), and none of them asked for these.
+//
+// Each base64 shape is the fixed start of its file format plus a minimum length, never "long base64", and
+// one wrapped line of 64 characters is enough to know it. anonSecrets.ts hides the same shapes from the AI.
+//
+// The value itself is never returned: a caller gets what kind it is and an id. Pure, no AI.
+
+import { createHash } from "node:crypto";
+import { SECRET_SPILL_RULES, realOccurrences, type SecretSpillRule } from "./secretSpillRules.js";
+import type { Severity } from "./stateTypes.js";
+
+export interface PrintedSecret {
+  kind: string;
+  /** What the analyst reads. */
+  label: string;
+  severity: Severity;
+  mitre: string[];
+  /** SHA-256 of the value: tells two values of one kind apart. "" when a digest could be guessed back. */
+  id: string;
+}
+
+interface PrintedSecretRule extends SecretSpillRule {
+  label: string;
+  severity: Severity;
+  mitre: string;
+  noId?: true;
+}
+
+const FILE = "T1552.001";
+const PRIVATE_KEY = "T1552.004";
+
+const SHARED_LABELS: Readonly<Record<string, string>> = {
+  aws_iam: "AWS access key ID",
+  gcp_api_key: "Google API key",
+  github_fine_pat: "GitHub token",
+  github_pat: "GitHub token",
+  slack_token: "Slack token",
+  stripe_key: "Stripe key",
+  openai_key: "OpenAI key",
+  anthropic_key: "Anthropic key",
+  jwt: "signed access token",
+  db_uri: "database address with a password",
+};
+
+const SHARED_RULES: readonly PrintedSecretRule[] = SECRET_SPILL_RULES.filter(
+  (r) => r.family !== "password_generic",
+).map((r) => ({
+  ...r,
+  label: SHARED_LABELS[r.family] ?? r.family,
+  severity: "Medium",
+  mitre: FILE,
+  // The header of the shared table refuses to digest a password: it could be guessed from the digest.
+  ...(r.family === "db_uri" ? { noId: true as const } : {}),
+}));
+
+const OUTPUT_RULES: readonly PrintedSecretRule[] = [
+  // Entra gives every application secret this form: 3 characters, a digit, "Q~", then 31 to 34 more.
+  {
+    family: "entra_app_secret",
+    label: "Entra application secret",
+    severity: "Medium",
+    mitre: FILE,
+    re: /(?<![A-Za-z0-9_~.-])[A-Za-z0-9_~.-]{3}\dQ~[A-Za-z0-9_~.-]{31,34}(?![A-Za-z0-9_~.-])/,
+  },
+  // PFX: SEQUENCE { INTEGER 3, SEQUENCE … }, with a definite length (OpenSSL, .NET) or an indefinite one
+  // (Azure, Windows). A certificate alone has another SEQUENCE where the 3 stands.
+  {
+    family: "certificate_file",
+    label: "certificate file with its private key (PFX)",
+    severity: "Medium",
+    mitre: PRIVATE_KEY,
+    re: /(?<![A-Za-z0-9+/])(?:MIACAQMwg|MI[I-L][A-Za-z0-9+/]{2}[AQgw]IBAzC)[A-Za-z0-9+/]{30,}/,
+  },
+  // "-----BEGIN [EC |RSA |ENCRYPTED |OPENSSH ]PRIVATE KEY" in base64. Not the client key of a Kubernetes
+  // login file: the tag rule transcript_kube_private_key grades the row that holds it High.
+  {
+    family: "private_key",
+    label: "private key",
+    severity: "Medium",
+    mitre: PRIVATE_KEY,
+    re: /(?<![A-Za-z0-9+/])(?<!\b[Cc]lient-key-data"?\s{0,8}[:=]\s{0,8}["']?)LS0tLS1CRUdJTi(?:BQUklWQVRFIEtF|BSU0EgUFJJVkFURSBL|BFQyBQUklWQVRFIEtF|BPUEVOU1NIIFBSSVZBVEUg|BFTkNSWVBURUQgUFJJVkFURSBL)[A-Za-z0-9+/]{20,}/,
+  },
+  // KRB-CRED: [APPLICATION 22] SEQUENCE { pvno 5, msg-type 22, … }, the form ticket tools print.
+  {
+    family: "kerberos_ticket",
+    label: "Kerberos ticket",
+    severity: "High",
+    mitre: "T1558",
+    re: /(?<![A-Za-z0-9+/])do[I-L][A-Za-z0-9+/]{2}[DTjz]CC[A-Za-z0-9+/]{2}[CGKOSWaeimquy26+]gAwIBBaEDAgEW[A-Za-z0-9+/]{20,}/,
+  },
+];
+
+const RULES: readonly PrintedSecretRule[] = [...SHARED_RULES, ...OUTPUT_RULES];
+
+const digest = (value: string): string => createHash("sha256").update(value).digest("hex");
+
+/** The different secrets on one output line, each once. */
+export function printedSecrets(line: string): PrintedSecret[] {
+  const found = new Map<string, PrintedSecret>();
+  for (const rule of RULES) {
+    for (const value of realOccurrences(rule, line)) {
+      const id = rule.noId ? "" : digest(value);
+      const { family: kind, label, severity, mitre } = rule;
+      found.set(`${kind}|${id}`, { kind, label, severity, mitre: [mitre], id });
+      if (rule.noId) break;
+    }
+  }
+  return [...found.values()];
+}
