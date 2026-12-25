@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Domain password set with `net user`** — setting the password of a domain account from the command line is Medium
+- **Secrets shown in a PowerShell transcript** — a list of the files Windows keeps saved passwords in is Medium, and the private key of a Kubernetes login file is High
 - **Command burst inside containers** — many different commands run inside the containers of one node within minutes become one High event, labelled `possible-aof`; container starts and health checks do not count
 
 ### Changed
