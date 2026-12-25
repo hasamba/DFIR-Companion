@@ -26,7 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Fewer repeats under a command burst** — of the single commands a database server ran inside a burst, the first five stay Medium and the rest are Low; the burst row says when commands scanned the network
 
 ### Fixed
-- **Imports over 2 GB** — the import is no longer shown as failed after its rows were saved, and the steps after it run (closes #4137)
 - **Time span of rows the cap dropped** — the import card's span covers every dropped row when some times have a fraction of a second or a UTC offset and others do not (closes #4126)
 - **New secret on an application** — the check for a sign-in with a new secret also works when the secret was added to the application itself and the sign-in names no key
 - **Windows Security logs exported from Azure** — sign-ins, process starts and other rows of the SecurityEvent table show their account, program, command line and address, instead of joining into a few blank events; expect more events from this table (closes #4119)
@@ -40,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Question chat and automatic labels** — labels that a detection rule added are no longer shown to the AI as your own judgement
 - **AI Agent Forensics, rules not run** — the cloud and network rules no longer say that import handles them, because it does not
 - **Database server opening bash.exe or sh.exe** — SQL Server starting a Unix-style shell on Windows is now Medium and counted for a command burst, as cmd.exe is (closes #4094)
+- **Imports over 2 GB** — the import is no longer shown as failed after its rows were saved, and the steps after it run (closes #4137)
 - **Command-burst rows with an odd host name** — a very long or multi-line host name no longer hides the list of programs (closes #4096)
 - **STIX malware objects** — only a family a source really names becomes a malware object; GeoIP, AbuseIPDB and Shodan context tags no longer do (closes #4044)
 - **Velociraptor netstat addresses** — netstat rows keep their source and destination addresses, read the stock Windows and Linux columns, and keep different remote addresses apart, so named-location labels and search find them (closes #4079)
