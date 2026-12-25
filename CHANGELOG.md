@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **App that reads many mailboxes and sites** — an app that goes through five or more mailboxes, drives and sites within an hour without a user gets one summary event: Low for one kind, Medium for mail and files together, High when the app was given a new secret in the 24 hours before
 - **Domain password set with `net user`** — setting the password of a domain account from the command line is Medium
 - **Secrets shown in a PowerShell transcript** — a list of the files Windows keeps saved passwords in is Medium, and the private key of a Kubernetes login file is High
 - **Command burst inside containers** — many different commands run inside the containers of one node within minutes become one High event, labelled `possible-aof`; container starts and health checks do not count
@@ -22,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Fewer repeats under a command burst** — of the single commands a database server ran inside a burst, the first five stay Medium and the rest are Low; the burst row says when commands scanned the network
 
 ### Fixed
+- **New secret on an application** — the check for a sign-in with a new secret also works when the secret was added to the application itself and the sign-in names no key
 - **Windows Security logs exported from Azure** — sign-ins, process starts and other rows of the SecurityEvent table show their account, program, command line and address, instead of joining into a few blank events; expect more events from this table (closes #4119)
 - **File name in object access rows** — Windows events 4663 and 4656 now name the file that was opened
 - **Windows event log saved as XML** — the field after an empty field is no longer lost

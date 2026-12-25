@@ -116,6 +116,7 @@ const INERT_NOTES = new Set([
   "threat address", // azureThreatMerge (#3724): never stripped; raised rows are skipped; inputs are LOAD rows
   "waf verdict", // agwJoinMerge (#3718): rewritten only on rows it can recount, which are LOAD rows
   "new credential sign-in", // entraAppCredentialSignIn (#4008): read from the block, never stripped; inputs are LOAD rows
+  "new credential read", // entraAppCredentialRead: read from the block, never stripped; inputs are LOAD rows
   "cloud bulk read", // summaries: re-produced only from read records, which are LOAD rows (#2536)
   "renamed binary",
   "build-time",
@@ -220,8 +221,9 @@ export function mergeLoadAlways(e: ForensicEvent): boolean {
   // The App Gateway WAF join (#3718): every WAF row, and every access row a WAF verdict from another
   // upload can grade or recount (raised ones too, so "3 of 40" can become "4 of 40").
   if (e.canonical?.agwWaf || isAgwJoinable(e)) return true;
-  // The new-credential sign-in join (#4008): both halves, whichever log arrives second.
-  if (e.canonical?.entraCredentialAdd || e.canonical?.entraAppSignIn) return true;
+  // The new-credential joins (#4008, entraAppCredentialRead.ts): every part, whichever log arrives second.
+  if (e.canonical?.entraCredentialAdd || e.canonical?.entraAppSignIn || e.canonical?.entraAppRead)
+    return true;
   // The JNDI join (#3273): a stored JVM lookup and a shell child a later import adds — before the
   // asset test, since two rows with no host still pair on the empty host key.
   if (isJndiInput(e)) return true;

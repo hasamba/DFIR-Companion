@@ -21,6 +21,7 @@ import { raiseCasePrecursors } from "./cloudPrecursorMerge.js";
 import { raiseCaseBecPairs } from "./m365BecMerge.js";
 import { raiseCaseTrafficThreats } from "./azureThreatMerge.js";
 import { raiseCaseAgwJoins } from "./agwJoinMerge.js";
+import { raiseAppCredentialReads } from "./entraAppCredentialRead.js";
 import { raiseAppCredentialSignIns } from "./entraAppCredentialSignIn.js";
 import { explainCertutilTransfers } from "./certutilTransfer.js";
 import {
@@ -164,6 +165,9 @@ export function timelinePasses(
     // An application sign-in from a new address within 24 h of a credential added to it (#4008): the
     // audit log and the sign-in log are separate uploads. Medium, High for an attacker address. Only raises.
     (events) => raiseAppCredentialSignIns(events, iocs, at),
+    // The same new credential, seen in the Graph request log: the application then read many mailboxes
+    // and file stores. High. Only raises.
+    raiseAppCredentialReads,
     // Say what a certutil transfer actually did — where it connected, what it wrote — by stitching
     // the command to the network and file records of the same process (#908 item 4). Here, because
     // those three legs arrive from different importers.
