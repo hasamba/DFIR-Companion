@@ -19,6 +19,7 @@
 // is DERIVED from the event type (WIN_EVENTS / SYSMON_EVENTS), with a conservative bump for LOLBin /
 // suspicious command lines and LSASS access.
 
+import type { AzureCallRow } from "./azureCall.js";
 import type { LabelAddress } from "./canonicalLabelAddresses.js";
 import { worstSeverity as worst, type ForensicEvent, type Severity, type TlpMarking } from "./stateTypes.js";
 import { isNonIndicatorAddress } from "./ipHygiene.js";
@@ -502,10 +503,10 @@ export function isSuspiciousCmd(image: string, cmd: string): "strong" | "weak" |
   return LOLBINS.has(base) && !NOISY_LOLBINS.has(base) ? "weak" : null;
 }
 
-export interface MappedEvent extends Pick<
-  ForensicEvent,
-  "origin" | "assetRecord" | "partlyReadArtifact" | "fileIdentity" | "transfer"
-> {
+export interface MappedEvent
+  extends
+    AzureCallRow,
+    Pick<ForensicEvent, "origin" | "assetRecord" | "partlyReadArtifact" | "fileIdentity" | "transfer"> {
   taggerRaisedFrom?: Severity; // the import-time pre-grade raised it from this grade (#3727)
   timestamp: string;
   description: string;
@@ -524,8 +525,7 @@ export interface MappedEvent extends Pick<
   parentName?: string;
   pid?: number;
   commandLine?: string; // full command line of a process-creation event (#68 cross-tool correlation)
-  // Per-event tool source(s). siem mapping leaves this unset (the pipeline tags the whole
-  // import); reused by chainsawImport, which tags each event Chainsaw/EVTX individually.
+  // Per-event tool source(s): unset by the SIEM mapping (the pipeline tags the import), set by chainsawImport.
   sources?: string[];
   srcIp?: string;
   dstIp?: string;

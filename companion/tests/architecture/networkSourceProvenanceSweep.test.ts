@@ -179,6 +179,10 @@ const READERS: Record<string, { kind: ReaderKind; why: string }> = {
     kind: "agnostic",
     why: "prompt-only: reads whether an Azure Activity record carries an address at all, to tell a call's start record from its completion record; the value is not compared or attributed (#4009)",
   },
+  "azureCallFold.ts": {
+    kind: "agnostic",
+    why: "display text: the address one record of an Azure Run Command states, shown on that command's joined row (#4136); the network block is carried whole, stamp included, and never becomes a host claim",
+  },
   "azureThreatMerge.ts": {
     kind: "agnostic",
     why: "join key: a traffic analytics flow's own addresses against an NTAIpDetails threat address (#3724); the result is a grade on that flow, never a host claim",

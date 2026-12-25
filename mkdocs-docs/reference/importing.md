@@ -1847,6 +1847,13 @@ the Activity Log. Two machines by one caller are two rows. One case does carry t
 request Azure rejects quotes it in its status message. The row then shows a shortened copy of the
 submitted script, and a statement that runs a known offensive tool is tagged as that tool.
 
+**One command is one row.** Azure logs one command up to three times: Started, Accepted, then
+Succeeded or Failed. They share one row, which starts at the first record, ends at the last, and says
+the result and the duration, for example `[Azure command: example-setup, Succeeded, took 4 min 42 s]`.
+The name appears when Azure records one. Two commands are never joined. A command whose start or
+result is not in the same file says so. Import the file into a new case to see this for a case
+imported with an older version.
+
 **Microsoft Defender for Cloud alerts** inside an Activity Log export (category `Security`) import
 as their own events, naming the alert, the machine and the description. Credential theft, web
 shell, hack tool and pass-the-ticket alerts are **High**, other alerts **Medium**, and sample

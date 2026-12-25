@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Windows event log saved as XML** — the field after an empty field is no longer lost
 - **Who changed an account, in Defender rows** — a password reset or other account change now names the account that was changed and the account that did it, instead of showing the changed one as the one who acted (closes #4118)
 - **THOR findings keep their first time** — a repeated finding whose lines use different time zones or fractions of a second now starts and ends at the right moments (closes #4116)
+- **One row per Azure Run Command** — the Started, Accepted and Succeeded or Failed records of one command share a row that shows its name, result and duration, instead of two or three identical High rows (closes #4136)
 - **Event that ended before it started** — start and end of an event built from several records now follow the real time when some records hold fractions of a second and others do not (closes #4113)
 - **Repeated program launches in a Defender export** — the same program run again later, or by another user, stays its own event in the forensic timeline instead of joining the first one (closes #4112)
 - **Defender commands started at the same moment** — two different commands with the same recorded time stay two events instead of one with a count, and rows that would read the same now name the command or folder (closes #4109)

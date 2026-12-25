@@ -276,7 +276,9 @@ describe("a note is not part of a super-timeline row's identity (#4086)", () => 
     const superWithoutNotes = stripper();
     for (const name of DERIVED_NOTE_NAMES) {
       const text = `base [risk: high] [${name}: a [b] c]`;
-      const expected = name === "host source" ? text : "base [risk: high]";
+      // Written at import, so part of the row's own text.
+      const keyed = name === "host source" || name === "Azure command";
+      const expected = keyed ? text : "base [risk: high]";
       expect(superWithoutNotes(text), name).toBe(expected);
       expect(superWithoutNotes(`base [${name}: a] tail`), name).toBe(`base [${name}: a] tail`);
     }

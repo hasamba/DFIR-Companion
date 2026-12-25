@@ -1,7 +1,8 @@
 // The bounded output of a streaming cloud import (#2303). Every mapped and graded row is routed
 // here, one at a time, and the output stays bounded however many rows the export has:
 //
-//   Critical / High → always an individual forensic event.
+//   Critical / High → always an individual forensic event. The stages of one Azure Run Command are one
+//                     event (#4136, azureCallFold.ts).
 //   Medium          → kept in detail up to MEDIUM_INDIVIDUAL_PER_RULE_ACTOR distinct rows per
 //                     (rule, actor) and MEDIUM_INDIVIDUAL_MAX per import; past either, aggregated —
 //                     per (rule, actor) when that pair used its budget, per (rule, source address)
@@ -26,6 +27,7 @@
 
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import type { MappedEvent, SiemEvent } from "./siemImport.js";
+import { isCallStage, planAzureCalls } from "./azureCallFold.js";
 import { createEventAggregator, type AggregateProvenance, type EventAggregator } from "./eventAggregate.js";
 import {
   AGGREGATE_GROUPS_MAX,
@@ -80,6 +82,8 @@ export interface OutputDisclosure {
   aggregatedRows: { medium: number; low: number; info: number };
   /** Medium rows kept in detail by joining a matching detail row (same aggKey, #2502). */
   mediumMerged: number;
+  /** Critical/High rows that are a further stage of an Azure command and share its row (#4136). */
+  callStagesJoined: number;
   /** Why Medium rows were not kept in detail; failedReadBudget = the per-actor failed-read cap (#2481). */
   mediumOverflow: { ruleActorBudget: number; importBudget: number; failedReadBudget: number };
   /** Failed read-only calls folded into their actor's group, and how many went to the super-timeline. */
@@ -122,6 +126,13 @@ export function createOutputBudget(opts: {
     maxEvents: Infinity,
     provenance: opts.provenance,
   });
+  // Held until every row is seen, which is when the stages of a call can be told apart (#4136).
+  const callRows: MappedEvent[] = [];
+  const callAgg = createEventAggregator({
+    aggregate: true,
+    maxEvents: Infinity,
+    provenance: opts.provenance,
+  });
   const mediumKeys = new Set<string>();
   const aggregateAgg: EventAggregator = createEventAggregator({
     aggregate: true,
@@ -144,6 +155,7 @@ export function createOutputBudget(opts: {
     superIndividual: 0,
     aggregatedRows: { medium: 0, low: 0, info: 0 },
     mediumMerged: 0,
+    callStagesJoined: 0,
     mediumOverflow: { ruleActorBudget: 0, importBudget: 0, failedReadBudget: 0 },
     failedReads: { folded: 0, toSuper: 0 },
     groups: { detailed: 0, coarse: 0, catchAll: 0 },
@@ -278,15 +290,21 @@ export function createOutputBudget(opts: {
       if (sev === "Critical" || sev === "High") {
         if (sev === "Critical") d.individual.critical++;
         else d.individual.high++;
-        individualAgg.add(row);
+        if (isCallStage(row)) callRows.push(row);
+        else individualAgg.add(row);
         return "forensic";
       }
       if (sev === "Medium") return routeMedium(row, facts);
       return routeLowInfo(row, facts, sev);
     },
     finish() {
-      // Each aggregator sorts most-severe first; mediumAgg holds only Medium, so this is one order.
-      const individual = [...individualAgg.finish().events, ...mediumAgg.finish().events];
+      // Each aggregator sorts most-severe first; mediumAgg holds only Medium. Ids are given in this order.
+      const calls = planAzureCalls(callRows);
+      calls.rows.forEach((row) => callAgg.add(row));
+      const severe = [...individualAgg.finish().events, ...callAgg.finish().events.map(calls.describe)];
+      severe.sort((x, y) => SEVERITY_RANK[x.severity] - SEVERITY_RANK[y.severity]);
+      const individual = [...severe, ...mediumAgg.finish().events];
+      d.callStagesJoined = calls.joined;
       const aggregates = aggregateAgg.finish().events.map((e) => {
         const failed = failedReadGroups.get(e.aggKey ?? "");
         return failed

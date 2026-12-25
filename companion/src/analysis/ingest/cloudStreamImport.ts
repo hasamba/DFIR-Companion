@@ -283,6 +283,9 @@ async function finish(
   opts: CloudStreamImportOptions,
 ): Promise<CloudStreamImportResult> {
   const budgeted = deps.budget.finish();
+  // The budget reports the records of an Azure command only now (#4136), after the last batch's flush.
+  if (acc.members.length) await ctx.opts.cloudRecordStore?.recordMembers(caseId, acc.members);
+  acc.members = [];
   const output = budgeted.disclosure;
   // The provider's last word on its own groups (App Gateway's join blocks, #3718).
   const finished = (await provider.finishEvents?.([...budgeted.individual, ...budgeted.aggregates], pre)) ?? {

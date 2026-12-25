@@ -2,6 +2,7 @@
 // super-timeline reads (#4086). Constants only, so the storage worker can read them too.
 
 export const DERIVED_NOTE_NAMES: readonly string[] = [
+  "Azure command", // azureCallFold.ts (#4136): the name, result and duration of one Run Command
   "host source", // kapeHost.ts (#3610): where an EZ Tools row's host came from
   "confirmed exfiltration",
   "initial access",
@@ -72,10 +73,10 @@ export const DERIVED_NOTE_NAMES: readonly string[] = [
 
 /**
  * The notes the super-timeline's content key ignores (#4086): every one a pass can write after a row
- * was stored. "host source" is written at import, so it stays part of the row's text.
+ * was stored. "host source" and "Azure command" are written at import: they stay part of the row's text.
  */
 export const SUPER_KEYLESS_NOTE_NAMES: readonly string[] = DERIVED_NOTE_NAMES.filter(
-  (name) => name !== "host source",
+  (name) => name !== "host source" && name !== "Azure command",
 );
 
 /**

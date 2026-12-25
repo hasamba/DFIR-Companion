@@ -26,6 +26,8 @@ export const cloudStreamDisclosureSchema = z.object({
   aggregatedRows: z.object({ medium: z.number(), low: z.number(), info: z.number() }),
   /** Optional: disclosures stored before #2502 lack it. */
   mediumMerged: z.number().int().nonnegative().optional(),
+  /** Only on an import that joined Azure command records (#4136). */
+  callStagesJoined: z.number().int().nonnegative().optional(),
   /** failedReadBudget and failedReads are optional: disclosures stored before #2481 lack them. */
   mediumOverflow: z.object({
     ruleActorBudget: z.number(),
@@ -79,6 +81,9 @@ export interface DisclosureInputs {
   signInCut?: readonly string[];
 }
 
+const stagesJoined = (count: number): Pick<CloudStreamDisclosure, "callStagesJoined"> =>
+  count ? { callStagesJoined: count } : {};
+
 export function buildCloudStreamDisclosure(i: DisclosureInputs): CloudStreamDisclosure {
   const o = i.output;
   return {
@@ -100,6 +105,7 @@ export function buildCloudStreamDisclosure(i: DisclosureInputs): CloudStreamDisc
     individual: { ...o.individual },
     aggregatedRows: { ...o.aggregatedRows },
     mediumMerged: o.mediumMerged,
+    ...stagesJoined(o.callStagesJoined),
     mediumOverflow: { ...o.mediumOverflow },
     failedReads: { ...o.failedReads },
     groups: { ...o.groups },
@@ -156,6 +162,7 @@ export function sumCloudStreamDisclosure(
     individual: addCounts(a.individual, b.individual, ["critical", "high", "medium"]),
     aggregatedRows: addCounts(a.aggregatedRows, b.aggregatedRows, ["medium", "low", "info"]),
     mediumMerged: (a.mediumMerged ?? 0) + (b.mediumMerged ?? 0),
+    ...stagesJoined((a.callStagesJoined ?? 0) + (b.callStagesJoined ?? 0)),
     mediumOverflow: {
       ruleActorBudget: a.mediumOverflow.ruleActorBudget + b.mediumOverflow.ruleActorBudget,
       importBudget: a.mediumOverflow.importBudget + b.mediumOverflow.importBudget,
@@ -217,6 +224,9 @@ export function describeCloudStreamDisclosure(d: CloudStreamDisclosure): string[
     `kept in detail: ${n(d.individual.critical)} Critical, ${n(d.individual.high)} High, ${n(d.individual.medium)} Medium row(s)`,
     d.mediumMerged
       ? `${n(d.mediumMerged)} of those Medium row(s) merged into a matching kept row (same grouping key as a small-file import)`
+      : "",
+    d.callStagesJoined
+      ? `${n(d.callStagesJoined)} of those Critical/High row(s) are further stages of an Azure command and share its row`
       : "",
     d.superWritten
       ? `${n(d.superWritten)} ${superKinds} row(s) written to the super-timeline individually`
