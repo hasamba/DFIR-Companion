@@ -157,7 +157,9 @@ win_ntds_shadow:
   # used to STEAL the hive still matches, because the path it reads names ntds.dit or config\sam.
   any:
     - { field: message, contains: ['ntds.dit', 'ntdsutil', '\system32\config\sam'] }
-    - { field: description, contains: ['ntds.dit', 'ntdsutil', '\system32\config\sam'] }
+    # Not the file name of a Security 4656 / 4663 record (#4119): a domain controller opens its own
+    # ntds.dit all the time. The same holds for the two other rules with this lookahead.
+    - { field: description, regex: '^(?![^\n]*\(EID 46(?:56|63)\))[\s\S]*(?:ntds\.dit|ntdsutil|\\system32\\config\\sam)', flags: 'i' }
     - { field: path, contains: ['ntds.dit'] }
   tags: ['ntds', 'credential-access']
   mitre: ['T1003.003']
@@ -350,7 +352,7 @@ win_smb_admin_share:
   description: Admin share / PsExec-style service execution (ADMIN$, PSEXESVC)
   any:
     - { field: message, contains: ['ADMIN$', 'PSEXESVC', '\\*\C$', 'psexec'] }
-    - { field: description, contains: ['ADMIN$', 'PSEXESVC', '\\*\C$', 'psexec'] }
+    - { field: description, regex: '^(?![^\n]*\(EID 46(?:56|63)\))[\s\S]*(?:ADMIN\$|PSEXESVC|\\\\\*\\C\$|psexec)', flags: 'i' }
     - { field: processName, contains: ['psexec', 'psexesvc'] }
   tags: ['smb-admin-share', 'lateral-movement']
   mitre: ['T1021.002', 'T1570']
@@ -2722,7 +2724,7 @@ win_ifeo_persistence:
   description: Image File Execution Options / SilentProcessExit debugger hijack
   any:
     - { field: description, regex: '\\image file execution options\\[^\n]*\bdebugger\b', flags: 'i' }
-    - { field: description, regex: '\\silentprocessexit\\', flags: 'i' }
+    - { field: description, regex: '^(?![^\n]*\(EID 46(?:56|63)\))[\s\S]*\\silentprocessexit\\', flags: 'i' }
   tags: ['ifeo', 'persistence', 'defense-evasion']
   mitre: ['T1546.012']
   severity: High

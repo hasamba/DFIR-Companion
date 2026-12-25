@@ -19,32 +19,11 @@ import {
   buildWindowsEventResult,
   throwIfImportAborted,
 } from "./siemBuildProgress.js";
+import { decodeXmlEntities, parseEventData } from "./windowsEventXml.js";
+
+export { decodeXmlEntities };
 
 type Row = Record<string, unknown>;
-
-// Decode the five predefined XML entities + numeric character references. Event data (command
-// lines, registry paths, messages) routinely carries escaped `&amp; &lt; &gt; &quot; &#xNN;`.
-export function decodeXmlEntities(s: string): string {
-  return s.replace(/&(#x?[0-9a-fA-F]+|amp|lt|gt|quot|apos);/g, (m, ent: string) => {
-    switch (ent) {
-      case "amp":
-        return "&";
-      case "lt":
-        return "<";
-      case "gt":
-        return ">";
-      case "quot":
-        return '"';
-      case "apos":
-        return "'";
-      default: {
-        const code =
-          ent[1] === "x" || ent[1] === "X" ? parseInt(ent.slice(2), 16) : parseInt(ent.slice(1), 10);
-        return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : m;
-      }
-    }
-  });
-}
 
 // Heuristic: does this text look like a Windows Event Log XML export? Matches the events schema
 // namespace, or an `<Event>` element carrying the canonical `<System>` + `<EventID>` block. Cheap
@@ -88,47 +67,6 @@ function attr(block: string, element: string, attrName: string): string {
 }
 
 const SYSTEM_RE = /<System\b[^>]*>([\s\S]*?)<\/System>/i;
-const DATA_RE = /<Data\b([^>]*)>([\s\S]*?)<\/Data>|<Data\b([^>]*)\/>/gi;
-const NAME_ATTR_RE = /\bName="([^"]*)"/i;
-// Generic leaf element (used to flatten <UserData> children and <RenderingInfo>).
-const LEAF_RE = /<([A-Za-z0-9_:.\-]+)\b[^>]*>([^<]*)<\/\1>/g;
-
-// Parse the `<EventData>` / `<UserData>` payload into a flat { Name → value } object. Modern
-// exports use `<Data Name="X">v</Data>`; some events render positional `<Data>v</Data>` (captured
-// as Data1, Data2…) or a `<UserData>` block of arbitrary leaf elements (captured by tag name).
-function parseEventData(eventBlock: string): Row {
-  const out: Row = {};
-
-  const edMatch = /<EventData\b[^>]*>([\s\S]*?)<\/EventData>/i.exec(eventBlock);
-  if (edMatch) {
-    let positional = 0;
-    DATA_RE.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = DATA_RE.exec(edMatch[1])) !== null) {
-      const openAttrs = m[1] ?? m[3] ?? "";
-      const raw = m[2] ?? "";
-      const nameM = NAME_ATTR_RE.exec(openAttrs);
-      const value = decodeXmlEntities(raw).trim();
-      if (nameM) out[decodeXmlEntities(nameM[1]).trim()] = value;
-      else out[`Data${++positional}`] = value;
-    }
-  }
-
-  const udMatch = /<UserData\b[^>]*>([\s\S]*?)<\/UserData>/i.exec(eventBlock);
-  if (udMatch) {
-    LEAF_RE.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = LEAF_RE.exec(udMatch[1])) !== null) {
-      const tag = m[1];
-      if (/^(UserData|EventXML|RuleAndFileData)$/i.test(tag)) continue; // skip wrapper containers
-      const value = decodeXmlEntities(m[2]).trim();
-      if (value && out[tag] === undefined) out[tag] = value;
-    }
-  }
-
-  return out;
-}
-
 export function parseEventBlock(block: string): Row | undefined {
   const sys = SYSTEM_RE.exec(block)?.[1] ?? "";
   const eid = elText(sys, "EventID");

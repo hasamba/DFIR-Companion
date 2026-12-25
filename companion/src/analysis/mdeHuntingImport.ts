@@ -269,6 +269,39 @@ function actorOf(row: Row): string {
   );
 }
 
+// DeviceEvents rows about a change to an account: `Account*` is the account that was changed, and the
+// one that made the change is `InitiatingProcessAccount*`.
+const ACCOUNT_CHANGE_RE = /^(?:UserAccount[A-Z]|PasswordChangeAttempt$)/;
+// IdentityDirectoryEvents names the changed account in `TargetAccount*`. A sign-in or a directory
+// query can fill those columns too, and changes no account: its text stays as it was.
+const DIRECTORY_CHANGE_RE = /\b(?:changed|created|deleted|disabled|enabled|reset|added|removed)\b/i;
+
+interface Accounts {
+  actor: string;
+  /** The account the row says was changed; "" when it names none. */
+  target: string;
+}
+
+function accountsOf(row: Row): Accounts {
+  if (ACCOUNT_CHANGE_RE.test(str(row, "ActionType")))
+    return {
+      actor:
+        str(row, "InitiatingProcessAccountUpn") ||
+        joinAccount(str(row, "InitiatingProcessAccountDomain"), str(row, "InitiatingProcessAccountName")) ||
+        str(row, "InitiatingProcessAccountSid"),
+      target:
+        str(row, "AccountUpn") ||
+        joinAccount(str(row, "AccountDomain"), str(row, "AccountName")) ||
+        str(row, "AccountSid"),
+    };
+  return {
+    actor: actorOf(row),
+    target: DIRECTORY_CHANGE_RE.test(str(row, "ActionType"))
+      ? str(row, "TargetAccountUpn") || str(row, "TargetAccountDisplayName")
+      : "",
+  };
+}
+
 interface RowView {
   action: string;
   device: string;
@@ -345,12 +378,13 @@ function detailOf(row: Row, view: RowView, proc: MdeProcessView): string {
   return parts.join(": ");
 }
 
-function describe(row: Row, view: RowView, proc: MdeProcessView, actor: string, ip: string): string {
+function describe(row: Row, view: RowView, proc: MdeProcessView, who: Accounts, ip: string): string {
   let d = view.action;
   if (view.device) d += ` on ${view.device}`;
   const detail = detailOf(row, view, proc);
   if (detail) d += ` ${detail}`;
-  if (actor) d += ` by ${actor}`;
+  if (who.target) d += ` for account ${clause(who.target)}`;
+  if (who.actor) d += ` by ${who.actor}`;
   const via = str(row, "InitiatingProcessFileName");
   if (via) d += ` via ${via}`;
   if (ip) d += ` from ${ip}`;
@@ -408,7 +442,8 @@ function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorde
     filter: text(getCI(af, "SearchFilter")).trim(),
   };
   const proc = processViewOf(row, view.action, af);
-  const actor = actorOf(row);
+  const who = accountsOf(row);
+  const { actor } = who;
   if (actor) debug?.field("user", "actor");
   const ip = collectIocs(row, sink);
   const labelAddresses = labelAddressesOf(row);
@@ -421,7 +456,7 @@ function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorde
   if (leftUndated(time, timestamp)) debug?.observed("empty_timestamp");
   return {
     timestamp,
-    description: describe(row, view, proc, actor, ip),
+    description: describe(row, view, proc, who, ip),
     severity,
     mitre,
     ...(labelAddresses.length ? { labelAddresses } : {}),
@@ -437,7 +472,7 @@ function mapRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorde
     // too (#3707): two same-second rows about different files are two pieces of evidence. So is the
     // command line (#4109): last, as the unbounded part, and in its own case, which Linux tells apart.
     aggKey: boundedAggKey(
-      `mde|${keyTime}|${view.action}|${view.device}|${proc.processName}|${proc.path}|${proc.threat}|${view.destDevice}|${actor}|${view.dn}|${view.filter}|${ip}|`.toLowerCase() +
+      `mde|${keyTime}|${view.action}|${view.device}|${proc.processName}|${proc.path}|${proc.threat}|${view.destDevice}|${actor}|${who.target}|${view.dn}|${view.filter}|${ip}|`.toLowerCase() +
         proc.commandLine,
     ),
     sources: [MDE_HUNTING_SOURCE],
