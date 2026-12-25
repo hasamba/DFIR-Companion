@@ -49,6 +49,9 @@ win_service_install:
   none:
     - { field: message, contains: ['svchost.exe -k'] }   # routine OS service hosting
     - { field: description, contains: ['svchost.exe -k'] }
+    # Windows' own per-user service copy: the importer checked its name, program, type and installer.
+    # Text in a record cannot imitate the note (its brackets are replaced on import).
+    - { field: description, contains: ['[normal OS behaviour: a per-user copy of a Windows service'] }
   tags: ['win-service', 'persistence']
   mitre: ['T1543.003']
   severity: Medium
