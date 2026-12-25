@@ -167,6 +167,17 @@ describe("Azure Event table rows", () => {
     expect(e.description).toContain("(EID 104)");
   });
 
+  it("reads the file-sharing logs, which put an EventData block inside UserData", () => {
+    const xml = wrap(
+      `<UserData ${NS}><EventData xmlns="Smb2Namespace"><ClientName>\\\\192.0.2.7</ClientName><SessionID>0x1</SessionID></EventData></UserData>`,
+    );
+    const rec = row("Microsoft-Windows-SMBServer/Security", 1006, {}, { EventData: xml });
+    expect(azureEventTableRow(rec).Channel).toBe("Microsoft-Windows-SMBServer/Security");
+    const [e] = parse(rec);
+    expect(e.description).toContain("(EID 1006)");
+    expect(e.severity).toBe("Info");
+  });
+
   it("reads an event that has no fields", () => {
     const [e] = parse(row("System", 6005, {}, { EventData: wrap(`<EventData ${NS}/>`) }));
     expect(e.description).toContain("(EID 6005)");
@@ -232,11 +243,8 @@ describe("rows left as they were", () => {
       { ...good, EventData: wrap(`<UserData ${NS}><A><!-- <B>x</B> --></A></UserData>`) },
     ],
     [
-      "fields hidden inside UserData",
-      {
-        ...good,
-        EventData: wrap(`<UserData ${NS}><EventData><Data Name="A">x</Data></EventData></UserData>`),
-      },
+      "UserData inside UserData",
+      { ...good, EventData: wrap(`<UserData ${NS}><UserData><A>x</A></UserData></UserData>`) },
     ],
     [
       "text between the fields",

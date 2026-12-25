@@ -52,9 +52,7 @@ function unwrapEvent(text: string): string | undefined {
   if (!event.endsWith(close)) return undefined;
   const body = event.slice(root[0].length, -close.length);
   const readable =
-    root[1] === "EventData"
-      ? coveredBy(FIELD, body)
-      : coveredBy(TAG, body) && !/<\/?(?:Event|User)Data\b/i.test(body);
+    root[1] === "EventData" ? coveredBy(FIELD, body) : coveredBy(TAG, body) && !/<\/?UserData\b/i.test(body);
   return readable ? event : undefined;
 }
 
