@@ -26,7 +26,7 @@ export const cloudStreamDisclosureSchema = z.object({
   aggregatedRows: z.object({ medium: z.number(), low: z.number(), info: z.number() }),
   /** Optional: disclosures stored before #2502 lack it. */
   mediumMerged: z.number().int().nonnegative().optional(),
-  /** Optional: disclosures stored before #4136 lack it. */
+  /** Only on an import that joined Azure command records (#4136). */
   callStagesJoined: z.number().int().nonnegative().optional(),
   /** failedReadBudget and failedReads are optional: disclosures stored before #2481 lack them. */
   mediumOverflow: z.object({
@@ -81,6 +81,9 @@ export interface DisclosureInputs {
   signInCut?: readonly string[];
 }
 
+const stagesJoined = (count: number): Pick<CloudStreamDisclosure, "callStagesJoined"> =>
+  count ? { callStagesJoined: count } : {};
+
 export function buildCloudStreamDisclosure(i: DisclosureInputs): CloudStreamDisclosure {
   const o = i.output;
   return {
@@ -102,7 +105,7 @@ export function buildCloudStreamDisclosure(i: DisclosureInputs): CloudStreamDisc
     individual: { ...o.individual },
     aggregatedRows: { ...o.aggregatedRows },
     mediumMerged: o.mediumMerged,
-    callStagesJoined: o.callStagesJoined,
+    ...stagesJoined(o.callStagesJoined),
     mediumOverflow: { ...o.mediumOverflow },
     failedReads: { ...o.failedReads },
     groups: { ...o.groups },
@@ -159,7 +162,7 @@ export function sumCloudStreamDisclosure(
     individual: addCounts(a.individual, b.individual, ["critical", "high", "medium"]),
     aggregatedRows: addCounts(a.aggregatedRows, b.aggregatedRows, ["medium", "low", "info"]),
     mediumMerged: (a.mediumMerged ?? 0) + (b.mediumMerged ?? 0),
-    callStagesJoined: (a.callStagesJoined ?? 0) + (b.callStagesJoined ?? 0),
+    ...stagesJoined((a.callStagesJoined ?? 0) + (b.callStagesJoined ?? 0)),
     mediumOverflow: {
       ruleActorBudget: a.mediumOverflow.ruleActorBudget + b.mediumOverflow.ruleActorBudget,
       importBudget: a.mediumOverflow.importBudget + b.mediumOverflow.importBudget,
