@@ -67,6 +67,19 @@ export const SECRET_SPILL_RULES: SecretSpillRule[] = [
   // designed to be public and appears in every checkout page's source.
   { family: "stripe_key", re: /\b(?:sk|rk)_(?:test|live)_[A-Za-z0-9]{16,}\b/ },
 
+  // ───────────── AI provider keys (#4142) ─────────────
+  // The start of a key alone also starts names (a deployment, a host), so the rest of its structure is
+  // asked for. The lengths follow the gitleaks rules (MIT). No edge guard: the structure is enough, and a
+  // key may stand right after a URL-encoded character (`%3Dsk-…`). anonSecrets.ts masks each of them.
+  // OpenAI: a project, service account or admin key, and the older key. Both hold its "OpenAI" marker.
+  {
+    family: "openai_key",
+    re: /sk-(?:proj|svcacct|admin)-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ[A-Za-z0-9_-]{58}/,
+  },
+  { family: "openai_key", re: /sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}/ },
+  // Anthropic: the kind and its version come first (api03, admin01, oat01, …); the key ends in AA.
+  { family: "anthropic_key", re: /sk-ant-[a-z]{2,10}\d{2}-[A-Za-z0-9_-]{80,120}AA(?![A-Za-z0-9_-])/ },
+
   // ───────────── Structured tokens ─────────────
   // JWT: three base64url segments. The header segment is anchored on the `eyJ` that any JSON header
   // base64-encodes to, and BOTH remaining segments are required so a bare header (which carries no
