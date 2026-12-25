@@ -1,3 +1,4 @@
+import { canonicalChannel } from "./evtxChannel.js";
 import type { Severity } from "./stateTypes.js";
 import {
   DNS_CLIENT_EVENTS,
@@ -148,13 +149,24 @@ export const DNS_SERVER_EVENTS: Record<number, WinEventDef> = {
   259: { label: "DNS Server: query ignored", severity: "Low", kind: "dns" },
 };
 
-/** The channel's own table: the DNS Client's / Server's (dnsRecord.ts), Sysmon's, PowerShell's, else Security's. */
+// A log that is neither Security nor System: `<provider>/Operational` and its kin, or Application. Its
+// event numbers are its own, and WIN_EVENTS is keyed by number alone. A slash also separates folders, so
+// a log given as a file is known by its file name.
+const OTHER_LOG = /\/|^application$/i;
+const LOG_FILE = /^(?:.*[\\/])?([^\\/]+)\.evtx$/i;
+const NO_EVENTS: Record<number, WinEventDef> = {};
+
+/**
+ * The channel's own table: the DNS Client's / Server's (dnsRecord.ts), Sysmon's, PowerShell's, none for
+ * another provider's log, else Security's and System's.
+ */
 export function channelTable(channel: string): Record<number, WinEventDef> {
   if (/dns[ -]?client/i.test(channel)) return DNS_CLIENT_EVENTS;
   if (/dns[ -]?server/i.test(channel)) return DNS_SERVER_EVENTS;
   if (/sysmon/i.test(channel)) return SYSMON_EVENTS;
   if (/powershell/i.test(channel)) return POWERSHELL_EVENTS;
-  return WIN_EVENTS;
+  const log = canonicalChannel(channel.trim().replace(LOG_FILE, "$1"));
+  return OTHER_LOG.test(log) ? NO_EVENTS : WIN_EVENTS;
 }
 
 /**
