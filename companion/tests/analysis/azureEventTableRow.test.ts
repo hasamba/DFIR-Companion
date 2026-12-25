@@ -218,10 +218,53 @@ describe("rows left as they were", () => {
     ["a log name already under another key", { ...good, Channel: "Security" }],
     ["broken XML", { ...good, EventData: good.EventData.slice(0, -20) }],
     ["XML that is not an event", { ...good, EventData: wrap("<Other>1</Other>") }],
+    ["a log name under the other spelling", { ...good, channel: "", Channel: "Security" }],
+    [
+      "a comment that holds a field",
+      { ...good, EventData: wrap(`<EventData ${NS}><!-- <Data Name="A">x</Data> --></EventData>`) },
+    ],
+    [
+      "CDATA",
+      { ...good, EventData: wrap(`<EventData ${NS}><Data Name="A"><![CDATA[x</Data>]]></Data></EventData>`) },
+    ],
+    [
+      "a comment in UserData",
+      { ...good, EventData: wrap(`<UserData ${NS}><A><!-- <B>x</B> --></A></UserData>`) },
+    ],
+    [
+      "fields hidden inside UserData",
+      {
+        ...good,
+        EventData: wrap(`<UserData ${NS}><EventData><Data Name="A">x</Data></EventData></UserData>`),
+      },
+    ],
+    [
+      "text between the fields",
+      { ...good, EventData: wrap(`<EventData ${NS}>x<Data Name="A">x</Data></EventData>`) },
+    ],
+    ["two events in one wrapper", { ...good, EventData: wrap(`<EventData ${NS}/><EventData ${NS}/>`) }],
     ["fields only as a list without names", { ...good, EventData: "" }],
     ["fields already read", { ...good, EventData: { ScriptBlockText: "Get-Date" } }],
   ])("%s", (_name, rec) => {
     expect(azureEventTableRow(rec)).toBe(rec);
+  });
+
+  it("uses the rendered text when an empty message is spelled in lower case", () => {
+    const { Message: _message, ...rest } = good;
+    const [e] = parse({ ...rest, message: "" });
+    expect(e.message).toBe("rendered text");
+  });
+
+  it.each([
+    ["unclosed fields", (n: number) => wrap(`<EventData ${NS}>${'<Data Name="A">'.repeat(n)}</EventData>`)],
+    ["unclosed tags", (n: number) => wrap(`<UserData ${NS}>${"<a".repeat(n)}</UserData>`)],
+    ["a long run of spaces", (n: number) => wrap(`<EventData ${NS}>${" ".repeat(n)}x</EventData>`)],
+    ["no end", (n: number) => `<DataItem Type="x">${" ".repeat(n)}`],
+  ])("damaged XML is refused quickly: %s", (_name, xml) => {
+    const rec = { ...good, EventData: xml(400_000) };
+    const start = performance.now();
+    expect(azureEventTableRow(rec)).toBe(rec);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 
   it("still reaches the case when it cannot be decoded", () => {
