@@ -473,7 +473,9 @@ export function mapCombinedLogLine(
   // The path keeps its case (#930 item 4): on a case-sensitive root `/Secret` and `/secret` are two
   // files, and folding them here would hand one representative's target to both. Method, status,
   // client, host and the variant segments fold as before.
-  const fullKey = `${baseKey}${attackSegment}${attack ? "" : trailer.variantKey}`.toLowerCase() + pathKey;
+  // A row with a key takes the same trade: it is told apart by the key, not by a request time (#4146).
+  const trailerKey = attack || spill?.keys.length ? "" : trailer.variantKey;
+  const fullKey = `${baseKey}${attackSegment}${trailerKey}`.toLowerCase() + pathKey;
   const mark = identityMark(fullKey);
   // Shown text that is not the record's own: a trailer (clipped per token and packed as a tag), a
   // neutralised bracket or control character in any client field.
@@ -577,15 +579,16 @@ export function mapCombinedLogLine(
     : built;
   // Every row whose identity carries a variant — an attack payload, an unlabelled trailer, or
   // both — is bounded per base key, so neither can multiply groups without limit.
-  if ((attack || trailer.variantKey) && attackMeta) {
+  if ((attack || trailerKey) && attackMeta) {
     attackMeta.set(event, {
-      base: baseKey.toLowerCase() + pathKey,
+      // One bound for every key on the page, so the keys do not multiply it (#4146).
+      base: `${requestKey}${spill ? "|spill" : ""}`.toLowerCase() + pathKey,
       prefix: baseKey.toLowerCase(),
       path: pathKey,
       // A Sigma-matched row names its rules among the families, so an overflow row's union still
       // says which rules fired (#2203, Codex plan review).
       families: [...(attack?.families ?? []), ...sigmaRefs.map((r) => `sigma ${r.title}`)],
-      digest: attack ? attack.digest : trailer.variantKey,
+      digest: `${secret.segment}|${attack ? attack.digest : trailerKey}`,
       hasAttack: Boolean(attack),
       // Whole tags here too (packTags): the overflow row is the one the analyst reads when the
       // bound fires, so it must not end in a half-open `[redirect`.

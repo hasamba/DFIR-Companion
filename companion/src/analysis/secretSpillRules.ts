@@ -37,8 +37,8 @@ export interface SecretSpillRule {
   family: string;
   re: RegExp;
   /**
-   * A sign-in token or a password: an application may write a new one each time, so its value does not
-   * tell one exposed key from another (`keys` below, #4146).
+   * A sign-in token, which an application may renew each time, or a password, which could be guessed
+   * from a digest of it: the value does not tell one row from another (`keys` below, #4146).
    */
   changing?: true;
 }
@@ -101,6 +101,7 @@ export const SECRET_SPILL_RULES: SecretSpillRule[] = [
   // beside a real password is still a spill.
   {
     family: "db_uri",
+    changing: true,
     re: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|mssql|jdbc:[a-z]+|ftp|sftp):\/\/[^\s:/@]+:([^\s:/@]{4,})@/i,
   },
 

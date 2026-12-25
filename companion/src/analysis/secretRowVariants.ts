@@ -4,8 +4,9 @@
 // different keys were then one row, which showed the first key only: the analyst never learned that a
 // second key must be changed too. A row is now also told apart by the key it carries.
 //
-// BOUNDED, because the client writes the query: one client on one page gets SECRET_ROWS_MAX rows of its
-// own, in file order, and every further key shares one row that says so. Sign-in tokens and passwords are
+// BOUNDED, because the client writes the query: the first SECRET_ROWS_MAX keys of one client on one page
+// are told apart, in file order, and every further key shares one row that says so. Keys are counted, not
+// requests: a request with two known keys together adds a row and uses up nothing. Sign-in tokens and passwords are
 // not told apart (secretSpillRules.ts): a web app may put a new token in each address. Pure but for the
 // counts one import holds.
 
@@ -42,12 +43,10 @@ export function createSecretRows(): SecretRows {
   return (base, spill) => {
     const family = secretFamilyRow(base, spill);
     if (!spill?.keys.length) return family;
-    const id = spill.keys.join("+");
     const known = seen.get(base) ?? new Set<string>();
-    seen.set(base, known);
-    if (known.has(id)) return { ...family, segment: `${family.segment}:${id}` };
-    if (known.size >= SECRET_ROWS_MAX) return { segment: "more", words: SHARED_WORDS };
-    known.add(id);
-    return { ...family, segment: `${family.segment}:${id}` };
+    const fresh = spill.keys.filter((key) => !known.has(key));
+    if (known.size + fresh.length > SECRET_ROWS_MAX) return { segment: "more", words: SHARED_WORDS };
+    if (fresh.length) seen.set(base, new Set([...known, ...fresh]));
+    return { ...family, segment: `${family.segment}:${spill.keys.join("+")}` };
   };
 }

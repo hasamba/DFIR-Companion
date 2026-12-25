@@ -3,6 +3,7 @@ import { parseAppGateway } from "../../src/analysis/appGatewayImport.js";
 import { parseCombinedLog } from "../../src/analysis/combinedLogImport.js";
 import { createSecretRows, SECRET_ROWS_MAX } from "../../src/analysis/secretRowVariants.js";
 import { secretSpillSignal } from "../../src/analysis/secretSpillRules.js";
+import { MAX_ATTACK_VARIANTS } from "../../src/analysis/webRequestDecode.js";
 import { parseSyslog } from "../../src/analysis/syslogImport.js";
 import { accessRow, jsonl } from "../helpers/appGatewayFixtures.js";
 
@@ -88,6 +89,15 @@ describe.each(LOGS)("different keys in %s (#4146)", (_name, read) => {
     expect(rows.reduce((n, r) => n + (r.count ?? 1), 0)).toBe(sent.length + 1);
   });
 
+  it("count single keys, not the ways a request can combine them", () => {
+    const sets = [[0], [1], [2], [0, 1], [0, 2], [1, 2], [0, 1, 2], [3]];
+    const rows = read(
+      sets.map((set, i) => ({ minute: i, query: set.map((n) => `k${n}=${aws(n)}`).join("&") })),
+    );
+    expect(rows).toHaveLength(sets.length);
+    expect(rows.some((r) => r.description.includes(LIMIT_WORDS))).toBe(false);
+  });
+
   it("have a limit for each client", () => {
     const from = (client: string) =>
       Array.from({ length: SECRET_ROWS_MAX }, (_, i) => ({ minute: i, query: `k=${aws(i)}`, client }));
@@ -103,6 +113,36 @@ describe.each(LOGS)("different keys in %s (#4146)", (_name, read) => {
   });
 });
 
+describe("an nginx log with a request time after each line (#4146)", () => {
+  const read = (sent: { key: number; target?: string }[]): Row[] =>
+    parseCombinedLog(
+      sent
+        .map(
+          (s, i) =>
+            `192.0.2.7 - - [01/Mar/2026:08:00:${time(i)} +0000] "GET /cb?${s.target ?? ""}k=${aws(s.key)} HTTP/1.1" 200 12 "-" "Mozilla/5.0" 0.${100 + i}`,
+        )
+        .join("\n"),
+    ).events;
+
+  it("keeps one row for a key and one shared row", () => {
+    const keys = [0, 1, 2, 3, 4, 5, 6, 7, 0, 0];
+    const rows = read(keys.map((key) => ({ key })));
+    expect(rows).toHaveLength(SECRET_ROWS_MAX + 1);
+    expect(rows.reduce((n, r) => n + (r.count ?? 1), 0)).toBe(keys.length);
+    expect(rows.find((r) => r.description.includes(LIMIT_WORDS))?.count).toBe(3);
+  });
+
+  it("does not multiply the limit of attack rows on one page", () => {
+    const sent = Array.from({ length: 6 * 40 }, (_, i) => ({
+      key: i % 6,
+      target: `id=1%27%20UNION%20SELECT%20${i}%20FROM%20users--&`,
+    }));
+    const rows = read(sent);
+    expect(rows.length).toBeLessThanOrEqual(MAX_ATTACK_VARIANTS + SECRET_ROWS_MAX + 1);
+    expect(rows.reduce((n, r) => n + (r.count ?? 1), 0)).toBe(sent.length);
+  });
+});
+
 describe("the identity of a key (#4146)", () => {
   const keys = (text: string): string[] => secretSpillSignal(text)?.keys ?? [];
 
@@ -115,9 +155,12 @@ describe("the identity of a key (#4146)", () => {
     expect(keys(`${aws(1)} ${aws(0)}`)).toHaveLength(2);
   });
 
-  it("covers a database address and leaves out tokens and passwords", () => {
-    const db = (pass: string): string => `${PG}://app:${pass}@db-01.example.test/x`;
-    expect(keys(db("Fake-Pass1"))).not.toEqual(keys(db("Fake-Pass2")));
+  // A password can be guessed from a digest of it, and a token changes all the time.
+  it("leaves out tokens and passwords, also in a database address", () => {
+    expect(secretSpillSignal(`${PG}://app:Fake-Pass1@db-01.example.test/x`)).toMatchObject({
+      families: ["db_uri"],
+      keys: [],
+    });
     expect(keys(`t=${jwt(1)}`)).toEqual([]);
     expect(keys("password=EvidenceForgeFake0Yl4!")).toEqual([]);
   });

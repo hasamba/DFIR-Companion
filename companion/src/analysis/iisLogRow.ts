@@ -319,11 +319,11 @@ export function mapIisRequest(
     : built;
   if (variant)
     meta.set(event, {
-      base: prefix + pathKey,
+      base: `${requestKey}${spill ? "|spill" : ""}${pathKey}`, // one bound for every key on the page (#4146)
       prefix,
       path: pathKey,
       families: [...(attack?.families ?? []), ...refs.map((ref) => `sigma ${ref.title}`)],
-      digest: variant,
+      digest: `${secret.segment}|${variant}`,
       hasAttack: Boolean(attack),
       overflowTail: `${method} ${clip(showToken(path), TARGET_SHOWN)} -> ${status || "-"}${packTags(facts, ATTACK_SHOWN)}`,
     });
