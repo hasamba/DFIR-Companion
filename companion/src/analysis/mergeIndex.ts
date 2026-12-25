@@ -126,6 +126,7 @@ const INERT_NOTES = new Set([
   "CLR usage log",
   "own-child handle",
   "normal OS behaviour",
+  "setting only read", // powershellSettingRead: written by the import seam, no chain pass reads it
   "transfer tool staged", // transferToolStaging: its rows are LOAD rows, read on every merge
   "attack tool store", // toolStoreFolder: its rows are LOAD rows, read on every merge
   "look-alike account", // lookalikeCaseAccount: written by the import settle, no chain pass reads it
