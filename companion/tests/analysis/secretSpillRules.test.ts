@@ -209,18 +209,22 @@ describe("secretSpillRules — a masked value never hides a real one on the same
 describe("secretSpillRules — AI provider keys", () => {
   const BODY = `${FAKE}0Yl4nQxsCkGvHzTbWpF_wPnd-DbHjZm7Rt`;
   const MARK = ["T3Blbk", "FJ"].join("");
-  const key = (...head: string[]): string => ["sk", ...head, BODY].join("-");
+  // The real lengths: 58 or 74 characters on each side of the "OpenAI" marker; 93 and "AA".
+  const material = (n: number): string => `${BODY}_`.repeat(3).slice(0, n);
+  const key = (kind: string, side = 74): string =>
+    `${["sk", kind, material(side)].join("-")}${MARK}${material(side)}`;
+  const ant = (kind: string): string => `${["sk", "ant", kind, material(93)].join("-")}AA`;
   const named = (...parts: string[]): string => ["sk", ...parts].join("-");
   const OPENAI: [string, string][] = [
     ["project", key("proj")],
-    ["service account", key("svcacct")],
+    ["service account", key("svcacct", 58)],
     ["admin", key("admin")],
     ["older", `sk-${"aB3dE6gH9k".repeat(2)}${MARK}${"mN2pQ5sT8v".repeat(2)}`],
   ];
   const ANTHROPIC: [string, string][] = [
-    ["API", key("ant", "api03")],
-    ["admin", key("ant", "admin01")],
-    ["sign-in", key("ant", "oat01")],
+    ["API", ant("api03")],
+    ["admin", ant("admin01")],
+    ["sign-in", ant("oat01")],
   ];
   const ALL = [
     ...OPENAI.map(([name, value]) => ["openai_key", name, value] as const),
@@ -233,6 +237,7 @@ describe("secretSpillRules — AI provider keys", () => {
       `curl -H "x-api-key: ${value}" https://api.example.test/v1`,
       `GET /cb?k=${value}&n=1 HTTP/1.1`,
       `GET /cb?next=%2Fv1%3Fk%3D${value}%26n%3D1 HTTP/1.1`,
+      `GET /cb?next=%252Fv1%253Fk%253D${value} HTTP/1.1`,
       `{"k":"${value}"}`,
       `env K='${value}'`,
     ]) {
@@ -261,6 +266,7 @@ describe("secretSpillRules — AI provider keys", () => {
       `k: ${key("proj").slice(0, 16)}...${BODY.slice(-4)}`,
       `k: sk-ant-api03-${BODY.slice(0, 12)}`,
       `desk-proj-${BODY}`,
+      `GET /cb?next=${named("proj", "PaymentsApiProductionWestEurope01")} HTTP/1.1`,
       "task-ant-api03-rollout",
       `sk-${"0123456789abcdef".repeat(4)}`,
     ]) {
@@ -269,13 +275,14 @@ describe("secretSpillRules — AI provider keys", () => {
   });
 
   it("a masked key does not hide a real one after it", () => {
-    const text = `old sk-ant-api03-Ab1${"x".repeat(40)} new ${key("ant", "api03")}`;
+    const text = `old sk-ant-api03-Ab1${"x".repeat(90)}AA new ${ant("api03")}`;
     expect(secretSpillSignal(text)?.families).toEqual(["anthropic_key"]);
   });
 
   it("reads a long line of near misses in a moment", () => {
     const started = performance.now();
     expect(secretSpillSignal("sk-proj-".repeat(20_000))).toBeNull();
+    expect(secretSpillSignal(`${named("proj", "a")}${MARK}`.repeat(5_000))).toBeNull();
     expect(secretSpillSignal(`sk-ant-api03-${"a".repeat(200_000)}`)).toBeNull();
     expect(performance.now() - started).toBeLessThan(2_000);
   });

@@ -362,3 +362,8 @@ refused on many different AWS actions or roles, one address checking many AWS
 identities, and one identity reading the startup data of many servers or many
 secrets. The code, the thresholds and the exclusions are this project's own;
 none of that project's files are copied into this repository.
+
+------------------------------------------------------------------------------
+gitleaks — https://github.com/gitleaks/gitleaks (MIT License, Copyright (c) 2019 Zachary Rice)
+The lengths and fixed parts of OpenAI and Anthropic API keys in
+companion/src/analysis/secretSpillRules.ts follow config/gitleaks.toml.

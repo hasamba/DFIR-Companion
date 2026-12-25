@@ -81,10 +81,9 @@ export const VENDOR_SECRETS: readonly RegExp[] = [
   /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g, // Stripe secret / restricted key
   // ... a live key glued to a word: mixed case, so a hex hash after `task_live_` is not one.
   /(?:sk|rk)_live_(?=[0-9a-z]{0,256}[A-Z])(?=[0-9A-Z]{0,256}[a-z])[A-Za-z0-9]{16,}/g,
-  // OpenAI project / Anthropic key; also right after a URL-encoded character (`%3Dsk-proj-…`, #4142).
-  /(?:(?<![A-Za-z0-9_-])|(?<=%[0-9A-Fa-f]{2}))sk-(?:proj|ant)-[A-Za-z0-9_-]{16,}/g,
+  /(?<![A-Za-z0-9_-])sk-(?:proj|ant)-[A-Za-z0-9_-]{16,}/g, // OpenAI project / Anthropic key
   // OpenAI service-account / admin key: an upper-case letter in it, so `sk-admin-fileserver-01` is a name.
-  /(?:(?<![A-Za-z0-9_-])|(?<=%[0-9A-Fa-f]{2}))sk-(?:svcacct|admin)-(?=[0-9a-z_-]{0,256}[A-Z])[A-Za-z0-9_-]{16,}/g,
+  /(?<![A-Za-z0-9_-])sk-(?:svcacct|admin)-(?=[0-9a-z_-]{0,256}[A-Z])[A-Za-z0-9_-]{16,}/g,
   // ... an Anthropic key glued to a word (api03, admin01, ...): mixed case, so a hex hash is not one.
   /sk-ant-[a-z]{2,10}\d{2}-(?=[0-9a-z_-]{0,256}[A-Z])[A-Za-z0-9_-]{16,}/g,
   /sk-[A-Za-z0-9_-]{8,200}T3BlbkFJ[A-Za-z0-9_-]{8,}/g, // ... an OpenAI key glued to a word (its "OpenAI" marker)
