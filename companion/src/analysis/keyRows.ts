@@ -190,14 +190,28 @@ function readKeyLine(body: string, key: OpenKey, values: Set<string>): void {
 }
 
 /**
+ * A text cut to its length limit can end inside a key line, and then no full line is ever known for
+ * that piece (#4287): the run that ends the text, on the line after the last full key line.
+ */
+function cutLine(text: string, key: OpenKey): string | null {
+  if (!key.widths.size || key.gap > 1) return null;
+  const last = text.slice(text.lastIndexOf("\n") + 1);
+  const match = [...last.matchAll(RUN)].at(-1);
+  if (!match || match.index + match[0].length !== last.length) return null;
+  return match[0].length >= SHORT_MIN && looksRandom(match[0]) ? match[0] : null;
+}
+
+/**
  * The key lines of a whole text, by position: the lines after a key's BEGIN line, up to its END line,
- * the next BEGIN line, or a long run of lines with no key line. No BEGIN line, no key lines.
+ * the next BEGIN line, or a long run of lines with no key line. No BEGIN line, no key lines. A text
+ * that ends inside a key also gives the piece of a line it ends with.
  */
 export function textKeyLines(text: string): string[] {
   if (!HINT.test(text)) return [];
   const values = new Set<string>();
   let key: OpenKey | null = null;
-  for (const line of text.split("\n")) {
+  const whole = text.trimEnd();
+  for (const line of whole.split("\n")) {
     const begin = HINT.test(line) ? BEGIN.exec(line) : null;
     if (begin) key = newKey();
     else if (OTHER_BEGIN.test(line)) key = null;
@@ -208,7 +222,33 @@ export function textKeyLines(text: string): string[] {
     if (end) for (const run of key.pending) values.add(run);
     if (end || key.gap > GAP_MAX) key = null;
   }
+  const cut = key && cutLine(whole, key);
+  if (cut) values.add(cut);
   return [...values];
+}
+
+/** Adds one value to the list the map holds for `head`. */
+function addTo(map: Map<string, string[]>, head: string, value: string): void {
+  const list = map.get(head);
+  if (list) list.push(value);
+  else map.set(head, [value]);
+}
+
+/**
+ * Whether a run is the start or the end of a known key line: the piece a cut leaves (#4287). The lines
+ * are listed by their first and last characters, as keys of one type and size start alike.
+ */
+function pieceOf(values: ReadonlySet<string>): (run: string) => boolean {
+  const starts = new Map<string, string[]>();
+  const ends = new Map<string, string[]>();
+  for (const value of values) {
+    addTo(starts, value.slice(0, SHORT_MIN), value);
+    addTo(ends, value.slice(-SHORT_MIN), value);
+  }
+  return (run) =>
+    run.length >= SHORT_MIN &&
+    ((starts.get(run.slice(0, SHORT_MIN))?.some((v) => v.startsWith(run)) ?? false) ||
+      (ends.get(run.slice(-SHORT_MIN))?.some((v) => v.endsWith(run)) ?? false));
 }
 
 /** Hides the key lines of these rows, and these lines, in a text. null when there are none. */
@@ -218,9 +258,10 @@ export function keyRowMasker(
 ): ((text: string) => string) | null {
   const values = new Set([...keyRowValues(events), ...lines]);
   if (!values.size) return null;
+  const isPiece = pieceOf(values);
   return (text) =>
     text.replace(RUN, (run) => {
-      if (values.has(run)) return SECRET_PLACEHOLDER;
+      if (values.has(run) || isPiece(run)) return SECRET_PLACEHOLDER;
       return run.length > FULL_WIDTHS[0] ? hideGlued(run, values) : run;
     });
 }

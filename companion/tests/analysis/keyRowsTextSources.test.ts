@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,6 +69,72 @@ describe("textKeyLines", () => {
     const far = keyLine(64);
     const text = [BEGIN_LINE, keyLine(64), ...Array.from({ length: 60 }, () => "idle"), far].join("\n");
     expect(textKeyLines(text)).not.toContain(far);
+  });
+});
+
+describe("a piece of a key line that a cut leaves (#4287)", () => {
+  const masker = (lines: readonly string[]) => keyRowMasker([], lines) ?? ((text: string) => text);
+  /** A key line of which the first 19 characters can be a cut piece. */
+  const cutLine = (): string => {
+    for (;;) {
+      const line = keyLine(64);
+      const piece = line.slice(0, 19);
+      if (/[a-z]/.test(piece) && /[A-Z]/.test(piece) && /[0-9]/.test(piece)) return line;
+    }
+  };
+  const openKey = (...after: string[]): string => syslog([BEGIN_LINE, keyLine(64), ...after]).join("\n");
+
+  it("hides the start and the end of a known line from 16 characters", () => {
+    const line = keyLine(64);
+    const hide = masker([line]);
+    expect(hide(`a ${line.slice(0, 16)} …`)).toBe("a [REDACTED_SECRET] …");
+    expect(hide(`… ${line.slice(-16)} b`)).toBe("… [REDACTED_SECRET] b");
+    const short = `a ${line.slice(0, 15)} … ${line.slice(-15)}`;
+    expect(hide(short)).toBe(short);
+  });
+
+  it("finds the piece among lines that start and end alike", () => {
+    const header = keyLine(30);
+    const lines = [0, 1].map(() => `${header}${keyLine(34)}`);
+    const tails = [0, 1].map(() => `${keyLine(34)}${header}`);
+    const hide = masker([...lines, ...tails]);
+    for (const line of lines) expect(hide(line.slice(0, 50))).toBe("[REDACTED_SECRET]");
+    for (const line of tails) expect(hide(line.slice(-50))).toBe("[REDACTED_SECRET]");
+  });
+
+  it("leaves a run that only shares characters, a hash, other base64 and a path readable", () => {
+    const line = keyLine(64);
+    const text = [
+      `${line.slice(0, 20)}${keyLine(20)}`,
+      `${keyLine(20)}${line.slice(-20)}`,
+      line.slice(10, 40),
+      randomBytes(32).toString("hex"),
+      keyLine(40),
+      "/usr/local/share/applications/thing",
+    ].join(" ");
+    expect(masker([line])(text)).toBe(text);
+  });
+
+  it("reads the piece at the end of a text that ends inside a key", () => {
+    const piece = cutLine().slice(0, 19);
+    const text = openKey(piece);
+    expect(textKeyLines(text)).toContain(piece);
+    expect(textKeyLines(`${text}\r\n\n`)).toContain(piece);
+  });
+
+  it("takes no run outside an open key, away from its lines, or inside the text", () => {
+    const piece = cutLine().slice(0, 19);
+    const texts = [
+      syslog([piece]).join("\n"),
+      openKey(END_LINE, piece),
+      openKey("idle", piece),
+      openKey(`${piece} and more`),
+      syslog([BEGIN_LINE, piece]).join("\n"),
+      openKey(piece.slice(0, 15)),
+    ];
+    for (const text of texts) {
+      expect(textKeyLines(text).filter((l) => piece.startsWith(l))).toEqual([]);
+    }
   });
 });
 
