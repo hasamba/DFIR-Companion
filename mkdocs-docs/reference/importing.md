@@ -313,7 +313,8 @@ import adds only the records the case does not already have, and its import resu
   own jobs. For a log imported before this release, use a new case.
 - **A remote shell in an osquery command row is High** (T1059.004), in process, crontab, container and history
   rows alike: `bash -i` sent to `/dev/tcp`, `nc` or `ncat` that runs a shell, `socat`, a named pipe, and Python or
-  Perl forms. A port health check that only opens `/dev/tcp` is not raised. A process events row has no
+  Perl forms. An imported shell history file grades these forms **High** too, so `ncat --exec` has one grade.
+  A port health check that only opens `/dev/tcp` is not raised. A process events row has no
   redirection in its arguments, so a redirect typed at a prompt shows only `bash -i` there.
 - **osquery event and sign-in rows stand at their own time**: `process_events`, `socket_events`, `user_events` and
   `process_file_events` rows (they have `time` and `auid` or `uptime`), and `last` and `logged_in_users` rows

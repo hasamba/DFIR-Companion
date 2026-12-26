@@ -25,7 +25,8 @@ import {
 } from "./siemImport.js";
 import { recordMappedAggregation } from "./siemImportDebug.js";
 import type { Severity } from "./stateTypes.js";
-import { reconTechniques } from "./reconTechniques.js";
+import { reconTechniques, webUploadPattern } from "./reconTechniques.js";
+import { isRemoteShell } from "./linuxPayload.js";
 import { trimSentencePunctuation } from "../ingest/textUriTrim.js";
 import { loggedSecretSignal } from "./loggedSecrets.js";
 import { tradecraftSignal } from "./tradecraftRules.js";
@@ -202,7 +203,7 @@ const CMD_RULES: CmdRule[] = [
   // event (T1560.001) into a first-class "confirmed exfiltration" finding — removing it would
   // silently break that correlation.
   {
-    re: /\b(?:curl|wget)\b[^\n]*(?:--data-binary|--upload-file|\s-T\b|\s-F\b|--form|-d\s+@|--data\s+@)/i,
+    re: webUploadPattern(["--data"]),
     severity: "Medium",
     mitre: ["T1041", "T1567.002"],
   },
@@ -231,12 +232,20 @@ function classify(command: string): { severity: Severity; mitre: string[] } {
   //     this file, so it must reach at least Medium whichever CMD_RULE (if any) also matched.
   //   - tradecraftSignal: the table ECAR/osquery/SIEM/memory grade with. Consulting only CMD_RULES
   //     here was the same divergence tradecraftRules exists to end, pointing the other way.
+  //   - isRemoteShell: the list osquery command rows are graded with, so `ncat --exec` is High
+  //     here too (#4282).
   // Worst severity wins and techniques are unioned, so no table can soften another.
   const spill = loggedSecretSignal(command);
   const tc = tradecraftSignal("", command);
   const tcSeverity: Severity = tc ? (tc.weight === "strong" ? "High" : "Medium") : "Info";
-  const sharedSeverity: Severity = spill ? worst(tcSeverity, "Medium") : tcSeverity;
-  const sharedMitre = [...(spill?.mitre ?? []), ...(tc?.mitre ?? [])];
+  const remote = isRemoteShell(command);
+  const spillSeverity: Severity = spill ? worst(tcSeverity, "Medium") : tcSeverity;
+  const sharedSeverity: Severity = remote ? "High" : spillSeverity;
+  const sharedMitre = [
+    ...(spill?.mitre ?? []),
+    ...(tc?.mitre ?? []),
+    ...(remote ? ["T1059.004", "T1071"] : []),
+  ];
 
   for (const rule of CMD_RULES) {
     if (rule.re.test(command)) {
@@ -246,7 +255,8 @@ function classify(command: string): { severity: Severity; mitre: string[] } {
       };
     }
   }
-  if (spill || tc) return { severity: sharedSeverity, mitre: [...new Set([...sharedMitre, ...recon])] };
+  if (spill || tc || remote)
+    return { severity: sharedSeverity, mitre: [...new Set([...sharedMitre, ...recon])] };
   return { severity: "Info", mitre: recon };
 }
 

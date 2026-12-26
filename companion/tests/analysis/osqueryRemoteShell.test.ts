@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { parseOsqueryLog } from "../../src/analysis/osqueryImport.js";
+import { CONFIRMED_EXFIL_MARKER, linkArchiveToExfil } from "../../src/analysis/exfilCorrelate.js";
 
 const QUERY = 1760000000;
 const QUERY_TIME = new Date(QUERY * 1000).toISOString();
@@ -75,11 +76,33 @@ describe("osquery: a remote shell in a command row (#4262)", () => {
     }
   });
 
-  // Another rule already grades a curl check Medium; the remote shell rule must not raise it.
-  it("leaves a curl health check below High", () => {
-    const e = asCrontab("curl -f http://localhost/health || exit 1");
-    expect(e.severity).not.toBe("High");
-    expect(e.mitreTechniques).not.toContain("T1071");
+  // `curl -f` fails on an HTTP error; it is not the `-F` of a form upload (#4282).
+  it("leaves a curl health check Info", () => {
+    for (const e of [
+      asProcess("curl -f http://localhost/health || exit 1"),
+      asCrontab("curl -f http://localhost/health || exit 1"),
+    ]) {
+      expect(e.severity).toBe("Info");
+      expect(e.mitreTechniques).not.toContain("T1041");
+    }
+  });
+
+  it("leaves an archive job followed by the health check without an exfiltration claim", () => {
+    const events = parse([
+      { pid: "4410", path: "/bin/sh", cmdline: "tar czf /tmp/logs.tgz /var/log/app", uid: "0" },
+      { pid: "4411", path: "/bin/sh", cmdline: "curl -f http://localhost/health || exit 1", uid: "0" },
+    ]).events.map((e, i) => ({
+      ...e,
+      id: `e${i}`,
+      asset: "workstation-1",
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+      sources: ["osquery"],
+    }));
+    expect(events[0].mitreTechniques).toContain("T1560.001");
+    expect(linkArchiveToExfil(events).some((e) => e.description.includes(CONFIRMED_EXFIL_MARKER))).toBe(
+      false,
+    );
   });
 
   it("is High in a shell history row too", () => {

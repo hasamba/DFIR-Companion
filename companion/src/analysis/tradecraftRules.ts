@@ -25,7 +25,7 @@ import { privateKeySignal } from "./privateKeyText.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
 import { commandCandidates, commandReadings, startedCommands } from "./commandNormalize.js";
 import { onePassRegex, type TextMatcher } from "./onePassRegex.js";
-import { reconTechniques } from "./reconTechniques.js";
+import { reconTechniques, webUploadPattern } from "./reconTechniques.js";
 import { scriptCommandTechniques } from "./scriptBlockCommands.js";
 import { scriptPayloadSignal } from "./scriptPayloadRules.js";
 
@@ -415,7 +415,7 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     ids: ["T1041"],
   },
   {
-    re: /\b(?:curl|wget)\b[^\n]*(?:--data-binary|--upload-file|\s-T\b|\s-F\b|--form|-d\s+@)/i,
+    re: webUploadPattern(),
     weight: "weak",
     ids: ["T1041"],
   },
@@ -580,14 +580,17 @@ const ONE_PASS: ReadonlyMap<TradecraftRule, TextMatcher> = new Map(
 // winProcessBaseline.ts. siemImport imports both.
 
 // Command-line markers strongly associated with attacker tradecraft → stronger bump. The patterns as
-// written; callers use STRONG_CMD and SUSP_CMD below, which match the same texts.
+// written; callers use STRONG_CMD and SUSP_CMD below. SUSP_CMD also matches a web client upload.
 export const STRONG_CMD_WRITTEN =
   /mimikatz|sekurlsa|lsadump|invoke-mimikatz|-dumpcr|comsvcs\.dll.*minidump|vssadmin\s+delete|wbadmin\s+delete|wevtutil\s+cl\b|fsutil\s+usn\s+deletejournal|lsass[^\n]{0,40}\.dmp|\.dmp[^\n]{0,40}lsass|(?:-p|--pid|--process)\s+lsass|nanodump|dumpert|handlekatz|procdump[^\n]*lsass|reg\s+save\s+[^\n]*\\sam\b|ntds\.dit|ntdsutil[^\n]*ifm/i;
 export const SUSP_CMD_WRITTEN =
-  /-enc\b|-e\s+[A-Za-z0-9+/]{20,}|encodedcommand|frombase64string|-nop\b|-noni\b|-noprofile|-w\s*hidden|-windowstyle\s+hidden|iex\b|invoke-expression|downloadstring|downloadfile|net\.webclient|-bypass|certutil.*-urlcache|bitsadmin.*\/transfer|\/add\b|reg(?:\.exe)?["']?\s+add.*\\run|mysqldump|pg_dump|mongodump|(?:curl|wget)\b[^\n]*(?:--data-binary|--upload-file|\s-T\b|\s-F\b|--form|-d\s+@)/i;
+  /-enc\b|-e\s+[A-Za-z0-9+/]{20,}|encodedcommand|frombase64string|-nop\b|-noni\b|-noprofile|-w\s*hidden|-windowstyle\s+hidden|iex\b|invoke-expression|downloadstring|downloadfile|net\.webclient|-bypass|certutil.*-urlcache|bitsadmin.*\/transfer|\/add\b|reg(?:\.exe)?["']?\s+add.*\\run|mysqldump|pg_dump|mongodump/i;
 
 export const STRONG_CMD: TextMatcher = onePassRegex(STRONG_CMD_WRITTEN);
-export const SUSP_CMD: TextMatcher = onePassRegex(SUSP_CMD_WRITTEN);
+// The upload forms are a second pattern: they read flag case, and the list above does not.
+const SUSP_WORDS = onePassRegex(SUSP_CMD_WRITTEN);
+const SUSP_UPLOAD = onePassRegex(webUploadPattern());
+export const SUSP_CMD: TextMatcher = { test: (text) => SUSP_WORDS.test(text) || SUSP_UPLOAD.test(text) };
 
 // The weight + ATT&CK techniques a process command line indicates, or null. Strong wins over weak;
 // techniques across all matching rules are unioned. `image` and `cmd` are concatenated so a rule can

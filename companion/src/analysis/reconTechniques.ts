@@ -4,6 +4,33 @@ import { AD_RECON_TOOLS } from "./attackToolNames.js";
 // Re-exported so existing importers keep one entry point for technique naming.
 export { techniqueName, unionEventTechniques };
 
+// curl or wget sending a file. The short flags are read by their CASE (`-F` form, `-T` upload file),
+// because `-f` (fail on error) and `-t` (tries) are not uploads (#4282). So the pattern has no `i` flag,
+// and the words that may be written in either case are spelled out.
+const eitherCase = (words: string): string => words.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
+// Short flags that take no value, so they may stand before F or T in one group: `-fsSF`.
+const NO_VALUE_FLAGS = "[#012346aBfgGiIjJklLMnNOpqRsSv]*";
+// A form field (`name=`, or a variable that holds it) must follow, so `| grep -F ok` is not one.
+const FORM_UPLOAD = String.raw`\s-${NO_VALUE_FLAGS}F(?=\s*[\\^]*["']?(?:\$|[^\s"'=:\/]*=)|\s*["'][^"'\n]*=[@<])`;
+// A file must follow; a bare number is the timeout of `wget -T 5`.
+const FILE_UPLOAD = String.raw`\s-${NO_VALUE_FLAGS}T(?=[\s"'$.\/~{\\]|$)(?!\s*\d+(?:\.\d+)?(?:\s|$|["';|&)]))`;
+
+/** The upload pattern every command grader reads. `dataOptions` adds a caller's own `<option> @file` forms. */
+export function webUploadPattern(dataOptions: readonly string[] = []): RegExp {
+  const forms = [
+    eitherCase("--data-binary"),
+    eitherCase("--upload-file"),
+    eitherCase("--form"),
+    String.raw`-[dD]\s+@`,
+    FORM_UPLOAD,
+    FILE_UPLOAD,
+    ...dataOptions.map((option) => String.raw`${eitherCase(option)}\s+@`),
+  ];
+  return new RegExp(
+    String.raw`\b(?:${eitherCase("curl")}|${eitherCase("wget")})\b[^\n]*(?:${forms.join("|")})`,
+  );
+}
+
 // Discovery / credential-access technique tagging for process command lines (recon-burst tagging).
 // Individually-benign recon commands (whoami, ipconfig, net group, dir /s, findstr password, cat .env)
 // rarely earn a finding on their own, but they ARE the attacker's host/domain/credential enumeration,
@@ -111,7 +138,7 @@ const RECON_RULES: ReconRule[] = [
     ids: ["T1560.001"],
   },
   // T1041 Exfiltration Over C2 Channel (file upload via web client)
-  { re: /(?:curl|wget)\b[^\n]*(?:--data-binary|--upload-file|\s-T\b|\s-F\b|--form|-d\s+@)/i, ids: ["T1041"] },
+  { re: webUploadPattern(), ids: ["T1041"] },
   // T1041 — scripted FTP (`ftp -s:<script>`, the unattended upload form) and a BITS upload job.
   // Interactive `ftp <host>` and a BITS download are not tagged (#2090).
   { re: /\bftp(?:\.exe)?\b[^\n]*\s-s:\S+|\bbitsadmin(?:\.exe)?\b[^\n]*\s\/upload\b/i, ids: ["T1041"] },
