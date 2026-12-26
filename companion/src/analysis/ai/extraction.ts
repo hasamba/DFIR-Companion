@@ -14,6 +14,7 @@ import {
 } from "../importItemCursor.js";
 import { aggregateLogLines, type AggregateStats } from "../logAggregate.js";
 import { parseLogLines } from "../logImport.js";
+import { textKeyLines } from "../keyRows.js";
 import { isSecureScoreCsv, SECURE_SCORE_ARTIFACT } from "../postureRows.js";
 import { batchByBudget, estimateTokens, remainingBudget } from "../promptBudget.js";
 import { deltaSchema, stripAiExtractedFrom } from "../responseSchema.js";
@@ -305,12 +306,14 @@ async function preScanWholeImport(
   caseId: string,
   state: InvestigationState,
   payloadText: string,
+  keyLines: readonly string[],
 ): Promise<PresidioCoverage> {
   if (!ctx.opts.presidio) return true; // no Presidio layer: the per-batch gate is a no-op anyway
   // #1840: read BEFORE the lists load. A batch skips its own gate only while this revision is
   // still current; after an entity or settings change the batch is gated itself.
   const revision = anonRevision(caseId);
-  const { known, anon, control } = await caseMasker(ctx, caseId, state);
+  const masker = await caseMasker(ctx, caseId, state, undefined, undefined, undefined, [], keyLines);
+  const { known, anon, control } = masker;
   if (!known || !anon) return revision;
   const text = `${buildStateSummary(state)}\n${payloadText}`;
   if (activeAiPreview()) {
@@ -342,6 +345,7 @@ async function extractBatch<T>(
   spec: ImportExtractionSpec<T>,
   userPrompt: string,
   coverage: PresidioCoverage,
+  maskKeyLines: readonly string[],
 ): Promise<ReturnType<typeof stripAiExtractedFrom>> {
   const parsed = await ctx.analyzeRestored(
     caseId,
@@ -351,6 +355,7 @@ async function extractBatch<T>(
       systemPrompt: spec.resolveSystemPrompt(),
       userPrompt,
       images: [],
+      maskKeyLines,
       ...(opts.signal ? { signal: opts.signal } : {}),
     },
     spec.kind,
@@ -414,7 +419,9 @@ async function runBatchedImport<T>(
     // Scanned once for the whole payload, not per batch: the question is whether the SOURCE names a
     // year anywhere, and a batch boundary is an artifact of the token budget, not of the evidence.
     const sourceYears = yearsPresentIn(spec.payloadText);
-    const coverage = await preScanWholeImport(ctx, caseId, state, spec.payloadText);
+    // #4284: from the whole file, because a batch can hold the lines of a key without its BEGIN line.
+    const keyLines = textKeyLines(spec.payloadText);
+    const coverage = await preScanWholeImport(ctx, caseId, state, spec.payloadText, keyLines);
     // A cursor resume re-plans only the items left, so the current budget can move the remaining
     // boundaries freely; the legacy path re-plans everything and trusts the batch number.
     const batches = spec.planBatches(state, offset === undefined ? spec.items : spec.items.slice(offset));
@@ -434,7 +441,7 @@ async function runBatchedImport<T>(
         .withRetry(
           caseId,
           spec.kind,
-          () => extractBatch(ctx, caseId, state, provider, opts, spec, userPrompt, coverage),
+          () => extractBatch(ctx, caseId, state, provider, opts, spec, userPrompt, coverage, keyLines),
           ctx.opts.retries ?? 3,
           ctx.opts.backoffMs ?? 500,
         )

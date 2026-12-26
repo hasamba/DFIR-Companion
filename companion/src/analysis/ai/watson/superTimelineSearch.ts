@@ -1,7 +1,10 @@
 import { cutStart } from "../../cutMasked.js";
+import type { AnonControlStore } from "../../anonControl.js";
+import { keyRowContext, keyRowsHidden } from "../../keyRowContext.js";
 import { stateEventResolver } from "../../eventAliasLookup.js";
 import { filterFalsePositiveEvents } from "../../falsePositive.js";
 import { canonicalHostName, resolveHost, type HostAliasIndex } from "../../hostAlias.js";
+import { keyRowMasker } from "../../keyRows.js";
 import { filterEventsByScope } from "../../scope.js";
 import { eventMatchesSearch } from "../../searchFilter.js";
 import type { ForensicEvent, InvestigationState } from "../../stateTypes.js";
@@ -225,6 +228,28 @@ async function inCaseRows(
   return { rows: filterFalsePositiveEvents(filterEventsByScope([...candidates], scope), markers), keep };
 }
 
+/** The AI-call context, with the case's masking control when it is wired. */
+type MaskingContext = AiCallContext & { readonly opts: { readonly anonStore?: AnonControlStore } };
+
+/**
+ * #4277: the rows are raw, so the AI-call gate does not see them and cannot know a key line in them.
+ * They are hidden here, under the same settings. A control that cannot be read hides them. When the
+ * search left a BEGIN row out, the minute before the shown rows is read, for the masker only.
+ */
+async function hideKeyLines(
+  ctx: MaskingContext,
+  reader: WatsonRawReader,
+  caseId: string,
+  out: { text: string; shown: ForensicEvent[] },
+  rows: readonly ForensicEvent[],
+): Promise<string> {
+  const store = ctx.opts.anonStore;
+  // No store: the gate does not anonymize either.
+  if (!store || !(await keyRowsHidden(store, caseId))) return out.text;
+  const before = await keyRowContext(store, caseId, out.shown, rows, (q) => reader.query(caseId, q));
+  return keyRowMasker([...rows, ...before.rows], before.lines)?.(out.text) ?? out.text;
+}
+
 /** A host search with no term the store can run: refused in words, never reported as "no match". */
 function unsearchableHost(q: WatsonLookup, aliases: HostAliasIndex | undefined): WatsonSuperSearch | null {
   if (!q.host || q.hash || q.text || hostTerms(q.host, aliases).length) return null;
@@ -240,7 +265,7 @@ function unsearchableHost(q: WatsonLookup, aliases: HostAliasIndex | undefined):
 
 /** Run one bounded search of the super-timeline for Watson. */
 export async function searchSuperTimeline(
-  ctx: AiCallContext & Parameters<typeof loadCtxAliasIndex>[0],
+  ctx: MaskingContext & Parameters<typeof loadCtxAliasIndex>[0],
   reader: WatsonRawReader,
   caseId: string,
   state: InvestigationState,
@@ -265,6 +290,8 @@ export async function searchSuperTimeline(
     ...(fetched.floor ? { matchedIsFloor: true } : {}),
     ...(evicted ? { capEvicted: evicted } : {}),
   };
-  const excerpt = { what, text: out.text, ...(evicted ? { capNote: capNote(evicted) } : {}) };
+  const known = [...state.forensicTimeline, ...fetched.events];
+  const text = await hideKeyLines(ctx, reader, caseId, out, known);
+  const excerpt = { what, text, ...(evicted ? { capNote: capNote(evicted) } : {}) };
   return { excerpt, lookedUp, shown: out.shown, roster: rosterOf(out.shown) };
 }

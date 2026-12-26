@@ -1,5 +1,6 @@
 // SSH and PAM sign-in lines of a text log, kept apart by the caller (#4204) and the account (#4223), and
-// lines about local accounts, such as a new account or a `sudo` command, by the account (#4239). The
+// lines about local accounts, such as a new account or a `sudo` command, by the account (#4239), and by
+// the command of `sudo` when it has a number (#4251). The
 // syslog and journald keys ignore the numbers of a message, so guesses from sixty addresses, an intruder's
 // good sign-ins as `ops1` and `ops2`, or two new accounts, became one row that named one of them.
 //
@@ -11,8 +12,9 @@
 // These importers stream, so the rows with a caller or an account are held until the end, or up to
 // `heldRowsMax` of them. The decision is made ONCE: a caller or an account that got its own row keeps it,
 // and every later one goes to the counted row, whose numbers are written when the import is finished.
-// Refused sign-ins, good ones and lines about local accounts are held and decided apart, so that a
-// guessing attack does not use the budget of the others.
+// Refused sign-ins, good ones, lines about local accounts and numbered `sudo` commands are held and
+// decided apart, so that a guessing attack or a busy cron job does not use the budget of the others. A
+// command stands where a sign-in has its caller, but it does not lower the limit of the accounts.
 
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import {
@@ -46,7 +48,10 @@ export function callerFields(names: SignInNames | null): Pick<SignInRow, "signIn
   return { signIn, ...(address ? { labelAddresses: [{ address, role: "source" }] } : {}) };
 }
 
-/** A sign-in row with the parts of its final key. `account` and `caller` are "" when the line has none. */
+/**
+ * A sign-in row with the parts of its final key. `account` and `caller` are "" when the line has none.
+ * The caller of a `sudo` line with a numbered command is that command.
+ */
 interface HeldRow {
   row: MappedEvent;
   signIn: Omit<SignInNames, "keyText">;
@@ -57,7 +62,7 @@ interface HeldRow {
 }
 
 function heldRow(row: MappedEvent, signIn: HeldRow["signIn"], ordinal: number): HeldRow {
-  const { address, hostName, account, actor } = signIn;
+  const { address, hostName, account, actor, command } = signIn;
   const kind = address ? "" : hostName ? "|host" : "|no caller";
   return {
     row,
@@ -65,7 +70,8 @@ function heldRow(row: MappedEvent, signIn: HeldRow["signIn"], ordinal: number): 
     ordinal,
     base: `${row.aggKey}${actor ? `|by:${boundedAggKey(actor.toLowerCase())}` : ""}${kind}`,
     account: boundedAggKey(account?.text.toLowerCase() ?? ""),
-    caller: address || (hostName?.text.toLowerCase() ?? ""),
+    // A command is compared with its case: `ls -a` and `ls -A` differ.
+    caller: command ? boundedAggKey(oneLine(command.text)) : address || (hostName?.text.toLowerCase() ?? ""),
   };
 }
 
@@ -89,11 +95,14 @@ const callersOfAll = ({ accounts }: BaseGroup): Set<string> =>
  *
  * A line about local accounts has no caller, so a key with one account makes one row at any limit. It is
  * not counted: a server where one account runs hundreds of commands would else join all other accounts.
+ * Commands are not counted here either; they have a limit of their own.
  */
 function accountsPerKey(groups: Iterable<BaseGroup>, kind: SignInKind): number {
-  const rowsOf = (callers: number): number => (callers <= CALLER_ROWS_MAX ? callers : 1);
+  const rowsOf = (callers: number): number =>
+    kind !== "command" && callers <= CALLER_ROWS_MAX ? callers : 1;
+  const hasCaller = kind === "refused" || kind === "accepted";
   const sizes = [...groups]
-    .filter((group) => group.aboveInfo && (kind !== "local" || group.accounts.size > 1))
+    .filter((group) => group.aboveInfo && (hasCaller || group.accounts.size > 1))
     .map((group) => ({
       accounts: group.accounts.size,
       apart: [...group.accounts.values()].reduce((sum, callers) => sum + rowsOf(callers.size), 0),
@@ -137,7 +146,8 @@ function decideRows(rows: readonly HeldRow[], kind: SignInKind): Decision {
       groups.push({ key, callers: [...callers], aboveInfo: group.aboveInfo });
     }
   }
-  const callerLimit = rowsPerKey(groups);
+  // A command form with one command makes one row at any limit, so hundreds of them lower none.
+  const callerLimit = rowsPerKey(kind === "command" ? groups.filter((g) => g.callers.length > 1) : groups);
   const ownCallers = new Set<string>();
   for (const { key, callers } of [...groups, ...later])
     if (callers.length <= callerLimit) for (const caller of callers) ownCallers.add(callerKey(key, caller));
@@ -148,7 +158,8 @@ function decideRows(rows: readonly HeldRow[], kind: SignInKind): Decision {
 interface CountedNames {
   form: CallerForm;
   addresses: Map<string, string>;
-  hostNames: Map<string, string>;
+  hostNames: Map<string, string>; // or the commands of `sudo`, which stand in the same place
+  hostWord: string;
   accounts: Map<string, string>;
   accountWord: NameWord;
   spelling: Map<string, string>; // of an account, as its first line writes it
@@ -242,7 +253,7 @@ function finishedRow(event: SiemEvent, group: CountedNames | undefined): SiemEve
   const addresses = byFirstSeen(group.addresses);
   const accounts = byFirstSeen(group.accounts).map((name) => group.spelling.get(name) ?? name);
   const accountText = countedNames(accounts, group.accountWord);
-  const hostText = countedNames(byFirstSeen(group.hostNames), "host names");
+  const hostText = countedNames(byFirstSeen(group.hostNames), group.hostWord);
   const callerMax = DESCRIPTION_MAX - (accountText ? accountText.length + 3 : 0);
   const withHosts = withValue(event.description, HOST_NAMES_MARK, hostText, callerMax);
   const withCallers =
@@ -278,6 +289,7 @@ function createCallerSplit(target: EventAggregator, heldRowsMax: number, kind: S
       form: signIn.form,
       addresses: new Map(),
       hostNames: new Map(),
+      hostWord: signIn.command ? "commands" : "host names",
       accounts: new Map(),
       accountWord: signIn.accountWord ?? "accounts",
       spelling: new Map(),
@@ -289,8 +301,9 @@ function createCallerSplit(target: EventAggregator, heldRowsMax: number, kind: S
       if (noteFirst(names.accounts, account, time)) names.spelling.set(account, oneLine(signIn.account.text));
       marks.push({ name: signIn.account, mark: ACCOUNTS_MARK });
     }
-    if (countsCaller) noteFirst(signIn.hostName ? names.hostNames : names.addresses, caller, time);
-    if (countsCaller && signIn.hostName) marks.push({ name: signIn.hostName, mark: HOST_NAMES_MARK });
+    const named = signIn.command ?? signIn.hostName; // the caller as a name in the text, not an address
+    if (countsCaller) noteFirst(named ? names.hostNames : names.addresses, caller, time);
+    if (countsCaller && named) marks.push({ name: named, mark: HOST_NAMES_MARK });
     const description = marks.length ? markedText(row.description, marks) : row.description;
     const { labelAddresses, ...rest } = row; // joining the list on each line of a flood is slow
     target.add({ ...rest, description, aggKey, ...(countsCaller ? {} : { labelAddresses }) }, ordinal);
@@ -329,6 +342,7 @@ export function withCallerRows(
     refused: createCallerSplit(target, heldRowsMax, "refused"),
     accepted: createCallerSplit(target, heldRowsMax, "accepted"),
     local: createCallerSplit(target, heldRowsMax, "local"),
+    command: createCallerSplit(target, heldRowsMax, "command"),
   };
   let arrivals = 0;
   return {
@@ -338,8 +352,7 @@ export function withCallerRows(
       splits[row.signIn.kind].add(heldRow(row, row.signIn, ordinal));
     },
     finish() {
-      const { refused, accepted, local } = splits;
-      const inOrder = [refused, accepted, local];
+      const inOrder = [splits.refused, splits.accepted, splits.local, splits.command];
       for (const split of inOrder) split.decide();
       const { events, groups } = target.finish();
       const groupOf = (key: string) => inOrder.find((split) => split.counted.has(key))?.counted.get(key);

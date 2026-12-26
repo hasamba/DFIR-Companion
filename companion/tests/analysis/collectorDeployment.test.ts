@@ -22,8 +22,12 @@ import {
   loadCollectorInfrastructure,
 } from "../../src/analysis/collectorDeployment.js";
 import { aggregateEvents } from "../../src/analysis/eventAggregate.js";
-import { parseHayabusaTimeline } from "../../src/analysis/hayabusaImport.js";
-import { mapWindows, type MappedEvent } from "../../src/analysis/siemImport.js";
+import {
+  hayabusaShownFields,
+  parseDetailCell,
+  parseHayabusaTimeline,
+} from "../../src/analysis/hayabusaImport.js";
+import { flatten, mapWindows, type MappedEvent } from "../../src/analysis/siemImport.js";
 import { setCollectorEndpointSource } from "../../src/analysis/collectorEndpointSource.js";
 
 const SERVER = "10.20.30.40";
@@ -112,7 +116,13 @@ function hayabusa(row: HayabusaRow): MappedEvent {
   const { events } = parseHayabusaTimeline(`${header}\n${line}`);
   expect(events).toHaveLength(1);
   const e = events[0];
-  return { ...e, mitre: e.mitreTechniques, aggKey: e.description };
+  return { ...e, mitre: e.mitreTechniques, aggKey: e.description, ...shown(parseDetailCell(row.details)) };
+}
+// The importer's field map is not part of the emitted event, so a row rebuilt from one gets it back.
+function shown(details: Record<string, unknown>): Pick<MappedEvent, "hayabusaFields"> {
+  const pairs: [string, string][] = [];
+  flatten(details, pairs);
+  return { hayabusaFields: hayabusaShownFields(pairs) };
 }
 
 // The analyst's Velociraptor servers, as composition registers them from the server sets.
@@ -928,6 +938,7 @@ describe("Hayabusa rows — the rules read Hayabusa's rendering", () => {
   });
 
   it("rule 1 via the JSON timeline, fields reordered and under the DstIP alias", () => {
+    const details = { DstIP: SERVER, DstPort: 8000, Proc: "C:\\x.exe" };
     const { events } = parseHayabusaTimeline(
       JSON.stringify({
         Timestamp: "2026-03-01 11:29:52.000 +00:00",
@@ -936,10 +947,11 @@ describe("Hayabusa rows — the rules read Hayabusa's rendering", () => {
         EventID: 3,
         Level: "high",
         RuleTitle: "Net conn",
-        Details: { DstIP: SERVER, DstPort: 8000, Proc: "C:\\x.exe" },
+        Details: details,
       }),
     );
-    const row: MappedEvent = { ...events[0], mitre: events[0].mitreTechniques, aggKey: "k" };
+    const base = { ...events[0], mitre: events[0].mitreTechniques, aggKey: "k" };
+    const row: MappedEvent = { ...base, ...shown(details) };
     expect(isCollectorServerDestination(row, infra)).toBe(true);
     delete row.dstIp;
     expect(isCollectorServerDestination(row, infra)).toBe(true);

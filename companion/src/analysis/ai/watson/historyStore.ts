@@ -114,14 +114,15 @@ export class WatsonHistoryStore {
 
   /**
    * The history as searchable text, one turn per line. Reads at most WATSON_PASTE_MAX_BYTES: the
-   * newest part when the file is larger (`truncated`), starting at a whole line.
+   * newest part when the file is larger (`truncated`), starting at a whole line. `sources` are the
+   * turns' own texts with their line breaks, for the key-line reader (#4284).
    */
-  async text(caseId: string): Promise<{ text: string; truncated: boolean }> {
+  async text(caseId: string): Promise<{ text: string; truncated: boolean; sources: string[] }> {
     let size: number;
     try {
       size = (await stat(this.path(caseId))).size;
     } catch (err) {
-      if (missing(err)) return { text: "", truncated: false };
+      if (missing(err)) return { text: "", truncated: false, sources: [] };
       throw err;
     }
     const truncated = size > WATSON_PASTE_MAX_BYTES;
@@ -139,6 +140,7 @@ export class WatsonHistoryStore {
     } else {
       raw = await readFile(this.path(caseId), "utf8");
     }
-    return { text: parseTurns(raw).map(historyLine).join("\n"), truncated };
+    const turns = parseTurns(raw);
+    return { text: turns.map(historyLine).join("\n"), truncated, sources: turns.map((t) => t.text) };
   }
 }

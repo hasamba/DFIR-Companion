@@ -234,6 +234,11 @@ describe("parseSyslog", () => {
       "sshd",
       (a: string, i: number) => `Connection closed by invalid user ${a} 203.0.113.9 port 4${i} [preauth]`,
     ],
+    // #4251
+    ["su", (a: string) => `Successful su for ${a} by root`],
+    ["su", (a: string) => `+ /dev/pts/0 ${a}:root`],
+    ["sshd", (a: string) => `Disconnecting: Too many authentication failures for ${a} [preauth]`],
+    ["sudo", (a: string) => `    dana : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/usr/bin/ssh ${a}`],
   ])("gives %s lines of two numbered accounts two rows", (app, message) => {
     const lines = ["ops1", "ops1", "ops2"].map(
       (account, i) => `May 16 13:4${i}:00 web01 ${app}[90${i}]: ${message(account, i)}`,

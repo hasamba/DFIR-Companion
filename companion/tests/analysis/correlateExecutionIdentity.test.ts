@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { correlateEvents } from "../../src/analysis/correlate.js";
+import { typedStart } from "../helpers/typedStart.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 // #1476 — correlation folded rows that describe DIFFERENT things into one row and the forensic
@@ -241,7 +242,7 @@ describe("correlateEvents — same path, different executions (#1476)", () => {
     }
   });
 
-  it("keeps the cross-tool same-command different-pid merge (#68)", () => {
+  it("merges one command seen by two tools under one process ID, never under two (#68, #4269)", () => {
     const sysmon = ev({
       id: "sm",
       description:
@@ -263,7 +264,8 @@ describe("correlateEvents — same path, different executions (#1476)", () => {
       sources: ["EDR (ECAR)"],
       timestamp: "2024-05-14T13:29:40.2Z",
     });
-    expect(correlateEvents([sysmon, edr])).toHaveLength(1);
+    expect(correlateEvents([typedStart(sysmon), typedStart(edr)])).toHaveLength(2);
+    expect(correlateEvents([typedStart(sysmon), typedStart({ ...edr, pid: 5292 })])).toHaveLength(1);
   });
 
   it("treats a head-truncated command line (…) as the same command as its full form", () => {

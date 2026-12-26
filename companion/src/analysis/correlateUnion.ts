@@ -55,6 +55,8 @@ export interface UnionFacts {
   chainsawGroup?: string;
   /** "file-write" or "process-start" for a typed row; unset when the row's act is not one of them (#1557). */
   act?: string;
+  /** The process ID of a typed process start, as a decimal string: two IDs are two starts (#4269). */
+  startPid?: string;
   /** One Defender launch, by its time and text (#4112): the row has no pid or record id to tell it by. */
   launch?: string;
   /** The destination address of a network connection, lowercased (#1922). */
@@ -98,6 +100,15 @@ export function networkPeerFacts(e: NetworkPeerSource): Pick<UnionFacts, "dstAdd
   };
 }
 
+/**
+ * The process-ID fact of a typed process start (#4269), written as a number so hex and decimal
+ * spellings are one ID. Any other row, or a value that is no process ID, records nothing.
+ */
+export function startPidFact(pid: number | string | undefined, act: string | undefined): string | undefined {
+  const n = act === "process-start" ? Number(pid) : 0;
+  return Number.isSafeInteger(n) && n > 0 ? String(n) : undefined;
+}
+
 /** How many facts a component carries — the length of every `facts()` tuple. */
 const FACT_KEYS = [
   "path",
@@ -114,6 +125,7 @@ const FACT_KEYS = [
   "chainsawGroup",
   "drive",
   "ntVolume",
+  "startPid",
 ] as const;
 const FACT_COUNT = FACT_KEYS.length;
 type Facts = string[];

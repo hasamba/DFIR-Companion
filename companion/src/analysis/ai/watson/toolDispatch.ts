@@ -29,6 +29,8 @@ export interface ToolRun {
   readPasteId?: string;
   /** The super-timeline store was read, even if nothing was shown: the call counts toward R2's cap. */
   superQueried?: boolean;
+  /** Key lines of the whole paste or history the search read: for the masker only (#4284). */
+  keyLines?: readonly string[];
   /** A search that ran: Auto's progress-ledger key, the same one the one-step hop records (#2652). */
   key?: string;
 }
@@ -116,6 +118,7 @@ function pasteRun(run: PasteToolRun | { why: string }): ToolRun {
     result: { content: pasteBlock(run.excerpt) },
     lookedUp: run.lookedUp,
     key: run.key,
+    ...(run.excerpt.keyLines ? { keyLines: run.excerpt.keyLines } : {}),
     ...(run.readPasteId ? { readPasteId: run.readPasteId } : {}),
     ...(roster ? { roster } : {}),
   };

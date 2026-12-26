@@ -392,3 +392,18 @@ describe("App Gateway attack payloads (#4159)", () => {
     expect(new Set(keys).size).toBe(MAX_ATTACK_VARIANTS + 1);
   });
 });
+
+describe("App Gateway: a password parameter in either position (#4272)", () => {
+  const gradeOf = (query: string) => {
+    const [row] = rowsOf(jsonl([accessRow(1, { RequestUri: "/login", RequestQuery: query })]));
+    return [row.severity, row.mitreTechniques.includes("T1552.001")];
+  };
+
+  it.each([
+    ["short", ["Pass", "w0rd1"].join(""), ["Info", false]],
+    ["long", ["Summer", "2024Abc"].join(""), ["Medium", true]],
+  ])("grades a %s value the same in both orders", (_name, value, expected) => {
+    expect(gradeOf(`password=${value}&page=2`)).toEqual(expected);
+    expect(gradeOf(`page=2&password=${value}`)).toEqual(expected);
+  });
+});

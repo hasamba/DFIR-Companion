@@ -11,8 +11,11 @@ import { cleanIp } from "./siemImport.js";
 /** How the line gives the caller: `rhost=` of PAM, the last `<address> port <n>`, or the first one. */
 export type CallerForm = "rhost" | "last" | "first";
 
-/** A refused or a good sign-in, or a line about local accounts: each kind has a row budget of its own. */
-export type SignInKind = "refused" | "accepted" | "local";
+/**
+ * A refused or a good sign-in, a line about local accounts, or a `sudo` line with a numbered command:
+ * each kind has a row budget of its own.
+ */
+export type SignInKind = "refused" | "accepted" | "local" | "command";
 
 export interface SignInNames {
   kind: SignInKind;
@@ -24,6 +27,8 @@ export interface SignInNames {
   account?: NameInText;
   /** What a counted row calls the accounts, if not "accounts". */
   accountWord?: NameWord;
+  /** The command of a `sudo` line, if it has a number in it. */
+  command?: NameInText;
   /** The other account of the line, such as the one that asks in `su`, or the group. Never counted. */
   actor?: string;
   /** The message for the aggregation key: a fixed word in place of the address and its port. */
@@ -50,10 +55,15 @@ const HOST_NAME_RE = /^(?=[^\d]*\d)(?=[^a-z]*[a-z])[a-z0-9_](?:[a-z0-9_.-]{0,251
 
 // One PAM reason itself ends in "for service".
 const ACCOUNT_LEAD_RE =
-  /^(?:(?:failed|accepted|postponed) \S+ for |invalid user |(?:error: )?maximum authentication attempts exceeded for |(?:error: )?pam: (?:have exhausted maximum number of retries for service|.+?) for |(?:disconnecting|disconnected from|connection (?:closed|reset) by) (?=(?:invalid|illegal|authenticating) user )|user (?=.* not allowed because ))(?:(?:invalid|illegal|authenticating) user )?/i;
-const SPACE_BEFORE_CALLER_RE = /^(?:disconnect|connection )/i; // the other forms have "from"
+  /^(?:(?:failed|accepted|postponed) \S+ for |invalid user |(?:error: )?maximum authentication attempts exceeded for |disconnecting: too many authentication failures for |(?:error: )?pam: (?:have exhausted maximum number of retries for service|.+?) for |(?:disconnecting|disconnected from|connection (?:closed|reset) by) (?=(?:invalid|illegal|authenticating) user )|user (?=.* not allowed because ))(?:(?:invalid|illegal|authenticating) user )?/i;
+const SPACE_BEFORE_CALLER_RE = /^(?:disconnect(?!ing: )|connection )/i; // the other forms have "from"
 // Lines that name an account and no caller; the account is the caller's text up to the last such end.
 const NO_CALLER_FORMS: readonly { lead: RegExp; end: RegExp }[] = [
+  // sshd 6.6 and older name no caller here; 6.7 ends the same words in `from <address> port <n> ssh2`.
+  {
+    lead: /^(?:error: )?disconnecting: too many authentication failures for (?!.* from \S+ port \d+ ssh2(?: \[preauth\])?$)/i,
+    end: / \[preauth\]$|(?<! \[preauth\])$/g,
+  },
   { lead: /^input_userauth_request: (?:invalid|illegal) user /i, end: / \[preauth\]$|(?<! \[preauth\])$/g },
   { lead: /^(?:fatal: )?access denied for user /i, end: / by pam account configuration/gi },
   { lead: /^user (?!.* from \S+ not allowed because )/i, end: / not allowed because /gi },
@@ -149,12 +159,13 @@ export function signInNames(app: string, message: string): SignInNames | null {
   const local = localAccountNames(app, body);
   if (local)
     return {
-      kind: "local",
+      kind: local.command ? "command" : "local",
       form: "last",
       address: "",
       account: inMessage(local.account),
       ...(local.word === "accounts" ? {} : { accountWord: local.word }),
       ...(local.other ? { actor: local.other } : {}),
+      ...(local.command ? { command: inMessage(local.command) } : {}),
       keyText: message,
     };
   if (!isSignInLine(app, message, body)) return null;

@@ -28,6 +28,7 @@ import { byEventTime } from "./forensicSort.js";
 import type { ImportYieldWarning } from "./importMeta.js";
 import { resolveHost, type HostAliasIndex } from "./hostAlias.js";
 import { isCloudOnlyCase } from "./cloudOnlyCase.js";
+import { evidenceNames, hasNonEvidenceName } from "./evidenceNames.js";
 
 // The kill-chain phases an intrusion usually touches. A case with real (Critical/High) findings that
 // has NO finding covering one of these is a conspicuous gap worth calling out ("how did they get
@@ -415,6 +416,12 @@ function sourceText(e: ForensicEvent): string {
   return `${(e.sources ?? []).join(" ")} ${e.artifactName ?? ""} ${e.description ?? ""}`;
 }
 
+// #4208: a transcript's computer name and command text, or a scan template's name, are not telemetry.
+function networkText(e: ForensicEvent): string {
+  if (hasNonEvidenceName(e)) return "";
+  return `${evidenceNames(e).join(" ")} ${e.description ?? ""}`;
+}
+
 export function networkTelemetryWithoutDetector(state: InvestigationState): string | null {
   const serious = state.findings.some((f) => f.severity === "Critical" || f.severity === "High");
   if (!serious) return null;
@@ -422,7 +429,7 @@ export function networkTelemetryWithoutDetector(state: InvestigationState): stri
   let hasDetector = false;
   for (const e of state.forensicTimeline ?? []) {
     const t = sourceText(e);
-    if (!hasNet && NETWORK_TELEMETRY_RE.test(t)) hasNet = true;
+    if (!hasNet && NETWORK_TELEMETRY_RE.test(networkText(e))) hasNet = true;
     if (!hasDetector && DETECTOR_RE.test(t)) hasDetector = true;
     if (hasNet && hasDetector) return null;
   }

@@ -22,6 +22,8 @@ export const AUTO_FINDING_REASON_LEAD = `${RULE_REASON_MARK}deterministic backfi
 export const DEFENDER_FINDING_REASON = `${RULE_REASON_MARK}a Defender record with the file's own digest, and a process start with the same digest after it, on one host.`;
 /** scriptBlockCommandFindings.ts — f-cmd-*. */
 export const SCRIPT_COMMAND_FINDING_REASON = `${RULE_REASON_MARK}the commands are read from the logged script text itself, but a logged script block does not establish that they ran.`;
+/** scriptBlockCommandFindings.ts — f-cmd-* that holds a 4103 or 800 pipeline record (#4279). */
+export const SCRIPT_COMMAND_PIPELINE_FINDING_REASON = `${RULE_REASON_MARK}the commands are read from the logged text itself, but a logged pipeline record does not establish that each of them ran.`;
 /** scriptBlockC2Findings.ts — f-c2cfg-*. */
 export const SCRIPT_C2_FINDING_REASON = `${RULE_REASON_MARK}the settings are read from the logged script text itself, but script content does not establish that any connection was made.`;
 /** activityWaves.ts — f-waves. */
@@ -38,6 +40,7 @@ const RULE_REASON_LEADS: readonly string[] = [
   AUTO_FINDING_REASON_LEAD,
   DEFENDER_FINDING_REASON,
   SCRIPT_COMMAND_FINDING_REASON,
+  SCRIPT_COMMAND_PIPELINE_FINDING_REASON,
   SCRIPT_C2_FINDING_REASON,
   WAVES_FINDING_REASON,
   GAP_FINDING_REASON,

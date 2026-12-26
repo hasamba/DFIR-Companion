@@ -1,8 +1,44 @@
 import { techniqueName, unionEventTechniques } from "./attackTechniqueNames.js";
 import { commandCandidates } from "./commandNormalize.js";
 import { AD_RECON_TOOLS } from "./attackToolNames.js";
+import { OneCommandRegExp } from "./oneCommand.js";
+import { onePassRegex } from "./onePassRegex.js";
 // Re-exported so existing importers keep one entry point for technique naming.
 export { techniqueName, unionEventTechniques };
+
+// curl or wget sending a file. The short flags are read by their CASE (`-F` form, `-T` upload file),
+// because `-f` (fail on error) and `-t` (tries) are not uploads (#4282). So the pattern has no `i` flag,
+// and the words that may be written in either case are spelled out.
+const eitherCase = (words: string): string => words.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
+// Short flags that take no value, so they may stand before F or T in one group: `-fsSF`.
+const NO_VALUE_FLAGS = "[#012346aBfgGiIjJklLMnNOpqRsSv]*";
+// A form field (`name=`, or a variable that holds it) must follow, so `| grep -F ok` is not one.
+const FORM_UPLOAD = String.raw`\s-${NO_VALUE_FLAGS}F(?=\s*[\\^]*["']?(?:\$|[^\s"'=:\/]*=)|\s*["'][^"'\n]*=[@<])`;
+// `-T` takes a file in curl, which may be named with a number. In wget `-T <number>` is the timeout.
+const FILE_UPLOAD = String.raw`\s-${NO_VALUE_FLAGS}T(?=[\s"'$.\/~{\\]|$)`;
+const NOT_A_TIMEOUT = String.raw`(?!\s*\d+(?:\.\d+)?(?:\s|$|["';|&)]))`;
+
+/** The upload pattern every command grader reads. `dataOptions` adds a caller's own `<option> @file` forms. */
+export function webUploadPattern(dataOptions: readonly string[] = []): RegExp {
+  const forms = [
+    eitherCase("--data-binary"),
+    eitherCase("--upload-file"),
+    eitherCase("--form"),
+    String.raw`-[dD]\s+@`,
+    FORM_UPLOAD,
+    ...dataOptions.map((option) => String.raw`${eitherCase(option)}\s+@`),
+  ];
+  const written = (name: string, fileUpload: string): RegExp =>
+    new RegExp(String.raw`\b${eitherCase(name)}\b[^\n]*(?:${[...forms, fileUpload].join("|")})`);
+  const curl = written("curl", FILE_UPLOAD);
+  const wget = written("wget", FILE_UPLOAD + NOT_A_TIMEOUT);
+  const program = String.raw`\b(?:${eitherCase("curl")}|${eitherCase("wget")})\b`;
+  const [byCurl, byWget] = [onePassRegex(curl), onePassRegex(wget)];
+  // The text read starts at the program word of one command, so that word says which rule applies.
+  const whole = { test: (text: string) => (/^wget/i.test(text) ? byWget : byCurl).test(text) };
+  // The option must be curl's or wget's own, not one of the next program on the line (#4283).
+  return new OneCommandRegExp(program, whole, `${curl.source}|${wget.source}`, "");
+}
 
 // Discovery / credential-access technique tagging for process command lines (recon-burst tagging).
 // Individually-benign recon commands (whoami, ipconfig, net group, dir /s, findstr password, cat .env)
@@ -111,7 +147,7 @@ const RECON_RULES: ReconRule[] = [
     ids: ["T1560.001"],
   },
   // T1041 Exfiltration Over C2 Channel (file upload via web client)
-  { re: /(?:curl|wget)\b[^\n]*(?:--data-binary|--upload-file|\s-T\b|\s-F\b|--form|-d\s+@)/i, ids: ["T1041"] },
+  { re: webUploadPattern(), ids: ["T1041"] },
   // T1041 — scripted FTP (`ftp -s:<script>`, the unattended upload form) and a BITS upload job.
   // Interactive `ftp <host>` and a BITS download are not tagged (#2090).
   { re: /\bftp(?:\.exe)?\b[^\n]*\s-s:\S+|\bbitsadmin(?:\.exe)?\b[^\n]*\s\/upload\b/i, ids: ["T1041"] },

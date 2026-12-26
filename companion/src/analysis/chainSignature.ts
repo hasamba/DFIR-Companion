@@ -1,5 +1,6 @@
 // Command-line identity for a process CREATION, used to correlate the SAME creation reported by
-// different tools that assign different pids and share no file hash (correlate.ts step 4, #68).
+// different tools that share no file hash (correlate.ts step 4, #68). Two typed process starts with
+// different process IDs are never joined by it (#4269).
 //
 // The signature is deliberately TIME-INDEPENDENT: it captures WHICH command shape ran, under which
 // parent, on which host — not when. correlate.ts applies the ±window separately (exactly like the

@@ -380,3 +380,127 @@ describe("secretSpillRules — more schemes of an address with a password", () =
     expectLinearScan("suffix", (n) => secretSpillSignal(`mysql+${"a".repeat(n)}`), 20_000);
   });
 });
+
+describe("secretSpillRules — a SQL Server connection address with properties (#4263)", () => {
+  const address = (tail: string): string =>
+    ["jdbc:sqlserver", "://srv1.database.windows.net:1433;database=appdb;user=appuser@srv1", tail].join("");
+  const LITERAL = ["Fk7!", "aQ2x"].join("");
+
+  it.each([
+    ["a variable", ";password=${DB_PASSWORD}"],
+    ["a bare variable", ";password=$PASSWORD"],
+    ["a placeholder", ";password={your_password_here}"],
+    ["a masked value", ";password=********"],
+    ["no password", ""],
+  ])("%s is not reported", (_name, tail) => {
+    expect(secretSpillSignal(address(tail))).toBeNull();
+  });
+
+  it.each([
+    ["written", address(`;password=${LITERAL};encrypt=true`)],
+    ["with a capital P", address(`;Password=${LITERAL}`)],
+    ["with no port", ["jdbc:sqlserver", `://srv1;user=appuser;password=${LITERAL}`].join("")],
+  ])("a password %s is reported", (_name, text) => {
+    expect(secretSpillSignal(text)?.families).toContain("db_uri");
+  });
+
+  it("stays linear", () => {
+    const started = performance.now();
+    secretSpillSignal(["jdbc:sqlserver", "://h"].join("") + ";a=b".repeat(30_000));
+    secretSpillSignal("jdbc:sqlserver://h;".repeat(5_000));
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+});
+
+// #4272: in a web address or a form body the value ends where the next parameter starts.
+describe("secretSpillRules — a password parameter is judged without the parameters behind it (#4272)", () => {
+  const SHORT = ["Pass", "w0rd1"].join(""); // under the floor on its own
+  const LONG = ["Summer", "2024Abc"].join(""); // over it
+  const AMP = ["Tr0ub&", "dor3XyZabc"].join(""); // a password that holds an ampersand
+  const families = (text: string) => secretSpillSignal(text)?.families ?? null;
+  const orders = (value: string) => [
+    `GET /login?password=${value}&page=2 HTTP/1.1`,
+    `GET /login?page=2&password=${value} HTTP/1.1`,
+  ];
+
+  it("gives a short value the same answer in both orders", () => {
+    for (const text of orders(SHORT)) expect(families(text), text).toBeNull();
+  });
+
+  it("reports a long value in both orders", () => {
+    for (const text of orders(LONG)) expect(families(text), text).toEqual(["password_generic"]);
+  });
+
+  it.each([
+    `?password=${SHORT}&debug`,
+    `?password=${SHORT}&amp;page=2`,
+    `?user-password=${SHORT}&page=2`,
+    `curl -d 'password=${SHORT}&user=alice' https://app.example.test/login`,
+    ["?secret=Reset", "Request&page=2"].join(""),
+    ["?password=summer", "holiday&Page=a"].join(""),
+    ["?password=summer", "2024&Submit=Log+In"].join(""),
+  ])("does not let the next parameter lift %s", (text) => {
+    expect(families(text)).toBeNull();
+  });
+
+  it("finds a secret in a later parameter", () => {
+    expect(families(`?password=${SHORT}&secret=${LONG}`)).toEqual(["password_generic"]);
+  });
+
+  it.each([
+    ["an encoded ampersand in a web address", `?password=Ab1%26cdefghijk&page=2`],
+    ["a command line", `mysqladmin --password=${AMP} status`],
+    ["a command line with more options", `mount -o username=alice,password=${AMP},domain=CORP`],
+    ["a connection string", `Server=db01;Password=${["Xk9!&mQ2", "#vLp7"].join("")};x`],
+    ["a config line", `password = ${AMP}`],
+    ["a value that ends in equals signs", `password=${AMP}==`],
+    ["a quoted value", `password="${AMP}&x=1"`],
+  ])("keeps the whole value in %s", (_name, text) => {
+    expect(families(text)).toEqual(["password_generic"]);
+  });
+});
+
+describe("secretSpillRules: a PowerShell variable named like a secret (#4276)", () => {
+  const LITERAL = ["Summer2026", "-Winter!"].join("");
+  const families = (text: string): string[] => secretSpillSignal(text)?.families ?? [];
+
+  it.each([
+    `$secret = ConvertTo-SecureString "${LITERAL}" -AsPlainText -Force`,
+    `$secret = ConvertTo-SecureString '${LITERAL}' -AsPlainText -Force`,
+    `$password = ConvertTo-SecureString -String "${LITERAL}" -AsPlainText -Force`,
+    `$password=ConvertTo-SecureString -AsPlainText -Force "${LITERAL}"`,
+    `powershell -c "$secret = ConvertTo-SecureString \\"${LITERAL}\\" -AsPlainText -Force"`,
+  ])("a password given to ConvertTo-SecureString is still reported: %s", (text) => {
+    expect(families(text)).toEqual(["password_generic"]);
+  });
+
+  it.each([
+    '$secret = Invoke-RestMethod -Uri "https://vault.example.com/v1/x"',
+    "$secret=Get-AzKeyVaultSecret -VaultName kv -Name db",
+    "$password = ConvertTo-SecureString $p -AsPlainText -Force",
+    '$password = ConvertTo-SecureString "$p" -AsPlainText -Force',
+    "$password = ConvertTo-SecureString -String $env:P -AsPlainText -Force",
+    "${secret} = Invoke-WebRequest -Uri $u",
+    "$env:API_KEY = Get-AzKeyVaultSecret -Name k",
+    "$script:password = ConvertFrom-SecureString $s",
+    "if ($x) { $secret = Get-AzKeyVaultSecret}",
+  ])("a variable filled from a command holds no secret: %s", (text) => {
+    expect(families(text)).toEqual([]);
+  });
+
+  it.each([
+    "secret=Invoke-Something9",
+    `$secret = '${["Winter", "Holiday"].join("-")}'`,
+    `$secret = "${["Get", "Winterholiday"].join("-")}"`,
+    `$password = ${LITERAL}`,
+    "password=Get-Winterholiday",
+  ])("any other value keeps its grade: %s", (text) => {
+    expect(families(text)).toEqual(["password_generic"]);
+  });
+
+  it("a real value after a command on the same line is still found", () => {
+    expect(families(`$secret = Get-AzKeyVaultSecret -Name k; password=${LITERAL}`)).toEqual([
+      "password_generic",
+    ]);
+  });
+});

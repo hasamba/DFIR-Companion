@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { correlateEvents, correlationGroups } from "../../src/analysis/correlate.js";
+import { typedStart } from "../helpers/typedStart.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 // #3202: two machines with the same short name in different domains are two machines. Every
@@ -172,26 +173,31 @@ describe("same short host, different domains, stay apart (#3202)", () => {
   });
 
   it("does not let a refused cross-domain pair stall the command-line walk", () => {
-    // Same chain signature, distinct pids: the host+pid step cannot pair them.
+    // Same chain signature, distinct pids: the host+pid step cannot pair them. The EDR row is no typed
+    // start, so the command-line step may still join it (#4269).
     const sig = "ws01|parent.exe|cmd /c whoami";
-    const eS = ev({
-      id: "eS",
-      asset: EAST,
-      pid: 100,
-      chainSignature: sig,
-      description: "Sysmon east",
-      sources: ["Sysmon"],
-      timestamp: "2026-05-26T12:00:00Z",
-    });
-    const wS = ev({
-      id: "wS",
-      asset: WEST,
-      pid: 200,
-      chainSignature: sig,
-      description: "Sysmon west",
-      sources: ["Sysmon"],
-      timestamp: "2026-05-26T12:00:01Z",
-    });
+    const eS = typedStart(
+      ev({
+        id: "eS",
+        asset: EAST,
+        pid: 100,
+        chainSignature: sig,
+        description: "Sysmon east",
+        sources: ["Sysmon"],
+        timestamp: "2026-05-26T12:00:00Z",
+      }),
+    );
+    const wS = typedStart(
+      ev({
+        id: "wS",
+        asset: WEST,
+        pid: 200,
+        chainSignature: sig,
+        description: "Sysmon west",
+        sources: ["Sysmon"],
+        timestamp: "2026-05-26T12:00:01Z",
+      }),
+    );
     const eE = ev({
       id: "eE",
       asset: EAST,
@@ -206,6 +212,8 @@ describe("same short host, different domains, stay apart (#3202)", () => {
     const eastRow = rowOf(out, EAST);
     expect(eastRow).toHaveLength(1);
     expect([...(eastRow[0].sources ?? [])].sort()).toEqual(["EDR", "Sysmon"]);
+    // Typed too, it is a third start under a third ID (#4269).
+    expect(correlateEvents([eS, wS, typedStart(eE)])).toHaveLength(3);
   });
 
   it("clock skew still pairs one artifact across two FQDN hosts (crossHostArtifacts)", () => {

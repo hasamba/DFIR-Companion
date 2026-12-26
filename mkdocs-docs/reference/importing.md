@@ -142,7 +142,7 @@ import.
 | **Super-timeline** | Plaso/log2timeline psort CSV (dynamic and l2tcsv) — files over 200 MB are streamed line-by-line automatically; filter your `psort` output first to reduce size |
 | **Linux** | shell history (`.bash_history` / `.zsh_history`, with or without timestamps; for rows from Velociraptor see [Linux shell history collected with Velociraptor](#linux-shell-history-collected-with-velociraptor); for PowerShell see [PowerShell console history](#powershell-console-history)), auditd logs (raw/ausearch/aureport, also the [readable form](#linux-audit-and-proxy-logs-shipped-through-elastic) of `ausearch -i`, or [shipped through Elastic](#linux-audit-and-proxy-logs-shipped-through-elastic)), journald JSON (`journalctl -o json`), **persistence artifacts** — SSH authorized keys, cron, systemd units, shell profiles, SUID listings and PATH (see [Collecting Linux persistence artifacts](#collecting-linux-persistence-artifacts)) |
 | **Windows logs via Azure Log Analytics** | Exports of the `Event` table (JSON or JSON Lines): Sysmon, PowerShell, System, Defender and other Windows logs are read as the Windows events they are, with the fields from `EventData`, the log name from `EventLog` and the time from the row. The Security log is in the `SecurityEvent` table and is read the same way. A row whose `EventData` is missing or damaged stays a generic Low line. A CSV export of this table is not decoded. If a case already holds this table from an older version, import it into a new case: the old generic lines are not replaced. The table can be very large, and routine agent activity fills much of it: raise `DFIR_MAX_EVENTS`, or export only the hours you need |
-| **Linux via Microsoft Sentinel** | Log Analytics `Syslog` table exports (JSON or NDJSON): Sysmon for Linux XML is unwrapped and read as Sysmon events, AUOMS (Azure Monitor auditd) records are read as auditd with their full command line (stored and graded whole, also when the command holds quotes and `name=value` words, which are never read as fields of the record), and any other message is read as syslog — each at the row's host and time. An AUOMS record with no command shows the whole process title in its place, graded like a command; when a program failed to start, that is the program that made the attempt, and the row says "Program failed to start another program". Linux itself keeps only the first 128 bytes of a title. A failed start also shows the program that could not be started (`target=/opt/a/tool`; only the name when the folder is a system program folder such as `/usr/bin`, so a search through those folders is one counted row); raw audit logs show it too. The command of a `sudo` record is stored and graded whole as well. A system call that hit a watch rule with a key is Low, as in a raw audit log; the collector's own key `auoms` does not count. `VMConnection` (VM insights) rows become Low network-flow events naming the process, both endpoints and the bytes sent and received |
+| **Linux via Microsoft Sentinel** | Log Analytics `Syslog` table exports (JSON or NDJSON): Sysmon for Linux XML is unwrapped and read as Sysmon events, AUOMS (Azure Monitor auditd) records are read as auditd with their full command line (stored and graded whole, also when the command holds quotes and `name=value` words, which are never read as fields of the record), and any other message is read as syslog — each at the row's host and time. An AUOMS record with no command shows the whole process title in its place, graded like a command; when a program failed to start, that is the program that made the attempt, and the row says "Program failed to start another program". Linux itself keeps only the first 128 bytes of a title. A failed start also shows the program that could not be started (`target=/opt/a/tool`; only the name when the folder is a system program folder such as `/usr/bin`, so a search through those folders is one counted row); raw audit logs show it too. The command of a `sudo` record is stored and graded whole as well, and its row names the account when the record holds the name, not only the number. A rule with several keys shows each one (`key=a,b`), in raw audit logs too. A system call that hit a watch rule with a key is Low, as in a raw audit log; the collector's own key `auoms` does not count. `VMConnection` (VM insights) rows become Low network-flow events naming the process, both endpoints and the bytes sent and received |
 | **Container/syscall** | Falco alert JSON, sysdig JSON, Kubernetes API-server audit log (`audit.k8s.io` JSON-lines / EventList) |
 | **Host telemetry** | osquery scheduled-query result log (differential + snapshot) |
 | **Case management** | TheHive 5 case/alert/observable export |
@@ -284,6 +284,11 @@ import adds only the records the case does not already have, and its import resu
   row says how many (`new user: name=12 different accounts (svc-0, …, +7 more), UID=1000, …`). The rest of that
   row, such as the user number and the home folder, is of the first account only. A case imported before this
   release keeps its joined rows: use a new case.
+- **`sudo` commands are kept apart too.** `ssh 10.0.0.1` and `ssh 10.0.0.2` by one account are two rows. The
+  limit is 10 for each command form (commands that differ only in their numbers), or fewer in a very large
+  import. Above it, one row says how many (`COMMAND=5000 different commands (…)`), so a scheduled job does not
+  fill the timeline. A command longer than 40 characters is counted but not listed. A case imported before this
+  release keeps its joined rows: use a new case.
 - **Watched Linux connections are kept apart by address.** One program that connects to two addresses is two
   rows. Above 10 addresses, one row says how many (`3000 different addresses (…)`), so a scan does not fill
   the import. An outgoing connection or a UDP send shows the remote address as its destination, not as its
@@ -304,8 +309,18 @@ import adds only the records the case does not already have, and its import resu
 - **osquery shell history rows stand at the time the command was typed**, when the shell kept that time. Rows
   without it, and rows that say a line was removed from the history, stand at the time of the query. These rows
   get the grade the same line gets from a shell history file, so a read of `/etc/shadow` is **High**. Commands in
-  process, crontab and container rows do not get this extra grading, because it would also raise the system's
+  process, crontab and container rows do not get the history grading, because it would also raise the system's
   own jobs. For a log imported before this release, use a new case.
+- **A remote shell in an osquery command row is High** (T1059.004), in process, crontab, container and history
+  rows alike: `bash -i` sent to `/dev/tcp`, `nc` or `ncat` that runs a shell, `socat`, a named pipe, and Python or
+  Perl forms. An imported shell history file grades these forms **High** too, so `ncat --exec` has one grade.
+  A port health check that only opens `/dev/tcp` is not raised. A process events row has no
+  redirection in its arguments, so a redirect typed at a prompt shows only `bash -i` there.
+- **osquery event and sign-in rows stand at their own time**: `process_events`, `socket_events`, `user_events` and
+  `process_file_events` rows (they have `time` and `auid` or `uptime`), and `last` and `logged_in_users` rows
+  (`time`, `tty` and a user name, and no command line). A sign-in row shows the user, terminal and remote address.
+  A query that selects only a few columns stays at the query time, as do rows marked removed. For a log imported
+  before this release, use a new case.
 - **Two long shell history commands that differ only near the end are two rows**, each with its own grade. A row
   longer than 600 characters ends in a short mark, and the row's details show the full command. If a history file
   with such commands was imported before this release, use a new case.
@@ -313,7 +328,8 @@ import adds only the records the case does not already have, and its import resu
   journald, auditd. A record is its own id: the Wazuh alert id, the Security Onion document id, the journald
   cursor, the auditd `audit(time:serial)` stamp, or for Hayabusa and Chainsaw the rule and the Windows record
   it fired on. A record without an id is identified by its content. The same record in two export formats
-  (for example a Wazuh `alerts.json` and an API export) is still one record.
+  (for example a Wazuh `alerts.json` and an API export) is still one record. The exception is auditd: the raw
+  log and the readable form of `ausearch -i` are not matched, so importing both counts the events twice.
 - **Snort, web access logs, sysdig/Falco and SRUM network usage skip records already imported.** A Snort alert
   or access-log request is its exact line; a sysdig or Falco record, or a SRUM row (KAPE), is its full content.
   A SRUM total still describes the whole file it came from.
@@ -462,6 +478,9 @@ is its own row, and it gets the severity, techniques and indicators that the sam
 block. A Defender setting that such a row only read stays Info. A record that holds only the rendered
 message, and not its separate parts, shows only the start of the message.
 
+A row shows only the start of a long command or script. Two script blocks (4104) or pipeline rows (4103,
+800) from these import paths whose long text differs only near the end are still two rows.
+
 Hayabusa output does not include the SID, so its rows have no account. **Existing cases keep their joined
 rows** — re-import the PowerShell logs to split them.
 
@@ -568,7 +587,24 @@ lines. Import the file as it is; each record is read by its own reader.
   clock of the computer that printed it, with no zone: they are read as UTC, and the row and the import note
   say so. A date such as `05/03/26` can be two days. The order comes from another date in the file that can
   be only one day; when no date shows it, the rows are kept without a time and the import note counts them.
+  Such a row shows the date as printed (`[date 03/04/26, time not read]`), and two dates stay two rows.
   `audit.log` or `ausearch --raw` has exact times, so use it when you can. Import one form of a log, not both.
+- **The file of an audit row** is the program that was run, not its loader library, and the watched file, not
+  the folder that holds it.
+- **A file named without its folder** (`rm notes.txt`) is shown with the folder (`folder=/srv/work`)
+  when the record proves it: the audit record holds the working folder, and the system call reads the name
+  against that folder. A call that names the file inside an open folder (`rm -r`, `find -delete`, `tar`),
+  or an event without the folder or the system call, keeps the bare name. The same command in two folders
+  is two rows. File names inside a command's arguments are not read. A second import does not change rows
+  that an earlier release made: undo that import first, or use a new case.
+- **`aureport` tables** are recognised by their heading at the start of the file (`… Report`, a line of
+  `=`, `# date time …`, a line of `=`, then numbered rows). Rows with the heading cut off (for example
+  through `grep`), a summary report and a report with no events are read as a generic log. The tables
+  print dates and times the same way: local, with no zone, read as UTC. A date such as `25/12/26` or
+  `12/25/26` is read in its only order. A date such as `03/04/26` is read by another date of the same
+  file; when none shows the order, the row is kept without a time, shows the date as printed, and the
+  import note counts it. An English (US) report where every date is the 12th of the month or earlier
+  gets no times. Import the `audit.log` for exact times.
 
 Many port tests by one account become one row; see
 [Detection Passes](advanced.md#detection-passes). To correct a case that was imported before, import the
@@ -901,15 +937,26 @@ The file has no time per line, so a row does not show when its command was typed
 older version stored as Info, import the same history file again: the rows get the new grade and are not
 doubled.
 
+A Velociraptor row names the account whose home folder holds the file, at any grade, so the same command
+from two accounts is two rows. A collection imported again into a case made by an older version adds these
+rows a second time.
+
 ### Linux shell history collected with Velociraptor
 
 The rows of `Linux.Sys.BashHistory`, or of any artifact that returns the text of a shell history file in
 `Line` and its path in `OSPath`, get the same grade as the imported history file: a reverse shell, a download
-piped to a shell and a read of `/etc/shadow` are High. A row above Info names the account whose home folder
-holds the file, and two commands that differ only in an address are two rows. Lines of other files, such as
-`.python_history`, `.mysql_history` or `.bashrc`, are not graded this way. The artifact gives no time per
-line, so a row does not show when its command was typed. If a case already holds these rows from an older
-version, import them into a new case: the graded rows are added, and the old Info rows stay beside them.
+piped to a shell and a read of `/etc/shadow` are High. Every row, at any grade, names the account whose home
+folder holds the file, so the same command from two accounts is two rows. Two commands that differ are two
+rows, at any grade and at any length, so a web scanner run against two addresses keeps both. A row longer
+than 600 characters ends in a short mark, and the row's details show the full command. A time that zsh stores
+in front of a line does not stop the web scanner tag. Lines of other files, such as `.python_history`,
+`.mysql_history` or `.bashrc`, are not graded this way.
+
+A row stands at the time the command was typed when the history holds it, as in the imported file: the zsh
+time in front of the line, or the bash `#` time line before it. A command without such a time has no typed
+time: the row has no time, or the file or collection time that the export carries. If a case already holds
+these rows from an older version, import them into a new case. A collection imported again into the old case
+adds these rows a second time, and the old rows stay beside them.
 
 ### PowerShell transcripts
 

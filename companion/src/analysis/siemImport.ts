@@ -50,7 +50,8 @@ import { tradecraftSignal, STRONG_CMD, SUSP_CMD } from "./tradecraftRules.js";
 import { gradeLoggedScript, settleScriptParts } from "./scriptSettingParts.js";
 import { decodeDefenderEvent, defenderDescription } from "./defenderEvents.js";
 import { commandCandidates } from "./commandNormalize.js";
-import { secretSpillSignal } from "./secretSpillRules.js";
+import { loggedSecretSignal, withLoggedSecret } from "./loggedSecrets.js";
+import { detectVendor } from "./siemVendor.js";
 import { windowsEventDef, windowsShapeEvent, windowsShapeOverlay } from "./windowsRecordShape.js";
 import { streamOverlay } from "./ntfsStreams.js";
 import { boundDnsVariants } from "./dnsRecord.js";
@@ -61,7 +62,7 @@ export { WIN_EVENTS, type WinEventDef };
 import { processGuid, processOverlay } from "./processAccess.js";
 import { aggregateEvents, maxEventsDefault } from "./eventAggregate.js";
 import { createServerCommandBurst, markRepeats, withBursts } from "./serverCommandBurst.js";
-import { boundedAggKey, foldVolatileIds } from "./aggKey.js";
+import { boundedAggKey, cutFed, foldVolatileIds } from "./aggKey.js";
 import { firstStr, getCI, getPath, hostSource, isObject, str, TIME_KEYS } from "./siemFieldPick.js";
 import {
   createClockDisputeTally,
@@ -528,6 +529,7 @@ export interface MappedEvent
   parentName?: string;
   pid?: number;
   commandLine?: string; // full command line of a process-creation event (#68 cross-tool correlation)
+  hayabusaFields?: Readonly<Record<string, string>>; // the Details fields by name, never persisted (#4268)
   // Per-event tool source(s): unset by the SIEM mapping (the pipeline tags the import), set by chainsawImport.
   sources?: string[];
   srcIp?: string;
@@ -742,7 +744,7 @@ export function mapWindows(
     // event log forever. Graded here explicitly rather than relying on whichever tradecraft rule
     // happened to also match, so the same secret grades identically on every sensor — see
     // secretSpillRules.ts.
-    const spill = secretSpillSignal(cmd);
+    const spill = loggedSecretSignal(cmd);
     if (spill) {
       severity = worst(severity, "Medium");
       for (const t of spill.mitre) if (!mitre.includes(t)) mitre.push(t);
@@ -1083,7 +1085,7 @@ export function mapWindows(
     // srv-a stay one host); a host-less export keys on "". pid keeps process creations distinct; a
     // Sysmon 15 stream carries its exact path's digest and the host file's hash (ntfsStreams.ts).
     aggKey:
-      `win|${host}|${channel}|${eid}|${accts.join(",")}${(isSysmon || isPwsh) && runBy ? `|u=${runBy}` : ""}|${pa ? "" : subject}${pipelineFoldKey(oneLine(pipeline.commandLine), subject)}${pid !== undefined ? `|pid=${pid}` : ""}${defender ? `|${defender.identity}` : ""}${ads?.identity ?? ""}${pa?.identity ?? ""}${dq?.identity ?? ""}${regWriteIdentity(channel, eid, ed)}${objectAccessIdentity(channel, eid, ed, normalizedTimestamp)}${def.outcome ? `|${def.outcome}` : ""}`.toLowerCase(),
+      `win|${host}|${channel}|${eid}|${accts.join(",")}${(isSysmon || isPwsh) && runBy ? `|u=${runBy}` : ""}|${pa ? "" : subject}${psTexts.map((t) => pipelineFoldKey(oneLine(t.trim()), subject)).join("")}${pid !== undefined ? `|pid=${pid}` : ""}${defender ? `|${defender.identity}` : ""}${ads?.identity ?? ""}${pa?.identity ?? ""}${dq?.identity ?? ""}${regWriteIdentity(channel, eid, ed)}${objectAccessIdentity(channel, eid, ed, normalizedTimestamp)}${def.outcome ? `|${def.outcome}` : ""}`.toLowerCase(),
     ...(sha256 ? { sha256 } : {}),
     ...(md5 ? { md5 } : {}),
     ...(imagePath ? { path: imagePath } : regWritePath(channel, eid, ed)), // 4657: the written key (#1670)
@@ -1327,9 +1329,9 @@ export function mapGeneric(rec: Row, host: string, iocSink: Map<string, SiemIoc>
 
   const base = msg ? oneLine(msg) : summarizePairs(pairs);
   textIocs(base, iocSink, !!msg); // a message is free text; a pair summary renders columns (#1459)
-  let description = `${vendor ?? "SIEM event"}: ${base}`.slice(0, 600);
+  let description = cutFed(`${vendor ?? "SIEM event"}: ${base}`, 600);
   if (host && !description.toLowerCase().includes(host.toLowerCase()))
-    description = `${description} @ ${host}`.slice(0, 600);
+    description = cutFed(`${description} @ ${host}`, 600);
 
   const severity = pickGenericSeverity(rec);
   // Aggregate identical generic events: volatile numbers/GUIDs fold, the host never does (#1917).
@@ -1337,7 +1339,7 @@ export function mapGeneric(rec: Row, host: string, iocSink: Map<string, SiemIoc>
     `gen|${host.toLowerCase()}|${foldVolatileIds(`${vendor ?? ""}|${base}`.toLowerCase())}`,
   );
 
-  return {
+  const row: MappedEvent = {
     timestamp: pickTimestamp(rec, undefined),
     description,
     severity,
@@ -1345,31 +1347,8 @@ export function mapGeneric(rec: Row, host: string, iocSink: Map<string, SiemIoc>
     aggKey,
     ...(host ? { asset: host } : {}),
   };
-}
-
-// Detect the vendor/tool behind a generic record from its source/provider/index fields.
-function detectVendor(rec: Row): string | undefined {
-  const blob = firstStr(rec, [
-    "vendor",
-    "product",
-    "source_name",
-    "provider",
-    "provider_guid",
-    "_index",
-    "agent.type",
-    "observer.vendor",
-    "tags",
-  ]);
-  if (/sentinel.?one/i.test(blob)) return "SentinelOne";
-  if (/crowdstrike|falcon/i.test(blob)) return "CrowdStrike Falcon";
-  if (/defender|mde/i.test(blob)) return "Microsoft Defender";
-  if (/carbon.?black/i.test(blob)) return "Carbon Black";
-  if (/cortex|palo.?alto/i.test(blob)) return "Cortex XDR";
-  if (/splunk/i.test(blob)) return "Splunk";
-  if (/elastic|kibana|winlogbeat|filebeat|beats/i.test(blob)) return "Elastic";
-  if (/qradar/i.test(blob)) return "QRadar";
-  if (/wazuh/i.test(blob)) return "Wazuh";
-  return undefined;
+  // A secret in a shipped log line is graded as in a syslog file (#4263). Messages only, not column pairs.
+  return withLoggedSecret(row, msg);
 }
 
 // ───────────────────────────── top-level parse ─────────────────────────────

@@ -30,8 +30,54 @@ export function slugify(s: string): string {
   return /^[0-9]/.test(slug) ? `P${slug}` : slug;
 }
 
+// #4208: what a temporary artifact's rows are evidence of is decided by the query, never by the typed
+// title. Only a whole-artifact query is evidence, as that artifact, and its name carries a mark that
+// `slugify` cannot produce (it collapses every run of "_"), so no typed title can imitate it.
+const WHOLE_MARK = "Whole__";
+const QUERY_MARK = "Query__";
+const WHOLE_QUERY_RE = /^\s*SELECT\s+\*\s+FROM\s+Artifact\.([A-Za-z]\w*(?:\.\w+)*)\(\s*\)\s*;?\s*$/i;
+const OWN_ARTIFACT_RE = /^Custom\.(?:Collect|Hunt)\.Companion\./i;
+// Never cut an artifact name: losing a trailing "Detection" would turn a hit feed into coverage.
+const WHOLE_MAX = 120;
+// The name shape of a one-computer collection launched before #4208: "Collect <artifact> on <host>".
+const STORED_ONE_HOST_RE = /^Collect_(.+?)_on_/;
+const TEMP_STEM_RE = /^Custom\.(Collect|Hunt)\.Companion\.([A-Za-z0-9_]+)/;
+
 /**
- * `<prefix><slug>.D<digest>`, where the digest is taken over `render(placeholder)` — the definition
+ * The name part of a launch. `buttonArtifact` is set by the one-computer "Collect <artifact>" button,
+ * whose time window puts parameters into the query.
+ */
+export function tempArtifactStem(
+  prefix: string,
+  description: string,
+  statements: readonly string[],
+  buttonArtifact?: string,
+): string {
+  const whole = statements.length === 1 ? WHOLE_QUERY_RE.exec(statements[0])?.[1] : undefined;
+  const artifact = buttonArtifact ?? whole;
+  if (artifact && artifact.length <= WHOLE_MAX && !OWN_ARTIFACT_RE.test(artifact))
+    return `${WHOLE_MARK}${artifact.replace(/[^A-Za-z0-9]+/g, "_")}`;
+  const slug = slugify(description);
+  // A typed title must not look like a stored one-computer collection.
+  return prefix.includes(".Collect.") && STORED_ONE_HOST_RE.test(slug) ? `${QUERY_MARK}${slug}` : slug;
+}
+
+/**
+ * The evidence a row's artifact name stands for, or null when it stands for none. Any name that is not
+ * a Companion temporary artifact is returned unchanged. `stored` holds the artifacts (with "_" for
+ * ".") that the one-computer button collected under the old name shape.
+ */
+export function evidenceOfArtifactName(name: string, stored: ReadonlySet<string>): string | null {
+  const m = TEMP_STEM_RE.exec(name);
+  if (!m) return name;
+  const [, kind, stem] = m;
+  if (stem.startsWith(WHOLE_MARK)) return stem.slice(WHOLE_MARK.length);
+  const old = kind === "Collect" ? STORED_ONE_HOST_RE.exec(stem)?.[1] : undefined;
+  return old && stored.has(old) ? old : null;
+}
+
+/**
+ * `<prefix><stem>.D<digest>`, where the digest is taken over `render(placeholder)` — the definition
  * exactly as it will be registered, with only its name held constant. The `D` keeps the digest part
  * from starting with a digit.
  */
@@ -39,9 +85,10 @@ export function tempArtifactName(
   prefix: string,
   description: string,
   render: (name: string) => string,
+  stem: string = slugify(description),
 ): string {
   const digest = createHash("sha256").update(render(NAME_PLACEHOLDER)).digest("hex").slice(0, DIGEST_HEX);
-  return `${prefix}${slugify(description)}.D${digest}`;
+  return `${prefix}${stem}.D${digest}`;
 }
 
 // A Companion temporary artifact name with its generated digest part, optionally followed by a source.

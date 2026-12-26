@@ -49,7 +49,14 @@ export interface WatsonPromptInput {
   /** #2666: set only when the CrowdStrike Next-Gen SIEM search client is set up: the CROWDSTRIKE block. */
   crowdstrike?: WatsonCsPrompt;
   /** A paste excerpt, or (pasteId "history") the lines a history search found. */
-  pasteExcerpt?: { pasteId: string; filename: string; text: string; truncated: boolean };
+  pasteExcerpt?: {
+    pasteId: string;
+    filename: string;
+    text: string;
+    truncated: boolean;
+    /** Key lines of the whole source behind the excerpt, for masking (#4284); never shown. */
+    keyLines?: readonly string[];
+  };
   /** The forensic-timeline rows Watson's lookup found (Task 11), and the lookup in plain words. */
   lookupExcerpt?: { what: string; text: string };
   /** The raw rows Watson's super-timeline search found (phase 4), the search in words, and the cap warning. */

@@ -76,6 +76,35 @@ describe("Hayabusa and Chainsaw on one Windows record (#3361, #688)", () => {
     );
     expect(rows).toHaveLength(1);
   });
+
+  // #4269: Chainsaw reads NewProcessId in hex; the one record must not split on the spelling of its ID.
+  it("still merge one 4688 process start into one row", async () => {
+    const h = await logLedgerApp();
+    const image = "C:\\Tools\\invented.exe";
+    const command = "invented.exe -run one";
+    const chainsaw = chainsawDetection(0);
+    const System = { ...chainsaw.document.data.Event.System, EventID: 4688, EventRecordID: 8000 };
+    const EventData = { NewProcessName: image, CommandLine: command, NewProcessId: "0x1a2b" };
+    const hayabusa = {
+      ...hayabusaRow(0),
+      RuleTitle: "Invented Rule One",
+      EventID: 4688,
+      RecordID: 8000,
+      Timestamp: hayabusaRow(0).Timestamp, // the same second as the Chainsaw record
+      Details: { Proc: image, Cmdline: command, PID: "0x1a2b" },
+    };
+    await importLog(h, JSON.stringify(hayabusa), "hayabusa-results.jsonl");
+    await importLog(
+      h,
+      JSON.stringify([{ ...chainsaw, document: { kind: "evtx", data: { Event: { System, EventData } } } }]),
+      "chainsaw-hunt.json",
+    );
+    const rows = (await h.stateStore.load("c1")).forensicTimeline.filter(
+      (e) => e.sourceRecordId === "evtx:security:8000",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].pid).toBe(6699);
+  });
 });
 
 // Two exports whose kept records are DIFFERENT Windows records of the same rule, host and minute: each
@@ -276,13 +305,13 @@ describe("CrowdStrike Falcon with a device path joins the other tools' process r
         event_data: eventData(launch),
       })),
     );
-  const chainsaw = (launches: Launch[]) =>
+  const chainsaw = (launches: Launch[], level = "medium") =>
     JSON.stringify(
       launches.map((launch) => ({
         group: "Sigma",
         kind: "individual",
         name: "Invented Rule One",
-        level: "medium",
+        level,
         timestamp: launch.time,
         document: {
           kind: "evtx",
@@ -301,6 +330,7 @@ describe("CrowdStrike Falcon with a device path joins the other tools' process r
         },
       })),
     );
+  const chainsawHigh = (launches: Launch[]) => chainsaw(launches, "high");
   const processRows = async (h: LogLedgerApp) =>
     (await h.stateStore.load("c1")).forensicTimeline.filter((e) => e.pid !== undefined);
 
@@ -308,6 +338,48 @@ describe("CrowdStrike Falcon with a device path joins the other tools' process r
     { tool: "Sysmon", file: "sysmon.json", build: sysmon },
     { tool: "Chainsaw", file: "chainsaw-hunt.json", build: chainsaw },
   ];
+
+  // #4269: one tool's record of the first start, two Falcon files. No order may join the second start to it.
+  const ORDERS = ["S,F1,F2", "S,F2,F1", "F1,S,F2", "F2,S,F1", "F1,F2,S", "F2,F1,S"];
+  describe.each([...OTHERS, { tool: "Chainsaw High", file: "chainsaw-high.json", build: chainsawHigh }])(
+    "$tool and two Falcon files (#4269)",
+    ({ file, build }) => {
+      it.each(ORDERS)("two starts stay two rows, each with its own process ID (%s)", async (order) => {
+        const h = await logLedgerApp();
+        const files: Record<string, [string, string]> = {
+          S: [build(ONE), file],
+          F1: [falcon(ONE), "falcon-1.ndjson"],
+          F2: [falcon([TWO[1]]), "falcon-2.ndjson"],
+        };
+        for (const key of order.split(",")) await importLog(h, ...files[key]);
+        const rows = [...(await processRows(h))].sort((a, b) => Number(a.pid) - Number(b.pid));
+        expect(rows.map((e) => [e.pid, e.sources?.length])).toEqual([
+          [4321, 2],
+          [5432, 1],
+        ]);
+      });
+    },
+  );
+
+  it.each(["S,V5,V3", "V5,S,V3"])(
+    "the drive-letter record joins the start with its process ID, not the other volume's (%s)",
+    async (order) => {
+      const h = await logLedgerApp();
+      const plain = "powershell.exe -File invented.ps1";
+      const first: Launch = { ...ONE[0], command: plain };
+      const files: Record<string, [string, string]> = {
+        S: [sysmon([first]), "sysmon.json"],
+        V3: [falcon([first]), "falcon-3.ndjson"],
+        V5: [falcon([{ time: SECOND, pid: 5432, volume: 5, command: plain }]), "falcon-5.ndjson"],
+      };
+      for (const key of order.split(",")) await importLog(h, ...files[key]);
+      const rows = [...(await processRows(h))].sort((a, b) => Number(a.pid) - Number(b.pid));
+      expect(rows.map((e) => [e.pid, e.sources?.length])).toEqual([
+        [4321, 2],
+        [5432, 1],
+      ]);
+    },
+  );
 
   describe.each(OTHERS)("$tool", ({ file, build }) => {
     it.each([true, false])("one start is one row with the drive letter (Falcon last: %s)", async (last) => {

@@ -20,7 +20,7 @@ import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { reconTechniques } from "./reconTechniques.js";
 import { isWellFormedIocValue } from "./iocValue.js";
 import { tradecraftSignal } from "./tradecraftRules.js";
-import { secretSpillSignal } from "./secretSpillRules.js";
+import { loggedSecretSignal } from "./loggedSecrets.js";
 import { crowdstrikeCanonical } from "./crowdstrikeCanonical.js";
 
 type Row = Record<string, unknown>;
@@ -106,7 +106,7 @@ function mapProcess(c: CsCtx): CsMapped {
   const procName = baseName(image) || baseName(cmd);
   const grade = isSuspiciousCmd(image, cmd);
   const tc = tradecraftSignal(image, cmd);
-  const spill = secretSpillSignal(cmd);
+  const spill = loggedSecretSignal(cmd);
   const strong = grade === "strong" || tc?.weight === "strong";
   const flagged = Boolean(grade) || Boolean(tc) || Boolean(spill);
   if (flagged) addIoc(c.sink, "process", procName || image);

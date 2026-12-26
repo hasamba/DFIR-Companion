@@ -111,7 +111,7 @@ export interface CollapsedPrompt {
 function groupPatternKey(e: ForensicEvent): string {
   const hash = (e.sha256 ?? e.md5 ?? "").trim().toLowerCase();
   if (hash) return `hash:${hash}`;
-  const head = detectionRuleHead(e.description);
+  const head = detectionRuleHead(e.description, e.canonical?.producer?.sigmaMatches);
   if (head) return `rule:${commandShape(head)}`;
   return patternKey(e);
 }

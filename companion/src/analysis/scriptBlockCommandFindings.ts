@@ -23,10 +23,17 @@
 // finds, and states plainly that logged content is not proof the commands ran. Severity is Medium
 // and nothing is ever raised.
 //
+// A 4103 or 800 pipeline record says more, and the text says so (#4279): a pipeline ran. It still does
+// not say that each matched command did, because the match reads the whole row, arguments and logged
+// command line included. So no claim is made per command; the reader is sent to the record.
+//
 // Pure: returns a new state, never mutates. Idempotent: the id is derived from the lex-first event
 // id in each group, and a second run reads its own finding as coverage.
 
-import { SCRIPT_COMMAND_FINDING_REASON } from "./ruleFindingReasons.js";
+import {
+  SCRIPT_COMMAND_FINDING_REASON,
+  SCRIPT_COMMAND_PIPELINE_FINDING_REASON,
+} from "./ruleFindingReasons.js";
 import { AUTO_FINDING_ID_PREFIX, SCRIPT_COMMAND_FINDING_ID_PREFIX } from "./responseSchema.js";
 import { scriptCommandFacts, type ScriptCommandMatch } from "./scriptBlockCommands.js";
 import { byAccount, perAccountKeys, scriptRow, type ScriptRow } from "./scriptFindingAccount.js";
@@ -41,6 +48,15 @@ const COMMANDS_NAMED = 6;
 const QUALIFIER =
   /\b(?:executed|remote|pipeCreated|ntdsAccessed|actualInjection|actualAccess)\s*=\s*\$?false\b|\bblockedBy\s*=\s*'[^'\n]{1,40}'|\bblocked\s+by\s+[\w ]{1,30}/gi;
 const MAX_QUALIFIERS = 3;
+// A 4103 or 800 pipeline record, by the row's own head only: the first "(EID " of the description, at
+// its start or behind an importer's " - " prefix. Script text can quote either number further on.
+const PIPELINE_HEAD = /^(?:(?!\(EID ).)*?(?<=^| - )Windows PowerShell (?:(?!\(EID ).)*\(EID (?:800|4103)\)/;
+const INVOKED_RAN = "lists as CommandInvocation was invoked.";
+const OTHERS_MAY_NOT =
+  "A command found only in a parameter value or in the logged command line (an argument, a branch " +
+  "not taken) may not have run.";
+
+const isPipelineRow = (e: ForensicEvent): boolean => PIPELINE_HEAD.test(e.description ?? "");
 
 /** The techniques every finding this row is linked to already carries. */
 function coveredTechniques(e: ForensicEvent, findingById: Map<string, Finding>): Set<string> {
@@ -96,24 +112,48 @@ function actKey(e: ForensicEvent, facts: readonly ScriptCommandMatch[]): string 
   return `${host}\n${day}\n${signature}`;
 }
 
+/** What the group's records show about execution, by their kind. */
+function executionClaim(pipeline: number, total: number): string {
+  if (!pipeline) {
+    return (
+      `A script-block record is the COMPILED TEXT of a script — a function body, a string array, a branch ` +
+      `that may never have run — so this is evidence the commands were present, not that they executed.`
+    );
+  }
+  const written = "Event 4103 or 800 is written when a pipeline runs.";
+  if (pipeline === total) return `${written} A command the record ${INVOKED_RAN} ${OTHERS_MAY_NOT}`;
+  const rest = total - pipeline;
+  return (
+    `${pipeline} of the ${total} rows ${pipeline === 1 ? "is a pipeline record" : "are pipeline records"} ` +
+    `(event 4103 or 800). ${written} A command such a record ${INVOKED_RAN} ${OTHERS_MAY_NOT} ` +
+    `The other ${rest === 1 ? "row is not read as a pipeline record" : `${rest} rows are not read as pipeline records`}: ` +
+    `script text alone is evidence the commands were present, not that they executed.`
+  );
+}
+
 function describe(g: Group, repEvent: ForensicEvent, names: AccountNames): string {
   const by = byAccount([repEvent, ...g.events], names);
   const named = g.facts.slice(0, COMMANDS_NAMED).map((f) => f.command);
   const more = g.facts.length > named.length ? `, +${g.facts.length - named.length} more` : "";
   const host = repEvent.asset ? ` on ${repEvent.asset}` : "";
-  const views =
-    g.events.length > 1 ? ` The same script content was reported by ${g.events.length} rows.` : "";
+  const pipeline = g.events.filter(isPipelineRow).length;
+  const record = !pipeline ? "script record" : pipeline === g.events.length ? "pipeline record" : "record";
+  const what = pipeline ? "The same commands were" : "The same script content was";
+  const views = g.events.length > 1 ? ` ${what} reported by ${g.events.length} rows.` : "";
   const notes = qualifiers(`${repEvent.description ?? ""}\n${(repEvent.message ?? "").slice(0, 20000)}`);
+  const source = pipeline ? "The logged text records" : "The script's own text records";
   const status = notes.length
-    ? ` The script's own text records: ${notes.join("; ")} — read those before treating any of this as an action that completed.`
+    ? ` ${source}: ${notes.join("; ")} — read those before treating any of this as an action that completed.`
     : "";
+  const verify = pipeline
+    ? ` Unless a record lists a command as invoked, corroborate it against process creations, 4688/Sysmon ` +
+      `EID 1, and the artifacts it would leave before reporting it as performed.`
+    : ` Corroborate against process creations, 4688/Sysmon EID 1, and the artifacts each ` +
+      `command would leave before reporting any of them as performed.`;
   return (
-    `A logged PowerShell script record${host}${by} contains discovery and credential-access commands that no ` +
+    `A logged PowerShell ${record}${host}${by} contains discovery and credential-access commands that no ` +
     `other finding in this case accounts for: ${named.join("; ")}${more}. ` +
-    `A script-block record is the COMPILED TEXT of a script — a function body, a string array, a branch ` +
-    `that may never have run — so this is evidence the commands were present, not that they executed.` +
-    `${status}${views} Corroborate against process creations, 4688/Sysmon EID 1, and the artifacts each ` +
-    `command would leave before reporting any of them as performed.`
+    `${executionClaim(pipeline, g.events.length)}${status}${views}${verify}`
   );
 }
 
@@ -186,7 +226,9 @@ export function backfillScriptCommandFindings(
       id,
       severity: "Medium",
       confidence: CONFIDENCE,
-      confidenceReason: SCRIPT_COMMAND_FINDING_REASON,
+      confidenceReason: g.events.some(isPipelineRow)
+        ? SCRIPT_COMMAND_PIPELINE_FINDING_REASON
+        : SCRIPT_COMMAND_FINDING_REASON,
       title: `Discovery and credential-access commands present in logged PowerShell script content${host}`,
       description: describe(g, repEvent, names),
       relatedIocs: [],

@@ -14,6 +14,7 @@ import {
   DEFAULT_GROUP_MIN_REPEATS,
   DEFAULT_MAX_PROMPT_EVENTS,
 } from "../../src/analysis/synthGroup.js";
+import { bundledRow } from "../helpers/bundledSigmaRow.js";
 import { selectSynthesisEventsAnnotated } from "../../src/analysis/synthSelect.js";
 import type { ForensicEvent, Severity } from "../../src/analysis/stateTypes.js";
 
@@ -231,6 +232,29 @@ describe("detectionRuleHead", () => {
 });
 
 // #4249: a Chainsaw title keeps its own " - ", so the head must not end inside the rule name.
+// #4264: two bundled rules whose names share the part before a dash are two rules.
+describe("detectionRuleHead on rows graded by the bundled rules (#4264)", () => {
+  const head = (title: string) => {
+    const row = bundledRow([title]);
+    return detectionRuleHead(row.description, row.canonical?.producer?.sigmaMatches);
+  };
+
+  it("keeps the whole rule name", () => {
+    expect(head("PUA - Invented Scanner")).toBe("Sigma: PUA - Invented Scanner");
+    expect(head("PUA - Invented Hunter")).toBe("Sigma: PUA - Invented Hunter");
+  });
+
+  it("does not put two such rules into one prompt group", () => {
+    const rows = ["PUA - Invented Scanner", "PUA - Invented Hunter"].flatMap((title, r) =>
+      [0, 1, 2].map((i) => ({
+        ...ev(`${r}-${i}`, `2026-03-01T10:0${i}:00Z`, "High", "x", "WS01"),
+        ...bundledRow([title]),
+      })),
+    );
+    expect(collapseForPrompt(rows, { minRepeats: 3 }).groupById.size).toBe(2);
+  });
+});
+
 describe("detectionRuleHead on Chainsaw rows collected by Velociraptor (#4249)", () => {
   const head = (rule: string, windows = "Sysmon Process created (EID 1)") =>
     detectionRuleHead(

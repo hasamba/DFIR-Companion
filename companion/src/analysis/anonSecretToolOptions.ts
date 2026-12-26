@@ -1,5 +1,6 @@
 // Passwords that remote-access, scheduled-task and archive tools take (#4265): net use <share> <password>,
-// psexec -p, schtasks /p and /rp, plink -pw, rar -hp<password>, 7z -p<password>, echo <password> | passwd.
+// psexec -p, schtasks /p and /rp, plink -pw, rar -hp<password>, 7z -p<password>. Passwords on standard input are
+// read in anonSecretStdin.ts.
 // Part of the one-way secret pass (anonSecrets.ts). There is one pass per tool, so a command inside a quoted
 // argument of another one (schtasks /tr "net use ...") is still read. Each pass goes forward only: case text
 // is attacker-influenced.
@@ -7,6 +8,7 @@
 // PURE — no I/O.
 
 import { COMMAND_START, ROW_END, type Found } from "./anonSecretCommands.js";
+import { redactFedPasswords } from "./anonSecretStdin.js";
 import { readQuoted, type Span } from "./anonSecretValues.js";
 import { insideQuotes, isQuoted, replaceSpans, wordsAt, type Word } from "./anonSecretWords.js";
 
@@ -128,25 +130,9 @@ const COMPILED = TOOLS.map((tool) => ({
   re: new RegExp(`(?:(?<![\\w.-])|(?<=\\\\[nrt]))(?:${tool.names})(?:\\.exe)?(?:\\\\?["'])?(?=[ \\t])`, "gi"),
 }));
 
-// echo <user>:<password> | chpasswd, echo <password> | passwd --stdin <user>.
-const PIPED =
-  /(?<=(?<![\w.-])(?:echo|printf)(?:[ \t]{1,4}-[neE]{1,3}){0,2}[ \t]{1,4})(?![ \t-])[^|\n]{1,256}?(?=[ \t]{0,4}\|[ \t]{0,4}(?:sudo[ \t]{1,4})?(?:\/usr)?(?:\/s?bin\/)?(ch)?passwd(?![\w./-]))/g;
-
-function redactPiped(text: string, placeholder: string): string {
-  if (!text.includes("passwd")) return text;
-  const spans = Array.from(text.matchAll(PIPED)).flatMap((m): Span[] => {
-    const [start, end] = insideQuotes(text, m.index, m.index + m[0].length);
-    const value = text.slice(start, end);
-    if (!m[1]) return value.startsWith("$") ? [] : [[start, end]]; // a variable is no password
-    const colon = value.indexOf(":");
-    return colon < 0 ? [] : [[start + colon + 1, end]];
-  });
-  return replaceSpans(text, spans, placeholder);
-}
-
 /** Redact the password in each such command; the rest of the command stays. */
 export function redactToolPasswords(text: string, placeholder: string): string {
-  let out = redactPiped(text, placeholder);
+  let out = redactFedPasswords(text, placeholder); // passwd, chpasswd, sudo -S (#4271)
   for (const tool of COMPILED) {
     if (!tool.hint.test(out)) continue;
     const re = new RegExp(tool.re.source, tool.re.flags);

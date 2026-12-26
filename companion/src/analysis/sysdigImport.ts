@@ -23,6 +23,7 @@ import { canonicalJson } from "./cloudRecordIdentity.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { recordMappedAggregation } from "./siemImportDebug.js";
+import { withLoggedSecret } from "./loggedSecrets.js";
 import {
   extractRecords,
   aggregateEvents,
@@ -39,6 +40,7 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { cutFed } from "./aggKey.js";
 
 type Row = Record<string, unknown>;
 
@@ -166,9 +168,9 @@ function mapFalco(rec: Row, iocSink: Map<string, SiemIoc>): MappedEvent {
   let description = `Falco: ${rule}`;
   if (output) description += ` — ${output}`;
   if (host) description += ` @ ${host}`;
-  description = description.slice(0, 600);
+  description = cutFed(description, 600);
 
-  return {
+  const row: MappedEvent = {
     timestamp: falcoTime(getCI(rec, "time")),
     description,
     severity,
@@ -179,6 +181,7 @@ function mapFalco(rec: Row, iocSink: Map<string, SiemIoc>): MappedEvent {
     ...(path ? { path } : {}),
     ...(procName ? { processName: procName } : {}),
   };
+  return withLoggedSecret(row, output); // a secret in the rendered alert (#4263)
 }
 
 // Falco `time` is ISO with nanoseconds ("2024-06-01T00:00:00.123456789Z"); truncate to ms.
@@ -226,10 +229,10 @@ function mapSysdigEvent(rec: Row, iocSink: Map<string, SiemIoc>): MappedEvent {
 
   let description = `sysdig: ${proc || "?"} ${dir} ${etype}`.trim();
   if (info) description += ` ${info}`;
-  description = description.slice(0, 600);
+  description = cutFed(description, 600);
 
   const procName = baseName(proc) || undefined;
-  return {
+  const row: MappedEvent = {
     timestamp: sysdigTime(rec),
     description,
     severity: "Info",
@@ -242,6 +245,7 @@ function mapSysdigEvent(rec: Row, iocSink: Map<string, SiemIoc>): MappedEvent {
     // import produced events with no affected asset, so nothing correlated them to a host.
     ...(host ? { asset: host } : {}),
   };
+  return withLoggedSecret(row, info); // a secret in the syscall's arguments (#4263)
 }
 
 // True when a record is a sysdig/Falco record (used by the file-type sniffer).

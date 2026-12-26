@@ -15,6 +15,7 @@
 //      from the `MESSAGE` (sshd's "Failed password for root from 1.2.3.4 port 22").
 //   4. AGGREGATES repetitive identical entries (shared with the SIEM importer) and caps the total.
 
+import { cutFed } from "./aggKey.js";
 import type { Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { recordMappedAggregation } from "./siemImportDebug.js";
@@ -39,7 +40,7 @@ import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { callerFields, withCallerRows, type SignInRow } from "./signInCallerRows.js";
 import { signInNames } from "./signInNames.js";
-import { secretSpillSignal } from "./secretSpillRules.js";
+import { loggedSecretSignal } from "./loggedSecrets.js";
 import { journaldRecordIdentity } from "./siemRecordIdentity.js";
 
 type Row = Record<string, unknown>;
@@ -172,7 +173,8 @@ function mapEntry(rec: Row, iocSink: Map<string, SiemIoc>): SignInRow | null {
 
   // A secret written in the message is graded as in a syslog line (#4254). Not `_CMDLINE`: it repeats on
   // every line of a service, and the row does not show it.
-  const spill = secretSpillSignal(message);
+  // The text as stored: a key can stand over real line ends, which the one-line message has lost.
+  const spill = loggedSecretSignal(messageOf(rec));
   if (spill) {
     severity = worst(severity, "Medium");
     for (const t of spill.mitre) if (!mitre.includes(t)) mitre.push(t);
@@ -187,7 +189,7 @@ function mapEntry(rec: Row, iocSink: Map<string, SiemIoc>): SignInRow | null {
 
   let description = `journald [${ident}]: ${message || comm || exe}`;
   if (host) description += ` @ ${host}`;
-  description = description.slice(0, 600);
+  description = cutFed(description, 600);
 
   // Numbers change from line to line, but not the caller and the account of a sign-in, nor the account of
   // a line about local accounts (#4204, #4223, #4239, signInCallerRows.ts), nor the machine: web-01 and

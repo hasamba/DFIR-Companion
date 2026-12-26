@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { findSimilarEvents, findSimilarFindings } from "../../src/analysis/falsePositiveSimilarity.js";
 import type { ForensicEvent, Finding } from "../../src/analysis/stateTypes.js";
+import { bundledRow } from "../helpers/bundledSigmaRow.js";
 
 function event(overrides: Partial<ForensicEvent> & { id: string }): ForensicEvent {
   return {
@@ -162,6 +163,20 @@ describe("findSimilarEvents", () => {
     const anchor = event({ id: "e1", mitreTechniques: ["T1569"], sha256: "abc123" });
     expect(() => findSimilarEvents(anchor, [])).not.toThrow();
     expect(findSimilarEvents(anchor, [])).toEqual([]);
+  });
+});
+
+// #4264: the rule name of a bundled row is read whole, past a dash in it.
+describe("findSimilarEvents on rows graded by the bundled rules (#4264)", () => {
+  const row = (id: string, title: string) => event({ id, ...bundledRow([title]) });
+
+  it("matches the same rule only, not another whose name starts alike", () => {
+    const anchor = row("e1", "PUA - Invented Scanner");
+    const out = findSimilarEvents(anchor, [
+      row("e2", "PUA - Invented Scanner"),
+      row("e3", "PUA - Invented Hunter"),
+    ]);
+    expect(out.map((c) => c.id)).toEqual(["e2"]);
   });
 });
 

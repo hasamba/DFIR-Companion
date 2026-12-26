@@ -17,6 +17,9 @@
 // Velociraptor and CLI YARA mappers reached the bound the same way.
 
 import { createHash } from "node:crypto";
+import { keepBeforeFed } from "./anonSecretStdin.js";
+
+export { cutFed } from "./anonSecretStdin.js";
 
 const AGG_KEY_MAX = 400;
 const AGG_KEY_DIGEST = 16; // 64 bits of hex — collision-free at any case's row count
@@ -32,8 +35,19 @@ export function boundedAggKey(key: string): string {
 // clipped descriptions that read the same (#940 review).
 export function boundedTextTo(text: string, max: number): string {
   if (text.length <= max) return text;
+  return digested(text, max - AGG_KEY_DIGEST - 1);
+}
+
+// The same bound for a shown command: it ends before a password that would be kept without the word that
+// marks it (#4271).
+export function boundedDescription(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return digested(text, keepBeforeFed(text, max - AGG_KEY_DIGEST - 1));
+}
+
+function digested(text: string, keep: number): string {
   const digest = createHash("sha256").update(text).digest("hex").slice(0, AGG_KEY_DIGEST);
-  return `${text.slice(0, max - AGG_KEY_DIGEST - 1)}#${digest}`;
+  return `${text.slice(0, keep)}#${digest}`;
 }
 
 // The same bound for PROSE that is also an identity. An importer whose description is what every

@@ -21,10 +21,12 @@
 // Pure + table-driven + unit-tested; reused by the Windows/Sysmon/EVTX/Chainsaw/Velociraptor path
 // (siemImport), the ECAR EDR feed and the memory-forensics importer. No AI.
 
+import { privateKeySignal } from "./privateKeyText.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
 import { commandCandidates, commandReadings, startedCommands } from "./commandNormalize.js";
 import { onePassRegex, type TextMatcher } from "./onePassRegex.js";
-import { reconTechniques } from "./reconTechniques.js";
+import { OneCommandRegExp } from "./oneCommand.js";
+import { reconTechniques, webUploadPattern } from "./reconTechniques.js";
 import { scriptCommandTechniques } from "./scriptBlockCommands.js";
 import { scriptPayloadSignal } from "./scriptPayloadRules.js";
 
@@ -80,6 +82,9 @@ export const RECORDED_COMMAND_RULES: readonly TradecraftRule[] = [
   ...DEFENDER_EXCLUSION_RULES,
   ...SHADOW_COPY_DELETE_RULES,
 ];
+
+// nc -e <shell>, read inside nc's own command (#4283).
+const NC_SHELL = /\bnc(?:\.exe)?\b[^\n]*\s-e\b[^\n]*(?:\/bin\/(?:ba)?sh|cmd(?:\.exe)?)/i;
 
 // Worst-first is irrelevant — a command may match several rules; their techniques are unioned and
 // the strongest weight wins. Every `re` is anchored on literal tokens. A `program[^\n]*action` pattern is
@@ -363,7 +368,7 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   },
   { re: /\bssh(?:\.exe)?\b[^\n]*\s-D\b/i, weight: "strong", ids: ["T1090"] }, // SSH SOCKS proxy
   {
-    re: /\bnc(?:\.exe)?\b[^\n]*\s-e\b[^\n]*(?:\/bin\/(?:ba)?sh|cmd(?:\.exe)?)/i,
+    re: new OneCommandRegExp(String.raw`\bnc(?:\.exe)?\b`, onePassRegex(NC_SHELL), NC_SHELL.source),
     weight: "strong",
     ids: ["T1059.004"],
   }, // netcat reverse shell
@@ -414,7 +419,7 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     ids: ["T1041"],
   },
   {
-    re: /\b(?:curl|wget)\b[^\n]*(?:--data-binary|--upload-file|\s-T\b|\s-F\b|--form|-d\s+@)/i,
+    re: webUploadPattern(),
     weight: "weak",
     ids: ["T1041"],
   },
@@ -579,14 +584,17 @@ const ONE_PASS: ReadonlyMap<TradecraftRule, TextMatcher> = new Map(
 // winProcessBaseline.ts. siemImport imports both.
 
 // Command-line markers strongly associated with attacker tradecraft → stronger bump. The patterns as
-// written; callers use STRONG_CMD and SUSP_CMD below, which match the same texts.
+// written; callers use STRONG_CMD and SUSP_CMD below. SUSP_CMD also matches a web client upload.
 export const STRONG_CMD_WRITTEN =
   /mimikatz|sekurlsa|lsadump|invoke-mimikatz|-dumpcr|comsvcs\.dll.*minidump|vssadmin\s+delete|wbadmin\s+delete|wevtutil\s+cl\b|fsutil\s+usn\s+deletejournal|lsass[^\n]{0,40}\.dmp|\.dmp[^\n]{0,40}lsass|(?:-p|--pid|--process)\s+lsass|nanodump|dumpert|handlekatz|procdump[^\n]*lsass|reg\s+save\s+[^\n]*\\sam\b|ntds\.dit|ntdsutil[^\n]*ifm/i;
 export const SUSP_CMD_WRITTEN =
-  /-enc\b|-e\s+[A-Za-z0-9+/]{20,}|encodedcommand|frombase64string|-nop\b|-noni\b|-noprofile|-w\s*hidden|-windowstyle\s+hidden|iex\b|invoke-expression|downloadstring|downloadfile|net\.webclient|-bypass|certutil.*-urlcache|bitsadmin.*\/transfer|\/add\b|reg(?:\.exe)?["']?\s+add.*\\run|mysqldump|pg_dump|mongodump|(?:curl|wget)\b[^\n]*(?:--data-binary|--upload-file|\s-T\b|\s-F\b|--form|-d\s+@)/i;
+  /-enc\b|-e\s+[A-Za-z0-9+/]{20,}|encodedcommand|frombase64string|-nop\b|-noni\b|-noprofile|-w\s*hidden|-windowstyle\s+hidden|iex\b|invoke-expression|downloadstring|downloadfile|net\.webclient|-bypass|certutil.*-urlcache|bitsadmin.*\/transfer|\/add\b|reg(?:\.exe)?["']?\s+add.*\\run|mysqldump|pg_dump|mongodump/i;
 
 export const STRONG_CMD: TextMatcher = onePassRegex(STRONG_CMD_WRITTEN);
-export const SUSP_CMD: TextMatcher = onePassRegex(SUSP_CMD_WRITTEN);
+// The upload forms are a second pattern: they read flag case, and the list above does not.
+const SUSP_WORDS = onePassRegex(SUSP_CMD_WRITTEN);
+const SUSP_UPLOAD = onePassRegex(webUploadPattern());
+export const SUSP_CMD: TextMatcher = { test: (text) => SUSP_WORDS.test(text) || SUSP_UPLOAD.test(text) };
 
 // The weight + ATT&CK techniques a process command line indicates, or null. Strong wins over weak;
 // techniques across all matching rules are unioned. `image` and `cmd` are concatenated so a rule can
@@ -662,9 +670,10 @@ export function scriptBlockGrades(text: string): {
   const marker = STRONG_CMD.test(script) ? "strong" : suspicious ? "weak" : null;
   const payload = scriptPayloadSignal(script); // in-script-only tradecraft (#2025)
   const spill = secretSpillSignal(script);
+  const privateKey = privateKeySignal(script); // a key written in the script (#4276)
   const signalWith = (rules: readonly TradecraftRule[]): ScriptSignal | null => {
     const tc = signalOf(rules);
-    const weights = [marker, tc?.weight, payload?.weight, spill ? "weak" : null];
+    const weights = [marker, tc?.weight, payload?.weight, spill || privateKey ? "weak" : null];
     const weight = weights.includes("strong") ? "strong" : weights.includes("weak") ? "weak" : null;
     const mitre = new Set<string>([
       ...discovery,
@@ -672,6 +681,7 @@ export function scriptBlockGrades(text: string): {
       ...(tc?.mitre ?? []),
       ...(payload?.mitre ?? []),
       ...(spill?.mitre ?? []),
+      ...(privateKey?.mitre ?? []),
       ...(weight ? ["T1059.001"] : []),
     ]);
     return weight === null && mitre.size === 0 ? null : { weight, mitre: [...mitre] };

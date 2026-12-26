@@ -1,3 +1,5 @@
+import { eventEvidenceClasses } from "../../src/analysis/refutationGate.js";
+import { parseVelociraptorJson } from "../../src/analysis/velociraptorImport.js";
 import { describe, it, expect, vi } from "vitest";
 import { BUILT_IN_BUNDLES } from "../../src/analysis/artifactBundleStore.js";
 import { HuntSpecError } from "../../src/integrations/velociraptor/huntSpec.js";
@@ -379,6 +381,79 @@ describe("VelociraptorClient.collectOnClient", () => {
     expect(prog).toContain("type: CLIENT");
     expect(prog).toContain(`collect_client(client_id='C.abc', artifacts=['${res.artifact}'])`);
     expect(prog).not.toContain("-- persistence"); // comments stripped from the artifact source
+  });
+
+  // #4208: only a whole-artifact query gets a name that counts as that evidence.
+  it.each([
+    ["SELECT * FROM Artifact.Windows.Forensics.Prefetch()", "Whole__Windows_Forensics_Prefetch"],
+    ["-- gap\nselect *\nfrom Artifact.Windows.NTFS.MFT( );", "Whole__Windows_NTFS_MFT"],
+    ["SELECT * FROM Artifact.Windows.NTFS.MFT() WHERE OSPath =~ 'x'", "Check_proxy_logs"],
+    ["SELECT * FROM Artifact.Windows.NTFS.MFT(MFTFilename='x')", "Check_proxy_logs"],
+    ["SELECT * FROM Artifact.Windows.NTFS.MFT/Sub()", "Check_proxy_logs"],
+    ["SELECT OSPath FROM glob(globs='C:/x/*')", "Check_proxy_logs"],
+    ["SELECT * FROM Artifact.Windows.A()\n\nSELECT * FROM Artifact.Windows.B()", "Check_proxy_logs"],
+    ["SELECT * FROM Artifact.Custom.Hunt.Companion.Check_proxy_logs()", "Check_proxy_logs"],
+  ])("names a launch from its query: %s", async (vql, stem) => {
+    const { runner, programs } = collectRunner([]);
+    const res = await new VelociraptorClient(cfg, runner).collectOnClient("C.1", vql, "Check proxy logs");
+    expect(res.artifact.replace(/\.D[0-9a-f]{32}$/, "")).toBe(`Custom.Collect.Companion.${stem}`);
+    expect(programs.join("")).toContain('description: "Check proxy logs"');
+  });
+
+  it("marks a typed title shaped like a one-computer collection", async () => {
+    const { runner } = collectRunner([]);
+    const res = await new VelociraptorClient(cfg, runner).collectOnClient(
+      "C.1",
+      "SELECT OSPath FROM glob(globs='C:/x/*')",
+      "Collect Windows NTFS MFT on WS01",
+    );
+    expect(res.artifact).toMatch(/\.Query__Collect_Windows_NTFS_MFT_on_WS01\.D[0-9a-f]{32}$/);
+  });
+
+  it("names a windowed one-computer collection after the artifact it was told", async () => {
+    const { runner } = collectRunner([]);
+    const res = await new VelociraptorClient(cfg, runner).collectOnClient(
+      "C.1",
+      "SELECT * FROM Artifact.Windows.EventLogs.Evtx(DateAfter='2099-01-01T00:00:00Z')",
+      "Collect Windows.EventLogs.Evtx on WS01",
+      "WS01",
+      "Windows.EventLogs.Evtx",
+    );
+    expect(res.artifact).toMatch(/\.Whole__Windows_EventLogs_Evtx\.D[0-9a-f]{32}$/);
+  });
+
+  it("imports the results of a whole-artifact hunt as that evidence", async () => {
+    let program = "";
+    const runner: VqlRunner = async ([p]) => {
+      program = p;
+      return { rows: p.includes("hunt(") ? [{ Hunt: { HuntId: "H.ABC123" } }] : [], raw: "" };
+    };
+    const client = new VelociraptorClient(cfg, runner);
+    const hunt = await client.launchHunt("SELECT * FROM Artifact.Windows.Forensics.Prefetch()", "my title");
+    expect(program).toContain("description='DFIR Companion: my title'");
+    await client.huntResults(hunt.huntId, hunt.artifact, hunt.sources);
+    expect(program).toContain(`artifact='${hunt.artifact}/Pivot0'`);
+    const row = {
+      _Source: `${hunt.artifact}/Pivot0`,
+      Fqdn: "WS01",
+      Executable: "A.EXE",
+      RunCount: 1,
+      LastRunTimes: ["2099-01-01T00:00:00Z"],
+    };
+    const { events } = parseVelociraptorJson(JSON.stringify([row]));
+    expect(events.length).toBeGreaterThan(0);
+    const found = new Set(
+      events.flatMap((e, n) => [
+        ...eventEvidenceClasses({
+          relatedFindingIds: [],
+          sourceScreenshots: [],
+          ...e,
+          id: `e${n}`,
+          sources: ["Velociraptor"],
+        }),
+      ]),
+    );
+    expect([...found]).toEqual(["execution"]);
   });
 
   it("reads the flow id leniently (FlowId / session_id fallbacks)", async () => {

@@ -419,14 +419,15 @@ export async function importSentinelLinux(
   });
 }
 
-/** What the import note says about the times of `ausearch -i` records (#4237). */
+/** What the import note says about the local times of `ausearch -i` and `aureport` (#4237, #4255). */
 function auditClockNote({ localClock, untimed }: { localClock: boolean; untimed: number }): string {
   return (
     (localClock
       ? "; record times are the local clock of the computer that printed the export, read as UTC"
       : "") +
     (untimed
-      ? `; ${untimed} record(s) have no time: the file's day/month order could not be determined. ` +
+      ? `; ${untimed} record(s) have no time: the date could not be read, or the file does not show ` +
+        "whether the day or the month comes first. " +
         "Export with `ausearch --raw` for exact times"
       : "")
   );

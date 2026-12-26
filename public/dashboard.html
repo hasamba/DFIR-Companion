@@ -5489,7 +5489,7 @@
     function eventDetailsBlock(e, id, desc, caseId, opts) {
       opts = opts || {};
       const show = (k) => opts[k] !== false;   // per-field Settings → Timeline row display toggles; default on (ST has none)
-      const { title, rest } = splitEventTitle(desc);
+      const { title, rest } = splitEventTitle(desc, e.canonical?.producer?.sigmaMatches);
       const parts = [];
       if (rest) parts.push(esc(rest));
       if (title.length > DESC_TITLE_LIMIT) parts.push(esc(title));   // the title itself got truncated on display

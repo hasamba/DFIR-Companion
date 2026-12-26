@@ -36,6 +36,8 @@ export interface LoopState {
   superShown: ForensicEvent[];
   roster?: WatsonMaskRoster;
   readPasteIds: string[];
+  /** Key lines of the pastes and history the tools searched (#4284): hidden on every later send. */
+  keyLines: string[];
   /** Auto's progress-ledger keys of the searches that ran (autoProgress.ts), one per search. */
   ranSearches: string[];
   /** Tool calls that ran (D3): the cap counts these. */
@@ -52,6 +54,7 @@ export const emptyLoop = (): LoopState => ({
   lookups: [],
   superShown: [],
   readPasteIds: [],
+  keyLines: [],
   ranSearches: [],
   executed: 0,
   superUsed: 0,
@@ -75,6 +78,8 @@ export interface StepEnv {
   /** The clear leading part of userPrompt that may be cached (#2658); the gate masks or drops it. */
   cachePrefix: string;
   tools: ToolSpec[];
+  /** Key lines of the texts behind userPrompt (#4284). */
+  promptKeyLines: readonly string[];
   /** No attempt starts once counter.calls reaches this (cap + 1 sends in all, R1). */
   ceiling: number;
 }
@@ -156,6 +161,7 @@ export async function sendStep(env: StepEnv, s: LoopState, finalize = false): Pr
       // Unique per attempt in the question: a call sent without an id gets a synthetic id that never repeats.
       idSalt: `t${k}`,
       promptEntities: entities(env, s),
+      maskKeyLines: [...env.promptKeyLines, ...s.keyLines],
       beforeSend: () => assertCanContinue(env.ctx, env.caseId),
       ...(one.signal ? { signal: one.signal } : {}),
     };
@@ -202,6 +208,7 @@ function fold(s: LoopState, run: ToolRun): LoopState {
     ...(run.roster ? { roster: mergeMaskRoster(s.roster, run.roster) } : {}),
     readPasteIds: run.readPasteId ? [...s.readPasteIds, run.readPasteId] : s.readPasteIds,
     ranSearches: run.key ? [...s.ranSearches, run.key] : s.ranSearches,
+    keyLines: run.keyLines ? [...s.keyLines, ...run.keyLines] : s.keyLines,
   };
 }
 

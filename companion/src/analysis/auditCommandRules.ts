@@ -17,6 +17,15 @@ const NEEDED_ENCODING_RE = /[\u0000\s"]|[^\u0000-\u007f]/;
  * hash is a hash: neither decodes to such text.
  */
 export function decodeAuditHex(value: string): string {
+  return decodeHex(value, /\s+/g);
+}
+
+/** The same with its line breaks kept: a command ends at one, and only a grading rule reads this (#4288). */
+export function decodeAuditHexLines(value: string): string {
+  return decodeHex(value, /[^\S\n]+/g);
+}
+
+function decodeHex(value: string, space: RegExp): string {
   if (value.length < 2 || value.length % 2 !== 0) return value;
   if (!HEX_RE.test(value) || DECIMAL_RE.test(value)) return value;
   let text: string;
@@ -26,7 +35,16 @@ export function decodeAuditHex(value: string): string {
     return value; // not UTF-8, so not text
   }
   if (CONTROL_RE.test(text) || !NEEDED_ENCODING_RE.test(text)) return value;
-  return text.replaceAll("\0", " ").replace(/\s+/g, " ").trim() || value;
+  return text.replaceAll("\0", " ").replaceAll("\r\n", "\n").replace(space, " ").trim() || value;
+}
+
+/** The keys of a rule that has several: the kernel joins them with byte 0x01 and writes the result as hex. */
+export function decodeAuditKey(value: string): string {
+  if (value.length % 2 !== 0 || !HEX_RE.test(value)) return value;
+  const parts = Buffer.from(value, "hex").toString("utf8").split("\u0001");
+  return parts.length > 1 && parts.every((p) => /^[^\u0000-\u001f\u007f\ufffd]+$/.test(p))
+    ? parts.join(",")
+    : value;
 }
 
 // The last name counts, because the text can hold the name too. One \s: \s+ is slow on a long run of spaces.
@@ -154,6 +172,36 @@ function withoutCollectorQuotes(commandLine: string): string {
     (_whole, plain: string | undefined, escaped: string | undefined) =>
       plain ?? (escaped ?? "").replace(/\\[nt]/g, " "),
   );
+}
+
+// A collector argument that holds a line break or a tab: $'…', with `\'` for a quote.
+const COLLECTOR_SCRIPT_RE = /(?<=^|\s)\$'((?:[^'\\]|\\[^])*)'(?=\s|$)/g;
+
+/**
+ * The command of a collector record as the command rules read it (#4289): each $'…' argument as the
+ * text it stands for, so that a command on a later line is read. Outside $'…' nothing changes, so a
+ * backslash before an `n` in a Windows path is no line break. A row shows the record, not this text.
+ */
+export function collectorScriptText(commandLine: string): string {
+  return commandLine.replace(COLLECTOR_SCRIPT_RE, (_whole, body: string) =>
+    body.replace(/\\([\\nt'])/g, (_escape, c: string) => (c === "n" ? "\n" : c === "t" ? " " : c)),
+  );
+}
+
+/**
+ * The same script on one line, its lines joined as a person would write them: `; ` between commands,
+ * a space after a line that ends with a pipe, `&&` or a backslash. A rule that reads across spaces
+ * then does not read across two commands.
+ */
+export function scriptOnOneLine(script: string): string {
+  const lines = script
+    .replace(/\\\r?\n/g, " ")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return lines
+    .map((line, i) => (i === lines.length - 1 ? line : `${line}${/(?:\||&&)$/.test(line) ? " " : "; "}`))
+    .join("");
 }
 
 /** True for cron running its own periodic folders: the whole command, by the system's own programs. */

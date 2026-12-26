@@ -547,8 +547,8 @@ export interface ForensicEvent extends EventRevisionFields, EventSourceFields {
   // Full command line of the SUBJECT process on a process-creation event (Sysmon EID 1 CommandLine,
   // Security 4688 CommandLine, ECAR PROCESS/CREATE, auditd proctitle, journald _CMDLINE). Set by
   // importers that parse it; when absent, correlate.ts scrapes it from description/message as a
-  // fallback. Used for cross-tool correlation of the SAME creation when the tools assign different
-  // pids and share no hash (correlate.ts step 4). (#68)
+  // fallback. Used for cross-tool correlation of the SAME creation when the tools share no hash
+  // (correlate.ts step 4, #68); two typed starts with different pids stay two rows (#4269).
   commandLine?: string;
   // Stable, TIME-INDEPENDENT identity of a process creation: a hash of
   // shortHost|processName|parentName|normalizedCommandLine. correlate.ts groups pid-bearing events by

@@ -442,7 +442,14 @@ async function prepareCall(
   });
   // The caller's cache prefix never leaves here (#2658): only maskRequest's verified one — masked when
   // anonymization is on, the clear one only when it is off (#2675).
-  const { promptEntities: _entities, beforeSend: _check, cachePrefix: _clear, ...req } = gated;
+  const {
+    promptEntities: _entities,
+    beforeSend: _check,
+    cachePrefix: _clear,
+    maskRows: _rows,
+    maskKeyLines: _lines,
+    ...req
+  } = gated;
   ctx.log.debug(
     `AI call [${label}] provider=${provider.name} images=${req.images.length} promptChars=${m.plainPrompt.length} ` +
       `anonymize=${m.policy.enabled ? "on" : "off"}`,

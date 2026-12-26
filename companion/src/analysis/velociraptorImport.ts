@@ -117,7 +117,7 @@ import { isSamAccountRow, mapSamAccount } from "./samAccountImport.js";
 import { isAutorunsRow, mapStartupRow, mapTaskScheduler } from "./veloAutorunsMap.js"; // Autoruns keeps entry, path, signer (#2731); tasks (#2748)
 import { amcacheFileIdentity } from "./veloAmcacheIdentity.js";
 import { mapNetstat } from "./veloNetstat.js";
-import { withTypedHistory } from "./typedHistoryRow.js";
+import { historyClock, withTypedHistory, type HistoryClock } from "./typedHistoryRow.js";
 
 type Row = Record<string, unknown>;
 
@@ -1374,6 +1374,7 @@ interface VrParseCtx extends AiAgentHostsCtx {
   aliases: HostRenameMap; // the file's own rename evidence, learned before any row is mapped (#1489)
   lineage: CollectorFootprintLedger; // the collector's spawn and what it did, resolved in finalizeVrParse (#1477, #1488, #1500)
   partlyReadArtifact: string; // "" on a full read; else stamped on every row-derived event (#1651)
+  historyTime: HistoryClock; // typed times of shell history lines, held across rows and batches (#4275)
   dbg: VrDebugTally; // per-row decisions for the import debug record (#1736); inert without a recorder
 }
 
@@ -1473,7 +1474,8 @@ function mapRowToEvents(row: Row, ctx: VrParseCtx): { events: MappedEvent[]; det
       ms = [mapLnk(row, artifact, host)];
     } else {
       // A line of a shell history is graded like the imported history file; it only raises (#4220, #4229).
-      ms = [withTypedHistory(mapGeneric(row, artifact, host, rowSink), row, artifact, host)];
+      const generic = mapGeneric(row, artifact, host, rowSink);
+      ms = [withTypedHistory(generic, row, artifact, host, ctx.historyTime(row, host))];
       // mapGeneric graded the RDP-lateral artifact authoritatively (remote 4648 → T1021, boot → Info);
       // its name ends in "Detection" and its rows are bare 4648s, so the floor + flat-EID overlay below
       // would re-raise the SUPPRESSED boot rows to Medium/T1078. Skip both for it. (#codex)
@@ -1632,6 +1634,7 @@ function newVrCtx(opts: VelociraptorImportOptions): VrParseCtx {
     lineage: new CollectorFootprintLedger(),
     aiHosts: AiAgentHostLedger.from(opts.aiAgentHostClients), // a sweep's shared host names, before its batch (#2745)
     partlyReadArtifact: tempArtifactLabel((opts.partlyReadArtifact ?? "").trim()), // same label as artifactName (#3323)
+    historyTime: historyClock(),
     dbg: new VrDebugTally(opts.debug),
   };
 }

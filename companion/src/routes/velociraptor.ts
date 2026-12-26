@@ -79,8 +79,8 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
   };
 
   // Shared by /velociraptor/collect-host, deploy-hunt and collect-directive (#157); lives in veloDeploy.ts.
-  const collectHostResolved = (vc: VeloTarget, hostname: string, vql: string, description: string) =>
-    collectHostResolvedIn(ctx, vc, hostname, vql, description);
+  const collectHostResolved = (vc: VeloTarget, host: string, vql: string, title: string, button?: string) =>
+    collectHostResolvedIn(ctx, vc, host, vql, title, undefined, button);
   // The default set's inventory, or undefined when the default set has no Velociraptor.
   const defaultInventory = () => {
     const d = ctx.serverClients.forDefault();
@@ -764,7 +764,7 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
     const title = `Collect ${resolved.artifact} on ${hostname}${window ? ` (${window.label})` : ""}`;
     try {
       logLine(`[velociraptor] ${title.replace("Collect", "collect-directive")}`);
-      const result = await collectHostResolved(vc, hostname, vql, title);
+      const result = await collectHostResolved(vc, hostname, vql, title, resolved.artifact);
       await ctx.recordHuntDeploy(caseId, {
         source: "playbook",
         title,

@@ -106,3 +106,30 @@ describe("signInNames: a host name as the caller", () => {
       ).toBeUndefined();
   });
 });
+
+// #4251: what older SSH servers write when a client had too many authentication failures.
+describe("signInNames: older sshd disconnects", () => {
+  const LEAD = "Disconnecting: Too many authentication failures for ";
+
+  it.each([
+    `${LEAD}svc-01 [preauth]`,
+    `${LEAD}svc-01`,
+    `error: ${LEAD}svc-01 [preauth]`,
+    `message repeated 3 times: [ ${LEAD}svc-01 [preauth]]`,
+  ])("reads the account of a line with no caller: %s", (message) => {
+    expect(signInNames("sshd", message)).toMatchObject({ address: "", account: { text: "svc-01" } });
+  });
+
+  it("gives nothing for an empty account", () => {
+    expect(signInNames("sshd", `${LEAD} [preauth]`)).toBeNull();
+  });
+
+  it.each(["", "invalid user "])("reads the account and the address of the 6.7 line: %s", (word) => {
+    const message = `${LEAD}${word}svc-01 from 203.0.113.9 port 4 ssh2 [preauth]`;
+    expect(signInNames("sshd", message)).toMatchObject({
+      address: "203.0.113.9",
+      account: { text: "svc-01" },
+      keyText: `${LEAD}${word}svc-01 from <address> ssh2 [preauth]`,
+    });
+  });
+});

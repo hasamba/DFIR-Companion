@@ -29,7 +29,8 @@
 //   2. NOT THE COLLECTOR (#1500). PersistenceSniper's own 4104 blocks call `Get-Process` and
 //      `Invoke-Command`. A row the import attributed to the case's own collector is refused — by
 //      `origin` AND by the footprint note, because gradeScriptAsCollector returns early on a
-//      Critical row and that row carries the note but no origin.
+//      Critical row and that row carries the note but no origin. Only the product's own note
+//      counts, never the same words inside a command (#4273).
 //   3. CONTEXT WHERE THE COMMAND ALONE PROVES NOTHING. A named pipe is ordinary IPC and a shadow
 //      copy is ordinary backup; each maps to a technique only with a corroborating token nearby.
 //      Without it the command is still reported — as evidence text with no technique.
@@ -262,10 +263,16 @@ export function scriptCommandTechniques(text: string): string[] {
 
 // The collector's own script blocks, the two ways an import marks them (#1500): the structured
 // origin, and — on a Critical row, where gradeScriptAsCollector returns before setting either the
-// Info grade or the origin — the footprint note it appends to the description.
-const COLLECTOR_NOTE = /DFIR collector footprint/i;
-export function isCollectorRow(e: Pick<ForensicEvent, "origin" | "description">): boolean {
-  return e.origin === "collector" || COLLECTOR_NOTE.test(e.description ?? "");
+// Info grade or the origin — the footprint note it appends to the description. The note's words are
+// public and a command can hold them (#4273), so it counts only where the product writes it: after
+// the row's ` @ host`, at the end, followed by nothing but whole bracket notes. A row with no host
+// has nothing between the command and that end, so its note is not read.
+const COLLECTOR_NOTE = /\[DFIR collector footprint — [^[\]]*\](?: \[[^[\]]*\])*$/;
+export function isCollectorRow(
+  e: Pick<ForensicEvent, "origin" | "description" | "severity" | "asset">,
+): boolean {
+  if (e.origin === "collector") return true;
+  return e.severity === "Critical" && !!e.asset && COLLECTOR_NOTE.test(e.description ?? "");
 }
 
 // A row that positively IS a PowerShell script/module record: the rendered head the Windows mapper
@@ -275,10 +282,14 @@ export function isCollectorRow(e: Pick<ForensicEvent, "origin" | "description">)
 // false claim about where the evidence came from.
 const SCRIPT_RECORD = /\(EID 410[34]\)|ScriptBlockText\s*=|ScriptBlock ID:|Script block logged/i;
 const PS_CHANNEL = /powershell/i;
+// The older log's 800, by the row's own head only: first "(EID " of the description, at its start or
+// behind an importer's " - " prefix. A record id is often missing from Chainsaw and Winlogbeat (#4260).
+const SCRIPT_800_HEAD = /^(?:(?!\(EID ).)*?(?<=^| - )Windows PowerShell (?:(?!\(EID ).)*\(EID 800\)/;
 export function isScriptRecord(
   e: Pick<ForensicEvent, "description" | "message" | "sourceRecordId">,
 ): boolean {
   if (e.sourceRecordId && PS_CHANNEL.test(e.sourceRecordId)) return true;
+  if (SCRIPT_800_HEAD.test(e.description ?? "")) return true;
   return SCRIPT_RECORD.test(e.description ?? "") || SCRIPT_RECORD.test((e.message ?? "").slice(0, TEXT_SCAN));
 }
 
@@ -289,13 +300,55 @@ export function scriptTextOf(e: Pick<ForensicEvent, "description" | "message">):
   return message ? `${description}\n${message}` : description;
 }
 
+// #4280: what stands after a command in the row text is not part of it. The 800 row writes its details
+// in the next field, and a row with a host ends in ` @ host` and whole bracket notes. Only those two
+// places are read as separators: a command can hold ` - Payload=` or ` @ ` itself.
+// The row text and the message are two texts, and the engine writes its own words around a command in
+// a message: a line after a script block, and a full stop after the command line of an 800 record.
+const ENGINE_TRAILER = /\r?\n(?=ScriptBlock ID: )|\. ?(?=(?:\r?\n){1,2}Context Information:)/g;
+const HOST_TAIL = /\s@ [^\s@]+(?: \[[^[\]]*\])*$/;
+const DETAILS_FIELD = / - Payload=(?=(?:CommandInvocation|ParameterBinding)\()/g;
+// The details name each cmdlet on its own: `CommandInvocation(Get-ADTrust): "Get-ADTrust"`, and ahead
+// of a parameter `ParameterBinding(Get-ADTrust): name=…`, whose value stays in the text.
+const INVOCATION_NAME =
+  /(?:CommandInvocation|ParameterBinding)\([\w.\\-]*…?(?:\)(?::[ \t]*(?:"[^"\r\n]{0,120}"?)?)?)?/g;
+
+/** Whether `full` already reads the command an invocation name stands for, with its arguments. */
+function states(full: ScriptCommandMatch, name: ScriptCommandMatch): boolean {
+  const [long, short] = [full.command.toLowerCase(), name.command.toLowerCase()];
+  return (
+    (long === short || long.startsWith(`${short} `)) &&
+    name.techniques.every((t) => full.techniques.includes(t))
+  );
+}
+
+/**
+ * The row's commands, each without the text that follows it. An invocation name is read apart, and
+ * counts only when the rest of the row does not state that command: the 4104 record of the same
+ * script has no such list, and a bare name beside the full command would tell the two records apart.
+ */
+function rowCommands(e: ForensicEvent): ScriptCommandMatch[] {
+  const description = e.asset ? (e.description ?? "").replace(HOST_TAIL, "") : e.description;
+  const names: string[] = [];
+  const message = (e.message ?? "").slice(0, TEXT_SCAN);
+  const text = `${description ?? ""}\n;\n${message.replace(ENGINE_TRAILER, "\n;\n")}`
+    .replace(DETAILS_FIELD, " ; ")
+    .replace(INVOCATION_NAME, (name) => {
+      names.push(name);
+      return " ; ";
+    });
+  const facts = scriptCommandMatches(text);
+  const named = scriptCommandMatches(names.join("\n")).filter((n) => !facts.some((f) => states(f, n)));
+  return [...facts, ...named];
+}
+
 /**
  * The commands a row's script text names — [] for a row that is not a script record, one the case's
  * own collector ran, or one that names nothing.
  */
 export function scriptCommandFacts(e: ForensicEvent): ScriptCommandMatch[] {
   if (isCollectorRow(e) || !isScriptRecord(e)) return [];
-  return scriptCommandMatches(scriptTextOf(e));
+  return rowCommands(e);
 }
 
 /**

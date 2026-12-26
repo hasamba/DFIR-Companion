@@ -5,7 +5,8 @@ import { parseAuditdLog } from "../../src/analysis/auditdImport.js";
 import { parseShellHistoryFile } from "../../src/analysis/bashHistoryImport.js";
 import { parseJournald } from "../../src/analysis/journaldImport.js";
 import { parseOsqueryLog } from "../../src/analysis/osqueryImport.js";
-import type { SiemEvent } from "../../src/analysis/siemImport.js";
+import { parseSiemExport, type SiemEvent } from "../../src/analysis/siemImport.js";
+import { parseVelociraptorJson } from "../../src/analysis/velociraptorImport.js";
 import {
   FORMS,
   JWT_CLAIMS,
@@ -74,6 +75,24 @@ const IMPORTERS: readonly (readonly [string, (command: string) => Row, number])[
         ).events[0],
       ),
     582,
+  ],
+  // #4259: here the cut mark stands before the host that ends the row.
+  [
+    "Velociraptor shell history",
+    (c) =>
+      withId(
+        parseVelociraptorJson(
+          JSON.stringify([
+            {
+              Line: c,
+              OSPath: "/home/lab.example/.bash_history",
+              _Source: "Linux.Sys.BashHistory",
+              Fqdn: "h1.example",
+            },
+          ]),
+        ).events[0],
+      ),
+    530,
   ],
 ];
 
@@ -151,3 +170,69 @@ it.each(["amqps", "ftps", "mariadb", "sqlserver", "mysql+pymysql"])(
     expect(stored).toBeGreaterThan(5);
   },
 );
+
+// #4263: the key is written on one line with its line ends written out, and the END line is cut away.
+it.each(["\\n", "#012"])("a command with a key written with %s reaches the AI without a key row", (brk) => {
+  const key = pemKey();
+  const command = `echo "${key.join(brk)}" > /tmp/k`;
+  for (const [name, row] of IMPORTERS) {
+    const e = row(command);
+    for (const sent of [
+      e.description,
+      promptDescription(e.description),
+      promptDescription(e.description, 300),
+    ])
+      expect(shownRows(masked(sent), key.slice(1, -1)), name).toEqual([]);
+  }
+});
+
+// #4263: the space form is known by its shape, so a cut that leaves fewer than 12 characters leaves them
+// readable. That is the most the AI can get: swept here at every position.
+it("a password stated after a space: no 12 characters of it reach the AI, wherever the cut lands", () => {
+  const value = [PASSWORD, "Qm4Rt6Yp"].join("");
+  for (const [name, row, limit] of IMPORTERS) {
+    for (let before = limit - value.length - 40; before <= limit + 5; before++) {
+      const e = row(`curl ${words(before - 5)} password ${value} ${words(80)}`);
+      for (const sent of [e.description, promptDescription(e.description)])
+        expect(leak(masked(sent), value, 12), `${name}, ${before}`).toBe("");
+    }
+  }
+});
+
+// #4276: PowerShell writes a line end as a backtick and "n" inside a double-quoted string.
+const windowsRow = (channel: string, id: number, data: Record<string, string>): Row =>
+  withId(
+    parseSiemExport(
+      JSON.stringify({
+        "@timestamp": "2024-06-01T10:00:00Z",
+        winlog: { channel, event_id: id, computer_name: "ws01", event_data: data },
+      }),
+      { minSeverity: "Info" },
+    ).events[0],
+  );
+const POWERSHELL: readonly (readonly [string, (script: string) => Row])[] = [
+  [
+    "Sysmon EID 1",
+    (c) =>
+      windowsRow("Microsoft-Windows-Sysmon/Operational", 1, {
+        Image: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        CommandLine: `powershell.exe -c ${c}`,
+        ProcessId: "4242",
+      }),
+  ],
+  [
+    "PowerShell 4104",
+    (c) => windowsRow("Microsoft-Windows-PowerShell/Operational", 4104, { ScriptBlockText: c }),
+  ],
+];
+
+describe.each(POWERSHELL)("a key written with PowerShell line ends in a %s row (#4276)", (_name, row) => {
+  it.each(["`n", "`r`n"])("joined by %j, cut or whole: the AI gets no key row", (brk) => {
+    for (const lines of [6, 25, 49]) {
+      const key = pemKey("RSA PRIVATE KEY", lines);
+      const { description } = row(`$k = "${key.join(brk)}"`);
+      for (const sent of [description, promptDescription(description), promptDescription(description, 300)])
+        expect(shownRows(masked(sent), key.slice(1, -1)), `${lines} lines`).toEqual([]);
+    }
+  });
+});

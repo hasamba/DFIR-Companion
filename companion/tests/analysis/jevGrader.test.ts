@@ -10,6 +10,7 @@ import {
 } from "../../src/analysis/ai/jev/jevGrader.js";
 import type { JevAnswer, JevBatchResult } from "../../src/analysis/ai/jev/jevClient.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { PASSWORD, leak, masked, words } from "./cutMaskingFixtures.js";
 
 function ev(id: string, over: Partial<ForensicEvent> = {}): ForensicEvent {
   return {
@@ -70,6 +71,33 @@ describe("renderRowForJev", () => {
   it("caps a huge message so one row cannot blow the batch budget", () => {
     const out = renderRowForJev(ev("a", { message: "x".repeat(50_000) }), (t) => t);
     expect(out.length).toBeLessThanOrEqual(2_000);
+  });
+});
+
+// #4267: the mark that tells the masker where a piped password is stands BEHIND it, so a cut at
+// character 700 before masking left the password readable.
+describe("the message cut and masking (#4267)", () => {
+  const PIPED: readonly (readonly [string, string])[] = [
+    ["chpasswd", `echo 'svc:${PASSWORD}' | chpasswd`],
+    ["passwd --stdin", `echo '${PASSWORD}' | passwd --stdin svc`],
+  ];
+
+  for (const [name, command] of PIPED) {
+    it(`shows nothing of a password piped into ${name}, wherever the cut falls`, () => {
+      const leaks: number[] = [];
+      for (let before = 700 - command.length - 2; before <= 700; before++) {
+        const e = ev("a", { message: `${words(before)} ${command} ${words(80)}` });
+        for (const render of [renderRowForJev, renderRowForToolingQuestion]) {
+          if (leak(render(e, masked), PASSWORD, 6)) leaks.push(before);
+        }
+      }
+      expect(leaks).toEqual([]);
+    });
+  }
+
+  it("leaves a long message with no secret as the plain cut", () => {
+    const message = words(1_000);
+    expect(renderRowForJev(ev("a", { message }), (t) => t)).toBe(`desc a | message=${message.slice(0, 700)}`);
   });
 });
 

@@ -8,6 +8,7 @@ import type { WatsonRoundContext, WatsonSpend } from "./roundContext.js";
 import type { Outcome } from "./roundOutcome.js";
 import type { WatsonCitationSets as CitationSets } from "./replySchema.js";
 import { WATSON_MAX_SUPER_SEARCHES, WATSON_TRANSCRIPT_BUDGET_CHARS } from "./toolMode.js";
+import { watsonKeyLines } from "./requestBuild.js";
 import { watsonToolsAddendum } from "./toolPrompt.js";
 import { watsonTools } from "./toolSpecs.js";
 import { emptyLoop, hopFallback, runBatch, sendStep, type LoopState, type StepEnv } from "./toolStep.js";
@@ -65,7 +66,7 @@ export class ToolModeFallback extends Error {
 /** The system prompt (with the tools addendum), user prompt and tool list of a tool-mode question. */
 export function toolRequestParts(
   i: Pick<ToolLoopInput, "base" | "head" | "reaction" | "ctx" | "cap">,
-): Pick<StepEnv, "system" | "userPrompt" | "cachePrefix" | "tools"> {
+): Pick<StepEnv, "system" | "userPrompt" | "cachePrefix" | "tools" | "promptKeyLines"> {
   const tools = watsonTools({
     super: !i.reaction && !!i.ctx.rawSearch,
     history: (i.base.historyTurns ?? 0) > 0,
@@ -74,9 +75,11 @@ export function toolRequestParts(
     i.cap,
     tools.map((t) => t.name),
   );
+  const input = i.head ? { ...i.base, pasteExcerpt: i.head } : i.base;
   return {
     system: `${getWatsonPrompt()}\n\n${addendum}`,
-    userPrompt: buildWatsonUserPrompt(i.head ? { ...i.base, pasteExcerpt: i.head } : i.base),
+    userPrompt: buildWatsonUserPrompt(input),
+    promptKeyLines: watsonKeyLines(input), // #4284
     cachePrefix: watsonCachePrefix(i.base), // #2658: the timeline, cached between sends and rounds
     tools,
   };

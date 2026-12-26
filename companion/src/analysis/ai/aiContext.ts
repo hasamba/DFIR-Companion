@@ -152,6 +152,8 @@ export async function callAiJson<T>(
         ...(options.promptEntities ? { promptEntities: options.promptEntities } : {}),
         ...(options.cachePrefix ? { cachePrefix: options.cachePrefix } : {}),
         ...(options.beforeSend ? { beforeSend: options.beforeSend } : {}),
+        ...(options.maskRows ? { maskRows: options.maskRows } : {}),
+        ...(options.maskKeyLines ? { maskKeyLines: options.maskKeyLines } : {}),
       },
       kind,
     );
@@ -192,6 +194,10 @@ export interface AiCallOptions {
   cachePrefix?: string;
   /** Run after masking and Presidio, immediately before the send; a throw stops the send. */
   beforeSend?: () => Promise<void>;
+  /** Raw rows the prompt holds: the gate reads them for key lines to hide (#4277), and sends none. */
+  maskRows?: readonly ForensicEvent[];
+  /** Key lines of the texts the prompt was cut from: the gate hides them (#4284). */
+  maskKeyLines?: readonly string[];
 }
 
 /** One SynthesisModelChoice per call, or undefined when the call keeps today's behaviour. */

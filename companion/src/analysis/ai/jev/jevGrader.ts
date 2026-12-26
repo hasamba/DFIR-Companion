@@ -1,3 +1,4 @@
+import { cutStart } from "../../cutMasked.js";
 import type { ForensicEvent, Severity } from "../../stateTypes.js";
 import type { JevBatchResult, JevQuestion } from "./jevClient.js";
 import {
@@ -328,7 +329,7 @@ function renderRow(e: ForensicEvent, mask: (text: string) => string, blindToColl
   if (e.parentName) parts.push(`parent=${e.parentName}`);
   if (e.commandLine) parts.push(`cmd=${e.commandLine}`);
   if (e.artifactName && !blindToCollector) parts.push(`artifact=${e.artifactName}`);
-  if (e.message) parts.push(`message=${e.message.slice(0, MESSAGE_MAX)}`);
+  if (e.message) parts.push(`message=${cutStart(e.message, MESSAGE_MAX)}`);
   return mask(parts.join(" | ")).slice(0, ROW_TEXT_MAX);
 }
 

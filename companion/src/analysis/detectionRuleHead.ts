@@ -2,6 +2,7 @@
 // and the mark-false-positive "find similar" scorer (falsePositiveSimilarity.ts).
 
 import { titleEnd, withoutMatchedRuleNotes } from "./matchedRuleNote.js";
+import type { SigmaMatchEntry } from "./sigmaMatchRecord.js";
 
 // Minimum length for an extracted rule header to be trusted (guards against a stray "[x] y: z").
 const DETECTION_MIN_HEAD = 10;
@@ -23,12 +24,16 @@ const DETECTION_MIN_HEAD = 10;
  * to an importer's rendering format, the same fragility that makes the login graph break silently when
  * mapWindows changes its description layout.
  */
-export function detectionRuleHead(description: string | undefined): string | null {
+export function detectionRuleHead(
+  description: string | undefined,
+  sigmaMatches?: readonly SigmaMatchEntry[],
+): string | null {
   // A joined row's rule notes are no part of its head, and their brackets are no "[Artifact]" (#4196).
   const desc = withoutMatchedRuleNotes(String(description ?? ""));
   if (!/\[[^\]]+\]/.test(desc)) return null; // needs the "[Artifact]" bracket
   if (!desc.includes(": ")) return null; // needs the "<Detector>: <RuleName>" separator
-  const cut = titleEnd(desc); // a Chainsaw rule name can hold " - " itself (#4249)
+  // A Chainsaw or bundled rule name can hold " - " itself (#4249, #4264).
+  const cut = titleEnd(desc, sigmaMatches);
   const head = (cut > 0 ? desc.slice(0, cut) : desc).trim();
   return head.length >= DETECTION_MIN_HEAD ? head : null;
 }

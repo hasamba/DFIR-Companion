@@ -22,7 +22,7 @@ export async function previewToolRequest(
   base: WatsonPromptInput,
   cap: number,
 ): Promise<WatsonReply> {
-  const { system, userPrompt, tools } = toolRequestParts({
+  const { system, userPrompt, tools, promptKeyLines } = toolRequestParts({
     ctx,
     base,
     head: undefined,
@@ -46,6 +46,7 @@ export async function previewToolRequest(
       tools,
       toolChoice: "auto",
       idSalt: "t0",
+      maskKeyLines: promptKeyLines,
       promptEntities: promptEntities(userPrompt, [...veloHostNames(base), ...roster.hosts], roster.users),
     },
     { pairs: [] },

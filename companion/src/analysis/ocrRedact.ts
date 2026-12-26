@@ -6,6 +6,8 @@ import { isSeaRuntime } from "../serverAssets.js";
 import { createAnonymizer } from "./anonymize.js";
 import type { AnonPolicy, KnownEntities, CustomEntity } from "./anonymize.js";
 import sharp from "sharp";
+import { findLineHits } from "./ocrRedactLines.js";
+import { SECRET_PLACEHOLDER } from "./anonSecrets.js";
 import {
   OCR_RECOGNIZE_TIMEOUT_MS,
   OCR_STARTUP_TIMEOUT_MS,
@@ -22,6 +24,8 @@ export interface OcrWord {
   text: string;
   bbox: { x: number; y: number; w: number; h: number };
   confidence: number; // 0–100
+  /** Which OCR line the word is on. Words with no line id are judged alone. */
+  line?: number;
 }
 
 /** Injectable OCR backend. Tests supply a mock; the real app uses TesseractOcrRunner. */
@@ -58,16 +62,33 @@ export interface OcrRedactResult {
   changed: boolean;
   /** Total words OCR read from the image (0 if OCR did not run, e.g. policy disabled). */
   wordCount: number;
-  /** The words that were boxed — sensitive matches with a usable bounding box. */
+  /** The words that were boxed — sensitive matches with a usable bounding box. A secret found by
+   *  its line or key block has the secret placeholder as its text. */
   redactions: OcrWord[];
   /** Entities the anonymizer tokenized out of the OCR'd text, with their category — fed back into
    *  the case's auto-discovery list. Never includes one-way secrets. */
   discovered: CustomEntity[];
 }
 
+const hasArea = (bbox: OcrWord["bbox"]) => bbox.w > 0 && bbox.h > 0;
+
+/** A box a little wider than OCR's: glyph edges stick out of it. Kept inside the image. */
+function padded(box: OcrWord["bbox"], image: { width?: number; height?: number }): OcrWord["bbox"] {
+  const pad = Math.ceil(box.h > 40 ? 6 : box.h / 4);
+  const x = Math.max(0, box.x - pad);
+  const y = Math.max(0, box.y - pad);
+  return {
+    x,
+    y,
+    w: Math.min(image.width ?? Infinity, box.x + box.w + pad) - x,
+    h: Math.min(image.height ?? Infinity, box.y + box.h + pad) - y,
+  };
+}
+
 /**
  * Return a copy of `imageBuffer` with opaque black rectangles composited over every
- * OCR word that the anonymizer would tokenize, plus what OCR saw (for logging). The
+ * OCR word that the anonymizer would tokenize, and over what only shows when words are read
+ * together (ocrRedactLines.ts), plus what OCR saw (for logging). The
  * returned `buffer` is the ORIGINAL buffer (same reference, no copy) when there is
  * nothing to redact — evidence-first invariant: the caller's original screenshot
  * buffer is never mutated.
@@ -93,27 +114,40 @@ export async function ocrRedactImage(
   if (words.length === 0) return unchanged(0);
 
   const anon = createAnonymizer(policy, known);
-  const matched = words.filter(
-    (w) => w.confidence >= confidenceThreshold && w.text.trim().length > 0 && anon.apply(w.text) !== w.text,
+  const alone = new Set(
+    words.filter(
+      (w) => w.confidence >= confidenceThreshold && w.text.trim().length > 0 && anon.apply(w.text) !== w.text,
+    ),
   );
+  // Unreadable size: no line is taken as wrapped at the edge, and nothing is clamped.
+  const image: { width?: number; height?: number } = await sharp(imageBuffer)
+    .metadata()
+    .catch(() => ({}));
+  const together = findLineHits(words, policy, known, image.width);
   // What the anonymizer tokenized out of this image — surfaced into the case's auto-discovery
   // list. Captured before the bbox filter so an entity is recorded even if it couldn't be drawn.
   const discovered = anon.discoveries();
   // A match with a zero-size bbox can't be drawn — exclude it from the boxes AND the count,
   // so `redactions` reflects exactly what was painted onto the image.
-  const redactions = matched.filter((w) => w.bbox.w > 0 && w.bbox.h > 0);
-  if (redactions.length === 0) {
+  const hit = words.filter((w) => (alone.has(w) || together.words.has(w)) && hasArea(w.bbox));
+  const redactions = hit.map((w) => (together.secrets.has(w) ? { ...w, text: SECRET_PLACEHOLDER } : w));
+  if (redactions.length === 0 && together.blocks.length === 0) {
     return { buffer: imageBuffer, changed: false, wordCount: words.length, redactions: [], discovered };
   }
 
-  const overlays = redactions.map((w) => ({
+  // What was found by reading words together is padded; a block, being many lines high, by the most.
+  const boxes = [
+    ...together.blocks.filter(hasArea).map((box) => padded(box, image)),
+    ...hit.map((w) => (together.words.has(w) ? padded(w.bbox, image) : w.bbox)),
+  ];
+  const overlays = boxes.map((box) => ({
     input: Buffer.from(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${w.bbox.w}" height="${w.bbox.h}">` +
-        `<rect width="${w.bbox.w}" height="${w.bbox.h}" fill="black"/>` +
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${box.w}" height="${box.h}">` +
+        `<rect width="${box.w}" height="${box.h}" fill="black"/>` +
         `</svg>`,
     ),
-    left: w.bbox.x,
-    top: w.bbox.y,
+    left: box.x,
+    top: box.y,
   }));
 
   const buffer = await sharp(imageBuffer).composite(overlays).toBuffer();
@@ -211,6 +245,7 @@ export class TesseractOcrRunner implements OcrRunner {
     let alreadyStopped = false;
     try {
       const { data } = await recognizeWithin(worker, imageBuffer, this.recognizeTimeoutMs, worker.crash);
+      const lines = new Map<string, number>(); // one id per OCR line, by the line's own box
       return ((data.words ?? []) as TesseractWord[]).map((w) => ({
         text: w.text.trim(),
         bbox: {
@@ -220,6 +255,7 @@ export class TesseractOcrRunner implements OcrRunner {
           h: w.bbox.y1 - w.bbox.y0,
         },
         confidence: w.confidence,
+        ...(w.line ? { line: lineId(lines, w.line.bbox) } : {}),
       }));
     } catch (e: unknown) {
       // recognizeWithin already terminated the worker; awaiting it again could wait on a dead thread
@@ -234,5 +270,20 @@ export class TesseractOcrRunner implements OcrRunner {
 interface TesseractWord {
   text: string;
   confidence: number;
-  bbox: { x0: number; y0: number; x1: number; y1: number };
+  bbox: TesseractBox;
+  line?: { bbox: TesseractBox };
+}
+
+interface TesseractBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+function lineId(lines: Map<string, number>, box: TesseractBox): number {
+  const key = `${box.x0},${box.y0},${box.x1},${box.y1}`;
+  const id = lines.get(key) ?? lines.size;
+  lines.set(key, id);
+  return id;
 }

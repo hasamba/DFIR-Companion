@@ -46,6 +46,7 @@ import {
 } from "./macosPersistence.js";
 import { configuredContext, resolveTarget, shown, type ResolvedTarget } from "./macosLaunchTarget.js";
 import { launchctlWords, targetFactWords } from "./macosLaunchFacts.js";
+import { cutFed } from "./aggKey.js";
 
 // Directories on macOS that any process can write, and nothing installed should run from.
 //
@@ -142,7 +143,7 @@ function factsFor(file: CollectedFile): MacFileFacts | undefined {
 
 function clip(s: string): string {
   const t = (s ?? "").replace(/\s+/g, " ").trim();
-  return t.length > EVIDENCE_MAX ? `${t.slice(0, EVIDENCE_MAX)}…` : t;
+  return t.length > EVIDENCE_MAX ? `${cutFed(t, EVIDENCE_MAX)}…` : t;
 }
 
 function hidden(path: string): boolean {

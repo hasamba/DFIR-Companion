@@ -188,7 +188,7 @@ function hayaTime(s: string): string {
 function stripPadding(v: string): string {
   return v.replace(/^ /, "").replace(/ $/, "");
 }
-function parseDetailCell(cell: string): Row {
+export function parseDetailCell(cell: string): Row {
   const out: Row = {};
   for (const part of cell.split("¦")) {
     const idx = part.indexOf(":");
@@ -226,6 +226,13 @@ const CMDLINE_KEYS = ["Cmdline", "CommandLine", "CmdLine"];
 const DST_IP_KEYS = ["TgtIP", "DstIP", "DestinationIp"];
 const DST_PORT_KEYS = ["TgtPort", "DstPort", "DestinationPort"];
 const PROTO_KEYS = ["Proto", "Protocol"];
+
+// The subject shows the first few rendered detail fields. The collector-deployment rules read the
+// same ones by NAME, uncut, never from the text: a command in it can imitate any field (#4268).
+const SHOWN_FIELDS = 6;
+export function hayabusaShownFields(pairs: [string, string][]): Record<string, string> {
+  return Object.fromEntries(pairs.slice(0, SHOWN_FIELDS).map(([k, v]) => [k.toLowerCase(), oneLine(v)]));
+}
 
 // The refusal a share record states about itself (#4174). Only a row Velociraptor wrote carries the
 // Windows record under `_Event`; a plain Hayabusa timeline has no audit mark, so it stays neutral.
@@ -302,7 +309,7 @@ function mapRecord(
 
   // A compact subject from the first few rendered detail fields.
   const subject = pairs
-    .slice(0, 6)
+    .slice(0, SHOWN_FIELDS)
     .map(([k, v]) => `${k}=${oneLine(v).slice(0, 120)}`)
     .join(" ");
   // titleSafe: a Sigma title such as "PUA - <tool> Execution" would otherwise be cut at its " - ",
@@ -368,6 +375,7 @@ function mapRecord(
     mitre,
     aggKey,
     sources: ["Hayabusa"],
+    hayabusaFields: hayabusaShownFields(pairs),
     // The `subject` above cuts every detail field at 120 characters, so a reassembled script block
     // would otherwise reach the analyst truncated to its first line. Carry the whole joined script
     // as the expandable full detail. Only consolidated fragments set this.

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TextApi } from "./dashboardApi.js";
 import { titleEnd } from "../../src/analysis/matchedRuleNote.js";
 import { loadDashboardModule } from "../helpers/dashboardModule.js";
+import { bundledRow, WEB_TEXT } from "../helpers/bundledSigmaRow.js";
 
 // public/js/dashboard-text.js — parsing, normalisation and shape-fingerprinting (#415).
 
@@ -94,6 +95,40 @@ describe("splitEventTitle", () => {
     for (const row of [plain, command, update])
       expect(t.splitEventTitle(row).title).toHaveLength(titleEnd(row));
     expect(t.splitEventTitle(update).title).toBe("Velociraptor [Windows.Sigma.Base] Sigma: Invented Rule");
+  });
+
+  // #4264: a row graded by a bundled Sigma rule. The row's match record says where the name ends.
+  it.each([
+    ["a dashed name", ["PUA - Invented Scanner"], "Sigma: PUA - Invented Scanner"],
+    [
+      "a dashed name with more rules",
+      ["CVE-0000-0001 - Invented Bypass - GET", "Invented Other"],
+      "Sigma: CVE-0000-0001 - Invented Bypass - GET (+1 more)",
+    ],
+    ["a plain name", ["Invented Rule"], "Sigma: Invented Rule"],
+    ["a name with markup", ["Invented <img src=x> - Rule"], "Sigma: Invented <img src=x> - Rule"],
+  ])("keeps the whole name of a bundled rule: %s", (_label, titles, head) => {
+    const { description, canonical } = bundledRow(titles);
+    const record = canonical?.producer?.sigmaMatches;
+    expect(t.splitEventTitle(description, record)).toEqual({ title: head, rest: WEB_TEXT });
+    expect(titleEnd(description, record)).toBe(head.length); // the server's copy of the rule
+  });
+
+  // Older cases have no record; a joined row can carry the record of a member whose text is not shown.
+  it.each([
+    ["no record", undefined],
+    ["an empty record", []],
+    ["no graded rule", [{ title: "PUA - Invented Scanner", graded: false }]],
+    ["a record of another row", [{ title: "PUA - Invented Other", graded: true }]],
+  ])("cuts as before with %s", (_label, record) => {
+    const { description } = bundledRow(["PUA - Invented Scanner"]);
+    expect(t.splitEventTitle(description, record).title).toBe("Sigma: PUA");
+    expect(titleEnd(description, record)).toBe("Sigma: PUA".length);
+  });
+
+  it("cuts as before when the record is not a list of rules", () => {
+    for (const bad of [null, "x", {}, [null], [{ graded: true }]])
+      expect(t.splitEventTitle("Boot - again", bad).title).toBe("Boot");
   });
 
   it("ends an AI Agent Forensics title at the file name; the bracketed notes go to details (#2924)", () => {

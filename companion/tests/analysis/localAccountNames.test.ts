@@ -29,6 +29,11 @@ describe("localAccountNames", () => {
     ["su", "(to root) ops1 on pts/0", "ops1", "root"],
     ["su", "FAILED SU (to root) ops1 on pts/0", "ops1", "root"],
     ["su", "FAILED su for root by ops1", "ops1", "root"],
+    // #4251: the successful switch and the tty line of an older `su`.
+    ["su", "Successful su for root by ops1", "ops1", "root"],
+    ["su", "+ /dev/pts/0 ops1:root", "ops1", "root"],
+    ["su", "- pts/1 ops1:root", "ops1", "root"],
+    ["su", "+ ??? ops1:root", "ops1", "root"],
   ])("%s: %s", (app, message, account, other?: string) => {
     const names = localAccountNames(app, message);
     expect(names?.account.text).toBe(account);
@@ -56,7 +61,7 @@ describe("localAccountNames", () => {
 
   it("gives nothing when no name has a number", () => {
     for (const [app, message] of [
-      ["sudo", `dana : ${COMMAND.replace("/usr/bin/id", "/bin/kill 100")}`],
+      ["sudo", `dana : ${COMMAND}`],
       ["useradd", "new user: name=dana, UID=1001, GID=1001, home=/srv/dana, shell=/bin/bash"],
       ["usermod", "add 'dana' to group 'sudo'"],
       ["passwd", "pam_unix(passwd:chauthtok): password changed for dana"],
@@ -72,7 +77,12 @@ describe("localAccountNames", () => {
     expect(target(`svc-01 : ${COMMAND} ; USER=svc-9`)).toBe("root");
     expect(target("svc-01 : PWD=/ ; USER=root ; ENV=A= ; USER=svc-9 ; COMMAND=/bin/x")).toBe("root");
     expect(target("svc-01 : PWD=/a ; USER=svc-9 ; USER=root ; COMMAND=/bin/x")).toBe("root");
-    expect(localAccountNames("sudo", `dana : ${COMMAND} ; USER=svc-9`)).toBeNull();
+    // After COMMAND= it is the command, which counts as such and names no account.
+    expect(localAccountNames("sudo", `dana : ${COMMAND} ; USER=svc-9`)).toMatchObject({
+      account: { text: "dana" },
+      other: "root",
+      command: { text: "/usr/bin/id ; USER=svc-9" },
+    });
   });
 
   it("gives nothing for the same text from another program", () => {
@@ -106,5 +116,31 @@ describe("localAccountNames", () => {
     const start = performance.now();
     for (const [app, message] of lines) signInNames(app, message);
     expect(performance.now() - start).toBeLessThan(1000);
+  });
+});
+
+// #4251: the command of a `sudo` line, when it has a number.
+describe("localAccountNames: sudo commands", () => {
+  const sudo = (account: string, rest: string) => `${account} : TTY=pts/1 ; PWD=/srv/7 ; USER=root ; ${rest}`;
+
+  it("returns a command with a number, also when no name has one", () => {
+    const message = sudo("dana", "COMMAND=/usr/bin/ssh 10.0.0.1");
+    expect(localAccountNames("sudo", message)).toMatchObject({
+      account: { text: "dana" },
+      other: "root",
+      command: { text: "/usr/bin/ssh 10.0.0.1", before: message.slice(0, message.indexOf("/usr/bin")) },
+    });
+  });
+
+  it("keeps the environment that the user set in the command", () => {
+    const names = localAccountNames("sudo", sudo("dana", "ENV=A=1 ; COMMAND=/usr/bin/id"));
+    expect(names?.command?.text).toBe("ENV=A=1 ; COMMAND=/usr/bin/id");
+  });
+
+  it("gives no command without a number, and reads nothing for another program", () => {
+    expect(localAccountNames("sudo", sudo("svc-01", "COMMAND=/usr/bin/id"))?.command).toBeUndefined();
+    expect(localAccountNames("sudo", sudo("dana", "COMMAND=/usr/bin/id"))).toBeNull();
+    for (const message of ["Successful su for svc-01 by root", "+ pts/0 svc-01:root"])
+      expect(localAccountNames("backup", message), message).toBeNull();
   });
 });

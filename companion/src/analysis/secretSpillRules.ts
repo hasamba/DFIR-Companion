@@ -51,6 +51,10 @@ const MASKED = /\*{3,}|x{6,}|•{3,}|\[?\bREDACTED\b\]?|<[A-Z_]{3,}>|\.{5,}/i;
 // column-padding both look like that, and neither is a secret.
 const DEGENERATE = /^(.)\1+$/;
 
+// A port followed by a property (`1433;database=…;user=name@server`) is what the address rule reads as
+// a password in a SQL Server string, up to the at-sign of the user name (#4263).
+const PORT_AND_PROPERTIES = /^\d{1,5};/;
+
 // A database address with a variable or a template name where the password goes (`$DB_PASSWORD`,
 // `${DB_PASSWORD}`, `%DB_PASSWORD%`, `{{password}}`) exposes nothing (#4236). Case-sensitive on purpose:
 // a mixed-case value after a bare `$` (`$ecretPass1`) is a password.
@@ -112,6 +116,15 @@ export const SECRET_SPILL_RULES: SecretSpillRule[] = [
     re: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb|rediss?|amqps?|mssql|sqlserver|jdbc:[a-z]+|ftps?|sftp)(?:\+[a-z0-9]{1,20})?:\/\/[^\s:/@]*:([^\s:/@]{4,})@/i,
   },
 
+  // SQL Server takes its password as a property after the address: `;user=a@b;password=…` behind the
+  // port of a JDBC address (#4263). Both repeats are bounded: unbounded, the scan was slow on repeated
+  // input.
+  {
+    family: "db_uri",
+    changing: true,
+    re: /\bsqlserver(?:\+[a-z0-9]{1,20})?:\/\/[^\s;"'@]+(?:;[^\s;"']{0,200}){0,20}?;password=([^\s;"']{4,})/i,
+  },
+
   // ───────────── Generic assigned secrets ─────────────
   // The catch-all, and the only rule that is not anchored on a vendor literal — so it is the most
   // constrained. A credential NOUN, then an assignment (`=`/`:`) or a single space, then 12+ chars
@@ -119,12 +132,57 @@ export const SECRET_SPILL_RULES: SecretSpillRule[] = [
   // is what separates `shared secret EvidenceForgeFake-wPndDbHjZm!` (flagged) from
   // `password authentication failed` and `Starting Secret Service daemon` (not flagged) — ordinary
   // English words following the noun are single-case and carry no digits or symbols.
+  // The value class holds `&`, so that a password with one stays whole; `ownValue` below takes off
+  // the parameters behind a value in a web address or a form body before it is judged (#4272).
   {
     family: "password_generic",
     changing: true,
     re: /\b(?:pass(?:word|wd|phrase)?|pwd|secret|api[_-]?key|api[_-]?token|auth[_-]?token|access[_-]?token|bearer)\b["']?\s*[=:]?\s*["']?([A-Za-z0-9][A-Za-z0-9!@#$%^&*()_+=.,\/~-]{11,})/i,
   },
 ];
+
+/**
+ * Where the next parameter of a form body starts. The name must look like one, so that the `&` of a
+ * password is not read as a separator; `==` is padding at the end of a value, not an assignment.
+ */
+const NEXT_PARAMETER = /&(?=[A-Za-z_][A-Za-z0-9_.%-]{0,63}=(?!=))/;
+/** What stands before a parameter of a query string, where every `&` ends the value. */
+const QUERY_BEFORE = /(?:[?&]|&amp;)$/;
+
+/**
+ * The part of a generic match that is the secret itself. Without this the parameters behind it add
+ * length, case and symbols, and a password passes or fails by its position (#4272). A quoted value
+ * is whole. `at` is where the noun starts, `match` ends with `value`.
+ */
+function ownValue(text: string, at: number, match: string, value: string): string {
+  const quote = match.charAt(match.length - value.length - 1);
+  if (quote === '"' || quote === "'") return value;
+  const inQuery = QUERY_BEFORE.test(text.slice(Math.max(0, at - 5), at));
+  const end = inQuery ? value.indexOf("&") : value.search(NEXT_PARAMETER);
+  return end < 0 ? value : value.slice(0, end);
+}
+
+// PowerShell reads an unquoted Verb-Noun word after `$name =` as a command to run, so the variable is
+// filled from it and the line holds no secret (#4276). Elsewhere such a word can be the value.
+const POWERSHELL_VERBS =
+  "Add|Clear|Close|Convert|ConvertFrom|ConvertTo|Copy|Enter|Exit|Export|Find|Format|Get|Grant|Import|" +
+  "Initialize|Invoke|Join|Move|New|Open|Out|Protect|Read|Receive|Register|Remove|Request|Resolve|" +
+  "Search|Select|Send|Set|Split|Start|Test|Unlock|Unprotect|Update|Wait|Write";
+const COMMAND_NAME = new RegExp(`^(?:${POWERSHELL_VERBS})-[A-Z][A-Za-z]*\\)*$`);
+const VARIABLE_BEFORE = /\$\{?(?:(?:env|script|global|local|private|using):)?$/i;
+const UNQUOTED_ASSIGNMENT = /^[A-Za-z_-]+\}?\s*=\s*$/;
+// ConvertTo-SecureString with the password written out, after any switches. In double quotes a value
+// that starts with `$` is a variable. A command line can escape the quote (`\"`).
+const LITERAL_ARGUMENT = /^(?:\s+-[A-Za-z]+)*\s+\\{0,8}(?:'[^'\r\n]|"(?![$"])[^\r\n])/;
+
+/** Whether a generic match is a PowerShell variable filled by a command, and not by a value. */
+function namesACommand(text: string, at: number, match: string, value: string): boolean {
+  if (!COMMAND_NAME.test(value)) return false;
+  if (!UNQUOTED_ASSIGNMENT.test(match.slice(0, match.length - value.length))) return false;
+  if (!VARIABLE_BEFORE.test(text.slice(Math.max(0, at - 10), at))) return false;
+  const end = at + match.length;
+  return value !== "ConvertTo-SecureString" || !LITERAL_ARGUMENT.test(text.slice(end, end + 200));
+}
 
 // The real occurrences, in order. Each is inspected, until the caller stops or the text ends. A
 // masked-shaped occurrence — `AKIAXXXX…` (a vendor's own masked example), `password=****…` — is
@@ -139,9 +197,11 @@ export function* realOccurrences(rule: SecretSpillRule, text: string): Generator
   for (let m = re.exec(text); m; m = re.exec(text)) {
     // Masking is judged on the secret-bearing VALUE (the capture group where a rule has one), not
     // the whole match: a redacted username beside a real password is still a spill. The generic
-    // rule's value must also clear the key-material gate.
-    const material = m[1] ?? m[0];
-    if (exposes(rule.family, material)) {
+    // rule's value, on its own, must also clear the key-material gate.
+    const material =
+      rule.family === "password_generic" ? ownValue(text, m.index, m[0], m[1]) : (m[1] ?? m[0]);
+    const called = rule.family === "password_generic" && namesACommand(text, m.index, m[0], m[1]);
+    if (!called && exposes(rule.family, material)) {
       yield m[0];
       continue;
     }
@@ -159,7 +219,8 @@ const keyId = (value: string): string => createHash("sha256").update(value).dige
 /** Whether a matched value is a secret in clear, and not a masked one or a name in its place. */
 function exposes(family: string, value: string): boolean {
   if (family === "password_generic") return looksLikeKeyMaterial(value);
-  return !MASKED.test(value) && !(family === "db_uri" && VARIABLE_NAME.test(value));
+  if (family === "db_uri" && (VARIABLE_NAME.test(value) || PORT_AND_PROPERTIES.test(value))) return false;
+  return !MASKED.test(value);
 }
 
 // Extra gate for the generic rule only: the captured value must look like key material rather than

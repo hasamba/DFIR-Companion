@@ -14,6 +14,8 @@
 // part keeps its first, longest reading, so it must not end in an open repeat that can swallow the next
 // part (`A\S+[^\n]*B`). tradecraftRules.test.ts compares both forms of every rule in that table.
 
+import { OneCommandRegExp } from "./oneCommand.js";
+
 /** What a caller needs of a pattern: does it occur in this text? */
 export interface TextMatcher {
   test(text: string): boolean;
@@ -78,6 +80,8 @@ function topLevelAlternatives(source: string): Alternative[] {
  * has no open run at the top level. Throws, at load, for a pattern it cannot convert safely.
  */
 export function onePassRegex(re: RegExp): TextMatcher {
+  // Already one pass, and a rebuild from `.source` would lose its one-command scope.
+  if (re instanceof OneCommandRegExp) return re;
   const alternatives = topLevelAlternatives(re.source);
   if (alternatives.every(({ runs }) => runs.length === 0)) return re;
   if (/[^imu]/.test(re.flags)) throw new Error(`onePassRegex: a flag other than i, m or u in ${re}`);

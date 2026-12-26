@@ -52,7 +52,7 @@ function sameText(a: string | undefined, b: string | undefined): boolean {
 // The "<Tool> [Artifact]: <Rule> — <matched value>" head of a detection description, lowercased —
 // e.g. "Phishing Hosting — drive.google.com". Host suffix and " - URL: …" details are cut off.
 function ruleHead(e: ForensicEvent): string | null {
-  return detectionRuleHead(e.description)?.toLowerCase() ?? null;
+  return detectionRuleHead(e.description, e.canonical?.producer?.sigmaMatches)?.toLowerCase() ?? null;
 }
 
 function hashSignal(anchor: ForensicEvent, c: ForensicEvent): Scored | null {

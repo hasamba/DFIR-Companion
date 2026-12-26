@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Severity } from "./stateTypes.js";
 import { tradecraftSignal } from "./tradecraftRules.js";
+import { privateKeySignal } from "./privateKeyText.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
 import { reconTechniques } from "./reconTechniques.js";
 import { escapeControlChars } from "./webRequestDecode.js";
@@ -322,6 +323,7 @@ export function decodeSsmCall(
         if (tc) for (const t of tc.mitre) if (!mitre.includes(t)) mitre.push(t);
         const spill = secretSpillSignal(cmd);
         if (spill) for (const t of spill.mitre) if (!mitre.includes(t)) mitre.push(t);
+        for (const t of privateKeySignal(cmd)?.mitre ?? []) if (!mitre.includes(t)) mitre.push(t);
         for (const t of reconTechniques("", cmd)) if (!mitre.includes(t)) mitre.push(t);
       }
       commandLine = joined.slice(0, COMMAND_LINE_MAX);

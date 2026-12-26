@@ -63,6 +63,8 @@ export interface ReviewCoverage {
 export interface ReviewRows {
   readonly state: InvestigationState;
   readonly candidates: ForensicEvent[];
+  /** Every row read, the set-aside ones too: the masker finds key lines in them (#4277). */
+  readonly read: readonly ForensicEvent[];
   readonly coverage: ReviewCoverage;
 }
 
@@ -135,7 +137,7 @@ export async function selectReviewRows(
     cap: capForWire,
     readAll,
   };
-  return { state, candidates, coverage };
+  return { state, candidates, read, coverage };
 }
 
 /**

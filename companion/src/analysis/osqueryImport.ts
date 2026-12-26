@@ -12,11 +12,16 @@
 // the shared tradecraft grader (process_events / process rows carry `cmdline`). Each row's structured
 // columns become IOCs (path/hash → file/hash, remote address → ip, cmdline → scraped indicators) and
 // the query's own `unixTime` is the event time. A shell history row is a line somebody typed: it is
-// graded like a history file and uses its own time when the shell kept one (#4242). Tagged osquery.
+// graded like a history file and uses its own time when the shell kept one (#4242). An audit event row
+// and a sign-in row use their own time too, and a remote shell is High in every command row (#4262).
+// Tagged osquery.
 
-import { boundedAggKey, boundedTextTo } from "./aggKey.js";
+import { boundedAggKey, boundedDescription, cutFed } from "./aggKey.js";
+import { heredocFollower } from "./anonSecretHeredoc.js";
 import { foldRunNumbers } from "./auditCommandRules.js";
-import { epochToIso, shellHistoryGrade } from "./bashHistoryImport.js";
+import { withLoggedSecret } from "./loggedSecrets.js";
+import { epochToIso, isHistoryTimeLine, shellHistoryGrade, typedCommand } from "./bashHistoryImport.js";
+import { isRemoteShell } from "./linuxPayload.js";
 import type { LabelAddress } from "./canonicalLabelAddresses.js";
 import type { Severity } from "./stateTypes.js";
 import {
@@ -93,6 +98,8 @@ const SUMMARY_KEYS = [
   "key",
   "value",
 ];
+// A sign-in row is told apart by who, on which terminal and from where.
+const SIGN_IN_KEYS = ["username", "user", "tty", "host", "pid"];
 
 // `onKey` hears which key supplied the time (#1736) — the key name, never the value.
 function timeOf(rec: Row, onKey?: (key: string) => void): string {
@@ -132,21 +139,82 @@ function foldColumn(key: string, value: string): string {
   return RUN_NUMBER_KEYS.has(key) ? foldRunNumbers(value) : value;
 }
 
-// A shell history row's `time`: an epoch, or 0 when the shell kept none.
-const TYPED_TIME_RE = /^(?:0|\d{9,13})$/;
+// A row's own `time`: an epoch, or 0 when a shell kept none.
+const EPOCH_RE = /^(?:0|\d{9,13})$/;
 
 /** True for a row whose `command` was typed. The columns decide: the operator chooses the query name. */
 function isTypedLine(cols: Row): boolean {
   if (firstCol(cols, CMD_KEYS) || !firstCol(cols, ["command"])) return false;
-  return firstCol(cols, ["history_file"]) !== "" || TYPED_TIME_RE.test(firstCol(cols, ["time"]));
+  return firstCol(cols, ["history_file"]) !== "" || EPOCH_RE.test(firstCol(cols, ["time"]));
 }
 
-/** When the line was typed, else the query time. A removed row says when the line left the file. */
-function typedTime(cols: Row, action: string, queryTime: string): string {
+type Documents = Map<string, ReturnType<typeof heredocFollower>>;
+
+/**
+ * The label of a typed line that a here-document gives to chpasswd, or "" (#4290). Rows are read in the
+ * order of the export; each computer, query, action, history file and account is followed apart. A
+ * snapshot row carries the time of its run, so that one run does not continue into the next.
+ */
+function historyInput(documents: Documents, origin: readonly string[], cols: Row): string {
+  // First, so that an ordinary row of a large export costs one look at one column.
+  if (!documents.size && !str(getCI(cols, "command")).includes("chpasswd")) return "";
+  if (!isTypedLine(cols)) return "";
+  const command = typedCommand(oneLine(firstCol(cols, ["command"])));
+  if (isHistoryTimeLine(command)) return "";
+  const key = [...origin, ...["history_file", "uid", "username"].map((k) => firstCol(cols, [k]))].join("\n");
+  const follow = documents.get(key) ?? heredocFollower();
+  documents.set(key, follow);
+  return follow(command);
+}
+
+// The two checks below ask whether a column is there, not what it holds: a logout entry has no name,
+// and one query must not split its rows between two clocks.
+const hasColumn = (cols: Row, keys: string[]): boolean => keys.some((k) => getCI(cols, k) !== undefined);
+
+/** A row of an audit event table (process_events, socket_events, user_events, process_file_events). */
+function isAuditEvent(cols: Row): boolean {
+  return hasColumn(cols, ["time"]) && hasColumn(cols, ["auid", "uptime"]);
+}
+
+/** A row of `last` or `logged_in_users`. Joined with a command line, `time` is not the process start. */
+function isSignIn(cols: Row): boolean {
+  return (
+    hasColumn(cols, ["time"]) &&
+    hasColumn(cols, ["tty"]) &&
+    hasColumn(cols, ["username", "user"]) &&
+    !hasColumn(cols, CMD_KEYS)
+  );
+}
+
+/** The row's own time, else the query time. A removed row says when the entry left the table. */
+function ownTime(cols: Row, action: string, queryTime: string): string {
   const time = firstCol(cols, ["time"]);
-  if (action === "removed" || time === "0" || !TYPED_TIME_RE.test(time)) return queryTime;
+  if (action === "removed" || time === "0" || !EPOCH_RE.test(time)) return queryTime;
   const own = epochToIso(time);
   return !own || Date.parse(own) > Date.parse(queryTime) ? queryTime : own;
+}
+
+/**
+ * A labelled command stands last, because the AI mask hides it up to " @ " and the account must stay. It
+ * takes the room the row has left, so that a password line is shown whole and needs no second copy (#4290).
+ */
+function showLabelled(parts: string[], command: string, room: number): void {
+  const at = parts.findIndex((p) => p.startsWith("command="));
+  if (at < 0) return;
+  const [part] = parts.splice(at, 1);
+  const label = part.slice(0, part.length - boundedDescription(command, SHOWN_MAX).length);
+  const others = [...parts, label].join(", ").length + " — ".length;
+  parts.push(`${label}${boundedDescription(command, Math.max(SHOWN_MAX, room - others))}`);
+}
+
+/**
+ * The full command, only when the row cannot show it: on a short row it would change the identity of rows
+ * already stored. A labelled copy keeps its label, which the AI mask needs (#4290).
+ */
+function storedCommand(cmd: string, inputOf: string, description: string): Partial<MappedEvent> {
+  const line = oneLine(cmd);
+  const shown = inputOf ? description.includes(`${inputOf}${line}`) : line.length <= SHOWN_MAX;
+  return shown ? {} : { commandLine: `${inputOf}${cmd}` };
 }
 
 // Map ONE result row (a `columns` object or one element of a `snapshot`) to a forensic event.
@@ -157,6 +225,7 @@ function mapRow(
   ts: string,
   cols: Row,
   sink: Map<string, SiemIoc>,
+  inputOf: string,
 ): MappedEvent {
   const path = firstCol(cols, PATH_KEYS);
   const recorded = firstCol(cols, CMD_KEYS);
@@ -165,6 +234,7 @@ function mapRow(
   const cmd = recorded || firstCol(cols, ["command"]);
   const image = path || baseName(recorded.split(/\s+/)[0] || "");
   const typed = isTypedLine(cols);
+  const signIn = isSignIn(cols);
 
   let severity: Severity = "Info";
   const mitre: string[] = [];
@@ -186,6 +256,10 @@ function mapRow(
       const grade = shellHistoryGrade(cmd);
       severity = worst(severity, grade.severity);
       for (const t of grade.mitre) if (!mitre.includes(t)) mitre.push(t);
+    }
+    if (isRemoteShell(cmd)) {
+      severity = worst(severity, "High");
+      for (const t of ["T1059.004", "T1071"]) if (!mitre.includes(t)) mitre.push(t);
     }
     textIocs(cmd, sink);
   }
@@ -217,22 +291,25 @@ function mapRow(
   // ignored (#4194). The whole value is compared, and the shown text of a long one ends in its digest:
   // correlation joins two rows of one time and host that read the same (#4216).
   const keyParts: string[] = [];
-  for (const k of SUMMARY_KEYS) {
+  for (const k of signIn ? SIGN_IN_KEYS : SUMMARY_KEYS) {
     const v = str(getCI(cols, k)).trim();
     if (v && v !== "-") {
       const whole = oneLine(v);
-      parts.push(`${k}=${boundedTextTo(whole, SHOWN_MAX)}`);
+      // The label stands outside the cut of the command (#4290).
+      parts.push(`${k}=${k === "command" ? inputOf : ""}${boundedDescription(whole, SHOWN_MAX)}`);
       keyParts.push(`${k}=${foldColumn(k, whole)}`);
     }
     if (parts.length >= 5) break;
   }
-  let description = `osquery ${name}${action ? ` [${action}]` : ""}`;
+  const head = `osquery ${name}${action ? ` [${action}]` : ""}`;
+  const tail = host ? ` @ ${host}` : "";
+  if (inputOf) showLabelled(parts, oneLine(cmd), 600 + inputOf.length - head.length - tail.length);
+  let description = head;
   if (parts.length) description += ` — ${parts.join(", ")}`;
-  if (host) description += ` @ ${host}`;
-  description = description.slice(0, 600);
+  description = cutFed(description + tail, 600 + inputOf.length);
 
-  return {
-    timestamp: typed ? typedTime(cols, action, ts) : ts,
+  const row: MappedEvent = {
+    timestamp: typed || signIn || isAuditEvent(cols) ? ownTime(cols, action, ts) : ts,
     description,
     severity,
     mitre,
@@ -242,10 +319,10 @@ function mapRow(
     ...(host ? { asset: host } : {}),
     ...(path && /[\\/]/.test(path) ? { path } : {}),
     ...(procName ? { processName: procName } : {}),
-    // Only when the row cannot show it: on a short row it would change the identity of rows already stored.
-    ...(oneLine(cmd).length > SHOWN_MAX ? { commandLine: cmd } : {}),
+    ...storedCommand(cmd, inputOf, description),
     ...(pid !== undefined ? { pid } : {}),
   };
+  return withLoggedSecret(row, cmd); // a secret in the command (#4263)
 }
 
 export function parseOsqueryLog(text: string, opts: OsqueryImportOptions = {}): OsqueryParseResult {
@@ -258,6 +335,7 @@ export function parseOsqueryLog(text: string, opts: OsqueryImportOptions = {}): 
 
   const iocSink = new Map<string, SiemIoc>();
   const mapped: MappedEvent[] = [];
+  const documents: Documents = new Map();
   for (const rec of records) {
     const name = str(getCI(rec, "name"));
     const columns = getCI(rec, "columns");
@@ -275,17 +353,21 @@ export function parseOsqueryLog(text: string, opts: OsqueryImportOptions = {}): 
     const ts = timeOf(rec, (k) => opts.debug?.field("timestamp", k));
 
     if (isObject(columns)) {
-      mapped.push(mapRow(name, host, action, ts, columns, iocSink));
+      const origin = [host, name, action, action === "snapshot" ? ts : ""];
+      const inputOf = historyInput(documents, origin, columns);
+      mapped.push(mapRow(name, host, action, ts, columns, iocSink, inputOf));
     } else if (Array.isArray(snapshot)) {
       let n = 0;
       let seen = 0;
+      const inSnapshot: Documents = new Map(); // each snapshot starts its histories again
       for (const row of snapshot) {
         seen++;
         if (!isObject(row)) {
           opts.debug?.skipped("not_an_object");
           continue;
         }
-        mapped.push(mapRow(name, host, action || "snapshot", ts, row, iocSink));
+        const inputOf = historyInput(inSnapshot, [], row);
+        mapped.push(mapRow(name, host, action || "snapshot", ts, row, iocSink, inputOf));
         if (++n >= MAX_SNAPSHOT_ROWS) break;
       }
       // Rows past the per-snapshot bound are never read (#1736).

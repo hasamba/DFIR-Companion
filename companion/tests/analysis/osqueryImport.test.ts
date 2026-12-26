@@ -5,6 +5,7 @@ import { detectImportKind } from "../../src/analysis/importDetect.js";
 import { correlateEvents } from "../../src/analysis/correlate.js";
 import type { SiemEvent } from "../../src/analysis/siemImport.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { leak, masked } from "./cutMaskingFixtures.js";
 
 function line(over: object): object {
   return {
@@ -436,5 +437,110 @@ describe("detectImportKind — routes osquery result logs", () => {
       snapshot: [{ a: "1" }],
     };
     expect(detectImportKind("snap.log", ndjson(snap))).toBe("osquery");
+  });
+});
+
+// #4290: the lines a here-document gives to chpasswd, collected one row per line.
+describe("a chpasswd here-document in osquery shell history (#4290)", () => {
+  const PW = ["Zk9!", "osq", "Qx7+", "Lm4vTr2"].join("");
+  const LABEL = "[input of chpasswd <<EOF] ";
+  const ENTRY = `svc:${PW}`;
+  const HOST = "h1.example";
+  const homeFile = (user: string, file: string) => ["", "home", user, file].join("/");
+  const columns = (
+    command: string,
+    username = "demo",
+    history_file = homeFile(username, ".bash_history"),
+  ) => ({
+    command,
+    username,
+    history_file,
+    uid: username === "demo" ? "1000" : "1001",
+    time: "0",
+  });
+  const typed = (cols: object, over: object = {}) => ({
+    name: "shell_history",
+    hostIdentifier: HOST,
+    unixTime: 1772000000,
+    action: "added",
+    columns: cols,
+    ...over,
+  });
+  const parse = (...records: object[]) => parseOsqueryLog(ndjson(...records)).events;
+  const rows = (...commands: string[]) => commands.map((c) => typed(columns(c)));
+  const labelled = (...records: object[]) =>
+    parse(...records).filter((e) => e.description.includes("[input of"));
+
+  it("labels the password row and keeps the account readable to the AI", () => {
+    const [hit] = labelled(...rows("chpasswd <<EOF", ENTRY, "EOF", "id -u"));
+    expect(hit.description).toContain(`command=${LABEL}${ENTRY} @ ${HOST}`);
+    const sent = masked(hit.description);
+    expect(leak(sent, PW)).toBe("");
+    expect(sent).toContain("username=");
+    expect(sent).toContain(`command=${LABEL}svc:[REDACTED_SECRET] @ `);
+  });
+
+  it("changes nothing but the text of the password row", () => {
+    const before = parse(...rows(ENTRY, "EOF"));
+    const after = parse(...rows("chpasswd <<EOF", ENTRY, "EOF"));
+    const a = after.find((e) => e.description.includes(ENTRY))!;
+    const b = before.find((e) => e.description.includes(ENTRY))!;
+    expect({ ...a, description: "" }).toEqual({ ...b, description: "" });
+    expect(a.description).toContain(`username=demo, uid=1000, command=${LABEL}${ENTRY}`);
+    expect(b.description).toContain(`command=${ENTRY}, username=demo, uid=1000`);
+    expect(after.filter((e) => e.description.includes(" EOF,"))).toEqual(
+      before.filter((e) => e.description.includes(" EOF,")),
+    );
+  });
+
+  it("keeps accounts, computers, history files and removed rows apart", () => {
+    const hits = labelled(
+      typed(columns("chpasswd <<EOF")),
+      typed(columns("note:a", "ops")),
+      typed(columns("note:b"), { hostIdentifier: "h2.example" }),
+      typed(columns("note:c", "demo", homeFile("demo", ".zsh_history"))),
+      typed(columns("note:d"), { action: "removed" }),
+      typed(columns("note:e"), { name: "other_history" }),
+      typed(columns("#1772000000")),
+      typed(columns(ENTRY), { unixTime: 1772000060 }),
+    );
+    expect(hits).toHaveLength(1);
+    expect(hits[0].description).toContain(ENTRY);
+  });
+
+  it("follows the rows of one snapshot, and not into the next one", () => {
+    const snapshot = (...commands: string[]) => ({
+      name: "shell_history",
+      hostIdentifier: HOST,
+      unixTime: 1772000000,
+      action: "snapshot",
+      snapshot: commands.map((c) => columns(c)),
+    });
+    expect(labelled(snapshot("chpasswd <<EOF", ENTRY, "EOF"))).toHaveLength(1);
+    expect(labelled(snapshot("chpasswd <<EOF"), snapshot("note:x"))).toEqual([]);
+  });
+
+  it("does not carry a here-document between snapshot event rows of two runs", () => {
+    const at = (command: string, unixTime: number) =>
+      typed(columns(command), { action: "snapshot", unixTime });
+    expect(labelled(at("chpasswd <<EOF", 1772000000), at(ENTRY, 1772000000))).toHaveLength(1);
+    expect(labelled(at("chpasswd <<EOF", 1772000000), at("note:x", 1772000060))).toEqual([]);
+  });
+
+  it("labels nothing when the rows are out of order, or on crontab rows", () => {
+    const doc = ["chpasswd <<EOF", ENTRY, "EOF"];
+    expect(labelled(...rows(...[...doc].reverse()))).toEqual([]);
+    expect(labelled(...rows(ENTRY, "EOF"))).toEqual([]);
+    expect(labelled(...rows("chpasswd <<EOF", "ls -la", "note:x"))).toEqual([]);
+    const cron = (command: string) => typed({ command, path: "/etc/crontab" }, { name: "crontab" });
+    expect(labelled(...doc.map(cron))).toEqual([]);
+  });
+
+  it("labels a long line outside its cut", () => {
+    const long = `svc:${PW}${"a".repeat(700)}`;
+    const [hit] = labelled(...rows("chpasswd <<EOF", long));
+    expect(hit.description).toContain(`command=${LABEL}svc:`);
+    expect(hit.commandLine).toBe(`${LABEL}${long}`);
+    expect(leak(masked(hit.description), PW)).toBe("");
   });
 });

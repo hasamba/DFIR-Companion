@@ -10,7 +10,8 @@
 // download-and-execute, credential access, log/history tampering, lateral SSH). IPs / URLs /
 // domains in the command line become IOCs. Reuses siemImport's aggregation + IOC sink.
 
-import { boundedAggKey, boundedTextTo } from "./aggKey.js";
+import { boundedAggKey, boundedDescription } from "./aggKey.js";
+import { heredocInput } from "./anonSecretHeredoc.js";
 import {
   addIoc,
   aggregateEvents,
@@ -25,9 +26,12 @@ import {
 } from "./siemImport.js";
 import { recordMappedAggregation } from "./siemImportDebug.js";
 import type { Severity } from "./stateTypes.js";
-import { reconTechniques } from "./reconTechniques.js";
+import { reconTechniques, webUploadPattern } from "./reconTechniques.js";
+import { isRemoteShell } from "./linuxPayload.js";
+import { OneCommandRegExp } from "./oneCommand.js";
+import { onePassRegex } from "./onePassRegex.js";
 import { trimSentencePunctuation } from "../ingest/textUriTrim.js";
-import { secretSpillSignal } from "./secretSpillRules.js";
+import { loggedSecretSignal } from "./loggedSecrets.js";
 import { tradecraftSignal } from "./tradecraftRules.js";
 import { psHistoryGrade } from "./psConsoleHistory.js";
 
@@ -126,13 +130,21 @@ interface CmdRule {
   mitre: string[];
 }
 
+const NC_EXEC = /\bnc(?:at)?\b[^\n]*\s-[a-z]*e\b/i;
+
 // Conservative, tradecraft-focused. Ordered worst-first; the FIRST match wins. Benign admin /
 // recon commands intentionally match nothing → they stay Info (a shell history is mostly noise;
 // flagging every `id`/`who`/`ip addr` would bury the real signal).
 const CMD_RULES: CmdRule[] = [
   // Reverse / bind shells + remote code exec into a shell.
   {
-    re: /\b(?:ba)?sh\s+-[a-z]*i\b.*(?:>&|\d>&)\s*\/dev\/(?:tcp|udp)\/|\/dev\/(?:tcp|udp)\/\d|\bnc(?:at)?\b[^\n]*\s-[a-z]*e\b|mkfifo\b[^\n]*\bnc\b|socat\b[^\n]*exec|python[0-9.]*\s+-c\s+['"][^'"]*socket|perl\s+-e\s+['"][^'"]*socket/i,
+    re: /\b(?:ba)?sh\s+-[a-z]*i\b.*(?:>&|\d>&)\s*\/dev\/(?:tcp|udp)\/|\/dev\/(?:tcp|udp)\/\d|mkfifo\b[^\n]*\bnc\b|socat\b[^\n]*exec|python[0-9.]*\s+-c\s+['"][^'"]*socket|perl\s+-e\s+['"][^'"]*socket/i,
+    severity: "High",
+    mitre: ["T1059.004", "T1071"],
+  },
+  // nc -e: read inside nc's own command, so `nc -z h 22 && echo -e ok` is not one (#4283).
+  {
+    re: new OneCommandRegExp(String.raw`\bnc(?:at)?\b`, onePassRegex(NC_EXEC), NC_EXEC.source),
     severity: "High",
     mitre: ["T1059.004", "T1071"],
   },
@@ -202,7 +214,7 @@ const CMD_RULES: CmdRule[] = [
   // event (T1560.001) into a first-class "confirmed exfiltration" finding — removing it would
   // silently break that correlation.
   {
-    re: /\b(?:curl|wget)\b[^\n]*(?:--data-binary|--upload-file|\s-T\b|\s-F\b|--form|-d\s+@|--data\s+@)/i,
+    re: webUploadPattern(["--data"]),
     severity: "Medium",
     mitre: ["T1041", "T1567.002"],
   },
@@ -227,16 +239,24 @@ function classify(command: string): { severity: Severity; mitre: string[] } {
   const recon = reconTechniques("", command);
   // Two SHARED tables are consulted alongside the shell-history-specific CMD_RULES above, because
   // the same command must not score differently depending on which sensor reported it:
-  //   - secretSpillSignal: a secret typed into the shell (an AWS key, a PAT, a token) is at rest in
+  //   - loggedSecretSignal: a secret typed into the shell (an AWS key, a PAT, a token) is at rest in
   //     this file, so it must reach at least Medium whichever CMD_RULE (if any) also matched.
   //   - tradecraftSignal: the table ECAR/osquery/SIEM/memory grade with. Consulting only CMD_RULES
   //     here was the same divergence tradecraftRules exists to end, pointing the other way.
+  //   - isRemoteShell: the list osquery command rows are graded with, so `ncat --exec` is High
+  //     here too (#4282).
   // Worst severity wins and techniques are unioned, so no table can soften another.
-  const spill = secretSpillSignal(command);
+  const spill = loggedSecretSignal(command);
   const tc = tradecraftSignal("", command);
   const tcSeverity: Severity = tc ? (tc.weight === "strong" ? "High" : "Medium") : "Info";
-  const sharedSeverity: Severity = spill ? worst(tcSeverity, "Medium") : tcSeverity;
-  const sharedMitre = [...(spill?.mitre ?? []), ...(tc?.mitre ?? [])];
+  const remote = isRemoteShell(command);
+  const spillSeverity: Severity = spill ? worst(tcSeverity, "Medium") : tcSeverity;
+  const sharedSeverity: Severity = remote ? "High" : spillSeverity;
+  const sharedMitre = [
+    ...(spill?.mitre ?? []),
+    ...(tc?.mitre ?? []),
+    ...(remote ? ["T1059.004", "T1071"] : []),
+  ];
 
   for (const rule of CMD_RULES) {
     if (rule.re.test(command)) {
@@ -246,13 +266,33 @@ function classify(command: string): { severity: Severity; mitre: string[] } {
       };
     }
   }
-  if (spill || tc) return { severity: sharedSeverity, mitre: [...new Set([...sharedMitre, ...recon])] };
+  if (spill || tc || remote)
+    return { severity: sharedSeverity, mitre: [...new Set([...sharedMitre, ...recon])] };
   return { severity: "Info", mitre: recon };
+}
+
+/** One history line without the zsh time before the command. */
+export function typedCommand(line: string): string {
+  return (ZSH_LINE_RE.exec(line.trim())?.[2] ?? line).trim();
+}
+
+/** True for the bash line that holds only the time of the next command (`#<epoch>`). */
+export function isHistoryTimeLine(line: string): boolean {
+  return BASH_TS_RE.test(line.trim());
+}
+
+/**
+ * The time a history line holds itself (zsh, or bash's `#<epoch>` line), as this file's import reads it:
+ * "" for a time it cannot read, so that the command stays undated. Undefined when the line holds none.
+ */
+export function historyLineTime(line: string): string | undefined {
+  const epoch = (ZSH_LINE_RE.exec(line) ?? BASH_TS_RE.exec(line.trim()))?.[1];
+  return epoch === undefined ? undefined : epochToIso(epoch);
 }
 
 /** The grade this file's import gives one history line, with or without the zsh time before the command. */
 export function shellHistoryGrade(line: string): { severity: Severity; mitre: string[] } {
-  return classify((ZSH_LINE_RE.exec(line.trim())?.[2] ?? line).trim());
+  return classify(typedCommand(line));
 }
 
 // The worse of the shell grade and the transcript grade, with the techniques of both.
@@ -312,17 +352,23 @@ export function parseShellHistoryFile(text: string, opts: BashHistoryImportOptio
 
   const grade = opts.powershell ? classifyPowerShell : classify;
 
-  const mapped: MappedEvent[] = entries.map((e) => {
+  // A password line of a chpasswd here-document says so: alone, nothing marks it for the AI mask (#4286).
+  const inputOf = heredocInput(entries.map((e) => e.command));
+
+  const mapped: MappedEvent[] = entries.map((e, i) => {
     extractIocs(e.command, iocSink);
     const { severity, mitre } = grade(e.command);
     const cmd = e.command.replace(/\s+/g, " ").trim();
-    const shown = `Shell command${userTag}: ${cmd}`;
+    const shown = `Shell command${userTag}: ${inputOf[i]}${cmd}`;
+    // The label takes none of the room of the command.
+    const max = DESCRIPTION_MAX + inputOf[i].length;
     return {
       timestamp: e.timestamp,
       // Correlation joins two rows of one time that read the same, so a cut text ends in its digest (#4221).
-      description: boundedTextTo(shown, DESCRIPTION_MAX),
+      description: boundedDescription(shown, max),
       // Only when the row cannot show it: a short row stays as it is in cases already stored.
-      ...(shown.length > DESCRIPTION_MAX ? { commandLine: cmd } : {}),
+      // The copy keeps the label: a renderer prints it, and alone nothing marks the password (#4290).
+      ...(shown.length > max ? { commandLine: `${inputOf[i]}${cmd}` } : {}),
       severity,
       mitre,
       // Aggregate identical commands by the same user into one counted row (a history often

@@ -1,7 +1,9 @@
 import type { PromotionIntent } from "../ingest/timelineImports.js";
 import type { AIProvider } from "../../providers/provider.js";
 import { z } from "zod";
+import type { AnonControlStore } from "../anonControl.js";
 import { sortByEventTime } from "../forensicSort.js";
+import { keyRowContext } from "../keyRowContext.js";
 import { estimateTokens, remainingBudget, fitItemsToBudget } from "../promptBudget.js";
 import { segmentSessions, sessionEnvOptions } from "../sessionSegmentation.js";
 import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
@@ -10,7 +12,7 @@ import type { SuperTimelineStore } from "../superTimelineStore.js";
 import { maxPromptEvents } from "../synthGroup.js";
 import { selectSynthesisEvents } from "../synthSelect.js";
 import { getSessionSummaryPrompt, getStarredReportPrompt, getViewSummaryPrompt } from "./prompts/index.js";
-import { callAiJson, type AiCallContext } from "./aiContext.js";
+import { callAiJson, type AiCallContext, type AiCallOptions } from "./aiContext.js";
 import { promptRowText } from "../outcomeTag.js";
 import { fenceEvidence } from "./evidenceRule.js";
 
@@ -54,7 +56,10 @@ export const VIEW_SUMMARY_MAX_ROWS = 500;
 
 /** What the two raw-record summaries need on top of the shared AI-call seam. */
 export interface ViewReportContext extends AiCallContext {
-  readonly opts: AiCallContext["opts"] & { superTimelineStore?: SuperTimelineStore };
+  readonly opts: AiCallContext["opts"] & {
+    superTimelineStore?: SuperTimelineStore;
+    anonStore?: AnonControlStore;
+  };
   promoteSuperTimeline(
     caseId: string,
     events: ForensicEvent[],
@@ -96,6 +101,7 @@ async function callViewReport(
   kind: "starred-report" | "session-summary" | "view-summary",
   systemPrompt: string,
   userPrompt: string,
+  masking: Pick<AiCallOptions, "maskRows" | "maskKeyLines"> = {}, // #4277: for the masker only
 ): Promise<string> {
   return callAiJson(
     ctx,
@@ -108,7 +114,7 @@ async function callViewReport(
     (raw) => markdownSchema.parse(raw).markdown,
     // #2083: a safety stop on the synthesis model retries, then answers on the fallback model. The
     // report is ephemeral, so nothing persisted needs to name which model wrote it.
-    { safetyFallback: { task: kind.replace("-", " ") } },
+    { safetyFallback: { task: kind.replace("-", " ") }, ...masking },
   );
 }
 
@@ -295,7 +301,18 @@ export async function viewSummary(
     fenceEvidence("events", events.map(render).join("\n")) +
     `\n\nWrite the overview as JSON.`;
 
-  const markdown = await callViewReport(ctx, caseId, loaded, provider, "view-summary", prompt, userPrompt);
+  // #4277: a filter or the cap can leave a key's BEGIN row out; the minute before is read for the masker.
+  const before = await keyRowContext(
+    ctx.opts.anonStore,
+    caseId,
+    events,
+    [...loaded.forensicTimeline, ...matched],
+    (q) => ctx.opts.superTimelineStore!.query(caseId, q),
+  );
+  const markdown = await callViewReport(ctx, caseId, loaded, provider, "view-summary", prompt, userPrompt, {
+    maskRows: [...matched, ...before.rows],
+    maskKeyLines: before.lines,
+  });
 
   // `eventCount` is what MATCHED the filters, NOT what the row cap let through — the analyst is
   // told the true denominator or the disclosure is worthless. Reporting `matched.length` here made
