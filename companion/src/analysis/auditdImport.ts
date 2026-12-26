@@ -48,6 +48,7 @@ import {
   calmAuditType,
   collectorCommand,
   decodeAuditHex,
+  decodeAuditHexLines,
   decodeAuditKey,
   failedStartTarget,
   foldRunNumbers,
@@ -118,10 +119,11 @@ export const CONTEXT_TYPES: ReadonlySet<string> = new Set([
 const NC_EXEC = /(?:\bnc\b|\bncat\b|\bnetcat\b)[^\n]*\s-e\b/i;
 
 // Linux attacker tradecraft in a command line → bump severity + add MITRE.
-const SUSP_CMD: { re: RegExp; mitre: string[] }[] = [
+const SUSP_CMD: { re: RegExp; mitre: string[]; lineBound?: boolean }[] = [
   {
     re: new OneCommandRegExp(String.raw`\b(?:nc|ncat|netcat)\b`, onePassRegex(NC_EXEC), NC_EXEC.source),
     mitre: ["T1059.004", "T1571"],
+    lineBound: true,
   },
   {
     re: /\bbash\s+-i\b|\bsh\s+-i\b|\/dev\/tcp\//i,
@@ -225,6 +227,7 @@ export interface AuditEvent {
   types: string[];
   fields: Fields; // merged across records (context types fill in exe/argv/path/addr)
   argv: string[]; // EXECVE args, hex-decoded
+  argvLines?: string[]; // the same with line breaks kept
   pathNames: string[]; // PATH name= entries, the event's own file first
   cwd?: string; // the folder of the CWD record, decoded
   call?: AuditCall; // of the SYSCALL record
@@ -233,7 +236,7 @@ export interface AuditEvent {
 }
 
 // EXECVE arguments are a0,a1,…; each may be hex-encoded (spaces / quotes) or quoted.
-function execveArgv(f: Fields): string[] {
+function execveArgv(f: Fields, decode = decodeAuditHex): string[] {
   const argc = Number(f["argc"]);
   const n = Number.isFinite(argc) && argc > 0 && argc < 512 ? argc : 64;
   const argv: string[] = [];
@@ -243,7 +246,7 @@ function execveArgv(f: Fields): string[] {
       if (i >= argc) break;
       else continue;
     }
-    argv.push(decodeAuditHex(v));
+    argv.push(decode(v));
   }
   return argv;
 }
@@ -308,6 +311,9 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
   const cmdLine = ev.argv.length
     ? ev.argv.join(" ")
     : decodeAuditHex(f["cmdline"] ?? f["proctitle"] ?? f["cmd"] ?? "");
+  const cmdLines = ev.argv.length
+    ? (ev.argvLines ?? ev.argv).join(" ")
+    : decodeAuditHexLines(f["cmdline"] ?? f["proctitle"] ?? f["cmd"] ?? "");
   const key = (f["key"] ?? "").trim();
   const failed = isFailure(f);
 
@@ -334,7 +340,7 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
   const housekeeping = isCronHousekeeping(exe, cmdLine);
   for (const s of SUSP_CMD) {
     if (housekeeping && s.re === PERSISTENCE_COMMAND_RE) continue;
-    if (s.re.test(cmdBlob)) {
+    if (s.re.test(s.lineBound ? `${exe} ${cmdLines.replace(/\\\r?\n/g, " ")}` : cmdBlob)) {
       severity = worst(severity, "Medium");
       for (const t of s.mitre) if (!mitre.includes(t)) mitre.push(t);
     }
@@ -603,7 +609,10 @@ function readAudit(text: string): ReadAudit {
     // Merge fields — first non-empty wins per key, so the SYSCALL exe/comm survives later context.
     for (const [k, v] of Object.entries(parsed.fields)) if (!(k in ev.fields)) ev.fields[k] = v;
 
-    if (parsed.type === "EXECVE") ev.argv = execveArgv(parsed.fields);
+    if (parsed.type === "EXECVE") {
+      ev.argv = execveArgv(parsed.fields);
+      ev.argvLines = execveArgv(parsed.fields, decodeAuditHexLines);
+    }
     if (parsed.type === "SYSCALL") ev.call ??= auditCall(parsed.fields);
     if (parsed.type === "CWD" && parsed.fields["cwd"]) ev.cwd ??= decodeAuditHex(parsed.fields["cwd"]);
     const { name, item, nametype, objtype } = parsed.fields;

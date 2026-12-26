@@ -17,6 +17,15 @@ const NEEDED_ENCODING_RE = /[\u0000\s"]|[^\u0000-\u007f]/;
  * hash is a hash: neither decodes to such text.
  */
 export function decodeAuditHex(value: string): string {
+  return decodeHex(value, /\s+/g);
+}
+
+/** The same with its line breaks kept: a command ends at one, and only a grading rule reads this (#4288). */
+export function decodeAuditHexLines(value: string): string {
+  return decodeHex(value, /[^\S\n]+/g);
+}
+
+function decodeHex(value: string, space: RegExp): string {
   if (value.length < 2 || value.length % 2 !== 0) return value;
   if (!HEX_RE.test(value) || DECIMAL_RE.test(value)) return value;
   let text: string;
@@ -26,7 +35,7 @@ export function decodeAuditHex(value: string): string {
     return value; // not UTF-8, so not text
   }
   if (CONTROL_RE.test(text) || !NEEDED_ENCODING_RE.test(text)) return value;
-  return text.replaceAll("\0", " ").replace(/\s+/g, " ").trim() || value;
+  return text.replaceAll("\0", " ").replaceAll("\r\n", "\n").replace(space, " ").trim() || value;
 }
 
 /** The keys of a rule that has several: the kernel joins them with byte 0x01 and writes the result as hex. */
