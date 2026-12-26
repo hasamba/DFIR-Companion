@@ -4,6 +4,7 @@ import type { ForensicEvent, InvestigationState } from "../../stateTypes.js";
 import { renderFoldSuffix } from "../../synthGroup.js";
 import { loadCtxAliasIndex, loadScopedEvents, type AiCallContext } from "../aiContext.js";
 import { promptRowText } from "../../outcomeTag.js";
+import { renderActionTags } from "../../webRequestTag.js";
 import { describeLookup } from "./lookupSchema.js";
 import type { WatsonLookedUp, WatsonLookup } from "./types.js";
 
@@ -18,10 +19,11 @@ const NONE = "(no event matched the lookup)";
 
 /**
  * One forensic-timeline row as Watson's prompt shows it: the case packet and the lookup share it. Each
- * adds its own suffix: a burst's, or the count and last time of a row folded at import (#4149).
+ * adds its own suffix: a burst's, or the count and last time of a row folded at import (#4149). The
+ * stored command line or decoded request follows the text when the text does not show it (#4153).
  */
 export function timelineRow(e: ForensicEvent): string {
-  return `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptRowText(e)}`;
+  return `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptRowText(e)}${renderActionTags(e)}`;
 }
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;

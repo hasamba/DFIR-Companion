@@ -34,6 +34,8 @@ import {
   type AiCallContext,
 } from "./aiContext.js";
 import { promptRowText } from "../outcomeTag.js";
+import { renderFoldSuffix } from "../synthGroup.js";
+import { renderActionTags } from "../webRequestTag.js";
 import { stateEventResolver } from "../eventAliasLookup.js";
 import { resolveHypothesisLinks } from "../hypothesisLineage.js";
 
@@ -77,6 +79,10 @@ export interface GeneratedNarrative {
 const renderPlainEvent = (e: ForensicEvent): string =>
   `[${e.timestamp || "(undated)"}] [${e.severity}] ${promptRowText(e)}`;
 
+/** The narrative's row: what was run or requested (#4153), and how many records the row holds (#4149). */
+const renderNarrativeEvent = (e: ForensicEvent): string =>
+  `${renderPlainEvent(e)}${renderActionTags(e)}${renderFoldSuffix(e)}`;
+
 /** The same row with its id, for the calls whose answer must cite specific events back. */
 const renderIdentifiedEvent = (e: ForensicEvent): string =>
   `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptRowText(e)}`;
@@ -111,7 +117,7 @@ export async function generateNarrative(
   const narrativePrompt = getNarrativePrompt();
   const timelineText = fitTimelineText(
     scoped,
-    renderPlainEvent,
+    renderNarrativeEvent,
     promptOverhead(narrativePrompt, contextBlock, loaded.attackerPath || "", findingsText),
   );
 

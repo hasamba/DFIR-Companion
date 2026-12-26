@@ -11,16 +11,39 @@
 // so a short row costs zero extra tokens and renders as before. The leading image path is dropped
 // when it repeats the row's image — `<proc:…>` already names it.
 //
+// A value that is cut is masked first (#4153): see maskThenClip.
+//
 // PURE — no I/O. Not a prompt constant: the eval change gate hashes only prompts/*.ts.
 
 import type { ForensicEvent } from "./stateTypes.js";
+import { replaceEncodedCommands } from "./anonEncodedCmd.js";
+import { redactSecretText } from "./anonSecrets.js";
 import { headAndTail, promptDescription } from "./ai/promptDescription.js";
 
 /** Cap for the tag value; head and tail are kept past it. */
 export const CMD_TAG_MAX = 300;
 
+const ENCODED_BLOCK = "[ENCODED_BLOCK]";
+
+/**
+ * `text` inside `max` characters, start and end kept (`tail` is the end's share). Masking runs later,
+ * on the finished prompt, and finds a password or an encoded block by the word in front of it; a cut
+ * that parts the two would send the rest in clear. So a text that must be cut loses its secrets and
+ * encoded blocks FIRST, one way, also when masking is off for the case (a row renderer does not know
+ * that setting). A text that fits is returned as it is: the normal pass reads it whole.
+ */
+export function maskThenClip(text: string, max: number, tail?: number): string {
+  if (text.length <= max) return text;
+  const noBlocks = replaceEncodedCommands(text, {
+    cmd: () => ENCODED_BLOCK,
+    ip: false,
+    ended: (result) => result,
+  });
+  return headAndTail(redactSecretText(noBlocks), max, tail);
+}
+
 /** One line, no angle brackets (the tag delimiters), no control characters. */
-function clean(v: string): string {
+export function cleanTagText(v: string): string {
   return v
     .replace(/\s+/gu, " ")
     .replace(/[<>\u0000-\u001f\u007f]/gu, "")
@@ -68,11 +91,15 @@ function stripRepeatedImage(cmd: string, e: ForensicEvent): string {
 /**
  * `<cmd:ARGS>` for a row whose stored command line the 240-character description render hides;
  * "" when the row has no command line, only an image, or the render already shows the arguments.
+ * `shown` is the description text the caller prints, for a caller with a wider budget.
  */
-export function renderCommandLineTag(e: ForensicEvent): string {
+export function renderCommandLineTag(
+  e: ForensicEvent,
+  shown: string = promptDescription(e.description),
+): string {
   if (!e.commandLine) return "";
-  const args = clean(stripRepeatedImage(clean(e.commandLine), e));
+  const args = cleanTagText(stripRepeatedImage(cleanTagText(e.commandLine), e));
   if (!args) return "";
-  if (clean(promptDescription(e.description)).includes(args)) return "";
-  return `<cmd:${headAndTail(args, CMD_TAG_MAX)}>`;
+  if (cleanTagText(shown).includes(args)) return "";
+  return `<cmd:${maskThenClip(args, CMD_TAG_MAX)}>`;
 }

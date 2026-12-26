@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { renderCommandLineTag, CMD_TAG_MAX } from "../../src/analysis/commandLineTag.js";
+import { createAnonymizer, type AnonPolicy } from "../../src/analysis/anonymize.js";
+import { renderCommandLineTag, CMD_TAG_MAX, maskThenClip } from "../../src/analysis/commandLineTag.js";
 import { renderStructuredTags } from "../../src/analysis/synthEvidence.js";
 import { promptDescription } from "../../src/analysis/ai/promptDescription.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
@@ -71,11 +72,11 @@ describe("renderCommandLineTag (#1951)", () => {
   });
 
   it("keeps the head and the tail of a command line longer than the cap", () => {
-    const long = `-enc ${"A".repeat(400)} -TailMarker`;
+    const long = `-list ${"item ".repeat(80)}-TailMarker`;
     const tag = renderCommandLineTag(eid1({ commandLine: `${PS} ${long}` }));
     const value = tag.slice("<cmd:".length, -1);
     expect(value.length).toBeLessThanOrEqual(CMD_TAG_MAX);
-    expect(value.startsWith("-enc AAAA")).toBe(true);
+    expect(value.startsWith("-list item item")).toBe(true);
     expect(value).toContain(" … ");
     expect(value.endsWith("-TailMarker")).toBe(true);
   });
@@ -105,5 +106,71 @@ describe("renderCommandLineTag (#1951)", () => {
   it("keeps a command line whose first word is a different image verbatim", () => {
     const tag = renderCommandLineTag(eid1({ commandLine: "cmd.exe /c whoami /all" }));
     expect(tag).toBe("<cmd:cmd.exe /c whoami /all>");
+  });
+});
+
+describe("a long command line is masked before it is cut (#4153)", () => {
+  const POLICY: AnonPolicy = {
+    enabled: true,
+    redactSecrets: true,
+    maskPublicIps: true,
+    categories: {
+      IP: true,
+      HOST: true,
+      USER: true,
+      EMAIL: true,
+      PATH: true,
+      DOMAIN: true,
+      CMD: true,
+      REG: true,
+      CARD: true,
+      PHONE: true,
+      NATID: true,
+    },
+  };
+  const masked = (text: string): string =>
+    createAnonymizer(POLICY, {
+      hosts: [],
+      accounts: [],
+      usernames: [],
+      internalDomains: [],
+      custom: [],
+      suppressed: [],
+    }).apply(text);
+  const MASKED_VALUE = "Synth3ticValueQx7Zk9";
+  const pieces = (value: string, n = 6): string[] =>
+    Array.from({ length: value.length - n + 1 }, (_, i) => value.slice(i, i + n));
+
+  it("leaves no part of a password at any cut position", () => {
+    for (let pad = 200; pad < 320; pad += 4) {
+      const cmd = `tool.exe ${"a ".repeat(pad / 2)}--password=${MASKED_VALUE} ${"b ".repeat(120)}end`;
+      const out = masked(renderCommandLineTag(eid1({ commandLine: cmd })));
+      expect(out.startsWith("<cmd:tool.exe")).toBe(true);
+      for (const piece of pieces(MASKED_VALUE)) expect(out, `pad ${pad}`).not.toContain(piece);
+    }
+  });
+
+  it("leaves no part of a password that ends at the start of the tail", () => {
+    for (let after = 0; after < 60; after += 2) {
+      const cmd = `tool.exe ${"a ".repeat(200)}--password=${MASKED_VALUE} ${"b".repeat(after)}`;
+      const out = masked(renderCommandLineTag(eid1({ commandLine: cmd })));
+      for (const piece of pieces(MASKED_VALUE)) expect(out, `after ${after}`).not.toContain(piece);
+    }
+  });
+
+  it("never shows a piece of a long encoded block, and never decodes it", () => {
+    const blob = Buffer.from("Write-Output synthetic-canary ".repeat(20), "utf16le").toString("base64");
+    const out = renderCommandLineTag(eid1({ commandLine: `${PS} -NoProfile -enc ${blob}` }));
+    expect(out).toBe("<cmd:-NoProfile -enc [ENCODED_BLOCK]>");
+  });
+
+  it("keeps a text that fits as it is: the normal masking pass reads it whole", () => {
+    expect(maskThenClip(`--password=${MASKED_VALUE}`, 300)).toBe(`--password=${MASKED_VALUE}`);
+  });
+
+  it("adds no tag when the caller already shows the command in its own, wider text", () => {
+    const e = eid1();
+    expect(renderCommandLineTag(e)).not.toBe("");
+    expect(renderCommandLineTag(e, `Process start ${ARGS}`)).toBe("");
   });
 });

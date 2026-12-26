@@ -313,6 +313,8 @@
     }
     DfirState.setLastFt(ft);
     const ftIds = new Set(ft.map((e) => e.id)); // session-command notes show only for visible rows (#1594)
+    const ftById = new Map(ft.map((e) => [e.id, e])); // a finding's own commands (#4153)
+    const loadedIds = new Set((rawState.forensicTimeline || []).map((e) => e.id));
     renderTimelineEvents(ft);
     renderKillChain(ft);
     toggleMemNextSteps(ft); // show the Memory Next Steps panel only when Volatility/Rekall evidence exists (#101)
@@ -509,6 +511,7 @@
               `<span class="finding-title"><strong>${esc(f.title)}</strong>${auto}${relChip}${watsonMarkHtml("finding", f.id, f) || ""}</span>` +
               `<span class="finding-desc" title="${escAttr(f.description)}">${esc(f.description)}</span>` +
               identityRiskHtml(f) +
+              (typeof findingCommandsHtml === "function" ? findingCommandsHtml(citeIds, ftById, loadedIds) : "") +
               sessionCommandsLine(f, ftIds) +
               (tagPillsHtml
                 ? `<span class="finding-tagline">${tagPillsHtml}</span>`

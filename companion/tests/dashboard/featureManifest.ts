@@ -119,6 +119,12 @@ export const FEATURES: Feature[] = [
     private: ["loaded", "trailSeq"],
   },
   {
+    // What was run or requested (#4153): eventDetailsBlock and render() call these two by bare name.
+    file: "dashboard-action-text.js",
+    publish: ["eventActionTextHtml", "findingCommandsHtml"],
+    private: ["COMMANDS_SHOWN"],
+  },
+  {
     // The intel retirement review (#1024): the page's case loader calls loadIntelRetirement by bare
     // name; the review, the current case id and the decision handler stay inside the closure.
     file: "dashboard-intel-retirement.js",

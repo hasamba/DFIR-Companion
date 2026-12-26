@@ -32,6 +32,7 @@ import {
   eventCellMd,
   findingIocsMd,
   oneLineMd,
+  findingCommandsMd,
   sessionCommandsMd,
 } from "./mdText.js";
 import { watsonFindingLines } from "./watsonFindingMd.js";
@@ -784,6 +785,7 @@ function investigation(
         f.relatedEventIds && f.relatedEventIds.length
           ? f.relatedEventIds
           : (eventsByFinding.get(f.id) ?? []).map((e) => e.id);
+      lines.push(...findingCommandsMd(citedIds, eventById)); // #4153
       if (citedIds.length) {
         lines.push(`- Cited events: ${citedIds.map((id, i) => `[${i + 1}] ${cellMd(id)}`).join(", ")}`);
         for (const [i, id] of citedIds.entries()) {
