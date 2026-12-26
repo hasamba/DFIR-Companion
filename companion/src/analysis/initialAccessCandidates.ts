@@ -1,3 +1,4 @@
+import { cutStart } from "./cutMasked.js";
 import { isConsoleHistoryRow } from "./defenderTamperCap.js";
 import type { ForensicEvent } from "./stateTypes.js";
 
@@ -76,7 +77,7 @@ function flat(raw: string | undefined, cap: number): string {
     })
     .join("");
   const line = printable.replace(/\s+/g, " ").trim();
-  return line.length > cap ? `${line.slice(0, cap)}…` : line;
+  return cutStart(line, cap, "…");
 }
 
 const hostOf = (e: ForensicEvent): string => flat(e.asset, HOST_CAP) || "an unnamed host";

@@ -15,6 +15,7 @@ import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js
 import { createCanonicalEvent } from "../../src/analysis/canonicalEvent.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import type { AIProvider, AnalyzeRequest, AnalyzeResult } from "../../src/providers/provider.js";
+import { PASSWORD, leak, masked, words } from "./cutMaskingFixtures.js";
 
 // #1968: a computed synthesis block that names, per host, the process launches just before the
 // first script-file write, plus console-history download lines marked "time unknown". It reads the
@@ -272,5 +273,22 @@ describe("synthesis prompt wiring (#1968)", () => {
     expect(prompt).not.toBe("");
     expect(prompt).not.toContain(ENTRY_CANDIDATES_BLOCK_HEADER);
     expect(prompt).not.toContain("WS-09");
+  });
+});
+
+// #4267: the 200-character cut of a launch line must not part a piped password from its mark.
+describe("the launch line cut and masking (#4267)", () => {
+  it("shows nothing of a piped password, wherever the cut falls", () => {
+    const command = `echo 'svc:${PASSWORD}' | chpasswd`;
+    const leaks: number[] = [];
+    for (let before = 200 - command.length - 14; before <= 200; before++) {
+      const block = buildEntryCandidatesBlock([
+        launch("p1", "2026-10-05T07:34:00Z", `bash -c "${words(before)} ${command} ${words(80)}"`),
+        scriptWrite("w1", "2026-10-05T07:34:48Z", "/tmp/stage/a.js"),
+      ]);
+      expect(block).toContain("[p1]");
+      if (leak(masked(block), PASSWORD, 6)) leaks.push(before);
+    }
+    expect(leaks).toEqual([]);
   });
 });
