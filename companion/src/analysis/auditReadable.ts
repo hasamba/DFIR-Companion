@@ -45,17 +45,24 @@ function slashedDate(date: string): { text: string; order: DateOrder | null } | 
   return null;
 }
 
-/** The order of day and month in this file, from the dates that can have only one; null when none can. */
-export function readableDateOrder(lines: readonly string[]): DateOrder | null {
-  const dates = new Set<string>();
-  for (const line of lines) {
-    const date = HEADER_RE.exec(line.trim())?.[3];
-    if (date && SLASHED_RE.test(date)) dates.add(date);
-  }
-  return fileDateOrder([...dates].map((date) => `${slashedDate(date)?.text ?? ""} 00:00`)).order;
+/** The date in the header of a readable record, or null for any other line. */
+export function headerDate(line: string): string | null {
+  return HEADER_RE.exec(line)?.[3] ?? null;
 }
 
-function readableTime(date: string, time: string, millis: string, fileOrder: DateOrder | null): number {
+/** The order of day and month that these dates of one file show; null when none can, or both do. */
+export function orderOfDates(dates: readonly string[]): DateOrder | null {
+  const slashed = [...new Set(dates)].filter((date) => SLASHED_RE.test(date));
+  return fileDateOrder(slashed.map((date) => `${slashedDate(date)?.text ?? ""} 00:00`)).order;
+}
+
+/** A local date and time of the audit tools, read as UTC, in epoch ms; 0 when it cannot be read. */
+export function readableTime(
+  date: string,
+  time: string,
+  millis: string,
+  fileOrder: DateOrder | null,
+): number {
   const known = slashedDate(date);
   const iso = known ? exportCsvTime(`${known.text} ${time}`, known.order ?? fileOrder) : "";
   return iso ? Date.parse(iso) + Number(millis) : 0;
@@ -113,7 +120,7 @@ function argumentFields(body: string): Fields {
   return out;
 }
 
-// Only the name: no other value of the record is used, and a file name can hold ` addr=`.
+// Only the name, and the two values that order the records (#4255): a file name can hold ` addr=`.
 function pathField(body: string): Fields {
   const start = body.indexOf(" name=");
   if (start < 0) return {};
@@ -122,7 +129,14 @@ function pathField(body: string): Fields {
   // A file that does not exist has no inode. `objtype` is the older name of `nametype`.
   const kind = Math.max(value.lastIndexOf(" nametype="), value.lastIndexOf(" objtype="));
   const end = inode >= 0 && /^ inode=\d+ dev=/.test(value.slice(inode, inode + 40)) ? inode : kind;
-  return { name: unquoted(end < 0 ? value : value.slice(0, end)) };
+  // The item is read in front of the name and the kind behind it, so a file name sets neither.
+  const item = /(?:^| )item=(\d+)/.exec(body.slice(0, start))?.[1];
+  const nametype = kind >= 0 && kind >= end ? /^ \w+=(\w+)/.exec(value.slice(kind))?.[1] : undefined;
+  return {
+    name: unquoted(end < 0 ? value : value.slice(0, end)),
+    ...(item ? { item } : {}),
+    ...(nametype ? { nametype } : {}),
+  };
 }
 
 // What sudo's record ends with. Versions differ in whether the program is there.

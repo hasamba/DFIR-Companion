@@ -52,19 +52,20 @@ import {
   hasWatchKey,
   isCronHousekeeping,
   PERSISTENCE_COMMAND_RE,
-  type AuditTypeDef,
 } from "./auditCommandRules.js";
 import {
   boundText,
   connectionAddress,
-  refusedTableSignIn,
   socketRole,
   splitByCallerAddress,
   type AuditRow,
 } from "./auditCallerRows.js";
 import { foldPortTests } from "./auditPortTests.js";
-import { auditTime, parseReadableAuditLine, readableDateOrder, type AuditLine } from "./auditReadable.js";
+import { orderedPathNames, type AuditPath } from "./auditPaths.js";
+import { auditTime, parseReadableAuditLine, type AuditLine } from "./auditReadable.js";
+import { auditDateOrder, mapAureportRow, readAureportRow, type AureportRow } from "./auditReport.js";
 import { decodeSaddr } from "./auditSockaddr.js";
+import { AUDIT_TYPES } from "./auditTypes.js";
 import { loggedSecretSignal } from "./loggedSecrets.js";
 import type { DateOrder } from "./m365ExportAdapters.js";
 
@@ -87,80 +88,14 @@ export interface AuditdParseResult {
   groups: number; // distinct event groups before the cap
   format: string; // "auditd" | "aureport" | "empty"
   hostname: string; // best-effort dominant node/host
-  localClock: boolean; // a time is the local, zone-less one of the readable form (#4237)
-  untimed: number; // events of the readable form whose date could not be read
+  localClock: boolean; // a time is a local, zone-less one: readable form or report table (#4237)
+  untimed: number; // events and report rows whose local date could not be read
 }
 
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const DOMAIN = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i;
 
 // ───────────────────────────── per-type mapping ─────────────────────────────
-
-// auditd record types worth surfacing. Anything else falls back to a generic Info event.
-const AUDIT_TYPES: Record<string, AuditTypeDef> = {
-  // Execution
-  EXECVE: { label: "Command executed", severity: "Low" },
-  // AUOMS (Azure Monitor auditd, #2098) folds SYSCALL+EXECVE+PATH into one record per process.
-  AUOMS_EXECVE: { label: "Command executed", severity: "Low" },
-  AUOMS_SYSCALL: { label: "System call", severity: "Info" },
-  ANOM_EXEC: { label: "Anomalous program execution", severity: "High" },
-  // Authentication / sessions
-  USER_LOGIN: { label: "User login", severity: "Low", mitre: ["T1078"] },
-  USER_AUTH: { label: "User authentication", severity: "Low" },
-  USER_ACCT: { label: "User account validation", severity: "Info" },
-  USER_ERR: { label: "User account error", severity: "Medium", mitre: ["T1110"] },
-  CRED_ACQ: { label: "Credential acquired", severity: "Info" },
-  CRED_REFR: { label: "Credential refreshed", severity: "Info" },
-  CRED_DISP: { label: "Credential disposed", severity: "Info" },
-  USER_START: { label: "Session started", severity: "Info" },
-  USER_END: { label: "Session ended", severity: "Info" },
-  LOGIN: { label: "Login UID assigned", severity: "Info" },
-  ANOM_LOGIN_FAILURES: { label: "Excessive login failures", severity: "High", mitre: ["T1110"] },
-  ANOM_LOGIN_LOCATION: { label: "Login from forbidden location", severity: "High", mitre: ["T1078"] },
-  ANOM_LOGIN_TIME: { label: "Login at forbidden time", severity: "Medium", mitre: ["T1078"] },
-  // Account / group management → persistence
-  ADD_USER: { label: "User account created", severity: "High", mitre: ["T1136.001"] },
-  DEL_USER: { label: "User account deleted", severity: "Medium" },
-  ADD_GROUP: { label: "Group account created", severity: "Medium", mitre: ["T1136.002"] },
-  DEL_GROUP: { label: "Group account deleted", severity: "Medium" },
-  GRP_MGMT: { label: "Group management", severity: "Medium", mitre: ["T1098"] },
-  USER_MGMT: { label: "User management", severity: "Medium", mitre: ["T1098"] },
-  ACCT_LOCK: { label: "Account locked", severity: "Medium" },
-  ACCT_UNLOCK: { label: "Account unlocked", severity: "Medium" },
-  USER_CHAUTHTOK: { label: "Password / auth token changed", severity: "Medium", mitre: ["T1098"] },
-  // Privilege escalation
-  USER_CMD: { label: "User-run command (sudo)", severity: "Low", mitre: ["T1548.003"] },
-  USER_ROLE_CHANGE: { label: "User role changed", severity: "Medium", mitre: ["T1548"] },
-  ROLE_ASSIGN: { label: "SELinux role assigned to user", severity: "Medium", mitre: ["T1098"] },
-  ROLE_REMOVE: { label: "SELinux role removed from user", severity: "Low" },
-  // Defense evasion / policy
-  CONFIG_CHANGE: { label: "Audit configuration changed", severity: "High", mitre: ["T1562.006"] },
-  MAC_CONFIG_CHANGE: { label: "MAC policy configuration changed", severity: "Medium", mitre: ["T1562.001"] },
-  MAC_STATUS: { label: "SELinux enforcing status changed", severity: "Medium", mitre: ["T1562.001"] },
-  MAC_POLICY_LOAD: { label: "SELinux policy loaded", severity: "Low" },
-  AVC: { label: "SELinux/AppArmor access denial", severity: "Medium", mitre: ["T1562.001"] },
-  SECCOMP: { label: "Seccomp filter violation", severity: "Medium" },
-  ANOM_ABEND: { label: "Process ended abnormally (crash)", severity: "Medium", mitre: ["T1499"] },
-  ANOM_PROMISCUOUS: {
-    label: "Network interface entered promiscuous mode",
-    severity: "High",
-    mitre: ["T1040"],
-  },
-  // Network / firewall
-  NETFILTER_CFG: { label: "Netfilter (firewall) configuration", severity: "Low", mitre: ["T1562.004"] },
-  // System lifecycle
-  SERVICE_START: { label: "Service started", severity: "Info" },
-  SERVICE_STOP: { label: "Service stopped", severity: "Info" },
-  SYSTEM_BOOT: { label: "System boot", severity: "Info" },
-  SYSTEM_SHUTDOWN: { label: "System shutdown", severity: "Info" },
-  SYSTEM_RUNLEVEL: { label: "Runlevel changed", severity: "Info" },
-  DAEMON_START: { label: "Audit daemon started", severity: "Info" },
-  DAEMON_END: { label: "Audit daemon stopped", severity: "Low", mitre: ["T1562.001"] },
-  DAEMON_ABORT: { label: "Audit daemon aborted", severity: "Medium", mitre: ["T1562.001"] },
-  // Keystroke logging
-  TTY: { label: "TTY input recorded", severity: "Low" },
-  USER_TTY: { label: "TTY input recorded", severity: "Low" },
-};
 
 // Record types that only add CONTEXT to a logical event (they are never the "primary" type).
 export const CONTEXT_TYPES: ReadonlySet<string> = new Set([
@@ -281,7 +216,7 @@ export interface AuditEvent {
   types: string[];
   fields: Fields; // merged across records (context types fill in exe/argv/path/addr)
   argv: string[]; // EXECVE args, hex-decoded
-  pathNames: string[]; // PATH name= entries
+  pathNames: string[]; // PATH name= entries, the event's own file first
   saddr?: string; // SOCKADDR saddr=, or the collector's saddr_r=
 }
 
@@ -562,52 +497,13 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
   };
 }
 
-// ───────────────────────────── aureport tabular fallback ─────────────────────────────
-
-// An `aureport` numbered row: "1. 04/01/2024 10:00:00 <columns…>". Column meaning varies per
-// report (-au/-x/-f/…), so we keep the row whole as an Info evidence event at its own time and
-// scrape any IP out of it. (The rich mapping is for the audit-record format above.) Only a refused
-// sign-in has a shape of its own, and the grade of the raw record (#4194).
-const RE_AUREPORT = /^\s*\d+\.\s+(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}:\d{2}:\d{2})\s+(.*)$/;
-// The audit event's own number, different on every row: the last column, or the first one of the
-// event report (`<number> <TYPE> <account> <yes|no>`). Every other number is evidence (#4183).
-const RE_AUREPORT_EVENT = /(?<=\s)\d+$|^\d+(?=\s+[A-Z][A-Z0-9_]*\s+\S+\s+(?:yes|no)$)/;
-// A refused row of the event report, whose first column after the number is the record type.
-const RE_AUREPORT_REFUSED_TYPE = /^\d+ (\w+) \S+ no$/;
-const RE_IPV4_G = /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
-
-function mapAureportRow(m: RegExpMatchArray, iocSink: Map<string, SiemIoc>): AuditRow {
-  const [, mm, dd, yyyy, time, rest] = m;
-  const iso = `${yyyy}-${mm}-${dd}T${time}Z`;
-  const d = new Date(iso);
-  const body = oneLine(rest);
-  for (const ip of body.matchAll(RE_IPV4_G)) {
-    const c = cleanIp(ip[0]);
-    if (c) addIoc(iocSink, "ip", c);
-  }
-  const failed = /\bno\b\s*$|\bfailed\b/i.test(body);
-  // Only a record type that means it is password guessing: a refused file open is not (#4215).
-  const refusedType = RE_AUREPORT_REFUSED_TYPE.exec(body)?.[1] ?? "";
-  const isGuessing = AUDIT_TYPES[refusedType]?.mitre?.includes("T1110") ?? false;
-  const { key = body, ...signIn } = refusedTableSignIn(body) ?? {};
-  return {
-    timestamp: Number.isNaN(d.getTime()) ? "" : d.toISOString(),
-    description: `aureport: ${body}`.slice(0, 600),
-    severity: failed ? "Low" : "Info",
-    mitre: isGuessing ? ["T1110"] : [],
-    aggKey: boundedAggKey(`aureport|${key.replace(RE_AUREPORT_EVENT, "#")}`.toLowerCase()),
-    sources: ["auditd"],
-    ...signIn,
-  };
-}
-
 // ───────────────────────────── top-level parse ─────────────────────────────
 
 // One unit the importer maps to one event: a logical audit event (its records' lines) or an
 // aureport row (its line).
 type AuditUnit =
-  | { kind: "event"; ev: AuditEvent; node: string; lines: string[] }
-  | { kind: "aureport"; row: RegExpMatchArray; line: string };
+  | { kind: "event"; ev: AuditEvent; node: string; lines: string[]; paths: AuditPath[] }
+  | { kind: "aureport"; row: AureportRow; line: string };
 
 interface ReadAudit {
   units: AuditUnit[];
@@ -634,9 +530,9 @@ function readAudit(text: string): ReadAudit {
   const hostTally = new Map<string, number>();
   const byStamp = new Map<string, EventUnit[]>();
   const eventUnits: EventUnit[] = [];
-  const aureport: AuditUnit[] = [];
+  const aureport: Extract<AuditUnit, { kind: "aureport" }>[] = [];
   let unparsed = 0;
-  const dateOrder = readableDateOrder(lines);
+  const dateOrder = auditDateOrder(lines);
 
   for (const line of lines) {
     const l = line.trim();
@@ -645,8 +541,8 @@ function readAudit(text: string): ReadAudit {
 
     const parsed = parseAuditLine(l, dateOrder);
     if (!parsed) {
-      const am = RE_AUREPORT.exec(l);
-      if (am) aureport.push({ kind: "aureport", row: am, line: l });
+      const row = readAureportRow(l, dateOrder);
+      if (row) aureport.push({ kind: "aureport", row, line: l });
       else unparsed++; // neither an audit record nor an aureport row
       continue;
     }
@@ -666,7 +562,7 @@ function readAudit(text: string): ReadAudit {
         argv: [],
         pathNames: [],
       };
-      unit = { kind: "event", ev, node, lines: [] };
+      unit = { kind: "event", ev, node, lines: [], paths: [] };
       byStamp.set(parsed.stamp, [...(byStamp.get(parsed.stamp) ?? []), unit]);
       eventUnits.push(unit);
     }
@@ -679,14 +575,17 @@ function readAudit(text: string): ReadAudit {
     for (const [k, v] of Object.entries(parsed.fields)) if (!(k in ev.fields)) ev.fields[k] = v;
 
     if (parsed.type === "EXECVE") ev.argv = execveArgv(parsed.fields);
-    if (parsed.type === "PATH" && parsed.fields["name"])
-      ev.pathNames.push(decodeAuditHex(parsed.fields["name"]));
+    const { name, item, nametype, objtype } = parsed.fields;
+    if (parsed.type === "PATH" && name)
+      unit.paths.push({ name: decodeAuditHex(name), item, nametype: nametype ?? objtype });
     if (parsed.type === "SOCKADDR" && parsed.fields["saddr"]) ev.saddr = parsed.fields["saddr"];
     // The collector's own `saddr=` is the readable form, with the bytes of the port swapped (#4231).
     if (parsed.type.startsWith("AUOMS_") && parsed.fields["saddr_r"]) ev.saddr = parsed.fields["saddr_r"];
 
     if (node) hostTally.set(node, (hostTally.get(node) ?? 0) + 1);
   }
+
+  for (const unit of eventUnits) unit.ev.pathNames = orderedPathNames(unit.paths);
 
   const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   return {
@@ -695,8 +594,11 @@ function readAudit(text: string): ReadAudit {
     aureportRows: aureport.length,
     unparsed,
     hostname,
-    localClock: eventUnits.some(({ ev }) => ev.printed && ev.tsMs > 0),
-    untimed: eventUnits.filter(({ ev }) => ev.printed && !ev.tsMs).length,
+    localClock:
+      eventUnits.some(({ ev }) => ev.printed && ev.tsMs > 0) || aureport.some(({ row }) => row.timestamp),
+    untimed:
+      eventUnits.filter(({ ev }) => ev.printed && !ev.tsMs).length +
+      aureport.filter(({ row }) => !row.timestamp).length,
   };
 }
 
@@ -769,7 +671,7 @@ export async function parseAuditdLogGated(
     ledger,
     read.units,
     (u) => {
-      if (u.kind === "aureport") return identifyLine(u.line, mapAureportRow(u.row, new Map()).timestamp);
+      if (u.kind === "aureport") return identifyLine(u.line, u.row.timestamp);
       if (u.ev.printed && !u.ev.tsMs) return identifyLine(u.lines.join("\n"), "");
       return auditdEventIdentity(u.node, u.ev.tsMs, u.ev.serial, u.lines);
     },

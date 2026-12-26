@@ -124,13 +124,13 @@ describe("parseAuditdLog — aureport tabular fallback", () => {
       "============================================",
       "# date time acct host term exe success event",
       "============================================",
-      "1. 04/01/2024 10:00:00 root 198.51.100.7 ssh /usr/sbin/sshd no 234",
+      "1. 04/13/2024 10:00:00 root 198.51.100.7 ssh /usr/sbin/sshd no 234",
     ].join("\n");
     const r = parseAuditdLog(report);
     expect(r.format).toBe("aureport");
     expect(r.events).toHaveLength(1);
     expect(r.events[0].description).toContain("aureport:");
-    expect(r.events[0].timestamp).toBe("2024-04-01T10:00:00.000Z");
+    expect(r.events[0].timestamp).toBe("2024-04-13T10:00:00.000Z");
     expect(r.iocs.find((i) => i.type === "ip")?.value).toBe("198.51.100.7");
   });
 });
@@ -863,7 +863,7 @@ describe("parseAuditdLog — a number that names a target keeps rows apart (#418
 
   describe("aureport", () => {
     const rows = (...columns: string[]) =>
-      events(...columns.map((c, i) => `${i + 1}. 04/01/2024 10:00:0${i} ${c}`));
+      events(...columns.map((c, i) => `${i + 1}. 04/13/2024 10:00:0${i} ${c}`));
 
     it("gives two addresses and two accounts their own rows", () => {
       const from = (acct: string, ip: string, event: number): string =>
@@ -1005,7 +1005,7 @@ describe("parseAuditdLog — records from different addresses stay separate rows
 
 describe("parseAuditdLog — failed sign-ins of an aureport table (#4194)", () => {
   const table = (...columns: string[]): string =>
-    columns.map((c, i) => `${i + 1}. 03/01/2026 10:00:${String(i % 60).padStart(2, "0")} ${c}`).join("\n");
+    columns.map((c, i) => `${i + 1}. 03/13/2026 10:00:${String(i % 60).padStart(2, "0")} ${c}`).join("\n");
   const rows = (...columns: string[]) => parseAuditdLog(table(...columns)).events;
   const refused = (address: string, event: number, acct = "dana"): string =>
     `${acct} ${address} ssh /usr/sbin/sshd no ${event}`;
@@ -1156,6 +1156,14 @@ describe("parseAuditdLog — failed sign-ins of an aureport table (#4194)", () =
       expect(unclear).not.toContain(LOCAL);
       const raw = await noteOf("ad3", on("X").replace("X 08:15:30.250", "1774080931.250"));
       expect(raw).not.toMatch(/local clock|have no time/);
+      // A report table prints the same local dates (#4255).
+      const report = (date: string) => `1. ${date} 10:00:00 dana 198.51.100.7 ssh /usr/sbin/sshd yes 1`;
+      const dated = await noteOf("ad4", report("25/12/26"));
+      expect(dated).toContain(LOCAL);
+      expect(dated).not.toContain("have no time");
+      const undated = await noteOf("ad5", report("03/04/2026"));
+      expect(undated).toContain("1 record(s) have no time");
+      expect(undated).not.toContain(LOCAL);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -1445,7 +1453,7 @@ describe("parseAuditdLog — encoded names, enriched records and the direction o
   });
 
   it("grades a refused sign-in of the event report, which names the login user and not the account", () => {
-    const [event] = parse("1. 03/01/2026 10:00:00 235 USER_LOGIN unset no").events;
+    const [event] = parse("1. 03/13/2026 10:00:00 235 USER_LOGIN unset no").events;
     expect(event).toMatchObject({ severity: "Medium", mitreTechniques: ["T1110"] });
   });
 });

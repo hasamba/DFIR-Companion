@@ -21,6 +21,7 @@ import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { CONTEXT_TYPES, mapAuditEvent, type AuditEvent } from "./auditdImport.js";
 import { decodeAuditHex } from "./auditCommandRules.js";
 import { hasSplitAddress, splitByCallerAddress } from "./auditCallerRows.js";
+import { orderedPathNames, type AuditPath } from "./auditPaths.js";
 import { foldPortTests, isPortTestRow } from "./auditPortTests.js";
 import { azureEventTableRow } from "./azureEventTableRow.js";
 import { createCanonicalEvent, stampSourceArtifactHash } from "./canonicalEvent.js";
@@ -68,7 +69,7 @@ const DEFAULT_MAX_IOCS = 5_000;
 
 interface OpenEvent {
   ev: AuditEvent;
-  paths: { item: number; name: string }[];
+  paths: AuditPath[];
   index: number; // the first document's position in the source
 }
 
@@ -132,7 +133,8 @@ function addDocument(open: OpenEvent, type: string, rec: Row, log: Row): void {
       ev.argv = args.map(decodeAuditHex);
   } else if (type === "PATH") {
     const name = decodeAuditHex(str(log["name"]));
-    if (name) open.paths.push({ item: Number(str(log["item"])) || 0, name });
+    const nametype = str(log["nametype"]) || str(log["objtype"]);
+    if (name) open.paths.push({ name, item: str(log["item"]), nametype });
   } else if (type === "PROCTITLE") {
     // Elastic writes the byte between two arguments as `^@`.
     const title = str(log["proctitle"]) || firstStr(rec, ["process.title"]);
@@ -301,7 +303,7 @@ export function createElasticLinuxReader(
   };
   const close = (key: string, event: OpenEvent): void => {
     open.delete(key);
-    const pathNames = [...event.paths].sort((a, b) => a.item - b.item).map((p) => p.name);
+    const pathNames = orderedPathNames(event.paths);
     const row = mapAuditEvent({ ...event.ev, pathNames }, iocSink);
     const isHeld = isPortTestRow(row) || hasSplitAddress(row);
     if (opts.aggregate === false || !isHeld) return add(row, event.index);
