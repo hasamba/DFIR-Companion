@@ -228,3 +228,41 @@ describe("a long encoded-command cue glued after a letter (#3095)", () => {
       });
     }
 });
+
+// #4182: an importer clips a long description, and the clip takes the closing quote with it. The block
+// was then never read as one and went out in clear, also in a row that is not shortened for the AI.
+describe("a FromBase64String block whose closing quote was cut off (#4182)", () => {
+  for (const quote of ["'", '"', "''", '""', '\\"']) {
+    it(`masks the block after ${quote}`, () => {
+      for (const after of ["", " ", " … and more", "\nnext row", "=", "\\"]) {
+        const text = `x [Convert]::FromBase64String(${quote}${BLOB}${after}`;
+        const r = run(text);
+        expect(r.out).not.toContain(BLOB.slice(0, 9));
+        expect(r.out).toContain("FromBase64String(");
+        expect(r.back).toBe(text);
+        expect(run(r.out).out).toBe(r.out); // masking twice changes nothing more
+      }
+    });
+  }
+
+  it("leaves a value under 16 characters", () => {
+    const text = `x FromBase64String('${BLOB.slice(0, 15)}`;
+    expect(run(text).out).toBe(text);
+  });
+
+  it("reads a closed block as before", () => {
+    const text = `x FromBase64String('${BLOB}') y`;
+    expect(run(text).out).toBe("x FromBase64String('ANON_CMD_1') y");
+  });
+
+  it("keeps a closed block the analyst suppressed readable whole", () => {
+    const an = createAnonymizer(policy(), {
+      hosts: [],
+      accounts: [],
+      internalDomains: [DOM],
+      suppressed: [BLOB],
+    });
+    const text = `x FromBase64String('${BLOB}') y`;
+    expect(an.apply(text)).toBe(text);
+  });
+});

@@ -3,6 +3,7 @@ import { createAnonymizer, type AnonPolicy } from "../../src/analysis/anonymize.
 import { renderCommandLineTag, CMD_TAG_MAX, maskThenClip } from "../../src/analysis/commandLineTag.js";
 import { renderStructuredTags } from "../../src/analysis/synthEvidence.js";
 import { promptDescription } from "../../src/analysis/ai/promptDescription.js";
+import { PASSWORD } from "./cutMaskingFixtures.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 function ev(p: Partial<ForensicEvent>): ForensicEvent {
@@ -172,5 +173,24 @@ describe("a long command line is masked before it is cut (#4153)", () => {
     const e = eid1();
     expect(renderCommandLineTag(e)).not.toBe("");
     expect(renderCommandLineTag(e, `Process start ${ARGS}`)).toBe("");
+  });
+});
+
+// #4182: the test "does the row already show this?" reads the unmasked cut. It is never sent; masking it
+// would cost time on every row and change the input hash of a case that did not change.
+describe("the tags of a row whose description is masked at the cut (#4182)", () => {
+  const args = `--password=${PASSWORD} --run now`;
+  const row = eid1({
+    commandLine: `tool.exe ${args}`,
+    processName: "tool.exe",
+    path: "C:\\lab\\tool.exe",
+    // The whole command sits in the kept start; a second copy of the password is cut in the end.
+    description: `Process start tool.exe ${args} ${"x ".repeat(150)}password=${PASSWORD} ${"y ".repeat(12)}`,
+  });
+
+  it("still adds no command tag when the unmasked cut shows the arguments", () => {
+    expect(promptDescription(row.description)).toContain("[REDACTED_SECRET]");
+    expect(renderCommandLineTag(row)).toBe("");
+    expect(renderStructuredTags(row)).not.toContain("<cmd:");
   });
 });

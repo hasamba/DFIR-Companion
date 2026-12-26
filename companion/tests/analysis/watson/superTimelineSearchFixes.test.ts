@@ -6,6 +6,7 @@ import {
 } from "../../../src/analysis/ai/watson/superTimelineSearch.js";
 import type { ForensicEvent } from "../../../src/analysis/stateTypes.js";
 import { ctx, ev, F, readerOf, stateOf, sup, T } from "./superSearchFixtures.js";
+import { cutProbe } from "../cutMaskingFixtures.js";
 
 // Task 2 fix round 1: a host that cannot be searched is refused, not reported as empty (I1); the
 // masking roster covers every name a row prints (I2); and severity is flattened like any field (M1).
@@ -240,5 +241,11 @@ describe("final fix: an explicit account named like a registry hive is kept", ()
 
   it("reg save HKLM\\SAM still lists nothing", async () => {
     expect((await rosterFor({ commandLine: "reg save HKLM\\SAM sam.hiv" })).users).toEqual([]);
+  });
+});
+
+describe("a long field of a super-timeline row (#4182)", () => {
+  it("leaves no part of a password or block at the cut", () => {
+    cutProbe(300, (text) => superRow(ev({ id: "a", commandLine: text })));
   });
 });

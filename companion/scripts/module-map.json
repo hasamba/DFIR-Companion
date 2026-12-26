@@ -609,6 +609,7 @@
     "custodyUnrecorded.ts": "analysis/case",
     "customerExposure.ts": "analysis/intel",
     "customerStore.ts": "analysis/intel",
+    "cutMasked.ts": "analysis/privacy",
     "cybertriageImport.ts": "analysis/ingest",
     "dataLeaving.ts": "analysis/workflow",
     "dataLeavingHosts.ts": "analysis/workflow",

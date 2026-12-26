@@ -12,7 +12,7 @@
 
 import { SEVERITY_RANK, type ForensicEvent } from "./stateTypes.js";
 import { cleanTagText, maskThenClip, renderCommandLineTag } from "./commandLineTag.js";
-import { promptDescription } from "./ai/promptDescription.js";
+import { plainPromptDescription } from "./ai/promptDescription.js";
 import { decodeRequestTarget, escapeControlChars } from "./webRequestDecode.js";
 
 /** Cap for the request; past it the start and the last REQUEST_TAG_TAIL characters are kept. */
@@ -24,7 +24,10 @@ const WEB_ATTACK_TECHNIQUE = "T1190";
 const sameSpacing = (text: string): string => cleanTagText(text.replace(/\+/gu, " "));
 
 /** `<request:…>` for a web attack row; "" for any other row, or when `shown` already holds the request. */
-export function renderRequestTag(e: ForensicEvent, shown: string = promptDescription(e.description)): string {
+export function renderRequestTag(
+  e: ForensicEvent,
+  shown: string = plainPromptDescription(e.description),
+): string {
   const target = e.canonical?.web?.target;
   if (!target || SEVERITY_RANK[e.severity] > SEVERITY_RANK.Medium) return "";
   if (!e.mitreTechniques.includes(WEB_ATTACK_TECHNIQUE)) return "";
@@ -38,7 +41,10 @@ export function renderRequestTag(e: ForensicEvent, shown: string = promptDescrip
  * that does not append renderStructuredTags (which carries the same tags). `shown` is the description
  * text that reader prints.
  */
-export function renderActionTags(e: ForensicEvent, shown: string = promptDescription(e.description)): string {
+export function renderActionTags(
+  e: ForensicEvent,
+  shown: string = plainPromptDescription(e.description),
+): string {
   return [renderCommandLineTag(e, shown), renderRequestTag(e, shown)]
     .filter(Boolean)
     .map((tag) => ` ${tag}`)

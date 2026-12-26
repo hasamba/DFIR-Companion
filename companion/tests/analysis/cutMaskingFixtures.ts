@@ -1,0 +1,59 @@
+import { expect } from "vitest";
+import { createAnonymizer, type AnonPolicy } from "../../src/analysis/anonymize.js";
+
+// Shared by the tests of #4182: a text shortened for the AI must not leave part of a password, key or
+// encoded block where masking cannot recognise it. Every value is synthetic and built at runtime.
+
+const POLICY: AnonPolicy = {
+  enabled: true,
+  redactSecrets: true,
+  maskPublicIps: true,
+  categories: {
+    ...{ IP: true, HOST: true, USER: true, EMAIL: true, PATH: true, DOMAIN: true },
+    ...{ CMD: true, REG: true, CARD: true, PHONE: true, NATID: true },
+  },
+};
+
+/** What the AI gets: the case's own masking pass over the finished text. */
+export const masked = (text: string): string =>
+  createAnonymizer(POLICY, { hosts: [], accounts: [], internalDomains: [] }).apply(text);
+
+// The symbols matter: the cut never lands inside a run of plain letters and digits (#3151).
+export const PASSWORD = ["Synth3tic!", "ValueQx7+", "Zk9Lm"].join("");
+export const BLOB = Buffer.from("Write-Output synthetic-canary; ".repeat(8), "utf16le").toString("base64");
+const segment = (value: object): string => Buffer.from(JSON.stringify(value)).toString("base64url");
+const JWT = [segment({ alg: "HS256" }), segment({ sub: "synthetic" }), "q7RtY2uXw9Lk4Vb8Nn3P"].join(".");
+const AWS = ["AKIA", "Q7RTY2UXW6LK4VB5"].join("");
+
+/** [name, the text that carries the value, the value]. */
+export const FORMS: readonly (readonly [string, string, string])[] = [
+  ["--password=", `--password=${PASSWORD}`, PASSWORD],
+  ["--password quoted", `--password "${PASSWORD}"`, PASSWORD],
+  ["password=", `password=${PASSWORD}`, PASSWORD],
+  ["web address", `ftp://svc:${PASSWORD}@files.example.com/x`, PASSWORD],
+  ["-enc", `powershell -enc ${BLOB}`, BLOB],
+  ["FromBase64String", `[Convert]::FromBase64String('${BLOB}')`, BLOB],
+  ["JWT", `curl ${JWT}`, JWT],
+  ["AWS key", `aws ${AWS}`, AWS],
+];
+
+/** The first `n` characters in a row of `value` that `out` still shows, or "". */
+export function leak(out: string, value: string, n = 9): string {
+  for (let i = 0; i + n <= value.length; i++) {
+    if (out.includes(value.slice(i, i + n))) return value.slice(i, i + n);
+  }
+  return "";
+}
+
+/** Ordinary words, `n` characters. */
+export const words = (n: number): string => "seen ".repeat(Math.ceil(n / 5)).slice(0, n);
+
+/** Slides every form across a cut at `max` and expects no part of a value in what the AI gets. */
+export function cutProbe(max: number, render: (text: string) => string): void {
+  for (const [name, text, value] of FORMS) {
+    for (let before = max - 60; before <= max; before += 2) {
+      const sent = masked(render(`${words(before)} ${text} ${words(80)}`));
+      expect(leak(sent, value), `${name}, ${before} characters before`).toBe("");
+    }
+  }
+}

@@ -16,14 +16,11 @@
 // PURE — no I/O. Not a prompt constant: the eval change gate hashes only prompts/*.ts.
 
 import type { ForensicEvent } from "./stateTypes.js";
-import { replaceEncodedCommands } from "./anonEncodedCmd.js";
-import { redactSecretText } from "./anonSecrets.js";
-import { headAndTail, promptDescription } from "./ai/promptDescription.js";
+import { maskForCut } from "./cutMasked.js";
+import { plainHeadAndTail, plainPromptDescription } from "./ai/promptDescription.js";
 
 /** Cap for the tag value; head and tail are kept past it. */
 export const CMD_TAG_MAX = 300;
-
-const ENCODED_BLOCK = "[ENCODED_BLOCK]";
 
 /**
  * `text` inside `max` characters, start and end kept (`tail` is the end's share). Masking runs later,
@@ -33,13 +30,7 @@ const ENCODED_BLOCK = "[ENCODED_BLOCK]";
  * that setting). A text that fits is returned as it is: the normal pass reads it whole.
  */
 export function maskThenClip(text: string, max: number, tail?: number): string {
-  if (text.length <= max) return text;
-  const noBlocks = replaceEncodedCommands(text, {
-    cmd: () => ENCODED_BLOCK,
-    ip: false,
-    ended: (result) => result,
-  });
-  return headAndTail(redactSecretText(noBlocks), max, tail);
+  return text.length <= max ? text : plainHeadAndTail(maskForCut(text), max, tail);
 }
 
 /** One line, no angle brackets (the tag delimiters), no control characters. */
@@ -95,7 +86,7 @@ function stripRepeatedImage(cmd: string, e: ForensicEvent): string {
  */
 export function renderCommandLineTag(
   e: ForensicEvent,
-  shown: string = promptDescription(e.description),
+  shown: string = plainPromptDescription(e.description),
 ): string {
   if (!e.commandLine) return "";
   const args = cleanTagText(stripRepeatedImage(cleanTagText(e.commandLine), e));

@@ -1,3 +1,4 @@
+import { cutStart } from "../../cutMasked.js";
 import { stateEventResolver } from "../../eventAliasLookup.js";
 import { filterFalsePositiveEvents } from "../../falsePositive.js";
 import { canonicalHostName, resolveHost, type HostAliasIndex } from "../../hostAlias.js";
@@ -54,8 +55,7 @@ const VERTICAL_OR_SPACE = /[\s\u0085\u001c-\u001e]+/g;
 /** One field value on one line, bounded: a hostile value can neither forge a row nor crowd others out. */
 function flat(v: string | undefined): string {
   if (!v) return "";
-  const one = v.replace(VERTICAL_OR_SPACE, " ").trim();
-  return one.length > FIELD_MAX ? `${one.slice(0, FIELD_MAX - 1)}…` : one;
+  return cutStart(v.replace(VERTICAL_OR_SPACE, " ").trim(), FIELD_MAX, "…", FIELD_MAX - 1);
 }
 
 const accountOf = (e: ForensicEvent): string | undefined => e.canonical?.account?.name ?? e.callerName;

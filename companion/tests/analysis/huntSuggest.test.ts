@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { cutProbe } from "./cutMaskingFixtures.js";
 import { emptyState, type Finding, type IOC } from "../../src/analysis/stateTypes.js";
 import {
   huntSuggestionsResponseSchema,
@@ -177,5 +178,11 @@ describe("hasHuntMaterial", () => {
       ],
     };
     expect(hasHuntMaterial(withEvent)).toBe(true);
+  });
+});
+
+describe("finding text is shortened without parting a masked value (#4182)", () => {
+  it("leaves no part of a password or block at the cut", () => {
+    cutProbe(240, (text) => renderHuntFindings([finding({ description: text })]));
   });
 });

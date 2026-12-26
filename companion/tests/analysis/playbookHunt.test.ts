@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { cutProbe } from "./cutMaskingFixtures.js";
 import {
   emptyState,
   type ForensicEvent,
@@ -481,5 +482,11 @@ describe("mergePersistedHunts", () => {
     expect(out.taskHashes["finding:f1"]).toBe("h1"); // kept
     expect(out.taskHashes["finding:f3"]).toBe(taskFingerprint(newTask)); // newly evaluated
     expect(out.generatedAt).toBe("now");
+  });
+});
+
+describe("task text is shortened without parting a masked value (#4182)", () => {
+  it("leaves no part of a password or block at the cut", () => {
+    cutProbe(240, (text) => renderPlaybookHuntTasks([task({ description: text })], new Map()));
   });
 });

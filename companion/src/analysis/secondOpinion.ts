@@ -14,6 +14,7 @@ import {
   pairByOverlap,
   resolveDecisionTargets,
 } from "./secondOpinionTargets.js";
+import { cutStart } from "./cutMasked.js";
 import { heldForAnalyst } from "./secondOpinionGuard.js";
 import { byEventTime } from "./forensicSort.js";
 import { renderTaggedEventLine } from "./ai/eventLine.js";
@@ -468,10 +469,7 @@ function techniqueCarriers(
 }
 
 function clipText(text: string): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > RECONCILE_TECHNIQUE_DESC_CHARS
-    ? `${flat.slice(0, RECONCILE_TECHNIQUE_DESC_CHARS)}…`
-    : flat;
+  return cutStart(text.replace(/\s+/g, " ").trim(), RECONCILE_TECHNIQUE_DESC_CHARS, "…");
 }
 
 // `textShown` is the prompt builder's run-wide record of findings already printed in full.

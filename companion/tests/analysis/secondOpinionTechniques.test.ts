@@ -3,6 +3,7 @@
 // referee judging a real technique delta sees the findings that carry it — their text and the
 // events they cite — plus a rule that "staged, not run" is not a reason to drop a technique.
 import { describe, it, expect } from "vitest";
+import { cutProbe } from "./cutMaskingFixtures.js";
 import {
   emptyState,
   type Finding,
@@ -13,6 +14,7 @@ import {
 import {
   buildSecondOpinionDeltas,
   buildReconcilePrompt,
+  RECONCILE_TECHNIQUE_DESC_CHARS,
   RECONCILE_TECHNIQUE_FINDINGS,
 } from "../../src/analysis/secondOpinion.js";
 
@@ -299,5 +301,25 @@ describe("technique deltas read only in-scope findings (#1757)", () => {
     expect(block).not.toBe("");
     expect(block).not.toContain("OUT-OF-WINDOW TEXT");
     expect(buildReconcilePrompt(a, b, deltas, [])).toContain("OUT-OF-WINDOW TEXT"); // no scope → shown
+  });
+});
+
+describe("a carrying finding is shortened without parting a masked value (#4182)", () => {
+  it("leaves no part of a password or block at the cut", () => {
+    cutProbe(RECONCILE_TECHNIQUE_DESC_CHARS, (description) => {
+      const f = finding({
+        id: "f1",
+        title: "Tool",
+        severity: "High",
+        description,
+        mitreTechniques: ["T1059"],
+      });
+      const a = stateWith({ findings: [f], mitreTechniques: [tech("T1059")] });
+      const b = stateWith({});
+      const deltas = buildSecondOpinionDeltas(a, b).filter((d) => d.kind === "mitre_removed");
+      const block = blockOf(buildReconcilePrompt(a, b, deltas), "mitre_removed:t1059");
+      expect(block).toContain("…");
+      return block;
+    });
   });
 });

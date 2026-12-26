@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cutStart } from "./cutMasked.js";
 import { renderOutcomeTag } from "./outcomeTag.js";
 import { SEVERITY_RANK, type ForensicEvent, type InvestigationState } from "./stateTypes.js";
 
@@ -99,7 +100,7 @@ export function renderMemoryEvidence(events: readonly ForensicEvent[], limit = 3
     .slice(0, limit)
     .map((e) => {
       const outcome = renderOutcomeTag(e, 300); // #4150: the cut below can take the word that says it failed
-      const text = (e.description ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+      const text = cutStart((e.description ?? "").replace(/\s+/g, " ").trim(), 300);
       return `[${e.severity}] ${text}${outcome ? ` ${outcome}` : ""}`;
     })
     .join("\n");

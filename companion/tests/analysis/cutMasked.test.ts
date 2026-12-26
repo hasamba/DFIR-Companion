@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { cutKeepingMasks, cutStart, maskForCut } from "../../src/analysis/cutMasked.js";
+import { headAndTail, plainHeadAndTail } from "../../src/analysis/ai/promptDescription.js";
+import { BLOB, FORMS, leak, masked, PASSWORD, words } from "./cutMaskingFixtures.js";
+
+// #4182: masking runs on the finished prompt and knows a value by the text around it. A cut that parts
+// the two sent the rest of the value to the AI in clear.
+
+const MAX = 240;
+
+describe("a cut never leaves part of a masked value (#4182)", () => {
+  for (const [name, text, value] of FORMS) {
+    it(`start and end kept: ${name}`, () => {
+      for (let before = 0; before <= 230; before += 3) {
+        for (const after of [0, 1, 7, 20, 33, 39, 41, 60, 150]) {
+          const row = `${words(before)} ${text} ${words(after)}`;
+          const out = headAndTail(row, MAX);
+          expect(out.length).toBeLessThanOrEqual(MAX);
+          expect(leak(masked(out), value), `before ${before} after ${after}`).toBe("");
+        }
+      }
+    });
+
+    it(`only the start kept: ${name}`, () => {
+      for (let before = 0; before <= 260; before++) {
+        const out = cutStart(`${words(before)} ${text} ${words(80)}`, MAX);
+        expect(out.length).toBeLessThanOrEqual(MAX);
+        expect(leak(masked(out), value), `before ${before}`).toBe("");
+      }
+    });
+  }
+
+  it("the plain cut does leak, so the sweep tests something", () => {
+    const row = `${words(300)} --password=${PASSWORD} ${words(20)}`;
+    expect(leak(masked(plainHeadAndTail(row, MAX)), PASSWORD)).not.toBe("");
+  });
+});
+
+describe("a cut that parts nothing is left as it was (#4182)", () => {
+  it("a text that fits is returned as it is, secret included", () => {
+    const text = `tool --password=${PASSWORD}`;
+    expect(headAndTail(text, MAX)).toBe(text);
+    expect(cutStart(text, MAX)).toBe(text);
+  });
+
+  it("a text with no secret gets the plain cut", () => {
+    const text = `${words(400)} done`;
+    expect(headAndTail(text, MAX)).toBe(plainHeadAndTail(text, MAX));
+    expect(cutStart(text, MAX)).toBe(text.slice(0, MAX));
+  });
+
+  it("a short block whole in the start keeps its own reversible token", () => {
+    const text = `powershell -enc ${BLOB.slice(0, 40)} ${words(400)}`;
+    expect(headAndTail(text, MAX)).toBe(plainHeadAndTail(text, MAX));
+    expect(masked(headAndTail(text, MAX))).toContain("ANON_CMD_1");
+  });
+
+  it("a text that holds the shortening mark itself is judged by its own pieces", () => {
+    const text = `a … --password=${PASSWORD} … ${words(300)} … end`;
+    expect(headAndTail(text, MAX)).toBe(plainHeadAndTail(text, MAX));
+    const parted = `a … b ${words(300)} --password=${PASSWORD} … ${words(20)}`;
+    expect(leak(headAndTail(parted, MAX), PASSWORD)).toBe("");
+  });
+});
+
+describe("cutMasked helpers (#4182)", () => {
+  it("maskForCut replaces a secret and a block one way", () => {
+    expect(maskForCut(`x -enc ${BLOB} password=${PASSWORD}`)).toBe(
+      "x -enc [ENCODED_BLOCK] password=[REDACTED_SECRET]",
+    );
+  });
+
+  it("cutStart adds its mark only to a text it cut", () => {
+    expect(cutStart("abcdef", 4, "…", 3)).toBe("abc…");
+    expect(cutStart("abcd", 4, "…", 3)).toBe("abcd");
+  });
+
+  it("cutKeepingMasks cuts the masked text when the plain cut parts a value", () => {
+    const cut = (t: string) => ({ text: t.slice(-12), head: "", tail: t.slice(-12) });
+    expect(cutKeepingMasks(`password=${PASSWORD}`, cut)).toBe("[REDACTED_SECRET]".slice(-12));
+  });
+});

@@ -1,4 +1,4 @@
-import { headAndTail } from "../analysis/ai/promptDescription.js";
+import { plainHeadAndTail } from "../analysis/ai/promptDescription.js";
 import { byEventTime } from "../analysis/forensicSort.js";
 import type { Finding, ForensicEvent } from "../analysis/stateTypes.js";
 
@@ -32,7 +32,7 @@ export function findingCommands(
   const distinct = [...new Set(rows.map(commandOf).filter(Boolean))];
   const shown = distinct
     .slice(0, FINDING_COMMANDS_SHOWN)
-    .map((command) => headAndTail(command, COMMAND_MAX, COMMAND_TAIL));
+    .map((command) => plainHeadAndTail(command, COMMAND_MAX, COMMAND_TAIL));
   return { shown, more: distinct.length - shown.length };
 }
 
