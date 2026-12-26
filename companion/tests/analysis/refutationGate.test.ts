@@ -3,6 +3,7 @@ import {
   requiredEvidenceClasses,
   collectedEvidenceClasses,
   collectedEvidenceClassesByHost,
+  eventEvidenceClasses,
   gateRefutedSeeds,
   EVIDENCE_CLASS_SOURCES,
   type EvidenceClass,
@@ -18,6 +19,7 @@ import {
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { parseNuclei } from "../../src/analysis/nucleiImport.js";
 import { parsePsTranscript } from "../../src/analysis/psTranscriptImport.js";
+import { slugify } from "../../src/analysis/veloTempArtifactName.js";
 
 function ev(id: string, sources: string[], artifactName?: string, asset?: string): ForensicEvent {
   return {
@@ -538,7 +540,7 @@ describe("names that are not an evidence type (#4202)", () => {
     ["Collect_Windows_System_TaskScheduler_on_PROXY01/Pivot0", ["persistence"]],
     ["Collect_Windows_NTFS_MFT_on_WS01/Pivot0", ["file-activity"]],
     ["Collect_Windows_NTFS_MFT_on_DNS01_2099_01_02", ["file-activity"]],
-  ])("reads the artifact, not the computer, in the one-host collection %s", (name, expected) => {
+  ])("reads the artifact, not the computer, in the stored one-host collection %s", (name, expected) => {
     expect(classesOf(collection(name))).toEqual(expected);
   });
 
@@ -565,5 +567,38 @@ describe("names that are not an evidence type (#4202)", () => {
     expect(classesOf(ev("b", ["Velociraptor"], "Linux.Forensics.Journal"))).toEqual([]);
     expect(classesOf(ev("c", ["Velociraptor"], "Windows.Forensics.Usn"))).toEqual(["file-activity"]);
     expect(classesOf(ev("d", ["UsnJrnl"]))).toEqual(["file-activity"]);
+  });
+});
+
+// #4208: the query decides. A name built from a typed title is not evidence; only a whole-artifact
+// query is, and its launch name carries a mark that a typed title cannot produce.
+describe("a hunt or collection name is evidence only for a whole artifact (#4208)", () => {
+  const row = (kind: "Hunt" | "Collect", stem: string): ForensicEvent =>
+    ev("r", ["Velociraptor"], `Custom.${kind}.Companion.${stem}/Pivot0`);
+  const classesOf = (e: ForensicEvent) => [...eventEvidenceClasses(e)].sort();
+
+  it.each([
+    ["Hunt", "Check proxy logs on WS01"],
+    ["Hunt", "Look for persistence and service installs"],
+    ["Hunt", "Shadow artifact Prefetch gap 1"],
+    ["Hunt", "Collect Windows Firewall logs on WS01"],
+    ["Collect", "Collect Windows Firewall logs on WS01"],
+    ["Collect", "Collect Windows services on WS01"],
+    ["Collect", "Collect proxy logs on WS01"],
+    ["Collect", "Whole Windows Forensics Prefetch"],
+    ["Collect", "Whole -- __ Windows Forensics Prefetch"],
+  ] as const)("a %s titled '%s' counts as nothing", (kind, title) => {
+    expect(classesOf(row(kind, slugify(title)))).toEqual([]);
+  });
+
+  it.each([
+    ["Whole__Windows_Forensics_Prefetch", ["execution"]],
+    ["Whole__Windows_NTFS_MFT", ["file-activity"]],
+    ["Whole__Windows_System_TaskScheduler", ["persistence"]],
+    ["Whole__Windows_Network_Netstat", []],
+    ["Whole__DetectRaptor_Windows_Detection_MFT", []],
+  ])("the whole-artifact name %s counts as that artifact", (stem, expected) => {
+    expect(classesOf(row("Hunt", stem))).toEqual(expected);
+    expect(classesOf(row("Collect", stem))).toEqual(expected);
   });
 });

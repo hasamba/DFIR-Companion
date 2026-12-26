@@ -9,13 +9,8 @@ import { tempArtifactLabel } from "./veloTempArtifactName.js";
 import { canonicalHostName, resolveHost, type HostAliasIndex } from "./hostAlias.js";
 import * as runs from "./collectionTimeRows.js";
 import { launchedInTime, launchedOn, launchNote, latestPerHost, type ReachedAt } from "./huntSettleTime.js";
-import {
-  DETECTION_FEED_RE,
-  eventEvidenceClasses,
-  EVIDENCE_CLASSES,
-  SNAPSHOT_SOURCE_RE,
-  type EvidenceClass,
-} from "./refutationGate.js";
+import { EVIDENCE_CLASSES, type EvidenceClass } from "./refutationGate.js";
+import { rowClasses, rowKind, sourceKind, type SourceKind } from "./inventoryRowKind.js";
 import type { ForensicEvent } from "./stateTypes.js";
 import {
   keptRowsNote,
@@ -68,19 +63,9 @@ export const CLASS_COLLECTION: Record<EvidenceClass, { artifact: string; logSour
   },
 };
 
-/** The record types a raw EVTX row can vouch for. */
-const CATEGORY_CLASS: Partial<Record<string, EvidenceClass>> = {
-  process: "execution",
-  file: "file-activity",
-  network: "network",
-  registry: "persistence",
-  service: "persistence",
-  task: "persistence",
-};
-
 const norm = (s: string): string => s.toLowerCase().replace(/[\s_-]+/g, "");
 
-export type SourceKind = "detections" | "snapshot" | "raw";
+export { sourceKind, type SourceKind };
 
 export interface SourceLine {
   name: string;
@@ -145,25 +130,6 @@ export interface CollectionInventory extends runs.CollectorMachines {
 
 export function sourceName(e: ForensicEvent): string {
   return e.artifactName || e.sources?.[0] || "";
-}
-
-export function sourceKind(name: string): SourceKind {
-  const n = norm(name);
-  if (DETECTION_FEED_RE.test(n)) return "detections";
-  if (SNAPSHOT_SOURCE_RE.test(n)) return "snapshot";
-  return "raw";
-}
-
-/**
- * Classes one row speaks for: the name-based rules, plus a raw EVTX row's own record type. Whether
- * the read was complete is the caller's question (#1651).
- */
-function rowClasses(e: ForensicEvent): EvidenceClass[] {
-  const named = [...eventEvidenceClasses(e)];
-  const isFeed = [...(e.sources ?? []), e.artifactName ?? ""].some((s) => s && sourceKind(s) !== "raw");
-  if (isFeed || !e.sourceRecordId?.startsWith("evtx:")) return named;
-  const byType = CATEGORY_CLASS[e.canonical?.event.category ?? ""];
-  return byType && !named.includes(byType) ? [...named, byType] : named;
 }
 
 const CLEAR_TEXT_RE =
@@ -581,6 +547,7 @@ export function buildCollectionInventory(input: {
   const partly = new Map<string, Map<EvidenceClass, Set<string>>>();
   const rows = new Map<string, number>();
   const partlyRows = new Map<string, number>();
+  const kinds = new Map<string, SourceKind>(); // the first row that is not a full collection decides
   const collectors = runs.collectorRunHosts(input.caseEvents ?? input.events);
   for (const e of input.events) {
     const h = collectors.has(runs.collectionHostKey(e.asset)) ? "" : host(e);
@@ -596,6 +563,7 @@ export function buildCollectionInventory(input: {
       } else for (const c of rowClasses(e)) set.add(c);
     }
     if (name) rows.set(name, (rows.get(name) ?? 0) + 1);
+    if (name && (kinds.get(name) ?? "raw") === "raw") kinds.set(name, rowKind(e));
     if (name && e.partlyReadArtifact) partlyRows.set(name, (partlyRows.get(name) ?? 0) + 1);
   }
   const partlyByHost = new Map<string, Map<EvidenceClass, Set<string>>>();
@@ -604,7 +572,12 @@ export function buildCollectionInventory(input: {
     if (only.length) partlyByHost.set(h, new Map(only));
   }
   const sources = [...rows.entries()]
-    .map(([name, n]) => ({ name, kind: sourceKind(name), rows: n, partlyRead: partlyRows.get(name) ?? 0 }))
+    .map(([name, n]) => ({
+      name,
+      kind: kinds.get(name) ?? "raw",
+      rows: n,
+      partlyRead: partlyRows.get(name) ?? 0,
+    }))
     .sort((a, b) => b.rows - a.rows || a.name.localeCompare(b.name));
   const inTimeline = new Set(input.events.map((e) => e.artifactName).filter((a): a is string => !!a));
   return {

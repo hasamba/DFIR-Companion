@@ -35,6 +35,12 @@ const EXTRA_ARTIFACTS: ReadonlyArray<{ re: RegExp; artifact: string }> = [
   { re: /(process list|running processes?|\bpslist\b|process listing)/i, artifact: "Windows.System.Pslist" },
 ];
 
+// Every artifact this file names, so rows stored by the button before #4208 can still be read.
+export const BUTTON_ARTIFACTS: readonly string[] = [
+  ...EXTRA_ARTIFACTS.map((a) => a.artifact),
+  ...SHADOW_ARTIFACTS.map((a) => a.velociraptorArtifact),
+];
+
 // Build shadow-catalog keyword matchers once: match on the kebab id, the id with spaces, and the first
 // word of the display name (e.g. "usn-journal" / "usn journal" / "usn").
 const SHADOW_MATCHERS = SHADOW_ARTIFACTS.map((a) => ({

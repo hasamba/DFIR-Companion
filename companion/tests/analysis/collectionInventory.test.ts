@@ -707,3 +707,51 @@ describe("collection inventory (#1588)", () => {
     expect(renderCollectionInventory(buildCollectionInventory({ events: [] }))).toBe("");
   });
 });
+
+describe("evidence is read from the rows, not from a name in the line (#4208)", () => {
+  const EVTX_ROW = (name: string): ForensicEvent =>
+    ev("e1", {
+      sources: ["Velociraptor"],
+      artifactName: name,
+      sourceRecordId: "evtx:security:42",
+      canonical: { event: { category: "process" } } as ForensicEvent["canonical"],
+    });
+  const classes = (e: ForensicEvent) => [
+    ...coveredOnAll(buildCollectionInventory({ events: [e] }), ["WS01"]),
+  ];
+
+  it("does not list a transcript as a detection feed for the computer it came from", () => {
+    const inv = buildCollectionInventory({
+      events: [
+        ev("t1", {
+          sources: ["PowerShell transcript"],
+          artifactName: "PowerShell_transcript.AUTHOR01.AbCdEf12.20990102030405.txt",
+        }),
+      ],
+    });
+    expect(inv.sources.map((s) => s.kind)).toEqual(["raw"]);
+  });
+
+  it("keeps what an event log collection from a computer with a scanner's name shows", () => {
+    const name = "Custom.Collect.Companion.Collect_Windows_EventLogs_Evtx_on_THOR01";
+    expect(classes(EVTX_ROW(name))).toEqual(["execution"]);
+    expect(buildCollectionInventory({ events: [EVTX_ROW(name)] }).sources.map((s) => s.kind)).toEqual([
+      "raw",
+    ]);
+  });
+
+  it("does not count the record type of a row from a filtered or hand-written query", () => {
+    expect(classes(EVTX_ROW("Custom.Hunt.Companion.Check_process_launches/Pivot0"))).toEqual([]);
+    expect(classes(EVTX_ROW("Custom.Collect.Companion.Query__Collect_x_on_WS01/Pivot0"))).toEqual([]);
+    expect(classes(EVTX_ROW("Custom.Hunt.Companion.Whole__Windows_EventLogs_Evtx/Pivot0"))).toEqual([
+      "execution",
+    ]);
+  });
+
+  it("still calls a whole detection artifact a detection feed", () => {
+    const inv = buildCollectionInventory({
+      events: [EVTX_ROW("Custom.Hunt.Companion.Whole__Windows_Sigma_Base/Pivot0")],
+    });
+    expect(inv.sources.map((s) => s.kind)).toEqual(["detections"]);
+  });
+});

@@ -1,8 +1,7 @@
+import { evidenceNames } from "./evidenceNames.js";
 import type { ForensicEvent } from "./stateTypes.js";
 import type { HypothesisSeed, ResolvedSubjectScope } from "./hypothesis.js";
 import { resolveHost, type HostAliasIndex } from "./hostAlias.js";
-import { PSTRANSCRIPT_SOURCE } from "./collectionTimeRows.js";
-import { NUCLEI_SOURCE } from "./vendorGrade.js";
 
 // The refutation gate — you cannot disprove what you never looked for.
 //
@@ -230,22 +229,6 @@ export function collectedEvidenceClasses(events: readonly ForensicEvent[]): Set<
     if (found.size === EVIDENCE_CLASSES.length) break; // nothing left to learn
   }
   return found;
-}
-
-// Importers whose `artifactName` is not a kind of evidence (#4202): a transcript's is its file name,
-// which holds the computer name, and a Nuclei row's is the name of the scan template that hit.
-const NAME_IS_NOT_EVIDENCE: ReadonlySet<string> = new Set([PSTRANSCRIPT_SOURCE, NUCLEI_SOURCE]);
-
-// The companion's own one-host collection, "Collect <artifact> on <host>" as an artifact name: the
-// part from "_on_" up to the source name is the computer (and time window), not the artifact.
-const ONE_HOST_COLLECTION_RE = /^(Custom\.Collect\.Companion\.Collect_[^/]*?)_on_[^/]*/;
-
-// The names of a row that can say which evidence it is. ANY such label drops the artifact name: a
-// merged row keeps one row's name and every row's label, so the name cannot be attributed.
-function evidenceNames(e: ForensicEvent): string[] {
-  const sources = e.sources ?? [];
-  if (!e.artifactName || sources.some((s) => NAME_IS_NOT_EVIDENCE.has(s))) return [...sources];
-  return [...sources, e.artifactName.replace(ONE_HOST_COLLECTION_RE, "$1")];
 }
 
 /** The classes one row's source names, whether or not its read was complete. */

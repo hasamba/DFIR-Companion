@@ -60,6 +60,7 @@ export async function collectHostResolved(
   vql: string,
   description: string,
   beforeLaunch: () => void = () => {},
+  buttonArtifact?: string,
 ) {
   const store = ctx.options.clientInventoryFor?.(vc.setId);
   if (store) {
@@ -81,15 +82,15 @@ export async function collectHostResolved(
     }
     beforeLaunch();
     try {
-      return await vc.client.collectOnClient(rec.clientId, vql, description, hostname);
+      return await vc.client.collectOnClient(rec.clientId, vql, description, hostname, buttonArtifact);
     } catch (err) {
       if (!(err instanceof VeloClientNotKnownError)) throw err;
       const fresh = await refreshedClientId(ctx, vc.setId, store, hostname, err);
-      return await vc.client.collectOnClient(fresh, vql, description, hostname);
+      return await vc.client.collectOnClient(fresh, vql, description, hostname, buttonArtifact);
     }
   }
   beforeLaunch();
-  return await vc.client.collectFromHost(hostname, vql, description);
+  return await vc.client.collectFromHost(hostname, vql, description, buttonArtifact);
 }
 
 /**

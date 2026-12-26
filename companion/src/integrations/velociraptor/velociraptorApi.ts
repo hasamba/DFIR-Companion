@@ -24,7 +24,7 @@ import {
   normalizeClientRow,
   type VeloClientRecord,
 } from "./clientInventory.js";
-import { tempArtifactName } from "../../analysis/veloTempArtifactName.js"; // #3323: digest-named, never shared across queries
+import { tempArtifactName, tempArtifactStem } from "../../analysis/veloTempArtifactName.js"; // #3323: digest-named, never shared across queries
 import * as snap from "./clientSnapshot.js"; // the one fleet-read row limit + its "list was cut" flag (#2887)
 // Re-exported so the inventory record/normalizer/matcher keep their long-standing import path.
 export { matchClient, normalizeClientRow, type VeloClientRecord } from "./clientInventory.js";
@@ -579,7 +579,8 @@ export class VelociraptorClient {
       throw new Error("No runnable VQL found (the query is empty or only comments)");
     const sources = statements.map((_, i) => `Pivot${i}`);
     const render = (n: string) => buildHuntArtifact(n, statements, sources, description);
-    const name = tempArtifactName("Custom.Hunt.Companion.", oneLine(description), render);
+    const stem = tempArtifactStem("Custom.Hunt.Companion.", oneLine(description), statements);
+    const name = tempArtifactName("Custom.Hunt.Companion.", oneLine(description), render, stem);
     const yaml = render(name);
     // Relative expiry: `now()` is epoch seconds in this codebase's VQL usage (see sanitizeVqlDurations),
     // so `now() + <sec>` is the expiry timestamp hunt() wants. Defaults to one hour when unset.
@@ -628,6 +629,7 @@ export class VelociraptorClient {
     vql: string,
     description: string,
     hostname = "",
+    buttonArtifact?: string, // the "Collect <artifact>" button: its windowed query still counts (#4208)
   ): Promise<CollectLaunchResult> {
     if (!CLIENT_RE.test(clientId)) throw new Error(`invalid Velociraptor client id "${clientId}"`);
     const statements = splitVqlStatements(sanitizeVqlDurations(vql));
@@ -635,7 +637,9 @@ export class VelociraptorClient {
       throw new Error("No runnable VQL found (the query is empty or only comments)");
     const sources = statements.map((_, i) => `Pivot${i}`);
     const render = (n: string) => buildHuntArtifact(n, statements, sources, description);
-    const name = tempArtifactName("Custom.Collect.Companion.", oneLine(description), render);
+    const prefix = "Custom.Collect.Companion.";
+    const stem = tempArtifactStem(prefix, oneLine(description), statements, buttonArtifact);
+    const name = tempArtifactName(prefix, oneLine(description), render, stem);
     const yaml = render(name);
     const program =
       `LET def = '''${yaml}'''\n` +
@@ -801,7 +805,12 @@ export class VelociraptorClient {
   // Convenience: resolve a hostname LIVE (enumerate the fleet + match in TS, short-name ⇄ FQDN
   // tolerant) then collect on it. The server's collect route prefers the persisted inventory; this is
   // the no-inventory / programmatic / CLI path. The hostname is matched in TS — never embedded in VQL.
-  async collectFromHost(hostname: string, vql: string, description: string): Promise<CollectLaunchResult> {
+  async collectFromHost(
+    hostname: string,
+    vql: string,
+    description: string,
+    buttonArtifact?: string,
+  ): Promise<CollectLaunchResult> {
     const host = String(hostname ?? "").trim();
     if (!host) throw new Error("a target hostname is required for a single-endpoint collection");
     if (splitVqlStatements(sanitizeVqlDurations(vql)).length === 0)
@@ -809,7 +818,7 @@ export class VelociraptorClient {
     const fleet = await this.listClientSnapshot();
     const rec = matchClient(fleet.clients, host);
     if (!rec) throw new Error(snap.hostMissMessage(host, fleet.truncated));
-    return this.collectOnClient(rec.clientId, vql, description, host);
+    return this.collectOnClient(rec.clientId, vql, description, host, buttonArtifact);
   }
 
   // Read a hunt's collected results across its sources (combining all endpoints' rows). Validates the

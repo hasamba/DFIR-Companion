@@ -135,6 +135,23 @@ describe("networkTelemetryWithoutDetector (trigger c)", () => {
     s.forensicTimeline = [ev({ id: "e1", sources: ["Zeek"] }), ev({ id: "e2", sources: ["Sysmon"] })];
     expect(networkTelemetryWithoutDetector(s)).toBeNull();
   });
+  it.each([
+    [
+      "a transcript from a computer called PROXY01",
+      {
+        sources: ["PowerShell transcript"],
+        artifactName: "PowerShell_transcript.PROXY01.AbCdEf12.20990102030405.txt",
+      },
+    ],
+    [
+      "a transcript that runs a netsh firewall command",
+      { sources: ["PowerShell transcript"], description: "netsh advfirewall firewall add rule name=x" },
+    ],
+  ])("does not read network telemetry from %s (#4208)", (_what, row) => {
+    const s = serious();
+    s.forensicTimeline = [ev({ id: "e1", ...row })];
+    expect(networkTelemetryWithoutDetector(s)).toBeNull();
+  });
   it("returns null for a non-serious case (no Critical/High finding)", () => {
     const s = emptyState("c");
     s.forensicTimeline = [ev({ id: "e1", sources: ["proxy"] })];

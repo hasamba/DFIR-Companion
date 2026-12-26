@@ -31,6 +31,7 @@ const runner: VqlRunner = async () => ({ rows: [], raw: "" });
 class CapturingVelo extends VelociraptorClient {
   launched: string[] = [];
   definitionsRead = 0;
+  wholeArtifacts: (string | undefined)[] = [];
   constructor(
     private readonly defs: { name: string; parameters?: { name: string; type?: string }[] }[] | Error,
   ) {
@@ -41,8 +42,14 @@ class CapturingVelo extends VelociraptorClient {
     if (this.defs instanceof Error) throw this.defs;
     return this.defs.map((d) => ({ description: "", type: "client", ...d })) as VeloArtifactInfo[];
   }
-  override async collectFromHost(hostname: string, vql: string): Promise<CollectLaunchResult> {
+  override async collectFromHost(
+    hostname: string,
+    vql: string,
+    _description: string,
+    wholeArtifact?: string,
+  ): Promise<CollectLaunchResult> {
     this.launched.push(vql);
+    this.wholeArtifacts.push(wholeArtifact);
     return {
       clientId: "C.1",
       flowId: "F.1",
@@ -142,6 +149,8 @@ describe("collect-directive with the request's UTC window (#3312)", () => {
       `SELECT * FROM Artifact.${EVTX}(DateAfter="${WINDOW.start}", DateBefore="${WINDOW.end}")`,
     ]);
     expect(res.body.window).toMatchObject({ kind: "full", ...WINDOW, label: "2026-11-02 08:00–18:00 UTC" });
+    // #4208: the button's windowed collection still counts as its artifact.
+    expect(client.wholeArtifacts).toEqual([EVTX]);
   });
 
   it("keeps today's unbounded launch when no window is sent, without reading definitions", async () => {
