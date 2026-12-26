@@ -29,21 +29,37 @@ export function decodeAuditHex(value: string): string {
   return text.replaceAll("\0", " ").replace(/\s+/g, " ").trim() || value;
 }
 
+// The last name counts, because the text can hold the name too. One \s: \s+ is slow on a long run of spaces.
+const COMMAND_END = [/^(.*)"(?=\s+redactors=)/s, /^(.*)"(?=\s+containerid=)/s];
+const TITLE_END = [/^(.*)(?=\sredactors=)/s, /^(.*)(?=\scontainerid=)/s];
+
+/** The text of a collector record, the field it came from, and the record without it. */
+export interface CollectorCommand {
+  field: "cmdline" | "proctitle";
+  text: string;
+  rest: string;
+}
+
 /**
- * The command of an Azure Linux collector (AUOMS) record, and the record without it; null when it has
- * none. The collector does not escape the command's own quotes, so a quote does not show where the
- * command ends (#4207). It writes `redactors=` straight after the command, and `containerid=` there in
- * versions from before command redaction: the end is the last quote with that name after it. The last,
- * because the command can hold the name too. With neither, the record stops inside or right after the
- * command, so all its text counts. Read the other fields from `rest`: words of the command are not fields.
+ * The command of an Azure Linux collector (AUOMS) record, or its process title when it has no command;
+ * null when it has neither. The collector does not escape the command's own quotes and writes the title
+ * without any, so a quote does not show where the text ends (#4207, #4219). It writes `redactors=`
+ * straight after the text, and `containerid=` there in versions from before command redaction: the end
+ * is the last place with that name after it. With neither, the record stops inside or right after the
+ * text, so all of it counts. Read the other fields from `rest`: words of the text are not fields.
  */
-export function collectorCommand(body: string): { text: string; rest: string } | null {
-  const start = /\scmdline="/.exec(body);
+export function collectorCommand(type: string, body: string): CollectorCommand | null {
+  // A raw PROCTITLE record has a field of the same name, in quotes or hex: another layout.
+  const start = (type.startsWith("AUOMS_") ? /\s(?:cmdline="|proctitle=)/ : /\scmdline="/).exec(body);
   if (!start) return null;
+  const isTitle = start[0].includes("proctitle");
   const value = body.slice(start.index + start[0].length);
-  const closed = /^(.*)"(?=\s+redactors=)/s.exec(value) ?? /^(.*)"(?=\s+containerid=)/s.exec(value);
-  const text = closed ? closed[1] : value.trimEnd().replace(/"$/, "");
-  return { text, rest: body.slice(0, start.index) + (closed ? value.slice(closed[0].length) : "") };
+  const closed = (isTitle ? TITLE_END : COMMAND_END).map((end) => end.exec(value)).find(Boolean);
+  const raw = closed ? closed[1] : value.trimEnd();
+  // A title that is one quoted argument is the only one in quotes.
+  const text = isTitle ? raw.trim().replace(/^"([^"]*)"$/, "$1") : closed ? raw : raw.replace(/"$/, "");
+  const rest = body.slice(0, start.index) + (closed ? value.slice(closed[0].length) : "");
+  return { field: isTitle ? "proctitle" : "cmdline", text, rest };
 }
 
 const SHELL_EXE_RE = /^\/(?:usr\/)?bin\/(?:sh|dash|bash|run-parts)$/;
@@ -126,13 +142,17 @@ const CONTAINER_NETWORK_EXE_RE =
 const CONTAINER_DEVICE_RE = /^veth[\w.-]*$/;
 
 /**
- * The definition of a record that only looks like its type's threat, or undefined. Low, never Info:
- * the row stays on the timeline.
+ * The definition of a record that its type's own definition describes wrongly, or undefined: one that
+ * only looks like its type's threat, or a failed program start. Low, never Info: the row stays on the
+ * timeline.
  */
 export function calmAuditType(
   type: string,
   fields: Readonly<Record<string, string>>,
 ): AuditTypeDef | undefined {
+  // With no command of its own, the record describes only the program that made the attempt (#4219).
+  if (type === "AUOMS_EXECVE" && fields["success"] === "no" && fields["cmdline"] === undefined)
+    return { label: "Program failed to start another program", severity: "Low" };
   if (
     type === "AVC" &&
     fields["apparmor"] === "STATUS" &&

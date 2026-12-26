@@ -167,6 +167,17 @@ describe("parseSentinelLinux — AUOMS / auditd SyslogMessage", () => {
     expect(event.mitreTechniques).toContain("T1003.008");
     expect(event.asset).toBe("host-a"); // the row's Computer, not the node= of the command
   });
+
+  it("reads the whole process title of a failed program start (#4219)", () => {
+    const title = "cat /etc/shadow node=web02";
+    const record = `type=AUOMS_EXECVE audit(1652292621.986:1): SchemaVersion="1" syscall=execve success=no exit=-2 pid=1 user=tomcat uid=1001 comm="cat" exe="/usr/bin/cat" proctitle=${title} redactors= containerid=`;
+    const [event] = parseSentinelLinux(ndjson([syslogRow(record)])).events;
+    expect(event.canonical?.process?.commandLine).toBe(title);
+    expect(event.description).toContain("Program failed to start another program (AUOMS_EXECVE)");
+    expect(event.severity).toBe("Medium");
+    expect(event.mitreTechniques).toContain("T1003.008");
+    expect(event.asset).toBe("host-a"); // the row's Computer, not the node= of the title
+  });
 });
 
 describe("parseSentinelLinux — Linux-Sysmon XML SyslogMessage", () => {

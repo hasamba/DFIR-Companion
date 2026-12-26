@@ -241,12 +241,17 @@ function parseAuditLine(line: string): AuditLine | null {
   // Parse pairs from after the "msg=audit(...):" header so we don't re-capture it.
   const headerEnd = line.indexOf("):", auditM.index);
   const body = headerEnd >= 0 ? line.slice(headerEnd + 2) : line;
-  const command = collectorCommand(body);
+  const command = collectorCommand(typeM[1], body);
   const parsed = parseFields(command ? command.rest : body);
   // The header is skipped above, so a leading node= would be lost; a body node (AUOMS) still wins.
   const leadNode = RE_LEADING_NODE.exec(line)?.[1];
   const fields = leadNode && !parsed["node"] ? { ...parsed, node: leadNode } : parsed;
-  return { type: typeM[1], serial, tsMs, fields: command ? { ...fields, cmdline: command.text } : fields };
+  return {
+    type: typeM[1],
+    serial,
+    tsMs,
+    fields: command ? { ...fields, [command.field]: command.text } : fields,
+  };
 }
 
 // ───────────────────────────── sockaddr decode ─────────────────────────────
