@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -9,6 +9,8 @@ import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { crossUploadSprayRows } from "../../src/analysis/ingest/importState.js";
 import type { ImportContext } from "../../src/analysis/ingest/importContext.js";
 import { sprayLowSlowHours, type SprayCandidate } from "../../src/analysis/passwordSprayFanout.js";
+import { tempCase, type TempCase } from "../helpers/cloudCollectFakes.js";
+import { spraySignIn } from "../helpers/entraPathRecords.js";
 
 // One ECAR failed-logon record — same shape ecarImport.test.ts's own spray fixtures use.
 function loginRec(principal: string, baseMs: number, offsetMs: number, srcIp = "10.44.30.10") {
@@ -346,6 +348,73 @@ describe("cross-upload password-spray detection (#1104)", () => {
     });
     const cross = sprayRows(s2.forensicTimeline).filter((e) => e.description.includes("across"));
     expect(cross).toHaveLength(1);
+  });
+});
+
+// #4199: a sign-in export read in batches takes its earlier sign-ins from the store. Each one is cited
+// under its own import, as on the whole-file path (#4191); a bare number means this file's record.
+describe("a streamed sign-in export cites earlier sign-ins under their import (#4199)", () => {
+  const signIns = (names: string[], fromMinute: number) =>
+    names.map((n, i) => spraySignIn(`${n}@example.invalid`, fromMinute + i * 20));
+  // Another address: no part of the spray, so the second file's own records do not start at 0.
+  const unrelated: Record<string, unknown> = {
+    ...spraySignIn("zoe@example.invalid", 50),
+    ipAddress: "203.0.113.20",
+  };
+  const FIRST = signIns(["alice", "bob", "carol"], 0);
+  const SECOND = [unrelated, ...signIns(["dave", "erin"], 60)];
+
+  async function stream(t: TempCase, idPrefix: string, records: object[]) {
+    const path = join(t.root, `${idPrefix}.json`);
+    await writeFile(path, JSON.stringify(records));
+    const { state } = await t.pipeline.importCloudFile("c1", "m365", path, {
+      label: `${idPrefix}.json`,
+      idPrefix,
+      importedAt: "2026-06-02T00:00:00Z",
+      batchRecords: 2,
+    });
+    return sprayRows(state.forensicTimeline);
+  }
+  const locators = (row: Awaited<ReturnType<typeof stream>>[number]) =>
+    row.canonical!.evidence.rawRecords.map((r) => r.locator);
+
+  /** The account each pointer leads to, a bare pointer read against `own`, the row's own file. */
+  function accountsAt(pointers: string[], own: string, files: Record<string, Record<string, unknown>[]>) {
+    return pointers.map((pointer) => {
+      const [, batch = own, index] = /^(?:(.+):)?record:(\d+)$/.exec(pointer)!;
+      return files[batch][Number(index)].userPrincipalName;
+    });
+  }
+  const SPRAYED = ["alice", "bob", "carol", "dave", "erin"].map((n) => `${n}@example.invalid`);
+
+  it("two streamed uploads", async () => {
+    const t = await tempCase();
+    expect(await stream(t, "s1", FIRST)).toHaveLength(0);
+    const rows = await stream(t, "s2", SECOND);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].description).toContain("across 2 uploads");
+    expect(locators(rows[0])).toEqual(["s1:record:0", "s1:record:1", "s1:record:2", "record:1", "record:2"]);
+    expect(accountsAt(locators(rows[0]), "s2", { s1: FIRST, s2: SECOND })).toEqual(SPRAYED);
+  });
+
+  it("a whole-file upload, then a streamed one", async () => {
+    const t = await tempCase();
+    await t.pipeline.importM365("c1", JSON.stringify(FIRST), {
+      label: "m1.json",
+      idPrefix: "m1",
+      importedAt: "2026-06-02T00:00:00Z",
+    });
+    const rows = await stream(t, "s2", SECOND);
+    expect(rows).toHaveLength(1);
+    expect(locators(rows[0])).toEqual(["m1:record:0", "m1:record:1", "m1:record:2", "record:1", "record:2"]);
+    expect(accountsAt(locators(rows[0]), "s2", { m1: FIRST, s2: SECOND })).toEqual(SPRAYED);
+  });
+
+  it("one streamed upload keeps plain record numbers", async () => {
+    const t = await tempCase();
+    const rows = await stream(t, "s1", [...FIRST, ...signIns(["dave", "erin"], 60)]);
+    expect(rows).toHaveLength(1);
+    expect(locators(rows[0])).toEqual([0, 1, 2, 3, 4].map((i) => `record:${i}`));
   });
 });
 

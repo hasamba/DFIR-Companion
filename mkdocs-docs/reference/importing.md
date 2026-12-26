@@ -4078,7 +4078,9 @@ so every row can still be found.
 (a record repeated later in the same file counts once), graded by the import-time Sigma rules and
 the tagger's severity rules, and only then budgeted — so a row a tagger rule raises to High is kept
 on its own, never folded away. Password-spray and sign-in sequences are found across the whole file
-through the sign-in store, not from memory.
+through the sign-in store, not from memory. When a password-spray row also counts sign-ins of an
+earlier import, each of those is cited with the short name of its import before the record number; a
+record number alone is a record of this file.
 
 **What it tells you.** The import note in the case timeline, the *last import* banner and the
 **Cloud Coverage** panel all list what happened to the file: how many rows were kept on their own,
@@ -4197,8 +4199,9 @@ sign-in with that credential and the action reaches **High**. These rows say "th
 not "this export" or "this upload". **Password spray** is also read once over the whole run: a
 spray spread over several pages of one run is one row, not "across N uploads" — that wording stays
 for a spray across separate collections or uploads, and each collection counts as one upload there,
-however many pages it has. A record saved twice (a re-read page window) is read once. If the
-sign-in history of other uploads is too large to read whole, the rebuild keeps every earlier
+however many pages it has. The row cites each sign-in with the short name of its page (it ends in
+`p1`, `p2`, …) before the record number. A record saved twice (a re-read page window) is read once.
+If the sign-in history of other uploads is too large to read whole, the rebuild keeps every earlier
 summary row of the collection and the import note says so. **MFA fatigue** is still found page by
 page: each page replaces the same row, so it never repeats.
 
