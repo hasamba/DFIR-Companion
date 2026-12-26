@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { parseSiemExport } from "../../src/analysis/siemImport.js";
+import {
+  buildSiemResult,
+  parseSiemExport,
+  type SiemImportOptions,
+  type SiemParseResult,
+} from "../../src/analysis/siemImport.js";
+import { WindowsEventBuilder } from "../../src/analysis/siemBuildProgress.js";
 import { isExecutableUpload } from "../../src/analysis/uploadProbeBurst.js";
 
 // #3827: a web application's own upload log (a custom Log Analytics table), rejecting script files
@@ -93,5 +99,120 @@ describe("upload-filter probing (#3827)", () => {
       raw("2023-07-05T18:56:34Z", "art.ashx"),
     ]);
     expect(out.map((e) => e.severity)).toEqual(["Medium", "Medium", "Medium"]);
+  });
+});
+
+describe("the NTFS suffix ::$DATA in a rejected name (#4179)", () => {
+  const burstOf = (names: string[]) =>
+    rows(names.map((f, i) => upload(`2023-07-05T18:46:1${i}Z`, f, "rejected", "203.0.113.9")));
+
+  it("counts a script name sent with the suffix", () => {
+    const out = burstOf(["x.aspx::$DATA", "y.asp::$data", "z.ashx::$DATA."]);
+    expect(out.map((e) => e.severity)).toEqual(["Medium", "Medium", "Medium"]);
+    expect(out[0].description).toContain("upload filter probing: x.aspx::$DATA rejected");
+  });
+
+  it("does not count a picture sent with the suffix, and keeps an ordinary colon in a name", () => {
+    expect(burstOf(["a.jpg::$DATA", "b.jpg::$DATA", "c.jpg::$DATA"]).every((e) => e.severity === "Low")).toBe(
+      true,
+    );
+    expect(isExecutableUpload("::$DATA")).toBe(false);
+    expect(isExecutableUpload("shot 12:30.php")).toBe(true);
+  });
+});
+
+// The streamed import reads a large JSON Lines file one record at a time: same rows as the whole text.
+describe("upload-filter probing in a streamed file (#4179)", () => {
+  type Rec = Record<string, unknown>;
+  const HOST = "web-syn-01.corp.example";
+  // No per-record text: names that differ only in a number fold into one row.
+  const plain = (at: string, file: string, decision: string, client = "203.0.113.9"): Rec => ({
+    TimeGenerated: at,
+    Computer: HOST,
+    Xff: client,
+    FileName: file,
+    Decision: decision,
+    Type: "AppUpload_CL",
+  });
+  const at = (m: number, s = 0): string => new Date(Date.UTC(2026, 2, 2, 10, m, s)).toISOString();
+  function streamed(records: Rec[], opts: SiemImportOptions = {}): SiemParseResult {
+    const builder = new WindowsEventBuilder("ndjson", opts, { osBehaviour: false });
+    records.forEach((r, i) => builder.add(r, i));
+    return builder.finish();
+  }
+  const BURST = ["art.aspx", "art.asp", "art.pdf.aspx"].map((f, i) => plain(at(0, i), f, "rejected"));
+
+  it("grades a burst Medium, with the events and indicators of the whole text", () => {
+    const out = streamed(BURST);
+    expect(out.events.map((e) => e.severity)).toEqual(["Medium", "Medium", "Medium"]);
+    expect(out).toEqual(buildSiemResult(BURST, "ndjson"));
+  });
+
+  it("keeps the burst under a Medium severity floor", () => {
+    const opts: SiemImportOptions = { minSeverity: "Medium" };
+    expect(streamed(BURST, opts).events).toHaveLength(3);
+    expect(streamed(BURST, opts)).toEqual(buildSiemResult(BURST, "ndjson", opts));
+  });
+
+  const FOLDED = [
+    plain(at(20), "f2.php", "rejected", "198.51.100.8"),
+    plain(at(21), "f10.php", "accepted", "198.51.100.8"),
+  ];
+
+  it.each<[string, SiemImportOptions]>([
+    ["folding", {}],
+    ["no folding", { aggregate: false }],
+    ["a small row cap", { maxEvents: 4 }],
+    ["a Medium floor", { minSeverity: "Medium" }],
+  ])("equals the whole text on a mixed list with %s", (_label, opts) => {
+    const records = [
+      plain(at(1), "report.pdf", "accepted"),
+      plain(at(1, 5), "art.aspx", "accepted", "198.51.100.7"), // folds with a rejected row that comes later
+      ...BURST.map((r, i) => ({ ...r, TimeGenerated: at(2, i) })),
+      plain(at(3), "web.config.", "accepted"),
+      ...FOLDED,
+      plain(at(22), "notes.txt", "rejected"),
+    ];
+    expect(streamed(records, opts)).toEqual(buildSiemResult(records, "ndjson", opts));
+  });
+
+  it("keeps the first upload's name on a row that folds a rejected and an accepted one", () => {
+    const { events } = streamed(FOLDED);
+    expect(events).toHaveLength(1);
+    expect(events[0].count).toBe(2);
+    expect(events[0].description).toContain("f2.php");
+  });
+
+  it("raises uploads the application wrote to the Windows Application log, as the whole text does", () => {
+    const records = [0, 1, 2].map((i) => ({
+      "@timestamp": at(0, i),
+      log_name: "Application",
+      computer_name: HOST,
+      event_id: 1000,
+      message: `Upload ip=203.0.113.9 file="a${i}.aspx" decision=rejected`,
+    }));
+    const out = streamed(records);
+    expect(out.events.map((e) => e.severity)).toEqual(["Medium"]);
+    expect(out).toEqual(buildSiemResult(records, "ndjson"));
+  });
+
+  it("counts the largest minute each upload of a long fuzzing run belongs to", () => {
+    // 5 in the first minute, then 20,000 at 100 a second from the same client.
+    const start = Date.UTC(2026, 2, 2, 10);
+    const times = [
+      ...Array.from({ length: 5 }, (_, i) => start + i * 1000),
+      ...Array.from({ length: 20_000 }, (_, i) => start + 600_000 + i * 10),
+    ];
+    const records = times.map((t) => plain(new Date(t).toISOString(), "a.aspx", "rejected"));
+    const { events } = streamed(records, { aggregate: false, maxEvents: 30_000 });
+    expect(events).toHaveLength(20_005);
+    expect(events.filter((e) => e.description.includes(", 5 rejected script/"))).toHaveLength(5);
+    expect(events.filter((e) => e.description.includes(", 6001 rejected script/"))).toHaveLength(20_000);
+  });
+
+  it("two rejected uploads, or three from three clients, stay Low", () => {
+    const clients = BURST.map((r, i) => ({ ...r, Xff: `198.51.100.${20 + i}` }));
+    for (const records of [BURST.slice(0, 2), clients])
+      expect(streamed(records).events.every((e) => e.severity === "Low")).toBe(true);
   });
 });

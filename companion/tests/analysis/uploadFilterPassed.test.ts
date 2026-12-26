@@ -83,18 +83,39 @@ describe("an upload filter that let a server file through (#4158)", () => {
     ["x.cshtml", "x.cshtml"],
     [".htaccess", ".htaccess"],
     ["%D7%90.aspx", "\u05d0.aspx"],
+    // #4179: NTFS stores a name sent with ::$DATA without it
+    ["web.config::$DATA", "web.config"],
+    ["x.aspx::$data", "x.aspx"],
+    ["x.aspx::$DATA.", "x.aspx"],
+    ["x.aspx.::$DATA", "x.aspx"],
+    ["x.aspx%3a%3a$DATA", "x.aspx"],
+    ["shot 12:30.php", "shot 12:30.php"],
   ])("reads %j as the server file %j", (sent, real) => {
     const out = passed([...rejected(), upload(minute(5), sent, "saved")]);
     expect(out).toHaveLength(1);
     expect(out[0].description).toContain(`[files: ${real}]`);
   });
 
-  it.each(["photo.jpg", "x.aspx.jpg", "app.config", "page.html", "100%.pdf"])(
-    "stays quiet for an accepted %s",
-    (file) => {
-      expect(passed([...rejected(), upload(minute(5), file, "accepted")])).toEqual([]);
-    },
-  );
+  it("names the stored file, and the name as sent, for a server page sent with ::$DATA (#4179)", () => {
+    const [row] = passed([...rejected(), upload(minute(5), "shell.aspx::$DATA", "accepted")]);
+    expect(row.severity).toBe("Medium");
+    expect(row.description).toContain("[files: shell.aspx]");
+    expect(row.message).toContain("shell.aspx (sent as shell.aspx::$DATA)");
+  });
+
+  it.each([
+    "photo.jpg",
+    "x.aspx.jpg",
+    "app.config",
+    "page.html",
+    "100%.pdf",
+    "photo.jpg::$DATA",
+    "x.aspx.jpg::$DATA",
+    "price$DATA.txt",
+    "::$DATA",
+  ])("stays quiet for an accepted %s", (file) => {
+    expect(passed([...rejected(), upload(minute(5), file, "accepted")])).toEqual([]);
+  });
 
   it("stays quiet without 3 rejections from this client in the hour before", () => {
     const accepted = (m: number, over: Rec = {}) => upload(minute(m), "web.config.", "accepted", over);

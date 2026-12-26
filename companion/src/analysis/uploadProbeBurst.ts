@@ -65,9 +65,23 @@ function clientOf(raw: string): string {
   return first.replace(/^\[([^\]]+)\](?::\d+)?$/, "$1").toLowerCase();
 }
 
+function withoutTrailingDots(name: string): string {
+  let end = name.length;
+  while (end > 0 && /[.\s]/.test(name[end - 1])) end -= 1;
+  return name.slice(0, end);
+}
+
+/**
+ * The file name as Windows stores it (#4179): no trailing dots or spaces, and no `::$DATA`, which names
+ * the file itself. Any other stream suffix names something else, and a colon is legal on Linux: both stay.
+ */
+export function storedFileName(name: string): string {
+  return withoutTrailingDots(withoutTrailingDots(name).replace(/::\$DATA$/i, ""));
+}
+
 /** True when any extension after the base name is a script or executable type. */
 export function isExecutableUpload(fileName: string): boolean {
-  const base = unquote(fileName).split(/[\\/]/).pop() ?? "";
+  const base = storedFileName(unquote(fileName).split(/[\\/]/).pop() ?? "");
   const parts = base.toLowerCase().split(".").slice(1);
   return parts.some((p) => EXECUTABLE_EXT.has(p));
 }
@@ -113,33 +127,50 @@ function probeOf(rec: Row, index: number, timestamp: string): Probe | null {
   return client && Number.isFinite(time) ? { index, time, client, file } : null;
 }
 
+/**
+ * For each of the sorted times, the most entries in any one window that holds it. Linear: an upload
+ * fuzzer leaves many thousands of rejections in one minute (#4179).
+ */
+function largestWindows(times: readonly number[]): number[] {
+  const sizes: number[] = []; // sizes[end]: the entries of the window that ends there
+  for (let start = 0, end = 0; end < times.length; end += 1) {
+    while (times[end] - times[start] > UPLOAD_PROBE_WINDOW_MS) start += 1;
+    sizes.push(end - start + 1);
+  }
+  const largest: number[] = [];
+  const queue: number[] = []; // window ends that can still be the largest, sizes falling from `head`
+  let [head, next] = [0, 0];
+  for (let i = 0; i < times.length; i += 1) {
+    for (; next < times.length && times[next] - times[i] <= UPLOAD_PROBE_WINDOW_MS; next += 1) {
+      while (queue.length > head && sizes[queue[queue.length - 1]] <= sizes[next]) queue.pop();
+      queue.push(next);
+    }
+    while (queue[head] < i) head += 1;
+    largest.push(sizes[queue[head]]);
+  }
+  return largest;
+}
+
 /** Every probe that sits in a window of UPLOAD_PROBE_MIN or more from its client. */
-function burstMembers(probes: Probe[]): Map<number, number> {
+function burstMembers(probes: readonly Probe[]): Map<number, number> {
   const byClient = new Map<string, Probe[]>();
-  for (const p of probes) byClient.set(p.client, [...(byClient.get(p.client) ?? []), p]);
+  for (const p of probes) {
+    const list = byClient.get(p.client);
+    if (list) list.push(p);
+    else byClient.set(p.client, [p]);
+  }
   const members = new Map<number, number>();
   for (const list of byClient.values()) {
     const sorted = [...list].sort((a, b) => a.time - b.time);
-    let start = 0;
-    for (let end = 0; end < sorted.length; end += 1) {
-      while (sorted[end].time - sorted[start].time > UPLOAD_PROBE_WINDOW_MS) start += 1;
-      const size = end - start + 1;
-      if (size < UPLOAD_PROBE_MIN) continue;
-      for (let i = start; i <= end; i += 1)
-        members.set(sorted[i].index, Math.max(members.get(sorted[i].index) ?? 0, size));
-    }
+    largestWindows(sorted.map((p) => p.time)).forEach((size, i) => {
+      if (size >= UPLOAD_PROBE_MIN) members.set(sorted[i].index, size);
+    });
   }
   return members;
 }
 
-/**
- * The rows of an upload-probing burst graded Medium and worded; every other row unchanged. `records`
- * and `rows` are aligned: rows[i] was mapped from records[i].
- */
-export function markUploadProbes(records: readonly Row[], rows: readonly MappedEvent[]): MappedEvent[] {
-  const probes = records
-    .map((rec, i) => (rows[i] ? probeOf(rec, i, rows[i].timestamp) : null))
-    .filter((p): p is Probe => p !== null);
+/** The rows with each burst graded and worded; a probe's `index` is its row's place in `rows`. */
+function markBursts(probes: readonly Probe[], rows: readonly MappedEvent[]): MappedEvent[] {
   if (probes.length < UPLOAD_PROBE_MIN) return [...rows];
   const members = burstMembers(probes);
   const byIndex = new Map(probes.map((p) => [p.index, p]));
@@ -156,4 +187,58 @@ export function markUploadProbes(records: readonly Row[], rows: readonly MappedE
       aggKey: boundedAggKey(`${row.aggKey}|upload-probe|${p.client}`),
     };
   });
+}
+
+/**
+ * The rows of an upload-probing burst graded Medium and worded; every other row unchanged. `records`
+ * and `rows` are aligned: rows[i] was mapped from records[i].
+ */
+export function markUploadProbes(records: readonly Row[], rows: readonly MappedEvent[]): MappedEvent[] {
+  const probes = records
+    .map((rec, i) => (rows[i] ? probeOf(rec, i, rows[i].timestamp) : null))
+    .filter((p): p is Probe => p !== null);
+  return markBursts(probes, rows);
+}
+
+/** A row with its record's place in the source. */
+export interface OrderedRow {
+  row: MappedEvent;
+  ordinal: number;
+}
+
+export interface UploadProbeHold {
+  /** True when the row is kept back until `drain`; the caller then adds it nowhere else. */
+  offer(record: Row, row: MappedEvent, ordinal: number): boolean;
+  /** The rows kept back, graded as `markUploadProbes` grades them, in source order. Empties the hold. */
+  drain(): OrderedRow[];
+}
+
+/**
+ * The same grading for an import that reads one record at a time (#4179). A burst is known only at the
+ * end, so each rejected script upload waits. So does every later row with the same key: the first row of
+ * a group gives it its text, and a later one must not get there first. No other row is kept.
+ */
+export function createUploadProbeHold(): UploadProbeHold {
+  let held: OrderedRow[] = [];
+  let probes: Probe[] = [];
+  let keys = new Set<string>();
+  return {
+    offer(record, row, ordinal) {
+      const probe = probeOf(record, held.length, row.timestamp);
+      if (!probe && !keys.has(row.aggKey)) return false;
+      if (probe) probes.push(probe);
+      keys.add(row.aggKey);
+      held.push({ row, ordinal });
+      return true;
+    },
+    drain() {
+      const ordinals = held.map((h) => h.ordinal);
+      const marked = markBursts(
+        probes,
+        held.map((h) => h.row),
+      );
+      [held, probes, keys] = [[], [], new Set()];
+      return marked.map((row, i) => ({ row, ordinal: ordinals[i] }));
+    },
+  };
 }

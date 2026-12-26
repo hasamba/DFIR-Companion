@@ -26,6 +26,7 @@ import {
 } from "./siemDnsConnJoin.js";
 import { createServerCommandBurst, withBursts, type ServerCommandBurst } from "./serverCommandBurst.js";
 import { createUploadFilterPassed, withUploadsPassed } from "./uploadFilterPassed.js";
+import { createUploadProbeHold } from "./uploadProbeBurst.js";
 import { createScriptPartsLedger, type HeldPart } from "./scriptSettingParts.js";
 import { createSiemDebugTally, type SiemDebugTally } from "./siemImportDebug.js";
 import { createClockDisputeTally } from "./siemFieldPick.js";
@@ -61,6 +62,9 @@ async function yieldToServer(signal?: AbortSignal): Promise<void> {
 //
 // So does a part of a cut PowerShell script that names a security setting (#4163): whether the script
 // changes it can stand in a part that comes later. Its key does not change, so its IOCs merge at once.
+//
+// In a SIEM file read from disk, a rejected script upload waits too (#4179): the burst it may belong to
+// is known only at the end. Its IOCs merge at once, as buildSiemResult does.
 export class WindowsEventBuilder {
   private readonly iocSink = new Map<string, SiemIoc>();
   private readonly hostTally = new Map<string, number>();
@@ -78,14 +82,15 @@ export class WindowsEventBuilder {
   private readonly clock = createClockDisputeTally(); // #2089 — Sysmon rows re-dated by the record time
   private readonly burst: ServerCommandBurst;
   private readonly uploads = createUploadFilterPassed(); // #4158
+  private readonly probes = createUploadProbeHold(); // #4179
   private readonly scripts = createScriptPartsLedger(); // #4163
   private scriptHeld: { m: MappedEvent; part: HeldPart; ordinal: number }[] = [];
   private undatedTimes = 0; // #3858 — records kept with an unreadable time
 
   /**
    * `osBehaviour: false` leaves out the cross-row OS-behaviour rules (#1621), which buildSiemResult
-   * does not run: a SIEM JSON Lines file streamed from disk (#2823) then builds exactly what the
-   * whole-text SIEM importer builds, one record at a time.
+   * does not run, and adds its upload-probing check (#4179): a SIEM JSON Lines file streamed from disk
+   * (#2823) then builds exactly what the whole-text SIEM importer builds, one record at a time.
    */
   constructor(
     private readonly format: string,
@@ -131,7 +136,8 @@ export class WindowsEventBuilder {
     else if (mapped.canonical?.dns) {
       this.dnsHeld.push(mapped);
       this.dnsOrdinals.push(recordIndex);
-    } else this.aggregator.add(mapped, recordIndex);
+    } else if (os || !this.probes.offer(record, mapped, recordIndex))
+      this.aggregator.add(mapped, recordIndex);
   }
 
   /** Judge the held rows, then add each to the aggregator, yielding the running count. Idempotent. */
@@ -168,6 +174,7 @@ export class WindowsEventBuilder {
   finish(sourceText?: string): SiemParseResult {
     Array.from(this.drainHeld()); // a no-op once the progress builder has drained them
     Array.from(this.drainDns()); // likewise
+    for (const { row, ordinal } of this.probes.drain()) this.aggregator.add(row, ordinal);
     const { events, groups } = this.aggregator.finish();
     const finalEvents = sourceText ? stampSourceArtifactHash(events, sourceText) : events;
     const represented = finalEvents.reduce((count, event) => count + (event.count ?? 1), 0);

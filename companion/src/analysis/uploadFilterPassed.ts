@@ -14,7 +14,7 @@ import { createCanonicalEvent } from "./canonicalEvent.js";
 import { breakHashRuns, showToken } from "./recordIdentity.js";
 import type { MappedEvent, SiemEvent } from "./siemImport.js";
 import type { Severity } from "./stateTypes.js";
-import { isExecutableUpload, REJECTED_RE, uploadRecord } from "./uploadProbeBurst.js";
+import { isExecutableUpload, REJECTED_RE, storedFileName, uploadRecord } from "./uploadProbeBurst.js";
 
 export { markUploadProbes } from "./uploadProbeBurst.js"; // one import line for siemImport.ts, which has no spare line
 
@@ -55,12 +55,11 @@ function decodeOnce(text: string): string {
   }
 }
 
-/** The name the server ends up with: URL-decoded, cut at a null byte, no trailing dots or spaces. */
+/** The name the server ends up with: URL-decoded, cut at a null byte, then as Windows stores it. */
 export function realUploadName(fileName: string): string {
   let name = fileName;
   for (let i = 0; i < DECODE_PASSES; i += 1) name = decodeOnce(name);
-  const base = name.split("\0")[0].split(/[\\/]/).pop() ?? "";
-  return base.replace(/[.\s]+$/, "");
+  return storedFileName(name.split("\0")[0].split(/[\\/]/).pop() ?? "");
 }
 
 /** True when the real name is one a web server runs or reads as configuration. */
