@@ -352,6 +352,22 @@ function readUal(rec: Row): EntraAuditRecord {
   const userId = str(getCI(rec, "UserId")).trim();
   const actorIsApp =
     APP_USER_TYPES.has(userType) || actors.some((a) => /^(serviceprincipal|application)$/i.test(a.type));
+  // An application actor is written as its bare app id, then the prefixed `ServicePrincipal_<objectId>`
+  // pair: the prefixed guid is the object id, the bare guid is the app id (#4225).
+  const actorPairs = (Array.isArray(getCI(rec, "Actor")) ? (getCI(rec, "Actor") as unknown[]) : [])
+    .map((e) => (isObject(e) ? str(getCI(e, "ID")) || str(getCI(e, "Id")) : "").trim())
+    .filter(Boolean);
+  const prefixedAppObjectId =
+    actorIsApp
+      ? (actorPairs
+          .map((id) => PREFIXED_ID.exec(id))
+          .find((m) => m !== null && /^(serviceprincipal|application)$/i.test(m[1]))?.[2]
+          ?.toLowerCase() ?? "")
+      : "";
+  const bareAppId =
+    prefixedAppObjectId === ""
+      ? ""
+      : (actorPairs.find((id) => isGuid(id) && id.toLowerCase() !== prefixedAppObjectId) ?? "").toLowerCase();
   const upn = userId.includes("@") ? userId : (actor?.upn ?? "");
   const initiator: EntraInitiator = {
     kind: actorIsApp
@@ -359,9 +375,9 @@ function readUal(rec: Row): EntraAuditRecord {
       : upn || /^user$/i.test(actor?.type ?? "") || userType === 0 || userType === 2
         ? "user"
         : "unknown",
-    id: actor?.id ?? "",
+    id: prefixedAppObjectId || (actor?.id ?? ""),
     upn,
-    appId: actorIsApp && isGuid(userId) ? userId.toLowerCase() : "",
+    appId: actorIsApp && isGuid(userId) ? userId.toLowerCase() : bareAppId,
     name: actor?.name ?? (actorIsApp && !isGuid(userId) ? userId : ""),
     ip: str(getCI(rec, "ActorIpAddress")) || str(getCI(rec, "ClientIP")),
     objectIds: [
