@@ -1887,6 +1887,55 @@ describe("pipeline import — IOC extractedFrom", () => {
       expect(state.iocs.find((i) => i.value === e.srcIp)?.extractedFrom).toEqual([e.id]);
     }
   });
+
+  it("importSecurityOnion keeps two rules on one process apart beside its Sysmon row (#4188)", async () => {
+    const pipeline = new AnalysisPipeline({
+      stateStore,
+      imageLoader: async () => ({ base64: "", mimeType: "image/webp" }),
+    });
+    const image = "C:\\Tools\\invented.exe";
+    const command = "C:\\Tools\\invented.exe -run one";
+    const sha256 = "ab".repeat(32);
+    const alert = (rule: string) => ({
+      "@timestamp": "2026-07-06T00:05:00Z",
+      "event.module": "sigma",
+      "rule.name": rule,
+      "event.severity_label": "high",
+      "event_data.@timestamp": "2026-07-06T00:03:10Z",
+      "event_data.host.name": "PC-ALFA",
+      "event_data.process.executable": image,
+      "event_data.process.command_line": command,
+      "event_data.process.pid": 4321,
+      "event_data.process.hash.sha256": sha256,
+    });
+    await pipeline.importSecurityOnion(
+      "c1",
+      JSON.stringify([alert("Invented Rule One"), alert("Invented Rule Two")]),
+      { label: "so.json", idPrefix: "so1", importedAt: "2026-07-06T00:00:00Z" },
+    );
+    const sysmon = {
+      event_id: 1,
+      log_name: "Microsoft-Windows-Sysmon/Operational",
+      computer_name: "PC-ALFA",
+      "@timestamp": "2026-07-06T00:03:10Z",
+      event_data: {
+        Image: image,
+        CommandLine: command,
+        ProcessId: "4321",
+        Hashes: `SHA256=${sha256}`,
+      },
+    };
+    const state = await pipeline.importSiem("c1", JSON.stringify([sysmon]), {
+      label: "sysmon.json",
+      idPrefix: "sy1",
+      importedAt: "2026-07-06T00:00:00Z",
+    });
+
+    const texts = state.forensicTimeline.map((e) => e.description);
+    expect(texts).toHaveLength(3);
+    expect(texts.filter((t) => t.includes("Invented Rule One"))).toHaveLength(1);
+    expect(texts.filter((t) => t.includes("Invented Rule Two"))).toHaveLength(1);
+  });
 });
 
 // Captures every request so a test can assert on what actually reached the model. MockProvider

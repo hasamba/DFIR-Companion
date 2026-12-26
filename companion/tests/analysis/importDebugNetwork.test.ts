@@ -147,6 +147,19 @@ describe("Security Onion debug (#1736)", () => {
     expect(debug.summary().observations).toEqual({ missing_host: 1 });
     expectNoMarkers(debug);
   });
+
+  it("records which record a Sigma alert's time came from (#4188)", () => {
+    const debug = spyRecorder();
+    const alert = (matchedTime: string) => ({
+      "@timestamp": "2024-05-01T10:05:00Z",
+      "rule.name": "MARKER SIGNATURE",
+      "event_data.@timestamp": matchedTime,
+      "event_data.host.name": "marker-sensor.example.com",
+    });
+    parseSecurityOnion(JSON.stringify([alert("2024-05-01T10:03:10Z"), alert("not a time")]), { debug });
+    expect(picked(debug.picks, "timestamp")).toEqual(["event_data.@timestamp", "@timestamp"]);
+    expectNoMarkers(debug);
+  });
 });
 
 describe("nfdump exporter flow debug (#1736)", () => {

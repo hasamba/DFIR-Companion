@@ -245,9 +245,11 @@ import adds only the records the case does not already have, and its import resu
   (`from 12 different addresses`) and covers the whole time span. A case imported before this release keeps its
   joined rows, and importing the file again into that case does not split them: use a new case.
 - **Security Onion Sigma alerts are kept apart by machine.** Each alert shows the machine and the addresses of
-  the event its rule matched, and alerts of one rule from different machines are separate rows. A case imported
-  before this release keeps its joined rows, and importing the same alerts again into that case does not split
-  them: use a new case.
+  the event its rule matched, and alerts of one rule from different machines are separate rows. The row has the
+  time of that event, not the time the alert was written, and shows its process, command, user, file, DNS name
+  or web address. Different commands are separate rows, and the event's file hashes, DNS names and web addresses
+  become indicators. A case imported before this release keeps its joined rows, and importing the same alerts
+  again into that case does not split them: use a new case.
 - **Linux audit rows are kept apart by result.** When the same command, file access or sign-in fails and
   later works, you see two rows, each with its own result, count and times. A sign-in that works after many
   refused ones is therefore a row of its own. A record that states no result is counted with the ones that did

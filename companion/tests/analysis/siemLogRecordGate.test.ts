@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { parseWazuhAlerts, parseWazuhAlertsGated } from "../../src/analysis/wazuhImport.js";
 import { parseSecurityOnion, parseSecurityOnionGated } from "../../src/analysis/securityOnionImport.js";
+import { createLineIdentifier } from "../../src/analysis/logRecordIdentity.js";
+import { securityOnionRecordIdentity } from "../../src/analysis/siemRecordIdentity.js";
 import { parseJournald, parseJournaldGated } from "../../src/analysis/journaldImport.js";
 import { parseAuditdLog, parseAuditdLogGated } from "../../src/analysis/auditdImport.js";
 import { parseHayabusaTimelineYielding } from "../../src/analysis/hayabusaImport.js";
@@ -107,6 +109,28 @@ describe("record identities (#3361)", () => {
     );
     expect(x.key).toBe("log:security-onion|so-ids-2026.03.01|soDoc0000");
     expect(y.payloadHash).toBe(x.payloadHash);
+  });
+
+  it("Security Onion: a Sigma alert is told apart by its own id or time, not the matched event's (#4188)", async () => {
+    const alert = (written: string) => ({
+      "@timestamp": written,
+      "event.module": "sigma",
+      "rule.name": "Invented Encoded Rule",
+      "event_data.@timestamp": "2026-03-01T11:03:10Z",
+      "event_data.host.name": "PC-ALFA",
+      "event_data.process.command_line": "invented.exe -run one",
+    });
+    const first = "2026-03-01T11:05:00Z";
+    const withId = { ...alert(first), _id: "soSigma0001", _index: "so-detection-2026.03.01" };
+    const text = [withId, alert(first)].map((d) => JSON.stringify(d)).join("\n");
+    const a = fakeLedger();
+    expect(counted((await parseSecurityOnionGated(text, { recordLedger: a.ledger })).events)).toBe(2);
+    const b = fakeLedger(a.keys());
+    expect((await parseSecurityOnionGated(text, { recordLedger: b.ledger })).events).toEqual([]);
+
+    const [id] = await keysOf(parseSecurityOnionGated, JSON.stringify(alert(first)));
+    const identify = createLineIdentifier("security-onion");
+    expect(id.key).toBe(securityOnionRecordIdentity(alert(first), "2026-03-01T11:05:00.000Z", identify).key);
   });
 
   it("journald: the entry's cursor", async () => {
