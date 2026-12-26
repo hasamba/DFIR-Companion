@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { cutKeepingMasks, cutStart, keyBeginAbove, maskForCut } from "../../src/analysis/cutMasked.js";
+import {
+  cutKeepingMasks,
+  cutMiddle,
+  cutStart,
+  keyBeginAbove,
+  maskForCut,
+} from "../../src/analysis/cutMasked.js";
 import { headAndTail, plainHeadAndTail } from "../../src/analysis/ai/promptDescription.js";
 import {
   BLOB,
@@ -43,6 +49,33 @@ describe("a cut never leaves part of a masked value (#4182)", () => {
   it("the plain cut does leak, so the sweep tests something", () => {
     const row = `${words(300)} --password=${PASSWORD} ${words(20)}`;
     expect(leak(masked(plainHeadAndTail(row, MAX)), PASSWORD)).not.toBe("");
+  });
+});
+
+describe("a cut that drops the name of a database client hides the password (#4243)", () => {
+  // The option in front of the password says nothing without the client's name.
+  const command = `mysqldump -h db.example.com ${"--ignore-table=shop.log ".repeat(30)}-uroot`;
+
+  it("start and end kept", () => {
+    for (let after = 0; after <= 100; after++) {
+      const row = `${words(200)} ${command} -p${PASSWORD} ${words(after)}`;
+      expect(leak(masked(headAndTail(row, MAX)), PASSWORD), `after ${after}`).toBe("");
+    }
+  });
+
+  it("only the middle kept", () => {
+    const row = `${command} -p${PASSWORD} shop ${words(400)}`;
+    const place = row.indexOf(PASSWORD);
+    for (let at = place - 80; at <= place + 80; at += 2) {
+      expect(leak(masked(cutMiddle(row, at, 120).text), PASSWORD), `at ${at}`).toBe("");
+    }
+  });
+
+  it("the start kept, cut inside the password", () => {
+    for (let before = 150; before <= 240; before++) {
+      const out = cutStart(`${words(before)} mysql -uroot -p${PASSWORD} ${words(80)}`, MAX);
+      expect(leak(masked(out), PASSWORD, 3), `before ${before}`).toBe("");
+    }
   });
 });
 

@@ -1,3 +1,4 @@
+import { redactDbClientPasswords } from "./anonSecretDbClients.js";
 import { isBasicCredential, redactCliFlagSecrets, redactKeyedSecrets } from "./anonSecretKeys.js";
 import { redactRegistryCredentialPairs } from "./anonSecretRegPairs.js";
 
@@ -315,6 +316,7 @@ export function redactSecretText(text: string): string {
   for (const re of BASE64_KEY_FILES) out = out.replace(re, SECRET_PLACEHOLDER);
   out = redactPrefixed(out);
   out = redactCliFlagSecrets(out, SECRET_PLACEHOLDER);
+  out = redactDbClientPasswords(out, SECRET_PLACEHOLDER); // mysql -p<password> (#4243)
   out = redactKeyedSecrets(out, SECRET_PLACEHOLDER);
   out = redactRegistryCredentialPairs(out, SECRET_PLACEHOLDER); // name and data apart (#3021)
   out = redactKeyedSecrets(out, SECRET_PLACEHOLDER, true); // a key after a JSON-escaped newline (#3053)

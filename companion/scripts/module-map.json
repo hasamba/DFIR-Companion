@@ -198,6 +198,7 @@
     "anonEntities.ts": "analysis/privacy",
     "anonRevision.ts": "analysis/privacy",
     "anonGluedSecret.ts": "analysis/privacy",
+    "anonSecretDbClients.ts": "analysis/privacy",
     "anonSecretEntities.ts": "analysis/privacy",
     "anonPiiPatterns.ts": "analysis/privacy",
     "anonGluedPairs.ts": "analysis/privacy",
