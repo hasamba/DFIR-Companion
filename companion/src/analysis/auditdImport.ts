@@ -429,7 +429,9 @@ function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEve
   if (node) description += ` @ ${node}`;
   description = description.slice(0, 600);
 
-  const aggKey = `auditd|${ptype}|${acct}|${baseName(exe)}|${oneLine(cmdLine)}`
+  // The outcome is part of the key: a failed run and a later successful run of the same command
+  // (e.g. a mistyped sudo password, then the retry) must stay two rows, each with its own result.
+  const aggKey = `auditd|${ptype}|${failed ? "failed" : "ok"}|${acct}|${baseName(exe)}|${oneLine(cmdLine)}`
     .toLowerCase()
     .replace(/\b\d{3,}\b/g, "#")
     .slice(0, 400);

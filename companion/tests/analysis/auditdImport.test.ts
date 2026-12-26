@@ -206,6 +206,24 @@ describe("parseAuditdLog — AUOMS records (#2098)", () => {
   });
 });
 
+describe("parseAuditdLog — a failed run and a later successful run of one command (#4177)", () => {
+  // A sudo command: a mistyped password (res=failed) followed by the retry that works (res=success).
+  const sudo = (serial: number, ts: number, res: string): string =>
+    `type=USER_CMD msg=audit(${ts}.000:${serial}): pid=1 uid=1000 auid=1000 ses=3 ` +
+    `msg='cwd="/home/alice" cmd=/usr/bin/id terminal=pts/0 res=${res}'`;
+
+  it("a failed and a successful run of the same command stay two rows", () => {
+    const r = parseAuditdLog([sudo(700, 1490451600, "failed"), sudo(701, 1490451660, "success")].join("\n"));
+    expect(r.events).toHaveLength(2);
+    const failed = r.events.filter((e) => e.description.includes("res=failed"));
+    const ok = r.events.filter((e) => !e.description.includes("res=failed"));
+    expect(failed).toHaveLength(1);
+    expect(ok).toHaveLength(1);
+    expect(failed[0].description).toContain("cmd=/usr/bin/id");
+    expect(ok[0].description).toContain("cmd=/usr/bin/id");
+  });
+});
+
 describe("parseAuditdLog — a leading node= prefix (#3369)", () => {
   const nodeLog = [
     'node=web-01.example.test type=SYSCALL msg=audit(1764928800.123:4567): arch=c000003e syscall=59 success=yes exit=0 pid=2271 uid=0 comm="curl" exe="/usr/bin/curl"',
