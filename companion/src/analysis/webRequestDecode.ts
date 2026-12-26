@@ -197,6 +197,20 @@ const SENSITIVE_TARGETS = [
 const TRAVERSAL_WINDOW = 160; // how far before the target a `../` may sit
 const SEGMENT = /\.\.[\\/]/;
 
+// A stacked statement that changes the database's structure or its accounts (#4159): a value that was
+// closed (a quote, a closing bracket or a digit), then `;`, then the statement with an object word AND a
+// name. CREATE TABLE / VIEW / INDEX stay out: too common in ordinary SQL text. The statement, up to 200
+// characters, is part of the match, so two statements are two identities; it ends at `&`, or a
+// cache-busting parameter behind it would make every request its own row.
+const DDL_NAME = String.raw`["'\[` + BT + String.raw`]?\w`;
+const DDL_STATEMENT = [
+  String.raw`alter\s{1,8}(?:table|view|index|database|schema|role|user|login|function|procedure|extension|trigger|system)\s{1,8}${DDL_NAME}`,
+  String.raw`create\s{1,8}(?:or\s{1,8}replace\s{1,8})?(?:extension|function|procedure|role|user|login)\s{1,8}${DDL_NAME}`,
+  String.raw`truncate\s{1,8}table\s{1,8}${DDL_NAME}`,
+  String.raw`(?:grant|revoke)\s{1,8}(?:all|select|insert|update|delete|execute|usage|create|alter|control|connect|file|super|dba|\w{1,40}_\w{1,40})\b[^;&]{0,120}?\s(?:on|to|from)\s{1,8}(?:\*|${DDL_NAME})`,
+].join("|");
+const STACKED_DDL = new RegExp(String.raw`["')\]\d]\s{0,8};\s{0,8}(?:${DDL_STATEMENT})[^;&]{0,200}`, "i");
+
 interface AttackRule {
   family: string;
   re: RegExp;
@@ -217,6 +231,8 @@ const TEXT_RULES: AttackRule[] = [
   { family: "sqli", re: /\b(?:or|and)\s{1,8}(?:sleep|benchmark|pg_sleep)\s{0,8}\(\s{0,8}\d/i },
   { family: "sqli", re: /;\s{0,8}waitfor\s{1,8}delay\s{1,8}'/i },
   { family: "sqli", re: /;\s{0,8}(?:drop|insert|update|delete|exec|xp_cmdshell)\s{1,8}\w/i },
+  // Last of the family: a request an older rule reads keeps the match it had.
+  { family: "sqli", re: STACKED_DDL },
 ];
 
 // Rules that run over the query string of a URL (or the whole User-Agent).

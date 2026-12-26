@@ -71,6 +71,11 @@ export interface RowFacts {
   ip: string; // the source address, or ""
   /** A read-only call that failed (CloudTrail: readOnly with an errorCode) — #2481. */
   failedRead?: boolean;
+  /**
+   * The web page a request asked for (#4159). A page spends the (rule, actor) budget once: the importer
+   * already bounds how many different rows one page may have (webAttackVariants.ts).
+   */
+  page?: string;
 }
 
 export type RouteDecision = "forensic" | "super" | "aggregate" | "super+aggregate" | "below-floor";
@@ -168,6 +173,7 @@ export function createOutputBudget(opts: {
     provenance: opts.provenance,
   });
   const perRuleActor = new Map<string, number>();
+  const pagesKept = new Set<string>();
   const failedReadsKept = new Map<string, number>();
   const failedReadGroups = new Map<string, FailedReadTally>();
   const tierOf = new Map<string, Group>();
@@ -275,12 +281,15 @@ export function createOutputBudget(opts: {
     const subject = row.alertSubject;
     const pair = subject ? `alert|${subject}` : `${clip(f.rule)}|${clip(f.actor)}`;
     const used = perRuleActor.get(pair) ?? 0;
+    const page = f.page ? `${pair}|${f.page}` : "";
+    const pageKept = pagesKept.has(page);
     // An empty actor never folds as a failed read: unknown principals keep the ordinary path.
     const failedActor = f.failedRead && f.actor ? f.actor.slice(0, ACTOR_KEY_MAX) : null;
     const failedUsed = failedActor === null ? 0 : (failedReadsKept.get(failedActor) ?? 0);
     const failedSpent = failedActor !== null && failedUsed >= b.failedReadsPerActor;
-    if (!failedSpent && mediumKept < b.mediumMax && used < b.mediumPerRuleActor) {
-      perRuleActor.set(pair, used + 1);
+    if (!failedSpent && mediumKept < b.mediumMax && (pageKept || used < b.mediumPerRuleActor)) {
+      if (!pageKept) perRuleActor.set(pair, used + 1);
+      if (page) pagesKept.add(page);
       if (failedActor !== null) failedReadsKept.set(failedActor, failedUsed + 1);
       mediumKept++;
       d.individual.medium++;
@@ -288,7 +297,7 @@ export function createOutputBudget(opts: {
       mediumAgg.add(row);
       return "forensic";
     }
-    const actorSpent = used >= b.mediumPerRuleActor;
+    const actorSpent = !pageKept && used >= b.mediumPerRuleActor;
     if (failedActor !== null)
       return foldFailedRead(
         row,

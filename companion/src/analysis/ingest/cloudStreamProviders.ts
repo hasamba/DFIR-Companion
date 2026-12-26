@@ -43,6 +43,7 @@ import {
   AGW_TRANSFERS,
 } from "../appGatewayImport.js";
 import { createSecretRows, type SecretRows } from "../secretRowVariants.js";
+import { createAttackRows, type AttackRows } from "../webAttackVariants.js";
 import { createWebFileTransfers, transferEvents, type WebFileTransfers } from "../webFileTransfers.js";
 import { createAgwJoinLearner, type AgwJoin } from "../appGatewayJoin.js";
 import { createAgwFold, type AgwFold } from "../appGatewayFold.js";
@@ -113,6 +114,7 @@ export interface Preliminary {
   /** App Gateway: files named in requests to one page, fed batch by batch. */
   webTransfers?: WebFileTransfers;
   agwSecretRows?: SecretRows; // one count of different keys for all batches (#4146)
+  agwAttackRows?: AttackRows; // and one of different attack payloads (#4159)
   dateOrder?: ReturnType<ReturnType<typeof createMailboxDateOrderLearner>["finish"]>;
   /** Azure Storage (#3709): the import's caller + container read summaries, fed batch by batch. */
   storageReads?: StorageReadGroups;
@@ -391,6 +393,7 @@ const appGateway: StreamProvider = {
         agwAttackKeys: new Set<string>(),
         webTransfers: createWebFileTransfers(AGW_TRANSFERS),
         agwSecretRows: createSecretRows(),
+        agwAttackRows: createAttackRows(),
       }),
     };
   },
@@ -435,6 +438,7 @@ const appGateway: StreamProvider = {
       join: pre.appGateway ?? { verdicts: new Map(), overflow: 0, bound: 0 },
       sigma: ctx.sigma,
       secretRows: pre.agwSecretRows,
+      attackRows: pre.agwAttackRows,
     });
     for (const row of r.mapped ?? []) pre.webTransfers?.note(row);
     return { ...asMapping(r), signInObservations: [] };

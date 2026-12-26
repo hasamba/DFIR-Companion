@@ -182,6 +182,20 @@ describe("one IIS request", () => {
     expect(e.description).toMatch(/^\[web-attack: /);
   });
 
+  it("gives a stacked command that changes the database structure a Medium row of its own (#4159)", () => {
+    const { events } = parse(
+      file(FULL_FIELDS, [
+        { "cs-uri-stem": "/page", "cs-uri-query": "id=1'%20OR%201=1--" },
+        { "cs-uri-stem": "/page", "cs-uri-query": "id=1';ALTER+TABLE+users+RENAME+COLUMN+a+TO+b;--" },
+      ]),
+    );
+    expect(events).toHaveLength(2);
+    const alter = events.find((e) => e.description.includes("ALTER"));
+    expect(alter?.severity).toBe("Medium");
+    expect(alter?.mitreTechniques).toContain("T1190");
+    expect(alter?.description).toMatch(/^\[web-attack: sqli\]/);
+  });
+
   it("keeps a path whose decoded name holds a question mark whole", () => {
     const e = one({ "cs-uri-stem": "/a?b.txt", "cs-uri-query": "x=1" });
     expect(e.canonical?.web?.target).toBe("/a%3Fb.txt?x=1");

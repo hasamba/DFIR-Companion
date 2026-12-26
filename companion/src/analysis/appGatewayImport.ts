@@ -56,8 +56,9 @@ import { agwJoinKey, createAgwJoinLearner, TXN_MAX, type AgwFacts, type AgwJoin 
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { createAgwFold } from "./appGatewayFold.js";
 import { agwBlockIds } from "./appGatewayAccess.js";
-import { AGW_ACCESS_SOURCE, mapAgwAccess } from "./appGatewayAccess.js";
+import { AGW_ACCESS_SOURCE, clientTarget, mapAgwAccess } from "./appGatewayAccess.js";
 import { createSecretRows, type SecretRows } from "./secretRowVariants.js";
+import { createAttackRows, type AttackRows } from "./webAttackVariants.js";
 import { AGW_WAF_SOURCE } from "./vendorGrade.js";
 import type { SigmaGradingSnapshot } from "./sigmaImportGrade.js";
 import { sigmaMatchRecordOf } from "./sigmaMatchRecord.js";
@@ -96,6 +97,8 @@ export interface AppGatewayImportOptions extends CloudRecordParseOptions {
   sigma?: SigmaGradingSnapshot;
   /** The whole import's count of different keys (#4146), when this call is one batch of it. */
   secretRows?: SecretRows;
+  /** The whole import's count of different attack payloads (#4159), likewise. */
+  attackRows?: AttackRows;
 }
 
 export interface AppGatewayParseResult {
@@ -217,12 +220,13 @@ export function mapAgwWaf(
 }
 
 /** What a record is about, for the streaming output budget: the rule (or verdict) and the client. */
-export function agwRowFacts(rec: Row): { rule: string; actor: string; ip: string } {
+export function agwRowFacts(rec: Row): { rule: string; actor: string; ip: string; page?: string } {
   const f = agwFields(rec);
   const kind = agwKindOf(f);
   const ip = cleanIp(field(f, "clientip"));
   if (kind === "waf") return { rule: `waf ${field(f, "ruleid")}`, actor: ip, ip };
-  return { rule: `web ${field(f, "httpmethod")} ${field(f, "httpstatus")}`, actor: ip, ip };
+  const page = boundedAggKey(`${field(f, "host")}|${clientTarget(f).split("?")[0]}`);
+  return { rule: `web ${field(f, "httpmethod")} ${field(f, "httpstatus")}`, actor: ip, ip, page };
 }
 
 /** The upload's join over every record (the whole-file path; the stream learns it in its own pass). */
@@ -285,6 +289,7 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
   };
   let sigmaRows = 0;
   const secretRows = opts.secretRows ?? createSecretRows();
+  const attackRows = opts.attackRows ?? createAttackRows();
   records.forEach((rec, i) => {
     if (isDuplicateRecord(gate, i)) return;
     const f = agwFields(rec);
@@ -297,7 +302,7 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
     const row =
       kind === "waf"
         ? mapAgwWaf(f, sink, base + i, join)
-        : mapAgwAccess(f, sink, base + i, join, opts.sigma, secretRows);
+        : mapAgwAccess(f, sink, base + i, join, opts.sigma, secretRows, attackRows);
     countRecord(kind, f, row, join, counts, attackKeys);
     for (const r of gateRows(gate, i, [row])) {
       mapped.push(r);

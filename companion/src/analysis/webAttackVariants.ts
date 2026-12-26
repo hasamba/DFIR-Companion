@@ -84,3 +84,38 @@ export function boundRecordVariants(
   }
   return rewritten;
 }
+
+/** Which row an attack payload belongs to, decided while a file is read (createAttackRows). */
+export interface AttackRow {
+  /** The attack part of the row's key: families and digest, "overflow", or "" without an attack. */
+  segment: string;
+  /** What the row says when further payloads share it, else "". */
+  words: string;
+}
+export type AttackRows = (
+  base: string,
+  attack: { families: readonly string[]; digest: string } | null,
+) => AttackRow;
+
+const SHARED_WORDS =
+  `overflow: more than ${MAX_ATTACK_VARIANTS} different payloads on this page: ` +
+  "this row holds the further ones, of any attack shape";
+
+/**
+ * One import's payload counts, for an importer that is read in batches and so cannot rewrite its rows
+ * afterwards as boundRecordVariants does (#4159). `base` names the page without the attack; the first
+ * MAX_ATTACK_VARIANTS payloads on it, in file order, are rows of their own.
+ */
+export function createAttackRows(): AttackRows {
+  const seen = new Map<string, Set<string>>();
+  return (base, attack) => {
+    if (!attack) return { segment: "", words: "" };
+    const page = boundedAggKey(base);
+    const known = seen.get(page) ?? new Set<string>();
+    if (!known.has(attack.digest)) {
+      if (known.size >= MAX_ATTACK_VARIANTS) return { segment: "overflow", words: SHARED_WORDS };
+      seen.set(page, new Set([...known, attack.digest]));
+    }
+    return { segment: `${attack.families.join(",")}:${attack.digest}`, words: "" };
+  };
+}

@@ -933,7 +933,11 @@ decoded text and in the User-Agent:
 - **expression** — `${jndi:…}`, a nested lookup, or a template expression with an operator or a
   call (`{{7*7}}`); a plain placeholder such as `${price}` does not count.
 - **sqli** — `union select`, `' or 1=1`, a timing call with an argument, a stacked statement; a
-  function name in a docs path or a search box does not count.
+  function name in a docs path or a search box does not count. A stacked statement is `DROP`,
+  `INSERT`, `UPDATE`, `DELETE` or `EXEC` after a semicolon, and also a command that changes the
+  database's structure or accounts after a closed value (`1';ALTER TABLE users …`): `ALTER`,
+  `CREATE EXTENSION / FUNCTION / PROCEDURE / ROLE / USER / LOGIN`, `TRUNCATE TABLE`, `GRANT` and
+  `REVOKE`. `CREATE TABLE`, `CREATE VIEW` and `CREATE INDEX` do not count.
 
 A row that carries one is graded **Medium** with T1190 and its description starts with the
 evidence: `[web-attack: cmd] [status: 200] [match: ";cat /etc/passwd"] GET /index.php?cmd=…`. The
@@ -2493,7 +2497,9 @@ tagger rules may tag a WAF event but never change its severity or techniques.
 **Repeated requests fold into one event with a count**: requests by method, status, client, host,
 WAF verdict, attack shape and path (the query is not part of it); WAF matches by gateway, policy,
 rule set, rule, action, client and path. A scanner's thousands of identical requests and matches
-become a few rows.
+become a few rows. Two different attack payloads to one page are two rows. After 64 different
+payloads from one client on one page (per method and status), the rest share a row that says
+`[overflow: more than 64 different payloads on this page: …]`.
 
 **Joining requests to their WAF verdict.** Each WAF match names its request's transaction id. When
 the access and WAF records are in the **same upload** — the `AzureDiagnostics` table holds both, or
@@ -4065,7 +4071,9 @@ disk in batches of 5,000 records and never holds it whole, so memory does not gr
 - **Medium rows: kept in detail, up to a budget** — 25 distinct rows per rule and actor (for
   example 25 `Set-Mailbox` by one admin), and 10,000 per import. Rows that a small-file import would
   merge (for example the same sign-in repeated by one user from one address) become one counted row with its first and
-  last time, and use the budget once. Past the first budget, that actor's other rows for that rule
+  last time, and use the budget once. In an Application Gateway log, all the different attack payloads
+  sent to one web page use the budget once, so one attacked page does not hide the others.
+  Past the first budget, that actor's other rows for that rule
   become one counted event. Past the second, the rest are counted per rule and source
   address — a password spray against a million accounts becomes one counted event per attacking
   address, not a million events.
