@@ -117,7 +117,7 @@ import { isSamAccountRow, mapSamAccount } from "./samAccountImport.js";
 import { isAutorunsRow, mapStartupRow, mapTaskScheduler } from "./veloAutorunsMap.js"; // Autoruns keeps entry, path, signer (#2731); tasks (#2748)
 import { amcacheFileIdentity } from "./veloAmcacheIdentity.js";
 import { mapNetstat } from "./veloNetstat.js";
-import { psHistoryRowGrade } from "./psConsoleHistory.js";
+import { withTypedHistory } from "./typedHistoryRow.js";
 
 type Row = Record<string, unknown>;
 
@@ -1472,14 +1472,8 @@ function mapRowToEvents(row: Row, ctx: VrParseCtx): { events: MappedEvent[]; det
     } else if (kind === "lnk") {
       ms = [mapLnk(row, artifact, host)];
     } else {
-      ms = [mapGeneric(row, artifact, host, rowSink)];
-      // A line typed in a PowerShell console is graded like a transcript command; it only raises (#4220).
-      const typed = psHistoryRowGrade(row, artifact);
-      if (typed)
-        for (const m of ms) {
-          m.severity = worst(m.severity, typed.severity);
-          m.mitre = [...new Set([...m.mitre, ...typed.mitre])];
-        }
+      // A line of a shell history is graded like the imported history file; it only raises (#4220, #4229).
+      ms = [withTypedHistory(mapGeneric(row, artifact, host, rowSink), row, artifact, host)];
       // mapGeneric graded the RDP-lateral artifact authoritatively (remote 4648 → T1021, boot → Info);
       // its name ends in "Detection" and its rows are bare 4648s, so the floor + flat-EID overlay below
       // would re-raise the SUPPRESSED boot rows to Medium/T1078. Skip both for it. (#codex)

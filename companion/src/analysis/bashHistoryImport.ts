@@ -47,13 +47,18 @@ interface HistEntry {
 
 // Filename signatures: bash/zsh/sh/ash/ksh history, the generic `.history`, or PSReadLine's
 // `ConsoleHost_history.txt` (PowerShell). The username is the stem before the suffix.
-const HISTORY_FILE_RE =
-  /(?:^|[._-])(?:bash|zsh|sh|ash|ksh|fish)_history$|\.history$|consolehost_history\.txt$/i;
+const SHELL_HISTORY_FILE_RE = /(?:^|[._-])(?:bash|zsh|sh|ash|ksh|fish)_history$|\.history$/i;
+const HISTORY_FILE_RE = new RegExp(`${SHELL_HISTORY_FILE_RE.source}|consolehost_history\\.txt$`, "i");
 
 // bash HISTTIMEFORMAT line: a comment that is ONLY a 9–13 digit epoch (`#1715688014`).
 const BASH_TS_RE = /^#(\d{9,13})$/;
 // zsh extended-history line: `: 1715688014:0;the command`.
 const ZSH_LINE_RE = /^:\s*(\d{9,13}):\d+;(.*)$/s;
+
+/** True for the path of a Unix shell history file. Not PowerShell, nor another program's history (#4229). */
+export function isShellHistoryFile(path: string): boolean {
+  return SHELL_HISTORY_FILE_RE.test(path.trim().split(/[\\/]/).pop() ?? "");
+}
 
 export function looksLikeBashHistory(filename: string, text: string): boolean {
   if (HISTORY_FILE_RE.test((filename ?? "").trim())) return true;
@@ -243,6 +248,11 @@ function classify(command: string): { severity: Severity; mitre: string[] } {
   }
   if (spill || tc) return { severity: sharedSeverity, mitre: [...new Set([...sharedMitre, ...recon])] };
   return { severity: "Info", mitre: recon };
+}
+
+/** The grade this file's import gives one history line, with or without the zsh time before the command. */
+export function shellHistoryGrade(line: string): { severity: Severity; mitre: string[] } {
+  return classify((ZSH_LINE_RE.exec(line.trim())?.[2] ?? line).trim());
 }
 
 // The worse of the shell grade and the transcript grade, with the techniques of both.

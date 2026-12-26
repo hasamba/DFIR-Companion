@@ -514,6 +514,7 @@
     "cloudCollectorFootprint.ts": "analysis/findings",
     "transferVolume.ts": "shared",
     "trustedSourceMarks.ts": "analysis/findings",
+    "typedHistoryRow.ts": "analysis/ingest",
     "trustedActivitySync.ts": "analysis/findings",
     "cloudBulkRead.ts": "analysis/timeline",
     "objectLoggingWindow.ts": "analysis/timeline",

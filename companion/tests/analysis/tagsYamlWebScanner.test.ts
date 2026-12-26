@@ -5,6 +5,7 @@ import { compileText } from "../../src/analysis/taggerStore.js";
 import { runTagger, applyToForensicEvent } from "../../src/analysis/tagger.js";
 import { parseSiemExport } from "../../src/analysis/siemImport.js";
 import { parseShellHistoryFile } from "../../src/analysis/bashHistoryImport.js";
+import { parseVelociraptorJson } from "../../src/analysis/velociraptorImport.js";
 import { parseHayabusaTimeline } from "../../src/analysis/hayabusaImport.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
@@ -194,5 +195,49 @@ describe("bundled data/tags.yaml — web vulnerability scanners (#1964)", () => 
       expect(r.ruleIds).not.toContain(BASE);
       expect(r.ruleIds).not.toContain(EXPLOIT);
     });
+  });
+});
+
+// #4229: the same command, collected with Velociraptor instead of imported as a file.
+describe("bundled data/tags.yaml — web scanners in a collected shell history (#4229)", () => {
+  const ARTIFACT = "Linux.Sys.BashHistory";
+  const collected = (Line: string, artifactInRow = true): Tagged => {
+    const row = {
+      Line,
+      OSPath: "/home/lab.example/.bash_history",
+      ...(artifactInRow ? { _Source: ARTIFACT } : {}),
+    };
+    return apply(parseVelociraptorJson(JSON.stringify([row]), { artifact: ARTIFACT }).events[0]);
+  };
+
+  it.each([
+    "sqlmap -u http://203.0.113.5/?id=1 --batch",
+    "python3 dirsearch.py -u http://203.0.113.5",
+    "./xray webscan --url http://203.0.113.5",
+    "sudo sqlmap -u http://203.0.113.5/?id=1 && cat /etc/shadow",
+  ])("tags a scan like the imported file: %s", (cmd) => {
+    for (const r of [collected(cmd), collected(cmd, false)]) {
+      expect(r.ruleIds).toContain(BASE);
+      expect(r.severity).toBe(bash(cmd).severity);
+      expect(r.mitre).toContain("T1595.002");
+    }
+  });
+
+  it("grades an exploit mode High", () => {
+    const r = collected("sqlmap -u http://203.0.113.5/?id=1 --os-shell");
+    expect(r.ruleIds).toContain(EXPLOIT);
+    expect(r.severity).toBe("High");
+  });
+
+  it.each(["cd /opt/sqlmap", "git clone https://github.com/sqlmapproject/sqlmap.git", "vim vulmap.py"])(
+    "does not match: %s",
+    (cmd) => {
+      expect(collected(cmd).ruleIds).not.toContain(BASE);
+    },
+  );
+
+  it("does not read rows of other artifacts", () => {
+    const row = { Line: "sqlmap -u http://203.0.113.5", OSPath: "/srv/notes.txt", _Source: "Custom.Lines" };
+    expect(apply(parseVelociraptorJson(JSON.stringify([row])).events[0]).ruleIds).not.toContain(BASE);
   });
 });
