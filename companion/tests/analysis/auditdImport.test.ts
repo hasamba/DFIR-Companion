@@ -2,6 +2,9 @@ import { describe, it, expect } from "vitest";
 import { foldRunNumbers } from "../../src/analysis/auditCommandRules.js";
 import { parseAuditdLog } from "../../src/analysis/auditdImport.js";
 import { parseLoginEvent } from "../../src/analysis/loginGraph.js";
+import { withAttackerRaise } from "../../src/analysis/attackerAddressRaise.js";
+import { canonicalConformanceIssues } from "../../src/analysis/canonicalEvent.js";
+import { groupDetections, renderGroupSuffix } from "../../src/analysis/synthGroup.js";
 
 describe("parseAuditdLog — execution (SYSCALL + EXECVE + PATH + PROCTITLE)", () => {
   // `cat /etc/shadow` — a single logical event spread across five records sharing serial 270.
@@ -671,5 +674,86 @@ describe("foldRunNumbers (#4183)", () => {
     const start = performance.now();
     foldRunNumbers(command);
     expect(performance.now() - start).toBeLessThan(300);
+  });
+});
+
+describe("parseAuditdLog — records from different addresses stay separate rows (#4190)", () => {
+  const T0 = Date.UTC(2026, 2, 1, 10, 0, 0) / 1000;
+  const at = (seconds: number): string => new Date((T0 + seconds) * 1000).toISOString();
+  const [ONE, TWO] = ["203.0.113.10", "198.51.100.20"];
+  let serial = 8000;
+  const ssh = (seconds: number, addr: string, res = "failed", type = "USER_AUTH"): string =>
+    `node=web01 type=${type} msg=audit(${T0 + seconds}.000:${serial++}): pid=80 uid=0 auid=4294967295 ` +
+    `msg='op=password acct="dana" exe="/usr/sbin/sshd" hostname=${addr} addr=${addr} terminal=ssh res=${res}'`;
+  const rows = (...lines: string[]) =>
+    parseAuditdLog(lines.join("\n"))
+      .events.sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+      .map((e, i) => ({ ...e, id: `e${i}`, relatedFindingIds: [], sourceScreenshots: [] }));
+
+  it.each(["USER_AUTH", "USER_LOGIN", "USER_ERR", "ANOM_LOGIN_FAILURES", "USER_START"])(
+    "gives %s from two addresses two rows, each with its own count, times and address",
+    (type) => {
+      const events = rows(
+        ssh(0, ONE, "failed", type),
+        ssh(5, TWO, "failed", type),
+        ssh(10, ONE, "failed", type),
+      );
+      expect(events.map((e) => [e.srcIp, e.count ?? 1, e.timestamp, e.endTimestamp])).toEqual([
+        [ONE, 2, at(0), at(10)],
+        [TWO, 1, at(5), undefined],
+      ]);
+      expect(events[0].description).toContain(`addr=${ONE}`);
+      expect(events[1].description).toContain(`addr=${TWO}`);
+    },
+  );
+
+  it("shows a good sign-in from an unknown address beside the owner's usual one", () => {
+    const events = rows(ssh(0, "192.0.2.5", "success", "USER_LOGIN"), ssh(60, TWO, "success", "USER_LOGIN"));
+    expect(events.map((e) => parseLoginEvent(e)?.sourceIp)).toEqual(["192.0.2.5", TWO]);
+  });
+
+  it("still counts one address on one row, also in its IPv6-mapped form", () => {
+    expect(rows(ssh(0, ONE), ssh(5, ONE), ssh(10, `::ffff:${ONE}`))).toMatchObject([
+      { count: 3, srcIp: ONE },
+    ]);
+  });
+
+  it("still counts records that name no address on one row", () => {
+    expect(rows(ssh(0, "?"), ssh(5, "?"))).toMatchObject([{ count: 2 }]);
+  });
+
+  it("tells the AI how many addresses a burst of rows holds", () => {
+    const events = rows(...[1, 2, 3, 4, 5].map((n) => ssh(n, `203.0.113.${n}`)));
+    expect(events).toHaveLength(5);
+    const [group] = groupDetections(events);
+    expect(renderGroupSuffix(group)).toContain("from 5 addresses (203.0.113.1,");
+  });
+
+  it("raises a counted row for an attacker address its text does not show", () => {
+    const [event, ...others] = rows(...Array.from({ length: 60 }, (_, n) => ssh(n, `203.0.113.${n + 1}`)));
+    expect(others).toEqual([]);
+    expect(event.count).toBe(60);
+    expect(event.description).toContain("from 60 different addresses (203.0.113.1,");
+    expect(event.description).not.toContain("203.0.113.44");
+    expect(parseLoginEvent(event)?.sourceIp).toBeUndefined();
+    expect(withAttackerRaise(event, new Set(["203.0.113.44"])).severity).toBe("High");
+  });
+
+  it("keeps every record on its own row, with its address, when rows are not counted", () => {
+    const text = Array.from({ length: 11 }, (_, n) => ssh(n, `203.0.113.${n + 1}`)).join("\n");
+    const { events } = parseAuditdLog(text, { aggregate: false });
+    expect(events).toHaveLength(11);
+    for (const e of events) expect(e.srcIp).toMatch(/^203\.0\.113\./);
+  });
+
+  it("stores the caller's address for the attacker label, and never a connection's destination", () => {
+    const [signIn] = rows(ssh(0, ONE));
+    expect(signIn.canonical?.labelAddresses).toEqual([{ address: ONE, role: "source" }]);
+    expect(canonicalConformanceIssues(signIn.canonical)).toEqual([]);
+    const [connection] = rows(
+      `node=web01 type=SOCKADDR msg=audit(${T0}.000:1): saddr=0200115CC0000207000000000000000000`,
+    );
+    expect(connection.srcIp).toBe("192.0.2.7");
+    expect(connection.canonical?.labelAddresses).toBeUndefined();
   });
 });

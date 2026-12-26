@@ -4,7 +4,11 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseAuditdLog } from "../../src/analysis/auditdImport.js";
-import { OPEN_EVENTS_MAX, parseSiemUpload } from "../../src/analysis/elasticLinuxImport.js";
+import {
+  createElasticLinuxReader,
+  OPEN_EVENTS_MAX,
+  parseSiemUpload,
+} from "../../src/analysis/elasticLinuxImport.js";
 import { createImportDebugRecorder } from "../../src/analysis/importDebug.js";
 import { parseSiemExport } from "../../src/analysis/siemImport.js";
 import { parseSiemJsonLinesFile } from "../../src/analysis/siemJsonLinesFile.js";
@@ -255,6 +259,60 @@ describe("Elastic auditd documents", () => {
     expect(r.events).toHaveLength(1);
     expect(r.events[0]).toMatchObject({ severity: "Medium", count: 4, mitreTechniques: ["T1046"] });
     expect(r.dropped).toBe(0);
+  });
+
+  /** One refused sign-in; sequence numbers from 2000. */
+  const signIn = (i: number, address: string): object =>
+    auditDoc(
+      "USER_AUTH",
+      2000 + i,
+      i * 1000,
+      "db01",
+      { op: "PAM:authentication" },
+      {
+        event: { action: "authenticated", outcome: "failure" },
+        process: { executable: "/usr/sbin/sshd" },
+        user: { name: "dana", terminal: "ssh" },
+        source: { address, ip: address },
+      },
+    );
+
+  it("gives refused sign-ins from two addresses two rows (#4190)", () => {
+    const callers = ["203.0.113.10", "198.51.100.20", "203.0.113.10"];
+    const r = parseSiemUpload(ndjson(callers.map((address, i) => signIn(i, address))));
+    expect(r.events.map((e) => [e.srcIp, e.count ?? 1])).toEqual([
+      ["203.0.113.10", 2],
+      ["198.51.100.20", 1],
+    ]);
+    expect(r.dropped).toBe(0);
+  });
+
+  it("counts sign-ins from more than ten addresses on one row, beside folded port tests (#4190)", () => {
+    const docs = [
+      ...Array.from({ length: 11 }, (_, i) => signIn(i, `203.0.113.${i + 1}`)),
+      ...[22, 80, 443, 5432].flatMap((port, i) =>
+        execDocs({ seq: 100 + i, args: ["bash", "-c", `echo >/dev/tcp/192.0.2.7/${port}`] }),
+      ),
+    ];
+    const r = parseSiemUpload(ndjson(docs));
+    expect(r.events.map((e) => e.count)).toEqual([11, 4]);
+    expect(r.events[0].description).toContain("from 11 different addresses (203.0.113.1,");
+    expect(r.events[0].srcIp).toBeUndefined();
+    expect(r.events[1].mitreTechniques).toEqual(["T1046"]);
+    expect(r.dropped).toBe(0);
+  });
+
+  it("gives sign-ins past the held rows a counted row of their own, with its own number (#4190)", () => {
+    const held = 33;
+    const reader = createElasticLinuxReader({}, held);
+    for (let i = 0; i < held + 12; i++) {
+      const caller = i < held ? i % 11 : i - held;
+      reader.take(signIn(i, `203.0.113.${caller + 1}`) as Record<string, unknown>, i);
+    }
+    const events = reader.finish()?.events ?? [];
+    expect(events.map((e) => e.count)).toEqual([held, 12]);
+    expect(events[0].description).toContain("from 11 different addresses");
+    expect(events[1].description).toContain("from 12 different addresses");
   });
 
   it("keeps a steady service check out of the port tests (#4184)", () => {

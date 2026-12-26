@@ -259,6 +259,13 @@ import adds only the records the case does not already have, and its import resu
   run are ignored when repeated commands are counted on one row: process ids, temporary file numbers and
   epoch times. In an `aureport` table only the event number is ignored. A raw audit log imported before this
   release keeps its joined rows: use a new case.
+- **Linux audit rows are kept apart by caller address.** Sign-ins, and other audit records that state the
+  address of the caller, are one row for each address, with its own count and times. A good sign-in from an
+  unknown address is therefore not counted with the usual ones. Above 10 addresses for one account, machine,
+  program and result, one row says how many and lists the first five (`from 60 different addresses (…, +55
+  more)`), and shows no single source address. In a very large attack this starts at fewer addresses, so that
+  the refused sign-ins do not push other rows out of the import. A case imported before this release keeps
+  its joined rows: use a new case.
 - **SIEM and host logs that skip records already imported:** Wazuh, Security Onion, Hayabusa, Chainsaw,
   journald, auditd. A record is its own id: the Wazuh alert id, the Security Onion document id, the journald
   cursor, the auditd `audit(time:serial)` stamp, or for Hayabusa and Chainsaw the rule and the Windows record
@@ -486,6 +493,8 @@ lines. Import the file as it is; each record is read by its own reader.
   and sequence number into one row with the command, program, account and result. Wording and grades are
   the same as for a raw `audit.log`. An argument the kernel wrote as hex is decoded only when the result
   is readable text, so a port number or a hash stays as it is.
+  Sign-ins from different addresses are separate rows here too. A second import of the same file does not
+  remove the joined rows of an earlier release, so use a new case for that.
 - **Proxy and firewall records** (a record with both a source and a destination address): the row keeps the
   client, the destination address, the port and the requested name, and rows that differ in one of them
   stay apart. The row states the answer only when the log gives it.

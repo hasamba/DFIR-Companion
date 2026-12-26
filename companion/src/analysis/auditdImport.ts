@@ -50,6 +50,7 @@ import {
   PERSISTENCE_COMMAND_RE,
   type AuditTypeDef,
 } from "./auditCommandRules.js";
+import { splitByCallerAddress } from "./auditCallerRows.js";
 import { foldPortTests } from "./auditPortTests.js";
 
 type Fields = Record<string, string>;
@@ -441,7 +442,8 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Ma
   const pidRaw = Number(f["pid"]);
   const pid = Number.isInteger(pidRaw) && pidRaw > 0 ? pidRaw : undefined;
   const authEvent = ptype === "USER_LOGIN" || ptype === "USER_AUTH" || ptype === "USER_ACCT";
-  const sourceAddress = cleanIp(addr) || saddrInfo?.ip;
+  const caller = cleanIp(addr);
+  const sourceAddress = caller || saddrInfo?.ip;
   const canonical = createCanonicalEvent({
     event: {
       category: authEvent ? "authentication" : procName || cmdLine ? "process" : "other",
@@ -480,6 +482,8 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Ma
           },
         }
       : {}),
+    // The record's own `addr` only: the address of a SOCKADDR is where a connection went (#4190).
+    ...(caller ? { labelAddresses: [{ address: caller, role: "source" as const }] } : {}),
     ...(procName || exe || cmdLine || pid
       ? {
           process: {
@@ -518,6 +522,7 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Ma
       ...(exe ? { "process.executable": ["exe"] } : {}),
       ...(cmdLine ? { "process.commandLine": ["EXECVE.a0..aN", "cmdline", "proctitle", "cmd"] } : {}),
       ...(sourceAddress ? { "network.source.address": ["addr", "hostname", "SOCKADDR.saddr"] } : {}),
+      ...(caller ? { labelAddresses: ["addr"] } : {}),
     },
   });
   return {
@@ -672,7 +677,7 @@ function finishAudit(
 ): AuditdParseResult {
   const total = read.events + read.aureportRows;
   const format = read.events > 0 ? "auditd" : read.aureportRows > 0 ? "aureport" : "empty";
-  const mapped = opts.aggregate === false ? rows : foldPortTests(rows);
+  const mapped = opts.aggregate === false ? rows : splitByCallerAddress(foldPortTests(rows));
 
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,

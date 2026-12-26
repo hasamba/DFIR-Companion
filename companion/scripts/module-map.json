@@ -1049,6 +1049,7 @@
     "auditExportCursor.ts": "analysis/workflow",
     "auditCommandRules.ts": "analysis/ingest",
     "auditPortTests.ts": "analysis/ingest",
+    "auditCallerRows.ts": "analysis/ingest",
     "auditExportStore.ts": "analysis/workflow",
     "importNotification.ts": "analysis/notify",
     "notificationStore.ts": "analysis/notify",

@@ -20,6 +20,7 @@ import { isIP } from "node:net";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { CONTEXT_TYPES, mapAuditEvent, type AuditEvent } from "./auditdImport.js";
 import { decodeAuditHex } from "./auditCommandRules.js";
+import { splitByCallerAddress } from "./auditCallerRows.js";
 import { foldPortTests, isPortTestRow } from "./auditPortTests.js";
 import { azureEventTableRow } from "./azureEventTableRow.js";
 import { createCanonicalEvent, stampSourceArtifactHash } from "./canonicalEvent.js";
@@ -53,8 +54,11 @@ type Fields = Record<string, string>;
 
 /** Audit events held open for further documents; the oldest closes first. One event's documents are close together. */
 export const OPEN_EVENTS_MAX = 5_000;
-/** Port-test rows held for the fold. Past it the held ones are folded and a new set starts. */
-const PORT_TESTS_HELD_MAX = 50_000;
+/**
+ * Port tests and rows with a caller address held for the two folds, which must see them together. Past
+ * it the held ones are folded and a new set starts.
+ */
+const HELD_ROWS_MAX = 50_000;
 const DESCRIPTION_MAX = 600;
 const NAME_MAX = 253; // the longest DNS name
 const TRUNCATED_ARGS = "[... "; // first argument of a document that holds only the last arguments
@@ -266,7 +270,10 @@ export interface ElasticLinuxReader {
   finish(): ElasticLinuxPart | null;
 }
 
-export function createElasticLinuxReader(opts: SiemImportOptions = {}): ElasticLinuxReader {
+export function createElasticLinuxReader(
+  opts: SiemImportOptions = {},
+  heldRowsMax = HELD_ROWS_MAX,
+): ElasticLinuxReader {
   const aggregator = createEventAggregator({
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
@@ -276,7 +283,8 @@ export function createElasticLinuxReader(opts: SiemImportOptions = {}): ElasticL
   const iocSink = new Map<string, SiemIoc>();
   const hosts = new Map<string, number>();
   const open = new Map<string, OpenEvent>();
-  let portTests: { row: MappedEvent; index: number }[] = [];
+  let heldRows: { row: MappedEvent; index: number }[] = [];
+  let batch = 0;
   let [auditDocs, connections, auditEvents, undatedTimes, seen, belowFloor] = [0, 0, 0, 0, 0, 0];
 
   const add = (row: MappedEvent, index: number): void => {
@@ -285,17 +293,20 @@ export function createElasticLinuxReader(opts: SiemImportOptions = {}): ElasticL
     if (SEVERITY_RANK[row.severity] > floor) belowFloor += 1;
   };
   const foldHeld = (): void => {
-    const held = portTests;
-    portTests = [];
-    foldPortTests(held.map((h) => h.row)).forEach((row, i) => add(row, held[i].index));
+    const held = heldRows;
+    heldRows = [];
+    const folded = splitByCallerAddress(foldPortTests(held.map((h) => h.row)), batch);
+    batch += 1;
+    folded.forEach((row, i) => add(row, held[i].index));
   };
   const close = (key: string, event: OpenEvent): void => {
     open.delete(key);
     const pathNames = [...event.paths].sort((a, b) => a.item - b.item).map((p) => p.name);
     const row = mapAuditEvent({ ...event.ev, pathNames }, iocSink);
-    if (opts.aggregate === false || !isPortTestRow(row)) return add(row, event.index);
-    portTests.push({ row, index: event.index });
-    if (portTests.length >= PORT_TESTS_HELD_MAX) foldHeld();
+    const isHeld = isPortTestRow(row) || !!row.canonical?.labelAddresses?.length;
+    if (opts.aggregate === false || !isHeld) return add(row, event.index);
+    heldRows.push({ row, index: event.index });
+    if (heldRows.length >= heldRowsMax) foldHeld();
   };
   const tallyHost = (host: string): void => {
     if (host) hosts.set(host, (hosts.get(host) ?? 0) + 1);

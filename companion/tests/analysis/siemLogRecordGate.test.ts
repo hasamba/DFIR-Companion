@@ -212,6 +212,25 @@ describe("record identities (#3361)", () => {
     ]);
   });
 
+  it("auditd: sign-ins from many addresses add nothing the second time, and a conflict stays apart (#4190)", async () => {
+    const signIn = (k: number, acct = "dana") =>
+      `node=web01 type=USER_AUTH msg=audit(${1772362800 + k}.000:${9000 + k}): pid=80 uid=0 msg='op=password ` +
+      `acct="${acct}" exe="/usr/sbin/sshd" hostname=203.0.113.${k + 1} addr=203.0.113.${k + 1} terminal=ssh res=failed'`;
+    const text = Array.from({ length: 12 }, (_, k) => signIn(k)).join("\n");
+    const a = fakeLedger();
+    const first = await parseAuditdLogGated(text, { recordLedger: a.ledger });
+    expect(first.events.map((e) => e.count)).toEqual([12]);
+    const b = fakeLedger(a.keys());
+    expect((await parseAuditdLogGated(text, { recordLedger: b.ledger })).events).toEqual([]);
+
+    const c = fakeLedger(new Set(), (id) => (id.key.endsWith(":9001") ? "conflict" : "new"));
+    const { events } = await parseAuditdLogGated(text, { recordLedger: c.ledger });
+    expect(events.map((e) => e.count ?? 1)).toEqual([11, 1]);
+    expect(events[0].description).toContain("from 11 different addresses");
+    expect(events[1].description).toContain("addr=203.0.113.2 (from 203.0.113.2)");
+    expect(events[1].sourceRecords?.conflict).toBe(true);
+  });
+
   it("auditd: an aureport row falls back to its line", async () => {
     const row = "  1. 03/01/2026 11:05:00 root 198.51.100.7 sshd /usr/sbin/sshd no";
     const [id] = await keysOf(parseAuditdLogGated, row);

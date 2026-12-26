@@ -111,6 +111,18 @@ describe("parseSentinelLinux — AUOMS / auditd SyslogMessage", () => {
     expect(r.events.find((e) => e.description.includes("uname -a"))?.asset).toBe("host-b");
   });
 
+  it("gives refused sign-ins from two addresses two rows (#4190)", () => {
+    const signIn = (serial: number, addr: string): string =>
+      `type=USER_AUTH msg=audit(1652292621.986:${serial}): pid=80 uid=0 auid=4294967295 ses=4294967295 msg='op=password acct="dana" exe="/usr/sbin/sshd" hostname=${addr} addr=${addr} terminal=ssh res=failed'`;
+    const r = parseSentinelLinux(
+      ndjson(["203.0.113.10", "198.51.100.20", "203.0.113.10"].map((a, i) => syslogRow(signIn(i + 1, a)))),
+    );
+    expect(r.events.map((e) => [e.srcIp, e.count ?? 1])).toEqual([
+      ["203.0.113.10", 2],
+      ["198.51.100.20", 1],
+    ]);
+  });
+
   it("gives a system call that was refused and then allowed two rows (#4177)", () => {
     const open = (serial: number, success: string): string =>
       `type=AUOMS_SYSCALL audit(1652292621.986:${serial}): SchemaVersion="1" syscall=openat success=${success} exit=${success === "no" ? -13 : 3} pid=${serial} user=tomcat uid=1001 comm="cat" exe="/usr/bin/cat" key="payroll" cmdline="cat /srv/payroll.csv" redactors= containerid=`;
