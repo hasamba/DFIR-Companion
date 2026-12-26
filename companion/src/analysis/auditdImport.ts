@@ -41,7 +41,7 @@ import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { auditdEventIdentity } from "./siemRecordIdentity.js";
-import { boundedAggKey, boundedTextTo } from "./aggKey.js";
+import { boundedAggKey, boundedTextTo, cutFed } from "./aggKey.js";
 import {
   calmAuditType,
   collectorCommand,
@@ -370,7 +370,7 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
   // ── description ──
   let description = `auditd ${def.label} (${ptype})`;
   if (acct) description += ` — acct=${acct}`;
-  if (cmdLine) description += ` | cmd=${oneLine(cmdLine).slice(0, 200)}`;
+  if (cmdLine) description += ` | cmd=${cutFed(oneLine(cmdLine), 200)}`;
   else if (exe) description += ` | exe=${exe}`;
   const target = failedStartTarget(f, ev.argv, ev.pathNames[0]);
   if (target) description += ` | target=${boundedTextTo(target, 200)}`;
@@ -386,7 +386,7 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
   const printedDate = ev.printed && !ev.tsMs ? ev.printed.split(" ")[0] : "";
   if (printedDate) description += ` ${unreadDateNote(printedDate)}`;
   if (node) description += ` @ ${node}`;
-  description = withFolder(description, headEnd, ev.folder).slice(0, 600);
+  description = cutFed(withFolder(description, headEnd, ev.folder), 600);
 
   // The machine, account and program stay whole: web-101 and web-102 are two machines (#4164), and
   // 1001 and 1002 two accounts. Only the command has numbers that change on each run (#4183).

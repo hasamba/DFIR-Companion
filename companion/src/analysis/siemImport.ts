@@ -62,7 +62,7 @@ export { WIN_EVENTS, type WinEventDef };
 import { processGuid, processOverlay } from "./processAccess.js";
 import { aggregateEvents, maxEventsDefault } from "./eventAggregate.js";
 import { createServerCommandBurst, markRepeats, withBursts } from "./serverCommandBurst.js";
-import { boundedAggKey, foldVolatileIds } from "./aggKey.js";
+import { boundedAggKey, cutFed, foldVolatileIds } from "./aggKey.js";
 import { firstStr, getCI, getPath, hostSource, isObject, str, TIME_KEYS } from "./siemFieldPick.js";
 import {
   createClockDisputeTally,
@@ -1329,9 +1329,9 @@ export function mapGeneric(rec: Row, host: string, iocSink: Map<string, SiemIoc>
 
   const base = msg ? oneLine(msg) : summarizePairs(pairs);
   textIocs(base, iocSink, !!msg); // a message is free text; a pair summary renders columns (#1459)
-  let description = `${vendor ?? "SIEM event"}: ${base}`.slice(0, 600);
+  let description = cutFed(`${vendor ?? "SIEM event"}: ${base}`, 600);
   if (host && !description.toLowerCase().includes(host.toLowerCase()))
-    description = `${description} @ ${host}`.slice(0, 600);
+    description = cutFed(`${description} @ ${host}`, 600);
 
   const severity = pickGenericSeverity(rec);
   // Aggregate identical generic events: volatile numbers/GUIDs fold, the host never does (#1917).

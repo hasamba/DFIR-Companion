@@ -10,7 +10,7 @@
 // download-and-execute, credential access, log/history tampering, lateral SSH). IPs / URLs /
 // domains in the command line become IOCs. Reuses siemImport's aggregation + IOC sink.
 
-import { boundedAggKey, boundedTextTo } from "./aggKey.js";
+import { boundedAggKey, boundedDescription } from "./aggKey.js";
 import {
   addIoc,
   aggregateEvents,
@@ -349,7 +349,7 @@ export function parseShellHistoryFile(text: string, opts: BashHistoryImportOptio
     return {
       timestamp: e.timestamp,
       // Correlation joins two rows of one time that read the same, so a cut text ends in its digest (#4221).
-      description: boundedTextTo(shown, DESCRIPTION_MAX),
+      description: boundedDescription(shown, DESCRIPTION_MAX),
       // Only when the row cannot show it: a short row stays as it is in cases already stored.
       ...(shown.length > DESCRIPTION_MAX ? { commandLine: cmd } : {}),
       severity,

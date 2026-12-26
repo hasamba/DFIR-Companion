@@ -5,6 +5,8 @@
 // row's TITLE; everything after it collapses into the [details] panel. Both helpers below exist
 // to keep that boundary where the importer actually intends it.
 
+import { cutFed } from "./anonSecretStdin.js";
+
 // The host chip already shows the host, so force it behind a guaranteed " - " boundary.
 export function withHostSuffix(description: string, host: string): string {
   if (!host || description.toLowerCase().includes(host.toLowerCase())) return description;
@@ -18,12 +20,12 @@ export function withHostSuffix(description: string, host: string): string {
 export function capWithHostSuffix(core: string, host: string, cap: number): string {
   const whole = withHostSuffix(core, host);
   if (whole.length <= cap) return whole;
-  const plain = core.slice(0, cap);
+  const plain = cutFed(core, cap);
   if (!host || withHostSuffix(plain, host) === plain) return plain;
   for (const suffix of [` @ ${host}`, ` - @ ${host}`]) {
     const room = cap - suffix.length;
     if (room <= 0) break;
-    const out = withHostSuffix(core.slice(0, room), host);
+    const out = withHostSuffix(cutFed(core, room), host);
     if (out.length <= cap) return out;
   }
   return plain;
@@ -60,7 +62,7 @@ export function injectKeepingHost(
     if (core.toLowerCase().includes(host.toLowerCase())) break; // not a suffix withHostSuffix added
     return capWithHostSuffix(transform(core), host, cap);
   }
-  return transform(description).slice(0, cap);
+  return cutFed(transform(description), cap);
 }
 
 // A rule/verdict NAME can itself contain " - " ("RMM - Microsoft Quick Assist Execution"), which

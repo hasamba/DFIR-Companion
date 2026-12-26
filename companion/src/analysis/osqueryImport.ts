@@ -16,7 +16,7 @@
 // and a sign-in row use their own time too, and a remote shell is High in every command row (#4262).
 // Tagged osquery.
 
-import { boundedAggKey, boundedTextTo } from "./aggKey.js";
+import { boundedAggKey, boundedDescription, cutFed } from "./aggKey.js";
 import { foldRunNumbers } from "./auditCommandRules.js";
 import { withLoggedSecret } from "./loggedSecrets.js";
 import { epochToIso, shellHistoryGrade } from "./bashHistoryImport.js";
@@ -251,7 +251,7 @@ function mapRow(
     const v = str(getCI(cols, k)).trim();
     if (v && v !== "-") {
       const whole = oneLine(v);
-      parts.push(`${k}=${boundedTextTo(whole, SHOWN_MAX)}`);
+      parts.push(`${k}=${boundedDescription(whole, SHOWN_MAX)}`);
       keyParts.push(`${k}=${foldColumn(k, whole)}`);
     }
     if (parts.length >= 5) break;
@@ -259,7 +259,7 @@ function mapRow(
   let description = `osquery ${name}${action ? ` [${action}]` : ""}`;
   if (parts.length) description += ` — ${parts.join(", ")}`;
   if (host) description += ` @ ${host}`;
-  description = description.slice(0, 600);
+  description = cutFed(description, 600);
 
   const row: MappedEvent = {
     timestamp: typed || signIn || isAuditEvent(cols) ? ownTime(cols, action, ts) : ts,

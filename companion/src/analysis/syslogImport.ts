@@ -26,6 +26,7 @@
 // Cisco ASA is ALSO RFC-3164-framed, but it's detected ahead of this importer by its `%ASA-#-######`
 // tag (see importDetect.ts), so an ASA export never reaches here.
 
+import { cutFed } from "./aggKey.js";
 import type { Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { createSiemDebugTally } from "./siemImportDebug.js";
@@ -201,7 +202,7 @@ function mapParsedSyslog(p: ParsedSyslog, sink: Map<string, SiemIoc>): SignInRow
   const severity: Severity = spill ? worst(base, "Medium") : base;
 
   const appTag = p.app ? `${p.app}: ` : "";
-  const description = oneLine(`syslog ${appTag}${p.message}`).slice(0, 600);
+  const description = cutFed(oneLine(`syslog ${appTag}${p.message}`), 600);
   // Collapse repetitive templated lines (rotating pids/session ids/counters) while keeping a
   // genuinely distinct message its own event: mask digit and hex runs in the aggregation key only.
   // The caller and the account of a sign-in, and the account of a line about local accounts, are kept

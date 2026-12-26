@@ -4,7 +4,7 @@
 // The file is known by its PATH. Linux.Sys.BashHistory also collects .python_history and .mysql_history,
 // and can be pointed at .bashrc: those hold no typed shell commands, so the artifact name proves nothing.
 
-import { boundedTextTo, stripNoteBrackets } from "./aggKey.js";
+import { boundedDescription, stripNoteBrackets } from "./aggKey.js";
 import {
   historyLineTime,
   isHistoryTimeLine,
@@ -66,7 +66,7 @@ function typedText(full: string, command: string, host: string): Partial<MappedE
   // The longer suffix is reserved: the cut can remove the " - " or the host name that chose the shorter one.
   const room = DESCRIPTION_MAX - (host ? ` - @ ${host}`.length : 0);
   return {
-    description: capWithHostSuffix(boundedTextTo(full, room), host, DESCRIPTION_MAX),
+    description: capWithHostSuffix(boundedDescription(full, room), host, DESCRIPTION_MAX),
     commandLine: command,
   };
 }

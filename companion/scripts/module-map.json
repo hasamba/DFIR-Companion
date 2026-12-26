@@ -223,6 +223,7 @@
     "anonSecretRegPairs.ts": "analysis/privacy",
     "anonSecretRowNames.ts": "analysis/privacy",
     "anonSecretStatements.ts": "analysis/privacy",
+    "anonSecretStdin.ts": "analysis/privacy",
     "anonSecretSpaced.ts": "analysis/privacy",
     "anonSecretToolOptions.ts": "analysis/privacy",
     "anonSecretValues.ts": "analysis/privacy",

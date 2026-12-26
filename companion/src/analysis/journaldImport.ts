@@ -15,6 +15,7 @@
 //      from the `MESSAGE` (sshd's "Failed password for root from 1.2.3.4 port 22").
 //   4. AGGREGATES repetitive identical entries (shared with the SIEM importer) and caps the total.
 
+import { cutFed } from "./aggKey.js";
 import type { Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { recordMappedAggregation } from "./siemImportDebug.js";
@@ -188,7 +189,7 @@ function mapEntry(rec: Row, iocSink: Map<string, SiemIoc>): SignInRow | null {
 
   let description = `journald [${ident}]: ${message || comm || exe}`;
   if (host) description += ` @ ${host}`;
-  description = description.slice(0, 600);
+  description = cutFed(description, 600);
 
   // Numbers change from line to line, but not the caller and the account of a sign-in, nor the account of
   // a line about local accounts (#4204, #4223, #4239, signInCallerRows.ts), nor the machine: web-01 and
