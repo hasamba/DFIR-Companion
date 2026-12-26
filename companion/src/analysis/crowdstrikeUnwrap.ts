@@ -116,16 +116,36 @@ export interface CrowdstrikeSplit {
   falcon: Row[]; // Falcon sensor rows and alerts (plus any wrapped inner record that is Falcon itself)
   falconIndexes: number[]; // each Falcon row's record index in the ORIGINAL file (evidence locators)
   groups: Map<ImportKind, Row[]>; // routed third-party records, by the importer that reads them
+  places: Map<ImportKind, number[]>; // the same groups: each record's index in the ORIGINAL file (#4191)
+}
+
+/**
+ * True when the text is a LogScale export with at least one wrapped third-party row. The rows of such
+ * a file cannot be read again by one vendor's parser (sigmaRegradePlan.ts, #4191).
+ */
+export function holdsWrappedRows(text: string): boolean {
+  // Every wrapped row has one of these keys; most stored files have neither, and are not parsed.
+  if (!text.includes("@rawstring") && !text.includes("Vendor")) return false;
+  return readCrowdstrikeRecords(text).records.some(isCrowdstrikeWrapper);
 }
 
 /** Split a Falcon export row by row. Never routes the file by its first row. */
 export function splitCrowdstrikeFile(text: string): CrowdstrikeSplit {
   const { records } = readCrowdstrikeRecords(text);
-  const split: CrowdstrikeSplit = { wrapped: 0, falcon: [], falconIndexes: [], groups: new Map() };
-  const push = (kind: ImportKind, row: Row): void => {
+  const split: CrowdstrikeSplit = {
+    wrapped: 0,
+    falcon: [],
+    falconIndexes: [],
+    groups: new Map(),
+    places: new Map(),
+  };
+  const push = (kind: ImportKind, row: Row, index: number): void => {
     const list = split.groups.get(kind);
     if (list) list.push(row);
     else split.groups.set(kind, [row]);
+    const places = split.places.get(kind);
+    if (places) places.push(index);
+    else split.places.set(kind, [index]);
   };
   const pushFalcon = (row: Row, index: number): void => {
     split.falcon.push(row);
@@ -140,14 +160,14 @@ export function splitCrowdstrikeFile(text: string): CrowdstrikeSplit {
     split.wrapped++;
     const inner = innerRecord(rec);
     if (!inner) {
-      push("siem", fallbackRecord(rec, null));
+      push("siem", fallbackRecord(rec, null), index);
       continue;
     }
     // Every row on its own: detectors read values and nested fields, so no shape cache is safe.
     const kind = detectImportKind("inner.json", JSON.stringify(inner));
     if (kind === "crowdstrike") pushFalcon(inner, index);
-    else if (GENERIC.has(kind)) push("siem", fallbackRecord(rec, inner));
-    else push(kind, inner);
+    else if (GENERIC.has(kind)) push("siem", fallbackRecord(rec, inner), index);
+    else push(kind, inner, index);
   }
   return split;
 }

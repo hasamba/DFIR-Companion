@@ -88,6 +88,11 @@ describe("cross-upload password-spray detection (#1104)", () => {
     const cross = sprayRows(s2.forensicTimeline).filter((e) => e.description.includes("across"));
     expect(cross).toHaveLength(1);
     expect(cross[0].description).toMatch(/across 2 uploads/);
+    // An earlier upload's sign-in is cited under its import; this upload's by its own place (#4191).
+    expect(cross[0].canonical!.evidence.rawRecords.map((r) => r.locator)).toEqual([
+      ...first.map((_, i) => `e1:record:${i}`),
+      ...second.map((_, i) => `record:${i}`),
+    ]);
   });
 
   // #2301: the store also keeps MFA interruptions. The spray query filters outcomes BEFORE its 100k

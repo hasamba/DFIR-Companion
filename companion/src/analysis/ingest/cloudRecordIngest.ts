@@ -13,6 +13,7 @@
 import { currentMergeSession } from "../mergeSession.js";
 import { createHash } from "node:crypto";
 import { getServerLogger } from "../../logging/serverLogger.js";
+import { placeLocated } from "../importRecordPlaces.js";
 import type { ImportContext } from "./importContext.js";
 import type { CloudRecordIdentity } from "../cloudRecordIdentity.js";
 import type { RecordVerdicts, SourceRecordMember } from "../cloudRecordStore.js";
@@ -96,7 +97,8 @@ export async function settleCloudRecords(
   // Only records whose rows reached the case count as seen: a record whose rows a severity floor or
   // the event cap dropped is not in the case, and marking it seen would make it unrecoverable.
   const kept = new Set(events.flatMap((e) => (e.sourceRecords ? [e.sourceRecords.group] : [])));
-  const members = plan.members.filter((m) => kept.has(m.group));
+  // Placed here, not in the write below: a merge hold runs that write later, outside the scope (#4191).
+  const members = plan.members.filter((m) => kept.has(m.group)).map((m) => placeLocated(m));
   // Exact payload variants, not just keys: two payloads under one id (a conflict) can be split by
   // the cap or the floor, and only the one that reached the case may be marked seen.
   const variant = (key: string, hash: string | undefined): string => `${key}\n${hash ?? ""}`;

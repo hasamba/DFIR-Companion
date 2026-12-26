@@ -14,6 +14,7 @@ import {
   REGRADE_TEXT_MAX_BYTES,
 } from "../analysis/cloudStreamLimits.js";
 import { readStoredImportText } from "./storedImportText.js";
+import { holdsWrappedRows } from "../analysis/crowdstrikeUnwrap.js";
 import type { ForensicRowStore } from "../analysis/forensicRows.js";
 import type { SigmaGradingSnapshot } from "../analysis/sigmaImportGrade.js";
 import type { Severity } from "../analysis/stateTypes.js";
@@ -119,6 +120,9 @@ async function fileInput(
   const rows = [...g.rows.values()].map((r) => (r.forensic ?? r.super)!);
   if (rows.some((e) => storedFileChanged(e, textHash)))
     return { ...base, reparsed: { skipped: "file-changed" } };
+  // A CrowdStrike export with other tools' logs wrapped in it: the vendor's parser reads no record of
+  // the wrapped file, and "0 rows" would say the import was never graded (#4191).
+  if (holdsWrappedRows(read.text)) return { ...base, reparsed: { skipped: "file-unreadable" } };
   // Rows located by record number pair only when both readers number the file alike (#3719 R1) —
   // unless the import read the file whole, with the reader the re-parse uses (#3719 review F2).
   if (RECORD_NUMBERED_IMPORTERS.has(g.importer)) {

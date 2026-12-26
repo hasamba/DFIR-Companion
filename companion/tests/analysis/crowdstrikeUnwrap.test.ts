@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { splitCrowdstrikeFile, innerRecord } from "../../src/analysis/crowdstrikeUnwrap.js";
+import { holdsWrappedRows, splitCrowdstrikeFile, innerRecord } from "../../src/analysis/crowdstrikeUnwrap.js";
 import { isCrowdstrikeWrapper } from "../../src/analysis/crowdstrikeImport.js";
 import { detectImportKind } from "../../src/analysis/importDetect.js";
 
@@ -53,6 +53,31 @@ describe("wrapper detection", () => {
     const csv = "@timestamp,#repo,Vendor.protoPayload.methodName\n1731398400000,gcp,io.k8s.get\n";
     expect(detectImportKind("export.csv", csv)).toBe("crowdstrike");
     expect(detectImportKind("audit.json", nd(gcpAudit))).not.toBe("crowdstrike");
+  });
+});
+
+describe("a routed record keeps its place in the upload (#4191)", () => {
+  const syslog = { "@timestamp": 1731398400000, "@rawstring": "<13>fw01 deny", "#repo": "3pi_syslog" };
+  it("per group, in JSON lines", () => {
+    const s = splitCrowdstrikeFile(nd(sensor(1), wrapOkta(1), syslog, wrapOkta(2)));
+    expect(s.falconIndexes).toEqual([0]);
+    expect(s.places.get("okta")).toEqual([1, 3]);
+    expect(s.places.get("siem")).toEqual([2]);
+  });
+  it("per group, in CSV", () => {
+    const cell = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
+    const line = (r: Record<string, unknown>) =>
+      ["@timestamp", "@rawstring", "#repo"].map((k) => cell(r[k])).join(",");
+    const csv = ["@timestamp,@rawstring,#repo", ...[syslog, wrapOkta(1), syslog, wrapOkta(2)].map(line)];
+    const s = splitCrowdstrikeFile(csv.join("\n"));
+    expect(s.places.get("okta")).toEqual([1, 3]);
+    expect(s.places.get("siem")).toEqual([0, 2]);
+  });
+  it("tells a file that holds wrapped rows from one that does not", () => {
+    expect(holdsWrappedRows(nd(sensor(1), wrapOkta(1)))).toBe(true);
+    expect(holdsWrappedRows(nd({ "@timestamp": 1, Vendor: gcpAudit }))).toBe(true);
+    expect(holdsWrappedRows(nd(sensor(1)))).toBe(false);
+    expect(holdsWrappedRows(nd(gcpAudit, { note: "Vendor @rawstring" }))).toBe(false);
   });
 });
 
