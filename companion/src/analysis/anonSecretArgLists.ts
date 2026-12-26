@@ -2,13 +2,14 @@
 // pieces an importer writes for an array ("process.args=mysql - process.args=-p<password>"), or items
 // joined by commas. The command passes know a password by the program and the blank in front of it, so
 // the items are joined with blanks, read by the normal pass, and only what it redacts is replaced back
-// in the text as written. A list written over several lines of a YAML block is not read. Part of the
-// one-way secret pass (anonSecrets.ts).
+// in the text as written. The forms of a raw audit line, a YAML block and sysdig are in
+// anonSecretArgForms.ts (#4278). Part of the one-way secret pass (anonSecrets.ts).
 //
 // Every finder goes forward only: case text is attacker-influenced.
 //
 // PURE — no I/O.
 
+import { ARG_FORM_FINDERS, type ListFinder } from "./anonSecretArgForms.js";
 import { locateSecrets } from "./anonSecretLocate.js";
 import { replaceSpans } from "./anonSecretWords.js";
 import type { Span } from "./anonSecretValues.js";
@@ -16,9 +17,6 @@ import type { Span } from "./anonSecretValues.js";
 // Only a text that names a program or a long option one of those passes knows is read.
 const ANY_COMMAND =
   /mysql|maria|sqlcmd|osql|bcp|mongo|\bnet1?\b|psexec|paexec|sshpass|curl|redis-cli|sqlplus|schtasks|plink|putty|pscp|psftp|rar\b|7z|zip\b|passwd|nmcli|--[\w-]{0,30}(?:pass|secret|token|key)/i;
-
-/** A list is its items, each as [start, end) of the text. */
-type Finder = (text: string) => Span[][];
 
 // An item in quotes, also in the escaped quotes of a JSON string (\"item\").
 const QUOTED = /(\\{0,8})(["'])((?:(?!\1\2)(?:[^\\\n]|\\[^\n])){0,2000})\1\2/y;
@@ -54,7 +52,7 @@ function quotedRun(text: string, from: number): { run: Span[]; end: number } {
   return { run, end };
 }
 
-const quotedLists: Finder = (text) => {
+const quotedLists: ListFinder = (text) => {
   const lists: Span[][] = [];
   const quote = new RegExp(QUOTE.source, "g");
   for (let m = quote.exec(text); m; m = quote.exec(text)) {
@@ -82,7 +80,7 @@ function firstListKey(text: string, start: number, end: number): { stem: string;
 }
 
 /** "k.command=mysql - k.command=-uroot - k.args=-p<password>": the same key again is the next item. */
-const repeatedKeys: Finder = (text) => {
+const repeatedKeys: ListFinder = (text) => {
   const lists: Span[][] = [];
   if (!text.includes(" - ")) return lists;
   let run: Span[] = [];
@@ -119,7 +117,7 @@ const repeatedKeys: Finder = (text) => {
 const COMMA_TOKEN = /(?<item>[^\s,"'[\]]+)|(?<comma>, ?)|[\s\S]/g;
 
 /** "mysql,-uroot,-p<password>". Only a list with an option in it: other comma lists are names. */
-const commaLists: Finder = (text) => {
+const commaLists: ListFinder = (text) => {
   const lists: Span[][] = [];
   let run: Span[] = [];
   let joined = false;
@@ -143,7 +141,7 @@ const commaLists: Finder = (text) => {
   return lists;
 };
 
-const FINDERS: readonly Finder[] = [quotedLists, repeatedKeys, commaLists];
+const FINDERS: readonly ListFinder[] = [quotedLists, repeatedKeys, commaLists, ...ARG_FORM_FINDERS];
 
 // An item with a blank or a shell sign is one argument, so it goes in quotes.
 const NEEDS_QUOTES = /[\s;|&<>]/;
@@ -199,7 +197,10 @@ export function redactListedSecrets(
   if (!ANY_COMMAND.test(text)) return text;
   let out = text;
   for (const find of FINDERS) {
-    const spans = find(out).flatMap((run) => hiddenInList(out, run, redact, placeholder));
+    // In text order: a YAML list with "args" above "command" is read the other way round.
+    const spans = find(out)
+      .flatMap((run) => hiddenInList(out, run, redact, placeholder))
+      .sort((a, b) => a[0] - b[0]);
     out = replaceSpans(out, spans, placeholder);
   }
   return out;

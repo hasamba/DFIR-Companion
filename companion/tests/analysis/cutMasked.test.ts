@@ -185,6 +185,9 @@ describe("a cut inside a password in a list of arguments (#4261)", () => {
     ["JSON list", `["mysqldump","-uroot","-p${PASSWORD}","shop"]`],
     ["repeated key", `process.args=mysqldump - process.args=-uroot - process.args=-p${PASSWORD}`],
     ["comma list", `mysqldump,-uroot,-p${PASSWORD},shop`],
+    ["audit line", `a0="mysqldump" a1="-uroot" a2="-p${PASSWORD}" a3="shop"`],
+    ["YAML list", `\ncommand:\n- mysqldump\n- -uroot\n- -p${PASSWORD}\n- shop\n`],
+    ["sysdig field", `exe=mysqldump args=-uroot.-p${PASSWORD}.shop. tid=41`],
   ])("%s, at every cut position", (_name, text) => {
     for (let before = 0; before <= 260; before++) {
       const row = `${words(before)} ${text} ${words(120)}`;
