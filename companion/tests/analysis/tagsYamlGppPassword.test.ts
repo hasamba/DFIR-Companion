@@ -57,7 +57,7 @@ function transcriptRows(lines: string[]): string {
 const SYNTHETIC_CPASSWORD = Buffer.from("synthetic-not-real-value").toString("base64");
 
 describe("GPP passwords in SYSVOL (#3827)", () => {
-  it("a transcript that lists and prints a GPP file grades its rows High", () => {
+  it("a transcript that lists and prints a GPP file gets one High event, without the value", () => {
     const lines = [
       SEP,
       "Windows PowerShell transcript start",
@@ -93,16 +93,36 @@ describe("GPP passwords in SYSVOL (#3827)", () => {
       ),
     );
     const result = runTagger(events, RULES);
-    const graded = result.perEvent.flatMap((p) => p?.ruleIds ?? []);
-    expect(graded).toEqual(expect.arrayContaining(["gpp_sysvol_password_file", "gpp_cpassword"]));
     const byId = new Map(result.perEvent.map((p) => [p.eventId, p]));
     const after = events.map((e) => {
       const p = byId.get(e.id);
       return p ? applyToForensicEvent(e, p) : e;
     });
-    const high = after.filter((e) => e.severity === "High").map((e) => e.message ?? "");
-    expect(high.some((m) => /Groups\.xml/.test(m))).toBe(true);
-    expect(high.some((m) => /cpassword="/.test(m))).toBe(true);
+    // One event of its own (#4187), with both rules on it; the output rows stay Info.
+    const high = after.filter((e) => e.severity === "High");
+    expect(high.map((e) => e.description)).toEqual([
+      `PowerShell transcript shows a Group Policy password [CORP\\SYSTEM]: ${GPP}`,
+    ]);
+    expect(byId.get(high[0].id)?.ruleIds).toEqual(
+      expect.arrayContaining(["gpp_sysvol_password_file", "gpp_cpassword"]),
+    );
+    expect(JSON.stringify(high)).not.toContain(SYNTHETIC_CPASSWORD);
+  });
+
+  it("an output row that an earlier version stored, without the importer's note, is still High", () => {
+    const output = (text: string) =>
+      tag({
+        severity: "Info",
+        description: "PowerShell transcript output [CORP\\alice]: files: (+2 more line(s))",
+        message: `Output: files:\n${text}\nHost: ws09.corp.example`,
+        sources: ["PowerShell transcript"],
+      });
+    const value = `<Properties action="U" cpassword="${SYNTHETIC_CPASSWORD}" />`;
+    const note = "\nGroup Policy passwords in this transcript have their own event";
+    expect(output(GPP)).toEqual({ severity: "High", ruleIds: ["gpp_sysvol_password_file"] });
+    expect(output(value)).toEqual({ severity: "High", ruleIds: ["gpp_cpassword"] });
+    expect(output(GPP + note)).toEqual({ severity: "Info", ruleIds: [] });
+    expect(output(value + note)).toEqual({ severity: "Info", ruleIds: [] });
   });
 
   it("a search of SYSVOL for cpassword is High", () => {

@@ -849,7 +849,12 @@ What you see:
   so a listing of them can be a search for passwords. The details name the first 20 folders and the number of
   files in each. All output is read for this, also lines over the limits. In a Log Analytics export the
   lines can be mixed, so a table of file names can be missed or counted under another folder.
-- **Commands, launches, printed secrets and saved-password listings come first under the event limit** (`DFIR_MAX_EVENTS`, 2,000 by default).
+- **One event per transcript that shows Group Policy passwords**: *"PowerShell transcript shows a Group Policy
+  password"*, **High**. Old Group Policy files on the domain share (SYSVOL) can hold a password that anyone can
+  decrypt, because the key is public. The details name the first 20 files and the number of different values,
+  **never a value**. If the output only lists such files, the event says *"lists Group Policy password files"*:
+  open them to see if they hold a password. All output is read for this, also lines over the limits.
+- **Commands, launches, printed secrets, saved-password listings and Group Policy passwords come first under the event limit** (`DFIR_MAX_EVENTS`, 2,000 by default).
   Output events use what is left, and the import note says how many groups were over the limit.
 - The same command, launch or output from one user on one host is **one row with a count**, with its first
   and last time. Automation runs the same commands thousands of times.

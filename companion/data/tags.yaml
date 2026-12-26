@@ -187,6 +187,10 @@ gpp_sysvol_password_file:
     - { field: description, regex: '\(EID (?:4656|4663|5140|5145)\) - [^\s@]+\$(?:\s|$)', flags: 'i' }
     - { field: message, regex: '\bAccount Name:[ \t]+\w[\w.-]*\$(?:\s|$)', flags: 'i' }
     - { field: message, regex: '\bProcess Name:[ \t]*(?:System)?(?:\r?\n|$)', flags: 'i' }
+    # The transcript importer reports these files and values in one event of their own, wherever they stand,
+    # and says so in each output row that shows one. The line is GROUP_POLICY_NOTE in psTranscriptImport.ts:
+    # keep the two the same, here and in gpp_cpassword.
+    - { field: message, regex: '\nGroup Policy passwords in this transcript have their own event\n' }
   tags: ['gpp-password', 'credential-access']
   mitre: ['T1552.006']
   severity: High
@@ -194,16 +198,31 @@ gpp_sysvol_password_file:
 
 # The password itself in a row (a non-empty cpassword attribute, as a transcript prints the file), or
 # a search of SYSVOL for one (findstr / Select-String, Get-GPPPassword). An empty cpassword="" is
-# what a cleaned-up GPP file keeps, and it is not graded.
+# what a cleaned-up GPP file keeps, and it is not graded. The transcript importer's own event for a value
+# does not hold it, so it is known by its first words.
 gpp_cpassword:
   description: Group Policy Preferences cpassword value shown, or SYSVOL searched for one
   any:
     - { field: message, regex: '\bcpassword\s*=\s*"[^"\s]{8,}"|\bget-gpppassword\b|\bcpassword\b[^\n]*\\sysvol\\|\\sysvol\\[^\n]*\bcpassword\b', flags: 'i' }
     - { field: description, regex: '\bcpassword\s*=\s*"[^"\s]{8,}"|\bget-gpppassword\b|\bcpassword\b[^\n]*\\sysvol\\|\\sysvol\\[^\n]*\bcpassword\b', flags: 'i' }
     - { field: commandLine, regex: '\bget-gpppassword\b|\bcpassword\b[^\n]*\\sysvol\\|\\sysvol\\[^\n]*\bcpassword\b', flags: 'i' }
+    - { field: description, regex: '^PowerShell transcript shows a Group Policy password' }
+  none:
+    - { field: message, regex: '\nGroup Policy passwords in this transcript have their own event\n' }
   tags: ['gpp-password', 'credential-access']
   mitre: ['T1552.006']
   severity: High
+  view: 'Credential store theft'
+
+# The transcript importer's own event for policy files without a value. It is graded already, so this only
+# labels it. The file rule above can miss it: the transcript file name holds the computer's name, and a name
+# with "usn" or "glob" in it looks like a file listing there.
+transcript_gpp_files_event:
+  description: PowerShell transcript lists Group Policy files that can hold a password (one event per transcript)
+  all:
+    - { field: sources, equals: 'PowerShell transcript' }
+    - { field: description, regex: '^PowerShell transcript lists Group Policy password files' }
+  tags: ['gpp-password', 'credential-access']
   view: 'Credential store theft'
 
 # ─────────────────────────── Known offensive tools by image name (#3707) ───────────────────────────

@@ -1037,6 +1037,7 @@
     "psTranscriptImport.ts": "analysis/ingest",
     "psTranscriptParse.ts": "analysis/ingest",
     "savedPasswordListing.ts": "analysis/ingest",
+    "groupPolicyPassword.ts": "analysis/ingest",
     "nsKeyedArchiver.ts": "analysis/ingest",
     "negativeAnswerCoverage.ts": "analysis/ai",
     "coverageRemedy.ts": "analysis/ai",

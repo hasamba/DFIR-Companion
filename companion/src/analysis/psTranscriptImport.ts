@@ -18,7 +18,8 @@
 // value. The output row is not raised for it: it holds up to 12,000 characters, the secret among them.
 // For a Kubernetes client key (#4176) that row carries a note, because a tag rule would raise it.
 // A listing of the files Windows keeps saved passwords in (#4185) gets one Medium row per transcript, and
-// the output rows that name the folder carry a note for the same reason.
+// the output rows that name the folder carry a note for the same reason. A Group Policy password, or the
+// policy files that can hold one (#4187), get one High row per transcript in the same way.
 //
 // Not a script-block record: a transcript command is a line a person or script entered and the
 // engine ran, so the rows carry their own source ("PowerShell transcript") and never the 4104 head
@@ -43,6 +44,7 @@ import { recordMappedAggregation } from "./siemImportDebug.js";
 import { scriptBlockSignal } from "./tradecraftRules.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { COLLECTOR_RUN_NOTE, PSTRANSCRIPT_SOURCE, isCollectorRun } from "./collectionTimeRows.js";
+import { showsGroupPolicyPassword } from "./groupPolicyPassword.js";
 import { KUBE_CLIENT_KEY, showsKubeClientKey } from "./printedSecrets.js";
 import { namesSavedPasswordFolder } from "./savedPasswordListing.js";
 import type { Severity } from "./stateTypes.js";
@@ -74,8 +76,10 @@ const SECRET_ID_SHOWN = 6;
 const KUBE_KEY_NOTE = "A Kubernetes client key printed in this transcript has its own event";
 /** The same for a row that names the saved-password folder, and the rule transcript_saved_password_files. */
 const SAVED_PASSWORD_NOTE = "Saved-password files listed in this transcript have their own event";
-/** Folders the details of a saved-password listing name. */
-const FOLDERS_SHOWN = 20;
+/** The same for a row that shows a Group Policy password or its file, and the two rules gpp_*. */
+const GROUP_POLICY_NOTE = "Group Policy passwords in this transcript have their own event";
+/** Folders or files the details of a listing name. */
+const LISTED_SHOWN = 20;
 const LOCAL_CLOCK_ZONE = "unknown (host local clock)";
 
 export interface PsTranscriptParseResult extends SiemParseResult {
@@ -127,7 +131,7 @@ function contextLines(t: Transcript, h: TranscriptHeader): string[] {
   ].filter(Boolean);
 }
 
-type EventKind = "command" | "launch" | "output" | "secret" | "savedPasswords";
+type EventKind = "command" | "launch" | "output" | "secret" | "savedPasswords" | "groupPolicy";
 
 const HEADS: Record<EventKind, { head: string; lead: string; action: string }> = {
   command: { head: "PowerShell transcript command", lead: "Command", action: "powershell-command" },
@@ -147,6 +151,11 @@ const HEADS: Record<EventKind, { head: string; lead: string; action: string }> =
     head: "PowerShell transcript lists saved-password files",
     lead: "Folders in the listing",
     action: "powershell-saved-password-listing",
+  },
+  groupPolicy: {
+    head: "PowerShell transcript shows a Group Policy password",
+    lead: "Group Policy files in the output",
+    action: "powershell-group-policy-password-output",
   },
 };
 
@@ -266,6 +275,7 @@ function transcriptEvents(
         notes: [
           ...(hasKubeKey && showsKubeClientKey(text) ? [KUBE_KEY_NOTE] : []),
           ...(o!.savedPasswords && namesSavedPasswordFolder(text) ? [SAVED_PASSWORD_NOTE] : []),
+          ...(o!.groupPolicy && showsGroupPolicyPassword(text) ? [GROUP_POLICY_NOTE] : []),
         ],
       },
       sink,
@@ -349,6 +359,63 @@ function secretEvents(transcripts: readonly Transcript[]): MappedEvent[] {
   });
 }
 
+interface ListingInput {
+  t: Transcript;
+  kind: "savedPasswords" | "groupPolicy";
+  /** Where the first line of the listing stands. */
+  place: { timestamp: string; observed: string; header?: TranscriptHeader };
+  head: string;
+  /** What the listing names, in first-seen order. */
+  paths: string[];
+  noun: "folder" | "file";
+  severity: Severity;
+  mitre: string;
+  /** Lines of the details, before the context lines; empty ones are left out. */
+  details: string[];
+  /** With the computer and the user: rows that share it fold into a count. */
+  fold: string;
+}
+
+/** The one row of a transcript whose output lists password files of one sort. */
+function listingEvent(e: ListingInput): MappedEvent {
+  const { t, kind, paths, noun } = e;
+  const { timestamp, observed } = e.place;
+  const h = e.place.header ?? t.commands[0]?.header ?? t.header;
+  const others = paths.length - 1;
+  const more = others > 0 ? ` (+${others} more ${noun}${others === 1 ? "" : "s"})` : "";
+  const input = {
+    t,
+    kind,
+    text: e.fold,
+    timestamp,
+    observed,
+    localClock: t.output?.localClock ?? false,
+    locator: `${t.file}#${kind.toLowerCase()}`,
+    header: h,
+  };
+  return {
+    timestamp,
+    description: `${e.head}${userTag(h)}${paths.length ? `: ${paths[0]}${more}` : ""}`.slice(
+      0,
+      DESCRIPTION_CAP,
+    ),
+    severity: e.severity,
+    mitre: [e.mitre],
+    message: [...e.details, ...contextLines(t, h)].filter(Boolean).join("\n").slice(0, MESSAGE_CAP),
+    aggKey: `${IMPORTER}|${kind.toLowerCase()}|${t.host}|${h.user ?? ""}|${digest(e.fold)}`,
+    sources: [PSTRANSCRIPT_SOURCE],
+    artifactName: t.file,
+    ...(t.host ? { asset: t.host } : {}),
+    canonical: canonicalFor(input, h.user ?? ""),
+  };
+}
+
+const foldPaths = (paths: readonly string[]): string =>
+  paths
+    .map((p) => p.toLowerCase())
+    .sort()
+    .join("\n");
+
 /**
  * One row per transcript that lists saved-password files, not one per folder: a server can hold the
  * profile of every administrator. The same listing by one user on one computer folds into a count.
@@ -357,43 +424,66 @@ function savedPasswordEvents(transcripts: readonly Transcript[]): MappedEvent[] 
   return transcripts.flatMap((t) => {
     const listing = t.output?.savedPasswords;
     if (!listing) return [];
-    const { folders, timestamp, observed } = listing;
-    const h = listing.header ?? t.commands[0]?.header ?? t.header;
+    const { folders } = listing;
+    const paths = folders.map((f) => f.path);
     const { head, lead } = HEADS.savedPasswords;
-    const text = folders.map((f) => f.path.toLowerCase()).sort();
-    const others = folders.length - 1;
-    const message = [
-      `${lead}:`,
-      ...folders.slice(0, FOLDERS_SHOWN).map((f) => `${f.path} (${f.files} file${f.files === 1 ? "" : "s"})`),
-      folders.length > FOLDERS_SHOWN ? `Further folders: ${folders.length - FOLDERS_SHOWN}` : "",
-      "Windows keeps saved passwords in these files, encrypted. The file names are in this transcript's output rows, or in the transcript itself where output was cut",
-      ...contextLines(t, h),
-    ];
-    const localClock = t.output?.localClock ?? false;
-    const input = {
-      t,
-      kind: "savedPasswords" as const,
-      text: text.join("\n"),
-      timestamp,
-      observed,
-      localClock,
-      locator: `${t.file}#savedpasswords`,
-      header: h,
-    };
-    const more = others > 0 ? ` (+${others} more folder${others === 1 ? "" : "s"})` : "";
     return [
-      {
-        timestamp,
-        description: `${head}${userTag(h)}: ${folders[0].path}${more}`.slice(0, DESCRIPTION_CAP),
-        severity: "Medium" as const,
-        mitre: ["T1555.004"],
-        message: message.filter(Boolean).join("\n").slice(0, MESSAGE_CAP),
-        aggKey: `${IMPORTER}|savedpasswords|${t.host}|${h.user ?? ""}|${digest(input.text)}`,
-        sources: [PSTRANSCRIPT_SOURCE],
-        artifactName: t.file,
-        ...(t.host ? { asset: t.host } : {}),
-        canonical: canonicalFor(input, h.user ?? ""),
-      },
+      listingEvent({
+        t,
+        kind: "savedPasswords",
+        place: listing,
+        head,
+        paths,
+        noun: "folder",
+        severity: "Medium",
+        mitre: "T1555.004",
+        details: [
+          `${lead}:`,
+          ...folders
+            .slice(0, LISTED_SHOWN)
+            .map((f) => `${f.path} (${f.files} file${f.files === 1 ? "" : "s"})`),
+          folders.length > LISTED_SHOWN ? `Further folders: ${folders.length - LISTED_SHOWN}` : "",
+          "Windows keeps saved passwords in these files, encrypted. The file names are in this transcript's output rows, or in the transcript itself where output was cut",
+        ],
+        fold: foldPaths(paths),
+      }),
+    ];
+  });
+}
+
+/**
+ * One row per transcript that shows Group Policy passwords or the policy files that can hold one: a search
+ * of the domain share prints every one of them. The number of values is given, never a value.
+ */
+function groupPolicyEvents(transcripts: readonly Transcript[]): MappedEvent[] {
+  return transcripts.flatMap((t) => {
+    const found = t.output?.groupPolicy;
+    if (!found) return [];
+    const { files, values } = found;
+    const { head, lead } = HEADS.groupPolicy;
+    // Without a user the path would follow "password:", and the AI masking would hide it.
+    const user = (found.header ?? t.commands[0]?.header ?? t.header).user;
+    const shows = user || !files.length ? head : `${head} (not shown)`;
+    return [
+      listingEvent({
+        t,
+        kind: "groupPolicy",
+        place: found,
+        head: values ? shows : "PowerShell transcript lists Group Policy password files",
+        paths: files,
+        noun: "file",
+        severity: "High",
+        mitre: "T1552.006",
+        details: [
+          values
+            ? `Encrypted Group Policy passwords in the output: ${values} different value${values === 1 ? "" : "s"}, not shown here. The key is public, so anyone who has a value can read the password. The value is in this transcript's output rows, or in the transcript itself where output was cut`
+            : "Such a file can hold a password that anyone can decrypt; none was seen in this output",
+          files.length ? `${lead}:` : "",
+          ...files.slice(0, LISTED_SHOWN),
+          files.length > LISTED_SHOWN ? `Further files: ${files.length - LISTED_SHOWN}` : "",
+        ],
+        fold: `${values ? "value" : "files"}\n${foldPaths(files)}`,
+      }),
     ];
   });
 }
@@ -437,10 +527,11 @@ function buildResult(
     ...parts.flatMap((p) => p.ran),
     ...secretEvents(transcripts),
     ...savedPasswordEvents(transcripts),
+    ...groupPolicyEvents(transcripts),
   ]);
   const outMapped = byTime(parts.flatMap((p) => p.output));
   const mapped = [...ranMapped, ...outMapped];
-  // Commands, launches, printed secrets and saved-password listings take the event budget first; output
+  // Commands, launches, printed secrets and the two password listings take the event budget first; output
   // fills what is left, so a long run of printed lines can never push a typed command out of the import.
   const cap = opts.maxEvents ?? maxEventsDefault();
   const agg = { aggregate: opts.aggregate, minSeverity: opts.minSeverity };

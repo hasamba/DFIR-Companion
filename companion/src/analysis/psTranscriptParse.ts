@@ -28,6 +28,7 @@
 //    with the one before it. Each prompt line is a command at its own row's time, and a header field
 //    is used only when the whole file agrees on ONE value for it.
 
+import { GroupPolicyPasswordScan, type GroupPolicyPasswords } from "./groupPolicyPassword.js";
 import { printedSecrets, type PrintedSecret } from "./printedSecrets.js";
 import { SavedPasswordScan, type SavedPasswordFolder } from "./savedPasswordListing.js";
 import { getCI, isObject, str } from "./siemImport.js";
@@ -81,6 +82,9 @@ export interface TranscriptSavedPasswords extends OutputPlace {
   folders: SavedPasswordFolder[];
 }
 
+/** The Group Policy password files and values the output shows (#4187), at the place of the first one. */
+export interface TranscriptGroupPolicy extends OutputPlace, GroupPolicyPasswords {}
+
 /**
  * What the transcript recorded besides commands and headers: command output and the engine's error
  * records. In a Log Analytics export it cannot be tied to the command that printed it, so it is kept
@@ -94,6 +98,8 @@ export interface TranscriptOutput {
   secrets: TranscriptSecret[];
   /** From every line too; null when none lists such a file. */
   savedPasswords: TranscriptSavedPasswords | null;
+  /** From every line too; null when none shows such a file or value. */
+  groupPolicy: TranscriptGroupPolicy | null;
   timestamp: string;
   observed: string;
   localClock: boolean;
@@ -183,7 +189,7 @@ const OUTPUT_LINES_CAP = 2000;
 
 /**
  * Collects distinct output lines, first-seen order, with the time of the first one. Each distinct line is
- * read for secrets HERE, before any limit: past this point lines are dropped, cut and lose their own time.
+ * read for secrets and Group Policy passwords HERE, before any limit: past this point lines are dropped, cut and lose their own time.
  * A listing of saved-password files is read here too, repeated lines included: a folder that is printed
  * again is the heading of the names below it.
  */
@@ -193,6 +199,8 @@ class OutputSink {
   private readonly secrets: TranscriptSecret[] = [];
   private readonly savedPasswords = new SavedPasswordScan();
   private firstListed: OutputPlace | null = null;
+  private readonly groupPolicy = new GroupPolicyPasswordScan();
+  private firstGroupPolicy: OutputPlace | null = null;
   private first: { time: string; observed: string } | null = null;
   constructor(private readonly localClock: boolean) {}
   add(line: string, time: string, observed: string, header?: TranscriptHeader): void {
@@ -202,6 +210,7 @@ class OutputSink {
     if (this.savedPasswords.read(l)) this.firstListed ??= place();
     if (this.seen.has(l) || this.over.has(l)) return;
     for (const secret of printedSecrets(l)) this.secrets.push({ ...secret, ...place() });
+    if (this.groupPolicy.read(l)) this.firstGroupPolicy ??= place();
     if (this.seen.size >= OUTPUT_LINES_CAP) {
       if (this.over.size < OUTPUT_LINES_CAP * 10) this.over.add(l); // counted, bounded
       return;
@@ -218,6 +227,7 @@ class OutputSink {
       savedPasswords: this.firstListed
         ? { ...this.firstListed, folders: this.savedPasswords.folders() }
         : null,
+      groupPolicy: this.firstGroupPolicy ? { ...this.firstGroupPolicy, ...this.groupPolicy.result() } : null,
       timestamp: this.first.time,
       observed: this.first.observed,
       localClock: this.localClock,

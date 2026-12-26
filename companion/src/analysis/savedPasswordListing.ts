@@ -36,9 +36,9 @@ export function namesSavedPasswordFolder(text: string): boolean {
   return NAMES_FOLDER.test(text);
 }
 
-/** The folder path that ends at `end`, with single backslashes. */
-function folderPath(line: string, end: number): string {
-  const text = line.slice(Math.max(0, end - PATH_MAX), end);
+/** The folder or file path that ends at `end` and begins at `from` or later, with single backslashes. */
+export function folderPath(line: string, end: number, from = 0): string {
+  const text = line.slice(Math.max(from, end - PATH_MAX), end);
   const single = (path: string) => path.replace(/\\+/g, "\\");
   const rooted = PATH_AT_END.exec(text)?.[0];
   if (rooted) return single(rooted).replace(/^\\/, "\\\\"); // a share keeps its two backslashes
