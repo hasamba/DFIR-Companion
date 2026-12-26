@@ -809,13 +809,15 @@ web_sensitive_file_served:
 # Velociraptor BashHistory artifact when the history was collected with it (#4229). An osquery shell
 # history row shows `command=` directly after the dash; a crontab row shows its path first, a container
 # row its name and a process row `cmdline=`, so those are not read (#4242). The next column follows a comma.
+# A zsh history line starts with `: <epoch>:<n>;`, which may stand before the tool name, and the ` - @ host`
+# that ends a Velociraptor row is not an argument (#4259).
 web_scanner_tool:
   description: Web vulnerability scanner run (sqlmap, dirsearch, xray webscan/servicescan, vulmap, WebLogicScan)
   any:
     - { field: commandLine, regex: '(?:^|[\s"\\/])(?:sqlmap|dirsearch|vulmap|weblogicscan)(?:\.py|\.exe)?"?\s+(?:-|\d|https?:)', flags: 'i' }
     - { field: commandLine, regex: '(?:^|[\s"\\/])xray(?:_[a-z0-9_]+)?(?:\.exe)?"? (?:-{1,2}[a-z-]+[ =][^ ]+ ){0,2}(?:webscan|ws|servicescan|ss)(?= |$)', flags: 'i' }
-    - { field: description, regex: '^(?:Shell command|Velociraptor \[[^\]\n]*BashHistory\])[^:\n]*:[^\n]*?(?:^|[\s"\\/])(?:sqlmap|dirsearch|vulmap|weblogicscan)(?:\.py|\.exe)?"?\s+(?:-|\d|https?:)', flags: 'i' }
-    - { field: description, regex: '^(?:Shell command|Velociraptor \[[^\]\n]*BashHistory\])[^:\n]*:[^\n]*?(?:^|[\s"\\/])xray(?:_[a-z0-9_]+)?(?:\.exe)?"? (?:-{1,2}[a-z-]+[ =][^ ]+ ){0,2}(?:webscan|ws|servicescan|ss)(?= |$)', flags: 'i' }
+    - { field: description, regex: '^(?:Shell command|Velociraptor \[[^\]\n]*BashHistory\])[^:\n]*:[^\n]*?(?:^|[\s"\\/]|: \d{9,13}:\d+;)(?:sqlmap|dirsearch|vulmap|weblogicscan)(?:\.py|\.exe)?"?\s+(?!- @ )(?:-|\d|https?:)', flags: 'i' }
+    - { field: description, regex: '^(?:Shell command|Velociraptor \[[^\]\n]*BashHistory\])[^:\n]*:[^\n]*?(?:^|[\s"\\/]|: \d{9,13}:\d+;)xray(?:_[a-z0-9_]+)?(?:\.exe)?"? (?:-{1,2}[a-z-]+[ =][^ ]+ ){0,2}(?:webscan|ws|servicescan|ss)(?= |$)', flags: 'i' }
     - { field: description, regex: '^osquery [^\n]{1,300}? \[[a-z]+\] — command=(?:[^\n]*?[\s"\\/])?(?:sqlmap|dirsearch|vulmap|weblogicscan)(?:\.py|\.exe)?"?\s+(?:-|\d|https?:)', flags: 'i' }
     - { field: description, regex: '^osquery [^\n]{1,300}? \[[a-z]+\] — command=(?:[^\n]*?[\s"\\/])?xray(?:_[a-z0-9_]+)?(?:\.exe)?"? (?:-{1,2}[a-z-]+[ =][^ ]+ ){0,2}(?:webscan|ws|servicescan|ss)(?=[ ,]|$)', flags: 'i' }
   none:
@@ -830,7 +832,7 @@ web_scanner_exploit_mode:
   description: Web scanner run in an exploit mode (sqlmap --os-shell / --os-pwn / --file-write, vulmap -m exp)
   any:
     - { field: commandLine, regex: '(?:^|[\s"\\/])(?:sqlmap|dirsearch|vulmap|weblogicscan)(?:\.py|\.exe)?"?\s+(?:-|\d|https?:)[^\n]*?\s(?:--os-(?:shell|pwn|cmd|smbrelay|bof)|--file-write|--sql-shell|-m\s+exp|--mode[\s=]exp)(?=[\s=]|$)', flags: 'i' }
-    - { field: description, regex: '^(?:Shell command|Velociraptor \[[^\]\n]*BashHistory\])[^:\n]*:[^\n]*?(?:^|[\s"\\/])(?:sqlmap|dirsearch|vulmap|weblogicscan)(?:\.py|\.exe)?"?\s+(?:-|\d|https?:)[^\n]*?\s(?:--os-(?:shell|pwn|cmd|smbrelay|bof)|--file-write|--sql-shell|-m\s+exp|--mode[\s=]exp)(?=[\s=]|$)', flags: 'i' }
+    - { field: description, regex: '^(?:Shell command|Velociraptor \[[^\]\n]*BashHistory\])[^:\n]*:[^\n]*?(?:^|[\s"\\/]|: \d{9,13}:\d+;)(?:sqlmap|dirsearch|vulmap|weblogicscan)(?:\.py|\.exe)?"?\s+(?!- @ )(?:-|\d|https?:)[^\n]*?\s(?:--os-(?:shell|pwn|cmd|smbrelay|bof)|--file-write|--sql-shell|-m\s+exp|--mode[\s=]exp)(?=[\s=]|$)', flags: 'i' }
     - { field: description, regex: '^osquery [^\n]{1,300}? \[[a-z]+\] — command=(?:[^\n]*?[\s"\\/])?(?:sqlmap|dirsearch|vulmap|weblogicscan)(?:\.py|\.exe)?"?\s+(?:-|\d|https?:)[^\n]*?\s(?:--os-(?:shell|pwn|cmd|smbrelay|bof)|--file-write|--sql-shell|-m\s+exp|--mode[\s=]exp)(?=[\s=,]|$)', flags: 'i' }
   tags: ['web-scanner', 'exploitation']
   mitre: ['T1595.002', 'T1190']

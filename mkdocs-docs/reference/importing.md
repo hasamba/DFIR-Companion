@@ -906,10 +906,12 @@ doubled.
 The rows of `Linux.Sys.BashHistory`, or of any artifact that returns the text of a shell history file in
 `Line` and its path in `OSPath`, get the same grade as the imported history file: a reverse shell, a download
 piped to a shell and a read of `/etc/shadow` are High. A row above Info names the account whose home folder
-holds the file, and two commands that differ only in an address are two rows. Lines of other files, such as
-`.python_history`, `.mysql_history` or `.bashrc`, are not graded this way. The artifact gives no time per
-line, so a row does not show when its command was typed. If a case already holds these rows from an older
-version, import them into a new case: the graded rows are added, and the old Info rows stay beside them.
+holds the file. Two commands that differ are two rows, at any grade and at any length, so a web scanner run
+against two addresses keeps both. A row longer than 600 characters ends in a short mark, and the row's details
+show the full command. A time that zsh stores in front of a line does not stop the web scanner tag. Lines of
+other files, such as `.python_history`, `.mysql_history` or `.bashrc`, are not graded this way. The artifact
+gives no time per line, so a row does not show when its command was typed. If a case already holds these rows
+from an older version, import them into a new case: the new rows are added, and the old rows stay beside them.
 
 ### PowerShell transcripts
 

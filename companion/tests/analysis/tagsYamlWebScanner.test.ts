@@ -202,10 +202,11 @@ describe("bundled data/tags.yaml — web vulnerability scanners (#1964)", () => 
 // #4229: the same command, collected with Velociraptor instead of imported as a file.
 describe("bundled data/tags.yaml — web scanners in a collected shell history (#4229)", () => {
   const ARTIFACT = "Linux.Sys.BashHistory";
-  const collected = (Line: string, artifactInRow = true): Tagged => {
+  const collected = (Line: string, artifactInRow = true, extra: object = {}): Tagged => {
     const row = {
       Line,
       OSPath: "/home/lab.example/.bash_history",
+      ...extra,
       ...(artifactInRow ? { _Source: ARTIFACT } : {}),
     };
     return apply(parseVelociraptorJson(JSON.stringify([row]), { artifact: ARTIFACT }).events[0]);
@@ -236,6 +237,52 @@ describe("bundled data/tags.yaml — web scanners in a collected shell history (
       expect(collected(cmd).ruleIds).not.toContain(BASE);
     },
   );
+
+  // #4259: a zsh history line starts with the time, so a `;` stands in front of the tool name.
+  it.each([
+    "sqlmap -u http://203.0.113.5/?id=1 --batch",
+    "./xray webscan --url http://203.0.113.5",
+    "python3 dirsearch.py -u http://203.0.113.5",
+  ])("tags a scan behind a zsh time prefix: %s", (cmd) => {
+    const r = collected(`: 1715688014:0;${cmd}`);
+    expect(r.ruleIds).toContain(BASE);
+    expect(r.severity).toBe("Medium");
+  });
+
+  it("grades an exploit mode behind a zsh time prefix High", () => {
+    const r = collected(": 1715688014:0;sqlmap -u http://203.0.113.5/?id=1 --os-shell");
+    expect(r.ruleIds).toContain(EXPLOIT);
+    expect(r.severity).toBe("High");
+  });
+
+  it("does not match a prefixed git clone", () => {
+    const r = collected(": 1715688014:0;git clone https://github.com/sqlmapproject/sqlmap.git");
+    expect(r.ruleIds).not.toContain(BASE);
+  });
+
+  // #4259: the host suffix " - @ host" must not read as the tool's argument.
+  describe("on a row with a host name", () => {
+    const Fqdn = "h1.example";
+
+    it.each(["cd /opt/sqlmap", "vim vulmap.py", "ls /opt/dirsearch", "cat /opt/WeblogicScan.py"])(
+      "does not match: %s",
+      (cmd) => {
+        for (const line of [cmd, `: 1715688014:0;${cmd}`]) {
+          const r = collected(line, true, { Fqdn });
+          expect(r.ruleIds).not.toContain(BASE);
+          expect(r.ruleIds).not.toContain(EXPLOIT);
+        }
+      },
+    );
+
+    it.each([
+      ["sqlmap -u http://203.0.113.5/?id=1", BASE],
+      ["sqlmap -u http://203.0.113.5/?id=1 --os-shell", EXPLOIT],
+      ["python3 WeblogicScan.py 10.0.0.9 7001", BASE],
+    ])("still matches: %s", (cmd, rule) => {
+      expect(collected(cmd, true, { Fqdn }).ruleIds).toContain(rule);
+    });
+  });
 
   it("does not read rows of other artifacts", () => {
     const row = { Line: "sqlmap -u http://203.0.113.5", OSPath: "/srv/notes.txt", _Source: "Custom.Lines" };

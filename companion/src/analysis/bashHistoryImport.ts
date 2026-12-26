@@ -250,9 +250,19 @@ function classify(command: string): { severity: Severity; mitre: string[] } {
   return { severity: "Info", mitre: recon };
 }
 
+/** One history line without the zsh time before the command. */
+export function typedCommand(line: string): string {
+  return (ZSH_LINE_RE.exec(line.trim())?.[2] ?? line).trim();
+}
+
+/** True for the bash line that holds only the time of the next command (`#<epoch>`). */
+export function isHistoryTimeLine(line: string): boolean {
+  return BASH_TS_RE.test(line.trim());
+}
+
 /** The grade this file's import gives one history line, with or without the zsh time before the command. */
 export function shellHistoryGrade(line: string): { severity: Severity; mitre: string[] } {
-  return classify((ZSH_LINE_RE.exec(line.trim())?.[2] ?? line).trim());
+  return classify(typedCommand(line));
 }
 
 // The worse of the shell grade and the transcript grade, with the techniques of both.

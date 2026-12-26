@@ -6,6 +6,7 @@ import { parseShellHistoryFile } from "../../src/analysis/bashHistoryImport.js";
 import { parseJournald } from "../../src/analysis/journaldImport.js";
 import { parseOsqueryLog } from "../../src/analysis/osqueryImport.js";
 import type { SiemEvent } from "../../src/analysis/siemImport.js";
+import { parseVelociraptorJson } from "../../src/analysis/velociraptorImport.js";
 import {
   FORMS,
   JWT_CLAIMS,
@@ -74,6 +75,24 @@ const IMPORTERS: readonly (readonly [string, (command: string) => Row, number])[
         ).events[0],
       ),
     582,
+  ],
+  // #4259: here the cut mark stands before the host that ends the row.
+  [
+    "Velociraptor shell history",
+    (c) =>
+      withId(
+        parseVelociraptorJson(
+          JSON.stringify([
+            {
+              Line: c,
+              OSPath: "/home/lab.example/.bash_history",
+              _Source: "Linux.Sys.BashHistory",
+              Fqdn: "h1.example",
+            },
+          ]),
+        ).events[0],
+      ),
+    530,
   ],
 ];
 
