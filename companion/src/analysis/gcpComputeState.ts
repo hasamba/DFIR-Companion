@@ -158,7 +158,12 @@ export interface Cited {
   time: number;
   locator: string;
 }
-export type Operation = Omit<GcpComputeOperation, "time"> & Timed;
+/** Set when `by` is a principal subject: the record has no e-mail (a federated identity, #4258). */
+export interface Caller {
+  bySubject?: true;
+}
+export type Operation = Omit<GcpComputeOperation, "time"> & Timed & Caller;
+export type Launch = Omit<GcpComputeLaunch, "time"> & Timed & Caller;
 /** One open-or-closed attachment interval — `to` absent while still open. */
 export interface Attachment extends Timed {
   email: string;
@@ -179,7 +184,7 @@ export interface Instance {
   project: string;
   zone: string;
   instanceName: string;
-  launch: (Omit<GcpComputeLaunch, "time"> & Timed) | null;
+  launch: Launch | null;
   operations: EdgeBuffer<Operation>;
   attachments: Attachment[];
   attachmentsBeyond: number;

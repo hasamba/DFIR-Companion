@@ -9,7 +9,7 @@
 // the mailbox-audit date order) are learned by a preliminary pass over the whole file first.
 
 import type { MappedEvent, SiemEvent, SiemIoc } from "../siemImport.js";
-import { getCI, getPath, str } from "../siemFieldPick.js";
+import { getCI, getPath, isObject, str } from "../siemFieldPick.js";
 import type { CloudCoverageDraft } from "../cloudCoverage.js";
 import type { WeaknessFile } from "../awsAccountWeakness.js";
 import type { CloudRecordIdentity } from "../cloudRecordIdentity.js";
@@ -42,6 +42,7 @@ import {
 } from "../azureUploadHistory.js";
 import { keyVaultFacts } from "../azureKeyVaultRead.js";
 import { adaptAzureDiagnosticActivity } from "../azureDiagnosticRecord.js";
+import { gcpCaller } from "../gcpIdentity.js";
 import { boundedAggKey } from "../aggKey.js";
 import {
   guardDutyRemoteIp,
@@ -359,16 +360,14 @@ const cloudActivity: StreamProvider = {
   facts(raw) {
     const rec = adaptAzureDiagnosticActivity(raw);
     const rule = pick(rec, ["protoPayload.methodName", ...AZURE_OP_KEYS]);
-    // A federated Google Cloud identity has a subject and no e-mail (#4241).
-    const caller = [
-      "protoPayload.authenticationInfo.principalEmail",
-      "protoPayload.authenticationInfo.principalSubject",
-      "caller",
-      "identity.claims.name",
-    ];
+    // A federated Google Cloud identity has a subject and no e-mail (#4241), and identities behind one
+    // service account differ in the delegation chain only (#4258). A key to count by, not a name to show.
+    const pp = getCI(rec, "protoPayload");
+    const gcp = isObject(pp) ? gcpCaller(pp).key : "";
+    const caller = gcp || pick(rec, ["caller", "identity.claims.name"]);
     return {
       rule,
-      actor: pick(rec, caller) || (keyVaultFacts(rec, rule, pick(rec, AZURE_RESOURCE_KEYS))?.display ?? ""),
+      actor: caller || (keyVaultFacts(rec, rule, pick(rec, AZURE_RESOURCE_KEYS))?.display ?? ""),
       ip: pick(rec, [
         "protoPayload.requestMetadata.callerIp",
         "callerIpAddress",

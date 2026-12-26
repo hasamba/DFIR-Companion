@@ -6,6 +6,10 @@
 // see the "firewall join" describe block below for its own test matrix.
 import { describe, expect, it } from "vitest";
 import { gcpComputeLifecycles, GCP_COMPUTE_MAX } from "../../src/analysis/gcpCompute.js";
+import {
+  canonicalConformanceIssues,
+  canonicalEventEnvelopeSchema,
+} from "../../src/analysis/canonicalEvent.js";
 import { parseGcpInstanceResourceName } from "../../src/analysis/gcpComputeState.js";
 
 const PROJECT = "proj-1";
@@ -544,5 +548,69 @@ describe("gcpComputeLifecycles — firewall join (#1073)", () => {
     });
     const [row] = gcpComputeLifecycles([insert, rule], "u1");
     expect(row.canonical?.gcpCompute?.facts).not.toContain("any-address-firewall-rule");
+  });
+});
+
+describe("gcpComputeLifecycles — a caller without an e-mail (#4258)", () => {
+  const POOL =
+    "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/example-ci";
+  const REPO = "subject/repo:example-org/app-a:ref:refs/heads/main";
+  const LIFE: Array<[string, string]> = [
+    ["insert", "recorded insert"],
+    ["stop", "recorded: stopped"],
+    ["start", "recorded: started"],
+    ["delete", "recorded: deleted"],
+  ];
+  const life = (authenticationInfo: Record<string, unknown>) =>
+    gcpComputeLifecycles(
+      LIFE.map(([call], i) =>
+        gcp(`v1.compute.instances.${call}`, { timestamp: at(i * 10), authenticationInfo }),
+      ),
+      "u1",
+    )[0];
+
+  it("the row names the federated identity for the insert and for each operation", () => {
+    const row = life({ principalSubject: `${POOL}/${REPO}` });
+    expect(row.description).not.toContain("not recorded)");
+    expect(row.description).toContain(`by ${POOL}/${REPO} (record:0)`);
+    LIFE.slice(1).forEach(([, words], i) =>
+      expect(row.description).toContain(
+        `${words} at ${at((i + 1) * 10)} by principal://…/example-ci/${REPO} (record:${i + 1})`,
+      ),
+    );
+    const env = canonicalEventEnvelopeSchema.parse(row.canonical);
+    expect(canonicalConformanceIssues(env)).toEqual([]);
+    expect(env.actor).toEqual({ kind: "cloud_principal", id: `${POOL}/${REPO}` });
+    expect(env.gcpCompute?.launch?.by).toBe(`${POOL}/${REPO}`);
+    expect(env.gcpCompute?.operations.map((o) => o.by)).toEqual(Array(3).fill(`${POOL}/${REPO}`));
+    expect(JSON.stringify(row.canonical)).not.toContain("bySubject");
+  });
+
+  it("two long subjects that differ only at the end read differently", () => {
+    const long = (env: string) =>
+      life({ principalSubject: `${POOL}/subject/repo:example-org/${"infrastructure-".repeat(8)}${env}` });
+    const [a, b] = [long("staging"), long("release")];
+    expect(a.description).not.toBe(b.description);
+    expect(a.description).toMatch(/by principal:\/\/iam\.googleapis\.com\/\S+#[0-9a-f]{16} \(record:0\)/);
+    expect(a.description).toMatch(/by principal:\/\/…\/example-ci\/\S+#[0-9a-f]{16} \(record:1\)/);
+  });
+
+  it("a subject is neutralised", () => {
+    const row = life({ principalSubject: `${POOL}/subject/a] [note: b` });
+    expect(row.description).toContain("/subject/a) (note: b (record:1)");
+  });
+
+  it("an e-mail caller keeps its exact words, and a record with neither says so", () => {
+    const email = life({ principalEmail: "alice@example.com", principalSubject: `${POOL}/${REPO}` });
+    expect(email.description).toContain(
+      `[recorded insert ${at(0)} by alice@example.com (record:0) — no metadata recorded; recorded operations: v1.compute.instances.stop: recorded: stopped at ${at(10)} by alice@example.com (record:1); v1.compute.instances.start: recorded: started at ${at(20)} by alice@example.com (record:2); v1.compute.instances.delete: recorded: deleted at ${at(30)} by alice@example.com (record:3); recorded facts: none; `,
+    );
+    expect(email.canonical?.actor).toEqual({ kind: "account", name: "alice@example.com" });
+    const local = "very-long-automation-account-name".repeat(2);
+    const long = life({ principalEmail: `${local}@project.example.iam.gserviceaccount.com` });
+    expect(long.description).toContain(`by ${local}@project.exam… (record:0)`);
+    expect(long.description).toContain(`by ${local.slice(0, 59)}… (record:1)`);
+    const none = life({});
+    expect(none.description.match(/by \(principal not recorded\)/g)).toHaveLength(4);
   });
 });

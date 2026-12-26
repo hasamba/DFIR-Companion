@@ -595,10 +595,22 @@ const REPO_B = `${POOL}/subject/repo:example-org/app-b:ref:refs/heads/main`;
 const LONG = `${POOL}/subject/repo:example-org/${"infrastructure-deployment-".repeat(3)}tools:environment:`;
 const bySubject = (principalSubject: string): Row => ({ authenticationInfo: { principalSubject } });
 
+const asForensic = (e: SiemEvent, i: number): ForensicEvent => ({
+  id: `e${i}`,
+  timestamp: e.timestamp,
+  description: e.description,
+  severity: e.severity,
+  mitreTechniques: e.mitreTechniques,
+  relatedFindingIds: [],
+  sourceScreenshots: [],
+  sources: e.sources,
+  canonical: e.canonical,
+});
+/** An ordinary import's call rows (not its summaries): calls that share the key are one counted row. */
+const folded = (records: Row[]) =>
+  rows(records, { aggregate: true }).filter((e) => e.description.includes(" from 203.0.113.11 on "));
+
 describe("GCP identity — a caller with only a principal subject is a caller (#4241)", () => {
-  /** An ordinary import's call rows (not its summaries): calls that share the key are one counted row. */
-  const folded = (records: Row[]) =>
-    rows(records, { aggregate: true }).filter((e) => e.description.includes(" from 203.0.113.11 on "));
   const CALLS: Array<[string, string, Row]> = [
     ["an allowed call", "google.identity.sts.v1.SecurityTokenService.ExchangeToken", {}],
     ["a refused call", "x.Get", { status: { code: 7, message: "PERMISSION_DENIED" } }],
@@ -629,17 +641,6 @@ describe("GCP identity — a caller with only a principal subject is a caller (#
     const events = folded([call("staging"), call("release")]);
     expect(`${LONG}release`.length).toBeGreaterThan(160);
     expect(new Set(events.map((e) => e.description)).size).toBe(2);
-    const asForensic = (e: SiemEvent, i: number): ForensicEvent => ({
-      id: `e${i}`,
-      timestamp: e.timestamp,
-      description: e.description,
-      severity: e.severity,
-      mitreTechniques: e.mitreTechniques,
-      relatedFindingIds: [],
-      sourceScreenshots: [],
-      sources: e.sources,
-      canonical: e.canonical,
-    });
     expect(correlateEvents(events.map(asForensic))).toHaveLength(2);
   });
 
@@ -673,5 +674,109 @@ describe("GCP identity — a caller with only a principal subject is a caller (#
     const e = one("x.Get", bySubject(`${POOL}/subject/a] [note:\r\nb\u202e`));
     expect(e.description).toContain(`GCP x.Get (iam) by ${POOL}/subject/a) (note: b from 203.0.113.11`);
     expect(e.description).not.toMatch(/[[\]\r\n\u202e]/);
+  });
+});
+
+// #4258 — several identities act through one service account: the e-mail is the account, and only the
+// delegation chain says who is behind it.
+describe("GCP identity — each identity behind one service account has its own row (#4258)", () => {
+  const AS = "delegation authority recorded as: ";
+  const through = (...serviceAccountDelegationInfo: Row[]): Row => ({
+    authenticationInfo: { principalEmail: SA, serviceAccountDelegationInfo },
+  });
+  const subject = (principalSubject: string): Row => ({ principalSubject });
+  const person = (principalEmail: string): Row => ({ firstPartyPrincipal: { principalEmail } });
+  const role = "roles/iam.serviceAccountTokenCreator";
+  const policyDelta = { policyDelta: { bindingDeltas: [delta("ADD", role, "user:bob@corp.example")] } };
+  const CALLS: Array<[string, string, Row]> = [
+    ["an allowed call", "google.pubsub.v1.Publisher.CreateTopic", {}],
+    ["a refused call", "x.Get", { status: { code: 7, message: "PERMISSION_DENIED" } }],
+    ["a new key", "google.iam.admin.v1.CreateServiceAccountKey", {}],
+    ["a policy change", "google.iam.admin.v1.SetIAMPolicy", { serviceData: policyDelta }],
+  ];
+
+  it.each(CALLS)("%s by two identities is two rows that name them", (_name, method, over) => {
+    for (const [a, b] of [
+      [subject(REPO_A), subject(REPO_B)],
+      [person("carol@corp.example"), person("dave@corp.example")],
+    ]) {
+      const two = folded([gcp(method, { ...over, ...through(a) }), gcp(method, { ...over, ...through(b) })]);
+      expect(two).toHaveLength(2);
+      for (const id of [a, b].map((d) => envelopeOf(one("x", through(d))).gcp?.delegation[0].value))
+        expect(two.filter((e) => e.description.includes(`${AS}${id}`))).toHaveLength(1);
+      for (const e of two) expect(e.description).toContain(` by ${SA} from `);
+
+      const same = folded([gcp(method, { ...over, ...through(a) }), gcp(method, { ...over, ...through(a) })]);
+      expect(same).toHaveLength(1);
+      expect(same[0].count).toBe(2);
+    }
+  });
+
+  it("a call with a chain and a call without one are two rows, and so are two chains in another order", () => {
+    const direct = gcp("x.Get", { authenticationInfo: { principalEmail: SA } });
+    expect(folded([direct, gcp("x.Get", through(subject(REPO_A)))])).toHaveLength(2);
+    const [a, b] = [person("carol@corp.example"), person("svc@acme.iam.gserviceaccount.com")];
+    expect(folded([gcp("x.Get", through(a, b)), gcp("x.Get", through(b, a))])).toHaveLength(2);
+  });
+
+  it("two long chains that differ only at the end keep two texts, also after correlation", () => {
+    const call = (env: string) => gcp("x.Get", through(subject(`${LONG}${"production-".repeat(6)}${env}`)));
+    const events = folded([call("staging"), call("release")]);
+    expect(`${LONG}${"production-".repeat(6)}release`.length).toBeGreaterThan(240);
+    expect(new Set(events.map((e) => e.description)).size).toBe(2);
+    expect(correlateEvents(events.map(asForensic))).toHaveLength(2);
+  });
+
+  it("a policy change names the role and the identity within 600 characters, also with long names", () => {
+    const change = (account: string, subj: string, roleName: string) =>
+      setPolicy([delta("ADD", roleName, `serviceAccount:${account}`)], {
+        resourceName: `projects/example-platform-tools/serviceAccounts/${account}`,
+        authenticationInfo: { principalEmail: account, serviceAccountDelegationInfo: [subject(subj)] },
+      });
+    const domain = "@platform-tools.example.iam.gserviceaccount.com";
+    const short = `${AS}principal://…/example-ci/subject/repo:example-org/app-a:ref:refs/heads/main`;
+    const e = rows([change(`deployer${domain}`, REPO_A, role)])[0];
+    expect(e.description.length).toBeLessThanOrEqual(600);
+    expect(e.description).toContain(`added a binding for ${role}`);
+    expect(e.description).toContain(short);
+    expect(envelopeOf(e).gcp?.delegation[0].value).toBe(REPO_A);
+
+    // Longer names: the identity stays whole, and two roles still give two texts.
+    const agent = `continuous-delivery-agent-eu${domain}`;
+    const roles = [role, "roles/iam.serviceAccountAdmin"];
+    for (const subj of [REPO_A, `${LONG}release`]) {
+      const two = roles.map((r) => rows([change(agent, subj, r)])[0]);
+      for (const r of two) expect(r.description.length).toBeLessThanOrEqual(600);
+      if (subj === REPO_A) for (const r of two) expect(r.description).toContain(short);
+      expect(correlateEvents(two.map(asForensic))).toHaveLength(2);
+    }
+  });
+
+  it("a row without a chain keeps its exact text", () => {
+    expect(one("x.Get", { authenticationInfo: { principalEmail: SA } }).description).toBe(
+      `GCP x.Get (iam) by ${SA} from 203.0.113.11 on serviceAccounts/${SA} — service account (home project acme, an id); no delegation chain in this record`,
+    );
+    const full = rows([
+      setPolicy(
+        [
+          delta(
+            "ADD",
+            role,
+            "serviceAccount:continuous-delivery-agent-europe-1@platform-tools.example.iam.gserviceaccount.com",
+          ),
+        ],
+        { authenticationInfo: { principalEmail: SA } },
+      ),
+    ])[0];
+    expect(full.description).toBe(
+      `GCP SetIAMPolicy (iam) by ${SA} from 203.0.113.11 on serviceAccounts/${SA} — authority over service account ${SA} granted to serviceAccount:continuous-delivery-agent-europe-1@platform-tools.example.iam.gserviceaccount.com — added a binding for ${role}, whose documented permissions include: generating access tokens and ID tokens for the service account, signing blobs and JWTs (nominal; conditions, deny policies, principal access boundaries and inheritance are not evalua#4e7c366b41251060`,
+    );
+  });
+
+  it("the entries of a chain are neutralised", () => {
+    const e = one("x.Get", through(person("d] [note:\r\ne\u202e@corp.example")));
+    expect(e.description).toContain(`${AS}d) (note: e@corp.example`);
+    expect(e.description).not.toMatch(/[[\]\r\n\u202e]/);
+    expect(e.description).not.toMatch(/impersonat/);
   });
 });

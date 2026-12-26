@@ -8,7 +8,8 @@ import { createHash } from "node:crypto";
 import type { Severity } from "./stateTypes.js";
 import { boundedAggKey } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
-import type { GcpComputeBlock, GcpComputeFact, GcpComputeLaunch } from "./canonicalGcpCompute.js";
+import type { GcpComputeBlock, GcpComputeFact } from "./canonicalGcpCompute.js";
+import { shortSubject, subjectShown } from "./gcpIdentity.js";
 import { normalizeTime, type MappedEvent } from "./siemImport.js";
 import { scopeBasis, scopeNoun, UPLOAD_SCOPE, type SummaryScope } from "./summaryScope.js";
 import {
@@ -27,12 +28,17 @@ import {
   plural,
   show,
   type Instance,
+  type Launch,
   type Operation,
-  type Timed,
 } from "./gcpComputeState.js";
 
-const whoAt = (time: number, by: string, locator: string): string =>
-  `at ${new Date(time).toISOString()} by ${show(by, 60)} (${locator})`;
+const LAUNCH_SUBJECT_MAX = 160;
+const OPERATION_SUBJECT_MAX = 100;
+
+/** The insert names a subject whole; each later line names it without the pool's fixed path. */
+const launchedBy = (l: Launch): string => (l.bySubject ? subjectShown(l.by, LAUNCH_SUBJECT_MAX) : show(l.by));
+const operatedBy = (e: Operation): string =>
+  e.bySubject ? subjectShown(shortSubject(e.by), OPERATION_SUBJECT_MAX) : show(e.by, 60);
 
 const OPERATION_LABEL: Record<Operation["kind"], string> = {
   start: "recorded: started",
@@ -42,10 +48,10 @@ const OPERATION_LABEL: Record<Operation["kind"], string> = {
 };
 
 function operationWords(e: Operation): string {
-  return `${show(e.call, 60)}: ${OPERATION_LABEL[e.kind]} ${whoAt(e.time, e.by, e.locator)}`;
+  return `${show(e.call, 60)}: ${OPERATION_LABEL[e.kind]} at ${new Date(e.time).toISOString()} by ${operatedBy(e)} (${e.locator})`;
 }
 
-function launchWords(l: Omit<GcpComputeLaunch, "time"> & Timed): string {
+function launchWords(l: Launch): string {
   const facts = [
     l.machineType ? `machine type ${show(l.machineType, 60)}` : "",
     l.sourceImage ? `source image ${show(l.sourceImage, 120)}` : "",
@@ -55,7 +61,7 @@ function launchWords(l: Omit<GcpComputeLaunch, "time"> & Timed): string {
       ? `metadata keys ${l.metadataKeys.map((k) => show(k, 40)).join(", ")} (values not shown)`
       : "no metadata recorded",
   ].filter(Boolean);
-  return `recorded insert ${new Date(l.time).toISOString()} by ${show(l.by)} (${l.locators.join(", ")}) — ${facts.join(", ")}`;
+  return `recorded insert ${new Date(l.time).toISOString()} by ${launchedBy(l)} (${l.locators.join(", ")}) — ${facts.join(", ")}`;
 }
 
 function sessionWords(inst: Instance, noun: string): string[] {
@@ -137,9 +143,16 @@ export function summaryRow(
     project: inst.project,
     zone: inst.zone,
     ...(inst.launch
-      ? { launch: (({ time, ...rest }) => ({ ...rest, time: new Date(time).toISOString() }))(inst.launch) }
+      ? {
+          launch: (({ time, bySubject: _, ...rest }) => ({ ...rest, time: new Date(time).toISOString() }))(
+            inst.launch,
+          ),
+        }
       : {}),
-    operations: operations.map(({ time, ...e }) => ({ ...e, time: new Date(time).toISOString() })),
+    operations: operations.map(({ time, bySubject: _, ...e }) => ({
+      ...e,
+      time: new Date(time).toISOString(),
+    })),
     operationsBeyond,
     attachments: inst.attachments.map((a) => ({
       email: a.email,
@@ -180,7 +193,9 @@ export function summaryRow(
     sources: ["GCP Cloud Audit Log"],
     canonical: createCanonicalEvent({
       event: { category: "cloud", type: "compute-lifecycle", action: "lifecycle", outcome: "success" },
-      actor: { kind: "account", name: inst.launch?.by ?? inst.instanceName },
+      actor: inst.launch?.bySubject
+        ? { kind: "cloud_principal", id: inst.launch.by }
+        : { kind: "account", name: inst.launch?.by ?? inst.instanceName },
       cloud: { provider: "gcp", accountId: inst.project, region: inst.zone, resource: inst.instanceName },
       time: { observed, normalized: normalizeTime(observed) },
       evidence: { rawRecords: cited.map((l) => ({ source: "gcp-cloud-audit-log", locator: l })) },

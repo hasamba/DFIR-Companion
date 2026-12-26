@@ -2313,8 +2313,18 @@ policies, principal access boundaries and inheritance are not evaluated by this 
   or a workload in another cloud) is logged with a `principalSubject` and no `principalEmail`. The row
   then reads `by principal://…`, and each subject has its own row and, in a large import, its own row
   limit. A subject longer than 160 characters is cut and ends in a short code, so two long subjects
-  never read the same. Rows imported before this change keep their old text, which can hold several
-  subjects in one row; import the file again to separate them.
+  never read the same. The summary row of a virtual machine names the subject too, for the insert and
+  for each later operation.
+- **Each identity behind one service account has its own row.** When several pipelines or people act
+  through the same service account, the row reads `by <the service account>` and names the identity in
+  `delegation authority recorded as: …`. Calls with a different chain are different rows and, in a large
+  import, have their own row limit. When a long policy-change row has little room, the chain leaves out
+  the fixed part of a pool's address (`principal://…/<pool>/subject/<subject>`); the event's record keeps
+  it whole.
+- **Rows imported before these two changes keep their old text**, which can hold the calls of several
+  identities in one row. A Sigma re-grade counts such a row as not matched and leaves it as it is. This
+  applies to callers without an e-mail and to calls with a delegation chain. To separate the identities,
+  undo that import and import the file again, or use a new case.
 - **Projects are typed, never guessed.** The log's project (from `logName`, else
   `resource.labels.project_id`) and the resource's project (from `resourceName`, any `//service/`
   prefix skipped) carry their namespace (`projects`, `folders`, `organizations`,

@@ -490,6 +490,22 @@ describe("rows of federated identities past the row limits hold one caller (#424
     expect(new Set(aggregates.map(callerOf))).toEqual(new Set(subjects));
     expect(new Set(aggregates.map((e) => / by (\S+) from /.exec(e.description)?.[1])).size).toBe(2);
   });
+
+  // #4258 — the e-mail is the shared service account; the delegation chain says who is behind it.
+  it.each([
+    ["mixed", (i: number) => i % 2],
+    ["one after the other", (i: number) => (i < 40 ? 0 : 1)],
+  ])("two identities behind one service account, %s", (_name, which) => {
+    const behind = (principalSubject: string): Row => ({
+      principalEmail: "deployer@project.example.iam.gserviceaccount.com",
+      serviceAccountDelegationInfo: [{ principalSubject }],
+    });
+    const raw = Array.from({ length: 80 }, (_, i) => refused(i, behind(SHORT[which(i)])));
+    const { individual, aggregates } = route("cloud", raw, small({ mediumPerRuleActor: 25 }));
+    expect(individual).toHaveLength(50);
+    expect(aggregates.map((e) => e.count)).toEqual([15, 15]);
+    expect(tally(aggregates, /recorded as: (\S+?)[;\s]/)).toEqual({ [SHORT[0]]: 15, [SHORT[1]]: 15 });
+  });
 });
 
 describe("AWS sessions with long names have their own row limit (#4241)", () => {
