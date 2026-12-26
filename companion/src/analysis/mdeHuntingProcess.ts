@@ -1,7 +1,8 @@
 import type { Severity } from "./stateTypes.js";
 import { getCI, isSuspiciousCmd } from "./siemImport.js";
-import { tradecraftSignal } from "./tradecraftRules.js";
-import { readField } from "./mdeHuntingFields.js";
+import { boundedTextTo } from "./aggKey.js";
+import { RECORDED_COMMAND_RULES, tradecraftSignal } from "./tradecraftRules.js";
+import { readField, shown } from "./mdeHuntingFields.js";
 
 // The process and object a Defender XDR advanced-hunting row is about, and the grades that read
 // them (#3707): Defender antivirus detections, known offensive tools running, and esentutl copying
@@ -33,6 +34,8 @@ export interface MdeProcessView {
   threat: string;
   /** The AdditionalFields Description text, kept whole for the row's message. */
   detail: string;
+  /** The command a PowerShellCommand row records (#4161); `commandLine` is the process that ran it. */
+  recordedCommand: string;
 }
 
 export interface Grade {
@@ -48,6 +51,7 @@ export function isProcessCreation(action: string): boolean {
   return PROCESS_CREATED_RE.test(action);
 }
 
+const POWERSHELL_COMMAND_RE = /^powershellcommand$/i;
 const ANTIVIRUS_DETECTION_RE = /^antivirusdetection/i;
 // Defender family prefixes. The potentially-unwanted families grade Medium, everything else High.
 const THREAT_RE =
@@ -100,6 +104,21 @@ function threatOf(row: Row, af: Row, detail: string): string {
   return THREAT_RE.exec(detail)?.[1] ?? "";
 }
 
+/** AdditionalFields.Command of a PowerShellCommand row; "" for every other row. */
+function recordedCommandOf(action: string, af: Row): string {
+  const command = POWERSHELL_COMMAND_RE.test(action) ? getCI(af, "Command") : undefined;
+  return typeof command === "string" ? command.trim() : "";
+}
+
+/**
+ * The recorded command as a span of the row's text. Its brackets are swapped, so it can neither close
+ * the span nor write a note, and a command that is cut keeps a digest of the whole. correlateSpans.ts
+ * lists the span: a URL folder or a path in a command is no artifact of the row.
+ */
+export function recordedCommandSpan(view: MdeProcessView, max: number): string {
+  return `[ran: ${boundedTextTo(shown(view.recordedCommand, Infinity), max)}]`;
+}
+
 export function processViewOf(row: Row, action: string, af: Row): MdeProcessView {
   const created = PROCESS_CREATED_RE.test(action);
   const fileName = str(row, "FileName");
@@ -114,6 +133,7 @@ export function processViewOf(row: Row, action: string, af: Row): MdeProcessView
     fileName,
     threat: threatOf(row, af, detail),
     detail,
+    recordedCommand: recordedCommandOf(action, af),
   };
 }
 
@@ -163,6 +183,14 @@ function commandLineGrade(action: string, view: MdeProcessView): Grade | null {
   return weight ? { severity: WEIGHT_SEVERITY[weight], mitre: [...(tc?.mitre ?? [])] } : null;
 }
 
+// The recorded command through two rule lists alone (#4161): a Defender exclusion that was added, and
+// shadow copies that were deleted. The other command tables are not run on it.
+function recordedCommandGrade(view: MdeProcessView): Grade | null {
+  if (!view.recordedCommand) return null;
+  const tc = tradecraftSignal("powershell.exe", view.recordedCommand, RECORDED_COMMAND_RULES);
+  return tc ? { severity: WEIGHT_SEVERITY[tc.weight], mitre: tc.mitre } : null;
+}
+
 /** Every #3707 grade that matches this row; the caller keeps the most severe and unions MITRE. */
 export function offensiveGrades(action: string, view: MdeProcessView): Grade[] {
   return [
@@ -170,5 +198,6 @@ export function offensiveGrades(action: string, view: MdeProcessView): Grade[] {
     toolGrade(view),
     esentutlGrade(view),
     commandLineGrade(action, view),
+    recordedCommandGrade(view),
   ].filter((g): g is Grade => g !== null);
 }

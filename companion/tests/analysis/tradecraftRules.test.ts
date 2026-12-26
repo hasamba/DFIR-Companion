@@ -27,6 +27,20 @@ describe("tradecraftRules — strong (High) attacker tradecraft", () => {
     expect(sig("WinRing0x64.sys", "")?.weight).toBe("strong");
   });
 
+  it("flags a save of the SAM hive like the SECURITY and SYSTEM hives (#4161)", () => {
+    for (const cmd of [
+      "reg save HKLM\\SAM out.hiv",
+      "reg.exe save HKLM\\SAM out.hiv",
+      '"C:\\Windows\\System32\\reg.exe" save hklm\\sam out.hiv',
+      "reg.exe save HKEY_LOCAL_MACHINE\\SAM out.hiv",
+      "reg.exe save HKLM\\SECURITY out.hiv",
+    ]) {
+      expect(sig(cmd), cmd).toEqual({ weight: "strong", mitre: ["T1003.002"] });
+    }
+    expect(sig("reg.exe save HKLM\\SOFTWARE out.hiv")).toBeNull();
+    expect(sig("reg.exe query HKLM\\SAM")).toBeNull();
+  });
+
   it("flags LSA / UAC policy tampering with the right technique", () => {
     expect(
       sig("reg add HKLM\\SYSTEM\\CurrentControlSet\\Control\\LSA /v RunAsPPL /t REG_DWORD /d 0 /f")?.mitre,

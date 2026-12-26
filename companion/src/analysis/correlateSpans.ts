@@ -15,8 +15,14 @@
 // chain-check strings and its leads (which name SNIs) in the spans listed last; a quarantine
 // attribute row (#1037) shows the file's path and the joined download facts the same way, and the
 // merge-time persistence link (quarantinePersistenceLink.ts) its program path and download facts.
+// A Defender PowerShellCommand row (#4161) shows the command it recorded in the last span listed.
 const UNTRUSTED_SPAN_RE =
-  /\[(?:trailer|query|returned|answers|rcode|the record also carries returned values|sni|cert|client cert|certificate|kind|agent|data url|origin|sender|quarantine mark|quarantine mark \(not decodable\)|quarantine url|event identifier not decodable|target|mime|filename|user|referrer|ua|proxied|matched|redirect target \(stated by the server\)|name|subject|issuer|presented under|presented by|presented to|under|served with|chain check|lead|certificate records for this identity disagree|file|local file|local files|download event|download record|persisted as|origin page visited|download URL visited|preceded a quarantine record|ran a quarantine-marked file|quarantine-marked file used|a quarantine-marked file|path): [^\]]*\]/g;
+  /\[(?:trailer|query|returned|answers|rcode|the record also carries returned values|sni|cert|client cert|certificate|kind|agent|data url|origin|sender|quarantine mark|quarantine mark \(not decodable\)|quarantine url|event identifier not decodable|target|mime|filename|user|referrer|ua|proxied|matched|redirect target \(stated by the server\)|name|subject|issuer|presented under|presented by|presented to|under|served with|chain check|lead|certificate records for this identity disagree|file|local file|local files|download event|download record|persisted as|origin page visited|download URL visited|preceded a quarantine record|ran a quarantine-marked file|quarantine-marked file used|a quarantine-marked file|path|ran): [^\]]*\]/g;
 export function scannedText(description: string): string {
   return description.replace(UNTRUSTED_SPAN_RE, " ");
+}
+
+/** The text without the command a Defender PowerShellCommand row quotes: what it names is no act of the row. */
+export function withoutRecordedCommand(description: string): string {
+  return description.replace(/\[ran: [^\]]*\]/g, " ");
 }

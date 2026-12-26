@@ -33,6 +33,40 @@ export interface TradecraftRule {
   ids: string[];
 }
 
+// Adding a Microsoft Defender exclusion.
+const DEFENDER_EXCLUSION_RULES: readonly TradecraftRule[] = [
+  {
+    re: /\badd-mppreference\b[^\n]*-exclusion(?:path|process|extension)/i,
+    weight: "strong",
+    ids: ["T1562.001"],
+  },
+  {
+    re: /\bset-mppreference\b[^\n]*-exclusion(?:path|process|extension)/i,
+    weight: "strong",
+    ids: ["T1562.001"],
+  },
+];
+
+// Deleting shadow copies.
+const SHADOW_COPY_DELETE_RULES: readonly TradecraftRule[] = [
+  // `vssadmin delete shadows` — matched here (not only STRONG_CMD's `vssadmin\s+delete`, which misses
+  // the `.exe` form `vssadmin.exe delete`) so it grades High with the CORRECT technique (T1490, not the
+  // T1003 STRONG_CMD hardcodes). The shadow-copy wipe is the ransomware-imminent tell.
+  { re: /\bvssadmin(?:\.exe)?\b[^\n]*\bdelete\s+shadows/i, weight: "strong", ids: ["T1490"] },
+  {
+    re: /\bwmic(?:\.exe)?\b[^\n]*shadowcopy\s+delete|win32_shadowcopy[^\n]*(?:remove-wmiobject|remove-ciminstance|delete)/i,
+    weight: "strong",
+    ids: ["T1490"],
+  },
+];
+
+// The rules a command a Defender PowerShellCommand record holds is graded by (#4161). That record is
+// written for every statement PowerShell runs, so only these two acts are graded there.
+export const RECORDED_COMMAND_RULES: readonly TradecraftRule[] = [
+  ...DEFENDER_EXCLUSION_RULES,
+  ...SHADOW_COPY_DELETE_RULES,
+];
+
 // Worst-first is irrelevant — a command may match several rules; their techniques are unioned and
 // the strongest weight wins. Every `re` is anchored on literal tokens with bounded `[^\n]*` runs (no
 // nested quantifiers) so there is no catastrophic backtracking.
@@ -49,16 +83,7 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     weight: "strong",
     ids: ["T1562.001"],
   },
-  {
-    re: /\badd-mppreference\b[^\n]*-exclusion(?:path|process|extension)/i,
-    weight: "strong",
-    ids: ["T1562.001"],
-  },
-  {
-    re: /\bset-mppreference\b[^\n]*-exclusion(?:path|process|extension)/i,
-    weight: "strong",
-    ids: ["T1562.001"],
-  },
+  ...DEFENDER_EXCLUSION_RULES,
   { re: /\buninstall-windowsfeature\b[^\n]*windows-defender/i, weight: "strong", ids: ["T1562.001"] },
   {
     re: /\b(?:net|net1|sc)(?:\.exe)?\b[^\n]*\b(?:stop|config|delete|disabled)\b[^\n]*\b(?:windefend|wdnissvc|wdfilter|wdboot|sense|securityhealthservice|wscsvc|mpssvc)\b/i,
@@ -158,9 +183,9 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     weight: "strong",
     ids: ["T1003.003"],
   },
-  // SAM is already covered by isSuspiciousCmd; the SECURITY/SYSTEM hive companions are not.
+  // isSuspiciousCmd covers only `reg save …\SAM`, not `reg.exe save` or a quoted path (#4161).
   {
-    re: /\breg(?:\.exe)?\b[^\n]*\bsave\b[^\n]*hk(?:lm|ey_local_machine)\\?(?:security|system)\b/i,
+    re: /\breg(?:\.exe)?\b[^\n]*\bsave\b[^\n]*hk(?:lm|ey_local_machine)\\?(?:sam|security|system)\b/i,
     weight: "strong",
     ids: ["T1003.002"],
   },
@@ -239,15 +264,7 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     ids: ["T1222.002"],
   },
   // ───────────── Impact: inhibit system recovery (T1490) ─────────────
-  // `vssadmin delete shadows` — matched here (not only STRONG_CMD's `vssadmin\s+delete`, which misses
-  // the `.exe` form `vssadmin.exe delete`) so it grades High with the CORRECT technique (T1490, not the
-  // T1003 STRONG_CMD hardcodes). The shadow-copy wipe is the ransomware-imminent tell.
-  { re: /\bvssadmin(?:\.exe)?\b[^\n]*\bdelete\s+shadows/i, weight: "strong", ids: ["T1490"] },
-  {
-    re: /\bwmic(?:\.exe)?\b[^\n]*shadowcopy\s+delete|win32_shadowcopy[^\n]*(?:remove-wmiobject|remove-ciminstance|delete)/i,
-    weight: "strong",
-    ids: ["T1490"],
-  },
+  ...SHADOW_COPY_DELETE_RULES,
   {
     re: /\bbcdedit(?:\.exe)?\b[^\n]*(?:recoveryenabled\s+no|bootstatuspolicy\s+ignoreallfailures)/i,
     weight: "strong",
@@ -523,10 +540,12 @@ export const SUSP_CMD =
 
 // The weight + ATT&CK techniques a process command line indicates, or null. Strong wins over weak;
 // techniques across all matching rules are unioned. `image` and `cmd` are concatenated so a rule can
-// anchor on either the binary or its arguments.
+// anchor on either the binary or its arguments. `rules` narrows the table for a caller that grades
+// only some of these acts.
 export function tradecraftSignal(
   image: string,
   cmd: string,
+  rules: readonly TradecraftRule[] = TRADECRAFT_RULES,
 ): { weight: "strong" | "weak"; mitre: string[] } | null {
   // The original text and its de-escaped reading, as SEPARATE strings (#908 item 1). Each rule is
   // tested against each in turn, so a match must exist wholly inside one reading — joining them
@@ -535,7 +554,7 @@ export function tradecraftSignal(
   let strong = false;
   let weak = false;
   const mitre = new Set<string>();
-  for (const rule of TRADECRAFT_RULES) {
+  for (const rule of rules) {
     if (!blobs.some((b) => rule.re.test(b))) continue;
     if (rule.weight === "strong") strong = true;
     else weak = true;

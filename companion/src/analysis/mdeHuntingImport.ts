@@ -34,6 +34,7 @@ import {
   offensiveGrades,
   isProcessCreation,
   processViewOf,
+  recordedCommandSpan,
   type MdeProcessView,
 } from "./mdeHuntingProcess.js";
 import type { CloudRecordIdentity } from "./cloudRecordIdentity.js";
@@ -368,6 +369,7 @@ function clause(s: string): string {
 // The shape-specific, high-signal clause goes first so the description cap never cuts it.
 function detailOf(row: Row, view: RowView, proc: MdeProcessView): string {
   if (proc.threat) return clause(proc.fileName ? `${proc.threat} in ${proc.fileName}` : proc.threat);
+  if (proc.recordedCommand) return recordedCommandSpan(proc, CLAUSE_CAP);
   if (view.filter || view.dn) {
     const parts = [view.filter && `filter ${clause(view.filter)}`, view.dn && `base ${clause(view.dn)}`];
     return parts.filter(Boolean).join(" ");
@@ -467,11 +469,14 @@ function mapRow(
   // server are (#4140, mdeHuntingReplication.ts). The process, object and threat are part of it
   // too (#3707): two same-second rows about different files are two pieces of evidence. So is the
   // command line (#4109): last, as the unbounded part, and in its own case, which Linux tells apart.
+  // A recorded command (#4161) stands before it: one process runs many at one recorded time.
+  const commands = [proc.recordedCommand, proc.commandLine].filter(Boolean).join("|");
   const keyAt = (when: string): string =>
     boundedAggKey(
       `mde|${when}|${view.action}|${view.device}|${proc.processName}|${proc.path}|${proc.threat}|${view.destDevice}|${actor}|${who.target}|${view.dn}|${view.filter}|${ip}|`.toLowerCase() +
-        proc.commandLine,
+        commands,
     );
+  const message = proc.detail || proc.recordedCommand;
   const mapped: MappedEvent = {
     timestamp,
     description: describe(row, view, proc, who, ip),
@@ -483,7 +488,7 @@ function mapRow(
     ...(proc.parentName ? { parentName: proc.parentName } : {}),
     ...(proc.commandLine ? { commandLine: proc.commandLine } : {}),
     ...(proc.path ? { path: proc.path } : {}),
-    ...(proc.detail ? { message: proc.detail } : {}),
+    ...(message ? { message } : {}),
     ...(sha256 && /^[0-9a-f]{64}$/.test(sha256) ? { sha256 } : {}),
     aggKey: keyAt(keyTime),
     sources: [MDE_HUNTING_SOURCE],
