@@ -35,6 +35,7 @@
 
 import type { Severity } from "./stateTypes.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import { withSourceArtifactHash } from "./canonicalArtifactHash.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { flowTransfer } from "./transferVolume.js";
 import { isInternalIpv4 } from "./internalIp.js";
@@ -282,7 +283,7 @@ export function parseAwsFlowLog(text: string, opts: AwsFlowLogImportOptions = {}
   const read = readFlowLog(text);
   const sink = new Map<string, SiemIoc>();
   const mapped = read.records.map((r) => mapFlowRecord(r.record, sink, r.index));
-  return finishFlowLog(read, mapped, sink, opts);
+  return withSourceArtifactHash(finishFlowLog(read, mapped, sink, opts), text);
 }
 
 /**
@@ -304,7 +305,7 @@ export async function parseAwsFlowLogGated(
     (r) => identify(r.line, new Date(r.record.startSec * 1000).toISOString()),
     (r) => mapFlowRecord(r.record, sink, r.index),
   );
-  return finishFlowLog(read, rows, sink, opts, opts.recordLedger?.provenance);
+  return withSourceArtifactHash(finishFlowLog(read, rows, sink, opts, opts.recordLedger?.provenance), text);
 }
 
 /** True for a plain-text default-format VPC Flow Log line — used by importDetect.ts. */

@@ -52,6 +52,9 @@ const times = (n: number, f: (i: number) => Req): Req[] =>
 const win = (i: number | string): string => encodeURIComponent(`C:\\Data\\report-${i}.xlsx`);
 const isAlert = (e: SiemEvent): boolean => e.description.startsWith("Web file transfer: ");
 const alerts = (reqs: readonly Req[]): SiemEvent[] => parseCombinedLog(log(reqs)).events.filter(isAlert);
+/** The rows of two different texts name two files (#4228); everything else must be the same. */
+const withoutFileHash = (rows: readonly SiemEvent[]): unknown =>
+  JSON.parse(JSON.stringify(rows), (key, v: unknown) => (key === "sourceArtifactHash" ? undefined : v));
 const get = (i: number): Req => ({ target: `/up/g.aspx?p=${win(i)}` });
 
 describe("many server files named in requests to one web page", () => {
@@ -207,7 +210,7 @@ describe("many server files named in requests to one web page", () => {
 
   it("does not depend on the order of the lines", () => {
     const reqs = times(30, get);
-    expect(alerts([...reqs].reverse())).toEqual(alerts(reqs));
+    expect(withoutFileHash(alerts([...reqs].reverse()))).toEqual(withoutFileHash(alerts(reqs)));
   });
 
   it("shows a hostile file name on one line, without tag brackets", () => {
@@ -302,7 +305,7 @@ describe("later requests to a page already reported for web file transfer", () =
   });
 
   it("leaves the summary row of the burst as it was", () => {
-    expect(alerts([...burst, loot(LATER)])).toEqual(alerts(burst));
+    expect(withoutFileHash(alerts([...burst, loot(LATER)]))).toEqual(withoutFileHash(alerts(burst)));
   });
 
   it.each([

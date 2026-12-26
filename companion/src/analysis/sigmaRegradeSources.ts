@@ -23,6 +23,7 @@ import { parseAppGateway } from "./appGatewayImport.js";
 import { readCloudRecords } from "./cloudRecords.js";
 import { fileIsGzip, openCloudRecordStream } from "./cloudStreamReader.js";
 import { CLOUD_STREAM_MIN_BYTES } from "./cloudStreamLimits.js";
+import { dropReadLimitsFromEnv, isOversize } from "./dropScan.js";
 import { stat } from "node:fs/promises";
 import type { SigmaGradingSnapshot } from "./sigmaImportGrade.js";
 import type { ForensicEvent } from "./stateTypes.js";
@@ -69,8 +70,9 @@ export function storedFileOf(
 /**
  * True when a row carries the hash of the text it was parsed from and the stored file's text hash
  * (`sourceArtifactHash` of its decoded, decompressed text — taken once per file by the caller) is
- * not it. Every cloud import's rows carry the hash: whole-file CloudTrail, M365 and Cloud Activity
- * (#2353) and every streamed cloud import (#2337); web log rows are paired by stored file name alone.
+ * not it. Every import the re-grade reads puts the hash on its rows: whole-file CloudTrail, M365 and
+ * Cloud Activity (#2353), every streamed cloud import (#2337), web access logs and App Gateway logs
+ * (#4228). A row imported before its importer did so carries none and is paired by file name alone.
  */
 export function storedFileChanged(e: Pick<ForensicEvent, "canonical">, textHash: string): boolean {
   const hash = e.canonical?.evidence?.sourceArtifactHash;
@@ -97,19 +99,17 @@ export function reparseForRegrade(
 }
 
 /**
- * True when the rows were imported by the whole-file reader: none carries the artifact hash every
- * streamed import stamps on its forensic rows (#2337), and the stored file could not have streamed —
- * plain text below CLOUD_STREAM_MIN_BYTES (routes/importCloudStream.ts streamsCloudImport). A
- * streamed import whose rows are all Info/Low carries no hash either, so the file test is what
- * settles it; anything else is treated as possibly streamed.
+ * True when the stored cloud file was imported by the whole-file reader. The file decides, never the
+ * rows: both readers put the file's hash on them (#4228). A file streams when it is gzip, when it is
+ * CLOUD_STREAM_MIN_BYTES or larger (routes/importCloudStream.ts streamsCloudImport), or when it came
+ * through the drop folder and is over the drop cap (composition/dropStreamed.ts). The cap is read as
+ * it is set now, not as it was at the import. Anything else is treated as possibly streamed.
  */
-export async function importedWholeFile(
-  path: string,
-  rows: readonly Pick<ForensicEvent, "canonical">[],
-): Promise<boolean> {
-  if (rows.some((e) => e.canonical?.evidence?.sourceArtifactHash)) return false;
+export async function importedWholeFile(path: string): Promise<boolean> {
   try {
-    return (await stat(path)).size < CLOUD_STREAM_MIN_BYTES && !(await fileIsGzip(path));
+    const { size } = await stat(path);
+    if (size >= CLOUD_STREAM_MIN_BYTES || isOversize(size, dropReadLimitsFromEnv().maxBytes)) return false;
+    return !(await fileIsGzip(path));
   } catch {
     return false;
   }

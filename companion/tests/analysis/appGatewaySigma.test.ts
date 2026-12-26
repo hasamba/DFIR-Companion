@@ -30,11 +30,12 @@ const golden = JSON.parse(
 
 /**
  * The output without the #3718 join blocks: `agwAccess` on access rows, and the WAF rows' envelope
- * (new in #3718, it carries only `agwWaf`). Everything else must stay as recorded at master.
+ * (new in #3718, it carries only `agwWaf`), and without the source file's hash (new in #4228).
+ * Everything else must stay as recorded at master.
  */
 function withoutJoinBlocks(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value), (key, v: unknown) => {
-    if (key === "agwAccess") return undefined;
+    if (key === "agwAccess" || key === "sourceArtifactHash") return undefined;
     const c = (v as { canonical?: { producer?: { importer?: string } } } | null)?.canonical;
     if (c?.producer?.importer === "azure-app-gateway-waf") {
       const { canonical: _c, ...rest } = v as Record<string, unknown>;
@@ -63,7 +64,7 @@ describe("App Gateway without a Sigma snapshot (#3719 AC 5)", () => {
       aggregated: pick(parseAppGateway(text)),
       streamed: { mapped: streamed.mapped, rowRecords: streamed.rowRecords, iocs: streamed.iocs },
     };
-    // #3718 AC 3: the in-upload output is unchanged apart from the new join blocks.
+    // #3718 AC 3, #4228: the in-upload output is unchanged apart from the join blocks and the file hash.
     expect(JSON.stringify(withoutJoinBlocks(now))).toBe(JSON.stringify(golden));
   });
 });

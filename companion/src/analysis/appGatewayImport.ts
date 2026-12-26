@@ -54,6 +54,7 @@ import {
 } from "./appGatewayRecord.js";
 import { agwJoinKey, createAgwJoinLearner, TXN_MAX, type AgwFacts, type AgwJoin } from "./appGatewayJoin.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import { withSourceArtifactHash } from "./canonicalArtifactHash.js";
 import { createAgwFold } from "./appGatewayFold.js";
 import { agwBlockIds } from "./appGatewayAccess.js";
 import { AGW_ACCESS_SOURCE, clientTarget, mapAgwAccess } from "./appGatewayAccess.js";
@@ -338,7 +339,7 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
   });
   const stamped = fold.stamp(aggregated.events, join);
   const represented = aggregated.events.reduce((n, e) => n + (e.count ?? 1), 0);
-  return {
+  const result = {
     ...common,
     unchecked: stamped.unchecked,
     events: [...stamped.events, ...transferEvents(transfers, opts)],
@@ -347,6 +348,7 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
     groups: aggregated.groups,
     format,
   };
+  return withSourceArtifactHash(result, text); // the streamed import passes no text (#4228)
 }
 
 /**

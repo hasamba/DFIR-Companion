@@ -88,6 +88,7 @@ import {
 } from "./webRecordFields.js";
 import { isIP } from "node:net";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import { withSourceArtifactHash } from "./canonicalArtifactHash.js";
 import { isRealUtcTime } from "./bsdTime.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
@@ -753,11 +754,8 @@ function finishAccessLog(
 // Pure, no AI.
 export function parseCombinedLog(text: string, opts: CombinedLogImportOptions = {}): CombinedLogParseResult {
   const read = readAccessLog(text, opts);
-  return finishAccessLog(
-    read,
-    read.lines.map((from) => ({ from, event: from.event })),
-    opts,
-  );
+  const kept = read.lines.map((from) => ({ from, event: from.event }));
+  return withSourceArtifactHash(finishAccessLog(read, kept, opts), text);
 }
 
 /**
@@ -782,10 +780,6 @@ export async function parseCombinedLogGated(
       return r.event;
     },
   );
-  return finishAccessLog(
-    read,
-    rows.map((event, i) => ({ from: order[i], event })),
-    opts,
-    opts.recordLedger?.provenance,
-  );
+  const kept = rows.map((event, i) => ({ from: order[i], event }));
+  return withSourceArtifactHash(finishAccessLog(read, kept, opts, opts.recordLedger?.provenance), text);
 }

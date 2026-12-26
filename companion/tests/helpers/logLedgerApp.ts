@@ -27,7 +27,9 @@ export interface LogLedgerApp {
   importLock: ImportLock;
 }
 
-export async function logLedgerApp(): Promise<LogLedgerApp & { signIns: AuthObservationStore }> {
+export async function logLedgerApp(): Promise<
+  LogLedgerApp & { signIns: AuthObservationStore; cases: CaseStore }
+> {
   const root = await mkdtemp(join(tmpdir(), "dfir-logledger-"));
   const cases = new CaseStore(root);
   const stateStore = new StateStore(cases);
@@ -49,7 +51,7 @@ export async function logLedgerApp(): Promise<LogLedgerApp & { signIns: AuthObse
     importLock,
   });
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
-  return { app, stateStore, superTimelineStore, records, importLock, signIns };
+  return { app, stateStore, superTimelineStore, records, importLock, signIns, cases };
 }
 
 /** The import note of the import whose stored name ends with `filename`, once it has merged. */

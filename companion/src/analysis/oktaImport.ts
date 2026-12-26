@@ -1,5 +1,6 @@
 import type { Severity } from "./stateTypes.js";
 import { createCanonicalEvent, type CanonicalEventEnvelope } from "./canonicalEvent.js";
+import { withSourceArtifactHash } from "./canonicalArtifactHash.js";
 import {
   extractRecords,
   aggregateEvents,
@@ -315,7 +316,7 @@ export function parseOktaSystemLog(input: string, opts: OktaImportOptions = {}):
   if (total === 0) return EMPTY;
   const iocSink = new Map<string, SiemIoc>();
   const mapped = records.map((record) => mapEvent(record, iocSink, opts.debug));
-  return finishOkta(total, mapped, iocSink, opts);
+  return withSourceArtifactHash(finishOkta(total, mapped, iocSink, opts), input);
 }
 
 /**
@@ -338,5 +339,6 @@ export async function parseOktaSystemLogGated(
     ({ rec }) => identify(rec, oktaRecordId(rec), text(getCI(rec, "published"))),
     (record) => mapEvent(record, iocSink, opts.debug),
   );
-  return finishOkta(total, rows, iocSink, opts, duplicates, opts.recordLedger.provenance);
+  const result = finishOkta(total, rows, iocSink, opts, duplicates, opts.recordLedger.provenance);
+  return withSourceArtifactHash(result, input);
 }

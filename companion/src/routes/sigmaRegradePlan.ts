@@ -127,7 +127,7 @@ async function fileInput(
   // unless the import read the file whole, with the reader the re-parse uses (#3719 review F2).
   if (RECORD_NUMBERED_IMPORTERS.has(g.importer)) {
     const path = join(dir, file);
-    if (!(await importedWholeFile(path, rows)) && !(await sameRecordNumbering(path, read.text)))
+    if (!(await importedWholeFile(path)) && !(await sameRecordNumbering(path, read.text)))
       return { ...base, reparsed: { skipped: "file-unreadable" } };
   }
   return { ...base, reparsed: reparseForRegrade(g.importer, read.text, deps.snapshot) };

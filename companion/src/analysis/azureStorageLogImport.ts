@@ -30,6 +30,7 @@
 
 import type { Severity } from "./stateTypes.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import { withSourceArtifactHash } from "./canonicalArtifactHash.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import {
   extractRecords,
@@ -285,7 +286,7 @@ export function parseAzureStorageLog(
     groups.add(rec);
     return mapAzureStorageLogRecord(rec, sink, index, opts.debug) ?? [];
   });
-  return finishAzureStorageLog(records.length, mapped, sink, groups, opts);
+  return withSourceArtifactHash(finishAzureStorageLog(records.length, mapped, sink, groups, opts), text);
 }
 
 function finishAzureStorageLog(
@@ -347,7 +348,7 @@ export async function parseAzureStorageLogGated(
       return mapAzureStorageLogRecord(rec, sink, index, opts.debug);
     },
   );
-  return finishAzureStorageLog(
+  const result = finishAzureStorageLog(
     records.length,
     rows,
     sink,
@@ -356,6 +357,7 @@ export async function parseAzureStorageLogGated(
     duplicates,
     opts.recordLedger.provenance,
   );
+  return withSourceArtifactHash(result, text);
 }
 
 /** One import's record identifier (a normalized record → the ledger identity the whole-file path uses). */

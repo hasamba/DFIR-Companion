@@ -16,6 +16,7 @@ import {
 } from "./siemImport.js";
 import { capEvents, createEventAggregator } from "./eventAggregate.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import { stampSourceArtifactHash } from "./canonicalArtifactHash.js";
 import { parseEvtxXml } from "./evtxXmlImport.js";
 import { parseAuditdLog } from "./auditdImport.js";
 import { withCallerRows } from "./signInCallerRows.js";
@@ -334,7 +335,9 @@ export function parseSentinelLinux(input: string, opts: SentinelLinuxImportOptio
 
   const host = dominantHost(b.hosts);
   // Each part was capped alone; re-cap the merged list so the result honours maxEvents (#2108).
-  const events = finalize(capEvents([...parts.flatMap((p) => p.events), ...agg.events], capN), host);
+  const merged = finalize(capEvents([...parts.flatMap((p) => p.events), ...agg.events], capN), host);
+  // The parts hashed the text rebuilt for them, which is no file in the case: name the export (#4228).
+  const events = stampSourceArtifactHash(merged, input);
   // The parts recorded their own cuts; this is what the merged list and the VMConnection rows lost.
   const offered = parts.reduce((n, p) => n + p.events.length, agg.groups);
   opts.debug?.omitted("over_event_cap", offered - events.length);

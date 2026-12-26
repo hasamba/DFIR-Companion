@@ -21,6 +21,7 @@ import { markSshBruteForce, type SshAuthEvent } from "./sshBruteForce.js";
 import { throwIfImportAborted } from "./siemBuildProgress.js";
 import { HELD_SIGN_INS_MAX, withCallerRows } from "./signInCallerRows.js";
 import { mapSyslogLine } from "./syslogImport.js";
+import { withSourceArtifactHash } from "./canonicalArtifactHash.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { createLineGate, stampLineRow } from "./lineRecordGate.js";
 import type { CloudRecordIdentity } from "./cloudRecordIdentity.js";
@@ -212,7 +213,7 @@ export function feedLines(text: string, acc: FirewallAccumulator): SiemParseResu
     acc.line(text.slice(cursor, end));
     cursor = end + 1;
   }
-  return acc.finish();
+  return withSourceArtifactHash(acc.finish(), text);
 }
 
 const CHUNK_LINES = 5000;
@@ -244,5 +245,5 @@ export async function feedLinesProgress(
   await acc.drain();
   await onProgress?.(scanned, scanned);
   throwIfImportAborted(signal);
-  return acc.finish();
+  return withSourceArtifactHash(acc.finish(), text);
 }

@@ -54,6 +54,7 @@
 
 import type { Severity } from "./stateTypes.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import { stampSourceArtifactHash } from "./canonicalArtifactHash.js";
 import { boundedAggKey, boundedTextTo, stripNoteBrackets } from "./aggKey.js";
 import { flowTransfer } from "./transferVolume.js";
 import { isInternalIpv4 } from "./internalIp.js";
@@ -409,7 +410,7 @@ export function parseGcpFlowLog(text: string, opts: GcpFlowLogImportOptions = {}
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
 
   return {
-    events,
+    events: stampSourceArtifactHash(events, text),
     iocs: [...sink.values()].slice(0, opts.maxIocs ?? 5000),
     total: records.length,
     kept: events.length,
