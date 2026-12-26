@@ -1,4 +1,9 @@
-import { isRuleFindingReason } from "../../src/analysis/ruleFindingReasons.js";
+import {
+  SCRIPT_COMMAND_FINDING_REASON,
+  SCRIPT_COMMAND_PIPELINE_FINDING_REASON,
+  isRuleFindingReason,
+} from "../../src/analysis/ruleFindingReasons.js";
+import { parseSiemExport } from "../../src/analysis/siemImport.js";
 import { describe, it, expect } from "vitest";
 import { backfillScriptCommandFindings } from "../../src/analysis/scriptBlockCommandFindings.js";
 import {
@@ -371,5 +376,141 @@ describe("backfillScriptCommandFindings", () => {
   it("mints an id only a deterministic pass may write", () => {
     const s = state([ev({})]);
     expect(isDeterministicFindingId(backfillScriptCommandFindings(s, all(s), ts).findings[0].id)).toBe(true);
+  });
+});
+
+// #4279: a 4103/800 record shows that a pipeline ran, which script text alone does not.
+describe("the finding's wording by kind of record", () => {
+  const PWSH = "Microsoft-Windows-PowerShell/Operational";
+  const OLD = "Windows PowerShell";
+  // Cmdlets, so that every record shape yields the same literal commands and the rows group.
+  const COMMAND = "Get-ADTrust; Get-ADGroupMember;";
+  const CONTEXT =
+    "\tDetailSequence=1\r\n\tDetailTotal=1\r\n\r\n\tUserId=CORP\\demo-a\r\n\tHostName=ConsoleHost";
+
+  const row = (channel: string, eventId: number, data: object, id: string): ForensicEvent => {
+    const [e] = parseSiemExport(
+      JSON.stringify([
+        {
+          event_id: eventId,
+          channel,
+          computer_name: "ws07.example.com",
+          "@timestamp": "2026-09-22T08:33:05Z",
+          event_data: data,
+        },
+      ]),
+    ).events;
+    return { ...(e as unknown as ForensicEvent), id, relatedFindingIds: [] };
+  };
+  const invoked = (id = "i1") =>
+    row(
+      OLD,
+      800,
+      { param1: COMMAND, param2: CONTEXT, param3: `CommandInvocation(nltest): "${COMMAND}"` },
+      id,
+    );
+  const untaken = (id = "u1") =>
+    row(
+      OLD,
+      800,
+      {
+        param1: `if ($false) { ${COMMAND} }; Get-Date`,
+        param2: CONTEXT,
+        param3: 'CommandInvocation(Get-Date): "Get-Date"',
+      },
+      id,
+    );
+  const argument = (id = "g1") =>
+    row(
+      PWSH,
+      4103,
+      {
+        Payload: `CommandInvocation(Write-Output): "Write-Output"\r\nParameterBinding(Write-Output): name="InputObject"; value="${COMMAND}"`,
+        ContextInfo: CONTEXT,
+      },
+      id,
+    );
+  const block = (id: string, text = COMMAND) => row(PWSH, 4104, { ScriptBlockText: text }, id);
+
+  const mint = (...events: ForensicEvent[]): Finding => {
+    const s = state(events);
+    const next = backfillScriptCommandFindings(s, all(s), ts);
+    expect(next.findings).toHaveLength(1);
+    return next.findings[0];
+  };
+
+  const scriptOnly = (views = "", status = "") =>
+    "A logged PowerShell script record on ws07.example.com contains discovery and credential-access " +
+    "commands that no other finding in this case accounts for: Get-ADTrust; Get-ADGroupMember. " +
+    "A script-block record is the COMPILED TEXT of a script — a function body, a string array, a branch " +
+    "that may never have run — so this is evidence the commands were present, not that they executed." +
+    `${status}${views} Corroborate against process creations, 4688/Sysmon EID 1, and the artifacts each ` +
+    "command would leave before reporting any of them as performed.";
+
+  const plain = (id: string, extra = "") =>
+    ev({ id, message: `Creating Scriptblock text (1 of 1):\n${COMMAND}${extra}` });
+
+  it("keeps the wording for script-block rows byte for byte", () => {
+    const one = mint(plain("a1"));
+    expect(one.description).toBe(scriptOnly());
+    expect(one.confidenceReason).toBe(SCRIPT_COMMAND_FINDING_REASON);
+    expect(mint(plain("a1"), plain("a2")).description).toBe(
+      scriptOnly(" The same script content was reported by 2 rows."),
+    );
+    expect(mint(plain("a1", "\nexecuted=$false")).description).toBe(
+      scriptOnly(
+        "",
+        " The script's own text records: executed=$false — read those before treating any of this as an action that completed.",
+      ),
+    );
+  });
+
+  it("does not read a pipeline head quoted by script text as a pipeline record", () => {
+    const quoted = block("q1", `${COMMAND} # Windows PowerShell x (EID 800) (EID 4103)`);
+    const f = mint(quoted);
+    expect(f.description).toContain("A script-block record is the COMPILED TEXT");
+    expect(f.confidenceReason).toBe(SCRIPT_COMMAND_FINDING_REASON);
+  });
+
+  it.each([
+    ["800 invoked", invoked],
+    ["800 untaken branch", untaken],
+    ["4103 argument", argument],
+  ])("says what a pipeline record shows: %s", (_label, make) => {
+    const f = mint(make());
+    expect(f.title).toBe(
+      "Discovery and credential-access commands present in logged PowerShell script content on ws07.example.com",
+    );
+    expect(f.description).toContain("A logged PowerShell pipeline record");
+    expect(f.description).toContain("A command the record lists as CommandInvocation was invoked.");
+    expect(f.description).toContain("may not have run");
+    expect(f.description).not.toMatch(/script-block record|may never have run|these commands ran/i);
+    expect(f.confidenceReason).toBe(SCRIPT_COMMAND_PIPELINE_FINDING_REASON);
+    expect(isRuleFindingReason(f.confidenceReason)).toBe(true);
+  });
+
+  it("never states from the record kind that the matched command ran", () => {
+    // The account aside: the 4103 row here records none.
+    const text = (e: ForensicEvent) => mint(e).description.replace(/ by account \S+/, "");
+    expect(text(untaken())).toBe(text(invoked()));
+    expect(text(argument())).toBe(text(invoked()));
+  });
+
+  it.each([
+    ["pipeline row first", "a1", "b1"],
+    ["script row first", "b1", "a1"],
+  ])("says both for a mixed group, %s", (_label, pipelineId, blockId) => {
+    const f = mint(invoked(pipelineId), block(blockId));
+    expect(f.description).toContain("1 of the 2 rows is a pipeline record (event 4103 or 800).");
+    expect(f.description).toContain("A command such a record lists as CommandInvocation was invoked.");
+    expect(f.description).toContain("The other row is not read as a pipeline record");
+    expect(f.description).toContain("not that they executed");
+    expect(f.confidenceReason).toBe(SCRIPT_COMMAND_PIPELINE_FINDING_REASON);
+  });
+
+  it("counts several rows of each kind", () => {
+    const f = mint(invoked("a1"), untaken("a2"), block("b1"), block("b2"), block("b3"));
+    expect(f.description).toContain("2 of the 5 rows are pipeline records");
+    expect(f.description).toContain("The other 3 rows are not read as pipeline records");
   });
 });
