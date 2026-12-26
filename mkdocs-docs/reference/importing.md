@@ -309,8 +309,17 @@ import adds only the records the case does not already have, and its import resu
 - **osquery shell history rows stand at the time the command was typed**, when the shell kept that time. Rows
   without it, and rows that say a line was removed from the history, stand at the time of the query. These rows
   get the grade the same line gets from a shell history file, so a read of `/etc/shadow` is **High**. Commands in
-  process, crontab and container rows do not get this extra grading, because it would also raise the system's
+  process, crontab and container rows do not get the history grading, because it would also raise the system's
   own jobs. For a log imported before this release, use a new case.
+- **A remote shell in an osquery command row is High** (T1059.004), in process, crontab, container and history
+  rows alike: `bash -i` sent to `/dev/tcp`, `nc` or `ncat` that runs a shell, `socat`, a named pipe, and Python or
+  Perl forms. A port health check that only opens `/dev/tcp` is not raised. A process events row has no
+  redirection in its arguments, so a redirect typed at a prompt shows only `bash -i` there.
+- **osquery event and sign-in rows stand at their own time**: `process_events`, `socket_events`, `user_events` and
+  `process_file_events` rows (they have `time` and `auid` or `uptime`), and `last` and `logged_in_users` rows
+  (`time`, `tty` and a user name, and no command line). A sign-in row shows the user, terminal and remote address.
+  A query that selects only a few columns stays at the query time, as do rows marked removed. For a log imported
+  before this release, use a new case.
 - **Two long shell history commands that differ only near the end are two rows**, each with its own grade. A row
   longer than 600 characters ends in a short mark, and the row's details show the full command. If a history file
   with such commands was imported before this release, use a new case.

@@ -12,12 +12,15 @@
 // the shared tradecraft grader (process_events / process rows carry `cmdline`). Each row's structured
 // columns become IOCs (path/hash → file/hash, remote address → ip, cmdline → scraped indicators) and
 // the query's own `unixTime` is the event time. A shell history row is a line somebody typed: it is
-// graded like a history file and uses its own time when the shell kept one (#4242). Tagged osquery.
+// graded like a history file and uses its own time when the shell kept one (#4242). An audit event row
+// and a sign-in row use their own time too, and a remote shell is High in every command row (#4262).
+// Tagged osquery.
 
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { foldRunNumbers } from "./auditCommandRules.js";
 import { withLoggedSecret } from "./loggedSecrets.js";
 import { epochToIso, shellHistoryGrade } from "./bashHistoryImport.js";
+import { isRemoteShell } from "./linuxPayload.js";
 import type { LabelAddress } from "./canonicalLabelAddresses.js";
 import type { Severity } from "./stateTypes.js";
 import {
@@ -94,6 +97,8 @@ const SUMMARY_KEYS = [
   "key",
   "value",
 ];
+// A sign-in row is told apart by who, on which terminal and from where.
+const SIGN_IN_KEYS = ["username", "user", "tty", "host", "pid"];
 
 // `onKey` hears which key supplied the time (#1736) — the key name, never the value.
 function timeOf(rec: Row, onKey?: (key: string) => void): string {
@@ -133,19 +138,38 @@ function foldColumn(key: string, value: string): string {
   return RUN_NUMBER_KEYS.has(key) ? foldRunNumbers(value) : value;
 }
 
-// A shell history row's `time`: an epoch, or 0 when the shell kept none.
-const TYPED_TIME_RE = /^(?:0|\d{9,13})$/;
+// A row's own `time`: an epoch, or 0 when a shell kept none.
+const EPOCH_RE = /^(?:0|\d{9,13})$/;
 
 /** True for a row whose `command` was typed. The columns decide: the operator chooses the query name. */
 function isTypedLine(cols: Row): boolean {
   if (firstCol(cols, CMD_KEYS) || !firstCol(cols, ["command"])) return false;
-  return firstCol(cols, ["history_file"]) !== "" || TYPED_TIME_RE.test(firstCol(cols, ["time"]));
+  return firstCol(cols, ["history_file"]) !== "" || EPOCH_RE.test(firstCol(cols, ["time"]));
 }
 
-/** When the line was typed, else the query time. A removed row says when the line left the file. */
-function typedTime(cols: Row, action: string, queryTime: string): string {
+// The two checks below ask whether a column is there, not what it holds: a logout entry has no name,
+// and one query must not split its rows between two clocks.
+const hasColumn = (cols: Row, keys: string[]): boolean => keys.some((k) => getCI(cols, k) !== undefined);
+
+/** A row of an audit event table (process_events, socket_events, user_events, process_file_events). */
+function isAuditEvent(cols: Row): boolean {
+  return hasColumn(cols, ["time"]) && hasColumn(cols, ["auid", "uptime"]);
+}
+
+/** A row of `last` or `logged_in_users`. Joined with a command line, `time` is not the process start. */
+function isSignIn(cols: Row): boolean {
+  return (
+    hasColumn(cols, ["time"]) &&
+    hasColumn(cols, ["tty"]) &&
+    hasColumn(cols, ["username", "user"]) &&
+    !hasColumn(cols, CMD_KEYS)
+  );
+}
+
+/** The row's own time, else the query time. A removed row says when the entry left the table. */
+function ownTime(cols: Row, action: string, queryTime: string): string {
   const time = firstCol(cols, ["time"]);
-  if (action === "removed" || time === "0" || !TYPED_TIME_RE.test(time)) return queryTime;
+  if (action === "removed" || time === "0" || !EPOCH_RE.test(time)) return queryTime;
   const own = epochToIso(time);
   return !own || Date.parse(own) > Date.parse(queryTime) ? queryTime : own;
 }
@@ -166,6 +190,7 @@ function mapRow(
   const cmd = recorded || firstCol(cols, ["command"]);
   const image = path || baseName(recorded.split(/\s+/)[0] || "");
   const typed = isTypedLine(cols);
+  const signIn = isSignIn(cols);
 
   let severity: Severity = "Info";
   const mitre: string[] = [];
@@ -187,6 +212,10 @@ function mapRow(
       const grade = shellHistoryGrade(cmd);
       severity = worst(severity, grade.severity);
       for (const t of grade.mitre) if (!mitre.includes(t)) mitre.push(t);
+    }
+    if (isRemoteShell(cmd)) {
+      severity = worst(severity, "High");
+      for (const t of ["T1059.004", "T1071"]) if (!mitre.includes(t)) mitre.push(t);
     }
     textIocs(cmd, sink);
   }
@@ -218,7 +247,7 @@ function mapRow(
   // ignored (#4194). The whole value is compared, and the shown text of a long one ends in its digest:
   // correlation joins two rows of one time and host that read the same (#4216).
   const keyParts: string[] = [];
-  for (const k of SUMMARY_KEYS) {
+  for (const k of signIn ? SIGN_IN_KEYS : SUMMARY_KEYS) {
     const v = str(getCI(cols, k)).trim();
     if (v && v !== "-") {
       const whole = oneLine(v);
@@ -233,7 +262,7 @@ function mapRow(
   description = description.slice(0, 600);
 
   const row: MappedEvent = {
-    timestamp: typed ? typedTime(cols, action, ts) : ts,
+    timestamp: typed || signIn || isAuditEvent(cols) ? ownTime(cols, action, ts) : ts,
     description,
     severity,
     mitre,

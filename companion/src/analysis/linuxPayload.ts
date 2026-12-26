@@ -68,6 +68,48 @@ const REVERSE_SHELL_RES: RegExp[] = [
   /\bperl\s+-e\b[^\n]{0,300}\bsocket\b[^\n]{0,300}\bexec\b/i,
 ];
 
+const SHELL_NAME = String.raw`(?:ba|z|k|da|a)?sh`;
+const SHELL_ARG = String.raw`(?:\/(?:usr\/)?bin\/)?` + SHELL_NAME;
+
+/**
+ * A shell handed to a remote address (#4262). Narrower than REVERSE_SHELL_RES on purpose: that list
+ * also matches port health checks, so each form here needs both the shell and the connection.
+ */
+const REMOTE_SHELL_RES: RegExp[] = [
+  // bash -i >& /dev/tcp/host/port
+  new RegExp(
+    String.raw`\b${SHELL_NAME}\s+(?:-[a-z]+\s+)*-[a-z]*i[a-z]*\b[^\n;|]{0,200}(?:>&|&>|<>|>)\s*\/dev\/(?:tcp|udp)\/[^\s/]+\/\d+`,
+    "i",
+  ),
+  // exec 196<>/dev/tcp/host/port; sh <&196
+  new RegExp(
+    String.raw`\bexec\s+(\d{1,3})<>\s*\/dev\/(?:tcp|udp)\/[^\n]{0,200}\b${SHELL_NAME}\b(?:\s+-[a-z]+)*\s*<&\1\b`,
+    "i",
+  ),
+  // nc -e /bin/sh, ncat --exec /bin/bash
+  new RegExp(
+    String.raw`\bn(?:c|cat|etcat)\b[^\n;|&]{0,200}\s(?:-[a-z]*[ec]|--exec|--sh-exec|--lua-exec)[\s=]+["']?${SHELL_ARG}\b`,
+    "i",
+  ),
+  // socat tcp:host:port exec:bash
+  new RegExp(
+    String.raw`\bsocat\b(?=[^\n;|]{0,300}\b(?:tcp[46]?(?:-connect)?|udp[46]?(?:-connect)?|openssl(?:-connect)?):)[^\n;|]{0,300}\b(?:exec|system):\s*["']?${SHELL_ARG}\b`,
+    "i",
+  ),
+  new RegExp(
+    String.raw`\bmkfifo\b[^\n]{0,200}\b${SHELL_NAME}\s+-i\b[^\n]{0,200}\|\s*(?:n(?:c|cat)|openssl\s+s_client)\b`,
+    "i",
+  ),
+  /\bpython[\d.]*\s+-c\b[^\n]{0,300}\bsocket\b[^\n]{0,300}\b(?:dup2|pty\.spawn)\b/i,
+  /\bperl\s+-e\b[^\n]{0,300}\bsocket\b[^\n]{0,300}\bexec\b/i,
+];
+
+/** True when the command hands a shell to a remote address. Reads at most MAX_COMMAND characters. */
+export function isRemoteShell(command: string): boolean {
+  const cmd = command.slice(0, MAX_COMMAND);
+  return REMOTE_SHELL_RES.some((re) => re.test(cmd));
+}
+
 const ENCODED_RES: RegExp[] = [
   /\bbase64\s+(?:-d|--decode|-D)\b[^\n]{0,200}\|\s*(?:sudo\s+)?(?:\/[\w./-]*\/)?(?:(?:ba|z|k|da|a)?sh|python[\d.]*|perl)\b/i,
   /\b(?:ba|z|k|da|a)?sh\s+-c\s*["']?\$\(\s*(?:echo|printf)\b[^\n]{0,300}base64\s+(?:-d|--decode)/i,
