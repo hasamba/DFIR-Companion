@@ -86,7 +86,7 @@ import {
 } from "./securityRegistryWrite.js";
 import { isPsPolicyTestFile } from "./psPolicyTestFile.js";
 import { powerShellCanonicalParts } from "./psSession.js";
-import { markUploadProbes } from "./uploadProbeBurst.js";
+import { addUploadsPassed, markUploadProbes } from "./uploadFilterPassed.js";
 // Re-exported for the sibling importers, which already source their shared helpers
 // (aggregateEvents / addIoc / cleanIp) from this module. `hasPlausibleTld` now lives in
 // textDomains.ts; bashHistoryImport keeps importing it from here.
@@ -1425,7 +1425,7 @@ export function buildSiemResult(
   tally.flush({ total, kept: events.length, groups, dropped: Math.max(0, total - represented) });
   const clockDisputed = clock.summary();
   return {
-    events: withBursts(finalEvents, burst, opts),
+    events: addUploadsPassed(withBursts(finalEvents, burst, opts), records, mapped, opts), // #4158
     iocs: [...iocSink.values()].slice(0, maxIocs),
     total,
     kept: events.length,

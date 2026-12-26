@@ -19,7 +19,7 @@ export const UPLOAD_PROBE_MIN = 3;
 export const UPLOAD_PROBE_WINDOW_MS = 60_000;
 
 const REJECT_WORD_RE = /\b(?:rejected|reject|blocked|block|denied|deny|refused|disallowed|quarantined)\b/i;
-const REJECTED_RE = /^(?:rejected|reject|blocked|block|denied|deny|refused|disallowed|quarantined)$/i;
+export const REJECTED_RE = /^(?:rejected|reject|blocked|block|denied|deny|refused|disallowed|quarantined)$/i;
 const DECISION_KEY_RE = /^(?:decision|result|outcome|verdict|status|action|upload_?status)$/i;
 const FILE_KEY_RE =
   /^(?:file_?name|uploaded_?file(?:_?name)?|original_?(?:file_?)?name|upload_?(?:file_?)?name|file)$/i;
@@ -70,6 +70,26 @@ export function isExecutableUpload(fileName: string): boolean {
   const base = unquote(fileName).split(/[\\/]/).pop() ?? "";
   const parts = base.toLowerCase().split(".").slice(1);
   return parts.some((p) => EXECUTABLE_EXT.has(p));
+}
+
+export interface UploadRecord {
+  decision: string;
+  file: string;
+  client: string;
+}
+
+/** One record of an application's own upload log, read by shape; null for anything else. */
+export function uploadRecord(rec: Row): UploadRecord | null {
+  // The cheap look first: most records of a large export never say "upload".
+  const saysUpload = Object.entries(rec).some(
+    ([k, v]) => /upload/i.test(k) || (typeof v === "string" && /upload/i.test(v)),
+  );
+  if (!saysUpload) return null;
+  const f = fields(rec);
+  const decision = unquote(firstOf(f, DECISION_KEY_RE));
+  const file = unquote(firstOf(f, FILE_KEY_RE));
+  const client = clientOf(firstOf(f, XFF_KEY_RE) || firstOf(f, CLIENT_KEY_RE));
+  return decision && file && client ? { decision, file, client } : null;
 }
 
 interface Probe {

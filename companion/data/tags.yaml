@@ -599,6 +599,36 @@ web_server_script_write_defender:
   severity: High
   view: 'Webshell writes'
 
+# The same writer creating a file the server runs or reads as configuration (#4158): web.config can turn
+# an upload folder into one that runs scripts, or hold the script itself; .asa, .asax, .ascx, .cshtml,
+# .svc, .soap and .rem are compiled or run by the server. Medium, not High: a CMS or a deploy tool that
+# runs INSIDE the IIS worker writes web.config during an install, an upgrade or a settings change. Only
+# the exact name web.config counts, no other .config file, and never IIS's or ASP.NET's scratch folders.
+web_server_config_write:
+  description: IIS worker (w3wp.exe) writing a configuration or server-run file under a web root
+  all:
+    - { field: path, regex: '(?:[\\/](?:inetpub|wwwroot)[\\/]|[\\/]httpproxy[\\/](?:owa|ecp)[\\/]|[\\/]clientaccess[\\/]ecp[\\/])(?:[^\n]*[\\/])?(?:web\.config|[^\\/\n]+\.(?:asa|asax|ascx|cshtml|svc|soap|rem))$', flags: 'i' }
+    - { field: description, regex: '\(EID 11\) - Image=[^\n]*?[\\/]w3wp\.exe - TargetFilename=', flags: 'i' }
+  none:
+    - { field: path, regex: '[\\/]inetpub[\\/]temp[\\/]|[\\/]Temporary ASP\.NET Files[\\/]', flags: 'i' }
+  tags: ['webshell-write', 'persistence']
+  mitre: ['T1505.003']
+  severity: Medium
+  view: 'Webshell writes'
+
+web_server_config_write_defender:
+  description: IIS worker (w3wp.exe) writing a configuration or server-run file under a web root (Defender XDR)
+  all:
+    - { field: path, regex: '(?:[\\/](?:inetpub|wwwroot)[\\/]|[\\/]httpproxy[\\/](?:owa|ecp)[\\/]|[\\/]clientaccess[\\/]ecp[\\/])(?:[^\n]*[\\/])?(?:web\.config|[^\\/\n]+\.(?:asa|asax|ascx|cshtml|svc|soap|rem))$', flags: 'i' }
+    - { field: description, regex: '^FileCreated on ', flags: 'i' }
+    - { field: processName, regex: '(?:^|[\\/])w3wp\.exe$', flags: 'i' }
+  none:
+    - { field: path, regex: '[\\/]inetpub[\\/]temp[\\/]|[\\/]Temporary ASP\.NET Files[\\/]', flags: 'i' }
+  tags: ['webshell-write', 'persistence']
+  mitre: ['T1505.003']
+  severity: Medium
+  view: 'Webshell writes'
+
 # Any other create of a server-side script under a web root — a USN FileCreate names no writer, and
 # a person, a deploy tool, a .war deploy or a CMS update writes pages too. Medium: in the forensic
 # timeline as a lead, not an anchor; a deploy burst is dismissed once through the FP workflow. IIS's

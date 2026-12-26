@@ -75,12 +75,47 @@ describe("bundled data/tags.yaml — webshell writes", () => {
     [W3WP, "C:\\inetpub\\wwwroot\\aspnet_client\\system_web\\cmd.aspx"],
     [W3WP, "C:\\Program Files\\Microsoft\\Exchange Server\\V15\\FrontEnd\\HttpProxy\\owa\\auth\\x.aspx"],
     [W3WP, "D:\\sites\\shop\\wwwroot\\upload\\img.ashx"],
+    [W3WP, "C:\\inetpub\\shop\\img.asmx"],
   ]) {
     it(`grades the web server writing ${target.split("\\").pop()} High`, () => {
       const r = sysmonWrite(image, target);
       expect(r.ruleIds).toContain(WRITE_BY_SERVER);
       expect(r.severity).toBe("High");
       expect(r.mitre).toContain("T1505.003");
+    });
+  }
+
+  // #4158: a configuration or server-run file the IIS worker writes. Medium: a CMS or a deploy tool that
+  // runs inside the worker writes web.config too.
+  for (const file of [
+    "web.config",
+    "global.asa",
+    "Global.asax",
+    "a.ascx",
+    "a.cshtml",
+    "a.svc",
+    "a.soap",
+    "a.rem",
+  ]) {
+    it(`grades the web server writing ${file} Medium`, () => {
+      const r = sysmonWrite(W3WP, `C:\\inetpub\\wwwroot\\shop\\uploads\\${file}`);
+      expect(r.ruleIds).toContain("web_server_config_write");
+      expect(r.severity).toBe("Medium");
+      expect(r.mitre).toContain("T1505.003");
+    });
+  }
+
+  for (const [image, target] of [
+    [W3WP, "C:\\inetpub\\wwwroot\\app.config"],
+    [W3WP, "C:\\inetpub\\wwwroot\\myweb.config"],
+    [W3WP, "C:\\inetpub\\temp\\appPools\\shop\\web.config"],
+    [W3WP, "D:\\inetpub\\Temporary ASP.NET Files\\root\\1a2b\\a.ascx"],
+    ["C:\\Windows\\System32\\Robocopy.exe", "C:\\inetpub\\wwwroot\\web.config"],
+  ]) {
+    it(`leaves ${target} written by ${image.split("\\").pop()} Low`, () => {
+      const r = sysmonWrite(image, target);
+      expect(r.ruleIds).not.toContain("web_server_config_write");
+      expect(r.severity).toBe("Low");
     });
   }
 

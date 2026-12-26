@@ -25,6 +25,7 @@ import {
   type SiemConnCandidate,
 } from "./siemDnsConnJoin.js";
 import { createServerCommandBurst, withBursts, type ServerCommandBurst } from "./serverCommandBurst.js";
+import { createUploadFilterPassed, withUploadsPassed } from "./uploadFilterPassed.js";
 import { createSiemDebugTally, type SiemDebugTally } from "./siemImportDebug.js";
 import { createClockDisputeTally } from "./siemFieldPick.js";
 
@@ -72,6 +73,7 @@ export class WindowsEventBuilder {
   private readonly tally: SiemDebugTally; // #1736 — per-attempt mapping decisions
   private readonly clock = createClockDisputeTally(); // #2089 — Sysmon rows re-dated by the record time
   private readonly burst: ServerCommandBurst;
+  private readonly uploads = createUploadFilterPassed(); // #4158
   private undatedTimes = 0; // #3858 — records kept with an unreadable time
 
   /**
@@ -111,6 +113,7 @@ export class WindowsEventBuilder {
     if (os) this.os.note(record, [mapped]);
     collectWindowsConnCandidate(this.conns, mapped);
     this.burst.note(mapped, recordIndex);
+    this.uploads.note(record, mapped, recordIndex);
     if (os && isOsBehaviourCandidateRow(record)) {
       this.os.offer(record, [mapped]);
       this.held.push({ m: mapped, rowSink, ordinal: recordIndex });
@@ -160,7 +163,7 @@ export class WindowsEventBuilder {
     this.tally.flush({ total: this.total, kept: events.length, groups, dropped });
     const clockDisputed = this.clock.summary();
     return {
-      events: withBursts(finalEvents, this.burst, this.opts),
+      events: withUploadsPassed(withBursts(finalEvents, this.burst, this.opts), this.uploads, this.opts),
       iocs: [...this.iocSink.values()].slice(0, this.opts.maxIocs ?? 5000),
       total: this.total,
       kept: events.length,
