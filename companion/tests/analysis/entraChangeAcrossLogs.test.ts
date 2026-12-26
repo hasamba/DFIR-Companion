@@ -8,8 +8,18 @@ import { CloudRecordStore } from "../../src/analysis/cloudRecordStore.js";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { correlateEvents } from "../../src/analysis/correlate.js";
 import { backfillHighSeverityFindings } from "../../src/analysis/highSeverityFindings.js";
+import { singleReadings } from "../../src/analysis/entraChangeIdentity.js";
 import { parseM365Audit } from "../../src/analysis/m365Import.js";
+import { cloudOperationKey } from "../../src/analysis/synthSelectOperation.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import {
+  TWIN_TENANT,
+  twinAction,
+  twinCredential,
+  twinGrant,
+  twinSignIn,
+  type Twin,
+} from "../helpers/entraTwinRecords.js";
 
 // One Entra directory change is written to two logs: the Entra audit log (Graph `directoryAudits`,
 // request id in `correlationId`) and the Microsoft 365 unified audit log (`InterSystemsId`). A case
@@ -202,6 +212,24 @@ describe("counted rows (#4166)", () => {
   });
 });
 
+async function importAll(files: string[]) {
+  const cases = new CaseStore(await mkdtemp(join(tmpdir(), "dfir-entra-both-")));
+  await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+  const pipeline = new AnalysisPipeline({
+    stateStore: new StateStore(cases),
+    cloudRecordStore: new CloudRecordStore(cases),
+    imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
+  });
+  let state;
+  for (const [i, text] of files.entries())
+    state = await pipeline.importM365("c1", text, {
+      label: `file${i}.json`,
+      idPrefix: `m${i}`,
+      importedAt: "2026-04-03T00:00:00Z",
+    });
+  return state!;
+}
+
 describe("through the import pipeline (#4166)", () => {
   const changes = [
     { req: REQ(1), at: T0, keys: ["one"] },
@@ -219,23 +247,6 @@ describe("through the import pipeline (#4166)", () => {
     ),
   );
 
-  async function importAll(files: string[]) {
-    const cases = new CaseStore(await mkdtemp(join(tmpdir(), "dfir-entra-both-")));
-    await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
-    const pipeline = new AnalysisPipeline({
-      stateStore: new StateStore(cases),
-      cloudRecordStore: new CloudRecordStore(cases),
-      imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
-    });
-    let state;
-    for (const [i, text] of files.entries())
-      state = await pipeline.importM365("c1", text, {
-        label: `file${i}.json`,
-        idPrefix: `m${i}`,
-        importedAt: "2026-04-03T00:00:00Z",
-      });
-    return state!;
-  }
   const changeRows = (events: readonly ForensicEvent[]): ForensicEvent[] =>
     events.filter((e) => /"(one|two)"/.test(e.description) && !e.description.startsWith("Entra privilege"));
 
@@ -259,6 +270,207 @@ describe("through the import pipeline (#4166)", () => {
     };
     expect(state.forensicTimeline.map((e) => e.severity)).toEqual(["High", "High"]);
     const eligible = new Set(state.forensicTimeline.map((e) => e.id));
+    const { findings } = backfillHighSeverityFindings(state, eligible, "2026-04-03T00:00:00Z");
+    expect(findings.length).toBeGreaterThan(0);
+    for (const f of findings) expect(f.confidenceReason).not.toMatch(/distinct tools/);
+  });
+});
+
+// #4180: the summary row of one application, when the case holds both logs.
+const graphOf = (twins: Twin[]) => twins.map((t) => t.entra);
+const ualOf = (twins: Twin[]) => twins.map((t) => t.unified);
+const isPath = (e: { description: string }): boolean => e.description.startsWith("Entra privilege path");
+/** The privilege-path summary rows one upload of `records` gives. */
+function paths(records: object[]): ForensicEvent[] {
+  upload++;
+  return parseM365Audit(JSON.stringify(records))
+    .events.filter(isPath)
+    .map((e, i) => ({ ...e, id: `p${upload}e${i}`, relatedFindingIds: [], sourceScreenshots: [] }));
+}
+const PATH = [twinCredential(), twinGrant(), twinAction()];
+const orders = (a: ForensicEvent[], b: ForensicEvent[]) => [
+  [...a, ...b],
+  [...b, ...a],
+];
+const times = (text: string, part: string): number => text.split(part).length - 1;
+
+describe("the privilege path of one application in two imports (#4180)", () => {
+  it("is one summary with two sources, in either order and on a second pass", () => {
+    for (const input of orders(paths(graphOf(PATH)), paths(ualOf(PATH)))) {
+      expect(input).toHaveLength(2);
+      const out = correlateEvents(input);
+      expect(out).toHaveLength(1);
+      expect(sourcesOf(out[0])).toEqual(BOTH);
+      expect(out[0].severity).toBe("Medium");
+      expect(out[0].canonical?.cloud?.tenant).toBe(TWIN_TENANT);
+      expect(correlateEvents(out)).toEqual(out);
+    }
+  });
+
+  it("keeps the evidence pointers of both logs, with their record ids", () => {
+    const [out] = correlateEvents([...paths(graphOf(PATH)), ...paths(ualOf(PATH))]);
+    const raw = out.canonical?.evidence.rawRecords ?? [];
+    expect(raw).toHaveLength(6);
+    expect(raw.filter((r) => r.source === "entra-export").map((r) => r.recordId)).toEqual(
+      PATH.map((t) => t.entra.id),
+    );
+    expect(raw.filter((r) => r.source === "m365-ual").map((r) => r.recordId)).toEqual(
+      PATH.map((t) => t.unified.Id),
+    );
+  });
+
+  it("is one High row with all four stages when only the Entra log has the sign-in", () => {
+    const withSignIn = [...graphOf(PATH), twinSignIn()];
+    for (const input of orders(paths(withSignIn), paths(ualOf(PATH)))) {
+      const out = correlateEvents(input);
+      expect(out).toHaveLength(1);
+      expect(sourcesOf(out[0])).toEqual(BOTH);
+      expect(out[0].severity).toBe("High");
+      expect(out[0].description).toContain("all four stages in order]");
+      expect(out[0].canonical?.entra?.stages).toBe(4);
+    }
+  });
+
+  it("is one row when the unified log came with the sign-ins", () => {
+    const out = correlateEvents([...paths([...ualOf(PATH), twinSignIn()]), ...paths(graphOf(PATH))]);
+    expect(out).toHaveLength(1);
+    expect(sourcesOf(out[0])).toEqual(BOTH);
+  });
+
+  it("is one row when the unified log writes the acting application the documented way", () => {
+    const documented = [twinCredential(), twinGrant(), twinAction({ documentedActor: true })];
+    for (const input of orders(paths(graphOf(PATH)), paths(ualOf(documented)))) {
+      const out = correlateEvents(input);
+      expect(out).toHaveLength(1);
+      expect(sourcesOf(out[0])).toEqual(BOTH);
+      expect(out[0].description).toContain("three of four stages");
+    }
+  });
+
+  it("two applications with one name stay two summaries, each with two sources", () => {
+    const both = [...PATH, twinCredential({ app: "b", at: 20 }), twinGrant({ app: "b", at: 140 })];
+    const out = correlateEvents([...paths(graphOf(both)), ...paths(ualOf(both))]);
+    expect(out).toHaveLength(2);
+    expect(out.map(sourcesOf)).toEqual([BOTH, BOTH]);
+    expect(new Set(out.map((e) => e.canonical?.entra?.appId)).size).toBe(2);
+  });
+
+  it("stays two summaries when one log lacks a change, or a change names no request", () => {
+    const extra = twinGrant({ at: 200, value: "Directory.Read.All" });
+    const failed = twinCredential({ at: 210, key: "k-other", failed: true });
+    const noRequest = [{ ...PATH[0].entra, correlationId: "" }, PATH[1].entra, PATH[2].entra];
+    for (const [a, b] of [
+      [graphOf([...PATH, extra]), ualOf(PATH)],
+      [graphOf(PATH), ualOf([...PATH, extra])],
+      [graphOf([...PATH, failed]), ualOf(PATH)],
+      [noRequest, ualOf(PATH)],
+    ])
+      expect(correlateEvents([...paths(a), ...paths(b)])).toHaveLength(2);
+    const same = [...PATH, extra, failed];
+    expect(correlateEvents([...paths(graphOf(same)), ...paths(ualOf(same))])).toHaveLength(1);
+  });
+
+  it("names the log the changes came from, and never takes a prompt seat of a cloud operation", () => {
+    const [alone] = paths(ualOf(PATH));
+    expect(alone.sources).toEqual(["Microsoft 365"]);
+    expect(cloudOperationKey(alone)).toBeNull();
+    const [merged] = correlateEvents([alone, ...paths(graphOf(PATH))]);
+    expect(cloudOperationKey(merged)).toBeNull();
+  });
+});
+
+describe("the privilege path when one upload holds both logs (#4180)", () => {
+  it.each<[string, object[], string]>([
+    ["without sign-ins", [], "three of four stages"],
+    ["with the sign-in", [twinSignIn()], "all four stages in order"],
+    ["with a sign-in that names no tenant", [{ ...twinSignIn(), resourceTenantId: "" }], "all four stages"],
+  ])("%s: one summary, each step once", (_name, signIns, stages) => {
+    const out = paths([...graphOf(PATH), ...signIns, ...ualOf(PATH)]);
+    expect(out).toHaveLength(1);
+    const { description } = out[0];
+    expect(times(description, "credential added by")).toBe(1);
+    expect(times(description, "privileged capability granted by")).toBe(1);
+    expect(times(description, "acted: Add member to role")).toBe(1);
+    expect(description).not.toContain("other episode");
+    expect(description).toContain(stages);
+    expect(out[0].sources).toHaveLength(1); // one derived row is not two tools that agree
+  });
+
+  it("a change only one log holds is a step of the same row", () => {
+    const extra = twinGrant({ at: 200, value: "Directory.Read.All" });
+    for (const records of [
+      [...graphOf([...PATH, extra]), ...ualOf(PATH)],
+      [...graphOf(PATH), ...ualOf([...PATH, extra])],
+    ]) {
+      const out = paths(records);
+      expect(out).toHaveLength(1);
+      expect(times(out[0].description, "application permission Directory.Read.All")).toBe(1);
+    }
+  });
+
+  it("a real second credential is still another episode", () => {
+    const two = [twinCredential({ at: -60, key: "k-first" }), ...PATH];
+    const [out, ...rest] = paths([...graphOf(two), ...ualOf(two)]);
+    expect(rest).toEqual([]);
+    expect(out.description).toContain("1 other episode:");
+  });
+});
+
+describe("singleReadings (#4180)", () => {
+  it("blanks the unified copy in place, gives the Entra copy the tenant, and changes no input", () => {
+    const records = [PATH[0].unified, twinSignIn(), PATH[0].entra, PATH[1].entra];
+    const before = structuredClone(records);
+    const out = singleReadings(records);
+    expect(records).toEqual(before);
+    expect(out).toEqual([
+      {},
+      records[1],
+      { ...PATH[0].entra, tenantId: TWIN_TENANT },
+      { ...PATH[1].entra, tenantId: TWIN_TENANT },
+    ]);
+  });
+
+  it("pairs nothing when one log uses the id twice, or the two are 5 seconds apart", () => {
+    const { entra: one, unified: other } = PATH[0];
+    const twice = [one, { ...one, id: "rec-again" }, other];
+    expect(singleReadings(twice)).toEqual(twice);
+    const later = [one, { ...other, CreationTime: "2024-05-01T10:00:05" }];
+    expect(singleReadings(later)).toEqual(later);
+  });
+
+  it("gives no tenant when the paired unified records name two", () => {
+    const records = [
+      PATH[0].entra,
+      PATH[1].entra,
+      PATH[0].unified,
+      { ...PATH[1].unified, OrganizationId: TENANT },
+    ];
+    expect(singleReadings(records)).toEqual([PATH[0].entra, PATH[1].entra, {}, {}]);
+  });
+});
+
+describe("the privilege path through the import pipeline (#4180)", () => {
+  const ENTRA = JSON.stringify([...graphOf(PATH), twinSignIn()]);
+  const UNIFIED = JSON.stringify(ualOf(PATH));
+
+  it.each<[string, string[]]>([
+    ["Entra audit log first", [ENTRA, UNIFIED]],
+    ["unified log first", [UNIFIED, ENTRA]],
+    ["both imported twice", [ENTRA, UNIFIED, ENTRA, UNIFIED]],
+  ])("%s: one summary with two sources", async (_name, files) => {
+    const out = (await importAll(files)).forensicTimeline.filter(isPath);
+    expect(out).toHaveLength(1);
+    expect(sourcesOf(out[0])).toEqual(BOTH);
+    expect(out[0].severity).toBe("High");
+  });
+
+  it("the automatic finding of the summary does not call the two logs two tools", async () => {
+    const both = await importAll([ENTRA, UNIFIED]);
+    const forensicTimeline = both.forensicTimeline
+      .filter(isPath)
+      .map((e) => ({ ...e, relatedFindingIds: [] }));
+    const state = { ...both, findings: [], forensicTimeline };
+    const eligible = new Set(forensicTimeline.map((e) => e.id));
     const { findings } = backfillHighSeverityFindings(state, eligible, "2026-04-03T00:00:00Z");
     expect(findings.length).toBeGreaterThan(0);
     for (const f of findings) expect(f.confidenceReason).not.toMatch(/distinct tools/);

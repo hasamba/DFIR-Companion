@@ -62,7 +62,7 @@ import {
   mapSpSignIn,
   type Resolver,
 } from "./entraAuditImport.js";
-import { dropSharedChangeIds, stampCountedChanges } from "./entraChangeIdentity.js";
+import { dropSharedChangeIds, singleReadings, stampCountedChanges } from "./entraChangeIdentity.js";
 import { principalNamesFromRecords } from "./principalNameHarvest.js";
 import type { PrincipalNameRecord } from "./principalNames.js";
 import { mergeNamedLocations, type NamedLocationRecord } from "./namedLocations.js";
@@ -713,7 +713,10 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
   const summaries = [
     ...(sawAudit || sawUal
       ? [
-          ...derived(entraPrivilegePaths(fresh, resolve, opts.scope), PRIVILEGE_PATHS_MAX + 1),
+          ...derived(
+            entraPrivilegePaths(singleReadings(fresh), resolve, opts.scope),
+            PRIVILEGE_PATHS_MAX + 1,
+          ),
           ...(sawUal ? derived(mailboxChains(fresh, opts.scope), MAILBOX_CHAINS_MAX + 1) : []),
         ]
       : []),

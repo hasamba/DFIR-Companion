@@ -17,6 +17,8 @@ import { parseCloudTrail } from "../../src/analysis/awsImport.js";
 import { sourceArtifactHash } from "../../src/analysis/canonicalEvent.js";
 import { isLineageRow, lineageIssuance, lineageUse } from "../helpers/awsLineageRecords.js";
 import { spraySignIn } from "../helpers/entraPathRecords.js";
+import { twinCredential, twinRemoval } from "../helpers/entraTwinRecords.js";
+import { createCountedChanges } from "../../src/analysis/entraChangeIdentity.js";
 
 // #2303 — the streaming cloud import end to end: whole-export enrichment parity, dedup across
 // batches, bounded output with disclosure, Info to the super-timeline, gzip, and a failed import
@@ -489,5 +491,80 @@ describe("streamed Log Analytics workload sign-ins (#4023)", () => {
       expect(row("app-3")?.severity).toBe("Low");
       expect(row("app-3")?.description).toContain("token issued");
     });
+  });
+});
+
+// #4180: repeats of one change, counted on one row per log, in files that are read in batches.
+describe("streamed counted Entra changes in both logs (#4180)", () => {
+  // A failed credential add is Medium, so the stream counts its repeats; a successful one is High.
+  const repeats = [0, 3600, 7200].map((at) => twinCredential({ at, failed: true }));
+  const entraLog = repeats.map((t) => t.entra);
+  const unifiedLog = repeats.map((t) => t.unified);
+  type Kit = Awaited<ReturnType<typeof setup>>;
+  const streamed = async (kit: Kit, id: string, records: object[]) =>
+    (
+      await kit.pipeline.importCloudFile(
+        "c1",
+        "m365",
+        await kit.write(`${id}.json`, JSON.stringify(records)),
+        opts(id),
+      )
+    ).state;
+  const whole = (kit: Kit, id: string, records: object[]) =>
+    kit.pipeline.importM365("c1", JSON.stringify(records), {
+      label: `${id}.json`,
+      idPrefix: id,
+      importedAt: "2026-10-02T00:00:00Z",
+    });
+  const shape = (state: Awaited<ReturnType<typeof streamed>>) =>
+    state.forensicTimeline.map((e) => [e.severity, e.count, [...(e.sources ?? [])].sort()]);
+  const ONE_ROW = [["Medium", 3, ["Entra ID", "Microsoft 365"]]];
+
+  it("are one counted row with two sources, also when one file was read whole", async () => {
+    for (const [first, second] of [
+      [streamed, streamed],
+      [streamed, whole],
+      [whole, streamed],
+    ]) {
+      const kit = await setup();
+      await first(kit, "a1", entraLog);
+      expect(shape(await second(kit, "b1", unifiedLog))).toEqual(ONE_ROW);
+    }
+  });
+
+  it("are one counted row when the change is Low", async () => {
+    const removals = [0, 3600, 7200].map(twinRemoval);
+    const kit = await setup();
+    await streamed(
+      kit,
+      "a1",
+      removals.map((t) => t.entra),
+    );
+    const state = await streamed(
+      kit,
+      "b1",
+      removals.map((t) => t.unified),
+    );
+    expect(shape(state)).toEqual([["Low", 3, ["Entra ID", "Microsoft 365"]]]);
+  });
+
+  it("stay two rows when one log holds a repeat the other lacks", async () => {
+    const kit = await setup();
+    await streamed(kit, "a1", entraLog);
+    const state = await streamed(kit, "b1", unifiedLog.slice(0, 2));
+    expect(state.forensicTimeline.map((e) => e.count).sort()).toEqual([2, 3]);
+  });
+
+  it("get no identity past the bound", () => {
+    const id = "entra-change:synthetic";
+    const event = { id: "", timestamp: "", description: "", mitreTechniques: [], count: 2, aggKey: "g" };
+    const stamped = (max: number) => {
+      const changes = createCountedChanges(max);
+      changes.note("g", id);
+      changes.note("g", id);
+      return changes.stamp([{ ...event, severity: "Medium" }])[0].sourceRecordId;
+    };
+    expect(stamped(2)).toBeDefined();
+    expect(stamped(1)).toBeUndefined();
   });
 });

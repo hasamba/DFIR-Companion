@@ -28,6 +28,8 @@ import {
   type UndatedRows,
 } from "../m365ExportAdapters.js";
 import { createApiResolverLearner, type Resolver } from "../entraAuditImport.js";
+import { createCountedChanges, type CountedChanges } from "../entraChangeIdentity.js";
+import { COUNTED_CHANGES_MAX } from "../cloudStreamLimits.js";
 import { cloudTrailSummaries, parseCloudTrail } from "../awsImport.js";
 import { cloudTrailConsoleRow } from "../cloudRecords.js";
 import { addAzureHistory, parseCloudActivity } from "../cloudActivityImport.js";
@@ -122,6 +124,8 @@ export interface Preliminary {
   graphBulk?: GraphBulkReadCounter;
   /** Entra app sign-ins (#4008): where each application signed in from, over the whole file. */
   spHistory?: SpSignInHistory;
+  /** Entra changes counted on one row (#4180), to match the other log's counted row. */
+  countedChanges?: CountedChanges;
   /** Azure Activity / Key Vault (#3827): where each identity called from, over the whole file. */
   azureHistory?: AzureUploadHistory;
 }
@@ -202,9 +206,26 @@ const m365: StreamProvider = {
         resolver.add(records);
         spHistory.add(records);
       },
-      finish: () => ({ resolver: resolver.finish(), dateOrder: order.finish(), spHistory }),
+      finish: () => ({
+        resolver: resolver.finish(),
+        dateOrder: order.finish(),
+        spHistory,
+        countedChanges: createCountedChanges(COUNTED_CHANGES_MAX),
+      }),
     };
   },
+  routed(row, decision, pre) {
+    // The groups that hold repeats of one row: Medium in detail, and Low under its own key. A Medium
+    // row past its budget folds with different changes and is not noted.
+    if (decision === "forensic" && row.severity === "Medium")
+      pre.countedChanges?.note(row.aggKey, row.sourceRecordId);
+    else if ((decision === "aggregate" || decision === "super+aggregate") && row.severity === "Low")
+      pre.countedChanges?.note(lowInfoGroupKey("Low", row.aggKey), row.sourceRecordId);
+  },
+  finishEvents: async (events, pre) => ({
+    events: pre.countedChanges?.stamp(events) ?? events,
+    clauses: [],
+  }),
   prepare: (raw, pre) => raw.map((r) => normalizeRecord(adaptM365ExportRow(r, pre.dateOrder?.order ?? null))),
   identities: (records) => m365RecordIdentities(records),
   map(records, ctx, pre) {

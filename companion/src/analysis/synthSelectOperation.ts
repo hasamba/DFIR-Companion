@@ -35,10 +35,11 @@ const AUDIT_SOURCE_FAMILY: Readonly<Record<string, string>> = {
 };
 
 // Summary rows DERIVED from those logs cite the same source but are not one operation each
-// (mailboxChain.ts, gcpServiceAccountJoin.ts, azureComputeRow.ts / azureVmssComputeRow.ts); their
+// (mailboxChain.ts, entraPrivilegePath.ts, gcpServiceAccountJoin.ts, azureComputeRow.ts / azureVmssComputeRow.ts); their
 // "omitted" rows are cap notes.
 const DERIVED_EVENT_TYPES: ReadonlySet<string> = new Set([
   "mailbox-chain",
+  "privilege-path",
   "service-account-join",
   "compute-lifecycle",
 ]);

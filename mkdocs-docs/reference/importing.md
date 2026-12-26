@@ -2936,7 +2936,8 @@ Unified Audit Log's AzureActiveDirectory record) now read the same way, one row 
   records must name the same request, operation, target and result, at most 2 seconds apart. If one
   of these is missing or different, or if one log uses the same request for two different changes to
   the target, the rows stay separate. A counted row (`×3`) merges only with a counted row for exactly
-  the same changes, and not when the file was read in batches (32 MB or more). A directory change
+  the same changes, also when a file was read in batches (32 MB or more, gzip, or a live collection;
+  #4180). In a live collection, a page of each log must then hold the same repeats. A directory change
   from the unified audit log always has the source `Microsoft 365`, also when that log is the only
   one; it no longer counts as an identity sign-in log in the collection plan. Cases imported before
   this change keep their old rows; use a new case, or undo the imports and import the files again.
@@ -3045,6 +3046,14 @@ Info or Low and leave the forensic timeline at import; a chain across exports is
   and `ServicePrincipal.AppId`). A display name is never a join — two applications named `Sync`
   are two findings. A change whose id no record links is counted (`N changes named an
   application by an id no record of this export links to an app id — not joined`).
+- **Both Microsoft logs, one row** (#4180). When one file or one live collection holds the Entra audit
+  log and the unified audit log, each change is one step, not two. When the two logs are two imports,
+  the two summary rows become one row with two sources if both logs hold the same changes to the
+  application (credentials, grants, roles, and their removals and failed attempts). The row shows the
+  reading with the higher grade, else the longer text. The rows stay separate when one log holds a
+  change that the other lacks (for example a different date range), when a change names no request,
+  when the application has more than 1,024 steps, or when the credentials shown are more than 2
+  seconds apart. Steps of two imports are never added together.
 - **Four stages, in order, inside a 30-day window opened by the credential.** A credential added;
   a capability granted (an application permission or a directory role — a delegated scope needs a
   signed-in user and is not a step; an eligible role is not an activated one; a failed attempt is
@@ -4121,6 +4130,8 @@ disk in batches of 5,000 records and never holds it whole, so memory does not gr
   mailbox chains, service-account joins) are built over the first 25,000 records of a larger file. A live
   collection builds them once over its first 25,000 records per log type, not per page (see
   "Collection jobs and evidence manifest").
+- **Repeated Entra changes**: the import remembers up to 100,000 of them, to merge a counted row with
+  the same counted row of the other Microsoft log. Past that, each log keeps its own counted row.
 - **CloudTrail cross-account pairs** (the two records one cross-account action writes, one per
   account) become one row only when both records are in the same batch of 5,000 records. A pair
   split across two batches stays two rows; neither record is lost.
