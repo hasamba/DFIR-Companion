@@ -503,15 +503,12 @@ describe("#4162 secrets printed in transcript output", () => {
     const parsed = secretRows(parseFile(session([fakeToken(1), fakeToken(2)])));
     expect(new Set(parsed.map((e) => e.timestamp)).size).toBe(1);
     const events = (prefix: string) =>
-      parsed.map(
-        (e, i) =>
-          ({
-            ...e,
-            id: `${prefix}${i}`,
-            relatedFindingIds: [],
-            sourceScreenshots: [],
-          }),
-      );
+      parsed.map((e, i) => ({
+        ...e,
+        id: `${prefix}${i}`,
+        relatedFindingIds: [],
+        sourceScreenshots: [],
+      }));
     expect(correlateEvents(events("a"))).toHaveLength(2);
     expect(correlateEvents([...events("a"), ...events("b")])).toHaveLength(2);
   });

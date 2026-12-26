@@ -227,6 +227,7 @@ async function importAll(files: string[]) {
       idPrefix: `m${i}`,
       importedAt: "2026-04-03T00:00:00Z",
     });
+  if (!state) throw new Error("no file was imported");
   return state;
 }
 
