@@ -260,3 +260,114 @@ describe("a refused Windows share access in Security Onion (#4174)", () => {
     );
   });
 });
+
+// #4186: a Sigma alert is a wrapper. The machine and the addresses are only in the record the rule
+// matched, which Security Onion stores under `event_data`.
+describe("the machine and addresses of a Security Onion Sigma alert (#4186)", () => {
+  const parse = (...rows: object[]) => parseSecurityOnion(JSON.stringify(rows));
+  const alert = (over: Record<string, unknown>) => ({
+    _Source: "Security Onion Alerts",
+    "@timestamp": "2099-01-02T03:04:05Z",
+    "event.module": "sigma",
+    "event.severity_label": "high",
+    "rule.name": "Invented Remote Logon Rule",
+    ...over,
+  });
+  const matched = (host: string, src: string) => ({
+    "event_data.event.code": "4624",
+    "event_data.host.name": host,
+    "event_data.source.ip": src,
+    "event_data.source.port": 50123,
+  });
+  const text = "Security Onion alert: Invented Remote Logon Rule [sigma]";
+
+  it("alerts of one rule from two machines are two rows, each with its machine and address", () => {
+    const { events, iocs, hostname } = parse(
+      alert(matched("PC-ALFA", "192.0.2.11")),
+      alert(matched("PC-BRAVO", "192.0.2.12")),
+      alert(matched("PC-BRAVO", "192.0.2.12")),
+    );
+    const rows = events.map((e) => [e.description, e.severity, e.asset, e.srcIp, e.count ?? 1]);
+    expect(rows.sort()).toEqual([
+      [`${text} - from 192.0.2.11 @ PC-ALFA`, "High", "PC-ALFA", "192.0.2.11", 1],
+      [`${text} - from 192.0.2.12 @ PC-BRAVO`, "High", "PC-BRAVO", "192.0.2.12", 2],
+    ]);
+    expect(hostname).toBe("PC-BRAVO");
+    for (const e of events) {
+      expect(iocs.find((i) => i.value === e.srcIp)?.sourceAggKeys).toEqual([e.aggKey]);
+    }
+  });
+
+  it("two machines that share one address pair are two rows", () => {
+    const pair = { "event_data.destination.ip": "203.0.113.20", "event_data.destination.port": 445 };
+    const { events } = parse(
+      alert({ ...matched("PC-ALFA", "192.0.2.11"), ...pair }),
+      alert({ ...matched("PC-BRAVO", "192.0.2.11"), ...pair }),
+    );
+    expect(events.map((e) => e.description).sort()).toEqual([
+      `${text} - 192.0.2.11:50123 → 203.0.113.20:445 @ PC-ALFA`,
+      `${text} - 192.0.2.11:50123 → 203.0.113.20:445 @ PC-BRAVO`,
+    ]);
+    expect(events.map((e) => [e.dstIp, e.port])).toEqual([
+      ["203.0.113.20", 445],
+      ["203.0.113.20", 445],
+    ]);
+  });
+
+  it("reads a nested matched record that has no event code, and shows a lone destination", () => {
+    const [event] = parse(
+      alert({
+        event_data: { host: { name: "PC-ALFA" }, destination: { ip: "203.0.113.20", port: 8443 } },
+      }),
+    ).events;
+    expect(event.description).toBe(`${text} - to 203.0.113.20:8443 @ PC-ALFA`);
+    expect(event.asset).toBe("PC-ALFA");
+  });
+
+  it("shows the matched record's machine, not the one that wrote the alert", () => {
+    const [event] = parse(
+      alert({ "observer.name": "so-manager", ...matched("PC-ALFA", "192.0.2.11") }),
+    ).events;
+    expect(event.asset).toBe("PC-ALFA");
+  });
+
+  it("two source addresses on one machine are two rows with different text", () => {
+    const { events } = parse(
+      alert(matched("PC-ALFA", "192.0.2.11")),
+      alert(matched("PC-ALFA", "192.0.2.12")),
+    );
+    expect(new Set(events.map((e) => e.description)).size).toBe(2);
+  });
+
+  it("one machine and address twice is one counted row, whatever the case of the name", () => {
+    const { events } = parse(
+      alert(matched("PC-ALFA", "192.0.2.11")),
+      alert(matched("pc-alfa", "192.0.2.11")),
+    );
+    expect(events.map((e) => e.count)).toEqual([2]);
+  });
+
+  it("two Hunt rows from two machines stay two rows behind a very long message", () => {
+    const hunt = (host: string) => ({
+      _Source: "Security Onion Hunt",
+      "@timestamp": "2099-01-02T03:04:05Z",
+      message: `An account was logged on. ${"Logon Information ".repeat(50)}`,
+      "host.name": host,
+    });
+    const { events } = parse(hunt("PC-ALFA"), hunt("PC-BRAVO"));
+    expect(events.map((e) => e.asset).sort()).toEqual(["PC-ALFA", "PC-BRAVO"]);
+  });
+
+  it("one Suricata flow seen by two sensors stays one row with the same text", () => {
+    const { events } = parse(
+      soAlert({ "observer.name": "sensor-a" }),
+      soAlert({ "observer.name": "sensor-b" }),
+    );
+    expect(events.map((e) => [e.description, e.count])).toEqual([
+      [
+        "Security Onion alert: ET MALWARE Agent Tesla CnC Exfil via TCP [suricata] - 10.0.0.5:51000 → 203.0.113.9:443 @ sensor-a",
+        2,
+      ],
+    ]);
+  });
+});

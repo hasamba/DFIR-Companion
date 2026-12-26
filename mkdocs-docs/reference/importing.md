@@ -244,6 +244,10 @@ import adds only the records the case does not already have, and its import resu
   each with its own count and times. Above 10 addresses for one request, a single row says how many
   (`from 12 different addresses`) and covers the whole time span. A case imported before this release keeps its
   joined rows, and importing the file again into that case does not split them: use a new case.
+- **Security Onion Sigma alerts are kept apart by machine.** Each alert shows the machine and the addresses of
+  the event its rule matched, and alerts of one rule from different machines are separate rows. A case imported
+  before this release keeps its joined rows, and importing the same alerts again into that case does not split
+  them: use a new case.
 - **SIEM and host logs that skip records already imported:** Wazuh, Security Onion, Hayabusa, Chainsaw,
   journald, auditd. A record is its own id: the Wazuh alert id, the Security Onion document id, the journald
   cursor, the auditd `audit(time:serial)` stamp, or for Hayabusa and Chainsaw the rule and the Windows record

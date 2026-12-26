@@ -1861,6 +1861,32 @@ describe("pipeline import — IOC extractedFrom", () => {
     const domainIoc = state.iocs.find((i) => i.value === "evil.example.com");
     expect(domainIoc?.extractedFrom).toEqual(["so1e1"]);
   });
+
+  it("importSecurityOnion keeps one rule's alerts from two machines apart (#4186)", async () => {
+    const pipeline = new AnalysisPipeline({
+      stateStore,
+      imageLoader: async () => ({ base64: "", mimeType: "image/webp" }),
+    });
+    const alert = (host: string, src: string) => ({
+      "@timestamp": "2026-07-06T00:00:00Z",
+      "event.module": "sigma",
+      "rule.name": "Invented Remote Logon Rule",
+      "event.severity_label": "high",
+      "event_data.host.name": host,
+      "event_data.source.ip": src,
+    });
+    const rows = [alert("PC-ALFA", "203.0.113.11"), alert("PC-BRAVO", "203.0.113.12")];
+    const state = await pipeline.importSecurityOnion("c1", JSON.stringify(rows), {
+      label: "so.json",
+      idPrefix: "so1",
+      importedAt: "2026-07-06T00:00:00Z",
+    });
+
+    expect(state.forensicTimeline.map((e) => e.asset).sort()).toEqual(["PC-ALFA", "PC-BRAVO"]);
+    for (const e of state.forensicTimeline) {
+      expect(state.iocs.find((i) => i.value === e.srcIp)?.extractedFrom).toEqual([e.id]);
+    }
+  });
 });
 
 // Captures every request so a test can assert on what actually reached the model. MockProvider

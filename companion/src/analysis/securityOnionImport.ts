@@ -11,6 +11,7 @@
 //                  numeric `event.severity` priority; else Medium (a named alert fired).
 //   • description← `rule.name` (the signature that fired) + module + src→dst + host.
 //   • MITRE      ← ECS `threat.technique.id` / `rule.metadata.mitre_*` (any Txxxx ids).
+//   • host + src/dst ← the matched record under `event_data` (a Sigma alert), else the row itself.
 //   • IOCs       ← source/destination IPs, dns.query / url / *.domain, file hashes + name.
 //   • time       ← the event's own `@timestamp` (never the capture time).
 // Events are tagged "Security Onion" for cross-source correlation.
@@ -32,6 +33,7 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { boundedAggKey } from "./aggKey.js";
 import { isUnreadableTime, normalizeTimeOrEmpty } from "./undatedTime.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
@@ -186,10 +188,59 @@ function firstOf(row: Row, keys: readonly string[], onKey?: (key: string) => voi
   return "";
 }
 
-const HOST_KEYS = ["observer.name", "host.name", "host.hostname", "agent.name", "agent.hostname"];
+// A Sigma alert is a wrapper: the record its rule matched is stored under `event_data`, and only that
+// record names the machine and the addresses (#4186). It is read before the row's own keys.
+const MATCHED = "event_data.";
+const matchedFirst = (...keys: string[]): string[] => [...keys.map((k) => MATCHED + k), ...keys];
+
+const HOST_KEYS = matchedFirst("observer.name", "host.name", "host.hostname", "agent.name", "agent.hostname");
+const SRC_IP_KEYS = matchedFirst("source.ip", "src_ip");
+const DST_IP_KEYS = matchedFirst("destination.ip", "dest_ip");
+const SRC_PORT_KEYS = matchedFirst("source.port");
+const DST_PORT_KEYS = matchedFirst("destination.port");
 
 function pickHost(row: Row, onKey?: (key: string) => void): string {
   return firstOf(row, HOST_KEYS, onKey);
+}
+
+interface Endpoints {
+  host: string;
+  src: string;
+  dst: string;
+  sp: string;
+  dp: string;
+  /** The host that keeps rows of two machines apart, or "" when the address pair alone identifies the row. */
+  hostKey: string;
+}
+
+// A Suricata alert's host is the sensor, and one flow seen by two sensors is one row: a host the row
+// itself names splits rows only when an address is missing.
+function readEndpoints(row: Row, debug?: ImportDebugRecorder): Endpoints {
+  const src = cleanIp(firstOf(row, SRC_IP_KEYS, (k) => debug?.field("source_ip", k)));
+  const dst = cleanIp(firstOf(row, DST_IP_KEYS, (k) => debug?.field("dest_ip", k)));
+  let fromMatched = false;
+  const host = pickHost(row, (k) => {
+    fromMatched = k.startsWith(MATCHED);
+    debug?.field("host", k);
+  });
+  if (!host) debug?.observed("missing_host");
+  return {
+    host,
+    src,
+    dst,
+    sp: firstOf(row, SRC_PORT_KEYS),
+    dp: firstOf(row, DST_PORT_KEYS),
+    hostKey: fromMatched || !(src && dst) ? host.toLowerCase() : "",
+  };
+}
+
+// One known address is printed too: after the import, two rows of the same second and machine are told
+// apart by their text alone (correlate.ts, exact duplicates).
+function flowText({ src, dst, sp, dp }: Endpoints): string {
+  const to = `${dst}${dp ? `:${dp}` : ""}`;
+  if (src && dst) return ` - ${src}${sp ? `:${sp}` : ""} → ${to}`;
+  if (src) return ` - from ${src}`;
+  return dst ? ` - to ${to}` : "";
 }
 
 // The refusal a Windows share record states about itself (#4174). A Sigma alert holds the matched record
@@ -210,14 +261,8 @@ function mapSecurityOnionRow(row: Row, sink: Map<string, SiemIoc>, debug?: Impor
   const category = fstr(row, "rule.category");
   const severity = securityOnionSeverity(row);
 
-  const srcRaw = firstOf(row, ["source.ip", "src_ip"], (k) => debug?.field("source_ip", k));
-  const dstRaw = firstOf(row, ["destination.ip", "dest_ip"], (k) => debug?.field("dest_ip", k));
-  const src = cleanIp(srcRaw);
-  const dst = cleanIp(dstRaw);
-  const sp = fstr(row, "source.port");
-  const dp = fstr(row, "destination.port");
-  const host = pickHost(row, (k) => debug?.field("host", k));
-  if (!host) debug?.observed("missing_host");
+  const endpoints = readEndpoints(row, debug);
+  const { host, src, dst, dp, hostKey } = endpoints;
 
   // IOCs.
   addIp(sink, src);
@@ -239,7 +284,7 @@ function mapSecurityOnionRow(row: Row, sink: Map<string, SiemIoc>, debug?: Impor
   let description = `Security Onion alert: ${refused ? `[${refused}] ` : ""}${ruleName || "event"}`;
   if (moduleName) description += ` [${moduleName}]`;
   else if (category) description += ` [${category}]`;
-  if (src && dst) description += ` - ${src}${sp ? `:${sp}` : ""} → ${dst}${dp ? `:${dp}` : ""}`;
+  description += flowText(endpoints);
   if (host) description += ` @ ${host}`;
   description = description.slice(0, 600);
 
@@ -251,11 +296,10 @@ function mapSecurityOnionRow(row: Row, sink: Map<string, SiemIoc>, debug?: Impor
     description,
     severity,
     mitre: soMitre(row),
-    aggKey:
-      `securityonion|${refused ? "refused|" : ""}${(ruleName || moduleName || "event").toLowerCase()}|${src}|${dst}|${dp}`.slice(
-        0,
-        400,
-      ),
+    // The host stands before the title, which for a Hunt row is a whole Windows message.
+    aggKey: boundedAggKey(
+      `securityonion|${hostKey ? `${hostKey}|` : ""}${refused ? "refused|" : ""}${(ruleName || moduleName || "event").toLowerCase()}|${src}|${dst}|${dp}`,
+    ),
     sources: ["Security Onion"],
     ...(host ? { asset: host } : {}),
     ...(src ? { srcIp: src } : {}),
