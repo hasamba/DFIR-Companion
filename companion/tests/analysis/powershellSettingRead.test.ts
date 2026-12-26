@@ -168,3 +168,52 @@ describe("stays High", () => {
     expect(["Medium", "High"]).toContain(r.severity);
   });
 });
+
+// #4252: event 800 of the older log holds the whole source line beside the details.
+describe("the same setting in a pipeline record of the older log (event 800)", () => {
+  const old = (command: string, details: string, total = 1) =>
+    grade("", {
+      Channel: "Windows PowerShell",
+      EventID: 800,
+      EventData: {
+        Data: [command, `\tDetailSequence=1\r\n\tDetailTotal=${total}\r\n\r\n\tUserId=CORP\\demo-a`, details],
+      },
+    });
+  const LOOK = `Get-ItemProperty '${ATP}\\'`;
+
+  it.each([
+    ["named in the command and the details", LOOK, read(ATP)],
+    ["named in the details only", "Get-ItemProperty $p -Name $n", read(ATP)],
+    ["named in the command only", LOOK, run("Get-ItemProperty")],
+  ])("is Info with a note when it was only read: %s", (_name, command, details) => {
+    const r = old(command, details);
+    expect(r.rules).not.toContain(RULE);
+    expect(r.severity).toBe("Info");
+    expect(r.description).toContain(NOTE);
+  });
+
+  it.each([
+    ["a write", `Set-ItemProperty '${ATP}\\' -Name x -Value 1`, run("Set-ItemProperty")],
+    ["a write later in the line", `${LOOK}; reg add '${ATP}\\' /v x /d 1 /f`, read(ATP)],
+    ["a removal later in the line", `${LOOK}; reg.exe delete '${ATP}\\' /f`, read(ATP)],
+    ["a removal by a cmdlet", `${LOOK}; Remove-ItemProperty '${ATP}\\' -Name x`, read(ATP)],
+    ["a command in the details that is not known to read", LOOK, `${read(ATP)}\r\n${run("Write-Log")}`],
+    ["no details", LOOK, ""],
+    [
+      "the exclusion list, in the command",
+      `Get-ItemProperty '${AV}\\Exclusions\\Paths'`,
+      run("Get-ItemProperty"),
+    ],
+    ["the exclusion list, in the details", "Get-ItemProperty $p", read(`${AV}\\Exclusions\\Paths`)],
+    ["a line too long to be sure it is whole", `${LOOK} ${"x".repeat(31_000)}`, read(ATP)],
+  ])("stays High: %s", (_name, command, details) => {
+    const r = old(command, details);
+    expect(r.rules).toContain(RULE);
+    expect(r.severity).toBe("High");
+    expect(r.description).not.toContain(NOTE);
+  });
+
+  it("stays High when the rest of its details is in another record", () => {
+    expect(old(LOOK, read(ATP), 2).rules).toContain(RULE);
+  });
+});

@@ -1131,6 +1131,7 @@
     "processInterpreter.ts": "analysis/ingest",
     "psPolicyTestFile.ts": "analysis/ingest",
     "psAccount.ts": "analysis/ingest",
+    "psPipelineRecord.ts": "analysis/ingest",
     "psSession.ts": "analysis/ingest",
     "priorWork.ts": "analysis/workflow",
     "processLifetime.ts": "analysis/timeline",

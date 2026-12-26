@@ -71,17 +71,17 @@ export function engineContextBlock(block: string, unique: readonly string[]): st
   return unique.every((key) => count(key) === 1) ? block : "";
 }
 
-/** The second unnamed element of a record, in each spelling the readers and the shippers give it. */
-function secondElement(data: Row): { key: string; value: string } | undefined {
+/** One unnamed element of a record (from 1), in each spelling the readers and the shippers give it. */
+export function unnamedElement(data: Row, position: number): { key: string; value: string } | undefined {
   const list = getCI(data, "Data");
   const elements = isObject(list) ? list["#text"] : list; // the evtx crate's spelling (Chainsaw)
-  if (Array.isArray(elements)) return { key: "Data", value: str(elements[1]) };
-  return firstKeyed(data, ["Data2", "param2"]); // the EVTX-XML reader's, Winlogbeat's
+  if (Array.isArray(elements)) return { key: "Data", value: str(elements[position - 1]) };
+  return firstKeyed(data, [`Data${position}`, `param${position}`]); // the EVTX-XML reader's, Winlogbeat's
 }
 
 /** Who ran the pipeline of an 800 record, whose log has no SID (#4234). Never read from its message. */
 function pipelineUser(data: Row): Named | undefined {
-  const second = secondElement(data);
+  const second = unnamedElement(data, 2);
   const block = second ? engineContextBlock(second.value, ["UserId"]) : "";
   const user = /^\t?UserId=(.*)$/m.exec(block)?.[1] ?? "";
   return second && named("", user.trim(), [`EventData.${second.key}`]);

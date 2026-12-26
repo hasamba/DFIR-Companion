@@ -452,6 +452,11 @@ Pipeline rows (event 800) of the older **Windows PowerShell** log hold no SID, s
 in the record's own context. A record whose context cannot be read with certainty, for example because the
 command has more than one line, names no account. The start and stop records of that log name no account.
 
+These event 800 rows also show their command line and the details of what it ran. Each different command
+is its own row, and it gets the severity, techniques and indicators that the same command gets in a script
+block. A Defender setting that such a row only read stays Info. A record that holds only the rendered
+message, and not its separate parts, shows only the start of the message.
+
 Hayabusa output does not include the SID, so its rows have no account. **Existing cases keep their joined
 rows** — re-import the PowerShell logs to split them.
 
