@@ -27,7 +27,8 @@ import { type HostDuplicateDismissalStore, loadDistinctBareHosts } from "../host
 import type { EvidenceAttestationStore } from "../evidenceAttestationStore.js";
 import { alignedEpochOf, detectClockSkew, detectHostTimeGaps } from "../clockSkew.js";
 import type { ClockSkewStore } from "../clockSkewStore.js";
-import { correlateEventsTracked, correlationGroups, type CorrelateOptions } from "../correlate.js";
+import { correlationGroups, type CorrelateOptions } from "../correlate.js";
+import { correlateWithTransfers } from "../webTransferFold.js";
 import { remapAbsorbedEventIds } from "../absorbedCitations.js";
 import { repairBuildTimeRows } from "../buildTimeWindow.js";
 import { CorrelationProfileStore } from "../correlationProfile.js";
@@ -535,7 +536,7 @@ async function correlateForSynthesis(
   });
   // The case's own window and clock-skew alignment can fold rows the import did not; every citation
   // of a folded-away id follows it to the survivor before grading reads it (#1714).
-  const { events, absorbedInto } = correlateEventsTracked(loaded.forensicTimeline, {
+  const { events, absorbedInto } = correlateWithTransfers(loaded.forensicTimeline, {
     windowSeconds,
     sourceTrust,
     epochOf: skew,

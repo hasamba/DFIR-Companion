@@ -6,7 +6,8 @@
 //   - a restated High becomes the row's own grade again. A model restates what it was shown, so any High on
 //     a raised row counts. An agent makes attributed edits, so only one that repeats the note counts: a
 //     High without it is a real change, and it stays after the label is removed;
-//   - `canonical.labelAddresses` is dropped: only an importer says which address a row holds.
+//   - `canonical.labelAddresses` is dropped: only an importer says which address a row holds. So is
+//     `canonical.webTransferJoin` (#4172): request IDs a client made up could fold an evidence row away.
 // These writes have no import settle behind them, so the labels are applied to the merged case here.
 // A deterministic importer never saw the raise: its High is its own, and it does not pass through here.
 
@@ -43,8 +44,8 @@ export function withoutEchoedRaise(
     // A copy of a raised row under a new id says its own grade in the note it copied.
     const from = raised.get(e.id) ?? (quotes ? gradeInNote(e.description) : undefined);
     const echo = !!from && e.severity === "High" && (author === "model" || quotes);
-    if (!quotes && !echo && !e.canonical?.labelAddresses) return e;
-    const { labelAddresses: _importersOnly, ...canonical } = e.canonical ?? {};
+    if (!quotes && !echo && !e.canonical?.labelAddresses && !e.canonical?.webTransferJoin) return e;
+    const { labelAddresses: _importersOnly, webTransferJoin: _alsoTheirs, ...canonical } = e.canonical ?? {};
     return {
       ...e,
       ...(echo ? { severity: from } : {}),

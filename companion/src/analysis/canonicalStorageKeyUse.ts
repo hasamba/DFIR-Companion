@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import { agwAccessBlockSchema, agwWafBlockSchema } from "./canonicalAgwJoin.js";
+import { webTransferJoinBlockSchema } from "./canonicalWebTransferJoin.js";
 
 /** Time buckets kept per row. Past it the bucket width doubles, so the row stays near 20 KB. */
 export const STORAGE_KEY_BUCKETS_MAX = 1_024;
@@ -60,6 +61,7 @@ export function boundedListingTimes(times: readonly number[]): number[] {
 export const azureDataPlaneEnvelopeBlocks = {
   agwAccess: agwAccessBlockSchema.optional(), // appGatewayAccess.ts, #3718: an access row's side of the WAF join across uploads
   agwWaf: agwWafBlockSchema.optional(), // appGatewayImport.ts, #3718: a WAF row's resolved verdicts, per transaction
+  webTransferJoin: webTransferJoinBlockSchema.optional(), // webFileTransfers.ts, #4172: the request IDs of a file-transfer row
   storageKeyUse: storageKeyUseBlockSchema.optional(), // azureStorageKeyUse.ts, #4155: account-key operations by class and time
   storageKeyListings: storageKeyListingsBlockSchema.optional(), // azureStorageKeyListing.ts, #4175: the times of a folded key-listing row
 };

@@ -39,7 +39,7 @@ import { mergeHostRenameRecords } from "./hostRenameRecord.js";
 import { mergePrincipalNames } from "./principalNames.js";
 import { mergeNamedLocations } from "./namedLocations.js";
 import { byEventTime } from "./forensicSort.js";
-import { correlateEventsTracked } from "./correlate.js";
+import { correlateWithTransfers } from "./webTransferFold.js";
 import { fqdnOf, sameMachine } from "./correlateHost.js";
 import { liftRaises, relayRaises } from "./attackerAddressRaise.js";
 import { runTimelineChain } from "./timelineChain.js";
@@ -378,7 +378,7 @@ export function correlateAndSort(
   absorbedInto: Map<string, string>;
 } {
   const opts = ctx.distinctBareHosts?.size ? { distinctBareHosts: ctx.distinctBareHosts } : {};
-  const { events: folded, absorbedInto } = correlateEventsTracked(events, opts);
+  const { events: folded, absorbedInto } = correlateWithTransfers(events, opts);
   return { events: folded.sort(byEventTime), absorbedInto };
 }
 

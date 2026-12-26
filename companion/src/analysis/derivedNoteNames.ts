@@ -71,6 +71,8 @@ export const DERIVED_NOTE_NAMES: readonly string[] = [
   "attacker address", // attackerAddressRaise.ts (#4029): raised because the analyst labelled an address
   "later evidence", // patternRowSupport.ts (#4048): a derived sign-in row its evidence no longer supports
   "AI reading", // aiPartnerNote.ts (#4077): the other half of a match on this row is an AI reading
+  "also in the web server log", // webTransferFold.ts (#4172): a gateway row the web server's log confirms
+  "also in the gateway log", // webTransferFold.ts (#4172): how many requests of a row a gateway row holds
   "also matched rule", // matchedRuleNote.ts (#4196): a Sigma rule of a joined row that the text does not name
 ];
 

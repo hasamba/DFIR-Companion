@@ -95,6 +95,7 @@ import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { looksLikeIisLog, readIisLog } from "./iisLogRead.js";
 import { IIS_SIGMA_SOURCE, mapIisRequest } from "./iisLogRow.js";
+import { iisRequestRef, type WebRequestRef } from "./webRequestRef.js";
 
 export interface CombinedLogImportOptions {
   aggregate?: boolean;
@@ -615,6 +616,7 @@ interface ReadLine {
   rowSink: Map<string, SiemIoc>;
   sigmaHit: boolean;
   size?: AnswerSize; // only what the row's own web record must not hold: see readIisAccessLog
+  request?: WebRequestRef; // its ID in a gateway's log (#4172)
 }
 
 interface ReadAccessLog {
@@ -647,7 +649,7 @@ function readIisAccessLog(text: string, opts: CombinedLogImportOptions): ReadAcc
       // sc-bytes counts the headers, so it is never the row's body size: the transfer check gets it here.
       const bytes = /^\d{1,15}$/.exec(r.get("sc-bytes") ?? "")?.[0];
       const size = bytes ? { size: { bytes: Number(bytes), withHeaders: true } } : {};
-      return { line: r.identity, event, rowSink, sigmaHit, ...size };
+      return { line: r.identity, event, rowSink, sigmaHit, ...size, request: iisRequestRef(r) };
     }),
     attackMeta,
     ...(opts.sigma ? { pack: { sourceId: IIS_SIGMA_SOURCE, reason: "an IIS log" } } : {}),
@@ -711,8 +713,13 @@ function finishAccessLog(
     if (meta) attackMeta.set(event, meta); // a stamped row is a new object: its meta follows it
   }
   const mapped = kept.map((k) => k.event);
-  const transfers = createWebFileTransfers({ source: COMBINED_LOG_SOURCE, importer: "combined-log" });
-  for (const { from, event } of kept) transfers.note(event, from.size);
+  const transfers = createWebFileTransfers({
+    source: COMBINED_LOG_SOURCE,
+    importer: "combined-log",
+    joinSide: "server",
+  });
+  for (const { request } of read.lines) transfers.seeId(request); // also those an earlier import holds
+  for (const { from, event } of kept) transfers.note(event, from.size, from.request);
   // With aggregation off nothing is folded, so nothing may be rewritten either: every row keeps its
   // own payload — the no-aggregation mode exists to preserve exactly that.
   const rewritten =

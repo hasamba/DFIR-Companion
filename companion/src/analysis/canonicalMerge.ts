@@ -12,6 +12,7 @@ import {
 import type { ForensicEvent } from "./stateTypes.js";
 import { unionLabelAddresses } from "./canonicalLabelAddresses.js";
 import { unionAgwAccess, unionAgwWaf } from "./canonicalAgwJoin.js";
+import { mergedWebTransferJoin } from "./canonicalWebTransferJoin.js";
 import { boundedListingTimes } from "./canonicalStorageKeyUse.js";
 
 // Merging two canonical envelopes that describe one row (#965). Two paths bring a second envelope
@@ -97,13 +98,15 @@ function unionJoinBlocks(
     winner.storageKeyListings && filler.storageKeyListings
       ? boundedListingTimes([...winner.storageKeyListings.times, ...filler.storageKeyListings.times])
       : undefined; // #4175: two exports of one caller's key listings are all its listings
-  if (!access && !waf && !addresses && !listings) return out;
+  const transfers = mergedWebTransferJoin(winner, filler); // #4172
+  if (!access && !waf && !addresses && !listings && !transfers) return out;
   return {
     ...out,
     ...(access ? { agwAccess: access } : {}),
     ...(waf ? { agwWaf: waf } : {}),
     ...(addresses ? { labelAddresses: addresses } : {}),
     ...(listings ? { storageKeyListings: { times: listings } } : {}),
+    ...(transfers ? { webTransferJoin: transfers } : {}),
   };
 }
 

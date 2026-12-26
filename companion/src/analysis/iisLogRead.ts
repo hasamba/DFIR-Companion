@@ -31,6 +31,8 @@ export interface IisRequest {
   time: string;
   /** One column's value by lower-case name; undefined when the log has no such column. */
   get(field: string): string | undefined;
+  /** The lower-case names of the log's columns, each once. */
+  columns: readonly string[];
 }
 
 export interface IisLog {
@@ -111,6 +113,7 @@ export function readIisLog(text: string): IisLog {
   let unread = 0;
   let columns: ReadonlyMap<string, number> | null = null;
   let width = 0;
+  let fields: readonly string[] = [];
   let headerDay = "";
   let lastSecond = NaN;
 
@@ -130,6 +133,7 @@ export function readIisLog(text: string): IisLog {
       // The first of a repeated name wins; a custom column may borrow a standard one's name.
       columns = names && new Map(names.map((n, at): [string, number] => [n, at]).reverse());
       width = names?.length ?? 0;
+      fields = [...new Set(names ?? [])];
       return;
     }
     const values = line.split(/ +/);
@@ -156,6 +160,7 @@ export function readIisLog(text: string): IisLog {
       lineNumber: i + 1,
       time: isoTime(day, clock),
       get,
+      columns: fields,
     });
   });
   return { requests, unread };
