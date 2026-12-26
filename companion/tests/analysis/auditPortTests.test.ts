@@ -158,7 +158,7 @@ describe("steady service checks", () => {
     every: number,
     {
       command = nc,
-      services = SERVICES as readonly (readonly [string, number])[],
+      services = SERVICES,
     }: {
       command?: Command;
       services?: readonly (readonly [string, number])[];

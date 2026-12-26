@@ -10,7 +10,6 @@ import { isScriptRecord } from "../../src/analysis/scriptBlockCommands.js";
 import { correlateEvents } from "../../src/analysis/correlate.js";
 import { COLLECTOR_RUN_NOTE } from "../../src/analysis/collectionTimeRows.js";
 import { redactSecretText } from "../../src/analysis/anonSecrets.js";
-import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import {
   fakeAppSecret,
   fakePemBase64,
@@ -511,7 +510,7 @@ describe("#4162 secrets printed in transcript output", () => {
             id: `${prefix}${i}`,
             relatedFindingIds: [],
             sourceScreenshots: [],
-          }) as unknown as ForensicEvent,
+          }),
       );
     expect(correlateEvents(events("a"))).toHaveLength(2);
     expect(correlateEvents([...events("a"), ...events("b")])).toHaveLength(2);

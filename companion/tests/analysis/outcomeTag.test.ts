@@ -178,7 +178,7 @@ describe("the outcome tag on rows the real importers write (#4150)", () => {
   const agent =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36 Edg/126";
 
-  const asEvent = (m: object): ForensicEvent => ev(m as Partial<ForensicEvent>);
+  const asEvent = (m: object): ForensicEvent => ev(m);
 
   it("a failed Entra sign-in that also carries a named-location note", () => {
     const record = {

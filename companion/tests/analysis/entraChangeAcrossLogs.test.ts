@@ -227,7 +227,7 @@ async function importAll(files: string[]) {
       idPrefix: `m${i}`,
       importedAt: "2026-04-03T00:00:00Z",
     });
-  return state!;
+  return state;
 }
 
 describe("through the import pipeline (#4166)", () => {
