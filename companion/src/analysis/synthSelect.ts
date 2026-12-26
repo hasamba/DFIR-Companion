@@ -25,18 +25,23 @@ import { isMentionedHash, mentionedHashNote } from "./iocMentionedHash.js";
 import { isMentionedIoc, mentionedNote } from "./iocMentioned.js";
 import { commandSeatCap, type CommandSeat } from "./ai/synthCommandSeats.js";
 import {
+  anchorRank,
   balanceOperationOutcomes,
+  displaceRepeatedAnchors,
+  hourKeepers,
   missingOperations,
   operationKeys,
   operationShare,
-  repeatedCloudAnchors,
+  swapInOperations,
 } from "./synthSelectOperation.js";
 import {
   busyMediumCap,
   busyMediumRows,
   keepAnchorsWithBusyShare,
   type BusyPeriod,
+  type KeptAnchors,
 } from "./synthBusyPeriod.js";
+import type { HourSpread } from "./synthHourSpread.js";
 import {
   outOfBurstSignIns,
   seatSignIns,
@@ -267,13 +272,14 @@ export function selectSynthesisEventsAnnotated(
     );
     const ranked = [...anchorEvents].sort(anchorRank(rarityOf));
     // #3708: the busy period's Medium rows take a few anchor seats, and its High rows a guaranteed share.
+    // #4148: then the hours with High rows none of those show get a line each.
     const busy = busyShare(events, ranked, anchorBudget, max, seatOptions, rarityOf);
     const keptAnchors = busy ? busy.anchors : ranked.slice(0, anchorBudget);
 
     const kept = new Map<string, SelectionClass>(keptAnchors.map((e) => [e.id, "anchor" as const]));
     // #2585: a missing cloud operation takes the seat of a REPEATED cloud anchor (its operation keeps
     // another seat), lowest-ranked first — before the command seats, which read `kept` for shadowing.
-    swapInOperations(events, keptAnchors, kept, max, seatOptions.shownOperations, busy?.reserved);
+    swapInOperations(events, keptAnchors, kept, max, seatOptions.shownOperations, busy);
     // #3824: an operation seated with one outcome only (its failures are the rarer rows) shows the other.
     const keptRanked = (): ForensicEvent[] => keptAnchors.filter((e) => kept.get(e.id) === "anchor");
     const free = (e: ForensicEvent): boolean => !busy?.reserved.has(e.id);
@@ -316,7 +322,7 @@ export function selectSynthesisEventsAnnotated(
   );
   for (;;) {
     const short = opWant + earliestNeed - (max - classOf.size - reserve);
-    if (short <= 0 || !displaceRepeatedAnchors(events, classOf, short, rarityOf)) break;
+    if (short <= 0 || !displaceRepeatedAnchors(events, classOf, short, rarityOf, seatOptions.spread)) break;
     unshadowed = seats.filter((s) => !s.shadowedBy.some((id) => classOf.has(id)));
     reserve = Math.min(reserveLimit, unshadowed.length);
   }
@@ -361,6 +367,12 @@ export function selectSynthesisEventsAnnotated(
   const ranked = (): ForensicEvent[] =>
     events.filter((e) => classOf.get(e.id) === "anchor").sort(anchorRank(rarityOf));
   const canGive = (e: ForensicEvent): boolean => ["anchor", "operation"].includes(classOf.get(e.id) ?? "");
+  // #4148: an hour's only anchor gives its seat last, when no other row can.
+  if (seatOptions.spread) {
+    const soleOfHour = hourKeepers(ranked(), 0, seatOptions.spread);
+    const spare = (e: ForensicEvent): boolean => canGive(e) && !soleOfHour.has(e.id);
+    balanceOperationOutcomes(events, classOf, max, ranked, spare, seatOptions.shownOutcomes, true);
+  }
   balanceOperationOutcomes(events, classOf, max, ranked, canGive, seatOptions.shownOutcomes, true);
 
   // RESERVED (#3733): one row per suspicious cloud sign-in pair outside the busiest period, earliest
@@ -487,6 +499,8 @@ export interface CommandSeatOptions {
   shownOutcomes?: ReadonlySet<string>;
   /** The busiest suspicious period (#3708): a guaranteed seat share when the anchors overflow. */
   busyPeriod?: BusyPeriod | null;
+  /** How the rows spread over hours and hosts (#4148): no hour with a High row is left without a line. */
+  spread?: HourSpread;
   /** The period whose Medium rows outrank out-of-period Low rows (#4041). */
   priorityWindow?: PriorityWindow | null;
   /** Cloud sign-in account + address pairs the caller already shows (pinned rows, #3733). */
@@ -507,13 +521,19 @@ function busyShare(
 ): {
   anchors: ForensicEvent[];
   reserved: ReadonlySet<string>;
+  unspread?: KeptAnchors;
   medium: ForensicEvent[];
   signIns: ForensicEvent[];
   signInSeats: number;
   trimmed: ForensicEvent[];
 } | null {
-  const period = seatOptions.busyPeriod;
-  if (!period) return null;
+  const { busyPeriod: period, spread } = seatOptions;
+  if (!period) {
+    if (!spread) return null;
+    const kept = keepAnchorsWithBusyShare(ranked, null, anchorBudget, spread);
+    const unspread = keepAnchorsWithBusyShare(ranked, null, anchorBudget);
+    return { ...kept, unspread, medium: [], signIns: [], signInSeats: 0, trimmed: [] };
+  }
   const criticalRows = ranked.filter((e) => e.severity === "Critical");
   const critical = criticalRows.length;
   const room = Math.max(0, Math.min(busyMediumCap(max), anchorBudget - critical));
@@ -524,9 +544,12 @@ function busyShare(
     0,
     Math.min(signInSeatCap(max), signIns.length, anchorBudget - critical - medium.length),
   );
-  const kept = keepAnchorsWithBusyShare(ranked, period, anchorBudget - medium.length - signInSeats);
+  const seats = anchorBudget - medium.length - signInSeats;
+  const kept = keepAnchorsWithBusyShare(ranked, period, seats, spread);
+  const unspread = spread && keepAnchorsWithBusyShare(ranked, period, seats);
   const keptIds = new Set(kept.anchors.map((e) => e.id));
-  return { ...kept, medium, signIns, signInSeats, trimmed: ranked.filter((e) => !keptIds.has(e.id)) };
+  const trimmed = ranked.filter((e) => !keptIds.has(e.id));
+  return { ...kept, unspread, medium, signIns, signInSeats, trimmed };
 }
 
 // Normal path (#3733): the out-of-burst sign-ins no anchor or pinned row shows, earliest first.
@@ -539,38 +562,6 @@ function normalSignIns(
   const shown = signInPairKeys(events.filter((e) => classOf.has(e.id)));
   for (const key of seatOptions.shownSignIns ?? []) shown.add(key);
   return outOfBurstSignIns(events, seatOptions.busyPeriod, shown);
-}
-
-// Overflow rank of the anchors: severest, then rarest, then earliest. The tail is dropped first.
-function anchorRank(rarityOf?: (e: ForensicEvent) => number): (a: ForensicEvent, b: ForensicEvent) => number {
-  return (a, b) =>
-    SEV_RANK[a.severity] - SEV_RANK[b.severity] ||
-    (rarityOf ? rarityOf(b) - rarityOf(a) : 0) ||
-    byEventTime(a, b);
-}
-
-// Overflow (#2585): swap the lowest-ranked REPEATED cloud anchors for the cloud operations no kept
-// row shows, one for one, up to the operation share. Endpoint anchors are never repeats. The kept
-// size does not change, so the command seats and earliest reserve are filled exactly as before.
-function swapInOperations(
-  events: readonly ForensicEvent[],
-  keptAnchors: readonly ForensicEvent[],
-  kept: Map<string, SelectionClass>,
-  max: number,
-  shownOperations?: ReadonlySet<string>,
-  reserved?: ReadonlySet<string>, // #3708: Critical + the busy period's share — never swapped out
-): void {
-  const shown = operationKeys(keptAnchors);
-  const missing = missingOperations(events, (k) => shown.has(k) || !!shownOperations?.has(k));
-  const out = repeatedCloudAnchors(
-    keptAnchors,
-    operationShare(max, missing.length),
-    (e) => !!reserved?.has(e.id),
-  );
-  out.forEach((e, i) => {
-    kept.delete(e.id);
-    kept.set(missing[i].id, "operation");
-  });
 }
 
 // Normal path (#2585): how many operation seats to hold — one per cloud operation no anchor (and no
@@ -586,20 +577,6 @@ function operationWant(
     max,
     missingOperations(events, (k) => shown.has(k) || !!shownOperations?.has(k)).length,
   );
-}
-
-// Normal path (#2585): un-claim up to `n` REPEATED cloud anchors, lowest-ranked first, when the anchors
-// leave less free room than the operation seats need. Mutates `classOf`; false when none could go.
-function displaceRepeatedAnchors(
-  events: readonly ForensicEvent[],
-  classOf: Map<string, SelectionClass>,
-  n: number,
-  rarityOf?: (e: ForensicEvent) => number,
-): boolean {
-  const anchors = events.filter((e) => classOf.get(e.id) === "anchor").sort(anchorRank(rarityOf));
-  const out = repeatedCloudAnchors(anchors, n);
-  for (const e of out) classOf.delete(e.id);
-  return out.length > 0;
 }
 
 // The command seats that can still be reserved: rows of THIS selection's input, not already anchors,

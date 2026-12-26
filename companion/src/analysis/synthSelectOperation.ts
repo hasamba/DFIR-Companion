@@ -1,6 +1,8 @@
 import { SEVERITY_RANK, type ForensicEvent } from "./stateTypes.js";
 import { byEventTime } from "./forensicSort.js";
 import type { SelectionClass } from "./ai/synthSelectClass.js";
+import type { KeptAnchors } from "./synthBusyPeriod.js";
+import { spreadRows, type HourSpread } from "./synthHourSpread.js";
 
 /**
  * One synthesis seat per distinct CLOUD AUDIT operation (#2585).
@@ -117,6 +119,93 @@ export function repeatedCloudAnchors(
     out.push(rankedAnchors[i]);
   }
   return out;
+}
+
+/** Overflow rank of the anchors: severest, then rarest, then earliest. The tail is dropped first. */
+export function anchorRank(
+  rarityOf?: (e: ForensicEvent) => number,
+): (a: ForensicEvent, b: ForensicEvent) => number {
+  return (a, b) => sevRank(a) - sevRank(b) || (rarityOf ? rarityOf(b) - rarityOf(a) : 0) || byEventTime(a, b);
+}
+
+/**
+ * Overflow (#2585): swap the lowest-ranked REPEATED cloud anchors for the cloud operations no kept
+ * row shows, one for one, up to the operation share. Endpoint anchors are never repeats. The kept
+ * size does not change, so the command seats and earliest reserve are filled exactly as before.
+ *
+ * `held.reserved` (#3708: Critical + the busy period's share; #4148: the hour spread) is never swapped
+ * out. The spread's seats come out of the ranked fill, which can hold the repeats this swap needs, so
+ * the operations keep as many seats as `held.unspread` would give them: the lowest-ranked endpoint
+ * anchor gives way instead. Mutates `kept`.
+ */
+export function swapInOperations(
+  events: readonly ForensicEvent[],
+  keptAnchors: readonly ForensicEvent[],
+  kept: Map<string, SelectionClass>,
+  max: number,
+  shownOperations?: ReadonlySet<string>,
+  held?: { reserved: ReadonlySet<string>; unspread?: KeptAnchors } | null,
+): void {
+  const shown = operationKeys(keptAnchors);
+  const missing = missingOperations(events, (k) => shown.has(k) || !!shownOperations?.has(k));
+  const want = operationShare(max, missing.length);
+  const isHeld = (e: ForensicEvent): boolean => !!held?.reserved.has(e.id);
+  const out = repeatedCloudAnchors(keptAnchors, want, isHeld);
+  const before = held?.unspread;
+  const owed = before
+    ? repeatedCloudAnchors(before.anchors, want, (e) => before.reserved.has(e.id)).length - out.length
+    : 0;
+  if (owed > 0)
+    out.push(
+      ...keptAnchors
+        .filter((e) => !isHeld(e) && cloudOperationKey(e) === null)
+        .slice(-owed)
+        .reverse(),
+    );
+  out.forEach((e, i) => {
+    kept.delete(e.id);
+    kept.set(missing[i].id, "operation");
+  });
+}
+
+/**
+ * Normal path (#2585): un-claim up to `n` REPEATED cloud anchors, lowest-ranked first, when the anchors
+ * leave less free room than the operation seats need. With a `spread` (#4148) the best-ranked anchor of
+ * each hour stays; hours widen until `n` anchors can still go, so the operation seats lose nothing.
+ * Mutates `classOf`; false when none could go.
+ */
+export function displaceRepeatedAnchors(
+  events: readonly ForensicEvent[],
+  classOf: Map<string, SelectionClass>,
+  n: number,
+  rarityOf?: (e: ForensicEvent) => number,
+  spread?: HourSpread,
+): boolean {
+  const anchors = events.filter((e) => classOf.get(e.id) === "anchor").sort(anchorRank(rarityOf));
+  const keep = spread ? hourKeepers(anchors, n, spread) : new Set<string>();
+  const out = repeatedCloudAnchors(anchors, n, (e) => keep.has(e.id));
+  for (const e of out) classOf.delete(e.id);
+  return out.length > 0;
+}
+
+/**
+ * The repeated cloud anchors to keep because no other anchor shows their hour (#4148). An operation
+ * always keeps one of its rows, so `repeats - operations` rows can go at most, and `n` of those must
+ * stay free to go: hours widen until they are.
+ */
+export function hourKeepers(
+  anchors: readonly ForensicEvent[],
+  n: number,
+  spread: HourSpread,
+): ReadonlySet<string> {
+  const perOp = new Map<string, number>();
+  for (const e of anchors) {
+    const key = cloudOperationKey(e);
+    if (key !== null) perOp.set(key, (perOp.get(key) ?? 0) + 1);
+  }
+  const fixed = anchors.filter((e) => (perOp.get(cloudOperationKey(e) ?? "") ?? 0) < 2);
+  const canGo = [...perOp.values()].reduce((sum, rows) => sum + rows - 1, 0);
+  return new Set(spreadRows(anchors, fixed, canGo - n, spread, false).map((e) => e.id));
 }
 
 /** How many distinct cloud operations in `pool` have no row in `shown` — the analyst disclosure. */

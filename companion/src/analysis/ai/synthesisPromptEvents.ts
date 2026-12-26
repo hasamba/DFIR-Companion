@@ -38,6 +38,7 @@ import {
   seatStartRows,
 } from "../synthExtensionCompletion.js";
 import { findBusyPeriod, findPriorityWindow, inBusyPeriod, type BusyPeriod } from "../synthBusyPeriod.js";
+import { hourSpread } from "../synthHourSpread.js";
 import { signInPairKeys } from "../synthSignInSeats.js";
 import {
   commandSeatCap,
@@ -171,6 +172,13 @@ export function createTimelineSelection(
   const sessionSeats = sessionSeatRows(scopedEvents, grouping, pinnedIds, aliasIndex);
   const sessionIds = new Set(sessionSeats.map((s) => s.event.id));
   const quietCommands = commandSeatList.filter((s) => !sessionIds.has(s.event.id));
+  // #4148: which hours and hosts each pool row shows, so no hour with a High row is left out.
+  const spread = hourSpread({
+    events: scopedEvents,
+    membersOf: grouping.memberIdsByRepresentative,
+    hostOf: (raw) => (aliasIndex ? resolveHost(aliasIndex, raw) : raw.trim()).toLowerCase(),
+    seatedAs: (id) => completions.get(id)?.id,
+  });
   const choose = (count: number) => {
     const pins = pinned.slice(0, count);
     const accounts = accountSeats.slice(0, accountSeatCap(count));
@@ -189,6 +197,7 @@ export function createTimelineSelection(
         shownOperations: operationKeys(pins),
         shownOutcomes: operationOutcomeKeys(pins), // #3824: a pinned row already shows its outcome
         busyPeriod, // #3708: measured once per run, not per re-selection
+        spread: { ...spread, shown: pins }, // #4148: an hour a pinned row shows needs no other line
         priorityWindow: periodSeats, // #4041
         shownSignIns: signInPairKeys(pins), // #3733: a pinned sign-in already shows its pair
       },
