@@ -21,6 +21,8 @@
 // rows so a summary report still lands on the timeline rather than being dropped.
 
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
+import { OneCommandRegExp } from "./oneCommand.js";
+import { onePassRegex } from "./onePassRegex.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { recordMappedAggregation } from "./siemImportDebug.js";
 import { createCanonicalEvent, stampSourceArtifactHash } from "./canonicalEvent.js";
@@ -112,10 +114,17 @@ export const CONTEXT_TYPES: ReadonlySet<string> = new Set([
   "IPC",
 ]);
 
+// nc -e, read inside nc's own command: `nc -z h 22 && echo -e ok` is not one (#4283).
+const NC_EXEC = /(?:\bnc\b|\bncat\b|\bnetcat\b)[^\n]*\s-e\b/i;
+
 // Linux attacker tradecraft in a command line → bump severity + add MITRE.
 const SUSP_CMD: { re: RegExp; mitre: string[] }[] = [
   {
-    re: /(?:\bnc\b|\bncat\b|\bnetcat\b)[^|]*\s-e\b|\bbash\s+-i\b|\bsh\s+-i\b|\/dev\/tcp\//i,
+    re: new OneCommandRegExp(String.raw`\b(?:nc|ncat|netcat)\b`, onePassRegex(NC_EXEC), NC_EXEC.source),
+    mitre: ["T1059.004", "T1571"],
+  },
+  {
+    re: /\bbash\s+-i\b|\bsh\s+-i\b|\/dev\/tcp\//i,
     mitre: ["T1059.004", "T1571"],
   },
   {

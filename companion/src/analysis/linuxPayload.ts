@@ -8,6 +8,8 @@
 // NOTHING IS EVALUATED. Every judgement is a pattern match against the text as collected. A grader
 // that ran a candidate command to find out what it does would be the vulnerability, not the tool.
 
+import { OneCommandRegExp } from "./oneCommand.js";
+
 /**
  * Directories any account can write and nothing should run from — on BOTH platforms.
  *
@@ -59,9 +61,12 @@ const FETCH_EXEC_RES: RegExp[] = [
   /\bpython[\d.]*\s+-c\b[^\n]{0,300}\b(?:urlopen|urllib|requests\.get)\b[^\n]{0,300}\bexec\b/i,
 ];
 
+const NC_EXEC = /\bn(?:c|cat|etcat)\b[^\n]{0,200}\s-{1,2}[a-z]{0,8}e(?:xec)?[a-z]{0,8}[\s=]/i;
+
 const REVERSE_SHELL_RES: RegExp[] = [
   /\/dev\/(?:tcp|udp)\/[^\s/]+\/\d+/i,
-  /\bn(?:c|cat|etcat)\b[^\n]{0,200}\s-{1,2}[a-z]{0,8}e(?:xec)?[a-z]{0,8}[\s=]/i,
+  // Read inside nc's own command, so `nc -z h 22 && echo -e ok` is not one (#4283).
+  new OneCommandRegExp(String.raw`\bn(?:c|cat|etcat)\b`, NC_EXEC, NC_EXEC.source),
   /\bsocat\b[^\n]*\bexec:/i,
   /\bmkfifo\b[^\n]{0,200}\|[^\n]{0,200}\bn(?:c|cat)\b/i,
   /\bpython[\d.]*\s+-c\b[^\n]{0,300}\bsocket\b[^\n]{0,300}\b(?:dup2|subprocess|pty\.spawn)\b/i,
@@ -73,7 +78,8 @@ const SHELL_ARG = String.raw`(?:\/(?:usr\/)?bin\/)?` + SHELL_NAME;
 
 /**
  * A shell handed to a remote address (#4262). Narrower than REVERSE_SHELL_RES on purpose: that list
- * also matches port health checks, so each form here needs both the shell and the connection.
+ * takes any `-e` of nc and any mkfifo pipe into nc, so each form here needs both the shell and the
+ * connection.
  */
 const REMOTE_SHELL_RES: RegExp[] = [
   // bash -i >& /dev/tcp/host/port

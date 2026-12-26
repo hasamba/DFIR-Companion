@@ -1,6 +1,8 @@
 import { techniqueName, unionEventTechniques } from "./attackTechniqueNames.js";
 import { commandCandidates } from "./commandNormalize.js";
 import { AD_RECON_TOOLS } from "./attackToolNames.js";
+import { OneCommandRegExp } from "./oneCommand.js";
+import { onePassRegex } from "./onePassRegex.js";
 // Re-exported so existing importers keep one entry point for technique naming.
 export { techniqueName, unionEventTechniques };
 
@@ -26,9 +28,10 @@ export function webUploadPattern(dataOptions: readonly string[] = []): RegExp {
     FILE_UPLOAD,
     ...dataOptions.map((option) => String.raw`${eitherCase(option)}\s+@`),
   ];
-  return new RegExp(
-    String.raw`\b(?:${eitherCase("curl")}|${eitherCase("wget")})\b[^\n]*(?:${forms.join("|")})`,
-  );
+  const program = String.raw`\b(?:${eitherCase("curl")}|${eitherCase("wget")})\b`;
+  const written = new RegExp(String.raw`${program}[^\n]*(?:${forms.join("|")})`);
+  // The option must be curl's or wget's own, not one of the next program on the line (#4283).
+  return new OneCommandRegExp(program, onePassRegex(written), written.source, "");
 }
 
 // Discovery / credential-access technique tagging for process command lines (recon-burst tagging).

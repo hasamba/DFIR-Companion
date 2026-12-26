@@ -27,6 +27,8 @@ import { recordMappedAggregation } from "./siemImportDebug.js";
 import type { Severity } from "./stateTypes.js";
 import { reconTechniques, webUploadPattern } from "./reconTechniques.js";
 import { isRemoteShell } from "./linuxPayload.js";
+import { OneCommandRegExp } from "./oneCommand.js";
+import { onePassRegex } from "./onePassRegex.js";
 import { trimSentencePunctuation } from "../ingest/textUriTrim.js";
 import { loggedSecretSignal } from "./loggedSecrets.js";
 import { tradecraftSignal } from "./tradecraftRules.js";
@@ -127,13 +129,21 @@ interface CmdRule {
   mitre: string[];
 }
 
+const NC_EXEC = /\bnc(?:at)?\b[^\n]*\s-[a-z]*e\b/i;
+
 // Conservative, tradecraft-focused. Ordered worst-first; the FIRST match wins. Benign admin /
 // recon commands intentionally match nothing → they stay Info (a shell history is mostly noise;
 // flagging every `id`/`who`/`ip addr` would bury the real signal).
 const CMD_RULES: CmdRule[] = [
   // Reverse / bind shells + remote code exec into a shell.
   {
-    re: /\b(?:ba)?sh\s+-[a-z]*i\b.*(?:>&|\d>&)\s*\/dev\/(?:tcp|udp)\/|\/dev\/(?:tcp|udp)\/\d|\bnc(?:at)?\b[^\n]*\s-[a-z]*e\b|mkfifo\b[^\n]*\bnc\b|socat\b[^\n]*exec|python[0-9.]*\s+-c\s+['"][^'"]*socket|perl\s+-e\s+['"][^'"]*socket/i,
+    re: /\b(?:ba)?sh\s+-[a-z]*i\b.*(?:>&|\d>&)\s*\/dev\/(?:tcp|udp)\/|\/dev\/(?:tcp|udp)\/\d|mkfifo\b[^\n]*\bnc\b|socat\b[^\n]*exec|python[0-9.]*\s+-c\s+['"][^'"]*socket|perl\s+-e\s+['"][^'"]*socket/i,
+    severity: "High",
+    mitre: ["T1059.004", "T1071"],
+  },
+  // nc -e: read inside nc's own command, so `nc -z h 22 && echo -e ok` is not one (#4283).
+  {
+    re: new OneCommandRegExp(String.raw`\bnc(?:at)?\b`, onePassRegex(NC_EXEC), NC_EXEC.source),
     severity: "High",
     mitre: ["T1059.004", "T1071"],
   },

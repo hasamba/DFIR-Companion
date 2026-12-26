@@ -25,6 +25,7 @@ import { privateKeySignal } from "./privateKeyText.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
 import { commandCandidates, commandReadings, startedCommands } from "./commandNormalize.js";
 import { onePassRegex, type TextMatcher } from "./onePassRegex.js";
+import { OneCommandRegExp } from "./oneCommand.js";
 import { reconTechniques, webUploadPattern } from "./reconTechniques.js";
 import { scriptCommandTechniques } from "./scriptBlockCommands.js";
 import { scriptPayloadSignal } from "./scriptPayloadRules.js";
@@ -81,6 +82,9 @@ export const RECORDED_COMMAND_RULES: readonly TradecraftRule[] = [
   ...DEFENDER_EXCLUSION_RULES,
   ...SHADOW_COPY_DELETE_RULES,
 ];
+
+// nc -e <shell>, read inside nc's own command (#4283).
+const NC_SHELL = /\bnc(?:\.exe)?\b[^\n]*\s-e\b[^\n]*(?:\/bin\/(?:ba)?sh|cmd(?:\.exe)?)/i;
 
 // Worst-first is irrelevant — a command may match several rules; their techniques are unioned and
 // the strongest weight wins. Every `re` is anchored on literal tokens. A `program[^\n]*action` pattern is
@@ -364,7 +368,7 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   },
   { re: /\bssh(?:\.exe)?\b[^\n]*\s-D\b/i, weight: "strong", ids: ["T1090"] }, // SSH SOCKS proxy
   {
-    re: /\bnc(?:\.exe)?\b[^\n]*\s-e\b[^\n]*(?:\/bin\/(?:ba)?sh|cmd(?:\.exe)?)/i,
+    re: new OneCommandRegExp(String.raw`\bnc(?:\.exe)?\b`, onePassRegex(NC_SHELL), NC_SHELL.source),
     weight: "strong",
     ids: ["T1059.004"],
   }, // netcat reverse shell
