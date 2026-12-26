@@ -11,6 +11,7 @@
 // domains in the command line become IOCs. Reuses siemImport's aggregation + IOC sink.
 
 import { boundedAggKey, boundedDescription } from "./aggKey.js";
+import { heredocInput } from "./anonSecretHeredoc.js";
 import {
   addIoc,
   aggregateEvents,
@@ -351,17 +352,22 @@ export function parseShellHistoryFile(text: string, opts: BashHistoryImportOptio
 
   const grade = opts.powershell ? classifyPowerShell : classify;
 
-  const mapped: MappedEvent[] = entries.map((e) => {
+  // A password line of a chpasswd here-document says so: alone, nothing marks it for the AI mask (#4286).
+  const inputOf = heredocInput(entries.map((e) => e.command));
+
+  const mapped: MappedEvent[] = entries.map((e, i) => {
     extractIocs(e.command, iocSink);
     const { severity, mitre } = grade(e.command);
     const cmd = e.command.replace(/\s+/g, " ").trim();
-    const shown = `Shell command${userTag}: ${cmd}`;
+    const shown = `Shell command${userTag}: ${inputOf[i]}${cmd}`;
+    // The label takes none of the room of the command.
+    const max = DESCRIPTION_MAX + inputOf[i].length;
     return {
       timestamp: e.timestamp,
       // Correlation joins two rows of one time that read the same, so a cut text ends in its digest (#4221).
-      description: boundedDescription(shown, DESCRIPTION_MAX),
+      description: boundedDescription(shown, max),
       // Only when the row cannot show it: a short row stays as it is in cases already stored.
-      ...(shown.length > DESCRIPTION_MAX ? { commandLine: cmd } : {}),
+      ...(shown.length > max ? { commandLine: cmd } : {}),
       severity,
       mitre,
       // Aggregate identical commands by the same user into one counted row (a history often

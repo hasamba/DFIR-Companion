@@ -36,6 +36,7 @@ import {
   type LinuxContext,
   type LinuxSignal,
 } from "./linuxPersistRules.js";
+import { cutFed } from "./aggKey.js";
 
 export interface LinuxPersistEvent {
   /** Derived from the finding, not from an import counter — see stableEventId. */
@@ -102,7 +103,7 @@ export function readCollection(filename: string, text: string): CollectedFile[] 
 
 function describe(s: LinuxSignal, label: string): string {
   const where = s.line > 1 ? `${s.artifact}:${s.line}` : s.artifact;
-  return `${label} — ${where}: ${s.reason} Collected line: ${s.evidence}`.slice(0, DESCRIPTION_MAX);
+  return cutFed(`${label} — ${where}: ${s.reason} Collected line: ${s.evidence}`, DESCRIPTION_MAX);
 }
 
 /**
@@ -138,8 +139,8 @@ export function signalsToEvents(
       timestamp: timed ? mtime : fallbackTime,
       description: timed
         ? describe(s, label)
-        : `${describe(s, label)} [no collected timestamp — placed at the import time, not at a time this change is known to have happened]`.slice(
-            0,
+        : cutFed(
+            `${describe(s, label)} [no collected timestamp — placed at the import time, not at a time this change is known to have happened]`,
             DESCRIPTION_MAX,
           ),
       severity: s.severity,

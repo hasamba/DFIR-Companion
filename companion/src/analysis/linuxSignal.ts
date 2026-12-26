@@ -9,6 +9,7 @@ import type { Severity } from "./stateTypes.js";
 import type { CollectedFile, LinuxArtifactKind } from "./linuxPersistence.js";
 import { TRANSIENT_RE, type PayloadJudgement } from "./linuxPayload.js";
 import type { QuarantineXattr } from "./quarantineRecord.js";
+import { cutFed } from "./aggKey.js";
 
 export interface LinuxSignal {
   /** The collected file the signal came from. */
@@ -178,7 +179,7 @@ export const SHADOWABLE = new Set([
 
 export function clip(s: string): string {
   const t = (s ?? "").replace(/\s+/g, " ").trim();
-  return t.length > EVIDENCE_MAX ? `${t.slice(0, EVIDENCE_MAX)}…` : t;
+  return t.length > EVIDENCE_MAX ? `${cutFed(t, EVIDENCE_MAX)}…` : t;
 }
 
 export function inIncident(file: CollectedFile, ctx: LinuxContext): boolean {

@@ -40,6 +40,7 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { cutFed } from "./aggKey.js";
 
 type Row = Record<string, unknown>;
 
@@ -167,7 +168,7 @@ function mapFalco(rec: Row, iocSink: Map<string, SiemIoc>): MappedEvent {
   let description = `Falco: ${rule}`;
   if (output) description += ` — ${output}`;
   if (host) description += ` @ ${host}`;
-  description = description.slice(0, 600);
+  description = cutFed(description, 600);
 
   const row: MappedEvent = {
     timestamp: falcoTime(getCI(rec, "time")),
@@ -228,7 +229,7 @@ function mapSysdigEvent(rec: Row, iocSink: Map<string, SiemIoc>): MappedEvent {
 
   let description = `sysdig: ${proc || "?"} ${dir} ${etype}`.trim();
   if (info) description += ` ${info}`;
-  description = description.slice(0, 600);
+  description = cutFed(description, 600);
 
   const procName = baseName(proc) || undefined;
   const row: MappedEvent = {

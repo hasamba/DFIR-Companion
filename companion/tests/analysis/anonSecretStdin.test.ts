@@ -88,3 +88,73 @@ describe("a password fed to an account tool or to sudo (#4271)", () => {
     }
   });
 });
+
+// #4286: the same for su, and for the lines of a chpasswd here-document.
+const SU_FED: readonly string[] = [
+  `echo ${PW} | su - root -c id`,
+  `echo '${PW}' | su`,
+  `echo "${PW}" | su -`,
+  `echo ${PW} | su -c id svc`,
+  `echo ${PW} | su - -c id`,
+  `echo ${PW} | /bin/su root`,
+  `echo ${PW}|/usr/bin/su`,
+  `echo -n ${PW} | su root`,
+  `printf '%s\\n' ${PW} | su - svc`,
+  `printf "%s" '${PW}' | su`,
+  `printf '${PW}\\n' | su`,
+  `su root <<< ${PW}`,
+  `su - <<<'${PW}'`,
+  `/bin/su -c id svc <<< "${PW}"`,
+  JSON.stringify({ cmd: `bash -c "echo '${PW}' | su - root -c id"` }),
+  JSON.stringify({ cmd: `su root <<< "${PW}"` }),
+];
+
+const SU_KEPT: readonly string[] = [
+  "echo id | su -",
+  'echo "id" | su - svc',
+  "echo whoami | su - svc",
+  "echo exit | su",
+  'echo "bash /tmp/x.sh" | su - svc',
+  "echo restart | sudo su",
+  "echo restart | sudo su - svc",
+  "echo restart | sum",
+  "echo restart | sort",
+  "echo restart | sudo -u svc tee /etc/motd",
+  "echo $PW | su",
+  'echo "$PW" | su - svc',
+  'su - svc <<< "$LINE"',
+  'su - svc <<< "cat /etc/hosts"',
+  "sudo su <<< restart",
+  "grep su <<< 'restarted'",
+  'echo "x" >> f && su - svc',
+  "printf 'y\\n' | su -c 'apt-get install x'",
+];
+
+describe("a password fed to su (#4286)", () => {
+  it.each(SU_FED)("masks %s", (command) => {
+    const out = redactSecretText(command);
+    expect(leak(out, PW)).toBe("");
+    expect(redactSecretText(out)).toBe(out);
+  });
+
+  it("keeps the rest of the command", () => {
+    expect(redactSecretText(`echo '${PW}' | su - root -c id`)).toBe(
+      "echo '[REDACTED_SECRET]' | su - root -c id",
+    );
+  });
+
+  it.each(SU_KEPT)("leaves %s", (command) => {
+    expect(redactSecretText(command)).toBe(command);
+    for (let keep = 1; keep < command.length; keep++) expect(keepBeforeFed(command, keep)).toBe(keep);
+  });
+
+  it("scans 200,000 characters in linear time", () => {
+    for (const part of ["| su ", "echo a | su ", "su <<< ", "su -c x ", "echo 'a' ", "; su "]) {
+      expectLinearScan(
+        part,
+        (n) => redactSecretText(`sudo <<<\n${part.repeat(n)}`),
+        Math.ceil(25000 / part.length),
+      );
+    }
+  });
+});
