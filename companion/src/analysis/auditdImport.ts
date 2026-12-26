@@ -444,7 +444,8 @@ function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEve
     event: {
       category: authEvent ? "authentication" : procName || cmdLine ? "process" : "other",
       type: authEvent ? "logon" : procName || cmdLine ? "observation" : ptype.toLowerCase(),
-      ...(authEvent ? { outcome: failed ? "failed" : "success" } : {}),
+      // Not a sign-in: only a failure is stated by the record itself (#4150).
+      ...(failed ? { outcome: "failed" } : authEvent ? { outcome: "success" } : {}),
     },
     ...(acct
       ? {

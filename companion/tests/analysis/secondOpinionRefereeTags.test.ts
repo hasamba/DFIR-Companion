@@ -8,6 +8,7 @@ import {
 import { buildSecondOpinionDeltas, buildReconcilePrompt } from "../../src/analysis/secondOpinion.js";
 import { renderEventLine, renderTaggedEventLine } from "../../src/analysis/ai/eventLine.js";
 import { renderStructuredTags } from "../../src/analysis/synthEvidence.js";
+import { createCanonicalEvent } from "../../src/analysis/canonicalEvent.js";
 
 // #1960: the referee reads the same structured row tags synthesis reads. Without them a build-time
 // row, a network connection or a long cut command line reached the referee as bare prose, and it
@@ -110,6 +111,20 @@ describe("referee event lines carry the synthesis structured tags (#1960)", () =
     const bare = ROWS[3];
     expect(lineFor("bare1").endsWith(` ${renderEventLine(bare)}`)).toBe(true);
     expect(renderTaggedEventLine(bare)).toBe(renderEventLine(bare));
+  });
+
+  // #4150: a shortened row shows its outcome on both lines, so there the tagged line is not the plain
+  // line plus the tags. The two rows above and below fit, so for them it still is.
+  it("shows the outcome of a shortened row once on either line", () => {
+    const canonical = createCanonicalEvent({
+      event: { category: "other", type: "event", outcome: "failed" },
+      time: { observed: "2026-06-01T10:00:00.000Z", normalized: "2026-06-01T10:00:00.000Z" },
+      evidence: { rawRecords: [{ source: "test", locator: "record:0" }] },
+      producer: { importer: "test", parserVersion: "1", mappingVersion: "test-v1" },
+    });
+    const long = event("long1", { description: LONG_DESC, canonical });
+    for (const line of [renderEventLine(long), renderTaggedEventLine(long)])
+      expect(line.split("<outcome:failed>")).toHaveLength(2);
   });
 
   // #1980: tags also come from description text, so "no structured fields" is not enough.

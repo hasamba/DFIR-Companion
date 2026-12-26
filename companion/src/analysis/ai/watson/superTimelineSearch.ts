@@ -7,7 +7,7 @@ import type { ForensicEvent, InvestigationState } from "../../stateTypes.js";
 import type { SuperQuery } from "../../superTimeline.js";
 import type { SuperTimelineMeta } from "../../superTimelineStore.js";
 import { loadCtxAliasIndex, loadScopedEvents, type AiCallContext } from "../aiContext.js";
-import { promptDescription } from "../promptDescription.js";
+import { promptRowText } from "../../outcomeTag.js";
 import type { WriterDeps } from "./writers/writerTypes.js";
 import { describeLookup } from "./lookupSchema.js";
 import { rosterOf, type WatsonMaskRoster } from "./superRoster.js";
@@ -76,7 +76,7 @@ export function superRow(e: ForensicEvent): string {
     .filter(([, v]) => v)
     .map(([k, v]) => `${k}=${v}`);
   const lead = `[${flat(e.id)}] ${flat(e.timestamp) || "(undated)"} [${flat(e.severity)}]`;
-  const desc = flat(promptDescription(e.description));
+  const desc = flat(promptRowText(e));
   return [lead, [...fields, desc].join(" | ")].join(" ");
 }
 

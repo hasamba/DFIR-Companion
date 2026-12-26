@@ -33,7 +33,7 @@ import {
   promptOverhead,
   type AiCallContext,
 } from "./aiContext.js";
-import { promptDescription } from "./promptDescription.js";
+import { promptRowText } from "../outcomeTag.js";
 import { stateEventResolver } from "../eventAliasLookup.js";
 import { resolveHypothesisLinks } from "../hypothesisLineage.js";
 
@@ -75,11 +75,11 @@ export interface GeneratedNarrative {
 
 /** `[timestamp] [severity] description` — the row shape for the two audience-facing reports. */
 const renderPlainEvent = (e: ForensicEvent): string =>
-  `[${e.timestamp || "(undated)"}] [${e.severity}] ${promptDescription(e.description)}`;
+  `[${e.timestamp || "(undated)"}] [${e.severity}] ${promptRowText(e)}`;
 
 /** The same row with its id, for the calls whose answer must cite specific events back. */
 const renderIdentifiedEvent = (e: ForensicEvent): string =>
-  `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptDescription(e.description)}`;
+  `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptRowText(e)}`;
 
 const findingsWithIds = (state: InvestigationState): string =>
   state.findings

@@ -230,6 +230,8 @@ This anonymization is applied transparently. The timeline and findings shown to 
 
 **A shortened line never keeps part of a name.** A long event description, command line or earlier finding is shortened to its start and its end, joined by ` … `, before it goes to the AI. When the cut falls inside a host name, domain, account or file name, that whole name is left out of the shortened line, so the AI never gets a piece of a host or domain name (such as `corp.ex` from `host-a.corp.example.com`) that masking cannot recognize. The cut stops at `@`, `\` and spaces, so in `user@corp.example.com` only the part the cut passes through is left out. A run of more than 253 letters, digits, dots, dashes and underscores cannot be a host name (for example an encoded blob) and is cut as before.
 
+**A shortened line still says whether the action worked.** When a description is shortened, the result that the evidence recorded (failed, denied, refused, blocked, timeout, partial, unknown or succeeded) is added next to the text, as in `<outcome:failed>`, so the cut can never turn a failed sign-in into a successful one. A line that fits is not changed. When the evidence gives no clear result, the line does not claim one: for example, an Azure or Google Cloud operation that has only started, or a Microsoft 365 or Google Workspace audit record with no failure word, is never marked as succeeded. For a Linux audit log, a failed command that is not a sign-in (such as a refused `sudo`) gets this mark only if you import the file with this version or later.
+
 ### Custom entities: exact values, patterns and IP ranges
 
 The **Custom entities** list in the Anonymization panel hides anything the detectors miss. Each entry is one of three kinds:

@@ -30,7 +30,7 @@ import {
   type HuntOutcome,
 } from "../huntOutcomes.js";
 import { LANGUAGE_HUNT_PROMPT, PLAYBOOK_LANGUAGE_HUNT_PROMPT } from "./prompts/languageHunt.js";
-import { promptDescription } from "./promptDescription.js";
+import { promptRowText } from "../outcomeTag.js";
 import { smallTaskProvider } from "./smallTaskModel.js";
 import { fenceEvidence, withEvidenceRule } from "./evidenceRule.js";
 
@@ -110,7 +110,7 @@ function renderTimeline(
   overhead: string,
 ): string {
   const render = (e: ForensicEvent): string =>
-    `[${e.timestamp || "(undated)"}] [${e.severity}]${e.asset ? ` <${e.asset}>` : ""} ${promptDescription(e.description)}`;
+    `[${e.timestamp || "(undated)"}] [${e.severity}]${e.asset ? ` <${e.asset}>` : ""} ${promptRowText(e)}`;
   let events = selectSynthesisEvents(scoped, max);
   const used =
     estimateTokens(withEvidenceRule(systemPrompt)) + estimateTokens(overhead) + HUNT_OVERHEAD_SLACK_TOKENS;

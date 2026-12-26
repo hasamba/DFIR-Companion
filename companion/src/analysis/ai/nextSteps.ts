@@ -32,7 +32,8 @@ import {
 } from "../taggerRuleSuggest.js";
 import { getGapHypothesisPrompt, getMemoryNextStepPrompt, getTaggerRulePrompt } from "./prompts/index.js";
 import { loadScopedEvents, retryPolicy, type AiCallContext } from "./aiContext.js";
-import { promptDescription, PROMPT_DESCRIPTION_WIDE_MAX } from "./promptDescription.js";
+import { promptRowText } from "../outcomeTag.js";
+import { PROMPT_DESCRIPTION_WIDE_MAX } from "./promptDescription.js";
 import { fenceEvidence } from "./evidenceRule.js";
 
 /**
@@ -63,7 +64,7 @@ export async function suggestMemoryNextSteps(ctx: AiCallContext, caseId: string)
 
   // Trim the memory evidence so the whole prompt fits the model context (the rest is fixed overhead).
   const renderEvent = (e: ForensicEvent) =>
-    `[${e.severity}] ${promptDescription((e.description ?? "").replace(/\s+/g, " ").trim(), PROMPT_DESCRIPTION_WIDE_MAX)}`;
+    `[${e.severity}] ${promptRowText(e, PROMPT_DESCRIPTION_WIDE_MAX, (e.description ?? "").replace(/\s+/g, " ").trim())}`;
   const overhead = estimateTokens(getMemoryNextStepPrompt()) + estimateTokens(pluginsText) + 300;
   const fit = fitItemsToBudget(memEvents, renderEvent, remainingBudget(overhead));
   const evidenceText = renderMemoryEvidence(memEvents, Math.max(1, fit));

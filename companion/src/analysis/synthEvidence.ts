@@ -20,6 +20,7 @@ import { renderScriptCommandTags } from "./scriptBlockCommands.js";
 import { renderScriptC2Tag } from "./scriptBlockC2Config.js";
 import { renderBuildTimeTag } from "./buildTimeWindow.js";
 import { renderCommandLineTag } from "./commandLineTag.js";
+import { renderOutcomeTag } from "./outcomeTag.js";
 import { canonicalFile, canonicalNetwork } from "./canonicalEvent.js";
 
 const MAX_TAG_VALUE = 48; // keep one field from bloating a line; paths can be long
@@ -78,6 +79,10 @@ export function renderStructuredTags(e: ForensicEvent, aliasIndex?: HostAliasInd
   // The stored command line, when the 240-char render cuts its arguments out (#1951).
   const cmd = renderCommandLineTag(e);
   if (cmd) tags.push(cmd);
+
+  // The stored outcome, when the 240-char render shortens the text that says it (#4150).
+  const outcome = renderOutcomeTag(e);
+  if (outcome) tags.push(outcome);
 
   const srcIp = e.srcIp || cn?.source?.address || "";
   const dstIp = e.dstIp || cn?.destination?.address || "";

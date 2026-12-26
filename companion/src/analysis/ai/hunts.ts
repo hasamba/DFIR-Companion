@@ -53,7 +53,7 @@ import type { CaseFleetInventory } from "../velociraptorClientStore.js";
 import { getHuntSuggestPrompt, getPlaybookHuntPrompt, getQueryTranslatePrompt } from "./prompts/index.js";
 import { callAiJson, loadCtxAliasIndex, loadScopedEvents, retryPolicy } from "./aiContext.js";
 import { knownUnknownsBlock, type PromptBlockContext } from "./promptBlocks.js";
-import { promptDescription } from "./promptDescription.js";
+import { promptRowText } from "../outcomeTag.js";
 import { fenceEvidence, withEvidenceRule } from "./evidenceRule.js";
 
 /**
@@ -311,7 +311,7 @@ async function buildFleetHuntPrompt(
   const timelineText = renderHuntTimeline(
     scoped,
     maxPromptEvents(),
-    (e) => `[${e.timestamp || "(undated)"}] [${e.severity}] ${promptDescription(e.description)}`,
+    (e) => `[${e.timestamp || "(undated)"}] [${e.severity}] ${promptRowText(e)}`,
     getHuntSuggestPrompt(),
     leading + findingsText + iocText + techText + (loaded.attackerPath || ""),
   );
@@ -354,7 +354,7 @@ async function buildPlaybookHuntPrompt(
     scoped,
     Number(process.env.DFIR_PBHUNT_MAX_EVENTS) || 120,
     (e) =>
-      `[${e.timestamp || "(undated)"}] [${e.severity}]${e.asset ? ` <${e.asset}>` : ""} ${promptDescription(e.description)}`,
+      `[${e.timestamp || "(undated)"}] [${e.severity}]${e.asset ? ` <${e.asset}>` : ""} ${promptRowText(e)}`,
     getPlaybookHuntPrompt(),
     leading +
       text.tasksText +

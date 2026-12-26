@@ -573,6 +573,7 @@
     "combinedLogImport.ts": "analysis/ingest",
     "webAttackVariants.ts": "analysis/ingest",
     "commandLineTag.ts": "analysis/ai",
+    "outcomeTag.ts": "analysis/ai",
     "commandNormalize.ts": "shared",
     "comments.ts": "analysis/findings",
     "complianceControl.ts": "analysis/intel",

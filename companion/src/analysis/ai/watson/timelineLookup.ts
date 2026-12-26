@@ -3,7 +3,7 @@ import { canonicalHostName, resolveHost, type HostAliasIndex } from "../../hostA
 import type { ForensicEvent, InvestigationState } from "../../stateTypes.js";
 import { renderFoldSuffix } from "../../synthGroup.js";
 import { loadCtxAliasIndex, loadScopedEvents, type AiCallContext } from "../aiContext.js";
-import { promptDescription } from "../promptDescription.js";
+import { promptRowText } from "../../outcomeTag.js";
 import { describeLookup } from "./lookupSchema.js";
 import type { WatsonLookedUp, WatsonLookup } from "./types.js";
 
@@ -21,7 +21,7 @@ const NONE = "(no event matched the lookup)";
  * adds its own suffix: a burst's, or the count and last time of a row folded at import (#4149).
  */
 export function timelineRow(e: ForensicEvent): string {
-  return `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptDescription(e.description)}`;
+  return `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptRowText(e)}`;
 }
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
