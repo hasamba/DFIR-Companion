@@ -4,6 +4,7 @@ import { redactEncodedValues } from "./anonSecretEncoded.js";
 import { isBasicCredential, redactCliFlagSecrets, redactKeyedSecrets } from "./anonSecretKeys.js";
 import { redactRegistryCredentialPairs } from "./anonSecretRegPairs.js";
 import { withProgramNames } from "./anonSecretRowNames.js";
+import { redactSpacedSecrets } from "./anonSecretSpaced.js";
 import { redactStatementPasswords } from "./anonSecretStatements.js";
 import { redactPwVariables, redactToolPasswords } from "./anonSecretToolOptions.js";
 
@@ -37,8 +38,10 @@ export const SECRET_PLACEHOLDER = "[REDACTED_SECRET]";
 // key text when it holds nothing but 16 or more base64 characters. Any other numbered row ends the block
 // BEFORE its line break, so the row after the key keeps its number: Watson cites pasted lines by it.
 const ROW_NUMBER = "\\d{1,9}:[ \\t]{0,17}";
+// #4263: a line end written out, as echo, JSON ("\n") and rsyslog ("#012") hold a whole key on one line.
+const WRITTEN_BREAK = "(?:\\\\{1,8}[rn]|#01[25])";
 const ROW_START = `\\r?\\n[ \\t]{0,16}${ROW_NUMBER}`;
-const KEY_ROW = "[A-Za-z0-9+/]{16,}={0,2}[ \\t]*(?:$|[\\r\\n\"'`,;\\\\)}\\]<…])";
+const KEY_ROW = "[A-Za-z0-9+/]{16,}={0,2}[ \\t]*(?:$|#01[25]|[\\r\\n\"'`,;\\\\)}\\]<…])";
 
 // #4222: a key's own header lines stand between the BEGIN line and the key text, and the fallback stopped
 // at the first one. They have fixed names, never "a word and a colon", so a log row is not taken for one.
@@ -49,7 +52,7 @@ const TEXT_KEY_HEADERS = "Version|Comment|Hash|Charset|MessageID|Subject";
 export const KEY_HEADER_NAMES = `Proc-Type|DEK-Info|${TEXT_KEY_HEADERS}`;
 /** The first line of a private key, in every armor. */
 export const KEY_BEGIN = "-{4,5} ?BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)? ?-{4,5}";
-const HEADER_BREAK = `\\r?\\n[ \\t]{0,16}(?:${ROW_NUMBER})?`;
+const HEADER_BREAK = `(?:\\r?\\n|${WRITTEN_BREAK}{1,2})[ \\t]{0,16}(?:${ROW_NUMBER})?`;
 const HEADER_START = `(?:${HEADER_BREAK}| {1,4})`;
 const KEY_HEADERS =
   `(?:${HEADER_START}Proc-Type: 4,[A-Z-]{1,20}` +
@@ -59,7 +62,7 @@ const KEY_HEADERS =
 const PEM_PRIVATE_KEY = new RegExp(
   KEY_BEGIN +
     "(?:[\\s\\S]{0,8192}?-{4,5} ?END [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)? ?-{4,5}|" +
-    `${KEY_HEADERS}(?:(?:${ROW_START}){1,3}(?=${KEY_ROW})|(?!${ROW_START})[A-Za-z0-9+/=\\s]){0,8192})`,
+    `${KEY_HEADERS}(?:(?:${ROW_START}){1,3}(?=${KEY_ROW})|${WRITTEN_BREAK}|(?!${ROW_START})[A-Za-z0-9+/=\\s]){0,8192})`,
   "g",
 );
 
@@ -335,6 +338,7 @@ function redactPlain(text: string): string {
   out = redactRegistryCredentialPairs(out, SECRET_PLACEHOLDER); // name and data apart (#3021)
   out = redactKeyedSecrets(out, SECRET_PLACEHOLDER, true); // a key after a JSON-escaped newline (#3053)
   out = redactPwVariables(out, SECRET_PLACEHOLDER); // $pw = '<password>' (#4265)
+  out = redactSpacedSecrets(out, SECRET_PLACEHOLDER); // password <password> (#4263)
   // Vendor shapes last (#3005): a keyed or flag value that holds a vendor shape plus a glued tail
   // is hidden whole first; the vendor pass then catches shapes outside any key.
   for (const re of VENDOR_SECRETS_GLUED_V6) out = out.replace(re, SECRET_PLACEHOLDER);

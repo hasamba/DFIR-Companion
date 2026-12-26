@@ -380,3 +380,34 @@ describe("secretSpillRules — more schemes of an address with a password", () =
     expectLinearScan("suffix", (n) => secretSpillSignal(`mysql+${"a".repeat(n)}`), 20_000);
   });
 });
+
+describe("secretSpillRules — a SQL Server connection address with properties (#4263)", () => {
+  const address = (tail: string): string =>
+    ["jdbc:sqlserver", "://srv1.database.windows.net:1433;database=appdb;user=appuser@srv1", tail].join("");
+  const LITERAL = ["Fk7!", "aQ2x"].join("");
+
+  it.each([
+    ["a variable", ";password=${DB_PASSWORD}"],
+    ["a bare variable", ";password=$PASSWORD"],
+    ["a placeholder", ";password={your_password_here}"],
+    ["a masked value", ";password=********"],
+    ["no password", ""],
+  ])("%s is not reported", (_name, tail) => {
+    expect(secretSpillSignal(address(tail))).toBeNull();
+  });
+
+  it.each([
+    ["written", address(`;password=${LITERAL};encrypt=true`)],
+    ["with a capital P", address(`;Password=${LITERAL}`)],
+    ["with no port", ["jdbc:sqlserver", `://srv1;user=appuser;password=${LITERAL}`].join("")],
+  ])("a password %s is reported", (_name, text) => {
+    expect(secretSpillSignal(text)?.families).toContain("db_uri");
+  });
+
+  it("stays linear", () => {
+    const started = performance.now();
+    secretSpillSignal(["jdbc:sqlserver", "://h"].join("") + ";a=b".repeat(30_000));
+    secretSpillSignal("jdbc:sqlserver://h;".repeat(5_000));
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+});

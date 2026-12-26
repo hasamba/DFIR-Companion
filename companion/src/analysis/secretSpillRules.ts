@@ -51,6 +51,10 @@ const MASKED = /\*{3,}|x{6,}|•{3,}|\[?\bREDACTED\b\]?|<[A-Z_]{3,}>|\.{5,}/i;
 // column-padding both look like that, and neither is a secret.
 const DEGENERATE = /^(.)\1+$/;
 
+// A port followed by a property (`1433;database=…;user=name@server`) is what the address rule reads as
+// a password in a SQL Server string, up to the at-sign of the user name (#4263).
+const PORT_AND_PROPERTIES = /^\d{1,5};/;
+
 // A database address with a variable or a template name where the password goes (`$DB_PASSWORD`,
 // `${DB_PASSWORD}`, `%DB_PASSWORD%`, `{{password}}`) exposes nothing (#4236). Case-sensitive on purpose:
 // a mixed-case value after a bare `$` (`$ecretPass1`) is a password.
@@ -112,6 +116,15 @@ export const SECRET_SPILL_RULES: SecretSpillRule[] = [
     re: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb|rediss?|amqps?|mssql|sqlserver|jdbc:[a-z]+|ftps?|sftp)(?:\+[a-z0-9]{1,20})?:\/\/[^\s:/@]*:([^\s:/@]{4,})@/i,
   },
 
+  // SQL Server takes its password as a property after the address: `;user=a@b;password=…` behind the
+  // port of a JDBC address (#4263). Both repeats are bounded: unbounded, the scan was slow on repeated
+  // input.
+  {
+    family: "db_uri",
+    changing: true,
+    re: /\bsqlserver(?:\+[a-z0-9]{1,20})?:\/\/[^\s;"'@]+(?:;[^\s;"']{0,200}){0,20}?;password=([^\s;"']{4,})/i,
+  },
+
   // ───────────── Generic assigned secrets ─────────────
   // The catch-all, and the only rule that is not anchored on a vendor literal — so it is the most
   // constrained. A credential NOUN, then an assignment (`=`/`:`) or a single space, then 12+ chars
@@ -159,7 +172,8 @@ const keyId = (value: string): string => createHash("sha256").update(value).dige
 /** Whether a matched value is a secret in clear, and not a masked one or a name in its place. */
 function exposes(family: string, value: string): boolean {
   if (family === "password_generic") return looksLikeKeyMaterial(value);
-  return !MASKED.test(value) && !(family === "db_uri" && VARIABLE_NAME.test(value));
+  if (family === "db_uri" && (VARIABLE_NAME.test(value) || PORT_AND_PROPERTIES.test(value))) return false;
+  return !MASKED.test(value);
 }
 
 // Extra gate for the generic rule only: the captured value must look like key material rather than

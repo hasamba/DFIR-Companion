@@ -45,7 +45,7 @@ import {
 } from "./siemImport.js";
 import { throwIfImportAborted } from "./siemBuildProgress.js";
 import { parseSshAuth, markSshBruteForce, type SshAuthEvent } from "./sshBruteForce.js";
-import { secretSpillSignal } from "./secretSpillRules.js";
+import { loggedSecretSignal } from "./loggedSecrets.js";
 import { mergeRowIocs } from "./iocSink.js";
 import { HELD_SIGN_INS_MAX, callerFields, withCallerRows, type SignInRow } from "./signInCallerRows.js";
 import { signInNames } from "./signInNames.js";
@@ -197,7 +197,7 @@ function mapParsedSyslog(p: ParsedSyslog, sink: Map<string, SiemIoc>): SignInRow
   // An application that logs a token / password / connection string in the clear has spilled it to
   // every downstream log consumer. Medium so it reaches the forensic timeline synthesis reads —
   // syslog is otherwise Info-by-default, which demotes it to the analyst-only super-timeline.
-  const spill = secretSpillSignal(p.message);
+  const spill = loggedSecretSignal(p.message);
   const severity: Severity = spill ? worst(base, "Medium") : base;
 
   const appTag = p.app ? `${p.app}: ` : "";

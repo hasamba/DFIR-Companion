@@ -151,3 +151,31 @@ it.each(["amqps", "ftps", "mariadb", "sqlserver", "mysql+pymysql"])(
     expect(stored).toBeGreaterThan(5);
   },
 );
+
+// #4263: the key is written on one line with its line ends written out, and the END line is cut away.
+it.each(["\\n", "#012"])("a command with a key written with %s reaches the AI without a key row", (brk) => {
+  const key = pemKey();
+  const command = `echo "${key.join(brk)}" > /tmp/k`;
+  for (const [name, row] of IMPORTERS) {
+    const e = row(command);
+    for (const sent of [
+      e.description,
+      promptDescription(e.description),
+      promptDescription(e.description, 300),
+    ])
+      expect(shownRows(masked(sent), key.slice(1, -1)), name).toEqual([]);
+  }
+});
+
+// #4263: the space form is known by its shape, so a cut that leaves fewer than 12 characters leaves them
+// readable. That is the most the AI can get: swept here at every position.
+it("a password stated after a space: no 12 characters of it reach the AI, wherever the cut lands", () => {
+  const value = [PASSWORD, "Qm4Rt6Yp"].join("");
+  for (const [name, row, limit] of IMPORTERS) {
+    for (let before = limit - value.length - 40; before <= limit + 5; before++) {
+      const e = row(`curl ${words(before - 5)} password ${value} ${words(80)}`);
+      for (const sent of [e.description, promptDescription(e.description)])
+        expect(leak(masked(sent), value, 12), `${name}, ${before}`).toBe("");
+    }
+  }
+});

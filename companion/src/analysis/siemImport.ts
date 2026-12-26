@@ -51,6 +51,8 @@ import { gradeLoggedScript, settleScriptParts } from "./scriptSettingParts.js";
 import { decodeDefenderEvent, defenderDescription } from "./defenderEvents.js";
 import { commandCandidates } from "./commandNormalize.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
+import { withLoggedSecret } from "./loggedSecrets.js";
+import { detectVendor } from "./siemVendor.js";
 import { windowsEventDef, windowsShapeEvent, windowsShapeOverlay } from "./windowsRecordShape.js";
 import { streamOverlay } from "./ntfsStreams.js";
 import { boundDnsVariants } from "./dnsRecord.js";
@@ -1337,7 +1339,7 @@ export function mapGeneric(rec: Row, host: string, iocSink: Map<string, SiemIoc>
     `gen|${host.toLowerCase()}|${foldVolatileIds(`${vendor ?? ""}|${base}`.toLowerCase())}`,
   );
 
-  return {
+  const row: MappedEvent = {
     timestamp: pickTimestamp(rec, undefined),
     description,
     severity,
@@ -1345,31 +1347,8 @@ export function mapGeneric(rec: Row, host: string, iocSink: Map<string, SiemIoc>
     aggKey,
     ...(host ? { asset: host } : {}),
   };
-}
-
-// Detect the vendor/tool behind a generic record from its source/provider/index fields.
-function detectVendor(rec: Row): string | undefined {
-  const blob = firstStr(rec, [
-    "vendor",
-    "product",
-    "source_name",
-    "provider",
-    "provider_guid",
-    "_index",
-    "agent.type",
-    "observer.vendor",
-    "tags",
-  ]);
-  if (/sentinel.?one/i.test(blob)) return "SentinelOne";
-  if (/crowdstrike|falcon/i.test(blob)) return "CrowdStrike Falcon";
-  if (/defender|mde/i.test(blob)) return "Microsoft Defender";
-  if (/carbon.?black/i.test(blob)) return "Carbon Black";
-  if (/cortex|palo.?alto/i.test(blob)) return "Cortex XDR";
-  if (/splunk/i.test(blob)) return "Splunk";
-  if (/elastic|kibana|winlogbeat|filebeat|beats/i.test(blob)) return "Elastic";
-  if (/qradar/i.test(blob)) return "QRadar";
-  if (/wazuh/i.test(blob)) return "Wazuh";
-  return undefined;
+  // A secret in a shipped log line is graded as in a syslog file (#4263). Messages only, not column pairs.
+  return withLoggedSecret(row, msg);
 }
 
 // ───────────────────────────── top-level parse ─────────────────────────────

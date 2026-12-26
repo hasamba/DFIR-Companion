@@ -27,7 +27,7 @@ import { recordMappedAggregation } from "./siemImportDebug.js";
 import type { Severity } from "./stateTypes.js";
 import { reconTechniques } from "./reconTechniques.js";
 import { trimSentencePunctuation } from "../ingest/textUriTrim.js";
-import { secretSpillSignal } from "./secretSpillRules.js";
+import { loggedSecretSignal } from "./loggedSecrets.js";
 import { tradecraftSignal } from "./tradecraftRules.js";
 import { psHistoryGrade } from "./psConsoleHistory.js";
 
@@ -227,12 +227,12 @@ function classify(command: string): { severity: Severity; mitre: string[] } {
   const recon = reconTechniques("", command);
   // Two SHARED tables are consulted alongside the shell-history-specific CMD_RULES above, because
   // the same command must not score differently depending on which sensor reported it:
-  //   - secretSpillSignal: a secret typed into the shell (an AWS key, a PAT, a token) is at rest in
+  //   - loggedSecretSignal: a secret typed into the shell (an AWS key, a PAT, a token) is at rest in
   //     this file, so it must reach at least Medium whichever CMD_RULE (if any) also matched.
   //   - tradecraftSignal: the table ECAR/osquery/SIEM/memory grade with. Consulting only CMD_RULES
   //     here was the same divergence tradecraftRules exists to end, pointing the other way.
   // Worst severity wins and techniques are unioned, so no table can soften another.
-  const spill = secretSpillSignal(command);
+  const spill = loggedSecretSignal(command);
   const tc = tradecraftSignal("", command);
   const tcSeverity: Severity = tc ? (tc.weight === "strong" ? "High" : "Medium") : "Info";
   const sharedSeverity: Severity = spill ? worst(tcSeverity, "Medium") : tcSeverity;

@@ -16,6 +16,7 @@
 
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { foldRunNumbers } from "./auditCommandRules.js";
+import { withLoggedSecret } from "./loggedSecrets.js";
 import { epochToIso, shellHistoryGrade } from "./bashHistoryImport.js";
 import type { LabelAddress } from "./canonicalLabelAddresses.js";
 import type { Severity } from "./stateTypes.js";
@@ -231,7 +232,7 @@ function mapRow(
   if (host) description += ` @ ${host}`;
   description = description.slice(0, 600);
 
-  return {
+  const row: MappedEvent = {
     timestamp: typed ? typedTime(cols, action, ts) : ts,
     description,
     severity,
@@ -246,6 +247,7 @@ function mapRow(
     ...(oneLine(cmd).length > SHOWN_MAX ? { commandLine: cmd } : {}),
     ...(pid !== undefined ? { pid } : {}),
   };
+  return withLoggedSecret(row, cmd); // a secret in the command (#4263)
 }
 
 export function parseOsqueryLog(text: string, opts: OsqueryImportOptions = {}): OsqueryParseResult {

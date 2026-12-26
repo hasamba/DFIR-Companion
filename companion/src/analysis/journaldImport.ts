@@ -39,7 +39,7 @@ import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { callerFields, withCallerRows, type SignInRow } from "./signInCallerRows.js";
 import { signInNames } from "./signInNames.js";
-import { secretSpillSignal } from "./secretSpillRules.js";
+import { loggedSecretSignal } from "./loggedSecrets.js";
 import { journaldRecordIdentity } from "./siemRecordIdentity.js";
 
 type Row = Record<string, unknown>;
@@ -172,7 +172,8 @@ function mapEntry(rec: Row, iocSink: Map<string, SiemIoc>): SignInRow | null {
 
   // A secret written in the message is graded as in a syslog line (#4254). Not `_CMDLINE`: it repeats on
   // every line of a service, and the row does not show it.
-  const spill = secretSpillSignal(message);
+  // The text as stored: a key can stand over real line ends, which the one-line message has lost.
+  const spill = loggedSecretSignal(messageOf(rec));
   if (spill) {
     severity = worst(severity, "Medium");
     for (const t of spill.mitre) if (!mitre.includes(t)) mitre.push(t);
