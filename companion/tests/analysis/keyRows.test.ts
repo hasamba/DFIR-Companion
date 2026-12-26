@@ -199,3 +199,40 @@ describe("the masked request (#4277)", () => {
     for (const line of key.full) expect(out.maskedPrompt).toContain(line);
   });
 });
+
+// #4291: a promoted row has no BEGIN row beside it, so its own shape has to say what it is.
+
+const PROMOTED = { promotedAt: at(3600) };
+
+async function masked(text: string, over: Partial<ForensicEvent>): Promise<string> {
+  const events = [row("a", text, 0, over)];
+  const m = await caseMasker(await maskingCtx(), "c1", stateWith(events));
+  return m.mask(promptOf(events));
+}
+
+/** Text of exactly this width from a repeated part. */
+const cut = (part: string, width: number): string => part.repeat(width).slice(0, width);
+const utf16 = (text: string): string => Buffer.from(text, "utf16le").toString("base64");
+
+describe("a promoted row (#4291)", () => {
+  it("hides a lone key line at each width, and the short line beside its END mark", async () => {
+    for (const width of [64, 70, 76]) {
+      const line = keyLine(width);
+      expect(await masked(line, PROMOTED)).not.toContain(line);
+      expect(await masked(line, {})).toContain(line);
+    }
+    const last = keyLine(32);
+    expect(await masked(`${last} ${END_LINE}`, PROMOTED)).not.toContain(last);
+  });
+
+  it.each([
+    ["a SHA-256 in hex", "ab12".repeat(16)],
+    ["a SHA-384 integrity value", `integrity sha384-${keyLine(64)}`],
+    ["a Unix path", `open /${cut("opt/WebServer2/Modules/AuthHandlers/", 63)}`],
+    ["a long name", cut("GetRemoteComputerInformation2FromServer", 70)],
+    ["encoded PowerShell of 64", `powershell.exe -nop -enc ${utf16("Get-Process lsass | fl *")}`],
+    ["encoded PowerShell of 76", `powershell.exe -nop -enc ${utf16("Get-Process lsass | fl * ;#1")}`],
+  ])("sends %s as it does for a row that was not promoted", async (_name, text) => {
+    expect(await masked(text, PROMOTED)).toBe(await masked(text, {}));
+  });
+});

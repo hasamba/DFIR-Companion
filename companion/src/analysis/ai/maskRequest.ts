@@ -8,7 +8,7 @@ import {
 } from "../anonymize.js";
 import { asAnalystEntities } from "../anonEntities.js";
 import { toAnonPolicy, type AnonControl } from "../anonControl.js";
-import { keyRowMasker } from "../keyRows.js";
+import { keyRowMasker, promotedKeyLines } from "../keyRows.js";
 import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
 import { splitAiSpans } from "./aiSpan.js";
 import { maskSegments, type AuthoredSpan } from "./presidioAuthoredText.js";
@@ -177,7 +177,8 @@ export async function caseMasker(
   // #4277: a key printed one row per line has no BEGIN line beside its body lines in a prompt, so the
   // rows (or the whole source text) say which text is a key line. Hidden one way, before the anonymizer.
   const rows = [...state.forensicTimeline, ...maskRows];
-  const hide = policy.redactSecrets ? keyRowMasker(rows, maskKeyLines) : null;
+  // #4291: a promoted row can hold a key line whose BEGIN row stayed in the super-timeline.
+  const hide = policy.redactSecrets ? keyRowMasker(rows, [...maskKeyLines, ...promotedKeyLines(rows)]) : null;
   const anon: Anonymizer = hide ? { ...base, apply: (t) => base.apply(hide(t)) } : base;
   return { control, policy, known, anon, mask: (t) => anon.apply(t) };
 }

@@ -165,6 +165,41 @@ export function keyShapedLines(rows: readonly ForensicEvent[]): string[] {
   return [...full, ...short];
 }
 
+/** Words, names and numbers: the pieces a path or a long name is made of. */
+const PIECE = /[A-Z]?[a-z]+|[A-Z]+|[0-9]+/g;
+/** Random base64 changes case or kind about every second character, so its pieces are shorter. */
+const WORD_MEAN = 3.5;
+const REPEATED = /(.)\1{3}/;
+/** A SHA-384 integrity value is base64 of the width of a key line. */
+const DIGEST = /\bsha384[-:=][A-Za-z0-9+/]{64}(?![A-Za-z0-9+/])/gi;
+
+const readsAsWords = (run: string): boolean => {
+  if (REPEATED.test(run)) return false; // the zero bytes of a key file (AAAA), never a word
+  const pieces = run.match(PIECE) ?? [];
+  return pieces.join("").length >= WORD_MEAN * pieces.length;
+};
+
+/** Base64 of UTF-16 text, as an encoded PowerShell command is: every second byte is zero. */
+const isUtf16Text = (run: string): boolean => {
+  const high = Buffer.from(run, "base64").filter((_, i) => i % 2 === 1);
+  return high.filter((byte) => byte === 0).length >= high.length * 0.9;
+};
+
+/**
+ * The key lines of promoted rows that no BEGIN row explains (#4291): a row moved alone from the
+ * super-timeline has only its own shape to say what it is. Rows that were not promoted are left, and so
+ * are a digest, a path or a name, and an encoded command.
+ */
+export function promotedKeyLines(rows: readonly ForensicEvent[]): string[] {
+  const promoted = rows
+    .filter((e) => e.promotedAt)
+    .map((e) => ({ ...e, description: e.description.replace(DIGEST, "") }));
+  if (!promoted.length) return [];
+  return keyShapedLines(rowsWithoutKeyStart(promoted, rows)).filter(
+    (run) => !readsAsWords(run) && !isUtf16Text(run),
+  );
+}
+
 /** Replaces each full-width value inside a run that has more text glued to it. */
 function hideGlued(run: string, values: ReadonlySet<string>): string {
   let out = "";

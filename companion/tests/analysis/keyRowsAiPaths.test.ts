@@ -7,11 +7,13 @@ import { AnonControlStore } from "../../src/analysis/anonControl.js";
 import { FalsePositiveStore } from "../../src/analysis/falsePositive.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
+import { promoteRows } from "../../src/analysis/ai/watson/writers/eventPromoteWriter.js";
+import type { WriterDeps } from "../../src/analysis/ai/watson/proposals.js";
 import { searchSuperTimeline } from "../../src/analysis/ai/watson/superTimelineSearch.js";
 import type { AIProvider, AnalyzeRequest, AnalyzeResult } from "../../src/providers/provider.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
-import { printedKey, rowsOf, stateWith } from "../helpers/keyRowFixtures.js";
+import { keyLine, printedKey, row, rowsOf, stateWith } from "../helpers/keyRowFixtures.js";
 import { ctxOf, readerOf, sup } from "./watson/superSearchFixtures.js";
 
 // #4277: the AI paths that hand the masker their rows.
@@ -95,5 +97,86 @@ describe("key lines on the AI paths (#4277)", () => {
     expect(out.shown.map((e) => e.description)).toContain(body[0].description);
     await h.anonStore.save("c1", { ...(await h.anonStore.load("c1")), redactSecrets: false });
     expect((await run(h.anonStore)).excerpt.text).toContain(key.full[0]);
+  });
+});
+
+// #4291: a row of a key that is moved alone into the forensic timeline; its BEGIN row stays raw.
+
+type Harness = Awaited<ReturnType<typeof harness>>;
+
+async function loneKeyRow() {
+  const key = printedKey();
+  const [begin, ...body] = rowsOf(key.lines, "k", 0, { severity: "Info" });
+  const cert = keyLine(64);
+  const ordinary = row("cert", cert, 900, { severity: "High" });
+  const h = await harness([ordinary], [begin, ...body], JSON.stringify({ findings: [], summary: "s" }));
+  return { h, line: key.full[0], promoted: body[0], cert };
+}
+
+const promoteByHand = (h: Harness, rows: ForensicEvent[]) =>
+  h.pipeline.promoteSuperTimeline("c1", rows, { importedAt: "2026-01-02T00:00:00Z", intent: "manual" });
+
+const citedByWatson = (h: Harness, rows: ForensicEvent[]) =>
+  promoteRows(
+    {
+      stateStore: h.stateStore,
+      promoteEvents: ((id, events, o) =>
+        h.pipeline.promoteSuperTimelineWithOutcome(id, events, o)) as NonNullable<
+        WriterDeps["promoteEvents"]
+      >,
+    } as unknown as WriterDeps,
+    "c1",
+    {
+      id: "wp-e",
+      turnId: "t1",
+      kind: "event_promote",
+      targetId: rows[0].id,
+      events: rows,
+      source: "supertimeline",
+      status: "pending",
+    } as never,
+  );
+
+async function expectHidden(h: Harness, line: string, cert: string, id: string): Promise<void> {
+  expect(sent(h.provider)).toContain("[REDACTED_SECRET]");
+  expect(sent(h.provider)).not.toContain(line);
+  expect(sent(h.provider)).toContain(cert); // a row that was not promoted keeps its base64
+  const stored = (await h.stateStore.load("c1")).forensicTimeline.find((e) => e.id === id);
+  expect(stored?.promotedAt).toBeTruthy();
+  expect(stored?.description).toContain(line);
+}
+
+describe("a key line promoted alone (#4291)", () => {
+  it("Explain event does not send it", async () => {
+    const { h, line, promoted, cert } = await loneKeyRow();
+    await h.pipeline.explainEvent("c1", promoted.id);
+    await expectHidden(h, line, cert, promoted.id);
+  });
+
+  it.each([
+    ["a manual promotion", promoteByHand],
+    ["a Watson citation", citedByWatson],
+  ])("a later AI call does not send it after %s", async (_name, promote) => {
+    const { h, line, promoted, cert } = await loneKeyRow();
+    await promote(h, [promoted]);
+    await h.pipeline.synthesize("c1", { force: true });
+    await expectHidden(h, line, cert, promoted.id);
+  });
+
+  it("hides promoted body rows whose BEGIN row is forensic", async () => {
+    const key = printedKey();
+    const [begin, ...body] = rowsOf(key.lines, "k", 0, { severity: "Info" });
+    const h = await harness([{ ...begin, severity: "High" }], body, "{}");
+    await promoteByHand(h, body);
+    await h.pipeline.explainEvent("c1", body[0].id);
+    expect(sent(h.provider)).toContain("[REDACTED_SECRET]");
+    for (const line of [...key.full, key.last]) expect(sent(h.provider)).not.toContain(line);
+  });
+
+  it("sends it when secret redaction is off", async () => {
+    const { h, line, promoted } = await loneKeyRow();
+    await h.anonStore.save("c1", { ...(await h.anonStore.load("c1")), redactSecrets: false });
+    await h.pipeline.explainEvent("c1", promoted.id);
+    expect(sent(h.provider)).toContain(line);
   });
 });
