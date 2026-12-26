@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseJournald } from "../../src/analysis/journaldImport.js";
+import { parseSyslog } from "../../src/analysis/syslogImport.js";
+import { fakeToken } from "../helpers/printedSecretSamples.js";
 
 const ndjson = (...o: unknown[]): string => o.map((x) => JSON.stringify(x)).join("\n");
 
@@ -207,6 +209,75 @@ describe("parseJournald — journalctl -o json", () => {
         "journald [sshd]: Failed password for 101 different accounts (svc-0, svc-1, svc-2, svc-3, svc-4, " +
           "+96 more) from 203.0.113.9 port 4 ssh2 @ web01",
       ],
+    ]);
+  });
+});
+
+// #4254: the same line had another grade from a journal export than from syslog.
+describe("parseJournald — a secret written in the log", () => {
+  const PW = ["Made", "Up", "Value", "77x"].join("");
+  const uri = (scheme: string, password: string): string =>
+    [scheme, "://svc:", password, "@store.example.com:7001/x"].join("");
+  const AWS = ["AK", "IA", "FAKEFAKEFAKEWXYZ"].join("");
+  const row = (message: unknown, extra: object = {}) =>
+    parseJournald(
+      ndjson({
+        __REALTIME_TIMESTAMP: "1717200000000000",
+        PRIORITY: "6",
+        MESSAGE: message,
+        SYSLOG_IDENTIFIER: "billing",
+        _HOSTNAME: "app01",
+        ...extra,
+      }),
+    ).events[0];
+
+  it.each([
+    ["a database address", `connect ${uri("mysql", PW)}`],
+    ["an encrypted queue address", `connect ${uri("amqps", PW)}`],
+    ["a vendor key", `using key ${AWS} for upload`],
+    ["a token", `session ${fakeToken()} opened`],
+    ["an assigned password", `config password=${PW}`],
+    ["a password after a space", `loaded shared secret ${PW}`],
+  ])("grades %s as syslog does", (_name, message) => {
+    const [syslog] = parseSyslog(`<30>1 2026-05-16T13:40:26Z app01 billing - - - ${message}`).events;
+    const journal = row(message);
+    expect([journal.severity, journal.mitreTechniques]).toEqual(["Medium", ["T1552.001"]]);
+    expect([syslog.severity, syslog.mitreTechniques]).toEqual(["Medium", ["T1552.001"]]);
+  });
+
+  it("reads a message that is a byte array", () => {
+    expect(row([...Buffer.from(`connect ${uri("mysql", PW)}`)]).severity).toBe("Medium");
+  });
+
+  it("keeps a higher grade", () => {
+    const e = row(`connect ${uri("mysql", PW)}`, { PRIORITY: "2" });
+    expect([e.severity, e.mitreTechniques]).toEqual(["High", ["T1552.001"]]);
+  });
+
+  it.each([
+    ["a masked value", { MESSAGE: `connect ${uri("mysql", "********")}` }],
+    ["a variable name", { MESSAGE: `connect ${uri("mysql", "${DB_PASSWORD}")}` }],
+    ["an ordinary line", { MESSAGE: "started, password file read" }],
+    // The start command repeats on every line of a service, and the row does not show it.
+    ["a secret in the start command only", { MESSAGE: "started", _CMDLINE: `billing ${uri("mysql", PW)}` }],
+  ])("leaves %s at Info", (_name, extra) => {
+    const e = row("", extra);
+    expect([e.severity, e.mitreTechniques]).toEqual(["Info", []]);
+  });
+
+  it("does not hide a key at the end of a long line under a line with the same start", () => {
+    const start = "request body ".repeat(40);
+    const lines = [`${start} done`, `${start} ${AWS}`].map((MESSAGE, i) => ({
+      __REALTIME_TIMESTAMP: `${1717200000 + i}000000`,
+      PRIORITY: "6",
+      MESSAGE,
+      SYSLOG_IDENTIFIER: "billing",
+      _HOSTNAME: "app01",
+    }));
+    const { events } = parseJournald(ndjson(...lines));
+    expect(events.map((e) => [e.severity, e.count ?? 1]).sort()).toEqual([
+      ["Info", 1],
+      ["Medium", 1],
     ]);
   });
 });

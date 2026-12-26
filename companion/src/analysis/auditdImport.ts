@@ -64,6 +64,7 @@ import {
 import { foldPortTests } from "./auditPortTests.js";
 import { auditTime, parseReadableAuditLine, readableDateOrder, type AuditLine } from "./auditReadable.js";
 import { decodeSaddr } from "./auditSockaddr.js";
+import { secretSpillSignal } from "./secretSpillRules.js";
 import type { DateOrder } from "./m365ExportAdapters.js";
 
 type Fields = Record<string, string>;
@@ -377,6 +378,10 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
       for (const t of s.mitre) if (!mitre.includes(t)) mitre.push(t);
     }
   }
+  // A secret in the command is graded as in the shell history (#4254).
+  const spill = secretSpillSignal(cmdLine);
+  if (spill) severity = worst(severity, "Medium");
+  for (const t of spill?.mitre ?? []) if (!mitre.includes(t)) mitre.push(t);
 
   // ── IOCs ──
   if (exe && exe !== "(null)") {

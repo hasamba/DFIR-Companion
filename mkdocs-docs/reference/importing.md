@@ -943,10 +943,13 @@ What you see:
 - **One event per secret that the output shows**: *"PowerShell transcript shows a secret in the output"*, with
   the kind of secret and a short id, **never the value**. An attacker often prints a secret to carry it out
   through a remote command, so check it and revoke it. A signed access token, an Entra application secret, a
-  vendor key (AWS, GitHub, Slack and others), a database address with a password, a private key in base64
+  vendor key (AWS, GitHub, Slack and others), a database address with a password, a private key
   and a PFX certificate file in base64 are **Medium**. A Kerberos ticket in base64 and the client key of a
   Kubernetes login file (kubeconfig) are **High**. Ordinary base64 and a certificate without its key give no
-  event. All output is read for this, also lines over the limits. Each computer gets up to **5** events per kind in one import, then one event that says how many
+  event. A private key counts as text, the way a key file is printed, and in base64. As text it needs some
+  lines of the key itself: a search that prints only the first line of key files gives no event. In a Log
+  Analytics export the lines can be mixed, which can hide such a key.
+  All output is read for this, also lines over the limits. Each computer gets up to **5** events per kind in one import, then one event that says how many
   further different values there were. To see a value, open the output event or the transcript.
 - **One event per transcript that lists saved-password files**: *"PowerShell transcript lists saved-password
   files"*, **Medium**. These are the files in `...\Microsoft\Credentials` where Windows keeps saved passwords,

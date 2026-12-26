@@ -10,6 +10,7 @@ import {
   FORMS,
   JWT_CLAIMS,
   KEY_HEADERS,
+  PASSWORD,
   leak,
   masked,
   pemKey,
@@ -132,3 +133,21 @@ it("a journald row with a PuTTY key: stored as before, no private row in what th
   for (const sent of [description, promptDescription(description)])
     expect(shownRows(masked(sent), privateRows)).toEqual([]);
 });
+
+// #4254: these rows are Medium now, so the AI reads them.
+it.each(["amqps", "ftps", "mariadb", "sqlserver", "mysql+pymysql"])(
+  "a journald row with a cut %s address reaches the AI without its password",
+  (scheme) => {
+    const [, row, limit] = IMPORTERS[3];
+    const address = [scheme, "://svc:", PASSWORD, "@store.example.com/x"].join("");
+    let stored = 0;
+    for (let before = limit - address.length - 20; before <= limit + 5; before++) {
+      const e = row(`curl ${words(before - 6)} ${address} ${words(80)}`);
+      expect(e.severity).toBe("Medium");
+      if (leak(e.description, PASSWORD) && !e.description.includes(PASSWORD)) stored++;
+      for (const sent of [e.description, promptDescription(e.description), timelineRow(e)])
+        expect(leak(masked(sent), PASSWORD), `${before} characters before`).toBe("");
+    }
+    expect(stored).toBeGreaterThan(5);
+  },
+);

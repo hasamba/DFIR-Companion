@@ -1594,3 +1594,64 @@ describe("parseAuditdLog — sudo, failed starts and watch keys of a collector r
     expect(parse(record).events[0].severity).toBe(severity);
   });
 });
+
+// #4254: a command with a secret was Low from the audit log and Medium from the shell history.
+describe("parseAuditdLog — a secret in a command", () => {
+  const STAMP = "msg=audit(1717200000.000:9):";
+  const PW = ["Made", "Up", "Value", "77x"].join("");
+  const uri = (scheme: string, password: string): string =>
+    [scheme, "://svc:", password, "@store.example.com:7001/x"].join("");
+  const hex = (s: string): string => Buffer.from(s).toString("hex").toUpperCase();
+  const FORMS: [string, (command: string) => string][] = [
+    [
+      "an EXECVE record",
+      (c) => {
+        const args = c.split(" ").map((a, i) => `a${i}="${a}"`);
+        return `type=EXECVE ${STAMP} argc=${args.length} ${args.join(" ")}`;
+      },
+    ],
+    [
+      "a process title in hex",
+      (c) =>
+        `type=SYSCALL ${STAMP} arch=c000003e syscall=59 success=yes exit=0 pid=71 auid=1000 uid=0 comm="tool" exe="/usr/bin/tool" key="exec"\n` +
+        `type=PROCTITLE ${STAMP} proctitle=${hex(c)}`,
+    ],
+    [
+      "a sudo command",
+      (c) =>
+        `type=USER_CMD ${STAMP} pid=71 uid=1000 auid=1000 ses=3 msg='cwd="/" cmd=${hex(c)} terminal=pts/0 res=success'`,
+    ],
+  ];
+  const only = (record: string) => {
+    const { events } = parseAuditdLog(record);
+    expect(events).toHaveLength(1);
+    return events[0];
+  };
+
+  it.each(FORMS)("is Medium with T1552.001 in %s", (_name, record) => {
+    for (const command of [
+      `tool --dsn ${uri("mysql", PW)}`,
+      `tool --queue ${uri("amqps", PW)}`,
+      `tool --key ${["AK", "IA", "FAKEFAKEFAKEWXYZ"].join("")}`,
+    ]) {
+      const e = only(record(command));
+      expect(e.severity, command).toBe("Medium");
+      expect(e.mitreTechniques, command).toContain("T1552.001");
+    }
+  });
+
+  it.each([
+    "run-parts /etc/cron.hourly",
+    "kubectl get secret app-tls-cert -n web",
+    "docker secret ls",
+    "certbot renew --quiet",
+    "vault token lookup",
+    "mysql -u app -h db.example.com",
+    `tool --dsn ${uri("mysql", "$DB_PASSWORD")}`,
+    `tool --dsn ${uri("sqlserver", "********")}`,
+  ])("leaves the grade of an ordinary command: %s", (command) => {
+    const e = only(FORMS[0][1](command));
+    expect(e.severity).toBe("Low");
+    expect(e.mitreTechniques).not.toContain("T1552.001");
+  });
+});

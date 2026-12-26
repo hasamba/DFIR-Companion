@@ -104,11 +104,12 @@ export const SECRET_SPILL_RULES: SecretSpillRule[] = [
   // match. `:` and `@` are excluded from the password class so a bare `host:port` cannot masquerade.
   // The password is the captured value, so masking is judged on it alone — a redacted USERNAME
   // beside a real password is still a spill. A Redis login has no user name, so that part can be empty
-  // (`redis://:password@host`, #4236); `rediss` is the same address over TLS.
+  // (`redis://:password@host`, #4236); `rediss` is the same address over TLS. A driver name can follow the
+  // scheme, as Python writes it (`mysql+pymysql://`, #4254). LOGIN_SCHEMES in anonSecrets.ts masks them all.
   {
     family: "db_uri",
     changing: true,
-    re: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqp|mssql|jdbc:[a-z]+|ftp|sftp):\/\/[^\s:/@]*:([^\s:/@]{4,})@/i,
+    re: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb|rediss?|amqps?|mssql|sqlserver|jdbc:[a-z]+|ftps?|sftp)(?:\+[a-z0-9]{1,20})?:\/\/[^\s:/@]*:([^\s:/@]{4,})@/i,
   },
 
   // ───────────── Generic assigned secrets ─────────────

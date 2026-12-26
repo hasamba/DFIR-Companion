@@ -39,6 +39,7 @@ import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { callerFields, withCallerRows, type SignInRow } from "./signInCallerRows.js";
 import { signInNames } from "./signInNames.js";
+import { secretSpillSignal } from "./secretSpillRules.js";
 import { journaldRecordIdentity } from "./siemRecordIdentity.js";
 
 type Row = Record<string, unknown>;
@@ -169,6 +170,14 @@ function mapEntry(rec: Row, iocSink: Map<string, SiemIoc>): SignInRow | null {
     }
   }
 
+  // A secret written in the message is graded as in a syslog line (#4254). Not `_CMDLINE`: it repeats on
+  // every line of a service, and the row does not show it.
+  const spill = secretSpillSignal(message);
+  if (spill) {
+    severity = worst(severity, "Medium");
+    for (const t of spill.mitre) if (!mitre.includes(t)) mitre.push(t);
+  }
+
   // IOCs.
   if (exe && exe.includes("/")) {
     addIoc(iocSink, "file", exe.slice(0, 300));
@@ -196,7 +205,8 @@ function mapEntry(rec: Row, iocSink: Map<string, SiemIoc>): SignInRow | null {
     description,
     severity,
     mitre,
-    aggKey: `journald|${host.toLowerCase()}|${template}`,
+    // As in syslog: a line with a secret never folds into one without, also when they differ after the cut.
+    aggKey: `journald|${host.toLowerCase()}|${template}${spill ? `|spill:${spill.families.join(",")}` : ""}`,
     sources: ["journald"],
     ...(host ? { asset: host } : {}),
     ...(exe && exe.includes("/") ? { path: exe } : {}),

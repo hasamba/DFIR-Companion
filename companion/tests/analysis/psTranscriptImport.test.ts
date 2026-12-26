@@ -20,6 +20,7 @@ import {
   fakeToken,
   ordinaryBase64,
 } from "../helpers/printedSecretSamples.js";
+import { pemKey, shownKeyLines } from "./cutMaskingFixtures.js";
 
 // #3694 — PowerShell transcripts, from a Log Analytics custom table (one row per transcript line) and
 // from the transcript file itself. Synthetic hosts, users and commands only; the shapes are the real
@@ -562,6 +563,44 @@ describe("#4162 secrets printed in transcript output", () => {
       expect(redactSecretText(e.description)).toBe(e.description);
       expect(redactSecretText(e.message!)).toBe(e.message);
     }
+  });
+
+  // #4254
+  describe("a private key printed as text", () => {
+    const [a, b] = [pemKey("OPENSSH PRIVATE KEY", 25), pemKey("OPENSSH PRIVATE KEY", 25, [], 5)];
+
+    it("gives one Medium row per different key, with its count, and never the key", () => {
+      const found = secretRows(parseFile(session(["first"], [...a, "done"], b, a)));
+      expect(found.map((e) => [e.severity, e.mitreTechniques, e.count ?? 1])).toEqual([
+        ["Medium", ["T1552.004"], 2],
+        ["Medium", ["T1552.004"], 1],
+      ]);
+      // The time of the command that printed the first line: "first" is the command before it.
+      expect(found.map((e) => e.timestamp)).toEqual(["2099-01-02T03:11:00Z", "2099-01-02T03:12:00Z"]);
+      for (const e of found)
+        expect(e.description).toMatch(/\[CONTOSO\\alice\]: private key \(value not shown, id [0-9a-f]{6}\)$/);
+      expect(shownKeyLines(text(found), [...a, ...b])).toEqual([]);
+    });
+
+    it("finds it as the last output, and past the kept lines", () => {
+      expect(secretRows(parseFile(session(a.slice(0, 6))))).toHaveLength(1);
+      const many = Array.from({ length: 2100 }, (_, i) => `line ${i}`);
+      expect(secretRows(parseFile(session(many, a)))).toHaveLength(1);
+    });
+
+    it("does not take the output of the next command for key text", () => {
+      const base64 = ordinaryBase64().match(/.{1,64}/g) ?? [];
+      expect(secretRows(parseFile(session([a[0]], base64)))).toEqual([]);
+    });
+
+    it("finds it in Log Analytics rows that kept their order, also with equal times", () => {
+      const inOrder = rows(session(["first"], a));
+      const oneTime = inOrder.map((r) => ({ ...r, TimeGenerated: inOrder[0].TimeGenerated }));
+      for (const input of [inOrder, oneTime]) {
+        const found = secretRows(parsePsTranscript(jsonl(input), "x.jsonl"));
+        expect(found.map((e) => e.severity)).toEqual(["Medium"]);
+      }
+    });
   });
 
   it("keeps the collection-tool note last", () => {

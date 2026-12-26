@@ -29,7 +29,7 @@
 //    is used only when the whole file agrees on ONE value for it.
 
 import { GroupPolicyPasswordScan, type GroupPolicyPasswords } from "./groupPolicyPassword.js";
-import { printedSecrets, type PrintedSecret } from "./printedSecrets.js";
+import { PrivateKeyTextScan, printedSecrets, type PrintedSecret } from "./printedSecrets.js";
 import { SavedPasswordScan, type SavedPasswordFolder } from "./savedPasswordListing.js";
 import { getCI, isObject, str } from "./siemImport.js";
 
@@ -74,7 +74,7 @@ interface OutputPlace {
   header?: TranscriptHeader;
 }
 
-/** A secret one output line shows (#4162): its kind and an id, never the value. */
+/** A secret one output line shows (#4162), or several for a key printed as text: kind and id, never the value. */
 export interface TranscriptSecret extends PrintedSecret, OutputPlace {}
 
 /** The saved-password files the output lists (#4185), at the place of the first one. */
@@ -191,12 +191,14 @@ const OUTPUT_LINES_CAP = 2000;
  * Collects distinct output lines, first-seen order, with the time of the first one. Each distinct line is
  * read for secrets and Group Policy passwords HERE, before any limit: past this point lines are dropped, cut and lose their own time.
  * A listing of saved-password files is read here too, repeated lines included: a folder that is printed
- * again is the heading of the names below it.
+ * again is the heading of the names below it. So is a private key (#4254): every key of one type has the
+ * same first line.
  */
 class OutputSink {
   private readonly seen = new Set<string>();
   private readonly over = new Set<string>();
   private readonly secrets: TranscriptSecret[] = [];
+  private readonly privateKeys = new PrivateKeyTextScan<OutputPlace>();
   private readonly savedPasswords = new SavedPasswordScan();
   private firstListed: OutputPlace | null = null;
   private readonly groupPolicy = new GroupPolicyPasswordScan();
@@ -207,6 +209,7 @@ class OutputSink {
     const l = line.trimEnd();
     if (!l.trim()) return;
     const place = () => ({ timestamp: time, observed, ...(header ? { header: { ...header } } : {}) });
+    this.secrets.push(...this.privateKeys.read(l, place));
     if (this.savedPasswords.read(l)) this.firstListed ??= place();
     if (this.seen.has(l) || this.over.has(l)) return;
     for (const secret of printedSecrets(l)) this.secrets.push({ ...secret, ...place() });
@@ -218,8 +221,13 @@ class OutputSink {
     this.seen.add(l);
     this.first ??= { time, observed };
   }
+  /** A new command or session: what it prints is not more of the key above it. */
+  endKey(): void {
+    this.secrets.push(...this.privateKeys.end());
+  }
   result(): TranscriptOutput | null {
     if (!this.first) return null;
+    this.endKey();
     return {
       lines: [...this.seen],
       omitted: this.over.size,
@@ -278,6 +286,7 @@ function closeHeader(t: Transcript, s: OrderedState): void {
 function orderedLine(t: Transcript, s: OrderedState, line: string): void {
   const trimmed = line.trim();
   if (START_LINE.test(trimmed)) {
+    s.output.endKey();
     s.header = {};
     s.inHeader = true;
     s.sessionStart = "";
@@ -316,6 +325,7 @@ function orderedLine(t: Transcript, s: OrderedState, line: string): void {
     s.open = null; // output ends a command's continuation lines
     return;
   }
+  s.output.endKey();
   const observed = s.pendingTime || s.sessionStart;
   s.lastTime = observed;
   s.muted = false;

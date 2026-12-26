@@ -3,6 +3,7 @@ import { redactSecretText } from "../../src/analysis/anonSecrets.js";
 import { parseCombinedLog } from "../../src/analysis/combinedLogImport.js";
 import { secretSpillSignal } from "../../src/analysis/secretSpillRules.js";
 import { parseSyslog } from "../../src/analysis/syslogImport.js";
+import { expectLinearScan } from "../helpers/growth.js";
 
 // Fixtures for the eleven surfaces exercised by the EvidenceForge `spillage-full-matrix-test`
 // scenario. The values are synthetic ("EvidenceForgeFake") and cryptographically worthless, but
@@ -341,5 +342,41 @@ describe("secretSpillRules — a database address without a user name", () => {
   it("a password that starts like a variable is still a password", () => {
     for (const password of ["$ecretPass1", "$ecret-pass", "${X}tail9", "%41bc%x"])
       expect(secretSpillSignal(address("redis", "", password))?.families, password).toEqual(["db_uri"]);
+  });
+});
+
+// #4254: the encrypted forms, two more database products and the driver suffix of Python addresses.
+describe("secretSpillRules — more schemes of an address with a password", () => {
+  const PW = `${FAKE}R2p`;
+  const address = (scheme: string, user: string, password: string): string =>
+    [scheme, "://", user, ":", password, "@store.example.com:7001/x"].join("");
+  const SCHEMES = ["amqps", "ftps", "mariadb", "sqlserver"];
+  const DRIVERS = [`${PG}ql+psycopg2`, "mysql+pymysql", "mariadb+mariadbconnector", "mssql+pyodbc"];
+  const BEFORE = ["mongodb+srv", "mongodb", "jdbc:mysql", "amqp", "ftp", "sftp"];
+
+  it.each([...SCHEMES, ...DRIVERS, ...BEFORE])("reports a %s address and masking hides it", (scheme) => {
+    for (const user of ["", "svc"]) {
+      const text = `worker connects to ${address(scheme, user, PW)} now`;
+      expect(secretSpillSignal(text)?.families, text).toEqual(["db_uri"]);
+      expect(redactSecretText(text)).not.toContain(PW);
+    }
+  });
+
+  it.each([...SCHEMES, ...DRIVERS])("stays quiet on a %s address that shows no password", (scheme) => {
+    for (const text of [
+      `${scheme}://store.example.com:7001/x`,
+      `${scheme}://store.example.com:1433;user=sa`,
+      `${scheme}://svc@store.example.com:7001/x`,
+      ...["", "********", "[REDACTED]", "${DB_PASSWORD}", "$DB_PASSWORD", "{{password}}"].map((value) =>
+        address(scheme, "svc", value),
+      ),
+    ])
+      expect(secretSpillSignal(text), text).toBeNull();
+  });
+
+  it("stays linear on repeated schemes and suffixes", () => {
+    expectLinearScan("schemes", (n) => secretSpillSignal("sqlserver+a".repeat(n)), 8_000);
+    expectLinearScan("addresses", (n) => secretSpillSignal("amqps+x://a".repeat(n)), 4_000);
+    expectLinearScan("suffix", (n) => secretSpillSignal(`mysql+${"a".repeat(n)}`), 20_000);
   });
 });

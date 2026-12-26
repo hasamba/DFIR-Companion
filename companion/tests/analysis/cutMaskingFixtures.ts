@@ -70,9 +70,14 @@ export const KEY_HEADERS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** `lines` lines of a made-up key: the BEGIN line, its headers, the body, the END line (#4211). */
-export function pemKey(what = "RSA PRIVATE KEY", lines = 49, headers: readonly string[] = []): string[] {
+export function pemKey(
+  what = "RSA PRIVATE KEY",
+  lines = 49,
+  headers: readonly string[] = [],
+  seed = 0,
+): string[] {
   const [open, close] = what.startsWith("SSH2") ? ["---- ", " ----"] : ["-".repeat(5), "-".repeat(5)];
-  const bytes = Buffer.from(Array.from({ length: lines * 48 }, (_, i) => (i * 37 + (i >> 3)) & 0xff));
+  const bytes = Buffer.from(Array.from({ length: lines * 48 }, (_, i) => (i * 37 + seed + (i >> 3)) & 0xff));
   const body = bytes.toString("base64").match(/.{1,64}/g) ?? [];
   return [`${open}BEGIN ${what}${close}`, ...headers, ...body, `${open}END ${what}${close}`];
 }
