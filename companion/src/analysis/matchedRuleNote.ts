@@ -5,10 +5,12 @@
 // the name of every other rule: two rules and a Sysmon row left one name, and a CrowdStrike text of the
 // same grade left none. The joined row now carries one note for each rule its text does not name.
 //
-// Read: Sigma rules (Chainsaw, Hayabusa, Velociraptor, Security Onion, SO-CRATES), and since #4249 the
+// Read: Sigma rules (Chainsaw, Hayabusa, Velociraptor, Security Onion, SO-CRATES, and since #4264 the
+// product's own bundled ones, by the row's match record), and since #4249 the
 // YARA rules, the THOR reasons, and the DetectRaptor and other Velociraptor detection packs.
 
 import { splitDerivedNotes } from "./derivedNote.js";
+import { sigmaHeadOf } from "./sigmaMatchRecord.js";
 import type { ForensicEvent } from "./stateTypes.js";
 
 /** Registered in derivedNoteNames.ts; written by mergeDerivedNotes (buildTimeMerge.ts). */
@@ -40,13 +42,15 @@ const SO_CRATES = "SO-CRATES";
 const DASHLESS_NAME = /^(?:Velociraptor|DetectRaptor) /;
 const LOG_SOURCE_END = / \[[^\]]*\](?= - |$)/;
 
+type MatchRecord = readonly { title: string; graded: boolean }[];
+
 /** What the names are read from. */
 export interface RuleRow {
   description: string;
   message?: string;
   sources?: readonly string[];
   /** The bundled Sigma rules that matched (sigmaMatchRecord.ts); the first graded one opens the text. */
-  canonical?: { producer?: { sigmaMatches?: readonly { title: string; graded: boolean }[] } };
+  canonical?: { producer?: { sigmaMatches?: MatchRecord } };
 }
 
 const before = (text: string, end: number): string => (end < 0 ? text : text.slice(0, end));
@@ -55,14 +59,25 @@ const before = (text: string, end: number): string => (end < 0 ? text : text.sli
 const eventIdAt = (text: string): number => /\(EID \d+[),]/.exec(text)?.index ?? -1;
 
 /**
- * Where a row's title ends: at the first " - ", or -1. A Chainsaw rule name can hold " - " itself
+ * Where the title of a row the bundled rules graded ends, or -1. Its rule name can hold " - ", so the
+ * end is taken from the head the match record gives, and only when the text opens with that head.
+ */
+function bundledTitleEnd(text: string, record: MatchRecord | undefined): number {
+  const head = record && sigmaHeadOf(record);
+  return head && text.startsWith(head) ? head.length - " - ".length : -1;
+}
+
+/**
+ * Where a row's title ends: at the end of a bundled rule's head, else at the first " - ", or -1. A Chainsaw rule name can hold " - " itself
  * ("HackTool - X - Sysmon Process created (EID 1) - …"), so when a Windows event ID follows the first
  * one, the title ends at the last one before that ID. An "=" before the ID means the ID is in a field's
  * value, such as a command line. Velociraptor's and DetectRaptor's own rows never hold " - " in a rule
  * name (velociraptorTitle.ts titleSafe), but the event's message before the ID can: they end at the first.
  * public/js/dashboard-text.js splitEventTitle holds the same rule (#4249).
  */
-export function titleEnd(text: string): number {
+export function titleEnd(text: string, record?: MatchRecord): number {
+  const bundled = bundledTitleEnd(text, record);
+  if (bundled >= 0) return bundled;
   const first = text.indexOf(" - ");
   if (DASHLESS_NAME.test(text)) return first;
   const eid = eventIdAt(text);
@@ -146,6 +161,16 @@ export function shownRuleNames(row: RuleRow): string[] {
     .filter((name) => name && !NO_NAME.test(name));
 }
 
+/** The rules of a row the bundled rules graded: its head names only the first, its record all of them. */
+function bundledRuleNames(row: RuleRow): string[] {
+  const record = row.canonical?.producer?.sigmaMatches;
+  if (bundledTitleEnd(row.description, record) < 0) return [];
+  return (record ?? []).map((m) => noteText(m.title)).filter(Boolean);
+}
+
+/** Every rule a row matched, whether or not its text names it. */
+const matchedRuleNames = (row: RuleRow): string[] => [...shownRuleNames(row), ...bundledRuleNames(row)];
+
 /** Two importers write one name with " - " and " — ": compare them as one, and without case. */
 const nameKey = (name: string): string => name.toLowerCase().replace(/—/g, "-");
 
@@ -172,11 +197,11 @@ export function hiddenRuleNotes(
 ): string[] {
   const hidden = [
     ...carried.map(carriedName),
-    ...members.filter((e) => e !== primary).flatMap(shownRuleNames),
+    ...members.filter((e) => e !== primary).flatMap(matchedRuleNames),
   ].filter(Boolean);
   if (!hidden.length) return [];
-  const shown = new Set(shownRuleNames(primary).map(nameKey));
-  // A bundled rule's row opens with the bare "Sigma: <name> - ", which shownRuleNames does not read.
+  const shown = new Set(matchedRuleNames(primary).map(nameKey));
+  // A row stored before the match record opens with the bare "Sigma: <name> - " all the same.
   const head = nameKey(primary.description.slice(0, SIGMA.length + MAX_RULE_NAME + 3));
   const byKey = new Map<string, string>();
   for (const name of hidden) {

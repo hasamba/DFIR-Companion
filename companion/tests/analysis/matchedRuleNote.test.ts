@@ -8,6 +8,7 @@ import { parseThorReport } from "../../src/analysis/thorImport.js";
 import { parseVelociraptorJson } from "../../src/analysis/velociraptorImport.js";
 import { parseYaraOutput } from "../../src/analysis/yaraImport.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { bundledRow } from "../helpers/bundledSigmaRow.js";
 
 // #4196: a joined row shows one member's text, so the rule names of the others go into notes. The
 // descriptions come from the real importers over synthetic records, never typed by hand.
@@ -358,5 +359,42 @@ describe("hiddenRuleNotes (#4196)", () => {
     expect(note.length).toBeLessThanOrEqual("[also matched rule: ]".length + 200);
     expect(hiddenRuleNotes(falcon, [falcon, long], [note])).toEqual([note]);
     expect(isMatchedRuleNote(note)).toBe(true);
+  });
+});
+
+// #4264: a bundled Sigma rule's name is in the row's head and in its match record.
+describe("hiddenRuleNotes: rows graded by the bundled rules (#4264)", () => {
+  const event = (id: string, over: Partial<ForensicEvent>): ForensicEvent => ({
+    id,
+    timestamp: TIME,
+    description: "THOR Filescan: invented.exe",
+    severity: "High",
+    mitreTechniques: [],
+    relatedFindingIds: [],
+    sourceScreenshots: [],
+    ...over,
+  });
+  const bundled = (id: string, titles: string[], opts?: { hunting?: boolean }) =>
+    event(id, bundledRow(titles, opts));
+  const plain = event("p", {});
+
+  it("names every rule of a hidden row once, with the other dash", () => {
+    const hidden = bundled("h", ["PUA - Invented Scanner", "Invented Second"]);
+    const notes = ["[also matched rule: PUA — Invented Scanner]", "[also matched rule: Invented Second]"];
+    expect(hiddenRuleNotes(plain, [plain, hidden], [])).toEqual(notes);
+    expect(hiddenRuleNotes(plain, [plain, hidden], notes)).toEqual(notes);
+  });
+
+  it("writes no note for a rule the shown row matched itself", () => {
+    const shown = bundled("s", ["PUA - Invented Scanner", "Invented Second"]);
+    const again = bundled("h", ["Invented Second"]);
+    expect(hiddenRuleNotes(shown, [shown, again], ["[also matched rule: PUA — Invented Scanner]"])).toEqual(
+      [],
+    );
+  });
+
+  it("writes no note for a hidden row that no rule graded", () => {
+    const tagged = bundled("h", ["Invented Hunt"], { hunting: true });
+    expect(hiddenRuleNotes(plain, [plain, tagged], [])).toEqual([]);
   });
 });

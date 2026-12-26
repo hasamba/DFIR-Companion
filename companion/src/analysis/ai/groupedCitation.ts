@@ -31,6 +31,10 @@ function actingImage(e: ForensicEvent): string {
   return ACTING_IMAGE.exec(e.description)?.[1]?.trim().toLowerCase() ?? "";
 }
 
+function ruleOf(e: ForensicEvent): string | null {
+  return detectionRuleHead(e.description, e.canonical?.producer?.sigmaMatches);
+}
+
 function host(e: ForensicEvent): string {
   return (e.asset ?? "").trim().toLowerCase();
 }
@@ -38,10 +42,9 @@ function host(e: ForensicEvent): string {
 function sameAct(member: ForensicEvent, cited: ForensicEvent): boolean {
   const h = host(cited);
   const image = actingImage(cited);
-  const rule = detectionRuleHead(cited.description);
+  const rule = ruleOf(cited);
   if (!h || !image || !rule) return false;
-  if (host(member) !== h || actingImage(member) !== image || detectionRuleHead(member.description) !== rule)
-    return false;
+  if (host(member) !== h || actingImage(member) !== image || ruleOf(member) !== rule) return false;
   const gap = Math.abs(Date.parse(member.timestamp) - Date.parse(cited.timestamp));
   return Number.isFinite(gap) && gap <= DISMISS_REACH_MS;
 }

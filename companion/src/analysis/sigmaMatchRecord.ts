@@ -42,7 +42,9 @@ export function sameSigmaMatchRecord(
  * The description head the overlay wrote for this record ("Sigma: <lead> (+N more) - "), or
  * undefined when no rule graded the row. Built from the record, never from message lines.
  */
-export function sigmaHeadOf(record: readonly SigmaMatchEntry[]): string | undefined {
+export function sigmaHeadOf(
+  record: readonly Pick<SigmaMatchEntry, "title" | "graded">[],
+): string | undefined {
   const lead = record.find((m) => m.graded);
   if (!lead) return undefined;
   const more = record.length > 1 ? ` (+${record.length - 1} more)` : "";

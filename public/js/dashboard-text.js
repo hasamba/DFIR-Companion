@@ -40,7 +40,7 @@ function truncate(s, n) { s = String(s); return s.length > n ? s.slice(0, n - 1)
 // grade]": the title ends at the file name and the bracketed notes go to [details]. Display only — the
 // stored description is part of the event's duplicate check and is never rewritten.
 const AI_AGENT_TITLE = "AI Agent Forensics: ";
-function splitEventTitle(desc) {
+function splitEventTitle(desc, sigmaMatches) {
   if (desc.startsWith(AI_AGENT_TITLE)) {
     // Only the TRAILING run of [notes] (and a host suffix) is split off, so a path with "[1]" in it stays whole.
     const m = /(?: \[[^\[\]]*\])+(?:\s+@\s*\S+)?\s*$/.exec(desc);
@@ -51,6 +51,15 @@ function splitEventTitle(desc) {
   // before the ID means it is inside a field's value (a command line). A Velociraptor or DetectRaptor row
   // never holds " - " in a rule name; the super-timeline can remove that start first, and then this check does
   // not apply. Same rule: titleEnd() in companion/src/analysis/matchedRuleNote.ts.
+  // A row graded by the bundled Sigma rules opens "Sigma: <rule>[ (+N more)] - ", and a rule name can
+  // hold " - " itself. The row's match record (canonical.producer.sigmaMatches) gives that head; an older
+  // row has none. Same rule: bundledTitleEnd() in matchedRuleNote.ts (#4264).
+  const lead = Array.isArray(sigmaMatches) ? sigmaMatches.find((m) => m && m.graded) : undefined;
+  if (lead && typeof lead.title === "string") {
+    const more = sigmaMatches.length > 1 ? ` (+${sigmaMatches.length - 1} more)` : "";
+    const title = `Sigma: ${lead.title}${more}`;
+    if (desc.startsWith(`${title} - `)) return { title, rest: desc.slice(title.length + 3) };
+  }
   let i = desc.indexOf(" - ");
   const eid = /\(EID \d+[),]/.exec(desc);
   const dashlessName = /^(?:Velociraptor|DetectRaptor) /.test(desc);
