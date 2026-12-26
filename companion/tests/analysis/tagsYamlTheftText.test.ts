@@ -11,7 +11,7 @@ import { fakePfxDer, fakeTicket, fakeToken } from "../helpers/printedSecretSampl
 // Three signs of theft that an importer keeps but nothing graded: a domain password set with
 // `net user`, and two things a PowerShell transcript shows on screen: the files Windows keeps saved
 // passwords in, and a Kubernetes private key. Rows come from the real importers. Synthetic data only.
-// Where in a transcript that key is found is psTranscriptKubeKey.test.ts.
+// Where in a transcript they are found is psTranscriptKubeKey.test.ts and psTranscriptSavedPasswords.test.ts.
 
 const RULES = compileText(
   readFileSync(fileURLToPath(new URL("../../data/tags.yaml", import.meta.url)), "utf8"),
@@ -19,6 +19,7 @@ const RULES = compileText(
 const OURS = [
   "net_user_domain_password_set",
   "transcript_saved_password_files",
+  "transcript_saved_password_files_event",
   "transcript_kube_private_key",
   "transcript_kube_client_key_event",
 ];
@@ -141,9 +142,22 @@ describe("a transcript shows saved passwords or keys", () => {
     );
     const hit = rows.filter((r) => r.ruleIds.length);
     expect(hit.map((r) => [r.ruleIds, r.severity])).toEqual([
-      [["transcript_saved_password_files"], "Medium"],
+      [["transcript_saved_password_files_event"], "Medium"],
     ]);
     expect(hit[0].mitre).toContain("T1555.004");
+  });
+
+  // An output row stored before #4185 has no event of its own for the listing, so the rule still raises it.
+  it("still raises an output row with a listing that an earlier version stored", () => {
+    const row = {
+      description: "PowerShell transcript output [EXAMPLE\\alice]: found: (+1 more line(s))",
+      message: `Output: found:\nC:\\Users\\alice\\AppData\\Local\\Microsoft\\Credentials\\${HEX}\nTranscript: a.txt`,
+      severity: "Info",
+      sources: ["PowerShell transcript"],
+    };
+    expect(graded([row])).toEqual([
+      { severity: "Medium", ruleIds: ["transcript_saved_password_files"], mitre: ["T1555.004"] },
+    ]);
   });
 
   it("is High when it shows the private key of a Kubernetes admin file", () => {
@@ -176,7 +190,7 @@ describe("a transcript shows saved passwords or keys", () => {
       "----                 -------------         ------ ----",
       `-a-hs-          3/1/2026   8:00 AM          11068 ${HEX}`,
     );
-    expect(rows.flatMap((r) => r.ruleIds)).toEqual(["transcript_saved_password_files"]);
+    expect(rows.flatMap((r) => r.ruleIds)).toEqual(["transcript_saved_password_files_event"]);
   });
 
   it("reads the key in JSON too", () => {

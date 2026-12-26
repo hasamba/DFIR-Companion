@@ -29,6 +29,7 @@
 //    is used only when the whole file agrees on ONE value for it.
 
 import { printedSecrets, type PrintedSecret } from "./printedSecrets.js";
+import { SavedPasswordScan, type SavedPasswordFolder } from "./savedPasswordListing.js";
 import { getCI, isObject, str } from "./siemImport.js";
 
 type Row = Record<string, unknown>;
@@ -63,13 +64,21 @@ export interface TranscriptSession {
   header: TranscriptHeader;
 }
 
-/** A secret one output line shows (#4162): its kind and an id, never the value. */
-export interface TranscriptSecret extends PrintedSecret {
+/** Where one output line stands. */
+interface OutputPlace {
   /** The line's own time, not the transcript's first output. */
   timestamp: string;
   observed: string;
   /** The session it was printed in; absent for unordered rows. */
   header?: TranscriptHeader;
+}
+
+/** A secret one output line shows (#4162): its kind and an id, never the value. */
+export interface TranscriptSecret extends PrintedSecret, OutputPlace {}
+
+/** The saved-password files the output lists (#4185), at the place of the first one. */
+export interface TranscriptSavedPasswords extends OutputPlace {
+  folders: SavedPasswordFolder[];
 }
 
 /**
@@ -83,6 +92,8 @@ export interface TranscriptOutput {
   omitted: number;
   /** The secrets on every distinct line, also on those not kept. */
   secrets: TranscriptSecret[];
+  /** From every line too; null when none lists such a file. */
+  savedPasswords: TranscriptSavedPasswords | null;
   timestamp: string;
   observed: string;
   localClock: boolean;
@@ -173,23 +184,24 @@ const OUTPUT_LINES_CAP = 2000;
 /**
  * Collects distinct output lines, first-seen order, with the time of the first one. Each distinct line is
  * read for secrets HERE, before any limit: past this point lines are dropped, cut and lose their own time.
+ * A listing of saved-password files is read here too, repeated lines included: a folder that is printed
+ * again is the heading of the names below it.
  */
 class OutputSink {
   private readonly seen = new Set<string>();
   private readonly over = new Set<string>();
   private readonly secrets: TranscriptSecret[] = [];
+  private readonly savedPasswords = new SavedPasswordScan();
+  private firstListed: OutputPlace | null = null;
   private first: { time: string; observed: string } | null = null;
   constructor(private readonly localClock: boolean) {}
   add(line: string, time: string, observed: string, header?: TranscriptHeader): void {
     const l = line.trimEnd();
-    if (!l.trim() || this.seen.has(l) || this.over.has(l)) return;
-    for (const secret of printedSecrets(l))
-      this.secrets.push({
-        ...secret,
-        timestamp: time,
-        observed,
-        ...(header ? { header: { ...header } } : {}),
-      });
+    if (!l.trim()) return;
+    const place = () => ({ timestamp: time, observed, ...(header ? { header: { ...header } } : {}) });
+    if (this.savedPasswords.read(l)) this.firstListed ??= place();
+    if (this.seen.has(l) || this.over.has(l)) return;
+    for (const secret of printedSecrets(l)) this.secrets.push({ ...secret, ...place() });
     if (this.seen.size >= OUTPUT_LINES_CAP) {
       if (this.over.size < OUTPUT_LINES_CAP * 10) this.over.add(l); // counted, bounded
       return;
@@ -203,6 +215,9 @@ class OutputSink {
       lines: [...this.seen],
       omitted: this.over.size,
       secrets: this.secrets,
+      savedPasswords: this.firstListed
+        ? { ...this.firstListed, folders: this.savedPasswords.folders() }
+        : null,
       timestamp: this.first.time,
       observed: this.first.observed,
       localClock: this.localClock,

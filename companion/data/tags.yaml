@@ -503,19 +503,33 @@ net_user_domain_password_set:
   severity: Medium
   view: 'Account changes'
 
-# What a PowerShell transcript SHOWS, not what was typed: the output rows arrive as Info, and the next two
-# rules read them. The importer itself gives most printed secrets an event of their own.
+# What a PowerShell transcript SHOWS, not what was typed. The importer gives printed secrets and the
+# listing below an event of their own; the output rows themselves arrive as Info.
 # Files in ...\Microsoft\Credentials with a 32-character name are the ones Windows keeps saved passwords in; a listing of them is a search for passwords. The name
 # follows the folder directly, or stands in a table below it.
+# The importer reports the listing wherever it stands in the transcript, and says so in each output row
+# that names the folder, so this rule leaves those rows alone: it is for rows that an earlier version
+# stored. The line in `none` is SAVED_PASSWORD_NOTE in psTranscriptImport.ts: keep the two the same.
 transcript_saved_password_files:
   description: PowerShell transcript lists the files Windows keeps saved passwords in
   all:
     - { field: sources, equals: 'PowerShell transcript' }
     - { field: description, regex: '^PowerShell transcript output' }
     - { field: message, regex: '\\Microsoft\\+Credentials(?:\\+|\s*\n[\s\S]{0,1500}?\s)[0-9A-F]{32}\b', flags: 'i' }
+  none:
+    - { field: message, regex: '\nSaved-password files listed in this transcript have their own event\n' }
   tags: ['credential-store', 'credential-access']
   mitre: ['T1555.004']
   severity: Medium
+  view: 'Credential store theft'
+
+# The importer's own event for that listing. It is graded already, so this only labels it for the filter and view.
+transcript_saved_password_files_event:
+  description: PowerShell transcript lists the files Windows keeps saved passwords in (one event per transcript)
+  all:
+    - { field: sources, equals: 'PowerShell transcript' }
+    - { field: description, regex: '^PowerShell transcript lists saved-password files' }
+  tags: ['credential-store', 'credential-access']
   view: 'Credential store theft'
 
 # A Kubernetes admin file shown on screen with its private key: whoever reads it controls the cluster.

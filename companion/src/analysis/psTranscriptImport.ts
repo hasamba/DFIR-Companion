@@ -17,6 +17,8 @@
 // key, a Kerberos ticket) gets a row of its own, graded by its kind, that names the kind and never the
 // value. The output row is not raised for it: it holds up to 12,000 characters, the secret among them.
 // For a Kubernetes client key (#4176) that row carries a note, because a tag rule would raise it.
+// A listing of the files Windows keeps saved passwords in (#4185) gets one Medium row per transcript, and
+// the output rows that name the folder carry a note for the same reason.
 //
 // Not a script-block record: a transcript command is a line a person or script entered and the
 // engine ran, so the rows carry their own source ("PowerShell transcript") and never the 4104 head
@@ -42,6 +44,7 @@ import { scriptBlockSignal } from "./tradecraftRules.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { COLLECTOR_RUN_NOTE, PSTRANSCRIPT_SOURCE, isCollectorRun } from "./collectionTimeRows.js";
 import { KUBE_CLIENT_KEY, showsKubeClientKey } from "./printedSecrets.js";
+import { namesSavedPasswordFolder } from "./savedPasswordListing.js";
 import type { Severity } from "./stateTypes.js";
 import {
   isTranscriptFileName,
@@ -69,6 +72,10 @@ const SECRET_ID_SHOWN = 6;
  * in the description, which tells a row imported again from a new one.
  */
 const KUBE_KEY_NOTE = "A Kubernetes client key printed in this transcript has its own event";
+/** The same for a row that names the saved-password folder, and the rule transcript_saved_password_files. */
+const SAVED_PASSWORD_NOTE = "Saved-password files listed in this transcript have their own event";
+/** Folders the details of a saved-password listing name. */
+const FOLDERS_SHOWN = 20;
 const LOCAL_CLOCK_ZONE = "unknown (host local clock)";
 
 export interface PsTranscriptParseResult extends SiemParseResult {
@@ -120,7 +127,7 @@ function contextLines(t: Transcript, h: TranscriptHeader): string[] {
   ].filter(Boolean);
 }
 
-type EventKind = "command" | "launch" | "output" | "secret";
+type EventKind = "command" | "launch" | "output" | "secret" | "savedPasswords";
 
 const HEADS: Record<EventKind, { head: string; lead: string; action: string }> = {
   command: { head: "PowerShell transcript command", lead: "Command", action: "powershell-command" },
@@ -136,6 +143,11 @@ const HEADS: Record<EventKind, { head: string; lead: string; action: string }> =
     lead: "Printed in the output",
     action: "powershell-secret-output",
   },
+  savedPasswords: {
+    head: "PowerShell transcript lists saved-password files",
+    lead: "Folders in the listing",
+    action: "powershell-saved-password-listing",
+  },
 };
 
 interface EventInput {
@@ -147,8 +159,8 @@ interface EventInput {
   localClock: boolean;
   locator: string;
   header: TranscriptHeader;
-  /** A line of the details, before the context lines. */
-  note?: string;
+  /** Lines of the details, before the context lines. */
+  notes?: string[];
 }
 
 function canonicalFor(e: EventInput, user: string) {
@@ -184,7 +196,7 @@ function mapEvent(e: EventInput, sink: Map<string, SiemIoc>): MappedEvent {
   const lead =
     e.kind === "output" && !e.localClock ? "Output (distinct lines, not in file order)" : HEADS[e.kind].lead;
   const shown = ran ? oneLine(e.text) : outputSummary(e.text);
-  const message = [`${lead}: ${e.text}`, ...(e.note ? [e.note] : []), ...contextLines(e.t, h)]
+  const message = [`${lead}: ${e.text}`, ...(e.notes ?? []), ...contextLines(e.t, h)]
     .join("\n")
     .slice(0, MESSAGE_CAP);
   return {
@@ -251,7 +263,10 @@ function transcriptEvents(
         localClock: o!.localClock,
         locator: `${t.file}#output${i + 1}`,
         header: t.commands[0]?.header ?? t.header,
-        ...(hasKubeKey && showsKubeClientKey(text) ? { note: KUBE_KEY_NOTE } : {}),
+        notes: [
+          ...(hasKubeKey && showsKubeClientKey(text) ? [KUBE_KEY_NOTE] : []),
+          ...(o!.savedPasswords && namesSavedPasswordFolder(text) ? [SAVED_PASSWORD_NOTE] : []),
+        ],
       },
       sink,
     ),
@@ -334,6 +349,55 @@ function secretEvents(transcripts: readonly Transcript[]): MappedEvent[] {
   });
 }
 
+/**
+ * One row per transcript that lists saved-password files, not one per folder: a server can hold the
+ * profile of every administrator. The same listing by one user on one computer folds into a count.
+ */
+function savedPasswordEvents(transcripts: readonly Transcript[]): MappedEvent[] {
+  return transcripts.flatMap((t) => {
+    const listing = t.output?.savedPasswords;
+    if (!listing) return [];
+    const { folders, timestamp, observed } = listing;
+    const h = listing.header ?? t.commands[0]?.header ?? t.header;
+    const { head, lead } = HEADS.savedPasswords;
+    const text = folders.map((f) => f.path.toLowerCase()).sort();
+    const others = folders.length - 1;
+    const message = [
+      `${lead}:`,
+      ...folders.slice(0, FOLDERS_SHOWN).map((f) => `${f.path} (${f.files} file${f.files === 1 ? "" : "s"})`),
+      folders.length > FOLDERS_SHOWN ? `Further folders: ${folders.length - FOLDERS_SHOWN}` : "",
+      "Windows keeps saved passwords in these files, encrypted. The file names are in this transcript's output rows, or in the transcript itself where output was cut",
+      ...contextLines(t, h),
+    ];
+    const localClock = t.output?.localClock ?? false;
+    const input = {
+      t,
+      kind: "savedPasswords" as const,
+      text: text.join("\n"),
+      timestamp,
+      observed,
+      localClock,
+      locator: `${t.file}#savedpasswords`,
+      header: h,
+    };
+    const more = others > 0 ? ` (+${others} more folder${others === 1 ? "" : "s"})` : "";
+    return [
+      {
+        timestamp,
+        description: `${head}${userTag(h)}: ${folders[0].path}${more}`.slice(0, DESCRIPTION_CAP),
+        severity: "Medium" as const,
+        mitre: ["T1555.004"],
+        message: message.filter(Boolean).join("\n").slice(0, MESSAGE_CAP),
+        aggKey: `${IMPORTER}|savedpasswords|${t.host}|${h.user ?? ""}|${digest(input.text)}`,
+        sources: [PSTRANSCRIPT_SOURCE],
+        artifactName: t.file,
+        ...(t.host ? { asset: t.host } : {}),
+        canonical: canonicalFor(input, h.user ?? ""),
+      },
+    ];
+  });
+}
+
 /** Whole lines, packed into chunks that each fit one event's message — nothing is cut off. */
 function outputChunks(lines: readonly string[]): string[] {
   const chunks: string[] = [];
@@ -369,11 +433,15 @@ function buildResult(
 ): PsTranscriptParseResult {
   const sink = new Map<string, SiemIoc>();
   const parts = transcripts.map((t) => transcriptEvents(t, sink));
-  const ranMapped = byTime([...parts.flatMap((p) => p.ran), ...secretEvents(transcripts)]);
+  const ranMapped = byTime([
+    ...parts.flatMap((p) => p.ran),
+    ...secretEvents(transcripts),
+    ...savedPasswordEvents(transcripts),
+  ]);
   const outMapped = byTime(parts.flatMap((p) => p.output));
   const mapped = [...ranMapped, ...outMapped];
-  // Commands, launches and printed secrets take the event budget first; output fills what is left, so a
-  // long run of printed lines can never push a command the analyst typed out of the import.
+  // Commands, launches, printed secrets and saved-password listings take the event budget first; output
+  // fills what is left, so a long run of printed lines can never push a typed command out of the import.
   const cap = opts.maxEvents ?? maxEventsDefault();
   const agg = { aggregate: opts.aggregate, minSeverity: opts.minSeverity };
   const ran = aggregateEvents(ranMapped, { ...agg, maxEvents: cap });
