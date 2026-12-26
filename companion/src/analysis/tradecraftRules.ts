@@ -205,8 +205,8 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   },
   { re: /\bnew-mailboxexportrequest\b/i, weight: "strong", ids: ["T1114.002"] },
   { re: /\bpsql(?:\.exe)?\b[^\n]*from\s+credentials|\bveeam-get-creds/i, weight: "strong", ids: ["T1555"] },
-  { re: /\bcmdkey\b\s+\/list\b/i, weight: "weak", ids: ["T1555"] },
-  { re: /\bsetspn(?:\.exe)?\b\s+-/i, weight: "weak", ids: ["T1558.003"] },
+  { re: /\bcmdkey(?:\.exe)?["']?\s+\/list\b/i, weight: "weak", ids: ["T1555"] },
+  { re: /\bsetspn(?:\.exe)?["']?\s+-/i, weight: "weak", ids: ["T1558.003"] },
   // NTDS.dit exfiltrated via a legitimate backup tool rather than ntdsutil/esentutl — `wbadmin start
   // backup` targeting the AD database is a stealthier copy mechanism seen used for credential theft.
   {
@@ -234,9 +234,10 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   { re: /specialaccounts\\userlist/i, weight: "strong", ids: ["T1564.002"] },
   // Adding an account to a privileged AD group — a distinct, high-confidence escalation signal not
   // covered by the bare `/add` (account creation) or `net group ... /domain` (enumeration) rules.
-  // Matches the forms Sysmon records: quoted "net", net.exe, net1, and a full-path prefix.
+  // Matches the forms Sysmon records: quoted "net", net.exe, net1, and a full-path prefix. A rule that
+  // puts its action word right after the program name accepts `.exe` and either quote there (#4203).
   {
-    re: /(?<![\w.-])net1?(?:\.exe)?"?\s+(?:group|localgroup)\b[^\n]*"?(?:domain admins|enterprise admins|schema admins|administrators)"?[^\n]*\/add\b/i,
+    re: /(?<![\w.-])net1?(?:\.exe)?["']?\s+(?:group|localgroup)\b[^\n]*"?(?:domain admins|enterprise admins|schema admins|administrators)"?[^\n]*\/add\b/i,
     weight: "strong",
     ids: ["T1098.007"],
   },
@@ -249,7 +250,7 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   // The three programs of #4193 (this one, `wbadmin delete backup` and `fsutil usn deletejournal`
   // below): STRONG_CMD knows them only without `.exe` and stamps T1003. The action word stays next to
   // the program name, so a script line that only TALKS about the act does not match.
-  { re: /\bwevtutil(?:\.exe)?"?\s+(?:cl|clear-log)\b/i, weight: "strong", ids: ["T1070.001"] },
+  { re: /\bwevtutil(?:\.exe)?["']?\s+(?:cl|clear-log)\b/i, weight: "strong", ids: ["T1070.001"] },
   // A QEMU instance launched purely to open a loopback SSH backdoor via port-forwarding — a
   // persistence + tunnel primitive distinct from a plain SSH/plink reverse tunnel.
   { re: /\bqemu-system-\w+(?:\.exe)?\b[^\n]*hostfwd=tcp/i, weight: "strong", ids: ["T1572"] },
@@ -283,9 +284,9 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     weight: "strong",
     ids: ["T1490"],
   },
-  { re: /\bwbadmin(?:\.exe)?"?\s+delete\s+backup\b/i, weight: "strong", ids: ["T1490"] },
+  { re: /\bwbadmin(?:\.exe)?["']?\s+delete\s+backup\b/i, weight: "strong", ids: ["T1490"] },
   // Deleting the NTFS change journal removes the record of which files were touched.
-  { re: /\bfsutil(?:\.exe)?"?\s+usn\s+deletejournal\b/i, weight: "strong", ids: ["T1070"] },
+  { re: /\bfsutil(?:\.exe)?["']?\s+usn\s+deletejournal\b/i, weight: "strong", ids: ["T1070"] },
   { re: /\bget-vm\b[^\n]*stop-vm|\bdisable-computerrestore\b/i, weight: "strong", ids: ["T1490"] },
   // Forced reboot to Safe Mode so EDR/AV is offline during encryption (REvil/Snatch et al.).
   {
@@ -308,7 +309,7 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
 
   // ───────────── Impact: stop backup/DB services before encryption (T1489) — dual-use → weak ──────
   {
-    re: /\b(?:net|net1)\s+stop\b[^\n]*\b(?:veeam|sqlserveragent|mssql|msexchange|backupexec|acronis|sophos)/i,
+    re: /\b(?:net|net1)(?:\.exe)?["']?\s+stop\b[^\n]*\b(?:veeam|sqlserveragent|mssql|msexchange|backupexec|acronis|sophos)/i,
     weight: "weak",
     ids: ["T1489"],
   },
@@ -547,7 +548,7 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
 export const STRONG_CMD =
   /mimikatz|sekurlsa|lsadump|invoke-mimikatz|-dumpcr|comsvcs\.dll.*minidump|vssadmin\s+delete|wbadmin\s+delete|wevtutil\s+cl\b|fsutil\s+usn\s+deletejournal|lsass[^\n]{0,40}\.dmp|\.dmp[^\n]{0,40}lsass|(?:-p|--pid|--process)\s+lsass|nanodump|dumpert|handlekatz|procdump[^\n]*lsass|reg\s+save\s+[^\n]*\\sam\b|ntds\.dit|ntdsutil[^\n]*ifm/i;
 export const SUSP_CMD =
-  /-enc\b|-e\s+[A-Za-z0-9+/]{20,}|encodedcommand|frombase64string|-nop\b|-noni\b|-noprofile|-w\s*hidden|-windowstyle\s+hidden|iex\b|invoke-expression|downloadstring|downloadfile|net\.webclient|-bypass|certutil.*-urlcache|bitsadmin.*\/transfer|\/add\b|reg\s+add.*\\run|mysqldump|pg_dump|mongodump|(?:curl|wget)\b[^\n]*(?:--data-binary|--upload-file|\s-T\b|\s-F\b|--form|-d\s+@)/i;
+  /-enc\b|-e\s+[A-Za-z0-9+/]{20,}|encodedcommand|frombase64string|-nop\b|-noni\b|-noprofile|-w\s*hidden|-windowstyle\s+hidden|iex\b|invoke-expression|downloadstring|downloadfile|net\.webclient|-bypass|certutil.*-urlcache|bitsadmin.*\/transfer|\/add\b|reg(?:\.exe)?["']?\s+add.*\\run|mysqldump|pg_dump|mongodump|(?:curl|wget)\b[^\n]*(?:--data-binary|--upload-file|\s-T\b|\s-F\b|--form|-d\s+@)/i;
 
 // The weight + ATT&CK techniques a process command line indicates, or null. Strong wins over weak;
 // techniques across all matching rules are unioned. `image` and `cmd` are concatenated so a rule can

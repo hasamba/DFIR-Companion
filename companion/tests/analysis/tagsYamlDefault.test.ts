@@ -458,7 +458,13 @@ describe("bundled data/tags.yaml — shadow-copy and backup deletion in any spel
       ["wbadmin", "delete backup -keepVersions:0"],
       ["wbadmin", "delete catalog -quiet"],
     ])
-      for (const name of [prog, `${prog}.exe`, `${SYS}${prog}.exe`, `"${SYS}${prog}.exe"`]) {
+      for (const name of [
+        prog,
+        `${prog}.exe`,
+        `${SYS}${prog}.exe`,
+        `"${SYS}${prog}.exe"`,
+        `& '${SYS}${prog}.exe'`,
+      ]) {
         const text = `Process Create: CommandLine: ${name} ${args}`;
         expect(fires(field, text), text).toBe(true);
       }
@@ -469,6 +475,7 @@ describe("bundled data/tags.yaml — shadow-copy and backup deletion in any spel
   it.each(["description", "message"] as const)("leaves list, get and start commands in %s alone", (field) => {
     for (const text of [
       "vssadmin.exe list shadows",
+      `& '${SYS}vssadmin.exe' list shadows`,
       "wmic.exe shadowcopy list brief",
       "wbadmin.exe get versions",
       "wbadmin.exe start backup -backupTarget:E:",

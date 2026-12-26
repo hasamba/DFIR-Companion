@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { tradecraftSignal } from "../../src/analysis/tradecraftRules.js";
+import { SUSP_CMD, tradecraftSignal } from "../../src/analysis/tradecraftRules.js";
 import { reconTechniques } from "../../src/analysis/reconTechniques.js";
 
 // Each case is a real (or representative) command line drawn from the DFIR Report corpus.
@@ -525,6 +525,7 @@ describe("tradecraftRules — log clearing, backup deletion and journal deletion
       `${prog}.exe  ${args}`,
       `${SYS}${prog}.exe ${args}`,
       `"${SYS}${prog}.exe" ${args}`,
+      `& '${SYS}${prog}.exe' ${args}`,
       `cmd.exe /c "${prog}.exe ${args}"`,
     ]) {
       expect(sig(cmd), cmd).toEqual({ weight: "strong", mitre: [id] });
@@ -549,5 +550,46 @@ describe("tradecraftRules — log clearing, backup deletion and journal deletion
     ]) {
       expect(sig(cmd), cmd).toBeNull();
     }
+  });
+});
+
+describe("tradecraftRules — dual-use commands in any spelling of the program name (#4203)", () => {
+  const SYS = "C:\\Windows\\System32\\";
+  const spellings = (prog: string, args: string) => [
+    `${prog} ${args}`,
+    `${prog}.exe ${args}`,
+    `${prog}.exe  ${args}`,
+    `${SYS}${prog}.exe ${args}`,
+    `"${SYS}${prog}.exe" ${args}`,
+    `& '${SYS}${prog}.exe' ${args}`,
+    `cmd.exe /c "${prog}.exe ${args}"`,
+  ];
+
+  it.each([
+    ["net", "stop MSSQLSERVER", "weak", "T1489"],
+    ["net1", "stop VeeamBackupSvc /y", "weak", "T1489"],
+    ["cmdkey", "/list", "weak", "T1555"],
+    ["setspn", "-Q */*", "weak", "T1558.003"],
+    ["net", "localgroup administrators svc-example /add", "strong", "T1098.007"],
+  ])("grades `%s %s` %s with %s alone, however the program is named", (prog, args, weight, id) => {
+    for (const cmd of spellings(prog, args)) expect(sig(cmd), cmd).toEqual({ weight, mitre: [id] });
+  });
+
+  it("marks an added Run key as suspicious however reg is named", () => {
+    const key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    for (const cmd of spellings("reg", `add ${key} /v Updater /d C:\\Tools\\a.exe /f`))
+      expect(SUSP_CMD.test(cmd), cmd).toBe(true);
+    for (const args of [`query ${key}`, `delete ${key} /v Updater /f`, "add HKCU\\Software\\Example /v A /f"])
+      for (const cmd of spellings("reg", args)) expect(SUSP_CMD.test(cmd), cmd).toBe(false);
+  });
+
+  it("leaves the ordinary uses of the same programs alone", () => {
+    for (const [prog, args] of [
+      ["net", "stop spooler"],
+      ["net", "start VeeamBackupSvc"],
+      ["net", "use Z: \\\\fs01.example.test\\share"],
+      ["cmdkey", "/delete:fs01.example.test"],
+    ])
+      for (const cmd of spellings(prog, args)) expect(sig(cmd), cmd).toBeNull();
   });
 });

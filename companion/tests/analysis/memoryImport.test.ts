@@ -1174,3 +1174,44 @@ describe("kernel callback/hook wiring (#933 item 16)", () => {
     expect(mismatch?.description).toContain("evilrootkit");
   });
 });
+
+// A service program and a process command line go through the same two checks as every other command
+// in the image, so an act only one of them knows is not lost (#4203).
+describe("parseMemory — both command checks grade services and the injected-memory note (#4203)", () => {
+  const service = (binary: string) =>
+    parseMemory(
+      JSON.stringify({
+        "windows.svcscan.SvcScan": [{ Name: "ExampleSvc", State: "SERVICE_RUNNING", Binary: binary }],
+      }),
+      { filename: "svc.json" },
+    ).events[0];
+
+  it.each([
+    ['cmd.exe /c "wevtutil.exe cl Security"', "High", ["T1070.001"]],
+    ["cmd.exe /c bcdedit /set {default} recoveryenabled no", "High", ["T1490"]],
+    ['cmd.exe /c "net.exe stop MSSQLSERVER"', "Medium", ["T1489"]],
+    ["C:\\Windows\\System32\\svchost.exe -k RPCSS -p", "Info", []],
+  ])("grades the service program `%s` %s", (binary, severity, mitre) => {
+    const e = service(binary);
+    expect(e.severity).toBe(severity);
+    expect(e.mitreTechniques).toEqual(mitre);
+  });
+
+  it.each([
+    ["wbadmin.exe", "wbadmin.exe delete backup -keepVersions:0", true],
+    ["net.exe", "net stop MSSQLSERVER", true],
+    ["notepad.exe", "notepad.exe a.txt", false],
+  ])("injected memory in %s running `%s` names the command line: %s", (proc, args, noted) => {
+    const [region] = malfind();
+    const r = parseMemory(
+      JSON.stringify({
+        "windows.malfind.Malfind": [{ ...region, Process: proc }],
+        "windows.cmdline.CmdLine": [{ PID: 3120, Process: proc, Args: args }],
+      }),
+      { filename: "mem.json" },
+    );
+    const row = r.events.find((e) => e.mitreTechniques.includes("T1055"));
+    expect(row?.severity).toBe("High");
+    expect(row?.description.includes("also has a suspicious command line")).toBe(noted);
+  });
+});

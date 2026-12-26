@@ -2359,4 +2359,34 @@ describe("log clearing, backup deletion and journal deletion with the .exe name 
         expect(e.mitreTechniques, cmd).not.toContain("T1003");
       }
   });
+
+  it.each([
+    ["net.exe", "stop MSSQLSERVER"],
+    ["cmdkey.exe", "/list"],
+    [
+      "reg.exe",
+      "add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v Updater /d C:\\Tools\\a.exe /f",
+    ],
+  ])("grades `%s %s` Medium in Sysmon 1 and Security 4688, as the bare name is (#4203)", (exe, args) => {
+    for (const record of [sysmon1, sec4688])
+      for (const name of [exe.replace(".exe", ""), exe, `"${SYS}${exe}"`]) {
+        const cmd = `${name} ${args}`;
+        expect(parseSiemExport(elastic(record(SYS + exe, cmd))).events[0].severity, cmd).toBe("Medium");
+      }
+  });
+
+  it("grades log clearing called by a single-quoted path in a script block High (#4203)", () => {
+    const e = parseSiemExport(
+      elastic({
+        "@timestamp": "2026-06-01T12:00:00Z",
+        log_name: "Microsoft-Windows-PowerShell/Operational",
+        computer_name: "ws01.example.test",
+        event_id: 4104,
+        event_data: { ScriptBlockText: `& '${SYS}wevtutil.exe' cl Security` },
+      }),
+    ).events[0];
+    expect(e.severity).toBe("High");
+    expect(e.mitreTechniques).toContain("T1070.001");
+    expect(e.mitreTechniques).not.toContain("T1003");
+  });
 });
