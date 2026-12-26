@@ -16,7 +16,7 @@ import type { MappedEvent, SiemEvent } from "./siemImport.js";
 import type { Severity } from "./stateTypes.js";
 import { isExecutableUpload, REJECTED_RE, storedFileName, uploadRecord } from "./uploadProbeBurst.js";
 
-export { markUploadProbes } from "./uploadProbeBurst.js"; // one import line for siemImport.ts, which has no spare line
+export { isUploadProbe, markUploadProbes } from "./uploadProbeBurst.js"; // one import line for siemImport.ts, which has no spare line
 
 type Row = Record<string, unknown>;
 

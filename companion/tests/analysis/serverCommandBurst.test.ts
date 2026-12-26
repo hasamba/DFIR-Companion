@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { BURST_HELD_PER_SERVER, createServerCommandBurst } from "../../src/analysis/serverCommandBurst.js";
+import { sourceArtifactHash } from "../../src/analysis/canonicalEvent.js";
 import { compileText } from "../../src/analysis/taggerStore.js";
 import { runTagger } from "../../src/analysis/tagger.js";
 import { parseMdeHunting } from "../../src/analysis/mdeHuntingImport.js";
@@ -270,6 +271,18 @@ describe("server command burst, through the importers", () => {
     expect(found(events)).toBe(1);
     expect(events.at(-1)?.sources).toBeUndefined(); // the import names its own source, as for every row
     expect(found(buildWindowsEventResult(security, "test", { maxEvents: 3 }).events)).toBe(1);
+  });
+
+  it("carries the fingerprint of the file it was read from, as every other row does (#4205)", () => {
+    const source = text(security);
+    for (const { events } of [
+      parseSiemExport(source),
+      buildWindowsEventResult(security, "test", {}, source),
+    ]) {
+      expect(found(events)).toBe(1);
+      const hashes = events.map((e) => e.canonical?.evidence.sourceArtifactHash);
+      expect(new Set(hashes)).toEqual(new Set([sourceArtifactHash(source)]));
+    }
   });
 });
 

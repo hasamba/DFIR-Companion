@@ -216,3 +216,79 @@ describe("upload-filter probing in a streamed file (#4179)", () => {
       expect(streamed(records).events.every((e) => e.severity === "Low")).toBe(true);
   });
 });
+
+// Marking a burst gives its rows a new key, so an indicator is linked to a probe row after the marking.
+describe("the indicators of a rejected script upload lead to its own row (#4205)", () => {
+  type Rec = Record<string, unknown>;
+  const CLIENT = "203.0.113.9";
+  const OTHER = "198.51.100.8";
+  const at = (m: number, s = 0): string => new Date(Date.UTC(2026, 2, 2, 10, m, s)).toISOString();
+  // One text line per upload. The row key folds the numbers, so the client address is not part of it.
+  const line = (time: string, file: string, client = CLIENT): Rec => ({
+    "@timestamp": time,
+    host: { name: "web-syn-01.corp.example" },
+    message: `Upload ip=${client} file="${file}" decision=rejected`,
+  });
+  const BURST = ["art.aspx", "art.asp", "art.pdf.aspx"].map((f, i) => line(at(0, i), f));
+
+  function streamed(records: Rec[]): SiemParseResult {
+    const builder = new WindowsEventBuilder("ndjson", {}, { osBehaviour: false });
+    records.forEach((r, i) => builder.add(r, i));
+    return builder.finish();
+  }
+  const READERS: [string, (records: Rec[]) => SiemParseResult][] = [
+    ["read whole", (records) => buildSiemResult(records, "ndjson")],
+    ["read one record at a time", streamed],
+  ];
+  /** The rows an indicator leads to. */
+  function rowsOf({ events, iocs }: SiemParseResult, value: string) {
+    const ioc = iocs.find((i) => i.value.toLowerCase() === value.toLowerCase());
+    expect(ioc, value).toBeDefined();
+    return events.filter((e) => e.aggKey && ioc?.sourceAggKeys?.includes(e.aggKey));
+  }
+
+  it.each(READERS)("the client address of a burst leads to its Medium rows, %s", (_label, read) => {
+    const found = rowsOf(read(BURST), CLIENT);
+    expect(found.map((e) => e.severity)).toEqual(["Medium", "Medium", "Medium"]);
+  });
+
+  it.each(READERS)("each address leads only to the rows of its own client, %s", (_label, read) => {
+    const result = read([...BURST, line(at(90), "art.aspx", OTHER)]);
+    const burst = rowsOf(result, CLIENT);
+    expect(burst).toHaveLength(3);
+    expect(burst.every((e) => e.description.includes(`ip=${CLIENT}`))).toBe(true);
+    const other = rowsOf(result, OTHER);
+    expect(other.map((e) => e.severity)).toEqual(["Low"]);
+    expect(other[0].description).toContain(`ip=${OTHER}`);
+  });
+
+  it.each(READERS)("the log path leads to the burst and to the accepted uploads, %s", (_label, read) => {
+    const names = ["report.pdf", "art.aspx", "art.asp", "art.pdf.aspx", "photo.jpg"];
+    const table = names.map((f, i) =>
+      upload(at(0, i), f, i % 4 ? "rejected" : "accepted", CLIENT, { ClientIP: "10.0.4.5" }),
+    );
+    const result = read(table.map((r) => ({ ...r })));
+    expect(rowsOf(result, "C:\\inetpub\\app\\logs\\upload-20230705.log")).toHaveLength(5);
+  });
+
+  it.each(READERS)("two rejected uploads, no burst, keep their links, %s", (_label, read) => {
+    const found = rowsOf(read(BURST.slice(0, 2)), CLIENT);
+    expect(found.map((e) => e.severity)).toEqual(["Low", "Low"]);
+  });
+
+  it("a site name shared with a DNS query has the same links, in the same order, on both paths", () => {
+    const SITE = "portal.example.com";
+    const dns: Rec = {
+      "@timestamp": at(0),
+      log_name: "Microsoft-Windows-Sysmon/Operational",
+      computer_name: "ws-syn-02.corp.example",
+      event_id: 22,
+      event_data: { QueryName: SITE, QueryStatus: "0", QueryResults: "::ffff:192.0.2.10;" },
+    };
+    const probes = [...BURST, line(at(5), "report.aspx", OTHER)];
+    const records = [dns, ...probes.map((r) => ({ ...r, message: `${String(r.message)} site=${SITE}` }))];
+    const whole = buildSiemResult(records, "ndjson");
+    expect(rowsOf(whole, SITE)).toHaveLength(5);
+    expect(streamed(records)).toEqual(whole);
+  });
+});

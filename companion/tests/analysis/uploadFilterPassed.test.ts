@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseSiemExport, type SiemEvent } from "../../src/analysis/siemImport.js";
 import { WindowsEventBuilder } from "../../src/analysis/siemBuildProgress.js";
+import { sourceArtifactHash } from "../../src/analysis/canonicalEvent.js";
 import { promptDescription } from "../../src/analysis/ai/promptDescription.js";
 import { parseLoginEvent } from "../../src/analysis/loginGraph.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
@@ -29,13 +30,13 @@ const rejected = (n = 3, over: Rec = {}): Rec[] =>
   Array.from({ length: n }, (_, i) => upload(minute(0, i * 10), `art${i}.aspx`, "rejected", over));
 
 const isPassed = (e: SiemEvent): boolean => e.description.startsWith("Upload filter passed:");
-const parse = (records: Rec[]): SiemEvent[] =>
-  parseSiemExport(records.map((r) => JSON.stringify(r)).join("\n")).events;
+const textOf = (records: Rec[]): string => records.map((r) => JSON.stringify(r)).join("\n");
+const parse = (records: Rec[]): SiemEvent[] => parseSiemExport(textOf(records)).events;
 const passed = (records: Rec[]): SiemEvent[] => parse(records).filter(isPassed);
 function streamed(records: Rec[]): SiemEvent[] {
   const builder = new WindowsEventBuilder("NDJSON", {}, { osBehaviour: false });
   records.forEach((r, i) => builder.add(r, i));
-  return builder.finish().events.filter(isPassed);
+  return builder.finish(textOf(records)).events.filter(isPassed);
 }
 
 describe("an upload filter that let a server file through (#4158)", () => {
@@ -65,6 +66,15 @@ describe("an upload filter that let a server file through (#4158)", () => {
   it("gives the same row when the file is read one record at a time", () => {
     expect(streamed(CASE)).toEqual(passed(CASE));
     expect(streamed(CASE)).toHaveLength(1);
+  });
+
+  it("carries the fingerprint of the file, and is not counted as a source record (#4205)", () => {
+    const text = textOf(CASE);
+    const result = parseSiemExport(text);
+    const row = result.events.find(isPassed);
+    expect(row?.canonical?.evidence.sourceArtifactHash).toBe(sourceArtifactHash(text));
+    expect(result.kept).toBe(result.events.length - 1);
+    expect(result.dropped).toBe(0);
   });
 
   it("leaves the accepted upload's own row Low", () => {

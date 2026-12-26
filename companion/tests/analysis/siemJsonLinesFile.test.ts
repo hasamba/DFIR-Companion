@@ -14,7 +14,7 @@ import {
   siemRecordFromLine,
 } from "../../src/analysis/siemJsonLinesFile.js";
 import { readDecodedText, textLines } from "../../src/analysis/streamedTextFile.js";
-import { sourceArtifactHash, stampSourceArtifactHash } from "../../src/analysis/canonicalEvent.js";
+import { sourceArtifactHash } from "../../src/analysis/canonicalEvent.js";
 import { access, CMD, create, G, HOST, PWSH, T0 } from "./fixtures/osBehaviourRows.js";
 
 let dir: string;
@@ -194,11 +194,9 @@ describe("parseSiemJsonLinesFile matches parseSiemExport", () => {
     });
     const uploads = ["a.aspx", "b.asp", "c.ashx"].map((f, i) => upload(i, f, "rejected"));
     const rows = [...mixedRows(20), ...uploads, upload(9, "web.config.", "accepted"), ...mixedRows(20)];
-    const content = jsonl(rows);
-    const { whole, streamed, wholeDebug, streamDebug } = await both(content);
+    const { whole, streamed, wholeDebug, streamDebug } = await both(jsonl(rows));
     expect(streamed?.events.filter((e) => e.description.includes("upload filter probing:"))).toHaveLength(3);
-    // The whole-text importer leaves the source hash off its added summary row; the disk one sets it.
-    expect(streamed).toEqual({ ...whole, events: stampSourceArtifactHash(whole.events, content) });
+    expect(streamed).toEqual(whole);
     expect(streamDebug).toEqual(wholeDebug);
   });
 

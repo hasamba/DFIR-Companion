@@ -10,7 +10,9 @@
 // behind a gateway the client IP column names the gateway — with any port dropped.
 
 import type { MappedEvent } from "./siemImport.js";
+import type { HeldDnsIocs } from "./siemDnsConnJoin.js";
 import { boundedAggKey } from "./aggKey.js";
+import { mergeRowIocs, type SiemIoc } from "./iocSink.js";
 
 type Row = Record<string, unknown>;
 
@@ -128,6 +130,40 @@ function probeOf(rec: Row, index: number, timestamp: string): Probe | null {
 }
 
 /**
+ * True for a rejected script upload: a burst may still give its row a new key, so its indicators wait
+ * for that key (#4205). Never a DNS row, whose indicators the DNS join links itself.
+ */
+export function isUploadProbe(rec: Row, row: MappedEvent): boolean {
+  return !row.canonical?.dns && probeOf(rec, 0, row.timestamp) !== null;
+}
+
+/** The import's indicators, and those of single rows that wait for the row's final key. */
+export interface ProbeIocs {
+  sink: Map<string, SiemIoc>;
+  held: HeldDnsIocs;
+}
+
+/**
+ * Link each probe's waiting indicators to the key its row has now, in a burst or not (#4205). They are
+ * held under the row object from before the marking. Rewriting the old key in the sink would be wrong:
+ * the row of another client can have the same one.
+ */
+function linkProbeIocs(
+  probes: readonly Probe[],
+  rows: readonly MappedEvent[],
+  marked: readonly MappedEvent[],
+  { sink, held }: ProbeIocs,
+): void {
+  for (const { index } of probes) {
+    const row = rows[index];
+    const rowSink = row.canonical?.dns ? undefined : held.get(row);
+    if (!rowSink) continue;
+    mergeRowIocs(sink, rowSink, marked[index].aggKey);
+    held.delete(row);
+  }
+}
+
+/**
  * For each of the sorted times, the most entries in any one window that holds it. Linear: an upload
  * fuzzer leaves many thousands of rejections in one minute (#4179).
  */
@@ -191,13 +227,19 @@ function markBursts(probes: readonly Probe[], rows: readonly MappedEvent[]): Map
 
 /**
  * The rows of an upload-probing burst graded Medium and worded; every other row unchanged. `records`
- * and `rows` are aligned: rows[i] was mapped from records[i].
+ * and `rows` are aligned: rows[i] was mapped from records[i]. `iocs` links the indicators held for them.
  */
-export function markUploadProbes(records: readonly Row[], rows: readonly MappedEvent[]): MappedEvent[] {
+export function markUploadProbes(
+  records: readonly Row[],
+  rows: readonly MappedEvent[],
+  iocs?: ProbeIocs,
+): MappedEvent[] {
   const probes = records
     .map((rec, i) => (rows[i] ? probeOf(rec, i, rows[i].timestamp) : null))
     .filter((p): p is Probe => p !== null);
-  return markBursts(probes, rows);
+  const marked = markBursts(probes, rows);
+  if (iocs) linkProbeIocs(probes, rows, marked, iocs);
+  return marked;
 }
 
 /** A row with its record's place in the source. */
@@ -209,8 +251,9 @@ export interface OrderedRow {
 export interface UploadProbeHold {
   /** True when the row is kept back until `drain`; the caller then adds it nowhere else. */
   offer(record: Row, row: MappedEvent, ordinal: number): boolean;
-  /** The rows kept back, graded as `markUploadProbes` grades them, in source order. Empties the hold. */
-  drain(): OrderedRow[];
+  /** The rows kept back, graded as `markUploadProbes` grades them, in source order, with their held
+   * indicators linked. Empties the hold. */
+  drain(iocs?: ProbeIocs): OrderedRow[];
 }
 
 /**
@@ -231,12 +274,11 @@ export function createUploadProbeHold(): UploadProbeHold {
       held.push({ row, ordinal });
       return true;
     },
-    drain() {
+    drain(iocs) {
       const ordinals = held.map((h) => h.ordinal);
-      const marked = markBursts(
-        probes,
-        held.map((h) => h.row),
-      );
+      const rows = held.map((h) => h.row);
+      const marked = markBursts(probes, rows);
+      if (iocs) linkProbeIocs(probes, rows, marked, iocs);
       [held, probes, keys] = [[], [], new Set()];
       return marked.map((row, i) => ({ row, ordinal: ordinals[i] }));
     },

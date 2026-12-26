@@ -87,7 +87,7 @@ import {
 } from "./securityRegistryWrite.js";
 import { isPsPolicyTestFile } from "./psPolicyTestFile.js";
 import { powerShellCanonicalParts } from "./psSession.js";
-import { addUploadsPassed, markUploadProbes } from "./uploadFilterPassed.js";
+import { addUploadsPassed, isUploadProbe, markUploadProbes } from "./uploadFilterPassed.js";
 // Re-exported for the sibling importers, which already source their shared helpers
 // (aggregateEvents / addIoc / cleanIp) from this module. `hasPlausibleTld` now lives in
 // textDomains.ts; bashHistoryImport keeps importing it from here.
@@ -1387,7 +1387,7 @@ export function buildSiemResult(
   const iocSink = new Map<string, SiemIoc>();
   const hostTally = new Map<string, number>();
   const mapped: MappedEvent[] = [];
-  const dnsIocs: HeldDnsIocs = new Map(); // #1642 — a DNS row links its IOCs once its key is final
+  const held: HeldDnsIocs = new Map(); // #1642, #4205 — DNS and upload-probe IOCs, linked once the row's key is final
   const tally = createSiemDebugTally(opts.debug, opts.minSeverity);
   const clock = createClockDisputeTally();
   let undatedTimes = 0; // #3858
@@ -1402,29 +1402,29 @@ export function buildSiemResult(
     tally.row(w !== null, m);
     if (w) clock.note(rec); // #2089
     if (siemRecordUndated(rec, m)) undatedTimes++;
-    mergeRowIocsHoldingDns(iocSink, rowSink, m, dnsIocs);
+    mergeRowIocsHoldingDns(iocSink, rowSink, m, held, isUploadProbe(rec, m));
     burst.note(m, recordIndex);
     mapped.push(m);
   }
 
-  markUploadProbes(records, mapped).forEach((m, i) => (mapped[i] = m)); // #3827: upload-filter probing
+  markUploadProbes(records, mapped, { sink: iocSink, held }).forEach((m, i) => (mapped[i] = m)); // #3827
   settleScriptParts(records, mapped).forEach((m, i) => (mapped[i] = m)); // #4163: scripts cut into several records
   if (opts.aggregate !== false) boundDnsVariants(mapped, iocSink, createDnsVariantKeeper()); // #933 item 2, #3765
-  runWindowsDnsConnJoin(mapped, iocSink, dnsIocs); // #996 — always after boundDnsVariants
+  runWindowsDnsConnJoin(mapped, iocSink, held); // #996 — always after boundDnsVariants
   const { events, groups } = aggregateEvents(markRepeats(mapped, burst), {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
   });
 
-  const finalEvents = sourceText ? stampSourceArtifactHash(events, sourceText) : events;
-  const represented = finalEvents.reduce((n, e) => n + (e.count ?? 1), 0);
+  const all = addUploadsPassed(withBursts(events, burst, opts), records, mapped, opts); // #4110, #4158
+  const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
   const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   tally.floored(mapped);
   tally.flush({ total, kept: events.length, groups, dropped: Math.max(0, total - represented) });
   const clockDisputed = clock.summary();
   return {
-    events: addUploadsPassed(withBursts(finalEvents, burst, opts), records, mapped, opts), // #4158
+    events: sourceText ? stampSourceArtifactHash(all, sourceText) : all, // the summary rows too (#4205)
     iocs: [...iocSink.values()].slice(0, maxIocs),
     total,
     kept: events.length,
