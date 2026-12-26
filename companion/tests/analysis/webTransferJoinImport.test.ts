@@ -180,6 +180,24 @@ describe("repeated and overlapping imports (#4172)", () => {
     expect(shown(await rows())).toEqual(before);
   });
 
+  it.each(["whole", "streamed"])("nor a gateway ID whose other record the ledger holds (%s)", async (how) => {
+    const home: Req = { n: 1, at: 900, page: "/home.html", file: "x" };
+    await importGateway([home]);
+    const longer = [home, ...burst(12)];
+    if (how === "whole") await importGateway(longer, "longer.jsonl");
+    else await streamGateway(gatewayRecords(longer), 4);
+    await importIis(iisLog(burst(12)));
+    const list = await rows();
+    expect(list).toHaveLength(2);
+    expect(list.find((e) => e.asset)?.description).toContain("11 of 12 requests");
+  });
+
+  it("a record that stands twice in one gateway log is one request", async () => {
+    await importGateway([...burst(12), burst(12)[3]]);
+    await importIis(iisLog(burst(12)));
+    expect(await rows()).toHaveLength(1);
+  });
+
   it("an ID used twice is not used when the ledger holds one of the two", async () => {
     await importIis(iisLog([{ n: 1, at: 900, page: "/home.html", file: "x" }]));
     await importIis(iisLog([{ n: 1, at: 900, page: "/home.html", file: "x" }, ...burst(12)]), "longer.log");

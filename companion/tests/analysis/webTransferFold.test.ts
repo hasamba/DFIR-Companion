@@ -219,6 +219,23 @@ describe("what is not folded (#4172)", () => {
     stays(gw("g1", list), iis("s1", list, {}, { total: WEB_JOIN_IDS_MAX + 9, complete: false }));
   });
 
+  it("a row joined with one that lists no request stays: nobody knows what that one held", () => {
+    const s = iis("s1", range(1, 12));
+    const { webTransferJoin: _none, ...canonical } = s.canonical!;
+    const bare = { ...s, id: "s2", canonical };
+    for (const pair of [
+      [s, bare],
+      [bare, s],
+    ]) {
+      const out = correlateWithTransfers([gw("g1", range(1, 12)), ...pair]);
+      expect(out.events).toHaveLength(2);
+      const kept = out.events.find((e) => e.id !== "g1");
+      expect(kept?.canonical?.webTransferJoin?.complete).toBe(false);
+      // Its count would read "12 of 12", which is not known.
+      expect(kept?.description).toBe(s.description);
+    }
+  });
+
   it("a stale count goes when the gateway rows are gone", () => {
     const [, s] = foldWebTransfers([gw("g1", range(1, 9)), iis("s1", range(1, 12))]).events;
     expect(foldWebTransfers([s]).events[0].description).toBe(iis("s1", []).description);

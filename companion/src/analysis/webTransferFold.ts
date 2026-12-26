@@ -210,7 +210,8 @@ function foldOne(
     if (ids) ids.push(id);
     else idsOf.set(owner, [id]);
   }
-  if (!paired) return {};
+  // All it lists is paired, yet it is not complete: how many requests it has is not known.
+  if (!paired || (!block.complete && paired >= block.total)) return {};
   const computer = e.asset ?? "";
   const fits = [...idsOf.keys()].every((g) => g.seen.has(computer) || g.seen.size < WEB_JOIN_SERVERS_MAX);
   if (!block.complete || paired < block.total || !fits)

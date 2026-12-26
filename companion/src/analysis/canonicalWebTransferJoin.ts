@@ -95,6 +95,28 @@ export function webJoinSeenMap(
   return out;
 }
 
+interface TransferEnvelope {
+  event?: { type?: string | null };
+  webTransferJoin?: WebTransferJoinBlock;
+}
+
+const isTransfer = (e: TransferEnvelope): boolean => !!e.event?.type?.startsWith("web-file-transfer");
+
+/**
+ * The block of two envelopes that merge, or undefined to leave it to the general rule. A file-transfer row
+ * without a block (its log has no ID, or an older version wrote it) can hold a request nobody listed, so
+ * the other row's block is no longer complete.
+ */
+export function mergedWebTransferJoin(
+  a: TransferEnvelope,
+  b: TransferEnvelope,
+): WebTransferJoinBlock | undefined {
+  if (a.webTransferJoin && b.webTransferJoin)
+    return unionWebTransferJoin(a.webTransferJoin, b.webTransferJoin);
+  const one = a.webTransferJoin ?? b.webTransferJoin;
+  return one && isTransfer(a) && isTransfer(b) ? { ...one, complete: false } : undefined;
+}
+
 /**
  * Two readings of one row (an import repeated, or two rows correlation joined) as one block. Two complete
  * readings list every request, so together they still do; else the larger count stands. A row of the other

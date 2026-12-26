@@ -282,6 +282,8 @@ export function noteAgwTransfers(
 ): void {
   mapped.forEach((row, i) => {
     transfers.seeId(requests[i]);
+    // Another record has this ID, perhaps one the case holds and this read left out: it names neither.
+    if (row.recordConflict) transfers.seeId(requests[i]);
     transfers.note(row, undefined, requests[i]);
   });
 }
