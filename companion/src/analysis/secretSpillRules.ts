@@ -162,6 +162,28 @@ function ownValue(text: string, at: number, match: string, value: string): strin
   return end < 0 ? value : value.slice(0, end);
 }
 
+// PowerShell reads an unquoted Verb-Noun word after `$name =` as a command to run, so the variable is
+// filled from it and the line holds no secret (#4276). Elsewhere such a word can be the value.
+const POWERSHELL_VERBS =
+  "Add|Clear|Close|Convert|ConvertFrom|ConvertTo|Copy|Enter|Exit|Export|Find|Format|Get|Grant|Import|" +
+  "Initialize|Invoke|Join|Move|New|Open|Out|Protect|Read|Receive|Register|Remove|Request|Resolve|" +
+  "Search|Select|Send|Set|Split|Start|Test|Unlock|Unprotect|Update|Wait|Write";
+const COMMAND_NAME = new RegExp(`^(?:${POWERSHELL_VERBS})-[A-Z][A-Za-z]*\\)*$`);
+const VARIABLE_BEFORE = /\$\{?(?:(?:env|script|global|local|private|using):)?$/i;
+const UNQUOTED_ASSIGNMENT = /^[A-Za-z_-]+\}?\s*=\s*$/;
+// ConvertTo-SecureString with the password written out, after any switches. In double quotes a value
+// that starts with `$` is a variable. A command line can escape the quote (`\"`).
+const LITERAL_ARGUMENT = /^(?:\s+-[A-Za-z]+)*\s+\\{0,8}(?:'[^'\r\n]|"(?![$"])[^\r\n])/;
+
+/** Whether a generic match is a PowerShell variable filled by a command, and not by a value. */
+function namesACommand(text: string, at: number, match: string, value: string): boolean {
+  if (!COMMAND_NAME.test(value)) return false;
+  if (!UNQUOTED_ASSIGNMENT.test(match.slice(0, match.length - value.length))) return false;
+  if (!VARIABLE_BEFORE.test(text.slice(Math.max(0, at - 10), at))) return false;
+  const end = at + match.length;
+  return value !== "ConvertTo-SecureString" || !LITERAL_ARGUMENT.test(text.slice(end, end + 200));
+}
+
 // The real occurrences, in order. Each is inspected, until the caller stops or the text ends. A
 // masked-shaped occurrence — `AKIAXXXX…` (a vendor's own masked example), `password=****…` — is
 // evidence of correct handling and is skipped, but it must not hide a real token later on the same
@@ -178,7 +200,8 @@ export function* realOccurrences(rule: SecretSpillRule, text: string): Generator
     // rule's value, on its own, must also clear the key-material gate.
     const material =
       rule.family === "password_generic" ? ownValue(text, m.index, m[0], m[1]) : (m[1] ?? m[0]);
-    if (exposes(rule.family, material)) {
+    const called = rule.family === "password_generic" && namesACommand(text, m.index, m[0], m[1]);
+    if (!called && exposes(rule.family, material)) {
       yield m[0];
       continue;
     }

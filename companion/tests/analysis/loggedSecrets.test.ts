@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
+import { parseCrowdstrikeExport } from "../../src/analysis/crowdstrikeImport.js";
+import { parseEcarJson } from "../../src/analysis/ecarImport.js";
 import { parseAuditdLog } from "../../src/analysis/auditdImport.js";
 import { parseShellHistoryFile } from "../../src/analysis/bashHistoryImport.js";
 import { parseJournald } from "../../src/analysis/journaldImport.js";
 import { parseOsqueryLog } from "../../src/analysis/osqueryImport.js";
 import { privateKeySignal } from "../../src/analysis/privateKeyText.js";
 import { parseSiemExport, type SiemEvent } from "../../src/analysis/siemImport.js";
+import { decodeSsmCall } from "../../src/analysis/ssmExecution.js";
 import { parseSysdig } from "../../src/analysis/sysdigImport.js";
 import { parseSyslog } from "../../src/analysis/syslogImport.js";
 import { promptDescription } from "../../src/analysis/ai/promptDescription.js";
-import { masked, pemKey, shownRows } from "./cutMaskingFixtures.js";
+import { masked, pemKey, puttyKey, shownRows } from "./cutMaskingFixtures.js";
 
 // #4263: the same line has the same grade whichever log carried it. Every value is made up.
 
@@ -185,11 +188,14 @@ it.each(IMPORTERS.filter(([name]) => name === "sysdig" || name === "Falco"))(
 );
 
 describe("privateKeySignal (#4263)", () => {
-  it.each(["\n", "\r\n", "#012", "#015#012", "\\n", " "])("finds a whole key joined by %j", (brk) => {
-    expect(privateKeySignal(KEY.join(brk))?.mitre).toEqual(["T1552.004"]);
-  });
+  it.each(["\n", "\r\n", "#012", "#015#012", "\\n", " ", "`n", "`r`n"])(
+    "finds a whole key joined by %j",
+    (brk) => {
+      expect(privateKeySignal(KEY.join(brk))?.mitre).toEqual(["T1552.004"]);
+    },
+  );
 
-  it.each(["\n", "#012", "\\n"])("finds a key whose END line was cut, joined by %j", (brk) => {
+  it.each(["\n", "#012", "\\n", "`n"])("finds a key whose END line was cut, joined by %j", (brk) => {
     expect(privateKeySignal(KEY.slice(0, 3).join(brk))).not.toBeNull();
   });
 
@@ -206,5 +212,120 @@ describe("privateKeySignal (#4263)", () => {
 
   it("reports no key for a BEGIN line alone", () => {
     expect(privateKeySignal(`found ${KEY[0]} in /tmp/k`)).toBeNull();
+  });
+});
+
+// #4276: a key file printed to a log is one row per line.
+describe("privateKeySignal: a message that is only the first line of a key (#4276)", () => {
+  const PUTTY = puttyKey().lines.find((line) => line.startsWith("Private-Lines:")) as string;
+  const mark = (what: string): string => ["-----", what, "-----"].join("");
+
+  it.each([KEY[0], `  ${KEY[0]}  `, pemKey("OPENSSH PRIVATE KEY", 6)[0], PUTTY])("reports %j", (line) => {
+    expect(privateKeySignal(line)).toEqual({ keys: [], mitre: ["T1552.004"] });
+  });
+
+  it.each([
+    mark("BEGIN CERTIFICATE"),
+    mark("BEGIN PUBLIC KEY"),
+    mark("BEGIN RSA PUBLIC KEY"),
+    mark("END RSA PRIVATE KEY"),
+    `/tmp/k:${KEY[0]}`,
+    `the file starts with ${KEY[0]}`,
+    `head: ${PUTTY}`,
+  ])("reports nothing for %j", (line) => {
+    expect(privateKeySignal(line)).toBeNull();
+  });
+
+  it.each(IMPORTERS.filter(([name]) => name === "journald" || name === "syslog"))(
+    "%s: a key split over rows gives one report, on its first line",
+    (_name, events) => {
+      const reported = events(KEY).filter((e) => e.mitreTechniques?.includes("T1552.004"));
+      expect(reported).toHaveLength(1);
+      expect(reported[0].severity).toBe("Medium");
+      expect(reported[0].description).toContain("BEGIN RSA PRIVATE KEY");
+    },
+  );
+});
+
+const windows = (channel: string, id: number, data: Record<string, string>): SiemEvent[] =>
+  parseSiemExport(
+    JSON.stringify({
+      "@timestamp": "2024-06-01T10:00:00Z",
+      winlog: { channel, event_id: id, computer_name: "ws01", event_data: data },
+    }),
+    { minSeverity: "Info" },
+  ).events;
+
+const COMMANDS: readonly (readonly [string, (command: string) => SiemEvent[]])[] = [
+  [
+    "Sysmon EID 1",
+    (c) =>
+      windows("Microsoft-Windows-Sysmon/Operational", 1, {
+        Image: "C:\\Windows\\System32\\cmd.exe",
+        CommandLine: c,
+        ProcessId: "4242",
+      }),
+  ],
+  [
+    "PowerShell 4104",
+    (c) => windows("Microsoft-Windows-PowerShell/Operational", 4104, { ScriptBlockText: c }),
+  ],
+  [
+    "ECAR",
+    (c) =>
+      parseEcarJson(
+        JSON.stringify({
+          timestamp_ms: 1717200000000,
+          id: "00000000-0000-0000-0000-000000000000",
+          hostname: "ws01",
+          object: "PROCESS",
+          action: "CREATE",
+          pid: 4242,
+          properties: { image_path: "/bin/sh", command_line: c },
+        }),
+      ).events,
+  ],
+  [
+    "CrowdStrike",
+    (c) =>
+      parseCrowdstrikeExport(
+        JSON.stringify({
+          event_simpleName: "ProcessRollup2",
+          timestamp: "1717200000000",
+          aid: "0123456789abcdef0123456789abcdef",
+          ImageFileName: "/usr/bin/sh",
+          CommandLine: c,
+          RawProcessId: "4242",
+        }),
+      ).events,
+  ],
+];
+
+describe.each(COMMANDS)("a private key written in a %s command (#4276)", (_name, events) => {
+  it.each(["\n", " "])("joined by %j is at least Medium", (brk) => {
+    const event = one(events(`echo "${KEY.join(brk)}" > /tmp/k`));
+    expect(["Medium", "High", "Critical"]).toContain(event.severity);
+    expect(event.mitreTechniques).toContain("T1552.004");
+  });
+
+  it("a search for key files gets no secret technique", () => {
+    expect(one(events(`grep -r "${KEY[0]}" /home`)).mitreTechniques?.join()).not.toContain("T1552.004");
+  });
+});
+
+describe("a private key in an SSM command (#4276)", () => {
+  it.each([
+    ["one entry", [`cat > /tmp/k <<EOF\n${KEY.join("\n")}\nEOF`]],
+    ["one entry per line", ["cat > /tmp/k <<EOF", ...KEY, "EOF"]],
+  ])("sent as %s gets the technique", (_what, commands) => {
+    const d = decodeSsmCall(
+      "ssm.amazonaws.com",
+      "SendCommand",
+      { documentName: "AWS-RunShellScript", instanceIds: ["i-0abc123def456789a"], parameters: { commands } },
+      { command: { commandId: "cmd-1", status: "Pending" } },
+      "",
+      "evt-1",
+    );
+    expect(d?.mitre).toContain("T1552.004");
   });
 });

@@ -46,7 +46,7 @@ import {
 } from "./siemImport.js";
 import { reconTechniques } from "./reconTechniques.js";
 import { tradecraftSignal } from "./tradecraftRules.js";
-import { secretSpillSignal } from "./secretSpillRules.js";
+import { loggedSecretSignal } from "./loggedSecrets.js";
 import { sprayPatternRows, SPRAY_PATTERNS_MAX, type SprayCandidate } from "./passwordSprayFanout.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { createCodeTally, createFieldTally, recordAggregation } from "./parseDebugTally.js";
@@ -135,7 +135,7 @@ export function mapEcarRecord(rec: Row, sink: Map<string, SiemIoc>): MappedEvent
       // ECAR-reported spill (e.g. a Linux service started with a postgres:// URI carrying its
       // password) graded Info and never reached the forensic timeline synthesis reads, while the
       // SAME spill reported by Windows Sysmon graded Medium. See secretSpillRules.ts.
-      const spill = secretSpillSignal(cmd);
+      const spill = loggedSecretSignal(cmd);
       const strong = grade === "strong" || tc?.weight === "strong";
       const flagged = Boolean(grade) || Boolean(tc) || Boolean(spill);
       const severity: Severity = strong ? "High" : flagged ? "Medium" : "Info";

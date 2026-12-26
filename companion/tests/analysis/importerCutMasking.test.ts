@@ -5,7 +5,7 @@ import { parseAuditdLog } from "../../src/analysis/auditdImport.js";
 import { parseShellHistoryFile } from "../../src/analysis/bashHistoryImport.js";
 import { parseJournald } from "../../src/analysis/journaldImport.js";
 import { parseOsqueryLog } from "../../src/analysis/osqueryImport.js";
-import type { SiemEvent } from "../../src/analysis/siemImport.js";
+import { parseSiemExport, type SiemEvent } from "../../src/analysis/siemImport.js";
 import { parseVelociraptorJson } from "../../src/analysis/velociraptorImport.js";
 import {
   FORMS,
@@ -197,4 +197,42 @@ it("a password stated after a space: no 12 characters of it reach the AI, wherev
         expect(leak(masked(sent), value, 12), `${name}, ${before}`).toBe("");
     }
   }
+});
+
+// #4276: PowerShell writes a line end as a backtick and "n" inside a double-quoted string.
+const windowsRow = (channel: string, id: number, data: Record<string, string>): Row =>
+  withId(
+    parseSiemExport(
+      JSON.stringify({
+        "@timestamp": "2024-06-01T10:00:00Z",
+        winlog: { channel, event_id: id, computer_name: "ws01", event_data: data },
+      }),
+      { minSeverity: "Info" },
+    ).events[0],
+  );
+const POWERSHELL: readonly (readonly [string, (script: string) => Row])[] = [
+  [
+    "Sysmon EID 1",
+    (c) =>
+      windowsRow("Microsoft-Windows-Sysmon/Operational", 1, {
+        Image: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        CommandLine: `powershell.exe -c ${c}`,
+        ProcessId: "4242",
+      }),
+  ],
+  [
+    "PowerShell 4104",
+    (c) => windowsRow("Microsoft-Windows-PowerShell/Operational", 4104, { ScriptBlockText: c }),
+  ],
+];
+
+describe.each(POWERSHELL)("a key written with PowerShell line ends in a %s row (#4276)", (_name, row) => {
+  it.each(["`n", "`r`n"])("joined by %j, cut or whole: the AI gets no key row", (brk) => {
+    for (const lines of [6, 25, 49]) {
+      const key = pemKey("RSA PRIVATE KEY", lines);
+      const { description } = row(`$k = "${key.join(brk)}"`);
+      for (const sent of [description, promptDescription(description), promptDescription(description, 300)])
+        expect(shownRows(masked(sent), key.slice(1, -1)), `${lines} lines`).toEqual([]);
+    }
+  });
 });

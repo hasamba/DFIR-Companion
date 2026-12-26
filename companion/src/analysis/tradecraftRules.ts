@@ -21,6 +21,7 @@
 // Pure + table-driven + unit-tested; reused by the Windows/Sysmon/EVTX/Chainsaw/Velociraptor path
 // (siemImport), the ECAR EDR feed and the memory-forensics importer. No AI.
 
+import { privateKeySignal } from "./privateKeyText.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
 import { commandCandidates, commandReadings, startedCommands } from "./commandNormalize.js";
 import { onePassRegex, type TextMatcher } from "./onePassRegex.js";
@@ -662,9 +663,10 @@ export function scriptBlockGrades(text: string): {
   const marker = STRONG_CMD.test(script) ? "strong" : suspicious ? "weak" : null;
   const payload = scriptPayloadSignal(script); // in-script-only tradecraft (#2025)
   const spill = secretSpillSignal(script);
+  const privateKey = privateKeySignal(script); // a key written in the script (#4276)
   const signalWith = (rules: readonly TradecraftRule[]): ScriptSignal | null => {
     const tc = signalOf(rules);
-    const weights = [marker, tc?.weight, payload?.weight, spill ? "weak" : null];
+    const weights = [marker, tc?.weight, payload?.weight, spill || privateKey ? "weak" : null];
     const weight = weights.includes("strong") ? "strong" : weights.includes("weak") ? "weak" : null;
     const mitre = new Set<string>([
       ...discovery,
@@ -672,6 +674,7 @@ export function scriptBlockGrades(text: string): {
       ...(tc?.mitre ?? []),
       ...(payload?.mitre ?? []),
       ...(spill?.mitre ?? []),
+      ...(privateKey?.mitre ?? []),
       ...(weight ? ["T1059.001"] : []),
     ]);
     return weight === null && mitre.size === 0 ? null : { weight, mitre: [...mitre] };

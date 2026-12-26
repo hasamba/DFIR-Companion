@@ -27,9 +27,10 @@ const KEY_START = new RegExp(`${KEY_BEGIN}|${PUTTY_KEY_BEGIN}`, "g");
 const KEY_END = /-{4,5} ?END [A-Z0-9 ]{0,32}PRIVATE KEY/;
 const KEY_HEADER = new RegExp(`^(?:${KEY_HEADER_NAMES}):(?: |$)`);
 const KEY_ROW = /^[A-Za-z0-9+/]{16,}={0,2}$/;
-/** A line end written out, as JSON holds a whole key on one line; also JSON inside a string. */
-const WRITTEN_BREAK = /\\{1,8}[rn]/;
-const WRITTEN_BREAK_OR_BLANK = /\\{1,8}[rn]|\s+/;
+// A line end written out, as JSON holds a whole key on one line (also JSON inside a string), or as
+// PowerShell writes it inside a string (#4276).
+const WRITTEN_BREAK = /\\{1,8}[rn]|`[rn]/;
+const WRITTEN_BREAK_OR_BLANK = /\\{1,8}[rn]|`[rn]|\s+/;
 /** More than an 8192-bit key has. */
 const KEY_ROWS_MAX = 200;
 /** Less key text than this shows no key. An elliptic-curve key can be one row of about 50 characters. */
@@ -99,9 +100,17 @@ const WORDS_AFTER_BEGIN = new RegExp(`(${KEY_BEGIN})[ \\t].*`);
 const withoutSearchPath = (line: string): string =>
   KEY_END.test(line) ? line : line.replace(WORDS_AFTER_BEGIN, "$1");
 
-/** The private keys one logged message or command shows, each once. */
+// A key file printed to a log is one row per line, and no row then holds the key (#4276). A message that
+// is nothing but the first line of a key says that the key follows. A search or a sentence has more words.
+const ONLY_KEY_START = new RegExp(`^(?:${KEY_BEGIN}|${PUTTY_KEY_BEGIN})$`);
+
+/**
+ * The private keys one logged message or command shows, each once. `keys` is empty when the whole text
+ * is only the first line of a key: there is no key text to tell it from another.
+ */
 export function privateKeySignal(text: string): { keys: string[]; mitre: string[] } | null {
   if (!KEY_START_HINT.test(text)) return null;
+  if (ONLY_KEY_START.test(text.trim())) return { keys: [], mitre: [PRIVATE_KEY] };
   const scan = new PrivateKeyTextScan<object>();
   const place = (): object => ({});
   const found = text.split(LOG_LINE_BREAK).flatMap((line) => scan.read(withoutSearchPath(line), place));

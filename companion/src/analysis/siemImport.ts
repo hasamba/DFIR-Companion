@@ -50,8 +50,7 @@ import { tradecraftSignal, STRONG_CMD, SUSP_CMD } from "./tradecraftRules.js";
 import { gradeLoggedScript, settleScriptParts } from "./scriptSettingParts.js";
 import { decodeDefenderEvent, defenderDescription } from "./defenderEvents.js";
 import { commandCandidates } from "./commandNormalize.js";
-import { secretSpillSignal } from "./secretSpillRules.js";
-import { withLoggedSecret } from "./loggedSecrets.js";
+import { loggedSecretSignal, withLoggedSecret } from "./loggedSecrets.js";
 import { detectVendor } from "./siemVendor.js";
 import { windowsEventDef, windowsShapeEvent, windowsShapeOverlay } from "./windowsRecordShape.js";
 import { streamOverlay } from "./ntfsStreams.js";
@@ -745,7 +744,7 @@ export function mapWindows(
     // event log forever. Graded here explicitly rather than relying on whichever tradecraft rule
     // happened to also match, so the same secret grades identically on every sensor — see
     // secretSpillRules.ts.
-    const spill = secretSpillSignal(cmd);
+    const spill = loggedSecretSignal(cmd);
     if (spill) {
       severity = worst(severity, "Medium");
       for (const t of spill.mitre) if (!mitre.includes(t)) mitre.push(t);

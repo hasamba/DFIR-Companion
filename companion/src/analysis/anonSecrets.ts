@@ -40,7 +40,8 @@ export const SECRET_PLACEHOLDER = "[REDACTED_SECRET]";
 // BEFORE its line break, so the row after the key keeps its number: Watson cites pasted lines by it.
 const ROW_NUMBER = "\\d{1,9}:[ \\t]{0,17}";
 // #4263: a line end written out, as echo, JSON ("\n") and rsyslog ("#012") hold a whole key on one line.
-const WRITTEN_BREAK = "(?:\\\\{1,8}[rn]|#01[25])";
+// #4276: PowerShell writes it as a backtick and "n" or "r".
+const WRITTEN_BREAK = "(?:\\\\{1,8}[rn]|`[rn]|#01[25])";
 const ROW_START = `\\r?\\n[ \\t]{0,16}${ROW_NUMBER}`;
 const KEY_ROW = "[A-Za-z0-9+/]{16,}={0,2}[ \\t]*(?:$|#01[25]|[\\r\\n\"'`,;\\\\)}\\]<…])";
 

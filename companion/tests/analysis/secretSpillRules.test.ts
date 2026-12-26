@@ -459,3 +459,48 @@ describe("secretSpillRules — a password parameter is judged without the parame
     expect(families(text)).toEqual(["password_generic"]);
   });
 });
+
+describe("secretSpillRules: a PowerShell variable named like a secret (#4276)", () => {
+  const LITERAL = ["Summer2026", "-Winter!"].join("");
+  const families = (text: string): string[] => secretSpillSignal(text)?.families ?? [];
+
+  it.each([
+    `$secret = ConvertTo-SecureString "${LITERAL}" -AsPlainText -Force`,
+    `$secret = ConvertTo-SecureString '${LITERAL}' -AsPlainText -Force`,
+    `$password = ConvertTo-SecureString -String "${LITERAL}" -AsPlainText -Force`,
+    `$password=ConvertTo-SecureString -AsPlainText -Force "${LITERAL}"`,
+    `powershell -c "$secret = ConvertTo-SecureString \\"${LITERAL}\\" -AsPlainText -Force"`,
+  ])("a password given to ConvertTo-SecureString is still reported: %s", (text) => {
+    expect(families(text)).toEqual(["password_generic"]);
+  });
+
+  it.each([
+    '$secret = Invoke-RestMethod -Uri "https://vault.example.com/v1/x"',
+    "$secret=Get-AzKeyVaultSecret -VaultName kv -Name db",
+    "$password = ConvertTo-SecureString $p -AsPlainText -Force",
+    '$password = ConvertTo-SecureString "$p" -AsPlainText -Force',
+    "$password = ConvertTo-SecureString -String $env:P -AsPlainText -Force",
+    "${secret} = Invoke-WebRequest -Uri $u",
+    "$env:API_KEY = Get-AzKeyVaultSecret -Name k",
+    "$script:password = ConvertFrom-SecureString $s",
+    "if ($x) { $secret = Get-AzKeyVaultSecret}",
+  ])("a variable filled from a command holds no secret: %s", (text) => {
+    expect(families(text)).toEqual([]);
+  });
+
+  it.each([
+    "secret=Invoke-Something9",
+    `$secret = '${["Winter", "Holiday"].join("-")}'`,
+    `$secret = "${["Get", "Winterholiday"].join("-")}"`,
+    `$password = ${LITERAL}`,
+    "password=Get-Winterholiday",
+  ])("any other value keeps its grade: %s", (text) => {
+    expect(families(text)).toEqual(["password_generic"]);
+  });
+
+  it("a real value after a command on the same line is still found", () => {
+    expect(families(`$secret = Get-AzKeyVaultSecret -Name k; password=${LITERAL}`)).toEqual([
+      "password_generic",
+    ]);
+  });
+});
