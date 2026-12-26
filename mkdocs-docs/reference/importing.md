@@ -467,6 +467,9 @@ is its own row, and it gets the severity, techniques and indicators that the sam
 block. A Defender setting that such a row only read stays Info. A record that holds only the rendered
 message, and not its separate parts, shows only the start of the message.
 
+A row shows only the start of a long command or script. Two script blocks (4104) or pipeline rows (4103,
+800) from these import paths whose long text differs only near the end are still two rows.
+
 Hayabusa output does not include the SID, so its rows have no account. **Existing cases keep their joined
 rows** — re-import the PowerShell logs to split them.
 

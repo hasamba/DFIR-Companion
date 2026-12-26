@@ -275,10 +275,14 @@ export function isCollectorRow(e: Pick<ForensicEvent, "origin" | "description">)
 // false claim about where the evidence came from.
 const SCRIPT_RECORD = /\(EID 410[34]\)|ScriptBlockText\s*=|ScriptBlock ID:|Script block logged/i;
 const PS_CHANNEL = /powershell/i;
+// The older log's 800, by the row's own head only: first "(EID " of the description, at its start or
+// behind an importer's " - " prefix. A record id is often missing from Chainsaw and Winlogbeat (#4260).
+const SCRIPT_800_HEAD = /^(?:(?!\(EID ).)*?(?<=^| - )Windows PowerShell (?:(?!\(EID ).)*\(EID 800\)/;
 export function isScriptRecord(
   e: Pick<ForensicEvent, "description" | "message" | "sourceRecordId">,
 ): boolean {
   if (e.sourceRecordId && PS_CHANNEL.test(e.sourceRecordId)) return true;
+  if (SCRIPT_800_HEAD.test(e.description ?? "")) return true;
   return SCRIPT_RECORD.test(e.description ?? "") || SCRIPT_RECORD.test((e.message ?? "").slice(0, TEXT_SCAN));
 }
 

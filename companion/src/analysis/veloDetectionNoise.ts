@@ -187,7 +187,8 @@ function pipelineContext(row: Row): string {
 // key appears exactly once; else "" (engineContextBlock, psAccount.ts). Shared by the 800 above and the
 // 400 engine-state record, whose block is Data[2] (#1555).
 function engineContext(row: Row, index: number, unique: readonly string[]): string {
-  const data = eventData(row)?.Data;
+  const list = eventData(row)?.Data;
+  const data = isObject(list) ? list["#text"] : list; // Chainsaw's `#text` list too (#4260)
   if (!Array.isArray(data) || data.length <= index || typeof data[index] !== "string") return "";
   return engineContextBlock(data[index], unique);
 }
