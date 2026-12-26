@@ -2,6 +2,7 @@ import { getCI, isObject } from "./siemImport.js";
 import { classifyLinuxArtifact, splitCollection } from "./linuxPersistence.js";
 import { classifyMacArtifact, isBinaryPlist, isXmlPlist } from "./macosPersistence.js";
 import { isRcloneConfig, isRcloneLog, isMegaLog } from "./rcloneImport.js";
+import { AUREPORT_DATE } from "./auditReport.js";
 
 // Format detectors for the sources added alongside the identity/mobile/browser importers — Okta,
 // Google Workspace, Hindsight, macOS and LEAPP.
@@ -208,8 +209,18 @@ const RE_AUDITD =
 // leading run after a line start excludes "\n" (#3881): with `\s*` every "\n" of a long newline run
 // was a start that rescanned the rest of the run, which is quadratic. Whitespace spanning a line
 // break always has a later line start that matches too, so `.test()` gives the same answer.
+// An `aureport` table has no `type=`: its title, a rule, the column line, a rule, then numbered dated
+// rows (#4274). Anchored at the start of the (trimmed) file, because the audit reader drops every other
+// line: notes that quote a report must stay with the generic reader. So must a summary report, a report
+// with no events, and rows without their heading.
+const RE_AUREPORT_TABLE = new RegExp(
+  String.raw`^[A-Z][A-Za-z ]{0,40} Report\r?\n=+\r?\n# date time [A-Za-z ]{1,80}\r?\n=+\r?\n` +
+    String.raw`\d+\. ${AUREPORT_DATE} \d{2}:\d{2}:\d{2} [^\r\n]`,
+);
+
 export function isAuditd(text: string): boolean {
-  return RE_AUDITD.test(text.slice(0, 256_000));
+  const head = text.slice(0, 256_000);
+  return RE_AUDITD.test(head) || RE_AUREPORT_TABLE.test(head);
 }
 
 // ───────────────────────── Linux persistence collection (#908 item 5) ─────────────────────────

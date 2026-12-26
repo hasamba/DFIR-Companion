@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { parseAuditdLog } from "../../src/analysis/auditdImport.js";
 import { detectImportKind, detectImportKindEx } from "../../src/analysis/importDetect.js";
 import { detectImportWithCustom } from "../../src/analysis/importDecision.js";
 import { buildImporter } from "../../src/analysis/declarativeImporter.js";
@@ -1427,5 +1428,74 @@ describe("crowdstrike: Falcon sensor exports", () => {
     const row = { "#event_simpleName": "ProcessRollup2", timestamp: "1731400000000", CommandLine: "cmd.exe" };
     expect(detectImportKind("export.json", JSON.stringify([row]))).not.toBe("crowdstrike");
     expect(detectImportKind("x.csv", "event_simpleName,timestamp\nDnsRequest,1\n")).not.toBe("crowdstrike");
+  });
+});
+
+// #4274: a table of `aureport`, claimed by its heading at the start of the file.
+describe("detectImportKind — aureport tables (#4274)", () => {
+  const RULE = "=".repeat(40);
+  const table = (title: string, columns: string, rows: string[], eol = "\n"): string =>
+    ["", title, RULE, `# date time ${columns}`, RULE, ...rows, ""].join(eol);
+  const auth = (date: string, eol?: string): string =>
+    table(
+      "Authentication Report",
+      "acct host term exe success event",
+      [`1. ${date} 08:15:30 dana 198.51.100.7 ssh /usr/sbin/sshd no 101`],
+      eol,
+    );
+
+  const reports: [string, string, string][] = [
+    ["Authentication Report", "acct host term exe success event", "dana ? ssh /usr/sbin/sshd yes 1"],
+    ["Event Report", "event type auid success", "2 USER_LOGIN 1000 no"],
+    ["File Report", "file syscall success exe auid event", "/etc/crontab openat yes /usr/bin/vi 1000 3"],
+    ["Executable Report", "exe term host auid event", "/usr/bin/rclone pts0 ? 1000 4"],
+    ["TTY Report", "event auid term sess comm data", '5 1000 pts0 1 bash "ls"'],
+    ["Response to Anomaly Report", "type success event", "RESP_ALERT yes 6"],
+  ];
+  it.each(reports)("claims a %s, and the reader reads its row", (title, columns, tail) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const text = table(title, columns, [`1. 04/13/2026 10:00:00 ${tail}`], eol);
+      expect(detectImportKind("report.txt", text)).toBe("auditd");
+      expect(parseAuditdLog(text).events).toHaveLength(1);
+    }
+  });
+
+  it.each(["04/13/2026", "25/12/26", "03/04/26", "13.04.2026", "2026-04-13"])(
+    "claims the date form %s, which the reader keeps",
+    (date) => {
+      expect(detectImportKind("report.txt", auth(date, "\r\n"))).toBe("auditd");
+      expect(parseAuditdLog(auth(date)).events).toHaveLength(1);
+    },
+  );
+
+  it("does not claim a date the reader cannot read, so the file is not refused as empty", () => {
+    const text = auth("13-Apr-2026");
+    expect(parseAuditdLog(text).events).toHaveLength(0);
+    expect(detectImportKind("report.txt", text)).toBe("log");
+  });
+
+  const row = "1. 04/13/2026 10:00:00 dana ? ssh /usr/sbin/sshd no 101";
+  it.each([
+    ["a numbered to-do list", "1. 04/13/2026 10:00:00 call the owner\n2. 04/13/2026 11:00:00 image the disk"],
+    ["rows without a heading", row],
+    ["another tool's Login Report", `Login Report\n${RULE}\nUser  Time\n${RULE}\n${row}`],
+    ["a heading below case notes", `Notes from the host\n${auth("04/13/2026")}`],
+    [
+      "a report with no events",
+      table("Authentication Report", "acct host term exe success event", [
+        "<no events of interest were found>",
+      ]),
+    ],
+    [
+      "a summary report",
+      `\nSummary Report\n${"=".repeat(22)}\nRange of time in logs: 04/13/2026 10:00:00.000 - 04/13/2026 11:00:00.000`,
+    ],
+  ])("does not claim %s", (_name, text) => {
+    expect(detectImportKind("report.txt", text)).not.toBe("auditd");
+  });
+
+  it("leaves a Velociraptor row that quotes a report to Velociraptor", () => {
+    const quoted = JSON.stringify({ _Source: "Linux.Sys.Bash", Stdout: auth("04/13/2026") });
+    expect(detectImportKind("rows.json", quoted)).toBe("velociraptor");
   });
 });

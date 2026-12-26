@@ -690,7 +690,7 @@ export function detectImportKind(filename: string, text: string): ImportKind {
   }
 
   if (looksLikeZeekTsv(t)) return "network"; // Zeek classic TSV: `#separator` + `#fields` header (#2094)
-  // Linux auditd records (`type=… msg=audit(…)`) — shape is unique enough to claim directly.
+  // Linux auditd records (`type=… msg=audit(…)`) or an `aureport` table under its heading (#4274).
   if (isAuditd(t)) return "auditd";
   if (isBulkExtractorCarvedFeatureFile(t)) return "bulkextractorcarved"; // before url: structural, name-agnostic (#1116)
   if (isBulkExtractorUrlFeatureFile(t)) return "bulkextractorurl"; // both header anchors required

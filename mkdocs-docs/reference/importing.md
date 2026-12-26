@@ -597,12 +597,14 @@ lines. Import the file as it is; each record is read by its own reader.
   or an event without the folder or the system call, keeps the bare name. The same command in two folders
   is two rows. File names inside a command's arguments are not read. A second import does not change rows
   that an earlier release made: undo that import first, or use a new case.
-- **`aureport` tables** print dates and times the same way: local, with no zone, read as UTC. A date such as
-  `25/12/26` or `12/25/26` is read in its only order. A date such as `03/04/26` is read by another date of the
-  same file; when none shows the order, the row is kept without a time, shows the date as printed, and the
-  import note counts it. An
-  English (US) report where every date is the 12th of the month or earlier gets no times. Import the
-  `audit.log` for exact times.
+- **`aureport` tables** are recognised by their heading at the start of the file (`… Report`, a line of
+  `=`, `# date time …`, a line of `=`, then numbered rows). Rows with the heading cut off (for example
+  through `grep`), a summary report and a report with no events are read as a generic log. The tables
+  print dates and times the same way: local, with no zone, read as UTC. A date such as `25/12/26` or
+  `12/25/26` is read in its only order. A date such as `03/04/26` is read by another date of the same
+  file; when none shows the order, the row is kept without a time, shows the date as printed, and the
+  import note counts it. An English (US) report where every date is the 12th of the month or earlier
+  gets no times. Import the `audit.log` for exact times.
 
 Many port tests by one account become one row; see
 [Detection Passes](advanced.md#detection-passes). To correct a case that was imported before, import the

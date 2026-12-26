@@ -14,10 +14,13 @@ import type { DateOrder } from "./m365ExportAdapters.js";
 import { addIoc, cleanIp, oneLine, type SiemIoc } from "./siemImport.js";
 
 // Three numbers: a date of a form that is not known still gives a row, and an address does not.
-const DATE = String.raw`\d{1,4}[./-]\d{1,2}[./-]\d{1,4}`;
-const RE_AUREPORT = new RegExp(String.raw`^\s*\d+\.\s+(${DATE})\s+(\d{2}:\d{2}:\d{2})\s+(.*)$`);
+// Exported for the detector (#4274): it must not claim a table whose dates this reader cannot read.
+export const AUREPORT_DATE = String.raw`\d{1,4}[./-]\d{1,2}[./-]\d{1,4}`;
+const RE_AUREPORT = new RegExp(String.raw`^\s*\d+\.\s+(${AUREPORT_DATE})\s+(\d{2}:\d{2}:\d{2})\s+(.*)$`);
 // The first lines of a summary: the oldest and the newest record of the log.
-const RE_RANGE = new RegExp(String.raw`^Range of time in logs:\s+(${DATE}) \S+ - (${DATE}) `);
+const RE_RANGE = new RegExp(
+  String.raw`^Range of time in logs:\s+(${AUREPORT_DATE}) \S+ - (${AUREPORT_DATE}) `,
+);
 // The audit event's own number, different on every row: the last column, or the first one of the
 // event report (`<number> <TYPE> <account> <yes|no>`). Every other number is evidence (#4183).
 const RE_AUREPORT_EVENT = /(?<=\s)\d+$|^\d+(?=\s+[A-Z][A-Z0-9_]*\s+\S+\s+(?:yes|no)$)/;
