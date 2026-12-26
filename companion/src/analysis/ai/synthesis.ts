@@ -18,6 +18,7 @@ import type { Logger } from "../../logging/logger.js";
 import { recordSynthesisRun } from "../analysisRunRecorders.js";
 import { noteSessionCommands } from "./sessionCommandNotes.js";
 import { yieldToEventLoop } from "../yieldToEventLoop.js";
+import type { PresidioLayer } from "../presidio.js";
 import type { AnalysisRunStore } from "../analysisRunStore.js";
 import { toAnonPolicy, type AnonControlStore } from "../anonControl.js";
 import type { AssetOverridesStore } from "../assetOverrides.js";
@@ -33,9 +34,7 @@ import { CorrelationProfileStore } from "../correlationProfile.js";
 import { filterFalsePositiveEvents, type FalsePositiveMarker } from "../falsePositive.js";
 import { diffFindings, type FindingsDiff } from "../findingsDiff.js";
 import { resolveHost, type HostAliasIndex } from "../hostAlias.js";
-import { loadDuplicateCheckHostNames, loadHostAliasIndex } from "../hostScopeLoad.js";
 import { aliasPromptEntities } from "./aliasPromptEntities.js";
-import { HostMergeDecisionRequired, pendingNearDuplicates } from "../hostDuplicateGate.js";
 import { autoGenerateHypotheses } from "./synthesisHypotheses.js";
 import type { PlaybookTask } from "../playbook.js";
 import { stripAiExtractedFrom } from "../responseSchema.js";
@@ -70,6 +69,7 @@ import { carryOutOfWindowFindings, foldSynthesisDelta, gradeFindings } from "./s
 import { carryUnshownFindings } from "./synthesisUnshownCarry.js";
 import { echoedFindings } from "./synthesisPromptBlocks.js";
 import { persistSynthesis } from "./synthesisPersist.js";
+import { presidioPreflight, resolveHostsOrThrow } from "./runPreflight.js";
 import { callSynthesisModel, throwIfSuperseded, type SynthesisCall } from "./synthesisCall.js";
 import { logNoteFor, synthFallbackFacts } from "./synthesisSafetyNote.js";
 import { citationRunWarnings } from "./findingCitations.js";
@@ -125,6 +125,7 @@ export interface SynthesisContext
       veloHuntStore?: VeloHuntStore;
       analysisRunStore?: AnalysisRunStore;
       anonStore?: AnonControlStore;
+      presidio?: PresidioLayer; // #4168: the check before the case load
       stateLock?: StateLock;
       synthesisModelLabel?: string;
       synthesisFallback?: SynthesisFallback; // #1734
@@ -548,40 +549,6 @@ async function correlateForSynthesis(
   return { windowSeconds, sourceTrust, state: repairBuildTimeRows(correlated).state };
 }
 
-// The pre-synthesis merge gate. Runs before the prompt is built: a blocked run spends no tokens, writes no state.
-//
-// RETURNS the index it had to build anyway, because every downstream render site needs the same one
-// and rebuilding it per site would re-read both stores a dozen times per run. The GATE is enabled
-// only when the dismissal store is wired (see PipelineOptions), but the INDEX is always built — a
-// merge must still resolve host names even on an install running with the gate off.
-async function resolveHostsOrThrow(
-  ctx: SynthesisContext,
-  caseId: string,
-  state: InvestigationState,
-): Promise<HostAliasIndex> {
-  const aliasIndex = await loadHostAliasIndex(
-    {
-      ...(ctx.opts.assetOverridesStore ? { assetOverrides: ctx.opts.assetOverridesStore } : {}),
-      ...(ctx.opts.velociraptorClientStore ? { fleet: ctx.opts.velociraptorClientStore } : {}),
-    },
-    caseId,
-  );
-  const dismissalStore = ctx.opts.hostDuplicateDismissalStore;
-  if (!dismissalStore) return aliasIndex;
-  // The same host list the Scope & Clearance banner and the merge panel read (hostScopeLoad.ts).
-  const hostNames = await loadDuplicateCheckHostNames(
-    {
-      state: { load: async () => state },
-      ...(ctx.opts.superTimelineStore ? { superTimeline: ctx.opts.superTimelineStore } : {}),
-    },
-    caseId,
-    aliasIndex,
-  );
-  const pending = pendingNearDuplicates(hostNames, aliasIndex, await dismissalStore.load(caseId));
-  if (pending.length) throw new HostMergeDecisionRequired(pending);
-  return aliasIndex;
-}
-
 /**
  * ABOVE 50 LINES ON PURPOSE (#453). Everything here is a single named step and a hand-off of its
  * result to the next one: load, prepare, decide-to-run, prompt, call, fold, finalize, persist,
@@ -622,6 +589,7 @@ async function synthesizeInScope(
   const synthProvider = opts.provider ?? ctx.opts.synthesisProvider ?? ctx.requireProvider("synthesis");
   ctx.warnOnPromptDrift(); // once per process: a stale synthesis-prompt override silently drops shipped capabilities
   throwIfSuperseded(opts.signal); // a run superseded before it started spends no state load and no prompt
+  await presidioPreflight(ctx, caseId, opts.signal); // #4168: a dead analyzer stops the run here, not minutes later
   // #1599: read BEFORE the case load, so a change marked after this point is one this run cannot see
   // and its "conclusions out of date" marker survives the run's record.
   const startRevision = (await ctx.opts.synthMetaStore?.revision(caseId)) ?? 0;

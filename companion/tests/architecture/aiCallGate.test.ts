@@ -32,7 +32,7 @@ function walk(dir: string): string[] {
 // `x.analyze(` (any argument) and `x.converse(` / `x.converse?.bind(` / `x.converse.call(`; a Presidio
 // client's `.analyze(` is excluded by its receiver name.
 const MODEL_CALL =
-  /(?<!presidio\.client|HttpPresidioClient\([^)]*\))\.(analyze\(|converse\??\.(?:bind|call)\(|converse\()/g;
+  /(?<!presidio\.(?:client|healthClient)|HttpPresidioClient\([^)]*\))\.(analyze\(|converse\??\.(?:bind|call)\(|converse\()/g;
 
 describe("every model call goes through the AI-call gate (#3238)", () => {
   it("no source file outside the gate calls a provider's analyze or converse", () => {

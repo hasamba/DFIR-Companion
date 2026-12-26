@@ -19,6 +19,18 @@ export interface PresidioClient {
   analyze(text: string): Promise<PresidioFinding[]>;
 }
 
+/** The optional layer as wired at startup. */
+export interface PresidioLayer {
+  client: PresidioClient;
+  /** Carried for the messages only. */
+  url: string;
+  minScore: number;
+  /** #4168: the short-budget client a run checks the analyzer with before it starts. Absent → no check. */
+  healthClient?: PresidioClient;
+  /** TEST-ONLY: the wait before that check's second try. Absent → PRESIDIO_PREFLIGHT_RETRY_MS. */
+  healthRetryMs?: number;
+}
+
 // A STRICT allow-list with no catch-all. DATE_TIME is the reason this is an allow-list rather
 // than a deny-list: Presidio flags timestamps as PII, and a DFIR timeline is almost entirely
 // timestamps — mapping it would tokenize every event time in the case. LOCATION, URL and NRP are
@@ -42,6 +54,12 @@ const ENTITY_MAP: Readonly<Record<string, AnonTokenCategory>> = {
 /** Sample text for the Settings "Test connection" button. Entirely synthetic. */
 export const PRESIDIO_SAMPLE_TEXT =
   "Jane Doe called +972501234567 from jane.doe@example.com about card 4111111111111111.";
+
+/**
+ * The budget of a liveness question — Settings' two probes and the check before a run (#4168) — as
+ * against the 60 s one real scan gets: nobody should wait a minute to learn whether it is up.
+ */
+export const PRESIDIO_HEALTH_TIMEOUT_MS = 5_000;
 
 export const DEFAULT_PRESIDIO_MIN_SCORE = 0.6;
 

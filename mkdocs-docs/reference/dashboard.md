@@ -1933,8 +1933,10 @@ inside the window. It reports these facts:
   its evidence stays under the short name as a host of its own. When the case also holds evidence
   under a full name, Duplicate Hosts lists the short name against each full name until you merge
   or dismiss the pair. With two or more pairs pending, the panel also shows **Different hosts —
-  all** and **Same host — merge all**; merge all skips every pair whose host name is in another
-  pair, such as that short name, and tells you how many pairs it left for you to decide.
+  all** and **Same host — merge all**. Merge all takes each short name that has exactly one full
+  name in the case, and the confirm box lists the pairs. It skips a short name with two or more
+  full names, also when you dismissed one of them. It never takes an address suggestion: decide
+  each of those on its own row. The panel tells you how many pairs it left for you, and why.
   The pairs that put analysis on hold show first, even while an import is still running. Until
   the network-identity matches are checked, the panel shows **Still checking for
   network-identity matches…** and keeps the two all-pair buttons out of view.

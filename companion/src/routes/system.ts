@@ -26,7 +26,11 @@ import { performUpdateCheck } from "../analysis/updateCheckRun.js";
 import { HUNT_PLATFORMS } from "../analysis/huntPlatforms.js";
 import { ProviderError } from "../providers/provider.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
-import { HttpPresidioClient, PRESIDIO_SAMPLE_TEXT } from "../analysis/presidio.js";
+import {
+  HttpPresidioClient,
+  PRESIDIO_HEALTH_TIMEOUT_MS,
+  PRESIDIO_SAMPLE_TEXT,
+} from "../analysis/presidio.js";
 import type { RouteContext } from "./context.js";
 import { buildDiagnosticsPayload } from "./diagnosticsReport.js";
 
@@ -318,7 +322,9 @@ export function registerSystemRoutes(app: Express, ctx: RouteContext): void {
     const url = typeof req.body?.url === "string" ? req.body.url.trim() : "";
     if (!url) return res.status(400).json({ error: "url is required" });
     try {
-      const findings = await new HttpPresidioClient(url, 5_000).analyze(PRESIDIO_SAMPLE_TEXT);
+      const findings = await new HttpPresidioClient(url, PRESIDIO_HEALTH_TIMEOUT_MS).analyze(
+        PRESIDIO_SAMPLE_TEXT,
+      );
       return res.json({ sample: PRESIDIO_SAMPLE_TEXT, findings });
     } catch (err) {
       return res.json({ sample: PRESIDIO_SAMPLE_TEXT, error: (err as Error).message });
@@ -344,7 +350,7 @@ export function registerSystemRoutes(app: Express, ctx: RouteContext): void {
     const url = (process.env.DFIR_PRESIDIO_URL ?? "").trim();
     if (!url) return res.json({ configured: false });
     try {
-      await new HttpPresidioClient(url, 5_000).analyze(PRESIDIO_SAMPLE_TEXT);
+      await new HttpPresidioClient(url, PRESIDIO_HEALTH_TIMEOUT_MS).analyze(PRESIDIO_SAMPLE_TEXT);
       return res.json({ configured: true, url, reachable: true });
     } catch (err) {
       return res.json({ configured: true, url, reachable: false, error: (err as Error).message });

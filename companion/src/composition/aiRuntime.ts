@@ -32,6 +32,7 @@ import { PresidioPendingStore } from "../analysis/presidioPending.js";
 import { AiAuthoredTextStore } from "../analysis/aiAuthoredText.js";
 import {
   HttpPresidioClient,
+  PRESIDIO_HEALTH_TIMEOUT_MS,
   resolvePresidioMinScore,
   resolvePresidioTimeoutMs,
 } from "../analysis/presidio.js";
@@ -131,6 +132,7 @@ export function buildAiRuntime(deps: AiRuntimeDeps) {
   const presidio = presidioUrl
     ? {
         client: new HttpPresidioClient(presidioUrl, presidioTimeoutMs),
+        healthClient: new HttpPresidioClient(presidioUrl, PRESIDIO_HEALTH_TIMEOUT_MS), // #4168
         url: presidioUrl,
         minScore: presidioMinScore,
       }

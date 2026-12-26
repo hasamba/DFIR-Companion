@@ -162,7 +162,9 @@ Once every flagged value is resolved, re-run the action (or re-import the file) 
 
 With `DFIR_PRESIDIO_URL` set but the container unreachable (not started, wrong port, network issue), **AI calls fail** — they do not silently proceed as if Presidio had found nothing. An analyst who turned this on is trusting that names are being caught; silently skipping the scan would violate that trust.
 
-When the analyzer does not answer, the AI call stops after one attempt. Nothing is retried, and no unscanned text reaches the model. The AI status pill shows: *Presidio is not reachable at &lt;url&gt;. The AI call did not run.* Two buttons appear beside it:
+A synthesis, a deep pass, a second opinion and a second look with re-synthesis check the analyzer **before** they start. The check sends the synthetic sample, not case text. When the connection is refused or the answer is unusable, the check runs once more after 3 seconds. Then the run stops, before the backup and before a second look promotes any row. If possible duplicate hosts also hold the case, the same message gives their number. When a check gets no answer in 5 seconds, the run continues, because the analyzer can be busy with another scan. The scan of the finished prompt then decides.
+
+When the analyzer does not answer during an AI call, the call stops after one attempt. That scan is not retried, and no unscanned text reaches the model. The AI status pill shows: *Presidio is not reachable at &lt;url&gt;. The AI call did not run.* Two buttons appear beside it:
 
 - **Retry Presidio** checks the analyzer again and starts **AI Re-synthesize** if it answers.
 - **Continue without Presidio for this case** unticks Presidio for this case only, then starts **AI Re-synthesize**. Real names are then not detected, but the built-in masking (IPs, hosts, users, secrets) stays on. No restart is needed. The case activity log records the choice. Tick Presidio again in the Anonymization panel when the analyzer is back.

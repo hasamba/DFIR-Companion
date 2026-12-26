@@ -38,7 +38,7 @@ import type { NotebookStore } from "../notebookStore.js";
 import type { OcrRunner } from "../ocrRedact.js";
 import type { OperationalMetricsStore } from "../operationalMetrics.js";
 import type { SafetyStopCapture } from "./safetyStopCapture.js";
-import type { PresidioClient } from "../presidio.js";
+import type { PresidioLayer } from "../presidio.js";
 import type { PresidioPendingStore } from "../presidioPending.js";
 import type { AiAuthoredTextStore } from "../aiAuthoredText.js";
 import type { PlaybookStore } from "../playbookStore.js";
@@ -204,8 +204,8 @@ export interface PipelineOptions {
   ocrRunner?: OcrRunner;
   // Optional Presidio layer. Runs AFTER the local anonymizer on already-masked text, so it only
   // ever sees scrubbed data and reports only what the regex layer missed. Absent → skipped
-  // entirely. `url` is carried for the error message only.
-  presidio?: { client: PresidioClient; url: string; minScore: number };
+  // entirely.
+  presidio?: PresidioLayer;
   // Holds findings awaiting analyst approval across the 409 round trip.
   presidioPendingStore?: PresidioPendingStore;
   // Text the synthesis model wrote, which the Presidio gate skips (ai/presidioAuthoredText.ts).

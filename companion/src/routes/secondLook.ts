@@ -4,7 +4,7 @@ import { abortError, isAbortError } from "../analysis/abortable.js";
 import { CaseKeyedSet } from "../storage/caseKeyedState.js";
 import { logActivity } from "../analysis/activityLog.js";
 import { HostMergeDecisionRequired } from "../analysis/hostDuplicateGate.js";
-import { PresidioApprovalRequired } from "../analysis/presidio.js";
+import { PresidioApprovalRequired, PresidioScanError } from "../analysis/presidio.js";
 import { isAnalystDecisionGate, sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
 import { caseOpenStateOf } from "./caseOpenState.js";
@@ -163,6 +163,13 @@ export function registerSecondLookRoutes(app: Express, ctx: RouteContext): void 
         return res.status(499).json({ error: cancelledMessage(promoted), promoted });
       }
       if (job) await options.jobManager?.fail(job.jobId, error, { code: "second_look_failed" });
+      // #4168: the AI status pill carries the Retry / Continue without Presidio buttons.
+      if (error instanceof PresidioScanError)
+        options.onAiStatus?.(caseId, {
+          status: "error",
+          at: new Date().toISOString(),
+          detail: error.message,
+        });
       return res.status(500).json({ error: String((error as Error).message), promoted });
     } finally {
       running.delete(caseId);

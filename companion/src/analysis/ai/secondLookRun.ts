@@ -23,6 +23,7 @@ import type { SuperWindowPage, SuperWindowPageQuery } from "../superWindowPage.j
 import type { SecondLookMeta } from "../synthMeta.js";
 import type { LeadOrigin } from "../collectionLead.js";
 import { secondLookPreviewCacheFor, secondLookPreviewKey } from "./secondLookPreviewCache.js";
+import { presidioPreflight } from "./runPreflight.js";
 import { synthesize, type SynthesisContext } from "./synthesis.js";
 
 /**
@@ -510,6 +511,8 @@ export async function secondLookRun(
   caseId: string,
   opts: SecondLookRunOptions = {},
 ): Promise<SecondLookRunResult | null> {
+  // #4168: before anything is promoted, so a run whose re-synthesis cannot finish changes no evidence.
+  if (opts.resynthesize !== false) await presidioPreflight(ctx, caseId, opts.signal);
   const swept = await sweepCase(ctx, caseId, opts.signal);
   if (!swept) return null;
   const { requests, plan, origin, coverage } = swept;

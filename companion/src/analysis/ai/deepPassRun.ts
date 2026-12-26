@@ -29,6 +29,7 @@ import {
 } from "../synthGroup.js";
 import { inputTokenBudget } from "../promptBudget.js";
 import { getObservePrompt, getSynthesisPrompt } from "./prompts/index.js";
+import { presidioPreflight } from "./runPreflight.js";
 import { synthesize, type SynthesisContext } from "./synthesis.js";
 import { promptDescription } from "./promptDescription.js";
 import { deepPassObserver, type DeepPassFallbackTally } from "./deepPassObserve.js";
@@ -281,6 +282,11 @@ export async function deepPass(
 ): Promise<DeepPassResult> {
   const runStartedAt = new Date().toISOString();
   const runId = `${runStartedAt.replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}`;
+  // #4168: before the case load. A cancel during the check is not an error: the batch loop below sees
+  // the signal and ends the run the way any cancelled deep pass ends.
+  await presidioPreflight(ctx, caseId, opts.signal).catch((err: unknown) => {
+    if (!opts.signal?.aborted) throw err;
+  });
   const state = await ctx.opts.stateStore.load(caseId);
   const provider = opts.provider ?? ctx.opts.synthesisProvider ?? ctx.opts.provider;
   if (!provider) throw new Error("no synthesis provider configured");

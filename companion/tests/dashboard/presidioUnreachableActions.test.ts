@@ -12,6 +12,7 @@ import { describe, it, expect } from "vitest";
 import { dashboardStylesheet, loadDashboardModule } from "../helpers/dashboardModule.js";
 
 interface AiStatusApi {
+  refreshAiState: (caseId: string) => Promise<void>;
   applyAiStatus: (evt: Record<string, unknown>) => void;
 }
 
@@ -48,11 +49,13 @@ interface Opts {
   presidio?: boolean;
   configured?: boolean;
   postStatus?: number;
+  aiState?: Record<string, unknown>;
 }
 
 function page(opts: Opts) {
+  const pill = { className: "", textContent: "", title: "" };
   const els: Record<string, unknown> = {
-    aiStatus: { className: "", textContent: "", title: "" },
+    aiStatus: pill,
     status: { textContent: "" },
     presidioRetryBtn: btn(),
     presidioContinueBtn: btn(),
@@ -77,9 +80,13 @@ function page(opts: Opts) {
         });
       if (url.endsWith("/anon-control") && method === "POST")
         return json({ presidio: false, version: "v-8" }, opts.postStatus ?? 200);
+      if (url.endsWith("/ai-state")) return json(opts.aiState ?? {});
       return json({});
     },
-    setAi: () => {},
+    setAi: (state: string, text: string) => {
+      pill.className = `ai-${state}`;
+      pill.textContent = text;
+    },
     showImportProgress: () => {},
     hideImportProgress: () => {},
     fmtTime: () => "",
@@ -102,6 +109,7 @@ function page(opts: Opts) {
     calls,
     health,
     counters,
+    pill,
     retry: els.presidioRetryBtn as Btn,
     cont: els.presidioContinueBtn as Btn,
     status: els.status as { textContent: string },
@@ -195,6 +203,25 @@ describe("Presidio unreachable — the two actions on the error pill (#1945)", (
     await settle();
     expect(p.counters.resynth).toBe(1);
     expect(p.retry.style.display).toBe("none");
+  });
+
+  // #4168: a run stopped by a dead analyzer can be on a case that also waits for duplicate-host
+  // decisions. The server ranks the hold above the failure, so the next read repaints the pill amber;
+  // the two ways on must survive that.
+  it("keeps both buttons when the pill is repainted to the duplicate-host hold (#4168)", async () => {
+    const detail = "2 possible duplicate hosts awaiting a merge decision";
+    const p = page({
+      reachable: false,
+      aiState: { state: "blocked", detail, holds: [{ kind: "host-duplicates", count: 2, detail }] },
+    });
+    p.api.applyAiStatus(ERROR);
+    await settle();
+    await p.api.refreshAiState("INC-1");
+    await settle();
+    expect(p.pill.className).toBe("ai-blocked");
+    expect(p.pill.textContent).toContain(detail);
+    expect(p.retry.style.display).toBe("");
+    expect(p.cont.style.display).toBe("");
   });
 
   it("hides the actions once the case goes back to idle", async () => {
