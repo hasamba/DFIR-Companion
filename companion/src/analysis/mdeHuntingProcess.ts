@@ -3,6 +3,7 @@ import { getCI, isSuspiciousCmd } from "./siemImport.js";
 import { boundedTextTo } from "./aggKey.js";
 import { RECORDED_COMMAND_RULES, tradecraftSignal } from "./tradecraftRules.js";
 import { readField, shown } from "./mdeHuntingFields.js";
+import { isDefenderCollectionStart, type ProcessStart } from "./winProcessBaseline.js";
 
 // The process and object a Defender XDR advanced-hunting row is about, and the grades that read
 // them (#3707): Defender antivirus detections, known offensive tools running, and esentutl copying
@@ -26,6 +27,10 @@ export interface MdeProcessView {
   processName: string;
   parentName: string;
   commandLine: string;
+  /** The parent's own command line, on a process creation only. */
+  parentCommandLine: string;
+  /** AccountSid: on a process creation, the account the new process runs as. */
+  accountSid: string;
   /** The object the row touched: a file / loaded image path, else a registry key. */
   path: string;
   /** The object's bare file name (FileName), for the description. */
@@ -129,6 +134,8 @@ export function processViewOf(row: Row, action: string, af: Row): MdeProcessView
     processName: created ? objectPath : initiating,
     parentName: created ? initiating : str(row, "InitiatingProcessParentFileName"),
     commandLine: created ? str(row, "ProcessCommandLine") : str(row, "InitiatingProcessCommandLine"),
+    parentCommandLine: created ? str(row, "InitiatingProcessCommandLine") : "",
+    accountSid: str(row, "AccountSid"),
     path: objectPath || str(row, "RegistryKey"),
     fileName,
     threat: threatOf(row, af, detail),
@@ -166,6 +173,16 @@ function esentutlGrade(view: MdeProcessView): Grade | null {
   return VSS_SWITCH_RE.test(view.commandLine) ? { severity: "Medium", mitre: ["T1006"] } : null;
 }
 
+function startOf(view: MdeProcessView): ProcessStart {
+  return {
+    image: view.processName,
+    commandLine: view.commandLine,
+    parentImage: view.parentName,
+    parentCommandLine: view.parentCommandLine,
+    accountSid: view.accountSid,
+  };
+}
+
 const WEIGHT_SEVERITY: Readonly<Record<"strong" | "weak", Severity>> = { strong: "High", weak: "Medium" };
 
 // The created process's command line through the shared tables Sysmon and CrowdStrike rows go
@@ -175,10 +192,12 @@ const WEIGHT_SEVERITY: Readonly<Record<"strong" | "weak", Severity>> = { strong:
 // process produced.
 // MITRE comes from tradecraftSignal alone: isSuspiciousCmd carries no technique, and siemImport's
 // T1003 default would call a `wbadmin delete backup` credential dumping.
+// Defender's own collection starts (#4165) lose only the weak isSuspiciousCmd grade.
 function commandLineGrade(action: string, view: MdeProcessView): Grade | null {
   if (!PROCESS_CREATED_RE.test(action)) return null;
   const tc = tradecraftSignal(view.processName, view.commandLine);
-  const susp = isSuspiciousCmd(view.processName, view.commandLine);
+  const graded = isSuspiciousCmd(view.processName, view.commandLine);
+  const susp = graded === "weak" && isDefenderCollectionStart(startOf(view)) ? null : graded;
   const weight = tc?.weight === "strong" || susp === "strong" ? "strong" : tc || susp ? "weak" : null;
   return weight ? { severity: WEIGHT_SEVERITY[weight], mitre: [...(tc?.mitre ?? [])] } : null;
 }

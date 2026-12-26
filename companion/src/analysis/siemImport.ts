@@ -74,7 +74,7 @@ import { createSiemDebugTally } from "./siemImportDebug.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { evtxRecordIdentity } from "./evtxRecordId.js";
 import { azureEventTableRow } from "./azureEventTableRow.js";
-import { LOLBINS, NOISY_LOLBINS, SUSP_PATH } from "./winProcessBaseline.js";
+import { isDefenderCollectionRecord, LOLBINS, NOISY_LOLBINS, SUSP_PATH } from "./winProcessBaseline.js";
 import { extractDomains, TEXT_DOMAIN_SKIP_RE, TEXT_FILE_EXT_RE, hasPlausibleTld } from "./textDomains.js";
 import { trimSentencePunctuation } from "../ingest/textUriTrim.js";
 import { joinSubjectParts, renderSubjectField, subjectBudget } from "./renderCommandLine.js";
@@ -723,7 +723,8 @@ export function mapWindows(
     if (susp === "strong") {
       severity = worst(severity, "High");
       if (!mitre.includes("T1003")) mitre.push("T1003");
-    } else if (susp === "weak") severity = worst(severity, "Medium");
+    } else if (susp === "weak" && !isDefenderCollectionRecord((k) => str(getCI(ed, k))))
+      severity = worst(severity, "Medium");
     // Deterministic attacker-tradecraft grading harvested from real intrusions (Defender-disable,
     // recovery inhibition, reverse-tunnel C2, Impacket lateral movement, cloud exfil, RMM/C2 tooling)
     // with the CORRECT ATT&CK technique per match (not isSuspiciousCmd's T1003 default).
