@@ -141,6 +141,35 @@ describe("splitCrowdstrikeFile", () => {
       expect(["siem", "csv", "log", "unknown"]).not.toContain(kinds[0]);
     }
   });
+  it("a Google Workspace activity goes to the Workspace importer, raw, nested and dotted (#4200)", () => {
+    const activity = {
+      kind: "admin#reports#activity",
+      id: { time: "2024-11-12T08:00:00.000Z", uniqueQualifier: "7", applicationName: "login" },
+      actor: { email: "jdoe@example.com" },
+      ipAddress: "198.51.100.20",
+      events: [{ type: "login", name: "suspicious_login" }],
+    };
+    const outer = { "@timestamp": 1731398400000, "#repo": "3pi_workspace" };
+    const dotted = {
+      ...outer,
+      "Vendor.kind": activity.kind,
+      "Vendor.id.time": activity.id.time,
+      "Vendor.id.uniqueQualifier": activity.id.uniqueQualifier,
+      "Vendor.id.applicationName": activity.id.applicationName,
+      "Vendor.actor.email": activity.actor.email,
+      "Vendor.ipAddress": activity.ipAddress,
+      "Vendor.events[0].type": "login",
+      "Vendor.events[0].name": "suspicious_login",
+    };
+    for (const row of [
+      { ...outer, "@rawstring": JSON.stringify(activity) },
+      { ...outer, Vendor: activity },
+      dotted,
+    ]) {
+      const s = splitCrowdstrikeFile(nd(row));
+      expect([...s.groups.entries()]).toEqual([["gws", [activity]]]);
+    }
+  });
   it("drops prototype-polluting and oversized dotted paths", () => {
     const inner = innerRecord({
       "#repo": "x",

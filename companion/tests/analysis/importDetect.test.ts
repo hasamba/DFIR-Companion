@@ -293,6 +293,39 @@ describe("detectImportKind — JSON formats", () => {
       ),
     ).toBe("gws");
   });
+  describe("gws: activities saved outside the API list (#4200)", () => {
+    const activity = (app: string, name: string) => ({
+      kind: "admin#reports#activity",
+      id: { time: "2026-05-02T10:00:00.000Z", uniqueQualifier: "7", applicationName: app },
+      actor: { email: "jdoe@example.com" },
+      events: [{ type: app, name, parameters: [{ name: "note", value: "x" }] }],
+    });
+    const rows = [
+      activity("login", "suspicious_login"),
+      activity("admin", "ASSIGN_ROLE"),
+      activity("drive", "download"),
+      activity("token", "authorize"),
+    ];
+    const pretty = (r: unknown) => JSON.stringify(r, null, 2);
+
+    // The detector reads the first record only.
+    it.each(rows.map((r, i) => [r.id.applicationName, [...rows.slice(i), ...rows.slice(0, i)]] as const))(
+      "one per line, one after another, and alone, with a %s record first",
+      (_app, ordered) => {
+        expect(detectImportKind("audit.json", ordered.map(j).join("\n"))).toBe("gws");
+        expect(detectImportKind("audit.json", ordered.map(pretty).join("\n"))).toBe("gws");
+        expect(detectImportKind("audit.json", j(ordered[0]))).toBe("gws");
+        expect(detectImportKind("audit.json", pretty(ordered[0]))).toBe("gws");
+      },
+    );
+    it("another product's object with an events list is still generic", () => {
+      const other = { id: "batch-1", events: [{ type: "login", name: "suspicious_login" }] };
+      expect(detectImportKind("audit.json", j(other))).toBe("siem");
+      expect(detectImportKind("audit.json", j({ ...other, id: { time: "2026-05-02T10:00:00Z" } }))).toBe(
+        "siem",
+      );
+    });
+  });
   it("chainsaw: hunt output with document+rule", () => {
     expect(
       detectImportKind(

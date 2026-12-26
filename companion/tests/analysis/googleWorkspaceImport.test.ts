@@ -676,3 +676,59 @@ describe("parseGoogleWorkspaceReport — OAuth token rows", () => {
     ]);
   });
 });
+
+describe("activities saved outside the API list (#4200)", () => {
+  const suspicious = act({ events: [{ type: "login", name: "suspicious_login" }] });
+  const twoEvents = act({
+    events: [
+      { type: "login", name: "suspicious_login" },
+      { type: "login", name: "login_failure" },
+    ],
+  });
+  // The file hash names the text, which differs by design.
+  const rowsOf = (text: string) =>
+    parseGoogleWorkspaceReport(text, { aggregate: false }).events.map((e) => ({
+      timestamp: e.timestamp,
+      severity: e.severity,
+      description: e.description,
+      sources: e.sources,
+      mitre: e.mitreTechniques,
+      locators: e.canonical?.evidence.rawRecords.map((r) => r.locator),
+    }));
+
+  it.each([
+    ["on one line", JSON.stringify(suspicious)],
+    ["pretty-printed", JSON.stringify(suspicious, null, 2)],
+  ])("one activity alone, %s, reads as a list of one", (_form, text) => {
+    const rows = rowsOf(text);
+    expect(rows).toEqual(rowsOf(JSON.stringify([suspicious])));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      severity: "High",
+      timestamp: "2026-05-02T10:00:00.000Z",
+      locators: ["record:0/event:0"],
+    });
+    const r = parseGoogleWorkspaceReport(text);
+    expect(r.total).toBe(1);
+    expect(r.iocs.map((i) => i.value)).toContain("203.0.113.10");
+  });
+
+  it("one activity alone with two events gives two rows", () => {
+    expect(rowsOf(JSON.stringify(twoEvents)).map((r) => r.locators)).toEqual([
+      ["record:0/event:0"],
+      ["record:0/event:1"],
+    ]);
+  });
+
+  it("one activity per line reads as the list", () => {
+    const all = [suspicious, twoEvents, act()];
+    const rows = rowsOf(all.map((a) => JSON.stringify(a)).join("\n"));
+    expect(rows).toHaveLength(4);
+    expect(rows).toEqual(rowsOf(JSON.stringify(all)));
+  });
+
+  it("an events list that is not an activity gives no row", () => {
+    const text = JSON.stringify({ id: "batch-1", events: [{ type: "login", name: "suspicious_login" }] });
+    expect(parseGoogleWorkspaceReport(text).events).toEqual([]);
+  });
+});

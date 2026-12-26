@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import request from "supertest";
 import { allEvents, importLog, logLedgerApp, type LogLedgerApp } from "../helpers/logLedgerApp.js";
-import { ndjson, oktaFailure } from "../helpers/providerLogFixtures.js";
+import { gwsLoginFailure, ndjson, oktaFailure } from "../helpers/providerLogFixtures.js";
 import { sourceArtifactHash } from "../../src/analysis/canonicalEvent.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
@@ -273,5 +273,29 @@ describe("exports of one kind (#4191)", () => {
       rows.map((e) => [`record:${minuteOf(e)}`, minuteOf(e)]),
     );
     expect(rows).toHaveLength(2);
+  });
+});
+
+describe("one Google Workspace record in an export (#4200)", () => {
+  const activity = (i: number) =>
+    gwsLoginFailure(i, {
+      id: { time: at(i), uniqueQualifier: "7", applicationName: "login", customerId: "C0test" },
+      events: [{ type: "login", name: "suspicious_login" }],
+    });
+  it.each([
+    ["beside an Okta record", [wrap(0, "3pi_okta", okta(0)), wrap(1, "3pi_workspace", activity(1))], 1],
+    ["alone", [wrap(0, "3pi_workspace", activity(0))], 0],
+  ])("%s: a High row with its account, address, time and place", async (_name, records, place) => {
+    const h = await logLedgerApp();
+    const text = ndjson(records);
+    await importLog(h, text, "mixed.ndjson");
+    const rows = (await allEvents(h)).filter((e) => e.sources?.includes("Google Workspace"));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].severity).toBe("High");
+    expect(rows[0].timestamp).toBe(at(place));
+    expect(rows[0].description).toContain("bob@example.test");
+    expect(rows[0].description).toContain("198.51.100.7");
+    expect(pointers(rows[0]).map((p) => p.locator)).toEqual([`record:${place}/event:0`]);
+    expect(rows[0].canonical?.evidence.sourceArtifactHash).toBe(sourceArtifactHash(text));
   });
 });

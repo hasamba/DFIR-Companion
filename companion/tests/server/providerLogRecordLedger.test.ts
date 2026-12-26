@@ -69,6 +69,17 @@ describe.each(CASES)("$name: overlapping exports (#3361)", ({ build, ext, marker
   });
 });
 
+describe("Google Workspace: the list form, then the same records one per line (#4200)", () => {
+  it("every record is a duplicate", async () => {
+    const h = await logLedgerApp();
+    const rows = range(0, 5, gwsLoginFailure);
+    await importLog(h, reportsPage(rows), "page.json");
+    const before = (await allEvents(h)).length;
+    expect(await importLog(h, ndjson(rows), "lines.json")).toContain("5 duplicate record(s) skipped");
+    expect(await allEvents(h)).toHaveLength(before);
+  });
+});
+
 describe("undo forgets an import's records (#3361)", () => {
   it("Okta: undo of B, then B again adds its new records back", async () => {
     const h = await logLedgerApp();

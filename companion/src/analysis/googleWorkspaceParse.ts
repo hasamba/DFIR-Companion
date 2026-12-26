@@ -59,11 +59,19 @@ interface ReadWorkspace {
   activities: Array<{ rec: Row; recordIndex: number }>;
 }
 
+// extractRecords unwraps the common containers, `items` among them. A text that is one activity is one
+// record, but its own `events` list reads as such a container there: put the activity back (#4200).
+function workspaceRecords(text: string): Row[] {
+  const { records, format } = extractRecords(text);
+  if (format !== "events:events") return records;
+  const root: unknown = JSON.parse(text); // this format means the whole text parsed as one object
+  return isObject(root) && isWorkspaceActivity(root) ? [root] : records;
+}
+
 function readWorkspace(input: string, opts: GoogleWorkspaceImportOptions): ReadWorkspace | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
-  // extractRecords already unwraps the common containers, `items` among them.
-  const records = extractRecords(trimmed).records;
+  const records = workspaceRecords(trimmed);
   if (records.length === 0) return null;
   // Coverage (#1063): applicationName per tenant, over every record this upload states.
   const uploadId = sourceArtifactHash(input);
