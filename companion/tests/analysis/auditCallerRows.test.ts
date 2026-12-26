@@ -215,6 +215,9 @@ describe("connections have a budget of their own (#4194)", () => {
     ["42", "destination"],
     ["203", "destination"],
     ["connect", "destination"],
+    ["44", "destination"], // sendto: a UDP send goes to the address (#4231)
+    ["206", "destination"],
+    ["sendmsg", "destination"],
     ["43", "source"], // accept: the other machine called
   ])("a counted row of system call %s keeps its addresses as %s", (syscall, role) => {
     const [counted] = splitByCallerAddress(range(11, (i) => call(1, i, syscall)));

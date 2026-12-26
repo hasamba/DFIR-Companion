@@ -23,7 +23,7 @@ type AddressKind = "caller" | "table" | "connection";
 
 /** A mapped audit row with the address that keeps it apart. Only this module reads it; it is not stored. */
 export interface AuditRow extends MappedEvent {
-  splitAddress?: { address: string; kind: AddressKind; role: Role };
+  splitAddress?: { address: string; kind: AddressKind; role: Role; field?: string }; // `field`: of a connection
 }
 
 /** One action keeps a row per address up to this many. */
@@ -63,16 +63,38 @@ const callerOf = (row: AuditRow): string => row.splitAddress?.address ?? "";
 /** True for a row the split may key or count, so a reader that works in batches must hold it. */
 export const hasSplitAddress = (row: AuditRow): boolean => callerOf(row) !== "";
 
-const CONNECT_CALLS = new Set(["connect", "42", "203"]); // by name, on x86-64 and on ARM64
+/** What a socket address is to the system call it was recorded with. */
+type SocketRole = Role | "own";
 
-/** Only `connect` says that this machine was the one that called. */
-export const isConnectCall = (syscall: string): boolean => CONNECT_CALLS.has(syscall.trim().toLowerCase());
+// Each call by name, on x86-64 and on ARM64. On the other architecture these numbers are calls that have no
+// socket address, so one list is enough.
+const DESTINATION_CALLS = [
+  ...["connect", "42", "203"],
+  ...["sendto", "44", "206"],
+  ...["sendmsg", "46", "211"],
+  ...["sendmmsg", "307", "269"],
+];
+const SOCKET_ROLES: ReadonlyMap<string, SocketRole> = new Map<string, SocketRole>([
+  ...DESTINATION_CALLS.map((call): [string, SocketRole] => [call, "destination"]),
+  ...["bind", "49", "200"].map((call): [string, SocketRole] => [call, "own"]),
+]);
 
-/** The far end of a watched connection. */
-export function connectionAddress(address: string, syscall: string): AuditRow["splitAddress"] {
-  const role = isConnectCall(syscall) ? "destination" : "source";
-  return address ? { address, kind: "connection", role } : undefined;
+/** Where the address of a system call stands: `accept` and the receiving calls name the other machine (#4231). */
+export const socketRole = (syscall: string): SocketRole =>
+  SOCKET_ROLES.get(syscall.trim().toLowerCase()) ?? "source";
+
+/** The far end of a watched connection, with the record's field that holds it. A bind has none. */
+export function connectionAddress(
+  address: string,
+  role: SocketRole,
+  field: string,
+): AuditRow["splitAddress"] {
+  return address && role !== "own" ? { address, kind: "connection", role, field } : undefined;
 }
+
+/** `bound to 0.0.0.0:4444`: a bind names the machine's own address, not a far end. */
+export const boundText = (ip: string, port: number): string =>
+  `bound to ${ip.includes(":") ? `[${ip}]` : ip}:${port}`;
 
 // A refused sign-in of an `aureport` table (#4194), with the event's number last if the report has one:
 // account, host, terminal and program in the authentication and login reports, and the record type in the
@@ -195,7 +217,11 @@ function countedText(description: string, caller: string, kind: AddressKind, cou
 }
 
 /** The envelope with every address as a label, and without the one network peer and its provenance. */
-function countedEnvelope(canonical: CanonicalEventEnvelope, labels: LabelAddress[]): CanonicalEventEnvelope {
+function countedEnvelope(
+  canonical: CanonicalEventEnvelope,
+  labels: LabelAddress[],
+  field = "SOCKADDR.saddr",
+): CanonicalEventEnvelope {
   const { network, ...rest } = canonical;
   const { source: _oneCaller, destination: _oneCalled, ...others } = network ?? {};
   const kept = Object.entries(canonical.fieldProvenance).filter(
@@ -210,7 +236,7 @@ function countedEnvelope(canonical: CanonicalEventEnvelope, labels: LabelAddress
           labelAddresses: {
             origin: "raw" as const,
             confidence: "high" as const,
-            rawFields: ["SOCKADDR.saddr"],
+            rawFields: [field],
             recordLocators: canonical.evidence.rawRecords.map((record) => record.locator),
           },
         }),
@@ -235,7 +261,7 @@ function splitRows(rows: readonly AuditRow[], suffix: string, isOwn: (row: Audit
   const labelled = new Set<string>();
   return rows.map((row) => {
     if (!row.splitAddress || !isOwn(row)) return row;
-    const { address, kind } = row.splitAddress;
+    const { address, kind, field } = row.splitAddress;
     const group = counted.get(row.aggKey);
     if (!group) return { ...row, aggKey: `${row.aggKey}|${address}` };
     const { srcIp: _oneSource, dstIp: _oneTarget, port: _itsPort, labelAddresses: _own, ...rest } = row;
@@ -246,7 +272,7 @@ function splitRows(rows: readonly AuditRow[], suffix: string, isOwn: (row: Audit
       ...rest,
       aggKey: `${row.aggKey}|${suffix}`,
       description: countedText(row.description, address, kind, group.text),
-      ...(row.canonical ? { canonical: countedEnvelope(row.canonical, group.labels) } : {}),
+      ...(row.canonical ? { canonical: countedEnvelope(row.canonical, group.labels, field) } : {}),
       ...(!row.canonical && isFirst ? { labelAddresses: group.labels } : {}),
     };
   });

@@ -178,6 +178,28 @@ describe("parseSentinelLinux — AUOMS / auditd SyslogMessage", () => {
     expect(event.mitreTechniques).toContain("T1003.008");
     expect(event.asset).toBe("host-a"); // the row's Computer, not the node= of the title
   });
+
+  // The collector writes the raw address after the readable one, whose port has its bytes swapped.
+  const socketCall = (syscall: string, i = 0): string => {
+    const address = Buffer.from([2, 0, 1, 187, 203, 0, 113, 10 + i, 0, 0, 0, 0, 0, 0, 0, 0]).toString("hex");
+    return `type=AUOMS_SYSCALL audit(1652292621.986:${i + 1}): SchemaVersion="1" syscall=${syscall} success=yes exit=0 pid=1 user=tomcat uid=1001 comm="agent" exe="/opt/agent" key="net" saddr={ fam=inet laddr=203.0.113.${10 + i} lport=47873 } saddr_r=${address.toUpperCase()} proctitle=agent redactors= containerid=`;
+  };
+
+  it("shows where a connection went (#4231)", () => {
+    const r = parseSentinelLinux(ndjson([syslogRow(socketCall("connect"))]));
+    const [event] = r.events;
+    expect([event.srcIp, event.dstIp, event.port]).toEqual([undefined, "203.0.113.10", 443]);
+    expect(event.canonical?.fieldProvenance["network.destination.address"]?.rawFields).toEqual(["saddr_r"]);
+    expect(r.iocs.map((i) => i.value)).toContain("203.0.113.10");
+  });
+
+  it("names the collector's field for the addresses of a counted row (#4231)", () => {
+    const calls = Array.from({ length: 11 }, (_, i) => syslogRow(socketCall("sendto", i)));
+    const [event, ...others] = parseSentinelLinux(ndjson(calls)).events;
+    expect(others).toEqual([]);
+    expect(event.canonical?.labelAddresses).toHaveLength(11);
+    expect(event.canonical?.fieldProvenance.labelAddresses?.rawFields).toEqual(["saddr_r"]);
+  });
 });
 
 describe("parseSentinelLinux — Linux-Sysmon XML SyslogMessage", () => {

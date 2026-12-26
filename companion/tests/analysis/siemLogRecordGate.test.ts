@@ -265,6 +265,19 @@ describe("record identities (#3361)", () => {
     expect(events[1].sourceRecords?.conflict).toBe(true);
   });
 
+  it("auditd: an enriched record adds nothing the second time (#4231)", async () => {
+    const stamp = "msg=audit(1772362800.123:500):";
+    const text = [
+      `node=web01 type=SYSCALL ${stamp} syscall=42 success=yes pid=80 uid=1001 exe="/opt/agent" key="net"\u001dUID="dana"`,
+      `node=web01 type=SOCKADDR ${stamp} saddr=020001BBCB00710A0000000000000000\u001dSADDR={ saddr_fam=inet laddr=203.0.113.10 lport=443 }`,
+    ].join("\n");
+    const a = fakeLedger();
+    const { events } = await parseAuditdLogGated(text, { recordLedger: a.ledger });
+    expect(events.map((e) => e.dstIp)).toEqual(["203.0.113.10"]);
+    const b = fakeLedger(a.keys());
+    expect((await parseAuditdLogGated(text, { recordLedger: b.ledger })).events).toEqual([]);
+  });
+
   it("auditd: an aureport row falls back to its line", async () => {
     const row = "  1. 03/01/2026 11:05:00 root 198.51.100.7 sshd /usr/sbin/sshd no";
     const [id] = await keysOf(parseAuditdLogGated, row);

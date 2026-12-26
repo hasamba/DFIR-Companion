@@ -1234,3 +1234,183 @@ describe("parseAuditdLog — connections to different addresses stay separate ro
     expect(events.find((e) => e.description.includes("| 3000 different addresses ("))?.count).toBe(3000);
   });
 });
+
+describe("parseAuditdLog — encoded names, enriched records and the direction of a socket call (#4231)", () => {
+  const T0 = Date.UTC(2026, 2, 1, 10, 0, 0) / 1000;
+  const GS = "\u001d"; // what the audit daemon writes between a record and its readable copies
+  const encoded = (text: string): string => Buffer.from(text).toString("hex").toUpperCase();
+  const REMOTE = "203.0.113.10";
+  const bytes = (...values: number[]): string => Buffer.from(values).toString("hex").toUpperCase();
+  const inet = (address: string, port: number): string =>
+    bytes(2, 0, port >> 8, port & 255, ...address.split(".").map(Number), 0, 0, 0, 0, 0, 0, 0, 0);
+  /** 2001:db8::<last> */
+  const inet6 = (last: number, port: number): string =>
+    bytes(
+      10,
+      0,
+      port >> 8,
+      port & 255,
+      0,
+      0,
+      0,
+      0,
+      0x20,
+      1,
+      0x0d,
+      0xb8,
+      ...Array(11).fill(0),
+      last,
+      0,
+      0,
+      0,
+      0,
+    );
+  const stamp = (n: number): string => `msg=audit(${T0 + n}.000:${n + 1}):`;
+
+  interface Call {
+    syscall?: string;
+    saddr?: string;
+    key?: string;
+    exe?: string;
+    comm?: string;
+    copies?: boolean; // the enriched log format
+  }
+  const call = (c: Call, n = 0): string => {
+    const { syscall = "42", saddr = inet(REMOTE, 443), key = '"net"', copies } = c;
+    const { exe = '"/opt/agent"', comm = '"agent"' } = c;
+    const more = (text: string): string => (copies ? `${GS}${text}` : "");
+    return [
+      `node=web01 type=SYSCALL ${stamp(n)} arch=c000003e syscall=${syscall} success=yes exit=0 pid=80 ` +
+        `auid=1001 uid=1001 comm=${comm} exe=${exe} key=${key}` +
+        more('ARCH=x86_64 SYSCALL=call AUID="dana" UID="dana"'),
+      `node=web01 type=SOCKADDR ${stamp(n)} saddr=${saddr}` +
+        more(`SADDR={ saddr_fam=inet laddr=${REMOTE} lport=443 }`),
+    ].join("\n");
+  };
+  const signIn = (event: ReturnType<typeof parseAuditdLog>["events"][number]) =>
+    parseLoginEvent({ ...event, relatedFindingIds: [], sourceScreenshots: [] });
+  const parse = (...records: string[]) => parseAuditdLog(records.join("\n"));
+  const refused = (acct: string, copies = ""): string =>
+    `node=web01 type=USER_LOGIN ${stamp(0)} pid=80 uid=0 auid=4294967295 msg='op=login acct=${acct} ` +
+    `exe="/usr/sbin/sshd" hostname=? addr=${REMOTE} terminal=sshd res=failed'${copies}`;
+
+  it.each(["", `${GS}UID="root" AUID="unset"`])(
+    "shows the encoded account of a refused sign-in as text (copies: %j)",
+    (copies) => {
+      const [event] = parse(refused(encoded("(invalid user)"), copies)).events;
+      expect(event.description).toContain("acct=(invalid user) |");
+      expect(event).toMatchObject({ severity: "Medium", mitreTechniques: expect.arrayContaining(["T1110"]) });
+      expect(event.canonical?.account?.id).toBe("(invalid user)");
+      expect(signIn(event)).toMatchObject({
+        account: "(invalid user)",
+        host: "web01",
+        outcome: "failed",
+        sourceIp: REMOTE,
+      });
+    },
+  );
+
+  it("does not read fields out of an encoded account", () => {
+    const acct = "x | addr=198.51.100.1 | res=success";
+    const [event] = parse(refused(encoded(acct))).events;
+    expect(event.srcIp).toBe(REMOTE);
+    expect(signIn(event)).toMatchObject({ account: acct, outcome: "failed", sourceIp: REMOTE });
+  });
+
+  it.each(["dana", "deadbeef", "c3a9"])("keeps the quoted account %s as written", (acct) => {
+    expect(parse(refused(`"${acct}"`)).events[0].canonical?.account?.id).toBe(acct);
+  });
+
+  it("shows the encoded path and name of a program as text", () => {
+    const { events, iocs } = parse(call({ exe: encoded("/tmp/x (deleted)"), comm: encoded("my agent") }));
+    expect(events[0]).toMatchObject({ path: "/tmp/x (deleted)", processName: "x (deleted)" });
+    expect(events[0].description).toContain("| exe=/tmp/x (deleted) |");
+    expect(iocs.map((i) => i.value)).toEqual(
+      expect.arrayContaining(["/tmp/x (deleted)", "x (deleted)", "my agent"]),
+    );
+  });
+
+  it("reads an enriched connection like the raw one", () => {
+    const enriched = parse(call({ copies: true }));
+    const [event] = enriched.events;
+    expect([event.srcIp, event.dstIp, event.port]).toEqual([undefined, REMOTE, 443]);
+    expect(event.description).toMatch(/ key=net @ web01$/);
+    expect(enriched.iocs.map((i) => i.value)).toContain(REMOTE);
+    expect(event.description).toBe(parse(call({})).events[0].description);
+    const stored = { ...event, id: "e1", relatedFindingIds: [], sourceScreenshots: [] };
+    const graph = buildEvidenceGraph({ ...emptyState("c1"), forensicTimeline: [stored] });
+    const flow = graph.edges.find((e) => e.type === "network_flow");
+    expect(graph.nodes.find((n) => n.id === flow?.target)?.label).toBe(`${REMOTE}:443`);
+  });
+
+  it("does not take the readable copies for an audit key", () => {
+    const [raw] = parse(call({ key: "(null)" })).events;
+    const [event] = parse(call({ key: "(null)", copies: true })).events;
+    expect([event.severity, event.description]).toEqual(["Info", raw.description]);
+    expect(event.description).not.toContain("key=");
+  });
+
+  it("reads the failed result of an enriched kernel record", () => {
+    const record = `node=web01 type=CONFIG_CHANGE ${stamp(0)} auid=1001 ses=2 op=add_rule key="net" list=4 res=0`;
+    const [event] = parse(`${record}${GS}AUID="dana"`).events;
+    expect(event.description).toContain("| res=failed");
+    expect(event.severity).toBe("High");
+  });
+
+  it("does not read fields out of the readable path of a unix socket", () => {
+    const path = "/tmp/x addr=198.51.100.9 hostname=evil.example.com";
+    const copy = `${GS}SADDR={ saddr_fam=local path=${path} }`;
+    const saddr = `${bytes(1, 0)}${encoded(path)}00${copy}`;
+    const { events, iocs } = parse(call({ saddr }));
+    expect([events[0].srcIp, events[0].dstIp, events[0].port]).toEqual([undefined, undefined, undefined]);
+    expect(events[0].description).not.toMatch(/198\.51\.100\.9|evil/);
+    expect(iocs.map((i) => i.value).filter((v) => /198\.51|evil/.test(v))).toEqual([]);
+  });
+
+  const CONNECTS = ["connect", "42", "203"];
+  const SENDS = ["sendto", "44", "206", "sendmsg", "46", "211", "sendmmsg", "307", "269"];
+  it.each([...CONNECTS, ...SENDS])("stores the address of system call %s as the destination", (syscall) => {
+    const [event] = parse(call({ syscall })).events;
+    expect([event.srcIp, event.dstIp, event.port]).toEqual([undefined, REMOTE, 443]);
+    expect(event.canonical?.network).toEqual({ destination: { address: REMOTE, port: 443 } });
+    expect(canonicalConformanceIssues(event.canonical)).toEqual([]);
+  });
+
+  it.each(["accept", "43", "202", "accept4", "288", "242", "recvfrom", "45", "207"])(
+    "stores the address of system call %s as the source",
+    (syscall) => {
+      const [event] = parse(call({ syscall })).events;
+      expect([event.srcIp, event.dstIp]).toEqual([REMOTE, undefined]);
+    },
+  );
+
+  it.each([
+    ["bind", inet("0.0.0.0", 4444), "0.0.0.0:4444", 4444],
+    ["49", inet("10.0.0.8", 4444), "10.0.0.8:4444", 4444],
+    ["200", inet6(8, 4444), "[2001:db8::8]:4444", 4444],
+    ["bind", inet6(0, 4444), "[2001:db8::0]:4444", 4444],
+    ["49", inet("192.0.2.7", 0), "192.0.2.7:0", undefined], // the system picks the port
+  ])("shows system call %s as bound to its own address (%s)", (syscall, saddr, shown, port) => {
+    const { events, iocs } = parse(call({ syscall, saddr }));
+    expect(events[0].description).toBe(
+      `auditd syscall (SYSCALL) — acct=1001 | exe=/opt/agent | bound to ${shown} key=net @ web01`,
+    );
+    expect([events[0].srcIp, events[0].dstIp, events[0].port]).toEqual([undefined, undefined, port]);
+    expect(events[0].canonical?.network).toBeUndefined();
+    expect(events[0].canonical?.labelAddresses).toBeUndefined();
+    expect(iocs.filter((i) => i.type === "ip")).toEqual([]);
+    expect(canonicalConformanceIssues(events[0].canonical)).toEqual([]);
+  });
+
+  it("keeps binds to two own addresses apart, and joins one address on many ports", () => {
+    const bind = (address: string, port: number, n: number) =>
+      call({ syscall: "49", saddr: inet(address, port) }, n);
+    const own = [bind("192.0.2.7", 4444, 0), bind("192.0.2.8", 4444, 1), bind("192.0.2.7", 5555, 2)];
+    expect(parse(...own).events.map((e) => e.count ?? 1)).toEqual([2, 1]);
+  });
+
+  it("grades a refused sign-in of the event report, which names the login user and not the account", () => {
+    const [event] = parse("1. 03/01/2026 10:00:00 235 USER_LOGIN unset no").events;
+    expect(event).toMatchObject({ severity: "Medium", mitreTechniques: ["T1110"] });
+  });
+});

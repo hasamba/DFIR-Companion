@@ -52,9 +52,10 @@ import {
   type AuditTypeDef,
 } from "./auditCommandRules.js";
 import {
+  boundText,
   connectionAddress,
-  isConnectCall,
   refusedTableSignIn,
+  socketRole,
   splitByCallerAddress,
   type AuditRow,
 } from "./auditCallerRows.js";
@@ -205,6 +206,10 @@ function unquote(v: string): string {
   return v;
 }
 
+// Names the kernel and programs write without quotes, as hex, when they hold a space (#4231). In quotes, a
+// value such as `c3a9` is the name itself.
+const ENCODED_NAMES = new Set(["acct", "exe", "comm"]);
+
 // Tokenize the `key=value` pairs of one record. The nested `msg='op=… acct="x" …'` blob USER_*
 // records carry is recursed into and merged. Uses `matchAll` (which scans on a clone of the regex)
 // so the recursion is reentrancy-safe — `.exec()` on the shared global regex would corrupt lastIndex.
@@ -219,7 +224,7 @@ function parseFields(body: string): Fields {
       continue;
     }
     if (key in out) continue; // first occurrence wins (kernel duplicates are identical)
-    out[key] = unquote(rawVal);
+    out[key] = ENCODED_NAMES.has(key) && !/^["']/.test(rawVal) ? decodeAuditHex(rawVal) : unquote(rawVal);
   }
   return out;
 }
@@ -231,7 +236,12 @@ interface AuditLine {
   fields: Fields;
 }
 
-function parseAuditLine(line: string): AuditLine | null {
+// After this byte an enriched log repeats the record's values in readable form. The copies are not read:
+// they would join the last value, and a socket path in them can hold words that look like fields (#4231).
+const ENRICHED_MARK = "\u001d";
+
+function parseAuditLine(text: string): AuditLine | null {
+  const line = text.split(ENRICHED_MARK, 1)[0];
   const typeM = RE_TYPE.exec(line);
   if (!typeM) return null;
   const auditM = RE_MSG_AUDIT.exec(line);
@@ -295,7 +305,7 @@ export interface AuditEvent {
   fields: Fields; // merged across records (context types fill in exe/argv/path/addr)
   argv: string[]; // EXECVE args, hex-decoded
   pathNames: string[]; // PATH name= entries
-  saddr?: string; // SOCKADDR saddr= hex
+  saddr?: string; // SOCKADDR saddr= hex, or the collector's saddr_r=
 }
 
 // EXECVE arguments are a0,a1,…; each may be hex-encoded (spaces / quotes) or quoted.
@@ -416,14 +426,16 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
       if (ip) addIoc(iocSink, "ip", ip);
     } else if (DOMAIN.test(hostField)) addIoc(iocSink, "domain", hostField.toLowerCase());
   }
-  let saddrInfo: { ip: string; port: number } | null = null;
-  if (ev.saddr) {
-    saddrInfo = decodeSaddr(ev.saddr);
-    if (saddrInfo) {
-      const ip = cleanIp(saddrInfo.ip);
-      if (ip) addIoc(iocSink, "ip", ip);
-    }
-  }
+  const authEvent = ptype === "USER_LOGIN" || ptype === "USER_AUTH" || ptype === "USER_ACCT";
+  const caller = cleanIp(addr);
+  const saddrInfo = ev.saddr ? decodeSaddr(ev.saddr) : null;
+  // What the socket address is: where a connection or a send went, the far end that called, or the
+  // machine's own address (#4215, #4231).
+  const saddrRole = caller || authEvent ? "source" : socketRole(f["syscall"] ?? "");
+  const bound = saddrRole === "own" ? saddrInfo : null;
+  const farEnd = bound ? null : saddrInfo;
+  const farIp = cleanIp(farEnd?.ip ?? "");
+  if (farIp) addIoc(iocSink, "ip", farIp);
 
   // ── description ──
   let description = `auditd ${def.label} (${ptype})`;
@@ -431,7 +443,8 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
   if (cmdLine) description += ` | cmd=${oneLine(cmdLine).slice(0, 200)}`;
   else if (exe) description += ` | exe=${exe}`;
   if (failed) description += " | res=failed";
-  if (addr || saddrInfo) description += ` | addr=${addr || saddrInfo?.ip}`;
+  if (bound) description += ` | ${boundText(bound.ip, bound.port)}`;
+  else if (addr || farEnd) description += ` | addr=${addr || farEnd?.ip}`;
   if (hostField && hostField !== "?") description += ` (from ${hostField})`;
   const term = (f["terminal"] ?? f["tty"] ?? "").trim();
   if (term && term !== "(none)" && term !== "?") description += ` term=${term}`;
@@ -441,7 +454,7 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
 
   // The machine, account and program stay whole: web-101 and web-102 are two machines (#4164), and
   // 1001 and 1002 two accounts. Only the command has numbers that change on each run (#4183).
-  const who = `${node}|${ptype}|${acct}|${baseName(exe)}`;
+  const who = `${node}|${ptype}|${acct}|${baseName(exe)}${bound ? `|bound ${bound.ip}` : ""}`;
   // A sign-in that worked must not disappear into the refused ones before it (#4177).
   const result = failed ? "failed" : "not-failed";
   const aggKey = boundedAggKey(`auditd|${result}|${who}|${foldRunNumbers(oneLine(cmdLine))}`.toLowerCase());
@@ -450,17 +463,15 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
   const timestamp = ev.tsMs > 0 ? new Date(ev.tsMs).toISOString() : "";
   const pidRaw = Number(f["pid"]);
   const pid = Number.isInteger(pidRaw) && pidRaw > 0 ? pidRaw : undefined;
-  const authEvent = ptype === "USER_LOGIN" || ptype === "USER_AUTH" || ptype === "USER_ACCT";
-  const caller = cleanIp(addr);
-  // The socket address of a `connect` is where the connection went, not who called (#4215).
-  const isOutgoing = !caller && !authEvent && isConnectCall(f["syscall"] ?? "");
-  const destinationAddress = isOutgoing ? saddrInfo?.ip : undefined;
-  const sourceAddress = isOutgoing ? undefined : caller || saddrInfo?.ip;
+  const isOutgoing = saddrRole === "destination";
+  const destinationAddress = isOutgoing ? farEnd?.ip : undefined;
+  const sourceAddress = isOutgoing ? undefined : caller || farEnd?.ip;
+  const saddrField = ptype.startsWith("AUOMS_") ? "saddr_r" : "SOCKADDR.saddr";
   const splitAddress: AuditRow["splitAddress"] = caller
     ? { address: caller, kind: "caller", role: "source" }
     : authEvent
       ? undefined
-      : connectionAddress(cleanIp(saddrInfo?.ip ?? ""), f["syscall"] ?? "");
+      : connectionAddress(farIp, saddrRole, saddrField);
   const canonical = createCanonicalEvent({
     event: {
       category: authEvent ? "authentication" : procName || cmdLine ? "process" : "other",
@@ -548,8 +559,8 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
       ...(procName ? { "process.name": ["exe", "comm"] } : {}),
       ...(exe ? { "process.executable": ["exe"] } : {}),
       ...(cmdLine ? { "process.commandLine": ["EXECVE.a0..aN", "cmdline", "proctitle", "cmd"] } : {}),
-      ...(sourceAddress ? { "network.source.address": ["addr", "hostname", "SOCKADDR.saddr"] } : {}),
-      ...(destinationAddress ? { "network.destination.address": ["SOCKADDR.saddr"] } : {}),
+      ...(sourceAddress ? { "network.source.address": ["addr", "hostname", saddrField] } : {}),
+      ...(destinationAddress ? { "network.destination.address": [saddrField] } : {}),
       ...(caller ? { labelAddresses: ["addr"] } : {}),
     },
   });
@@ -688,6 +699,8 @@ function readAudit(text: string): ReadAudit {
     if (parsed.type === "PATH" && parsed.fields["name"])
       ev.pathNames.push(decodeAuditHex(parsed.fields["name"]));
     if (parsed.type === "SOCKADDR" && parsed.fields["saddr"]) ev.saddr = parsed.fields["saddr"];
+    // The collector's own `saddr=` is the readable form, with the bytes of the port swapped (#4231).
+    if (parsed.type.startsWith("AUOMS_") && parsed.fields["saddr_r"]) ev.saddr = parsed.fields["saddr_r"];
 
     if (node) hostTally.set(node, (hostTally.get(node) ?? 0) + 1);
   }

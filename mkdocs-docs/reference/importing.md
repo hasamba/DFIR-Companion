@@ -279,7 +279,11 @@ import adds only the records the case does not already have, and its import resu
   longer than 40 characters is counted but not listed.
 - **Watched Linux connections are kept apart by address.** One program that connects to two addresses is two
   rows. Above 10 addresses, one row says how many (`3000 different addresses (…)`), so a scan does not fill
-  the import. An outgoing connection shows the remote address as its destination, not as its source. A failed
+  the import. An outgoing connection or a UDP send shows the remote address as its destination, not as its
+  source. A program that opens a port shows `bound to <address>:<port>` and no remote address. Logs in the
+  enriched format, the usual one on current systems, get the same rows as raw logs: the remote address is shown,
+  and a system call with no audit key and no suspicious command is Info, so it is not in the forensic timeline.
+  Account and program names that the audit system wrote as hex are shown as text, such as `(invalid user)`. A failed
   sign-in in an `aureport` table is **Medium** (T1110), like the same sign-in in the raw log, also for an
   account that does not exist (`(invalid user)`), and follows the same rule for its caller addresses. Other
   refused rows, such as a denied file open, have no password-guessing technique. For a raw audit log imported
