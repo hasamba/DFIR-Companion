@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Stacked SQL that changes the database** — a web request that stacks a statement changing the database structure is reported (closes #4159)
 - **Storage container name guessing** — one caller guessing many container names becomes one summary row (closes #4160)
 - **Secrets printed in a PowerShell transcript** — reported without their values, wherever they stand in the output (closes #4162, #4176, #4185, #4187)
-- **Stored command and decoded request on rows** — process rows show the stored command and web rows the decoded request (closes #4153)
+- **Stored command and decoded request on rows** — process rows show the stored command and web rows the decoded request; a password in that command is hidden from the AI (closes #4153)
 
 ### Fixed
 
@@ -72,7 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Readable Linux audit export** — `ausearch -i` output is imported with whole commands and times marked as local (closes #4237)
 - **Google Cloud callers behind one service account** — each federated identity, person or pipeline has its own row that names it, and the virtual machine summary names each identity behind the account (closes #4241, #4258, #4266)
 - **Passwords in commands** — the password in account, database, SSH, curl and PowerShell commands, and directly after a database client's short option, is hidden from the AI, as are passwords for share mapping, remote execution, scheduled tasks and archives (closes #4243, #4256, #4265)
-- **Falcon process rows** — a CrowdStrike Falcon process record joins the same process from Sysmon, Security 4688 or Chainsaw (closes #4248)
+- **Falcon process rows** — a CrowdStrike Falcon process record joins the same process from Sysmon, Security 4688 or Chainsaw, and starts from two disk volumes stay two rows (closes #4248)
+- **Collector's own activity** — text inside a PowerShell command or a process command line can no longer mark the row as the collector's own (part of #4260)
 - **Older PowerShell log** — command records show their command, are separate rows and are graded like script blocks (closes #4252)
 - **Account IDs in paths** — a user's whole account ID is masked in registry and Recycle Bin paths, and Entra account IDs are listed as indicators (closes #4253)
 
