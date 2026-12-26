@@ -30,23 +30,50 @@ export function decodeAuditHex(value: string): string {
 }
 
 const SHELL_EXE_RE = /^\/(?:usr\/)?bin\/(?:sh|dash|bash|run-parts)$/;
-const PERIOD = "(?:hourly|daily|weekly|monthly|yearly)";
-const RUN_PARTS = `(?:/usr)?(?:/bin/)?run-parts --report /etc/cron\\.${PERIOD}`;
+const FOLDER = "/etc/cron\\.(?:hourly|daily|weekly|monthly|yearly)";
+const JOB_NAME = "[\\w.-]+";
+const RUN_PARTS = `(?:/usr)?(?:/bin/)?run-parts (?:--report )?${FOLDER}`; // Red Hat has no --report
+const NICE_RUN_PARTS = `(?:(?:/usr)?/bin/)?nice ${RUN_PARTS}`; // Red Hat's anacron
 const SHELL = "(?:/usr)?(?:/bin/)?(?:sh|dash|bash)";
-// Whole commands only: cron's and anacron's own lines from the Debian crontab, and one job file.
+// Whole commands only: cron's and anacron's own lines from the system crontabs, the Red Hat run-parts
+// script at its own path, and one job file.
 const CRON_HOUSEKEEPING_RES = [
   new RegExp(`^(?:${SHELL} -c )?(?:cd / && )?${RUN_PARTS}$`),
+  new RegExp(`^${SHELL} -c ${NICE_RUN_PARTS}$`),
   new RegExp(
     `^(?:${SHELL} -c )?test -x /usr/sbin/anacron \\|\\| (?:\\( ?cd / && ${RUN_PARTS} ?\\)|\\{ cd / && ${RUN_PARTS} ?; \\})$`,
   ),
-  new RegExp(`^${SHELL} (?:-e )?/etc/cron\\.${PERIOD}/[\\w.-]+$`),
+  new RegExp(`^${SHELL} (?:/usr)?/bin/run-parts ${FOLDER}$`),
+  new RegExp(`^${SHELL} (?:-e )?${FOLDER}/${JOB_NAME}$`),
+];
+const NICE_EXE_RE = /^\/(?:usr\/)?bin\/nice$/;
+const NICE_RUN_PARTS_RE = new RegExp(`^${NICE_RUN_PARTS}$`);
+
+// The programs the Red Hat run-parts script starts for every job (#4184), with the whole text its
+// present and older versions give them. Each counts only when its own program is the one that ran.
+const RUN_PARTS_HELPERS: readonly { exe: RegExp; command: RegExp }[] = [
+  { exe: /^\/(?:usr\/)?bin\/basename$/, command: new RegExp(`^basename ${FOLDER}/${JOB_NAME}$`) },
+  {
+    exe: /^\/(?:usr\/)?bin\/logger$/,
+    command: new RegExp(
+      `^logger (?:-i )?-p cron\\.notice -t run-parts(?:(?:\\[\\d+\\])? \\(${FOLDER}\\)|\\(${FOLDER}\\)(?:\\[\\d+\\])?) (?:starting|finished) ${JOB_NAME}$`,
+    ),
+  },
+  { exe: /^\/(?:usr\/)?bin\/sed$/, command: new RegExp(`^sed 1i\\\\ ${FOLDER}/${JOB_NAME}:\\\\$`) },
+  {
+    exe: /^\/(?:usr\/)?bin\/g?awk$/, // awk is a link to gawk there
+    command: new RegExp(
+      `^awk -v progname=${FOLDER}/${JOB_NAME} progname \\{ print progname ":\\\\n" progname=""; \\} \\{ print; \\}$`,
+    ),
+  },
 ];
 
-/** True for cron running its own periodic folders: the whole command, by the system's own shell. */
+/** True for cron running its own periodic folders: the whole command, by the system's own programs. */
 export function isCronHousekeeping(exe: string, commandLine: string): boolean {
-  if (exe && !SHELL_EXE_RE.test(exe)) return false;
   const command = commandLine.replace(/\s+/g, " ").trim();
-  return CRON_HOUSEKEEPING_RES.some((re) => re.test(command));
+  if (!exe || SHELL_EXE_RE.test(exe)) return CRON_HOUSEKEEPING_RES.some((re) => re.test(command));
+  if (NICE_EXE_RE.test(exe)) return NICE_RUN_PARTS_RE.test(command);
+  return RUN_PARTS_HELPERS.some((helper) => helper.exe.test(exe) && helper.command.test(command));
 }
 
 /**
@@ -98,7 +125,8 @@ export function calmAuditType(
 
 const ANY = /\b\d{3,}\b/g;
 const PROC_PID_RE = /(?<=\/proc\/)\d{3,}\b/g;
-const TAG_PID_RE = /(?<=[A-Za-z]\[)\d{3,}(?=\])/g; // run-parts[4410]
+// run-parts[4410], and the older run-parts(/etc/cron.daily)[4410]
+const TAG_PID_RE = /(?<=(?:[A-Za-z]|run-parts\(\/etc\/cron\.[a-z]+\))\[)\d{3,}(?=\])/g;
 const LONG_PID_OPTION_RE = /(?<=--pid[ =])\d{3,}\b/g; // tail --pid=4410
 const ANSIBLE_FOLDER_RE = /ansible-tmp-[\d.-]+/g;
 // Epoch time in seconds or milliseconds, but not an address written as one number in a URL.

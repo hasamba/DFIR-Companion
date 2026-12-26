@@ -142,3 +142,113 @@ describe("port-test fold", () => {
     expect(folded[0].description).not.toMatch(/\n|\[attacker/);
   });
 });
+
+// #4184: a script that checks a few services at a steady pace is not a port scan.
+describe("steady service checks", () => {
+  const nc = (host: string, port: number): string[] => ["nc", "-z", host, String(port)];
+  const SERVICES = [
+    ["192.0.2.7", 5432],
+    ["192.0.2.7", 6379],
+    ["db.example.com", 443],
+  ] as const;
+  type Command = (host: string, port: number) => string[];
+  /** `rounds` rounds, one test for each service in every round. */
+  const check = (
+    rounds: number,
+    every: number,
+    {
+      command = nc,
+      services = SERVICES as readonly (readonly [string, number])[],
+    }: {
+      command?: Command;
+      services?: readonly (readonly [string, number])[];
+    } = {},
+  ): string[] =>
+    Array.from({ length: rounds }, (_, r) =>
+      services.map(([host, port]) => exec(command(host, port), r * every)),
+    ).flat();
+  const isScan = (e: { mitreTechniques: string[] }): boolean => e.mitreTechniques.includes("T1046");
+
+  it("keeps one Low counted row for each service checked every minute", () => {
+    const events = parse(check(120, 60));
+    expect(events).toHaveLength(3);
+    for (const [host, port] of SERVICES)
+      expect(events.find((e) => e.description.includes(`cmd=nc -z ${host} ${port}`))).toMatchObject({
+        severity: "Low",
+        count: 120,
+        timestamp: "2026-03-01T10:00:00.000Z",
+        endTimestamp: "2026-03-01T11:59:00.000Z",
+      });
+    expect(events.some(isScan)).toBe(false);
+  });
+
+  it.each([
+    ["every 2 seconds for an hour", 1800, 2],
+    ["every 15 minutes for 5 hours", 20, 900],
+  ])("reports no port tests for a check %s", (_name, rounds, every) => {
+    const events = parse(check(rounds, every));
+    expect(events).toHaveLength(3);
+    expect(events.some(isScan)).toBe(false);
+  });
+
+  it("counts a test that writes two records as one round", () => {
+    const wrapped = check(60, 60).flatMap((line, i) => [
+      exec(["timeout", "2", ...nc(SERVICES[i % 3][0], SERVICES[i % 3][1])], Math.floor(i / 3) * 60),
+      line,
+    ]);
+    const events = parse(wrapped);
+    expect(events).toHaveLength(6);
+    expect(events.every((e) => e.severity === "Low" && e.count === 60)).toBe(true);
+  });
+
+  it("allows a pause and a few late rounds", () => {
+    const starts = Array.from({ length: 60 }, (_, r) => r * 60 + (r >= 30 ? 1800 : 0) + (r === 40 ? 25 : 0));
+    const events = parse(starts.flatMap((at) => SERVICES.map(([h, p]) => exec(nc(h, p), at))));
+    expect(events).toHaveLength(3);
+    expect(events.some(isScan)).toBe(false);
+  });
+
+  it("grades a /dev/tcp check as it grades one service", () => {
+    const alone = parse(check(60, 60, { command: tcp, services: [["192.0.2.9", 5432]] }));
+    expect(alone).toHaveLength(1);
+    const events = parse(check(60, 60, { command: tcp }));
+    expect(events).toHaveLength(3);
+    for (const e of events) {
+      expect(e).toMatchObject({ severity: alone[0].severity, count: 60 });
+      expect(e.mitreTechniques).toEqual(alone[0].mitreTechniques);
+    }
+  });
+
+  it("reports a scan by the same account with the scan's own times and count", () => {
+    const scan = Array.from({ length: 40 }, (_, i) => exec(nc("192.0.2.50", 1000 + i), 3600 + i));
+    const events = parse([...check(120, 60), ...scan]);
+    expect(events).toHaveLength(4);
+    const found = events.filter(isScan);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({
+      severity: "Medium",
+      count: 40,
+      timestamp: "2026-03-01T11:00:00.000Z",
+      endTimestamp: "2026-03-01T11:00:39.000Z",
+    });
+    expect(found[0].description).toContain("40 ports on 1 address ");
+  });
+
+  const SIX = Array.from({ length: 6 }, (_, i) => [`192.0.2.${20 + i}`, 443] as const);
+  // Each case misses one limit only, and every pause is under ten minutes.
+  it.each([
+    ["it lasts 29 minutes", check(30, 60)],
+    ["it has 9 rounds", check(9, 300)],
+    [
+      "its times are irregular",
+      Array.from({ length: 60 }, (_, r) => r * 60 + (r % 2) * 30).flatMap((at) =>
+        SERVICES.map(([h, p]) => exec(nc(h, p), at)),
+      ),
+    ],
+    ["it goes to 6 services", check(60, 60, { services: SIX })],
+  ])("still reports port tests when %s", (_name, lines) => {
+    const events = parse(lines);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ severity: "Medium", mitreTechniques: ["T1046"], count: lines.length });
+  });
+});

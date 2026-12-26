@@ -489,7 +489,8 @@ lines. Import the file as it is; each record is read by its own reader.
 - **Proxy and firewall records** (a record with both a source and a destination address): the row keeps the
   client, the destination address, the port and the requested name, and rows that differ in one of them
   stay apart. The row states the answer only when the log gives it.
-- **Ordinary system work is Low** in every audit source: cron running its own hourly or daily folders,
+- **Ordinary system work is Low** in every audit source: cron running its own hourly or daily folders
+  (the Debian and the Red Hat form, with the small programs the Red Hat script starts for each job),
   `systemctl start` without `enable`, a loaded AppArmor profile, and a container's own network interface.
 
 Many port tests by one account become one row; see

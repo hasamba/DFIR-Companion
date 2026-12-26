@@ -256,6 +256,24 @@ describe("Elastic auditd documents", () => {
     expect(r.events[0]).toMatchObject({ severity: "Medium", count: 4, mitreTechniques: ["T1046"] });
     expect(r.dropped).toBe(0);
   });
+
+  it("keeps a steady service check out of the port tests (#4184)", () => {
+    const docs = Array.from({ length: 40 }, (_, round) =>
+      [5432, 6379].flatMap((port, i) =>
+        execDocs({
+          seq: 1000 + round * 2 + i,
+          ms: round * 60_000,
+          args: ["nc", "-z", "192.0.2.7", `${port}`],
+        }),
+      ),
+    ).flat();
+    const { events } = parseSiemUpload(ndjson(docs));
+    expect(events).toHaveLength(2);
+    for (const e of events) {
+      expect(e).toMatchObject({ severity: "Low", count: 40 });
+      expect(e.mitreTechniques).not.toContain("T1046");
+    }
+  });
 });
 
 describe("Elastic proxy documents", () => {

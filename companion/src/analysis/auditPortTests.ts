@@ -8,7 +8,8 @@
 // ledger's provenance. It must run before the aggregation, and so before the row limit.
 //
 // Only a whole command that does nothing else counts. A reverse shell, a socket the script then reads,
-// a loop and anything with a second command keep their own rows and grades.
+// a loop and anything with a second command keep their own rows and grades. So does a script that checks
+// a few services at a steady pace (#4184); that is read over the whole import, not over one session.
 
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
@@ -17,6 +18,15 @@ import type { MappedEvent } from "./siemImport.js";
 
 export const PORT_TESTS_MIN = 3;
 export const PORT_TEST_GAP_MS = 10 * 60_000;
+
+// A service check (#4184): a few targets, each tried again and again at a steady pace.
+const CHECK_TARGETS_MAX = 5; // more is a sweep that repeats
+const CHECK_ROUNDS_MIN = 10;
+const CHECK_SPAN_MIN_MS = 30 * 60_000;
+const CHECK_ROUND_MS = 1000; // `timeout` and the shell it starts each write a record for one test
+const CHECK_STEADY_SHARE = 0.9; // of the pauses, so that a restart or a few late rounds are allowed
+const CHECK_PAUSE_TOLERANCE = 0.2; // of the middle pause
+const CHECK_PAUSE_TOLERANCE_MIN_MS = 1000;
 
 const DESCRIPTION_MAX = 600;
 const NAME_SHOWN_MAX = 80;
@@ -150,6 +160,38 @@ function asMember({ row }: Test, summary: Summary): MappedEvent {
   };
 }
 
+/** True when the tests of one target repeat for a long time with nearly equal pauses. */
+function isSteady(tests: readonly Test[]): boolean {
+  if (tests.length < CHECK_ROUNDS_MIN) return false;
+  const rounds: number[] = [];
+  for (const time of tests.map((t) => t.time).sort((a, b) => a - b))
+    if (!rounds.length || time - rounds[rounds.length - 1] >= CHECK_ROUND_MS) rounds.push(time);
+  if (rounds.length < CHECK_ROUNDS_MIN || rounds[rounds.length - 1] - rounds[0] < CHECK_SPAN_MIN_MS)
+    return false;
+  const pauses = rounds.slice(1).map((time, i) => time - rounds[i]);
+  const middle = [...pauses].sort((a, b) => a - b)[Math.floor(pauses.length / 2)];
+  const tolerance = Math.max(CHECK_PAUSE_TOLERANCE_MIN_MS, middle * CHECK_PAUSE_TOLERANCE);
+  const steady = pauses.filter((pause) => Math.abs(pause - middle) <= tolerance).length;
+  return steady >= pauses.length * CHECK_STEADY_SHARE;
+}
+
+/**
+ * The tests of one account and machine without its service checks. A check keeps its own rows, one
+ * counted row for each command, and a scan by the same account keeps its own times.
+ */
+function withoutServiceChecks(tests: readonly Test[]): readonly Test[] {
+  const byTarget = new Map<string, Test[]>();
+  const keyOf = (t: Test): string => `${t.host} ${t.port}`;
+  for (const t of tests) {
+    const same = byTarget.get(keyOf(t));
+    if (same) same.push(t);
+    else byTarget.set(keyOf(t), [t]);
+  }
+  const checked = new Set([...byTarget].filter(([, same]) => isSteady(same)).map(([key]) => key));
+  if (checked.size === 0 || checked.size > CHECK_TARGETS_MAX) return tests;
+  return tests.filter((t) => !checked.has(keyOf(t)));
+}
+
 /** The tests of one account and machine, split where ten minutes pass without one. */
 function sessions(tests: readonly Test[]): Test[][] {
   const out: Test[][] = [];
@@ -183,7 +225,7 @@ export function foldPortTests(rows: readonly MappedEvent[]): MappedEvent[] {
   });
   const out = [...rows];
   for (const tests of groups.values())
-    for (const session of sessions(tests)) {
+    for (const session of sessions(withoutServiceChecks(tests))) {
       if (session.length < PORT_TESTS_MIN || !triesSeveral(session)) continue;
       const summary = summaryOf(session);
       for (const t of session) out[t.index] = asMember(t, summary);
