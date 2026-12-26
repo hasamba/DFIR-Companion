@@ -300,13 +300,55 @@ export function scriptTextOf(e: Pick<ForensicEvent, "description" | "message">):
   return message ? `${description}\n${message}` : description;
 }
 
+// #4280: what stands after a command in the row text is not part of it. The 800 row writes its details
+// in the next field, and a row with a host ends in ` @ host` and whole bracket notes. Only those two
+// places are read as separators: a command can hold ` - Payload=` or ` @ ` itself.
+// The row text and the message are two texts, and the engine writes its own words around a command in
+// a message: a line after a script block, and a full stop after the command line of an 800 record.
+const ENGINE_TRAILER = /\r?\n(?=ScriptBlock ID: )|\. ?(?=(?:\r?\n){1,2}Context Information:)/g;
+const HOST_TAIL = /\s@ [^\s@]+(?: \[[^[\]]*\])*$/;
+const DETAILS_FIELD = / - Payload=(?=(?:CommandInvocation|ParameterBinding)\()/g;
+// The details name each cmdlet on its own: `CommandInvocation(Get-ADTrust): "Get-ADTrust"`, and ahead
+// of a parameter `ParameterBinding(Get-ADTrust): name=…`, whose value stays in the text.
+const INVOCATION_NAME =
+  /(?:CommandInvocation|ParameterBinding)\([\w.\\-]*…?(?:\)(?::[ \t]*(?:"[^"\r\n]{0,120}"?)?)?)?/g;
+
+/** Whether `full` already reads the command an invocation name stands for, with its arguments. */
+function states(full: ScriptCommandMatch, name: ScriptCommandMatch): boolean {
+  const [long, short] = [full.command.toLowerCase(), name.command.toLowerCase()];
+  return (
+    (long === short || long.startsWith(`${short} `)) &&
+    name.techniques.every((t) => full.techniques.includes(t))
+  );
+}
+
+/**
+ * The row's commands, each without the text that follows it. An invocation name is read apart, and
+ * counts only when the rest of the row does not state that command: the 4104 record of the same
+ * script has no such list, and a bare name beside the full command would tell the two records apart.
+ */
+function rowCommands(e: ForensicEvent): ScriptCommandMatch[] {
+  const description = e.asset ? (e.description ?? "").replace(HOST_TAIL, "") : e.description;
+  const names: string[] = [];
+  const message = (e.message ?? "").slice(0, TEXT_SCAN);
+  const text = `${description ?? ""}\n;\n${message.replace(ENGINE_TRAILER, "\n;\n")}`
+    .replace(DETAILS_FIELD, " ; ")
+    .replace(INVOCATION_NAME, (name) => {
+      names.push(name);
+      return " ; ";
+    });
+  const facts = scriptCommandMatches(text);
+  const named = scriptCommandMatches(names.join("\n")).filter((n) => !facts.some((f) => states(f, n)));
+  return [...facts, ...named];
+}
+
 /**
  * The commands a row's script text names — [] for a row that is not a script record, one the case's
  * own collector ran, or one that names nothing.
  */
 export function scriptCommandFacts(e: ForensicEvent): ScriptCommandMatch[] {
   if (isCollectorRow(e) || !isScriptRecord(e)) return [];
-  return scriptCommandMatches(scriptTextOf(e));
+  return rowCommands(e);
 }
 
 /**
