@@ -66,11 +66,13 @@ export interface PromptEntities {
  * strips it before the provider sees the request. `beforeSend` rides the same way: it runs after
  * masking and Presidio, immediately before the send, and a throw stops the send. `maskRows` are rows the
  * prompt holds that are not in the state (raw rows): the masker reads them, and nothing else does (#4277).
+ * `maskKeyLines` are key lines the caller read from the whole text the prompt was cut from (#4284).
  */
 export type GatedAnalyzeRequest = AnalyzeRequest & {
   promptEntities?: PromptEntities;
   beforeSend?: () => Promise<void>;
   maskRows?: readonly ForensicEvent[];
+  maskKeyLines?: readonly string[];
 };
 
 const byLenDesc = (a: string, b: string): number => b.length - a.length || a.localeCompare(b);
@@ -161,6 +163,7 @@ export async function caseMasker(
   seed?: readonly AnonPair[], // Watson D6: an earlier send's pairs, so its tokens keep their meaning
   identity?: readonly AnonPair[], // #2657: the case's saved map, as read under its lock by a send
   maskRows: readonly ForensicEvent[] = [], // #4277: read for key lines only, never put in a prompt
+  maskKeyLines: readonly string[] = [], // #4284: textKeyLines of the texts behind the prompt
 ): Promise<CaseMasker> {
   const control = ctx.opts.anonStore ? await ctx.opts.anonStore.load(caseId) : null;
   const policy = toAnonPolicy(control);
@@ -172,8 +175,9 @@ export async function caseMasker(
   const saved = identity ?? (ctx.opts.anonMapStore ? (await ctx.opts.anonMapStore.load(caseId)).pairs : []);
   const base = createAnonymizer(policy, known, seed, saved);
   // #4277: a key printed one row per line has no BEGIN line beside its body lines in a prompt, so the
-  // rows say which text is a key line. Hidden one way, before the anonymizer's own passes.
-  const hide = policy.redactSecrets ? keyRowMasker([...state.forensicTimeline, ...maskRows]) : null;
+  // rows (or the whole source text) say which text is a key line. Hidden one way, before the anonymizer.
+  const rows = [...state.forensicTimeline, ...maskRows];
+  const hide = policy.redactSecrets ? keyRowMasker(rows, maskKeyLines) : null;
   const anon: Anonymizer = hide ? { ...base, apply: (t) => base.apply(hide(t)) } : base;
   return { control, policy, known, anon, mask: (t) => anon.apply(t) };
 }
@@ -183,13 +187,16 @@ export async function maskRequest(
   ctx: ProviderCallContext,
   caseId: string,
   state: InvestigationState,
-  req: Pick<GatedAnalyzeRequest, "userPrompt" | "promptEntities" | "cachePrefix" | "maskRows"> & {
+  req: Pick<
+    GatedAnalyzeRequest,
+    "userPrompt" | "promptEntities" | "cachePrefix" | "maskRows" | "maskKeyLines"
+  > & {
     anonSeed?: readonly AnonPair[];
     anonIdentity?: readonly AnonPair[];
   },
 ): Promise<MaskedRequest> {
-  const { promptEntities, anonSeed, anonIdentity, maskRows } = req;
-  const m = await caseMasker(ctx, caseId, state, promptEntities, anonSeed, anonIdentity, maskRows);
+  const { promptEntities: extra, anonSeed, anonIdentity, maskRows, maskKeyLines } = req;
+  const m = await caseMasker(ctx, caseId, state, extra, anonSeed, anonIdentity, maskRows, maskKeyLines);
   const { control, policy, known, anon, mask } = m;
   // The AI-field markers (aiSpan.ts) come out first, whatever happens next: nothing is sent with them.
   const segments = splitAiSpans(req.userPrompt);

@@ -1,6 +1,7 @@
 // A private key printed to a log is one row per line, and no body row holds the BEGIN line that the
-// masking knows a key by (#4277). The rows of a case give that context: these functions collect the key
-// lines from the rows and hide them in text on its way to the AI. Stored rows are never changed. Pure.
+// masking knows a key by (#4277). The rows of a case give that context, and so does the whole text of a
+// file or a paste (#4284): these functions collect the key lines from them and hide them in text on its
+// way to the AI. Stored rows and texts are never changed. Pure.
 
 import { KEY_BEGIN, PUTTY_KEY_BEGIN, SECRET_PLACEHOLDER } from "./anonSecrets.js";
 import type { ForensicEvent } from "./stateTypes.js";
@@ -144,9 +145,78 @@ function hideGlued(run: string, values: ReadonlySet<string>): string {
   return out + run.slice(copied);
 }
 
-/** Hides the key lines of these rows in a text. null when the rows hold none. */
-export function keyRowMasker(events: readonly ForensicEvent[]): ((text: string) => string) | null {
-  const values = new Set(keyRowValues(events));
+/** A key in a text ends after this many lines that hold no full key line. */
+const GAP_MAX = 50;
+/** The shorter last line of a key follows its last full line closely. */
+const SHORT_GAP = 5;
+/** What may follow the last line of a key that ends its own line: a closing quote, bracket or comma. */
+const CLOSERS = /^["'}\],;\s]*$/;
+/** A certificate or a public key starts: the private key in front of it is over. */
+const OTHER_BEGIN = /-{4,5} ?BEGIN /;
+
+/** The key being read from a text. */
+interface OpenKey {
+  readonly widths: Set<number>;
+  /** Lines since the last full key line. */
+  gap: number;
+  /** What the last full line holds after its key run: the other columns of a CSV row stay the same. */
+  after: string;
+  /** Runs that are the last line only if the END line comes next. */
+  pending: string[];
+}
+
+const newKey = (): OpenKey => ({ widths: new Set(), gap: 0, after: "", pending: [] });
+
+/** Adds the key lines of one line of an open key to `values`. */
+function readKeyLine(body: string, key: OpenKey, values: Set<string>): void {
+  const short: string[] = [];
+  let full = false;
+  key.gap++;
+  for (const match of body.matchAll(RUN)) {
+    const run = match[0];
+    const after = body.slice(match.index + run.length).trimEnd();
+    if (FULL_WIDTHS.includes(run.length) && looksRandom(run)) {
+      values.add(run);
+      key.widths.add(run.length);
+      key.gap = 0;
+      key.after = after;
+      full = true;
+    } else if (isShortLine(run, key.widths)) {
+      short.push(run);
+      if (key.gap <= SHORT_GAP && (after === key.after || CLOSERS.test(after))) values.add(run);
+    }
+  }
+  if (full || short.length) key.pending = short;
+}
+
+/**
+ * The key lines of a whole text, by position: the lines after a key's BEGIN line, up to its END line,
+ * the next BEGIN line, or a long run of lines with no key line. No BEGIN line, no key lines.
+ */
+export function textKeyLines(text: string): string[] {
+  if (!HINT.test(text)) return [];
+  const values = new Set<string>();
+  let key: OpenKey | null = null;
+  for (const line of text.split("\n")) {
+    const begin = HINT.test(line) ? BEGIN.exec(line) : null;
+    if (begin) key = newKey();
+    else if (OTHER_BEGIN.test(line)) key = null;
+    if (!key) continue;
+    const rest = begin ? line.slice(begin.index + begin[0].length) : line;
+    const end = HOLDS_END.exec(rest);
+    readKeyLine(end ? rest.slice(0, end.index) : rest, key, values);
+    if (end) for (const run of key.pending) values.add(run);
+    if (end || key.gap > GAP_MAX) key = null;
+  }
+  return [...values];
+}
+
+/** Hides the key lines of these rows, and these lines, in a text. null when there are none. */
+export function keyRowMasker(
+  events: readonly ForensicEvent[],
+  lines: readonly string[] = [],
+): ((text: string) => string) | null {
+  const values = new Set([...keyRowValues(events), ...lines]);
   if (!values.size) return null;
   return (text) =>
     text.replace(RUN, (run) => {

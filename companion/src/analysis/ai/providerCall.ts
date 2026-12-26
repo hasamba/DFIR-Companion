@@ -447,6 +447,7 @@ async function prepareCall(
     beforeSend: _check,
     cachePrefix: _clear,
     maskRows: _rows,
+    maskKeyLines: _lines,
     ...req
   } = gated;
   ctx.log.debug(

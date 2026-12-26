@@ -1,5 +1,6 @@
 import { readSiemLimits, siemConfigured } from "../../siemSearch.js";
 import type { AIProvider } from "../../../providers/provider.js";
+import { textKeyLines } from "../../keyRows.js";
 import type { InvestigationState } from "../../stateTypes.js";
 import { callAiJson } from "../aiContext.js";
 import { getWatsonPrompt } from "../prompts/index.js";
@@ -72,7 +73,13 @@ export async function headExcerpt(
   const text = await readPasteText(ctx.cases, caseId, paste);
   const head = pasteHead(text);
   const shownLines = head ? head.split("\n").length : 0;
-  return { pasteId: paste.id, filename: paste.filename, text: head, truncated: shownLines < paste.lines };
+  return {
+    pasteId: paste.id,
+    filename: paste.filename,
+    text: head,
+    truncated: shownLines < paste.lines,
+    keyLines: textKeyLines(text), // #4284: from the whole paste, the head can cut the BEGIN or END line
+  };
 }
 
 /** A search's excerpt, plus its honest counts: every matching line, and the ones written to `text`. */
@@ -100,18 +107,21 @@ export async function searchExcerpt(
       filename: WATSON_HISTORY_NAME,
       text: found.excerpt || none,
       truncated: found.truncated || history.truncated,
+      keyLines: history.sources.flatMap(textKeyLines),
       matchedLines: found.matchedLines,
       emittedMatchLines: found.emittedMatchLines,
     };
   }
   const target = chat.pastes.find((p) => p.id === search.pasteId);
   if (!target) return undefined;
-  const found = searchPaste(await readPasteText(ctx.cases, caseId, target), search.terms);
+  const whole = await readPasteText(ctx.cases, caseId, target);
+  const found = searchPaste(whole, search.terms);
   return {
     pasteId: target.id,
     filename: target.filename,
     text: found.excerpt || none,
     truncated: found.truncated,
+    keyLines: textKeyLines(whole),
     matchedLines: found.matchedLines,
     emittedMatchLines: found.emittedMatchLines,
   };
@@ -194,6 +204,17 @@ const maskNames = (input: WatsonPromptInput) =>
     excerptRoster(input.pasteExcerpt?.text),
   );
 
+/**
+ * The key lines of what the analyst pasted (#4284), from the unclipped texts: the message being
+ * answered, the earlier turns and the whole paste behind an excerpt. The prompt clips all of them.
+ */
+export const watsonKeyLines = (
+  input: Pick<WatsonPromptInput, "analystText" | "chat" | "pasteExcerpt">,
+): string[] => [
+  ...[input.analystText, ...input.chat.turns.map((t) => t.text)].flatMap(textKeyLines),
+  ...(input.pasteExcerpt?.keyLines ?? []),
+];
+
 /** One Watson model call: the user prompt and its entities, through callAiJson (anonymizer, Presidio). */
 export function callWatson(
   ctx: WatsonRoundContext,
@@ -216,6 +237,7 @@ export function callWatson(
     {
       promptEntities: promptEntities(prompt, [...veloHostNames(input), ...roster.hosts], roster.users),
       cachePrefix: watsonCachePrefix(input), // #2658: the timeline block, cached between calls
+      maskKeyLines: watsonKeyLines(input),
       beforeSend: () => assertCanContinue(ctx, caseId),
       ...(ctx.signal ? { signal: ctx.signal } : {}),
     },

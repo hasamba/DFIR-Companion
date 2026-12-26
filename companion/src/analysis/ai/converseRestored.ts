@@ -50,6 +50,8 @@ import { captureIfSafetyStop } from "./safetyStopCapture.js";
 
 export interface GatedConverseRequest extends ConverseRequest {
   promptEntities?: PromptEntities;
+  /** Key lines of the texts behind the send (#4284): hidden in the prompt and the transcript. */
+  maskKeyLines?: readonly string[];
   /** Runs after the send is prepared, right before it goes: a throw stops it (F4: AI off, case closed). */
   beforeSend?: () => Promise<void>;
 }
@@ -106,12 +108,14 @@ async function prepareSend(
   // The per-call entities hold real values: they stop here and never reach the provider.
   // The caller's cache prefix never leaves here (#2658): only maskRequest's verified one — masked when
   // anonymization is on, the clear one only when it is off (#2675).
-  const { promptEntities, withhold: _ignored, beforeSend: _check, cachePrefix: clearPrefix, ...base } = gated;
+  const { withhold: _ignored, beforeSend: _check, cachePrefix: clearPrefix, ...held } = gated;
+  const { promptEntities, maskKeyLines, ...base } = held;
   // The prompt AND the transcript are masked under the masking-map lock: both can mint tokens (#2657).
   const { m, transcript } = await withSendMasking(ctx, caseId, async (identity) => {
     const masked = await maskRequest(ctx, caseId, state, {
       userPrompt: gated.userPrompt,
       promptEntities,
+      maskKeyLines,
       anonSeed: seed,
       anonIdentity: identity,
       ...(clearPrefix ? { cachePrefix: clearPrefix } : {}),
@@ -155,8 +159,8 @@ export async function converseRestored(
   const req = { ...input, systemPrompt: withEvidenceRule(input.systemPrompt) };
   // "Preview what the AI will see": the first request's prompt, through the same masking; no send.
   if (activeAiPreview()) {
-    const { systemPrompt, userPrompt, promptEntities } = req;
-    const preview = { systemPrompt, userPrompt, images: [], promptEntities };
+    const { systemPrompt, userPrompt, promptEntities, maskKeyLines } = req;
+    const preview = { systemPrompt, userPrompt, images: [], promptEntities, maskKeyLines };
     return previewCall(ctx, caseId, state, provider, preview, label, () => false);
   }
   const converse = provider.converse?.bind(provider);
