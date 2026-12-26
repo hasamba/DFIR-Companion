@@ -169,6 +169,32 @@ describe("parseJournald — journalctl -o json", () => {
     expect(events[1].description).toContain(b);
   });
 
+  // #4239
+  it.each([
+    ["useradd", "High", (a: string) => `new user: name=${a}, UID=1001, GID=1001, home=/home/${a}`],
+    ["sudo", "Medium", (a: string) => `${a} : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/usr/bin/id`],
+    ["sshd", "Medium", (a: string) => `Connection closed by invalid user ${a} 203.0.113.9 port 4 [preauth]`],
+  ])("gives %s lines of two numbered accounts two %s rows", (ident, severity, message) => {
+    const names = ["svc-01", "svc-02", "svc-01"];
+    const { events } = parseJournald(ndjson(...names.map((a, i) => entry(ident, message(a), "web01", i))));
+    expect(events.map((e) => [e.severity, e.count ?? 1])).toEqual([
+      [severity, 2],
+      [severity, 1],
+    ]);
+    expect(events[0].description).toContain("svc-01");
+    expect(events[1].description).toContain("svc-02");
+  });
+
+  it("puts the number of sudo accounts in the place of the account (#4239)", () => {
+    const sudo = (_: unknown, i: number) =>
+      entry("sudo", `svc-${i} : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/usr/bin/id`, "web01", i);
+    const { events } = parseJournald(ndjson(...Array.from({ length: 12 }, sudo)));
+    expect(events.map((e) => e.description)).toEqual([
+      "journald [sudo]: 12 different accounts (svc-0, svc-1, svc-2, svc-3, svc-4, +7 more) : TTY=pts/0 ; " +
+        "PWD=/ ; USER=root ; COMMAND=/usr/bin/id @ web01",
+    ]);
+  });
+
   it("puts the number of accounts in the text of whichever entry the row shows (#4223)", () => {
     const failed = (i: number) =>
       entry("sshd", `Failed password for svc-${i} from 203.0.113.9 port 4 ssh2`, "web01", i);

@@ -180,8 +180,9 @@ function mapEntry(rec: Row, iocSink: Map<string, SiemIoc>): SignInRow | null {
   if (host) description += ` @ ${host}`;
   description = description.slice(0, 600);
 
-  // Numbers change from line to line, but not the caller and the account of a sign-in (#4204, #4223,
-  // signInCallerRows.ts) nor the machine: web-01 and web-02 are two machines.
+  // Numbers change from line to line, but not the caller and the account of a sign-in, nor the account of
+  // a line about local accounts (#4204, #4223, #4239, signInCallerRows.ts), nor the machine: web-01 and
+  // web-02 are two machines.
   const signIn = signInNames(ident, message);
   const template = `${ident}|${signIn?.keyText ?? message}`
     .toLowerCase()

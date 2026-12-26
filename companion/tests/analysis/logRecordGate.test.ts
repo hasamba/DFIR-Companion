@@ -161,6 +161,16 @@ describe("syslog sign-ins kept apart by address (#4204)", () => {
     expect(events[0].description).toContain("ops3");
   });
 
+  it("the same new accounts again add nothing (#4239)", async () => {
+    const created = (name: string, minute: number) =>
+      syslogFail(10, minute).replace(/sshd.*/, `useradd 900 - - new user: name=${name}, UID=1001, GID=1001`);
+    const file = [created("ops1", 0), created("ops2", 1)].join("\n");
+    const a = fakeLedger();
+    expect((await parseSyslogProgress(file, { recordLedger: a.ledger })).events).toHaveLength(2);
+    const again = await parseSyslogProgress(file, { recordLedger: fakeLedger(a.keys()).ledger });
+    expect(again.events).toEqual([]);
+  });
+
   it("a conflicting record stays a row of its own", async () => {
     let n = 0;
     const { ledger } = fakeLedger(new Set(), () => (n++ === 0 ? "conflict" : "new"));

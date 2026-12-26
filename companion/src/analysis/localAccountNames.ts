@@ -1,0 +1,132 @@
+// What a log line about local accounts names: a new account or group, a changed password, a `sudo` or
+// `su` command (#4239). The importers' keys ignore the numbers of a message, so two new accounts `svc-01`
+// and `svc-02` were one row that named the first. signInCallerRows.ts keeps the rows apart by these names.
+//
+// A line is read only when a name in it has a number: the message itself keeps all other names apart.
+// The command of `sudo` is free text, so nothing after its start is read. Names are bounded, which also
+// keeps the patterns linear on a hostile line.
+
+/** A name with the text of the message before it, which finds its place in the row's description. */
+export interface NameInText {
+  text: string;
+  before: string;
+}
+
+/** What the names of a counted row are. */
+export type NameWord = "accounts" | "groups";
+
+export interface LocalAccountNames {
+  /** The name that a counted row counts. */
+  account: NameInText;
+  /** The other account or the group of the line, which keeps rows apart but is not counted. */
+  other?: string;
+  word: NameWord;
+}
+
+/** The part of the body from `start` to `end`, or undefined when it is empty. */
+export const nameAt = (body: string, start: number, end: number): NameInText | undefined => {
+  const text = body.slice(start, end).trim();
+  return text ? { text, before: body.slice(0, start) } : undefined;
+};
+
+/** The names of a line: who it is about, the account that one acts as, and the group. */
+interface LineNames {
+  who?: NameInText;
+  target?: NameInText;
+  group?: string;
+}
+
+interface LineForm {
+  program: RegExp;
+  word?: NameWord;
+  read: (body: string) => LineNames | null;
+}
+
+type NamePart = "who" | "target" | "group";
+
+/** A reader for one pattern whose named groups are the parts of LineNames; it needs the `d` flag. */
+const byPattern =
+  (pattern: RegExp) =>
+  (body: string): LineNames | null => {
+    const at = pattern.exec(body)?.indices?.groups as Partial<Record<NamePart, [number, number]>> | undefined;
+    if (!at) return null;
+    const part = (name: NamePart): NameInText | undefined => at[name] && nameAt(body, ...at[name]);
+    return { who: part("who"), target: part("target"), group: part("group")?.text };
+  };
+
+const SUDO_WHO_RE = /^\s*(\S.{0,255}?) : /;
+const SUDO_FREE_TEXT_RE = / [;:] (?:ENV|COMMAND)=/; // from here the user of `sudo` writes the text
+const SUDO_TARGET_MARK = " USER=";
+
+/** `svc-01 : TTY=pts/0 ; PWD=/srv ; USER=root ; COMMAND=/usr/bin/id` */
+function sudoNames(body: string): LineNames | null {
+  const fieldsEnd = body.search(SUDO_FREE_TEXT_RE);
+  const who = SUDO_WHO_RE.exec(body);
+  if (fieldsEnd < 0 || !who) return null;
+  const whoEnd = who[0].length - " : ".length;
+  if (whoEnd > fieldsEnd) return null;
+  const fields = body.slice(0, fieldsEnd);
+  const mark = fields.lastIndexOf(SUDO_TARGET_MARK); // the working folder stands before the real one
+  const start = mark + SUDO_TARGET_MARK.length;
+  const end = fields.indexOf(" ;", start);
+  return {
+    who: nameAt(body, whoEnd - who[1].length, whoEnd),
+    target: mark < 0 ? undefined : nameAt(body, start, end < 0 ? fieldsEnd : end),
+  };
+}
+
+const SUDO_RE = /^sudo$/i;
+const SU_RE = /^su(?:-l)?$/i;
+const ACCOUNT_TOOL_RE =
+  /^(?:useradd|adduser|newusers|usermod|userdel|deluser|groupadd|addgroup|groupmod|groupdel|delgroup|groupmems|gpasswd|passwd|chpasswd)$/i;
+const ANY_RE = /^/;
+
+const LINE_FORMS: readonly LineForm[] = [
+  { program: SUDO_RE, read: sudoNames },
+  { program: ACCOUNT_TOOL_RE, read: byPattern(/^new user: name=(?<who>[^,]{1,256})(?:,|$)/di) },
+  {
+    program: ACCOUNT_TOOL_RE,
+    word: "groups",
+    read: byPattern(/^(?:new group|group added to \S{1,256}): name=(?<who>[^,]{1,256})(?:,|$)/di),
+  },
+  {
+    program: ACCOUNT_TOOL_RE,
+    read: byPattern(
+      /^(?:add|delete) '(?<who>[^']{1,256})' (?:to|from) (?:shadow )?group '(?<group>[^']{1,256})'/di,
+    ),
+  },
+  {
+    program: ACCOUNT_TOOL_RE,
+    read: byPattern(/^(?:change|delete|lock|unlock) user '(?<who>[^']{1,256})'/di),
+  },
+  { program: ANY_RE, read: byPattern(/^pam_[^\s()]+\([^()]*\): password changed for (?<who>.{1,256})$/di) },
+  {
+    program: ANY_RE,
+    read: byPattern(
+      /^pam_[^\s()]+\([^()]*\): session opened for user (?<target>[^()]{1,256}?)(?:\(uid=\d+\))? by (?<who>[^()]{1,256})\(uid=\d+\)$/di,
+    ),
+  },
+  {
+    program: SU_RE,
+    read: byPattern(/^(?:FAILED SU )?\(to (?<target>[^)]{1,256})\) (?<who>.{1,256}) on \S+$/di),
+  },
+  { program: SU_RE, read: byPattern(/^FAILED su for (?<target>.{1,256}?) by (?<who>.{1,256})$/di) },
+];
+
+const hasNumber = (name: string | undefined): boolean => /\d/.test(name ?? "");
+
+/** The accounts that a line about local accounts names. Null for any other line, and with no number. */
+export function localAccountNames(app: string, body: string): LocalAccountNames | null {
+  for (const { program, word = "accounts", read } of LINE_FORMS) {
+    const names = program.test(app) ? read(body) : null;
+    if (!names?.who) continue;
+    const { who, target, group } = names;
+    // One account that acts as many numbered ones is one row, which counts those.
+    if (target && hasNumber(target.text) && !hasNumber(who.text))
+      return { account: target, other: who.text, word };
+    const other = target?.text ?? group;
+    if (!hasNumber(who.text) && !hasNumber(other)) return null;
+    return { account: who, ...(other ? { other } : {}), word };
+  }
+  return null;
+}

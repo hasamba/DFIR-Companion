@@ -204,7 +204,8 @@ function mapParsedSyslog(p: ParsedSyslog, sink: Map<string, SiemIoc>): SignInRow
   const description = oneLine(`syslog ${appTag}${p.message}`).slice(0, 600);
   // Collapse repetitive templated lines (rotating pids/session ids/counters) while keeping a
   // genuinely distinct message its own event: mask digit and hex runs in the aggregation key only.
-  // The caller and the account of a sign-in are kept apart later (#4204, #4223, signInCallerRows.ts).
+  // The caller and the account of a sign-in, and the account of a line about local accounts, are kept
+  // apart later (#4204, #4223, #4239, signInCallerRows.ts).
   const signIn = signInNames(p.app, p.message);
   const template = (signIn?.keyText ?? p.message)
     .replace(/0x[0-9a-f]+/gi, "#")
@@ -240,8 +241,9 @@ function mapParsedSyslog(p: ParsedSyslog, sink: Map<string, SiemIoc>): SignInRow
 // into the aggregator, and assembles the result. finish() re-sorts by severity/count/timestamp, so
 // relative to the pre-streaming line-order feed, ordering only shifts on exact three-way ties.
 //
-// A sign-in line with a caller or an account is held by withCallerRows, at most HELD_SIGN_INS_MAX of the
-// refused ones, to decide which of them get a row of their own (#4204, #4223).
+// A sign-in line with a caller or an account, or a line about a numbered local account, is held by
+// withCallerRows, at most HELD_SIGN_INS_MAX of each kind, to decide which of them get a row of their own
+// (#4204, #4223, #4239).
 //
 // With the case's record ledger (#3294) a line waits for its batch's verdict (lineRecordGate.ts): a
 // duplicate adds nothing to any group's count, times or IOCs, but its auth fact still feeds the

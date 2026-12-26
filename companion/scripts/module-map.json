@@ -1059,6 +1059,7 @@
     "auditCallerRows.ts": "analysis/ingest",
     "signInCallerRows.ts": "analysis/ingest",
     "signInNames.ts": "analysis/ingest",
+    "localAccountNames.ts": "analysis/ingest",
     "auditExportStore.ts": "analysis/workflow",
     "importNotification.ts": "analysis/notify",
     "notificationStore.ts": "analysis/notify",

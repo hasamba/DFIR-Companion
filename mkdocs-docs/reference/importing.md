@@ -277,6 +277,13 @@ import adds only the records the case does not already have, and its import resu
   `su` attempts by two accounts. The limit is also 10. Above it, or at fewer in a very large attack, one row says
   how many (`Failed password for invalid user 3000 different accounts (user0, …, +2995 more) from …`). A name
   longer than 40 characters is counted but not listed.
+- **Lines about local accounts are also kept apart by account**, in the same imports: new accounts and groups,
+  group and password changes, `sudo` commands, sessions opened by an account, and `su`. Two new accounts `svc-01`
+  and `svc-02` are two rows. So are more refused SSH and PAM lines: a closed connection of an invalid user, a user
+  that is not allowed, and a refusal that PAM reports. Above the limit of 10, or fewer in a very large import, one
+  row says how many (`new user: name=12 different accounts (svc-0, …, +7 more), UID=1000, …`). The rest of that
+  row, such as the user number and the home folder, is of the first account only. A case imported before this
+  release keeps its joined rows: use a new case.
 - **Watched Linux connections are kept apart by address.** One program that connects to two addresses is two
   rows. Above 10 addresses, one row says how many (`3000 different addresses (…)`), so a scan does not fill
   the import. An outgoing connection or a UDP send shows the remote address as its destination, not as its

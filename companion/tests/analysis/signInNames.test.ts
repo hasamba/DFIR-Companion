@@ -25,6 +25,22 @@ describe("signInNames: the account", () => {
     ["sshd", `message repeated 2 times: [ pam_unix(sshd:auth): ${PAM} ruser= rhost=${A}  user=ops1]`],
     ["sshd", `PAM 2 more authentication failures; logname= uid=0 tty=ssh ruser= rhost=${A}  user=ops1`],
     ["vsftpd", `pam_unix(vsftpd:auth): ${PAM} ruser=ops1 rhost=${A}`],
+    // #4239
+    ["sshd", `Connection closed by invalid user ops1 ${A} port 41022 [preauth]`],
+    ["sshd", `Connection reset by invalid user ops1 ${A} port 41022 [preauth]`],
+    ["sshd", `Disconnected from invalid user ops1 ${A} port 41022 [preauth]`],
+    ["sshd", `Connection closed by authenticating user ops1 ${A} port 41022 [preauth]`],
+    ["sshd", `message repeated 2 times: [ Connection closed by invalid user ops1 ${A} port 4 [preauth]]`],
+    ["sshd", `Postponed keyboard-interactive for invalid user ops1 from ${A} port 41022 ssh2 [preauth]`],
+    ["sshd", `error: PAM: User not known to the underlying module for illegal user ops1 from ${A}`],
+    ["sshd", `error: PAM: Have exhausted maximum number of retries for service for ops1 from ${A}`],
+    ["sshd", `User ops1 from ${A} not allowed because not listed in AllowUsers`],
+    ["sshd", "User ops1 not allowed because account is locked"],
+    ["sshd", "input_userauth_request: invalid user ops1 [preauth]"],
+    ["sshd", "fatal: Access denied for user ops1 by PAM account configuration [preauth]"],
+    ["sshd", "pam_sss(sshd:auth): received for user ops1: 7 (Authentication failure)"],
+    ["sshd", "pam_sss(sshd:account): received for user ops1: 6 (Permission denied)"],
+    ["vsftpd", "message repeated 2 times: [ pam_sss(vsftpd:auth): received for user ops1: 10 (Unknown)]"],
   ])("%s: %s", (app, message) => {
     expect(signInNames(app, message)?.account?.text).toBe("ops1");
   });
@@ -36,11 +52,25 @@ describe("signInNames: the account", () => {
     expect(names?.address).toBe(A);
   });
 
+  it.each([
+    ["Connection closed by invalid user x 10.0.0.1 port 1 203.0.113.10 port 4", "x 10.0.0.1 port 1", A],
+    [
+      `User x from 10.0.0.1 not allowed because from ${A} not allowed because not listed in AllowUsers`,
+      "x from 10.0.0.1 not allowed because",
+      A,
+    ],
+    ["input_userauth_request: invalid user x from 10.0.0.1 port 1 [preauth]", "x from 10.0.0.1 port 1", ""],
+    [`error: PAM: Authentication failure for x for y from ${A}`, "x for y", A],
+  ])("takes no address that the caller wrote: %s (#4239)", (line, account, address) => {
+    expect(signInNames("sshd", line)).toMatchObject({ account: { text: account }, address });
+  });
+
   it("gives none for an empty account, and no names for another line", () => {
     for (const message of [
       `Invalid user  from ${A} port 41022`,
       `Failed password for invalid user  from ${A} port 41022 ssh2`,
       `pam_unix(sshd:auth): ${PAM} ruser= rhost=${A} `,
+      `Connection closed by invalid user  ${A} port 41022 [preauth]`,
     ]) {
       expect(signInNames("sshd", message)?.address, message).toBe(A);
       expect(signInNames("sshd", message)?.account, message).toBeUndefined();
@@ -61,6 +91,7 @@ describe("signInNames: a host name as the caller", () => {
   it.each([
     ["sshd", `pam_unix(sshd:auth): ${PAM} ruser= rhost=Host-17.example.net  user=dana`],
     ["sshd", "error: PAM: Authentication failure for dana from Host-17.example.net"],
+    ["sshd", "User dana from Host-17.example.net not allowed because listed in DenyUsers"],
   ])("%s: %s", (app, message) => {
     const names = signInNames(app, message);
     expect(names).toMatchObject({ address: "", hostName: { text: "Host-17.example.net" } });

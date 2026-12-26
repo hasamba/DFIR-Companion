@@ -8,6 +8,7 @@ import { mapSyslogLine } from "../../src/analysis/syslogImport.js";
 
 const range = <T>(n: number, of: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => of(i));
 const address = (i: number): string => `203.0.113.${i + 1}`;
+const A = address(9);
 const at = (second: number): string => new Date(Date.UTC(2026, 2, 1, 10, 0, second)).toISOString();
 
 const signIn = (account: string, from: string, second = 0, result = "Failed"): string =>
@@ -21,7 +22,6 @@ function rowsOf(lines: readonly string[], heldRowsMax?: number, maxEvents?: numb
 }
 
 describe("signInNames: the address", () => {
-  const A = "203.0.113.10";
   it.each([
     ["sshd", `Failed password for invalid user admin from ${A} port 41022 ssh2`, A],
     ["sshd-session", `Accepted publickey for dana from ${A} port 41022 ssh2: ED25519 SHA256:abc`, A],
@@ -286,5 +286,111 @@ describe("withCallerRows: accounts and host names (#4223)", () => {
   it("keeps su to root by two accounts apart", () => {
     const rows = rowsOf(["ops1", "ops2", "ops1"].map((by, i) => pam("", "root", i, by, "su")));
     expect(rows.map((r) => r.count ?? 1)).toEqual([2, 1]);
+  });
+});
+
+describe("withCallerRows: local accounts and other refused lines (#4239)", () => {
+  const letters = (i: number): string => String.fromCharCode(97 + (i % 26), 97 + Math.floor(i / 26));
+  // Priority 34 is "critical", so the row is above Info and counts for the budget; 38 is "info".
+  const line = (app: string, message: string, second = 0, pri = 34): string =>
+    `<${pri}>1 ${at(second)} web01 ${app} 9 - - ${message}`;
+  const sudo = (by: string, to = "root", command = "/usr/bin/id", second = 0): string =>
+    line("sudo", `${by} : TTY=pts/0 ; PWD=/srv ; USER=${to} ; COMMAND=${command}`, second);
+  const newUser = (name: string, second = 0): string =>
+    line("useradd", `new user: name=${name}, UID=${1000 + second}, GID=1000, home=/home/${name}`, second);
+  const closed = (account: string, from: string, second = 0): string =>
+    line(
+      "sshd",
+      `Connection closed by invalid user ${account} ${from} port ${40000 + second} [preauth]`,
+      second,
+    );
+  const refused = (account: string, from: string, second = 0): string =>
+    signIn(`invalid user ${account}`, from, second);
+  const texts = (rows: readonly { description: string }[]): string[] => rows.map((r) => r.description);
+
+  it.each([
+    ["sudo", (a: string) => sudo(a)],
+    ["sudo to", (a: string) => sudo("dana", a)],
+    ["new user", (a: string) => newUser(a)],
+    ["closed", (a: string) => closed(a, address(0))],
+    ["repeated", (a: string) => line("sshd", `message repeated 2 times: [ Invalid user ${a} from ${A}]`)],
+  ])("gives two accounts that differ in a number two rows: %s", (_name, of) => {
+    const rows = rowsOf([of("ops1"), of("ops2"), of("ops1")]);
+    expect(rows.map((r) => r.count ?? 1)).toEqual([2, 1]);
+    expect(rows[0].description).toContain("ops1");
+    expect(rows[1].description).toContain("ops2");
+  });
+
+  it("puts the number of accounts in the place of the sudo account", () => {
+    expect(texts(rowsOf(range(12, (i) => sudo(`svc${i}`, "root", "/usr/bin/id", i))))).toEqual([
+      "syslog sudo: 12 different accounts (svc0, svc1, svc2, svc3, svc4, +7 more) : TTY=pts/0 ; PWD=/srv ; " +
+        "USER=root ; COMMAND=/usr/bin/id",
+    ]);
+  });
+
+  it("counts groups as groups", () => {
+    const rows = rowsOf(range(12, (i) => line("groupadd", `new group: name=grp${i}, GID=${i}`, i)));
+    expect(texts(rows)).toEqual([
+      "syslog groupadd: new group: name=12 different groups (grp0, grp1, grp2, grp3, grp4, +7 more), GID=0",
+    ]);
+  });
+
+  it("counts forty numbered targets of one account on one row", () => {
+    const rows = rowsOf(range(40, (i) => sudo("dana", `svc-${i}`, "/usr/bin/id", i)));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].description).toContain("sudo: dana : TTY=");
+    expect(rows[0].description).toContain("USER=40 different accounts (svc-0, ");
+  });
+
+  it("keeps the pairs of two numbered accounts apart", () => {
+    const pairs = [sudo("svc-01", "app-1"), sudo("svc-01", "app-2"), sudo("svc-02", "app-1")];
+    expect(rowsOf(pairs)).toHaveLength(3);
+  });
+
+  it("counts a flood of closed connections beside two new accounts and two sudo accounts", () => {
+    const flood = range(3000, (i) => closed(`svc-${i}`, address(i % 60), i));
+    const rows = rowsOf([...flood, newUser("ops1"), newUser("ops2"), sudo("ops1"), sudo("ops2")]);
+    expect(rows).toHaveLength(5);
+    expect(rows[0].description).toContain("invalid user 3000 different accounts (svc-0, ");
+    expect(rows[0].description).toContain("from 60 different addresses (");
+  });
+
+  it("does not let refused sign-ins use the budget of local accounts, or the other way round", () => {
+    const attack = range(1200, (i) => refused(`${letters(i % 600)}${i < 600 ? 1 : 2}`, address(0), i));
+    const created = [newUser("ops1"), newUser("ops2"), sudo("ops1"), sudo("ops2")];
+    const rows = texts(rowsOf([...attack, ...created]));
+    expect(rows.filter((text) => text.includes("2 different accounts"))).toHaveLength(600);
+    expect(rows.filter((text) => /syslog (?:useradd|sudo)/.test(text))).toHaveLength(4);
+
+    const local = range(1200, (i) => newUser(`${letters(i % 600)}${i < 600 ? 1 : 2}`, i));
+    const good = ["ops1", "ops2"].map((a) => signIn(a, A, 0, "Accepted"));
+    const signIns = [refused("ops1", A), refused("ops2", A), ...good];
+    const others = texts(rowsOf([...local, ...signIns])).filter((text) => text.includes("sshd"));
+    expect(others).toHaveLength(4);
+  });
+
+  it("keeps two sudo accounts apart beside 600 different commands of one numbered account", () => {
+    const busy = range(600, (i) => sudo("ec2-user", "root", `/opt/${letters(i)}`, i));
+    const rows = texts(rowsOf([...busy, sudo("svc-01"), sudo("svc-02")]));
+    expect(rows).toHaveLength(602);
+    expect(rows.filter((text) => text.endsWith("COMMAND=/usr/bin/id"))).toHaveLength(2);
+    expect(rows.some((text) => text.includes("different accounts"))).toBe(false);
+  });
+
+  // Failed, invalid-user and closed lines of one attack share the budget of 500 rows, so each address
+  // gets one row that counts its accounts.
+  it("keeps a row for each address when three line forms of one attack go over the budget", () => {
+    const forms = [
+      (account: string, from: string) => refused(account, from),
+      (account: string, from: string) => line("sshd", `Invalid user ${account} from ${from} port 4`),
+      (account: string, from: string) => closed(account, from),
+    ];
+    const lines = ["ops", "svc", "web"].flatMap((stem) =>
+      range(64, (i) => forms.map((form) => form(`${stem}${i % 8}`, address(Math.floor(i / 8))))).flat(),
+    );
+    const rows = rowsOf(lines);
+    expect(rows).toHaveLength(9 * 8);
+    expect(rows.every((r) => r.description.includes("8 different accounts ("))).toBe(true);
+    expect(rows.every((r) => r.labelAddresses?.length === 1)).toBe(true);
   });
 });

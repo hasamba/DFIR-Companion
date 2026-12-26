@@ -1,35 +1,40 @@
 // What an SSH or PAM sign-in line of a text log names: the caller's address or host name, the account,
-// and the local account that acts (#4204, #4223). signInCallerRows.ts keeps the rows apart by them.
+// and the local account that acts (#4204, #4223, #4239). Lines about local accounts are read by
+// localAccountNames.ts and come out in the same form. signInCallerRows.ts keeps the rows apart by them.
 //
 // The caller chooses the account name, and it can hold ` from 10.0.0.1 port 1`. In sshd's own lines it
 // stands before the caller, so it runs up to the LAST one; in a PAM line it stands after `rhost=`.
 
+import { localAccountNames, nameAt, type NameInText, type NameWord } from "./localAccountNames.js";
 import { cleanIp } from "./siemImport.js";
 
 /** How the line gives the caller: `rhost=` of PAM, the last `<address> port <n>`, or the first one. */
 export type CallerForm = "rhost" | "last" | "first";
 
-/** A name with the text of the message before it, which finds its place in the row's description. */
-export interface NameInText {
-  text: string;
-  before: string;
-}
+/** A refused or a good sign-in, or a line about local accounts: each kind has a row budget of its own. */
+export type SignInKind = "refused" | "accepted" | "local";
 
 export interface SignInNames {
-  accepted: boolean;
+  kind: SignInKind;
   form: CallerForm;
   /** The caller's address, or "" when the line has no usable one. */
   address: string;
   /** The caller's name where PAM gives one instead of an address, if it has a number in it. */
   hostName?: NameInText;
   account?: NameInText;
-  /** The local account that asks for another one, as in `su`. */
+  /** What a counted row calls the accounts, if not "accounts". */
+  accountWord?: NameWord;
+  /** The other account of the line, such as the one that asks in `su`, or the group. Never counted. */
   actor?: string;
   /** The message for the aggregation key: a fixed word in place of the address and its port. */
   keyText: string;
 }
 
 const SIGN_IN_RE = /\b(?:failed|accepted|invalid user|authentication failures?|authentication attempts)\b/i;
+// More refused sign-in lines of sshd, and a PAM module's report that names the account (#4239).
+const SSHD_REFUSED_RE =
+  /^(?:(?:connection (?:closed|reset) by|disconnected from) authenticating user |user .* not allowed because |(?:fatal: )?access denied for user |(?:error: )?pam: )/i;
+const PAM_RECEIVED_RE = /^pam_[^\s()]+\([^()]*\): received for user /i;
 const REPEATED_RE = /^message repeated \d+ times: \[ ?/i;
 const PAM_RE = /^pam[ _]/i;
 const PAM_ERROR_RE = /^(?:error: )?pam: /i; // sshd's own report of a PAM result
@@ -38,11 +43,22 @@ const RHOST_RE = /\brhost=(\S+)/i;
 const DISCONNECT_RE = /^(?:error: )?received disconnect from (\S+?)(?: port \d+:|: )/i;
 const AT_END_RE = /\bfrom (\S+?)(?: \[preauth\])?\]?$/i; // older sshd, and its PAM error, give no port
 const WITH_PORT_RE = /(?<!\S)(\S+) port \d+/g;
+const NOT_ALLOWED_LINE_RE = /^user .* not allowed because /i;
+const NOT_ALLOWED_RE = /(?<= )from (\S+) not allowed because\b/gi;
 const PORT_AFTER_RE = / port \d+/y;
 const HOST_NAME_RE = /^(?=[^\d]*\d)(?=[^a-z]*[a-z])[a-z0-9_](?:[a-z0-9_.-]{0,251}[a-z0-9_])?\.?$/i;
 
+// One PAM reason itself ends in "for service".
 const ACCOUNT_LEAD_RE =
-  /^(?:(?:failed|accepted) \S+ for |invalid user |(?:error: )?maximum authentication attempts exceeded for |(?:error: )?pam: authentication failure for |disconnecting (?=(?:invalid|illegal|authenticating) user ))(?:(?:invalid|illegal|authenticating) user )?/i;
+  /^(?:(?:failed|accepted|postponed) \S+ for |invalid user |(?:error: )?maximum authentication attempts exceeded for |(?:error: )?pam: (?:have exhausted maximum number of retries for service|.+?) for |(?:disconnecting|disconnected from|connection (?:closed|reset) by) (?=(?:invalid|illegal|authenticating) user )|user (?=.* not allowed because ))(?:(?:invalid|illegal|authenticating) user )?/i;
+const SPACE_BEFORE_CALLER_RE = /^(?:disconnect|connection )/i; // the other forms have "from"
+// Lines that name an account and no caller; the account is the caller's text up to the last such end.
+const NO_CALLER_FORMS: readonly { lead: RegExp; end: RegExp }[] = [
+  { lead: /^input_userauth_request: (?:invalid|illegal) user /i, end: / \[preauth\]$|(?<! \[preauth\])$/g },
+  { lead: /^(?:fatal: )?access denied for user /i, end: / by pam account configuration/gi },
+  { lead: /^user (?!.* from \S+ not allowed because )/i, end: / not allowed because /gi },
+  { lead: PAM_RECEIVED_RE, end: /: \d+ \(/g },
+];
 const RHOST_MARK_RE = /\brhost=(\S*)/i;
 const USER_RE = /\suser=/i;
 const RUSER_RE = /\bruser=/i;
@@ -50,7 +66,8 @@ const RUSER_RE = /\bruser=/i;
 /** The address as it is compared and shown, or "" for text that is not a caller's address. */
 export const callerAddress = (raw: string): string => cleanIp(raw).toLowerCase();
 
-const isPamForm = (app: string, body: string): boolean => !/^sshd\b/i.test(app) || PAM_RE.test(body);
+const isSshd = (app: string): boolean => /^sshd\b/i.test(app);
+const isPamForm = (app: string, body: string): boolean => !isSshd(app) || PAM_RE.test(body);
 
 function findCaller(app: string, body: string): { match: RegExpExecArray; form: CallerForm } | null {
   const found = (match: RegExpExecArray | null | undefined, form: CallerForm) =>
@@ -59,20 +76,26 @@ function findCaller(app: string, body: string): { match: RegExpExecArray; form: 
   // caller chooses it, so it must not be read as the address.
   if (isPamForm(app, body)) return found(RHOST_RE.exec(body), "rhost");
   if (/^(?:error: )?received disconnect /i.test(body)) return found(DISCONNECT_RE.exec(body), "first");
+  if (NOT_ALLOWED_LINE_RE.test(body)) return found([...body.matchAll(NOT_ALLOWED_RE)].at(-1), "last");
   return found(AT_END_RE.exec(body) ?? [...body.matchAll(WITH_PORT_RE)].at(-1), "last");
 }
 
-/** The part of the body from `start` to `end`, or undefined when it is empty. */
-const nameAt = (body: string, start: number, end: number): NameInText | undefined => {
-  const text = body.slice(start, end).trim();
-  return text ? { text, before: body.slice(0, start) } : undefined;
-};
+/** The account of a line that has no caller by its form, so that no address is read from the account. */
+function accountWithoutCaller(app: string, body: string): NameInText | undefined {
+  for (const { lead, end } of NO_CALLER_FORMS) {
+    if (lead !== PAM_RECEIVED_RE && !isSshd(app)) continue;
+    const start = lead.exec(body)?.[0].length;
+    const last = start === undefined ? undefined : [...body.matchAll(end)].at(-1);
+    if (start !== undefined && last) return nameAt(body, start, Math.max(start, last.index));
+  }
+  return undefined;
+}
 
 /** The account of one of sshd's own lines: between the fixed words and the caller. */
 function sshdAccount(body: string, callerStart: number): NameInText | undefined {
   const start = ACCOUNT_LEAD_RE.exec(body)?.[0].length;
   if (start === undefined || callerStart <= start) return undefined;
-  const gap = /^disconnecting /i.test(body) ? " " : " from ";
+  const gap = SPACE_BEFORE_CALLER_RE.test(body) ? " " : " from ";
   // One space can stand for both sides of an empty account.
   if (!body.slice(start - 1, callerStart).endsWith(gap)) return undefined;
   return nameAt(body, start, Math.max(start, callerStart - gap.length));
@@ -94,28 +117,58 @@ function pamAccount(body: string): Pick<SignInNames, "account" | "actor"> {
   return { account: user ?? ruser, ...(isOther && !rhost[1] ? { actor: ruser.text } : {}) };
 }
 
-/** What a sign-in line names. Null for any other line, and for one that names nothing to keep it apart. */
-export function signInNames(app: string, message: string): SignInNames | null {
-  if (!SIGN_IN_RE.test(message)) return null;
-  const lead = REPEATED_RE.exec(message)?.[0] ?? "";
-  const inner = message.slice(lead.length);
-  const body = lead ? inner.replace(/\]$/, "") : inner;
+const isSignInLine = (app: string, message: string, body: string): boolean =>
+  SIGN_IN_RE.test(message) || PAM_RECEIVED_RE.test(body) || (isSshd(app) && SSHD_REFUSED_RE.test(body));
+
+/** The caller and the accounts of an SSH or PAM sign-in line, with the caller's place in the body. */
+function callerAndAccount(
+  app: string,
+  body: string,
+): Pick<SignInNames, "form" | "account" | "actor"> & { raw: string; start: number } {
+  const alone = accountWithoutCaller(app, body);
+  if (alone) return { raw: "", start: 0, form: "last", account: alone };
   const caller = findCaller(app, body);
   const raw = caller?.match[1] ?? "";
   const start = caller ? caller.match.index + caller.match[0].indexOf(raw) : 0;
-  const address = callerAddress(raw);
-  const { account, actor } = isPamForm(app, body)
+  const names = isPamForm(app, body)
     ? pamAccount(body)
-    : { account: caller ? sshdAccount(body, start) : undefined, actor: undefined };
-  const isNamed = !address && HOST_NAME_RE.test(raw) && (caller?.form === "rhost" || PAM_ERROR_RE.test(body));
-  if (!address && !isNamed && !account) return null;
+    : { account: caller ? sshdAccount(body, start) : undefined };
+  return { raw, start, form: caller?.form ?? "last", ...names };
+}
+
+/**
+ * What a line about a sign-in or about local accounts names. Null for any other line, and for one that
+ * names nothing to keep it apart.
+ */
+export function signInNames(app: string, message: string): SignInNames | null {
+  const lead = REPEATED_RE.exec(message)?.[0] ?? "";
+  const inner = message.slice(lead.length);
+  const body = lead ? inner.replace(/\]$/, "") : inner;
   const inMessage = (name: NameInText): NameInText => ({ ...name, before: lead + name.before });
+  // First, because the command of a `sudo` line can hold any text, also that of a sign-in line.
+  const local = localAccountNames(app, body);
+  if (local)
+    return {
+      kind: "local",
+      form: "last",
+      address: "",
+      account: inMessage(local.account),
+      ...(local.word === "accounts" ? {} : { accountWord: local.word }),
+      ...(local.other ? { actor: local.other } : {}),
+      keyText: message,
+    };
+  if (!isSignInLine(app, message, body)) return null;
+  const { raw, start, form, account, actor } = callerAndAccount(app, body);
+  const address = callerAddress(raw);
+  const canBeNamed = form === "rhost" || PAM_ERROR_RE.test(body) || NOT_ALLOWED_LINE_RE.test(body);
+  const isNamed = !address && canBeNamed && HOST_NAME_RE.test(raw);
+  if (!address && !isNamed && !account) return null;
   PORT_AFTER_RE.lastIndex = start + raw.length;
   const end = PORT_AFTER_RE.test(body) ? PORT_AFTER_RE.lastIndex : start + raw.length;
   return {
     address,
-    accepted: /^accepted\b/i.test(body),
-    form: caller?.form ?? "last",
+    kind: /^accepted\b/i.test(body) ? "accepted" : "refused",
+    form,
     ...(isNamed ? { hostName: inMessage({ text: raw, before: body.slice(0, start) }) } : {}),
     ...(account ? { account: inMessage(account) } : {}),
     ...(actor ? { actor } : {}),

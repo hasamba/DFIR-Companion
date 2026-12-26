@@ -123,6 +123,16 @@ describe("parseSentinelLinux — AUOMS / auditd SyslogMessage", () => {
     ]);
   });
 
+  it("gives two new numbered accounts two rows (#4239)", () => {
+    const created = (name: string) =>
+      syslogRow(`new user: name=${name}, UID=1001, GID=1001, home=/home/${name}`, { ProcessName: "useradd" });
+    const r = parseSentinelLinux(ndjson(["ops1", "ops2", "ops1"].map(created)));
+    expect(r.events.map((e) => [/name=(\w+)/.exec(e.description)?.[1], e.count ?? 1])).toEqual([
+      ["ops1", 2],
+      ["ops2", 1],
+    ]);
+  });
+
   it("gives connections to two addresses two rows (#4194)", () => {
     const connection = (serial: number, address: string): string[] => [
       `type=SYSCALL msg=audit(1652292621.986:${serial}): arch=c000003e syscall=42 success=yes pid=80 uid=1001 comm="agent" exe="/opt/agent" key="net"`,

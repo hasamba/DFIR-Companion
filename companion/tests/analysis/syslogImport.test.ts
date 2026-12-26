@@ -225,6 +225,26 @@ describe("parseSyslog", () => {
     ]);
   });
 
+  // #4239: lines about local accounts, and a connection that a refused caller closed.
+  it.each([
+    ["useradd", (a: string) => `new user: name=${a}, UID=1001, GID=1001, home=/home/${a}, shell=/bin/sh`],
+    ["sudo", (a: string) => `    ${a} : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/usr/bin/id`],
+    ["su", (a: string) => `FAILED SU (to root) ${a} on pts/0`],
+    [
+      "sshd",
+      (a: string, i: number) => `Connection closed by invalid user ${a} 203.0.113.9 port 4${i} [preauth]`,
+    ],
+  ])("gives %s lines of two numbered accounts two rows", (app, message) => {
+    const lines = ["ops1", "ops1", "ops2"].map(
+      (account, i) => `May 16 13:4${i}:00 web01 ${app}[90${i}]: ${message(account, i)}`,
+    );
+    const r = parseSyslog(lines.join("\n"), { assumeYear: 2026 });
+    expect(r.events.map((e) => [e.description.includes("ops2"), e.count ?? 1])).toEqual([
+      [false, 2],
+      [true, 1],
+    ]);
+  });
+
   it("names each account that signed in after a burst of failures (#4223)", () => {
     const line = (second: number, text: string) =>
       `May 16 13:40:${10 + second} web01 sshd[9000]: ${text} from 203.0.113.9 port 4100${second} ssh2`;

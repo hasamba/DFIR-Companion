@@ -1,6 +1,7 @@
-// SSH and PAM sign-in lines of a text log, kept apart by the caller (#4204) and the account (#4223). The
-// syslog and journald keys ignore the numbers of a message, so guesses from sixty addresses, or an
-// intruder's good sign-ins as `ops1` and `ops2`, became one row that named one of them.
+// SSH and PAM sign-in lines of a text log, kept apart by the caller (#4204) and the account (#4223), and
+// lines about local accounts, such as a new account or a `sudo` command, by the account (#4239). The
+// syslog and journald keys ignore the numbers of a message, so guesses from sixty addresses, an intruder's
+// good sign-ins as `ops1` and `ops2`, or two new accounts, became one row that named one of them.
 //
 // The rule is the one Linux audit rows follow (auditCallerRows.ts): a row for each one up to a limit for
 // one action and a budget for the import, and above either one row that says how many there were. The
@@ -10,7 +11,8 @@
 // These importers stream, so the rows with a caller or an account are held until the end, or up to
 // `heldRowsMax` of them. The decision is made ONCE: a caller or an account that got its own row keeps it,
 // and every later one goes to the counted row, whose numbers are written when the import is finished.
-// Good sign-ins are held and decided apart, so that a guessing attack does not use their budget.
+// Refused sign-ins, good ones and lines about local accounts are held and decided apart, so that a
+// guessing attack does not use the budget of the others.
 
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import {
@@ -23,8 +25,9 @@ import {
 import { LABEL_ADDRESSES_MAX } from "./canonicalLabelAddresses.js";
 import { neutraliseForgedNotes } from "./derivedNote.js";
 import type { EventAggregator } from "./eventAggregate.js";
+import type { NameInText, NameWord } from "./localAccountNames.js";
 import { oneLine, type MappedEvent, type SiemEvent } from "./siemImport.js";
-import { callerAddress, type CallerForm, type NameInText, type SignInNames } from "./signInNames.js";
+import { callerAddress, type CallerForm, type SignInKind, type SignInNames } from "./signInNames.js";
 import { SEVERITY_RANK } from "./stateTypes.js";
 
 /** Rows with a caller or an account that a streaming importer holds before the decision. */
@@ -83,11 +86,14 @@ const callersOfAll = ({ accounts }: BaseGroup): Set<string> =>
 /**
  * The most accounts one key may keep a row for. It goes down while the rows, with every caller that the
  * full limit allows, are over the budget. At 1 the split is the one by caller alone.
+ *
+ * A line about local accounts has no caller, so a key with one account makes one row at any limit. It is
+ * not counted: a server where one account runs hundreds of commands would else join all other accounts.
  */
-function accountsPerKey(groups: Iterable<BaseGroup>): number {
+function accountsPerKey(groups: Iterable<BaseGroup>, kind: SignInKind): number {
   const rowsOf = (callers: number): number => (callers <= CALLER_ROWS_MAX ? callers : 1);
   const sizes = [...groups]
-    .filter((group) => group.aboveInfo)
+    .filter((group) => group.aboveInfo && (kind !== "local" || group.accounts.size > 1))
     .map((group) => ({
       accounts: group.accounts.size,
       apart: [...group.accounts.values()].reduce((sum, callers) => sum + rowsOf(callers.size), 0),
@@ -106,7 +112,7 @@ interface Decision {
   ownCallers: ReadonlySet<string>;
 }
 
-function decideRows(rows: readonly HeldRow[]): Decision {
+function decideRows(rows: readonly HeldRow[], kind: SignInKind): Decision {
   const bases = new Map<string, BaseGroup>();
   for (const { row, base, account, caller } of rows) {
     const group = bases.get(base) ?? { accounts: new Map<string, Set<string>>(), aboveInfo: false };
@@ -114,7 +120,7 @@ function decideRows(rows: readonly HeldRow[]): Decision {
     group.aboveInfo ||= SEVERITY_RANK[row.severity] < SEVERITY_RANK.Info;
     bases.set(base, group);
   }
-  const accountLimit = accountsPerKey(bases.values());
+  const accountLimit = accountsPerKey(bases.values(), kind);
   const ownAccounts = new Set<string>();
   const groups: { key: string; callers: string[]; aboveInfo: boolean }[] = [];
   const later: { key: string; callers: string[] }[] = []; // the row for accounts that are still to come
@@ -144,6 +150,7 @@ interface CountedNames {
   addresses: Map<string, string>;
   hostNames: Map<string, string>;
   accounts: Map<string, string>;
+  accountWord: NameWord;
   spelling: Map<string, string>; // of an account, as its first line writes it
 }
 
@@ -175,7 +182,8 @@ function markedText(description: string, names: readonly { name: NameInText; mar
 
 /** Where the text shows the name, up to the end of a text that was cut inside it; empty when nowhere. */
 function placeOf(description: string, name: NameInText): { start: number; end: number } {
-  const lead = oneLine(name.before);
+  // The account of a `sudo` line is the message's first word, after `syslog sudo: ` or `journald [sudo]: `.
+  const lead = oneLine(name.before) || ": ";
   const found = description.indexOf(lead);
   if (found < 0) return { start: 0, end: 0 };
   const after = found + lead.length;
@@ -233,7 +241,7 @@ function finishedRow(event: SiemEvent, group: CountedNames | undefined): SiemEve
   if (!group) return event;
   const addresses = byFirstSeen(group.addresses);
   const accounts = byFirstSeen(group.accounts).map((name) => group.spelling.get(name) ?? name);
-  const accountText = countedNames(accounts, "accounts");
+  const accountText = countedNames(accounts, group.accountWord);
   const hostText = countedNames(byFirstSeen(group.hostNames), "host names");
   const callerMax = DESCRIPTION_MAX - (accountText ? accountText.length + 3 : 0);
   const withHosts = withValue(event.description, HOST_NAMES_MARK, hostText, callerMax);
@@ -253,7 +261,7 @@ function finishedRow(event: SiemEvent, group: CountedNames | undefined): SiemEve
 }
 
 /** One budget: holds its rows, decides once, and keeps the names of its counted rows. */
-function createCallerSplit(target: EventAggregator, heldRowsMax: number) {
+function createCallerSplit(target: EventAggregator, heldRowsMax: number, kind: SignInKind) {
   let held: HeldRow[] | null = [];
   let decision: Decision = { ownAccounts: new Set(), ownCallers: new Set() };
   const counted = new Map<string, CountedNames>();
@@ -271,6 +279,7 @@ function createCallerSplit(target: EventAggregator, heldRowsMax: number) {
       addresses: new Map(),
       hostNames: new Map(),
       accounts: new Map(),
+      accountWord: signIn.accountWord ?? "accounts",
       spelling: new Map(),
     };
     counted.set(aggKey, names);
@@ -291,7 +300,7 @@ function createCallerSplit(target: EventAggregator, heldRowsMax: number) {
     if (!held) return;
     const rows = held;
     held = null;
-    decision = decideRows(rows);
+    decision = decideRows(rows, kind);
     for (const row of rows) send(row);
   };
 
@@ -316,20 +325,24 @@ export function withCallerRows(
 ): EventAggregator {
   if (opts.aggregate === false) return target;
   const heldRowsMax = opts.heldRowsMax ?? Infinity;
-  const refused = createCallerSplit(target, heldRowsMax);
-  const accepted = createCallerSplit(target, heldRowsMax);
+  const splits = {
+    refused: createCallerSplit(target, heldRowsMax, "refused"),
+    accepted: createCallerSplit(target, heldRowsMax, "accepted"),
+    local: createCallerSplit(target, heldRowsMax, "local"),
+  };
   let arrivals = 0;
   return {
     add(row: SignInRow, ordinal: number = arrivals): void {
       arrivals++;
       if (!row.signIn) return target.add(row, ordinal);
-      (row.signIn.accepted ? accepted : refused).add(heldRow(row, row.signIn, ordinal));
+      splits[row.signIn.kind].add(heldRow(row, row.signIn, ordinal));
     },
     finish() {
-      refused.decide();
-      accepted.decide();
+      const { refused, accepted, local } = splits;
+      const inOrder = [refused, accepted, local];
+      for (const split of inOrder) split.decide();
       const { events, groups } = target.finish();
-      const groupOf = (key: string) => refused.counted.get(key) ?? accepted.counted.get(key);
+      const groupOf = (key: string) => inOrder.find((split) => split.counted.has(key))?.counted.get(key);
       return { groups, events: events.map((e) => finishedRow(e, groupOf(e.aggKey ?? ""))) };
     },
   };
