@@ -133,14 +133,18 @@ export function gcpCaller(pp: Row): GcpCaller {
   const subject = field(pp, "authenticationInfo", "principalSubject");
   const bySubject = !email.trim();
   const named = bySubject ? subject : email;
-  const chain = readDelegation(pp).map((d) => `${seg(d.kind)}${seg(d.value ?? "")}`);
+  const chain = chainKey(readDelegation(pp));
   return {
     id: named.trim(),
     bySubject: bySubject && !!subject,
-    key: chain.length ? `${seg(named)}|delegation|${chain.join("")}` : named,
+    key: chain ? `${seg(named)}|delegation|${chain}` : named,
     shown: bySubject ? subjectShown(subject, SUBJECT_SHOWN_MAX) : show(email, EMAIL_SHOWN_MAX),
   };
 }
+
+/** Tells delegation chains apart: the kind and the whole value of each entry, "" when there is none. */
+export const chainKey = (delegation: readonly GcpDelegation[]): string =>
+  delegation.map((d) => `${seg(d.kind)}${seg(d.value ?? "")}`).join("");
 
 /** A subject for display: neutralised, and past `max` cut with a digest of the whole. */
 export const subjectShown = (subject: string, max: number): string =>
@@ -153,16 +157,21 @@ export const shortSubject = (subject: string): string =>
     "$1…/",
   );
 
-/** The delegation chain in the record's order, "" when there is none; `short` leaves out the pools' fixed paths. */
-export function delegationWords(delegation: readonly GcpDelegation[], short = false): string {
-  if (!delegation.length) return "";
+export const DELEGATION_LEAD = "delegation authority recorded as: ";
+
+/** The identities of a chain in the record's order; past `max` cut with a digest of the whole. */
+export function chainWords(delegation: readonly GcpDelegation[], short: boolean, max: number): string {
   const entries = delegation.map((d) => {
     if (d.kind === "third-party") return "(third-party principal)";
     const value = d.value ?? "";
     return show(short ? shortSubject(value) : value, Infinity);
   });
-  return `delegation authority recorded as: ${boundedTextTo(entries.join(" → "), CHAIN_SHOWN_MAX)}`;
+  return boundedTextTo(entries.join(" → "), max);
 }
+
+/** The delegation chain with its lead words, "" when there is none; `short` leaves out the pools' fixed paths. */
+export const delegationWords = (delegation: readonly GcpDelegation[], short = false): string =>
+  delegation.length ? `${DELEGATION_LEAD}${chainWords(delegation, short, CHAIN_SHOWN_MAX)}` : "";
 
 export function readDelegation(pp: Row): GcpDelegation[] {
   const raw = getPath(pp, "authenticationInfo.serviceAccountDelegationInfo");

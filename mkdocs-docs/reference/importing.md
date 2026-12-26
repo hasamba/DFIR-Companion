@@ -2298,7 +2298,8 @@ policies, principal access boundaries and inheritance are not evaluated by this 
   `google.iam.admin.v1.CreateServiceAccount` reads `CreateServiceAccount`, the same way `SetIamPolicy`
   and `storage.buckets.create` already read. A method without such a package is shown as logged. The
   full method stays on the event's record. Rows imported before this change keep the long form until
-  you run a Sigma re-grade or import the file again.
+  you run a Sigma re-grade. To correct a row that the re-grade counts as not matched, undo that import
+  and import the file again, or use a new case.
 - **Who acted, as the record says.** `principalEmail` is typed only by a documented
   service-account address shape — `name@<project-id>.iam.gserviceaccount.com` (home project, an
   id), `<number>-compute@developer…` (a number), `<id>@appspot…`, or a Google-managed service
@@ -2320,7 +2321,10 @@ policies, principal access boundaries and inheritance are not evaluated by this 
   `delegation authority recorded as: …`. Calls with a different chain are different rows and, in a large
   import, have their own row limit. When a long policy-change row has little room, the chain leaves out
   the fixed part of a pool's address (`principal://…/<pool>/subject/<subject>`); the event's record keeps
-  it whole.
+  it whole. The summary row of a virtual machine names the service account on each line and lists each
+  identity behind it once, with the records it was read from: `delegation authority recorded as:
+  alice@… (record:0, record:3), bob@… (record:1)`. It names at most three, fewer when the row has little
+  room, and counts the rest.
 - **Rows imported before these two changes keep their old text**, which can hold the calls of several
   identities in one row. A Sigma re-grade counts such a row as not matched and leaves it as it is. This
   applies to callers without an e-mail and to calls with a delegation chain. To separate the identities,
@@ -3000,7 +3004,7 @@ events unless the rule is critical (see
 - **A Google Workspace record with several events** is checked one event at a time: each event's row
   carries only the rules that event matched. A rule for one Workspace application (login, admin, Drive)
   runs only on that application's events. Workspace rows imported before this change cannot be re-graded;
-  import the file again to grade them.
+  to grade them, undo that import and import the file again, or use a new case.
 - **An Entra audit record or a GCP record that becomes several rows** (a GCP IAM policy change with
   several binding changes) carries its match on the first row, with a note that the rule matched the
   whole record.

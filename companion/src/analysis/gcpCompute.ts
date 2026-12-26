@@ -28,7 +28,7 @@
 
 import type { Severity } from "./stateTypes.js";
 import type { GcpComputeFact, GcpComputeLaunch } from "./canonicalGcpCompute.js";
-import { gcpCaller } from "./gcpIdentity.js";
+import { gcpCaller, readDelegation } from "./gcpIdentity.js";
 import { decodeGcpWorkloadAttachment } from "./gcpWorkloadAttachment.js";
 import { matchGcpRule } from "./gcpSeverityRules.js";
 import { getCI, getPath, isObject, normalizeTime, str, type MappedEvent } from "./siemImport.js";
@@ -211,12 +211,17 @@ function recordCompute(t: Tracked, s: Scanned): void {
   // e-mail: the attached service account's own calls are matched by it.
   const caller = gcpCaller(s.pp);
   const by = caller.id || "(principal not recorded)";
-  const subject: Caller = caller.bySubject ? { bySubject: true } : {};
+  const delegation = readDelegation(s.pp);
+  const callerFacts: Caller = {
+    ...(caller.bySubject ? { bySubject: true } : {}),
+    ...(delegation.length ? { delegation } : {}),
+  };
   const success = gcpAttemptOutcome(s.pp) === "success";
 
   if (tail(INSERT_RE, s.method)) {
     if (success) {
-      if (!inst.launch) inst.launch = { ...launchFacts(request, s.locator, by), ...subject, time: s.time };
+      if (!inst.launch)
+        inst.launch = { ...launchFacts(request, s.locator, by), ...callerFacts, time: s.time };
       cite(inst, s.locator);
     } else inst.notSucceeded += 1;
   } else if (tail(SET_METADATA_RE, s.method)) {
@@ -227,7 +232,7 @@ function recordCompute(t: Tracked, s: Scanned): void {
         time: s.time,
         locator: s.locator,
         by,
-        ...subject,
+        ...callerFacts,
       };
       inst.operations.push(op);
       noteFact(inst, "metadata-replaced", s.time, s.locator);
@@ -236,7 +241,7 @@ function recordCompute(t: Tracked, s: Scanned): void {
   } else if (tail(START_RE, s.method) || tail(STOP_RE, s.method) || tail(DELETE_RE, s.method)) {
     if (success) {
       const kind = tail(START_RE, s.method) ? "start" : tail(STOP_RE, s.method) ? "stop" : "delete";
-      const op: Operation = { kind, call: s.method, time: s.time, locator: s.locator, by, ...subject };
+      const op: Operation = { kind, call: s.method, time: s.time, locator: s.locator, by, ...callerFacts };
       inst.operations.push(op);
       cite(inst, s.locator);
     } else inst.notSucceeded += 1;
