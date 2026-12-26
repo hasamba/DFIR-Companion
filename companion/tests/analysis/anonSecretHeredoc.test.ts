@@ -64,7 +64,17 @@ describe("a chpasswd here-document in one row (#4286)", () => {
     expect(redactSecretText(text)).toBe(text);
   });
 
-  const parts = ["chpasswd <<Q a:b ", "a:b ", "a:b\n", "<< ", "cat <<Q ", "chpasswd -a ", "x ", "a:b\\n"];
+  const parts = [
+    "[input of chpasswd <<Q] a:b ",
+    "chpasswd <<Q a:b ",
+    "a:b ",
+    "a:b\n",
+    "<< ",
+    "cat <<Q ",
+    "chpasswd -a ",
+    "x ",
+    "a:b\\n",
+  ];
   it.each(["", "chpasswd <<Q a:b ", "chpasswd <<Q\n"])(
     "scans 200,000 characters in linear time after %j",
     (head) => {

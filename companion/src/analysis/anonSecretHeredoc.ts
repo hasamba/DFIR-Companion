@@ -113,13 +113,17 @@ function documentPasswords(text: string): Span[] {
 const LABEL = "[input of chpasswd <<";
 const LABELLED = new RegExp(String.raw`\[input of chpasswd <<[\w-]{1,33}\][ \t]{1,4}${NAME}`, "g");
 
-/** The passwords of the labelled rows of a shell history. */
+/**
+ * The passwords of the labelled rows of a shell history. A stored command line holds the whole line, so a
+ * password has no length bound here: it ends at its line, or at the next label on the same line. Each
+ * search stops at the next label, so the text is read once.
+ */
 function labelledPasswords(text: string): Span[] {
-  const breaks = new RegExp(BREAK);
+  const stop = new RegExp(String.raw`${BREAK}|\[input of chpasswd <<`, "g");
   return Array.from(text.matchAll(LABELLED), (m): Span => {
     const start = m.index + m[0].length;
-    const rest = text.slice(start, start + 257);
-    return password(text, start, start + (breaks.exec(rest)?.index ?? rest.length));
+    stop.lastIndex = start;
+    return password(text, start, stop.exec(text)?.index ?? text.length);
   });
 }
 

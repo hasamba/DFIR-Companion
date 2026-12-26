@@ -5040,7 +5040,7 @@ describe("a chpasswd here-document in a collected shell history (#4290)", () => 
   it("keeps the whole of a long line and labels it", () => {
     const long = `svc:${PW}${"a".repeat(700)}`;
     const [hit] = labelled([row("chpasswd <<EOF"), row(long)]);
-    expect(hit.commandLine).toBe(long);
+    expect(hit.commandLine).toBe(`${LABEL}${long}`);
     expect(hit.description).toContain(`${LABEL}svc:`);
     expect(leak(masked(hit.description), PW)).toBe("");
   });

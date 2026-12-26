@@ -128,6 +128,7 @@ export function withTypedHistory(
     ...timed,
     aggKey: typedHistoryAggKey(host, shown, severity === "Info" ? command : oneLine(line)),
     description: `${shown}: ${inputOf}${m.description.slice(lead.length + 2)}`,
-    ...typedText(full, command, host, DESCRIPTION_MAX + inputOf.length),
+    // The stored copy keeps the label too: a renderer prints it, and alone nothing marks the password.
+    ...typedText(full, `${inputOf}${command}`, host, DESCRIPTION_MAX + inputOf.length),
   };
 }

@@ -367,7 +367,8 @@ export function parseShellHistoryFile(text: string, opts: BashHistoryImportOptio
       // Correlation joins two rows of one time that read the same, so a cut text ends in its digest (#4221).
       description: boundedDescription(shown, max),
       // Only when the row cannot show it: a short row stays as it is in cases already stored.
-      ...(shown.length > max ? { commandLine: cmd } : {}),
+      // The copy keeps the label: a renderer prints it, and alone nothing marks the password (#4290).
+      ...(shown.length > max ? { commandLine: `${inputOf[i]}${cmd}` } : {}),
       severity,
       mitre,
       // Aggregate identical commands by the same user into one counted row (a history often

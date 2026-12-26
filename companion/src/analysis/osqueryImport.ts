@@ -194,6 +194,29 @@ function ownTime(cols: Row, action: string, queryTime: string): string {
   return !own || Date.parse(own) > Date.parse(queryTime) ? queryTime : own;
 }
 
+/**
+ * A labelled command stands last, because the AI mask hides it up to " @ " and the account must stay. It
+ * takes the room the row has left, so that a password line is shown whole and needs no second copy (#4290).
+ */
+function showLabelled(parts: string[], command: string, room: number): void {
+  const at = parts.findIndex((p) => p.startsWith("command="));
+  if (at < 0) return;
+  const [part] = parts.splice(at, 1);
+  const label = part.slice(0, part.length - boundedDescription(command, SHOWN_MAX).length);
+  const others = [...parts, label].join(", ").length + " — ".length;
+  parts.push(`${label}${boundedDescription(command, Math.max(SHOWN_MAX, room - others))}`);
+}
+
+/**
+ * The full command, only when the row cannot show it: on a short row it would change the identity of rows
+ * already stored. A labelled copy keeps its label, which the AI mask needs (#4290).
+ */
+function storedCommand(cmd: string, inputOf: string, description: string): Partial<MappedEvent> {
+  const line = oneLine(cmd);
+  const shown = inputOf ? description.includes(`${inputOf}${line}`) : line.length <= SHOWN_MAX;
+  return shown ? {} : { commandLine: `${inputOf}${cmd}` };
+}
+
 // Map ONE result row (a `columns` object or one element of a `snapshot`) to a forensic event.
 function mapRow(
   name: string,
@@ -278,12 +301,12 @@ function mapRow(
     }
     if (parts.length >= 5) break;
   }
-  // The AI mask hides a labelled line up to " @ ", so the command stands last and the account stays.
-  if (inputOf) parts.sort((a, b) => Number(a.startsWith("command=")) - Number(b.startsWith("command=")));
-  let description = `osquery ${name}${action ? ` [${action}]` : ""}`;
+  const head = `osquery ${name}${action ? ` [${action}]` : ""}`;
+  const tail = host ? ` @ ${host}` : "";
+  if (inputOf) showLabelled(parts, oneLine(cmd), 600 + inputOf.length - head.length - tail.length);
+  let description = head;
   if (parts.length) description += ` — ${parts.join(", ")}`;
-  if (host) description += ` @ ${host}`;
-  description = cutFed(description, 600 + inputOf.length);
+  description = cutFed(description + tail, 600 + inputOf.length);
 
   const row: MappedEvent = {
     timestamp: typed || signIn || isAuditEvent(cols) ? ownTime(cols, action, ts) : ts,
@@ -296,8 +319,7 @@ function mapRow(
     ...(host ? { asset: host } : {}),
     ...(path && /[\\/]/.test(path) ? { path } : {}),
     ...(procName ? { processName: procName } : {}),
-    // Only when the row cannot show it: on a short row it would change the identity of rows already stored.
-    ...(oneLine(cmd).length > SHOWN_MAX ? { commandLine: cmd } : {}),
+    ...storedCommand(cmd, inputOf, description),
     ...(pid !== undefined ? { pid } : {}),
   };
   return withLoggedSecret(row, cmd); // a secret in the command (#4263)

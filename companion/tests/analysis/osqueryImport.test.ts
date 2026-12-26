@@ -537,10 +537,10 @@ describe("a chpasswd here-document in osquery shell history (#4290)", () => {
   });
 
   it("labels a long line outside its cut", () => {
-    const long = `svc:${PW}${"a".repeat(300)}`;
+    const long = `svc:${PW}${"a".repeat(700)}`;
     const [hit] = labelled(...rows("chpasswd <<EOF", long));
     expect(hit.description).toContain(`command=${LABEL}svc:`);
-    expect(hit.commandLine).toBe(long);
+    expect(hit.commandLine).toBe(`${LABEL}${long}`);
     expect(leak(masked(hit.description), PW)).toBe("");
   });
 });
