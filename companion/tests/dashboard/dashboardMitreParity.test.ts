@@ -277,7 +277,9 @@ describe("a finding confirmed false-positive withdraws the support it was giving
   it("keeps a mixed-support row and cites only the survivor, on both sides (#938)", () => {
     const state = fixture();
     const server = withEventTechniques(applyFalsePositive(state, markers)).mitreTechniques;
-    const notFp = state.findings.filter((f) => !filters().isFindingFalsePositive(f.title, ["beaconing"]));
+    const notFp = state.findings.filter(
+      (f) => !filters().isFindingFalsePositive(f.title, ["beaconing"], f.id),
+    );
     const client = filters().deriveMitreRows(
       notFp,
       state.forensicTimeline,
@@ -292,7 +294,9 @@ describe("a finding confirmed false-positive withdraws the support it was giving
 
   it("drops it on the client too, when the FILTERED findings are passed", () => {
     const state = fixture();
-    const notFp = state.findings.filter((f) => !filters().isFindingFalsePositive(f.title, ["beaconing"]));
+    const notFp = state.findings.filter(
+      (f) => !filters().isFindingFalsePositive(f.title, ["beaconing"], f.id),
+    );
     const rows = filters().deriveMitreRows(
       notFp,
       state.forensicTimeline,

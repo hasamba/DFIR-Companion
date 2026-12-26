@@ -129,8 +129,19 @@ function _evMatchesTimeRange(e, from, to) {
   return true;
 }
 
-// Same substring match the server's applyFalsePositive uses (companion/src/analysis/falsePositive.ts)
+// True for an id only a rule can mint: the client copy of isDeterministicFindingId and its register in
+// companion/src/analysis/responseSchema.ts. deterministicFindingMint.test.ts pins the two together.
+function isRuleFindingId(id) {
+  if (typeof id !== "string") return false;
+  const prefixes = ["f-auto-", "f-gap-", "f-defender-", "f-cmd-", "f-c2cfg-", "f-entrarisk-"];
+  return id === "f-waves" || prefixes.some((p) => id.startsWith(p));
+}
+
+// Same match the server's applyFalsePositive uses (companion/src/analysis/falsePositive.ts)
 // so a finding hides here under EXACTLY the conditions it will actually be dropped server-side.
+//
+// A finding a rule wrote (see isRuleFindingId) matches only on its exact title (#4170), so callers
+// must pass the finding's id. Every other finding matches by substring, in both directions.
 //
 // BOTH EMPTY-STRING GUARDS BELONG TO THAT MIRRORING (#457), and each covers a different direction
 // of the same hazard: the match is two-way substring, and "" is a substring of every string.
@@ -145,10 +156,13 @@ function _evMatchesTimeRange(e, from, to) {
 // POST /cases/:id/false-positive rejects a missing ref with a 400 — but the server defends against
 // it anyway for markers loaded from storage, and a mirror that only holds for reachable inputs is
 // not the claim the comment above makes.
-function isFindingFalsePositive(title, fpTitles) {
+function isFindingFalsePositive(title, fpTitles, id) {
   const t = String(title || "").trim().toLowerCase();
   if (!t) return false;
-  for (const ref of fpTitles) if (ref && (t === ref || t.includes(ref) || ref.includes(t))) return true;
+  const exactOnly = isRuleFindingId(id);
+  for (const ref of fpTitles) {
+    if (ref && (t === ref || (!exactOnly && (t.includes(ref) || ref.includes(t))))) return true;
+  }
   return false;
 }
 
@@ -339,6 +353,7 @@ window.DfirFilters = {
   isLowSignalEvent,
   lowSignalChip,
   isFindingFalsePositive,
+  isRuleFindingId,
   isAutoBackfillFinding,
   isGapFinding,
   findingPassesOriginLens,

@@ -284,10 +284,11 @@ describe("every moved function still resolves at its call sites", () => {
   // atharEventsLine, what that verdict did to the linked events (#3169); 151 with
   // isServableEvidenceName and evidenceFileRef, which show a source the evidence route cannot serve
   // as text rather than a link (#3365); 152 with ageAgo, the one relative-time rule the six age
-  // formatters now share (#3393); 153 with notCheckedLine, the providers that did not check an IOC.
+  // formatters now share (#3393); 153 with notCheckedLine, the providers that did not check an IOC;
+  // 154 with isRuleFindingId, the findings a false-positive mark covers by exact title only (#4170).
   // The number is a vacuity guard, not a budget.
-  it("moved 153 functions, so the check below is not vacuous", () => {
-    expect(MOVED.length).toBe(153);
+  it("moved 154 functions, so the check below is not vacuous", () => {
+    expect(MOVED.length).toBe(154);
   });
 
   it("provides every one of them as a global once the tagged scripts have run", async () => {

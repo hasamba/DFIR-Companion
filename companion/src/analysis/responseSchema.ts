@@ -59,7 +59,7 @@ export const SCRIPT_COMMAND_FINDING_ID_PREFIX = "f-cmd-";
 export const SCRIPT_C2_FINDING_ID_PREFIX = "f-c2cfg-";
 export const ENTRA_RISK_FINDING_ID_PREFIX = "f-entrarisk-";
 
-const RESERVED_FINDING_ID_PREFIXES = [
+export const RESERVED_FINDING_ID_PREFIXES: readonly string[] = [
   AUTO_FINDING_ID_PREFIX,
   GAP_FINDING_ID_PREFIX,
   DEFENDER_FINDING_ID_PREFIX,

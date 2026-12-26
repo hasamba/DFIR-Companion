@@ -98,4 +98,27 @@ describe("planFalsePositiveCascade", () => {
       { id: "hIoc", title: "hIoc", findingId: "f1", basis: "shared-ioc" },
     ]);
   });
+
+  // #4170: the two rule titles share their wording; the second adds the host and time.
+  it("does not reopen a question that rests on another automatic finding with the same wording", () => {
+    const plain = "Remote command run on a virtual machine";
+    const question = (id: string, findingId: string): InvestigationState["keyQuestions"][number] => ({
+      id,
+      question: id,
+      status: "answered",
+      answer: "a",
+      pointer: "",
+      relatedFindingIds: [findingId],
+    });
+    const s: InvestigationState = {
+      ...emptyState("c1"),
+      findings: [
+        finding("f-auto-a", plain),
+        finding("f-auto-b", `${plain} on vm-demo-01, from 2026-01-10 08:05`),
+      ],
+      keyQuestions: [question("qa", "f-auto-a"), question("qb", "f-auto-b")],
+    };
+    const plan = planFalsePositiveCascade(s, [marker("finding", plain)]);
+    expect(plan.affected.questions.map((q) => q.id)).toEqual(["qa"]);
+  });
 });

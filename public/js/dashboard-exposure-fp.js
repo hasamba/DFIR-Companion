@@ -319,7 +319,8 @@
   // Findings panel (fpFindingTitleSet), the MITRE panel, the forensic timeline (fpEventIdSet) and
   // the IOC panel (fpIocValueSet). It had no case ownership (#937): a slow answer for case A that
   // landed after case B loaded installed A's markers over B and repainted B through them.
-  // Findings match by two-way title substring, so that needs no exact collision.
+  // A finding the model wrote matches by partial title in both directions, so that needs no exact
+  // collision; a finding a rule wrote needs its exact title (isFindingFalsePositive).
   //
   // THE OWNER IS THE PAGE'S ACTIVE CASE, decided at every commit — the same authority render()'s
   // stale guard uses (activeCaseId, set by dashboard-case-connect.js before any loader runs). A

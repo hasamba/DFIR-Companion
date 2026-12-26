@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FiltersApi } from "./dashboardApi.js";
 import { loadDashboardModule } from "../helpers/dashboardModule.js";
 import { applyFalsePositive } from "../../src/analysis/falsePositive.js";
+import { RESERVED_FINDING_ID_PREFIXES, WAVES_FINDING_ID } from "../../src/analysis/responseSchema.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
 
 // public/js/dashboard-filters.js — the search, exclude and relevance predicates (#415).
@@ -376,7 +377,9 @@ describe("ftOriginOf / originFacets", () => {
 // So it now imports applyFalsePositive and runs it against a real InvestigationState. If either
 // side changes alone, the two answers differ and this fails.
 describe("agrees with the server's applyFalsePositive", () => {
-  const CASES: Array<[string, string | null, string[]]> = [
+  /** One id per kind of finding a rule writes. */
+  const RULE_IDS = [...RESERVED_FINDING_ID_PREFIXES.map((p) => `${p}e1`), WAVES_FINDING_ID];
+  const CASES: Array<[label: string, title: string | null, refs: string[], id?: string]> = [
     ["an exact match", "SharpHound AD reconnaissance", ["sharphound ad reconnaissance"]],
     ["the marker inside the title", "Encoded PowerShell launched", ["powershell"]],
     ["the title inside the marker", "PowerShell", ["encoded powershell launched"]],
@@ -387,13 +390,27 @@ describe("agrees with the server's applyFalsePositive", () => {
     ["an empty marker", "Encoded PowerShell", [""]],
     ["an empty marker beside a real one", "Encoded PowerShell", ["", "powershell"]],
     ["no markers at all", "Encoded PowerShell", []],
+    // #4170: a finding a rule wrote is matched by its exact title, whichever rule wrote it.
+    ...RULE_IDS.flatMap((id): Array<[string, string, string[], string]> => [
+      [`the marker inside the title of ${id}`, "Script commands on WS-10", ["script commands on ws-1"], id],
+      [`the title inside the marker of ${id}`, "Script commands", ["script commands on ws-1"], id],
+      [`the exact title of ${id}`, " Script commands on WS-1 ", ["script commands on ws-1"], id],
+    ]),
+    ...["f-automation", "f-waves-2", "f-model-f-auto-e1", "f-watson-0a1b2c3d", "f1"].map(
+      (id): [string, string, string[], string] => [
+        `the marker inside the title of ${id}`,
+        "Script commands on WS-10",
+        ["script commands on ws-1"],
+        id,
+      ],
+    ),
   ];
 
   /** Does the SERVER drop this finding? Answered by running the server, not by describing it. */
-  const serverDrops = (title: string | null, refs: string[]): boolean => {
+  const serverDrops = (title: string | null, refs: string[], id = "probe"): boolean => {
     const state = emptyState("parity");
     state.findings.push({
-      id: "probe",
+      id,
       severity: "High",
       title: title ?? "",
       description: "",
@@ -413,19 +430,31 @@ describe("agrees with the server's applyFalsePositive", () => {
       markedAt: "2026-05-28T10:00:00Z",
       markedBy: "anonymous",
     }));
-    return !applyFalsePositive(state, markers).findings.some((f) => f.id === "probe");
+    return !applyFalsePositive(state, markers).findings.some((f) => f.id === id);
   };
 
-  it.each(CASES)("matches the server on %s", (_label, title, refs) => {
-    expect(f.isFindingFalsePositive(title, refs)).toBe(serverDrops(title, refs));
+  it.each(CASES)("matches the server on %s", (_label, title, refs, id) => {
+    expect(f.isFindingFalsePositive(title, refs, id)).toBe(serverDrops(title, refs, id));
+  });
+
+  it.each(RULE_IDS)("needs the exact title for %s", (id) => {
+    expect(f.isFindingFalsePositive("Script commands on WS-10", ["script commands on ws-1"], id)).toBe(false);
+    expect(f.isFindingFalsePositive("Script commands", ["script commands on ws-1"], id)).toBe(false);
+    expect(f.isFindingFalsePositive("Script commands on WS-1", ["script commands on ws-1"], id)).toBe(true);
+  });
+
+  it("keeps the keyword match for an id that only looks like a rule's", () => {
+    for (const id of ["f-automation", "f-waves-2", "f-model-f-auto-e1", null, undefined]) {
+      expect(f.isFindingFalsePositive("Script commands on WS-10", ["ws-1"], id)).toBe(true);
+    }
   });
 
   // Guards the guard: if every case came out false on both sides the comparison would be vacuous.
   // At least one input must actually be suppressed by both.
   it("includes cases where both sides do suppress", () => {
-    const suppressing = CASES.filter(([, t, r]) => serverDrops(t, r));
+    const suppressing = CASES.filter(([, t, r, id]) => serverDrops(t, r, id));
     expect(suppressing.length).toBeGreaterThanOrEqual(3);
-    for (const [, t, r] of suppressing) expect(f.isFindingFalsePositive(t, r)).toBe(true);
+    for (const [, t, r, id] of suppressing) expect(f.isFindingFalsePositive(t, r, id)).toBe(true);
   });
 });
 

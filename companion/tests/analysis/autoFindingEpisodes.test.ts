@@ -410,29 +410,78 @@ describe("automatic findings marked false positive (#4169)", () => {
   it("reads the mark in a real synthesis fold", async () => {
     const prior: InvestigationState = { ...run(dump("a")), forensicTimeline: events };
     const marker = markedTitle(prior.findings[0].title);
-    const { next } = await foldSynthesisDelta(
-      {
-        opts: { stateStore: { load: async () => prior } } as unknown as DeltaFoldContext["opts"],
-        mergeWithAliases: async (base, delta, ctx) => mergeDelta(base, delta, ctx),
-      },
-      {
-        caseId: "c1",
-        state: prior,
-        delta: deltaSchema.parse({
-          findings: [],
-          iocs: [],
-          mitreTechniques: [],
-          threadsOpened: [],
-          threadsClosed: [],
-          timelineNote: "",
-          summary: "s",
-        }),
-        markers: [marker],
-        scopedEvents: events,
-        playbookTasks: [],
-      },
-    );
+    const next = await synthesise(prior, events, [marker]);
     expect(applyFalsePositive(next, [marker]).findings.map((f) => f.id)).toContain("f-auto-n");
+  });
+});
+
+/** One real synthesis fold in which the model returns nothing. */
+async function synthesise(
+  prior: InvestigationState,
+  events: ForensicEvent[],
+  markers: FalsePositiveMarker[],
+): Promise<InvestigationState> {
+  const { next } = await foldSynthesisDelta(
+    {
+      opts: { stateStore: { load: async () => prior } } as unknown as DeltaFoldContext["opts"],
+      mergeWithAliases: async (base, delta, ctx) => mergeDelta(base, delta, ctx),
+    },
+    {
+      caseId: "c1",
+      state: prior,
+      delta: deltaSchema.parse({
+        findings: [],
+        iocs: [],
+        mitreTechniques: [],
+        threadsOpened: [],
+        threadsClosed: [],
+        timelineNote: "",
+        summary: "s",
+      }),
+      markers,
+      scopedEvents: events,
+      playbookTasks: [],
+    },
+  );
+  return next;
+}
+
+describe("a mark on one account's automatic finding (#4170)", () => {
+  const text = "Remote command run on a virtual machine";
+  const vm = (id: string, by: string, minute: number): ForensicEvent =>
+    row({ id, description: text, by, minute, asset: "vm-demo-01" });
+  const pair = [vm("a", "CORP\\admin-demo", 0), vm("b", "CORP\\intruder-demo", 5)];
+  const shown = (s: InvestigationState, mark: FalsePositiveMarker): string[] =>
+    applyFalsePositive(s, [mark]).findings.map((f) => f.id);
+
+  async function markedPair() {
+    const first = await synthesise(state(pair), pair, []);
+    const [plain, long] = first.findings.map((f) => f.title);
+    return { first, plain, long, mark: markedTitle(plain) };
+  }
+
+  it("starts from two titles where one contains the other", async () => {
+    const { plain, long } = await markedPair();
+    expect(plain).toBe(text);
+    expect(long).not.toBe(plain);
+    expect(long).toContain(plain);
+  });
+
+  it("leaves the other account's finding in view, now and after two more syntheses", async () => {
+    const { first, mark } = await markedPair();
+    expect(shown(first, mark)).toEqual(["f-auto-b"]);
+    const second = await synthesise({ ...first, forensicTimeline: pair }, pair, [mark]);
+    const third = await synthesise({ ...second, forensicTimeline: pair }, pair, [mark]);
+    expect(shown(second, mark)).toEqual(["f-auto-b"]);
+    expect(shown(third, mark)).toEqual(["f-auto-b"]);
+  });
+
+  it("shows a later row by a third account, and keeps the marked account's episode hidden", async () => {
+    const { first, mark } = await markedPair();
+    const events = [...pair, vm("c", "CORP\\admin-demo", 10), vm("d", "CORP\\other-demo", 300)];
+    const next = await synthesise({ ...first, forensicTimeline: events }, events, [mark]);
+    const auto = shown(next, mark).filter((id) => id.startsWith("f-auto-"));
+    expect(auto.sort()).toEqual(["f-auto-b", "f-auto-d"]);
   });
 });
 

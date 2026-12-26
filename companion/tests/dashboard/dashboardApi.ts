@@ -144,7 +144,7 @@ export interface FiltersApi {
   _fpMatchesSearch(m: FpMarkLike, q: string): boolean;
   _fpMatchesExclude(m: FpMarkLike, terms: Array<string | null | undefined>): boolean;
   _evMatchesTimeRange(e: EventLike, from: string | null, to: string | null): boolean;
-  isFindingFalsePositive(title: string | null, fpTitles: string[]): boolean;
+  isFindingFalsePositive(title: string | null, fpTitles: string[], id?: string | null): boolean;
   isAutoBackfillFinding(f: FindingLike | null): boolean;
   isGapFinding(f: FindingLike | null): boolean;
   findingPassesOriginLens(f: FindingLike | null, hideAuto: boolean, hideGap: boolean): boolean;

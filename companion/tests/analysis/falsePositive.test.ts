@@ -128,6 +128,67 @@ describe("applyFalsePositive", () => {
     expect(filtered.findings.map((f) => f.id)).toEqual(["f1", "f2"]);
   });
 
+  // #4170. A rule can write one title that contains another: the same wording, then the host, account
+  // and time. A mark on one of them must not remove the other.
+  describe("a finding a rule wrote is matched by its exact title", () => {
+    const PLAIN = "Remote command run on a virtual machine";
+    const LONG = `${PLAIN} on vm-demo-01, from 2026-01-10 08:05`;
+    const left = (rows: Array<[id: string, title: string]>, ...refs: string[]): string[] => {
+      const state = emptyState("c1");
+      state.findings.push(
+        ...rows.map(([id, title]) => ({
+          id,
+          severity: "High" as const,
+          title,
+          description: "",
+          relatedIocs: [],
+          mitreTechniques: [],
+          sourceScreenshots: [],
+          firstSeen: "",
+          lastUpdated: "",
+          status: "open" as const,
+        })),
+      );
+      return applyFalsePositive(
+        state,
+        refs.map((ref) => marker("finding", ref)),
+      ).findings.map((f) => f.id);
+    };
+
+    it("removes only the marked one of two titles where one contains the other", () => {
+      const rows: Array<[string, string]> = [
+        ["f-auto-a", PLAIN],
+        ["f-auto-b", LONG],
+      ];
+      expect(left(rows, PLAIN)).toEqual(["f-auto-b"]);
+      expect(left(rows, LONG)).toEqual(["f-auto-a"]);
+      expect(left(rows, PLAIN, LONG)).toEqual([]);
+    });
+
+    it("ignores case and outer spaces", () => {
+      expect(left([["f-auto-a", ` ${PLAIN} `]], `  ${PLAIN.toUpperCase()}`)).toEqual([]);
+    });
+
+    it("does not cross from host WS-1 to host WS-10", () => {
+      const rows: Array<[string, string]> = [
+        ["f-cmd-a", "Script commands on WS-1"],
+        ["f-cmd-b", "Script commands on WS-10"],
+      ];
+      expect(left(rows, "Script commands on WS-1")).toEqual(["f-cmd-b"]);
+    });
+
+    it("keeps the keyword match for a finding the model wrote", () => {
+      const rows: Array<[string, string]> = [
+        ["f-auto-a", PLAIN],
+        ["f-waves", `Activity waves: ${PLAIN}`],
+        ["f1", PLAIN],
+        ["f-automation", PLAIN],
+        ["f-model-f-auto-a", PLAIN],
+      ];
+      expect(left(rows, "virtual machine")).toEqual(["f-auto-a", "f-waves"]);
+    });
+  });
+
   it("buildFalsePositiveContext lists finding/ioc markers with their reason, empty when none", () => {
     expect(buildFalsePositiveContext([])).toBe("");
     const ctx = buildFalsePositiveContext([

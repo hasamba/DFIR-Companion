@@ -344,7 +344,7 @@
     const fpFindingTitles = fpFindingTitleSet();
     const notFp = fpFindingTitles.size
       ? (state.findings || []).filter(
-          (f) => !isFindingFalsePositive(f.title, fpFindingTitles),
+          (f) => !isFindingFalsePositive(f.title, fpFindingTitles, f.id),
         )
       : state.findings || [];
     // Rabbit-hole grouping (investigation-guidance #13): leads (connected/undetermined) first, then

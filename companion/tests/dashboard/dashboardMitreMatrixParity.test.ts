@@ -218,7 +218,7 @@ const MARKERS: FalsePositiveMarker[] = [
 
 function clientHits(state: InvestigationState, fpTitles: string[]) {
   const f = filters();
-  const notFp = state.findings.filter((x) => !f.isFindingFalsePositive(x.title, fpTitles));
+  const notFp = state.findings.filter((x) => !f.isFindingFalsePositive(x.title, fpTitles, x.id));
   const names = techniqueNamesFor(state.mitreTechniques, state.forensicTimeline);
   const rows = f.deriveMitreRows(notFp, state.forensicTimeline, state.mitreTechniques, names);
   return client.buildMatrixHits(rows, notFp, state.forensicTimeline) as Array<MatrixHit & { name: string }>;

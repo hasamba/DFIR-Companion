@@ -1887,6 +1887,12 @@ Everything you have marked as a false positive or known-good. Shows findings, ev
 
 Marking an item asks for a **structured reason** (known-good tool / authorized test / detection misfire / duplicate / other) and offers ranked **"find similar items"** suggestions (shared MITRE technique, process, hash, asset, or IOCs) so the same recurring pattern can be dismissed in one pass — deterministic by default, or AI-assisted for less obvious matches. Marking a single IOC can also **one-click-promote** it to the global IOC whitelist so future imports auto-exclude it.
 
+**What a mark on a finding covers.** A finding that a rule wrote (an auto-flagged finding, for example)
+is hidden only by a mark with exactly its title. When another account, host or period has a rule finding
+with the same wording plus more text, that finding stays in view, in the panel and in the report. A
+finding that the AI wrote is matched more loosely: a mark also hides it when one title contains the
+other. In an older case, a rule finding that was hidden only by part of its title comes back into view.
+
 **Preview before the mark is saved.** When you press **Confirm**, a short preview shows what the mark
 will change before anything is saved:
 

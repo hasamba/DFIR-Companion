@@ -111,8 +111,8 @@ export function mergeLearnedPattern(
 }
 
 // The learned patterns a NEW finding title matches — bidirectional substring on the normalized signature
-// (same match semantics as applyFalsePositive's finding match). Used for display/highlighting; synthesis
-// down-weighting is done by the model via the rendered block below.
+// (same match semantics as applyFalsePositive's match of a finding the model wrote). Used for
+// display/highlighting; synthesis down-weighting is done by the model via the rendered block below.
 export function matchLearnedPatterns(
   findingTitle: string,
   patterns: readonly LearnedPattern[],

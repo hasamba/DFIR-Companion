@@ -2,13 +2,14 @@ import { readFile } from "node:fs/promises";
 import { atomicWrite } from "../storage/atomicWrite.js";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
+import { isDeterministicFindingId } from "./responseSchema.js";
 import type { InvestigationState } from "./stateTypes.js";
 import { StateLock } from "./stateLock.js";
 
 // A kind of thing the client has confirmed is NOT a real threat — either because it's
 // authorized/benign activity the client performed, or because a tool/rule mis-flagged it.
 // The AI must exclude these from analysis entirely.
-//   - "finding" : matched by the finding title/keyword
+//   - "finding" : matched by the finding title/keyword; a finding a rule wrote needs its exact title (#4170)
 //   - "ioc"     : matched by the exact IOC value
 //   - "event"   : matched by the forensic event id — the raw event is PRESERVED in
 //                 state (it's evidence) but hidden from the timeline view and
@@ -89,7 +90,10 @@ export function filterFalsePositiveEvents<T extends { id: string }>(
 }
 
 // Drop findings/IOCs the client confirmed false-positive. IOCs match by exact value; findings
-// match when the marker ref appears in (or equals) the finding title. Forensic events are handled
+// match when the marker ref appears in (or equals) the finding title. A finding a rule wrote matches
+// only on its exact title (#4170): rules write one title that contains another (the same wording, then
+// the host, account and time; or WS-1 and WS-10), so a partial match hid another account's or host's
+// finding. public/js/dashboard-filters.js holds the same rule. Forensic events are handled
 // separately (filterFalsePositiveEvents) so the raw evidence is preserved rather than stripped
 // from saved state.
 export function applyFalsePositive(
@@ -106,7 +110,7 @@ export function applyFalsePositive(
   const iocs = state.iocs.filter((i) => !iocRefs.has(i.value.trim().toLowerCase()));
   const findings = state.findings.filter((f) => {
     const title = f.title.trim().toLowerCase();
-    // KEEP AN UNTITLED FINDING (#457). The test below is two-way substring, and "" is a substring
+    // KEEP AN UNTITLED FINDING (#457). The test below can be two-way substring, and "" is a substring
     // of every ref — so without this guard a finding with no title is dropped by whichever marker
     // happens to be first in the list, whatever that marker says.
     //
@@ -116,7 +120,10 @@ export function applyFalsePositive(
     // is generated from, so the finding is erased from the exported report rather than hidden in
     // the UI. Hiding evidence is the wrong direction for this function to fail in.
     if (!title) return true;
-    return !findingRefs.some((ref) => title === ref || title.includes(ref) || ref.includes(title));
+    const exactOnly = isDeterministicFindingId(f.id);
+    return !findingRefs.some(
+      (ref) => title === ref || (!exactOnly && (title.includes(ref) || ref.includes(title))),
+    );
   });
   return { ...state, iocs, findings };
 }
