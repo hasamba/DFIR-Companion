@@ -14,8 +14,9 @@ const eitherCase = (words: string): string => words.replace(/[a-z]/g, (c) => `[$
 const NO_VALUE_FLAGS = "[#012346aBfgGiIjJklLMnNOpqRsSv]*";
 // A form field (`name=`, or a variable that holds it) must follow, so `| grep -F ok` is not one.
 const FORM_UPLOAD = String.raw`\s-${NO_VALUE_FLAGS}F(?=\s*[\\^]*["']?(?:\$|[^\s"'=:\/]*=)|\s*["'][^"'\n]*=[@<])`;
-// A file must follow; a bare number is the timeout of `wget -T 5`.
-const FILE_UPLOAD = String.raw`\s-${NO_VALUE_FLAGS}T(?=[\s"'$.\/~{\\]|$)(?!\s*\d+(?:\.\d+)?(?:\s|$|["';|&)]))`;
+// `-T` takes a file in curl, which may be named with a number. In wget `-T <number>` is the timeout.
+const FILE_UPLOAD = String.raw`\s-${NO_VALUE_FLAGS}T(?=[\s"'$.\/~{\\]|$)`;
+const NOT_A_TIMEOUT = String.raw`(?!\s*\d+(?:\.\d+)?(?:\s|$|["';|&)]))`;
 
 /** The upload pattern every command grader reads. `dataOptions` adds a caller's own `<option> @file` forms. */
 export function webUploadPattern(dataOptions: readonly string[] = []): RegExp {
@@ -25,13 +26,18 @@ export function webUploadPattern(dataOptions: readonly string[] = []): RegExp {
     eitherCase("--form"),
     String.raw`-[dD]\s+@`,
     FORM_UPLOAD,
-    FILE_UPLOAD,
     ...dataOptions.map((option) => String.raw`${eitherCase(option)}\s+@`),
   ];
+  const written = (name: string, fileUpload: string): RegExp =>
+    new RegExp(String.raw`\b${eitherCase(name)}\b[^\n]*(?:${[...forms, fileUpload].join("|")})`);
+  const curl = written("curl", FILE_UPLOAD);
+  const wget = written("wget", FILE_UPLOAD + NOT_A_TIMEOUT);
   const program = String.raw`\b(?:${eitherCase("curl")}|${eitherCase("wget")})\b`;
-  const written = new RegExp(String.raw`${program}[^\n]*(?:${forms.join("|")})`);
+  const [byCurl, byWget] = [onePassRegex(curl), onePassRegex(wget)];
+  // The text read starts at the program word of one command, so that word says which rule applies.
+  const whole = { test: (text: string) => (/^wget/i.test(text) ? byWget : byCurl).test(text) };
   // The option must be curl's or wget's own, not one of the next program on the line (#4283).
-  return new OneCommandRegExp(program, onePassRegex(written), written.source, "");
+  return new OneCommandRegExp(program, whole, `${curl.source}|${wget.source}`, "");
 }
 
 // Discovery / credential-access technique tagging for process command lines (recon-burst tagging).

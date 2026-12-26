@@ -887,6 +887,15 @@ describe("web client upload flags (#4282)", () => {
     `curl --upload-file x ${URL}`,
     `curl --data-binary @x ${URL}`,
     `curl -d @x ${URL}`,
+    // A file may be named with a number: only wget reads "-T <number>" as a timeout.
+    `curl -T 123 ${URL}`,
+    `curl -sT 123 ${URL}`,
+    `/usr/bin/curl -T 5 ${URL}`,
+    `curl.exe -T 1.5 ${URL}`,
+    `sudo curl -T 123 ${URL}`,
+    `curl -T 123 ${URL}/wget`,
+    `wget -T 5 ${URL} && curl -T 123 ${URL}`,
+    `curl -T 123 ${URL} | wget -i -`,
   ])("reports an upload: %s", (cmd) => {
     for (const [name, grades] of graders) expect(grades(cmd), name).toBe(true);
   });
@@ -904,6 +913,12 @@ describe("web client upload flags (#4282)", () => {
     `curl ${URL} -OutFile x`,
     `curl ${URL} -TimeoutSec 5`,
     `wget -T 5 ${URL}`,
+    `/usr/bin/wget -T 30 ${URL}`,
+    `WGET.EXE -T 5 ${URL}`,
+    `sudo wget -T 5 ${URL}`,
+    `wget -T 5 ${URL}/curl`,
+    `curl -s ${URL} && wget -T 5 ${URL}`,
+    `wget -T 5 ${URL}; curl -f ${URL}`,
     `wget -t 3 ${URL}`,
     `wget -qO- ${URL}`,
   ])("reports no upload: %s", (cmd) => {
