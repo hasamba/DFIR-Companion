@@ -131,7 +131,12 @@ export function registerJevReviewRoutes(app: Express, ctx: RouteContext): void {
     const closedAtStart = await refuseIfClosed();
     if (closedAtStart) return closedAtStart;
     // The rows a review reads, and what it sets aside — shared with the AI preview (#2515).
-    const { state, candidates, coverage } = await selectReviewRows(options, caseId, settings, req.body ?? {});
+    const { state, candidates, read, coverage } = await selectReviewRows(
+      options,
+      caseId,
+      settings,
+      req.body ?? {},
+    );
     const total = coverage.matched;
     const collectorFootprint = coverage.collectorFootprint;
 
@@ -162,7 +167,7 @@ export function registerJevReviewRoutes(app: Express, ctx: RouteContext): void {
     // #1840: the review masks every batch with this one snapshot, so it records the revision the
     // snapshot was built at (read BEFORE the lists load) and holds any batch that would leave after
     // a Hide or a settings change. Batches already sent cannot be recalled; the rest are not sent.
-    const { maskedAt, masker } = await jevMasking(store, caseId, state);
+    const { maskedAt, masker } = await jevMasking(store, caseId, state, read);
     const mask = masker.mask;
     // The Presidio gate: every batch up front, then each one right before it leaves (#1952, #2980).
     const presidio = jevReviewPresidioGate(options, caseId, masker);

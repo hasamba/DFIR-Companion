@@ -1,7 +1,9 @@
 import { cutStart } from "../../cutMasked.js";
+import { toAnonPolicy, type AnonControlStore } from "../../anonControl.js";
 import { stateEventResolver } from "../../eventAliasLookup.js";
 import { filterFalsePositiveEvents } from "../../falsePositive.js";
 import { canonicalHostName, resolveHost, type HostAliasIndex } from "../../hostAlias.js";
+import { keyRowMasker } from "../../keyRows.js";
 import { filterEventsByScope } from "../../scope.js";
 import { eventMatchesSearch } from "../../searchFilter.js";
 import type { ForensicEvent, InvestigationState } from "../../stateTypes.js";
@@ -225,6 +227,28 @@ async function inCaseRows(
   return { rows: filterFalsePositiveEvents(filterEventsByScope([...candidates], scope), markers), keep };
 }
 
+/** The AI-call context, with the case's masking control when it is wired. */
+type MaskingContext = AiCallContext & { readonly opts: { readonly anonStore?: AnonControlStore } };
+
+/**
+ * #4277: the rows are raw, so the AI-call gate does not see them and cannot know a key line in them.
+ * They are hidden here, under the same settings. A control that cannot be read hides them.
+ */
+async function hideKeyLines(
+  ctx: MaskingContext,
+  caseId: string,
+  text: string,
+  rows: readonly ForensicEvent[],
+): Promise<string> {
+  const store = ctx.opts.anonStore;
+  if (!store) return text; // no store: the gate does not anonymize either
+  const hidden = await store.load(caseId).then(
+    (control) => toAnonPolicy(control).enabled && toAnonPolicy(control).redactSecrets,
+    () => true,
+  );
+  return (hidden && keyRowMasker(rows)?.(text)) || text;
+}
+
 /** A host search with no term the store can run: refused in words, never reported as "no match". */
 function unsearchableHost(q: WatsonLookup, aliases: HostAliasIndex | undefined): WatsonSuperSearch | null {
   if (!q.host || q.hash || q.text || hostTerms(q.host, aliases).length) return null;
@@ -240,7 +264,7 @@ function unsearchableHost(q: WatsonLookup, aliases: HostAliasIndex | undefined):
 
 /** Run one bounded search of the super-timeline for Watson. */
 export async function searchSuperTimeline(
-  ctx: AiCallContext & Parameters<typeof loadCtxAliasIndex>[0],
+  ctx: MaskingContext & Parameters<typeof loadCtxAliasIndex>[0],
   reader: WatsonRawReader,
   caseId: string,
   state: InvestigationState,
@@ -265,6 +289,7 @@ export async function searchSuperTimeline(
     ...(fetched.floor ? { matchedIsFloor: true } : {}),
     ...(evicted ? { capEvicted: evicted } : {}),
   };
-  const excerpt = { what, text: out.text, ...(evicted ? { capNote: capNote(evicted) } : {}) };
+  const text = await hideKeyLines(ctx, caseId, out.text, [...state.forensicTimeline, ...fetched.events]);
+  const excerpt = { what, text, ...(evicted ? { capNote: capNote(evicted) } : {}) };
   return { excerpt, lookedUp, shown: out.shown, roster: rosterOf(out.shown) };
 }

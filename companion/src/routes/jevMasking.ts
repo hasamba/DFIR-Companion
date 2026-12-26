@@ -6,7 +6,7 @@ import { DiscoveredEntitiesStore } from "../analysis/anonDiscovered.js";
 import { AnonMapStore } from "../analysis/anonMap.js";
 import { WatsonChatStore } from "../analysis/ai/watson/chatStore.js";
 import { WatsonRosterNames } from "../analysis/ai/watson/rosterNames.js";
-import type { InvestigationState } from "../analysis/stateTypes.js";
+import type { ForensicEvent, InvestigationState } from "../analysis/stateTypes.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 import type { CaseStore } from "../storage/caseStore.js";
 
@@ -42,8 +42,10 @@ export async function jevMasking(
   store: CaseStore,
   caseId: string,
   state: InvestigationState,
+  maskRows?: readonly ForensicEvent[], // #4277: the raw rows a review read, for the masker only
 ): Promise<JevMasking> {
   const maskedAt = anonRevision(caseId);
-  const masker = await caseMasker({ log: getServerLogger(), opts: jevAnonStores(store) }, caseId, state);
+  const sendCtx = { log: getServerLogger(), opts: jevAnonStores(store) };
+  const masker = await caseMasker(sendCtx, caseId, state, undefined, undefined, undefined, maskRows);
   return { maskedAt, masker };
 }

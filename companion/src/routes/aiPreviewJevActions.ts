@@ -96,9 +96,9 @@ const identity = (t: string): string => t;
 
 /** The first batch the real review would send, from the same rows, mask and grader. */
 async function previewReview(ctx: RouteContext, caseId: string, settings: JevSettings, body: ReviewRequest) {
-  const { state, candidates } = await selectReviewRows(ctx.options, caseId, settings, body);
+  const { state, candidates, read } = await selectReviewRows(ctx.options, caseId, settings, body);
   if (!candidates.length) return; // the real review asks nothing either
-  const masking = await jevMasking(ctx.store, caseId, state);
+  const masking = await jevMasking(ctx.store, caseId, state, read);
   const shape = settings.shape;
   const caseContext = await reviewCaseContext(ctx.store, caseId, state, shape, masking.masker.mask);
   // The REAL grader, stopped at its first request. Its `ask` hands over the batch, so the clear view

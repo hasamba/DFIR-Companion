@@ -96,6 +96,7 @@ async function callViewReport(
   kind: "starred-report" | "session-summary" | "view-summary",
   systemPrompt: string,
   userPrompt: string,
+  maskRows?: readonly ForensicEvent[], // #4277: raw rows, for the masker only
 ): Promise<string> {
   return callAiJson(
     ctx,
@@ -108,7 +109,7 @@ async function callViewReport(
     (raw) => markdownSchema.parse(raw).markdown,
     // #2083: a safety stop on the synthesis model retries, then answers on the fallback model. The
     // report is ephemeral, so nothing persisted needs to name which model wrote it.
-    { safetyFallback: { task: kind.replace("-", " ") } },
+    { safetyFallback: { task: kind.replace("-", " ") }, ...(maskRows ? { maskRows } : {}) },
   );
 }
 
@@ -295,7 +296,16 @@ export async function viewSummary(
     fenceEvidence("events", events.map(render).join("\n")) +
     `\n\nWrite the overview as JSON.`;
 
-  const markdown = await callViewReport(ctx, caseId, loaded, provider, "view-summary", prompt, userPrompt);
+  const markdown = await callViewReport(
+    ctx,
+    caseId,
+    loaded,
+    provider,
+    "view-summary",
+    prompt,
+    userPrompt,
+    matched,
+  );
 
   // `eventCount` is what MATCHED the filters, NOT what the row cap let through — the analyst is
   // told the true denominator or the disclosure is worthless. Reporting `matched.length` here made
