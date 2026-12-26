@@ -67,6 +67,7 @@ const EXACT_KEYS = new Set(
     "connectionString",
     "connStr",
     "passphrase",
+    "mysqlPwd", // the environment variable of the MySQL client (#4256)
     "passwordHash",
     "pwdHash",
     "otp",
@@ -217,7 +218,8 @@ function schemeAware(text: string, span: Span, quoted: boolean, placeholder: str
 function valueSpans(text: string, i: number, placeholder: string): { spans: Span[]; after: number } | null {
   if (text.startsWith(placeholder, i) || text[i] === "{") return null;
   if (text[i] === "[") return readSecretArray(text, i);
-  const quoted = readQuoted(text, i);
+  // T-SQL writes a Unicode literal as N'...' (#4256): the N is no part of the value.
+  const quoted = readQuoted(text, /^[Nn]\\?["']/.test(text.slice(i, i + 3)) ? i + 1 : i);
   if (quoted) {
     const spans = schemeAware(text, quoted.span, true, placeholder);
     return spans ? { spans, after: quoted.after } : null;

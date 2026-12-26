@@ -14,6 +14,7 @@
 
 import type { ForensicEvent } from "./stateTypes.js";
 import { eventCommandLine } from "./chainSignature.js";
+import { cutKeepingMasks } from "./cutMasked.js";
 import { stripImagePrefix, ARGS_MARKER, COMMAND_FIELD_CAP } from "./renderCommandLine.js";
 
 /** How many member lines one grouped row spells out; the rest are counted. */
@@ -38,11 +39,13 @@ export interface GroupMemberLines {
   hiddenIds: string[];
 }
 
+const oneLine = (command: string | undefined): string => (command ?? "").replace(/\s+/g, " ").trim();
+
 // The arguments of a member's command line as the analyst would read them: the structured field
 // first (its image dropped the way the description renders it, `… /c whoami`), else the command the
 // description carries. Empty when the member has no command line at all.
 function memberArgs(e: ForensicEvent): string {
-  const structured = (e.commandLine ?? "").replace(/\s+/g, " ").trim();
+  const structured = oneLine(e.commandLine);
   if (structured) {
     const stripped = stripImagePrefix(structured, e.path ?? "");
     if (stripped !== structured) return stripped;
@@ -51,6 +54,18 @@ function memberArgs(e: ForensicEvent): string {
     return m ? `${ARGS_MARKER} ${m[1]}` : structured;
   }
   return eventCommandLine(e);
+}
+
+// The arguments as the prompt shows them. Dropping the program name is a cut (#4256): `-u svc:<password>`
+// says nothing without `curl` in front of it, so such a password is replaced before the name goes.
+function shownArgs(e: ForensicEvent): string {
+  const structured = oneLine(e.commandLine);
+  if (!structured) return memberArgs(e);
+  return cutKeepingMasks(structured, (commandLine) => {
+    const text = memberArgs({ ...e, commandLine });
+    const tail = text.startsWith(ARGS_MARKER) ? text.slice(ARGS_MARKER.length).trim() : text;
+    return { text, head: "", tail };
+  });
 }
 
 function capLine(text: string): string {
@@ -92,7 +107,7 @@ export function groupMemberLines(
       hiddenIds.push(e.id);
       return;
     }
-    lines.push(`${memberTag(e)} ${capLine(memberArgs(e))}`);
+    lines.push(`${memberTag(e)} ${capLine(shownArgs(e))}`);
   });
   return { lines, distinct: seen.size, more: hiddenIds.length, hiddenIds };
 }

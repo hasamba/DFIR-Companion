@@ -5,6 +5,7 @@ import {
   DEFAULT_MAX_MEMBER_LINES,
   MEMBER_LINE_CAP,
 } from "../../src/analysis/synthGroupMembers.js";
+import { masked, PASSWORD } from "./cutMaskingFixtures.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 const IMAGE = "C:\\Users\\Public\\Sim\\hosts\\CONFLUENCE01\\Confluence\\tomcat9.exe";
@@ -163,5 +164,32 @@ describe("renderGroupMembers", () => {
     expect(s).toBe(
       "; 9 distinct command lines — [b 15:00:02 h] … /c hostname; [c 15:00:03 h] … /c ipconfig; +6 more",
     );
+  });
+});
+
+describe("a burst line that drops the program name (#4256)", () => {
+  const burst = (image: string, args: (n: number) => string): ForensicEvent[] =>
+    [0, 1, 2].map((n) => proc(`p${n}`, n, "", { path: image, commandLine: `${image} ${args(n)}` }));
+
+  it.each([
+    ["curl", "C:\\t\\curl.exe", (n: number) => `-u svc${n}:${PASSWORD} http://srv0${n}/`],
+    ["mysql", "C:\\t\\mysql.exe", (n: number) => `-uroot -p${PASSWORD} shop${n}`],
+    ["sqlplus", "/opt/ora/sqlplus", (n: number) => `svc${n}/${PASSWORD}@db1`],
+    ["net user", "C:\\Windows\\net.exe", (n: number) => `user svc${n} ${PASSWORD} /add`],
+  ])("%s: no password, and every command still has its line", (_name, image, args) => {
+    const { lines, distinct } = groupMemberLines(burst(image, args));
+    expect(distinct).toBe(3);
+    expect(lines).toHaveLength(2);
+    expect(masked(lines.join("; "))).not.toContain(PASSWORD);
+  });
+
+  it("commands that differ only in the password are still counted apart", () => {
+    const events = burst("C:\\t\\curl.exe", (n) => `-u svc:${PASSWORD}${n} http://srv01/`);
+    expect(groupMemberLines(events).distinct).toBe(3);
+  });
+
+  it("a line without such a password is not changed", () => {
+    const { lines } = groupMemberLines(burst("C:\\t\\curl.exe", (n) => `-s http://srv0${n}/ --token=a${n}`));
+    expect(lines[0]).toMatch(/\] … -s http:\/\/srv01\/ --token=a1$/);
   });
 });

@@ -1,6 +1,10 @@
+import { redactCommandPasswords } from "./anonSecretCommands.js";
 import { redactDbClientPasswords } from "./anonSecretDbClients.js";
+import { redactEncodedValues } from "./anonSecretEncoded.js";
 import { isBasicCredential, redactCliFlagSecrets, redactKeyedSecrets } from "./anonSecretKeys.js";
 import { redactRegistryCredentialPairs } from "./anonSecretRegPairs.js";
+import { withProgramNames } from "./anonSecretRowNames.js";
+import { redactStatementPasswords } from "./anonSecretStatements.js";
 
 // The one-way secret pass of the anonymizer: credentials, API keys and tokens are replaced with a
 // placeholder before text reaches the AI, and NOTHING maps the placeholder back. This is the
@@ -309,14 +313,22 @@ function redactPrefixed(text: string): string {
   return out.replace(JWT_CUT_RE, SECRET_PLACEHOLDER);
 }
 
-/** One-way redact every credential in `text`. Pure; the result never contains a reversible token. */
-export function redactSecretText(text: string): string {
+// Passwords known by the program that takes them. A stored row can have dropped its name (#4256).
+function redactProgramPasswords(text: string): string {
+  return withProgramNames(text, (named) => {
+    let out = redactCommandPasswords(named, SECRET_PLACEHOLDER); // net user <name> <password> (#4256)
+    out = redactCliFlagSecrets(out, SECRET_PLACEHOLDER);
+    return redactDbClientPasswords(out, SECRET_PLACEHOLDER); // mysql -p<password> (#4243)
+  });
+}
+
+function redactPlain(text: string): string {
   let out = text.replace(PEM_PRIVATE_KEY, SECRET_PLACEHOLDER);
   out = out.replace(PUTTY_PRIVATE_ROWS, (_m, start: string) => `${start} ${SECRET_PLACEHOLDER}`);
   for (const re of BASE64_KEY_FILES) out = out.replace(re, SECRET_PLACEHOLDER);
   out = redactPrefixed(out);
-  out = redactCliFlagSecrets(out, SECRET_PLACEHOLDER);
-  out = redactDbClientPasswords(out, SECRET_PLACEHOLDER); // mysql -p<password> (#4243)
+  out = redactStatementPasswords(out, SECRET_PLACEHOLDER); // IDENTIFIED BY '<password>' (#4256)
+  out = redactProgramPasswords(out);
   out = redactKeyedSecrets(out, SECRET_PLACEHOLDER);
   out = redactRegistryCredentialPairs(out, SECRET_PLACEHOLDER); // name and data apart (#3021)
   out = redactKeyedSecrets(out, SECRET_PLACEHOLDER, true); // a key after a JSON-escaped newline (#3053)
@@ -324,4 +336,10 @@ export function redactSecretText(text: string): string {
   // is hidden whole first; the vendor pass then catches shapes outside any key.
   for (const re of VENDOR_SECRETS_GLUED_V6) out = out.replace(re, SECRET_PLACEHOLDER);
   return redactDomainLabels(out);
+}
+
+/** One-way redact every credential in `text`. Pure; the result never contains a reversible token. */
+export function redactSecretText(text: string): string {
+  // Encoded request values last (#4256): read first, a value under a secret key kept its encoded rest.
+  return redactEncodedValues(redactPlain(text), redactPlain, SECRET_PLACEHOLDER);
 }

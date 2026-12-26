@@ -79,6 +79,19 @@ describe("a cut that drops the name of a database client hides the password (#42
   });
 });
 
+describe("a cut inside a command or statement with a password (#4256)", () => {
+  it.each([
+    ["net user", `net user svcweb ${PASSWORD} /add`],
+    ["IDENTIFIED BY", `CREATE USER svcweb IDENTIFIED BY '${PASSWORD}'`],
+  ])("%s, at every cut position", (_name, text) => {
+    for (let before = 0; before <= 260; before++) {
+      const row = `${words(before)}; ${text} ; ${words(120)}`;
+      for (const out of [headAndTail(row, MAX), cutStart(row, MAX), cutMiddle(row, before + 20, 60).text])
+        expect(leak(masked(out), PASSWORD, 4), `before ${before}`).toBe("");
+    }
+  });
+});
+
 describe("a cut that parts nothing is left as it was (#4182)", () => {
   it("a text that fits is returned as it is, secret included", () => {
     const text = `tool --password=${PASSWORD}`;

@@ -1,5 +1,6 @@
 import { GLUED_VENDOR_SECRETS, redactSecretText } from "./anonSecrets.js";
 import { locateSecrets, type SecretSpan } from "./anonSecretCustom.js";
+import { REQUEST_VALUE } from "./anonSecretEncoded.js";
 import { findCustomSpans, type CompiledCustom } from "./anonCustomSpans.js";
 import { CARD_RE, ENC_CMD_RE, NATID_RE, PHONE_E164, PHONE_IL, PHONE_NANP } from "./anonPiiPatterns.js";
 
@@ -84,11 +85,22 @@ const ENC_CMD = new RegExp(
 );
 const UNITS = [ADDRESS, ENC_CMD, CARD_RE, PHONE_E164, PHONE_IL, PHONE_NANP, NATID_RE];
 
+// #4256: in a request value a space, a line break or a quote is written as "+" or %20, and parts the words
+// of the command as the sign itself does. Without this the whole command went with the password. No other
+// encoded sign counts: text written directly against a key by %21 or %2F still goes with it.
+const ENCODED_BREAK = /\+|%(?:25){0,2}(?:0[9ad]|2[027])/gi;
+
 /** Where `r` holds a value a later pass masks as one unit: a walk stops at it, so it is never cut. */
 function stopMask(r: string, compiled: CompiledCustom): Uint8Array {
   const mask = new Uint8Array(r.length);
   for (const re of UNITS) for (const m of r.matchAll(re)) mask.fill(1, m.index, m.index + m[0].length);
   for (const c of findCustomSpans(r, compiled)) mask.fill(1, c.start, c.end);
+  for (const value of r.matchAll(REQUEST_VALUE)) {
+    for (const b of value[0].matchAll(ENCODED_BREAK)) {
+      const at = value.index + b.index;
+      mask.fill(1, at, at + b[0].length);
+    }
+  }
   return mask;
 }
 
