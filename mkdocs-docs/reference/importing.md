@@ -2460,7 +2460,8 @@ gives the first and the last time, and covers the 24 hours after each listing. O
 worked counts. Azure writes a begin and an end record for one call: when the end record says that the
 listing failed, the row of the begin record ends with `[this call failed]`. Both records must be in one
 file. The two files can come in either order. When a later import brings a listing nearer to the
-operations, they move to the row of that listing, and a row left with none is removed. The row shows closeness in time only, never that the listed key
+operations, they move to the row of that listing, and a row left with none is removed, also when that
+row covers several listings. The row shows closeness in time only, never that the listed key
 was the one used. It also says when the numbers are incomplete: the log covers a part of that time,
 some records have no readable time, or the numbers come from rows of an import made before this
 count existed (import the log into a new case for exact numbers). For a very busy account a number

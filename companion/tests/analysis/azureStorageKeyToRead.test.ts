@@ -306,6 +306,56 @@ describe("correlateStorageKeyToRead", () => {
     expect(joined(next)).toContainEqual(old);
   });
 
+  // #4240: the older row covers the time after each of its listings, not only after the first.
+  describe("a row that covers several listings (#4240)", () => {
+    const operation = use([[50, 1, 0, 0]]);
+    const nearer = listing({ time: 49 });
+    const daysApart = listing({ time: 0, last: 48, count: 2, times: [0, 48] });
+
+    it.each([
+      ["stored listing times", daysApart, daysApart],
+      ["first and last time only", listing({ last: 48, count: 2 }), listing({ last: 48, count: 2 })],
+      [
+        "a listing row that now starts earlier",
+        daysApart,
+        listing({ time: -5, last: 48, count: 3, times: [-5, 0, 48] }),
+      ],
+    ])("removes it when its operations moved after a later listing: %s", (_name, before, now) => {
+      const old = joined(correlateStorageKeyToRead([before, operation]));
+      expect(old.map((e) => [e.timestamp, e.count])).toEqual([[at(0), 1]]);
+      expect(old[0].description).toContain("more than once");
+      const next = correlateStorageKeyToRead([...old, now, operation, nearer]);
+      expect(joined(next).map((e) => [e.timestamp, e.count])).toEqual([[at(49), 1]]);
+    });
+
+    // v0.51.0 counted only after the first listing, and its operations may have left the timeline.
+    it.each([
+      [48, 49],
+      [240, 100],
+    ])("keeps a row of v0.51.0 (listings 0 and %i h) when another caller lists at %i h", (last, other) => {
+      const old: ForensicEvent = {
+        id: `storage-key-to-read|acct1|${at(0)}`,
+        timestamp: at(0),
+        description:
+          `Storage key listed for acct1 at ${at(0)}; 90 account-key-authenticated read(s) occurred on the ` +
+          "same account within 24h after — temporal coexistence only, never proof the same actor used the listed key",
+        severity: "Medium",
+        mitreTechniques: ["T1552.001"],
+        relatedFindingIds: [],
+        sourceScreenshots: [],
+        count: 90,
+      };
+      const next = correlateStorageKeyToRead([
+        old,
+        listing({ time: 0, last, count: 2, times: [0, last] }),
+        listing({ time: other }),
+        use([[other + 1, 1, 0, 0]]),
+      ]);
+      expect(joined(next)).toHaveLength(2);
+      expect(joined(next)).toContainEqual(old);
+    });
+  });
+
   it("keeps the limit, and one line for the rest, over two passes", () => {
     const pair = (hour: number, account: string) => [
       listing({ time: hour, account }),

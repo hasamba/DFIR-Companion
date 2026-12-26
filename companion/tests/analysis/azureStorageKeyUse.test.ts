@@ -479,4 +479,30 @@ describe("refused key listings, and operations that move to a nearer listing (#4
     const after = joins(await activity(t, 3, [listing(T0 + 2 * HOUR)]));
     expect(after.map((e) => e.count)).toEqual([1, 1]);
   });
+
+  // #4240 — the older row covers two days, and the nearer listing is on the second one.
+  it.each([
+    ["removes the older row when all operations move", [50, 51], [[49, 2]]],
+    [
+      "keeps both rows when one operation stays",
+      [1, 50],
+      [
+        [0, 1],
+        [49, 1],
+      ],
+    ],
+  ])("counts an operation once after listings on two days: %s", async (_name, hours, expected) => {
+    const t = await tempCase();
+    await activity(t, 1, [listing(T0, OPS), listing(T0 + 48 * HOUR, OPS)]);
+    const before = joins(
+      await log(
+        t,
+        2,
+        hours.map((h) => op(T0 + h * HOUR + SEC, "GetBlob")),
+      ),
+    );
+    expect(before.map((e) => e.count)).toEqual([2]);
+    const after = joins(await activity(t, 3, [listing(T0 + 49 * HOUR)]));
+    expect(after.map((e) => [(Date.parse(e.timestamp) - T0) / HOUR, e.count])).toEqual(expected);
+  });
 });
