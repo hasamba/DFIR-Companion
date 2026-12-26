@@ -419,6 +419,19 @@ export async function importSentinelLinux(
   });
 }
 
+/** What the import note says about the times of `ausearch -i` records (#4237). */
+function auditClockNote({ localClock, untimed }: { localClock: boolean; untimed: number }): string {
+  return (
+    (localClock
+      ? "; record times are the local clock of the computer that printed the export, read as UTC"
+      : "") +
+    (untimed
+      ? `; ${untimed} record(s) have no time: the file's day/month order could not be determined. ` +
+        "Export with `ausearch --raw` for exact times"
+      : "")
+  );
+}
+
 // Import a Linux auditd log (raw audit.log / `ausearch` record format, or an `aureport` table).
 // Deterministic (no AI call): records sharing a serial collapse into one logical event, mapped
 // to severity/MITRE by record type (logins, account/group mgmt, sudo, SELinux denials, audit-config
@@ -471,6 +484,7 @@ export async function importAuditd(
       overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      auditClockNote(parsed) +
       clauses,
     summary: "",
   };

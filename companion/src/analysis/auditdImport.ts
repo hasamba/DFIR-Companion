@@ -62,6 +62,9 @@ import {
   type AuditRow,
 } from "./auditCallerRows.js";
 import { foldPortTests } from "./auditPortTests.js";
+import { auditTime, parseReadableAuditLine, readableDateOrder, type AuditLine } from "./auditReadable.js";
+import { decodeSaddr } from "./auditSockaddr.js";
+import type { DateOrder } from "./m365ExportAdapters.js";
 
 type Fields = Record<string, string>;
 
@@ -82,6 +85,8 @@ export interface AuditdParseResult {
   groups: number; // distinct event groups before the cap
   format: string; // "auditd" | "aureport" | "empty"
   hostname: string; // best-effort dominant node/host
+  localClock: boolean; // a time is the local, zone-less one of the readable form (#4237)
+  untimed: number; // events of the readable form whose date could not be read
 }
 
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
@@ -231,19 +236,14 @@ function parseFields(body: string): Fields {
   return out;
 }
 
-interface AuditLine {
-  type: string;
-  serial: string;
-  tsMs: number; // epoch ms from msg=audit(); 0 when absent
-  fields: Fields;
-}
-
 // After this byte an enriched log repeats the record's values in readable form. The copies are not read:
 // they would join the last value, and a socket path in them can hold words that look like fields (#4231).
 const ENRICHED_MARK = "\u001d";
 
-function parseAuditLine(text: string): AuditLine | null {
+function parseAuditLine(text: string, dateOrder: DateOrder | null): AuditLine | null {
   const line = text.split(ENRICHED_MARK, 1)[0];
+  const readable = parseReadableAuditLine(line, dateOrder);
+  if (readable) return readable;
   const typeM = RE_TYPE.exec(line);
   if (!typeM) return null;
   const auditM = RE_MSG_AUDIT.exec(line);
@@ -262,39 +262,9 @@ function parseAuditLine(text: string): AuditLine | null {
     type: typeM[1],
     serial,
     tsMs,
+    stamp: `${tsMs}:${serial}`,
     fields: command ? { ...fields, [command.field]: command.text } : fields,
   };
-}
-
-// ───────────────────────────── sockaddr decode ─────────────────────────────
-
-// Decode the hex `saddr=` of a SOCKADDR record. Linux stores the sockaddr in host byte order, so
-// the AF family is little-endian (`0200…` = AF_INET, `0A00…` = AF_INET6); the port + address that
-// follow are network (big-endian). Returns the IP (+ port) for AF_INET / AF_INET6; "" otherwise.
-function decodeSaddr(hex: string): { ip: string; port: number } | null {
-  if (!/^[0-9A-Fa-f]+$/.test(hex) || hex.length < 8) return null;
-  const byte = (i: number): number => parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  const family = byte(0) | (byte(1) << 8); // little-endian sa_family_t
-  if (family === 2 && hex.length >= 16) {
-    // AF_INET: family(2) port(2) addr(4)
-    const port = (byte(2) << 8) | byte(3);
-    const ip = [byte(4), byte(5), byte(6), byte(7)].join(".");
-    return { ip, port };
-  }
-  if (family === 10 && hex.length >= 56) {
-    // AF_INET6: family(2) port(2) flowinfo(4) addr(16)
-    const port = (byte(2) << 8) | byte(3);
-    const seg: string[] = [];
-    for (let i = 8; i < 24; i += 2) seg.push(((byte(i) << 8) | byte(i + 1)).toString(16));
-    return {
-      ip: seg
-        .join(":")
-        .replace(/(^|:)(0:)+/, "::")
-        .replace(/::+/, "::"),
-      port,
-    };
-  }
-  return null;
 }
 
 // ───────────────────────────── grouping + mapping ─────────────────────────────
@@ -303,11 +273,12 @@ function decodeSaddr(hex: string): { ip: string; port: number } | null {
 export interface AuditEvent {
   serial: string;
   tsMs: number;
+  printed?: string; // the local time of the readable form (#4237)
   types: string[];
   fields: Fields; // merged across records (context types fill in exe/argv/path/addr)
   argv: string[]; // EXECVE args, hex-decoded
   pathNames: string[]; // PATH name= entries
-  saddr?: string; // SOCKADDR saddr= hex, or the collector's saddr_r=
+  saddr?: string; // SOCKADDR saddr=, or the collector's saddr_r=
 }
 
 // EXECVE arguments are a0,a1,…; each may be hex-encoded (spaces / quotes) or quoted.
@@ -542,12 +513,7 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
           file: { path: ev.pathNames[0], name: baseName(ev.pathNames[0]) },
         }
       : {}),
-    time: {
-      observed: ev.tsMs > 0 ? String(ev.tsMs / 1000) : "",
-      normalized: timestamp,
-      timezone: "UTC",
-      precision: "millisecond",
-    },
+    time: auditTime(ev.tsMs, ev.printed),
     evidence: {
       rawRecords: [{ source: "auditd", locator: `serial:${ev.serial}`, recordId: ev.serial }],
     },
@@ -640,6 +606,8 @@ interface ReadAudit {
   aureportRows: number;
   unparsed: number;
   hostname: string;
+  localClock: boolean;
+  untimed: number;
 }
 
 type EventUnit = Extract<AuditUnit, { kind: "event" }>;
@@ -659,13 +627,14 @@ function readAudit(text: string): ReadAudit {
   const eventUnits: EventUnit[] = [];
   const aureport: AuditUnit[] = [];
   let unparsed = 0;
+  const dateOrder = readableDateOrder(lines);
 
   for (const line of lines) {
     const l = line.trim();
     if (!l || l === "----") continue; // ausearch record separator
-    if (l.startsWith("time->")) continue; // ausearch -i header (epoch is in msg=audit)
+    if (l.startsWith("time->")) continue; // ausearch's default form; the epoch is in msg=audit
 
-    const parsed = parseAuditLine(l);
+    const parsed = parseAuditLine(l, dateOrder);
     if (!parsed) {
       const am = RE_AUREPORT.exec(l);
       if (am) aureport.push({ kind: "aureport", row: am, line: l });
@@ -673,23 +642,23 @@ function readAudit(text: string): ReadAudit {
       continue;
     }
 
-    // An audit event's identity is its whole `audit(<time>:<serial>)` stamp: serials restart at
-    // boot, so the same serial at a different time is a different event.
-    const identity = `${parsed.tsMs}:${parsed.serial}`;
+    // An audit event is named by its whole `audit(<time>:<serial>)` stamp: serials restart at boot, so
+    // the same serial at a different time is a different event.
     const node = (parsed.fields["node"] ?? "").trim();
-    let unit = findEventUnit(byStamp.get(identity), node);
+    let unit = findEventUnit(byStamp.get(parsed.stamp), node);
     if (unit && !unit.node && node) unit.node = node; // a later record names the host
     if (!unit) {
       const ev: AuditEvent = {
         serial: parsed.serial,
         tsMs: parsed.tsMs,
+        ...(parsed.printed ? { printed: parsed.printed } : {}),
         types: [],
         fields: {},
         argv: [],
         pathNames: [],
       };
       unit = { kind: "event", ev, node, lines: [] };
-      byStamp.set(identity, [...(byStamp.get(identity) ?? []), unit]);
+      byStamp.set(parsed.stamp, [...(byStamp.get(parsed.stamp) ?? []), unit]);
       eventUnits.push(unit);
     }
     unit.lines.push(l);
@@ -717,6 +686,8 @@ function readAudit(text: string): ReadAudit {
     aureportRows: aureport.length,
     unparsed,
     hostname,
+    localClock: eventUnits.some(({ ev }) => ev.printed && ev.tsMs > 0),
+    untimed: eventUnits.filter(({ ev }) => ev.printed && !ev.tsMs).length,
   };
 }
 
@@ -757,6 +728,8 @@ function finishAudit(
     groups,
     format,
     hostname: read.hostname,
+    localClock: read.localClock,
+    untimed: read.untimed,
   };
 }
 
@@ -771,7 +744,8 @@ export function parseAuditdLog(text: string, opts: AuditdImportOptions = {}): Au
  * The import path (#3361): every logical audit event (and aureport row) is classified against the
  * case's record ledger before it is aggregated, so an event an earlier, overlapping export already
  * brought in is not counted again. Identity is the event's node + `audit(<time>:<serial>)` stamp; an
- * aureport row is its line (siemRecordIdentity.ts). Without a ledger this is parseAuditdLog.
+ * aureport row, or an event with no readable time (#4237), is its lines. Without a ledger this is
+ * parseAuditdLog.
  */
 export async function parseAuditdLogGated(
   text: string,
@@ -785,10 +759,11 @@ export async function parseAuditdLogGated(
   const { rows, duplicates } = await gateMappedRecords(
     ledger,
     read.units,
-    (u) =>
-      u.kind === "event"
-        ? auditdEventIdentity(u.node, u.ev.tsMs, u.ev.serial, u.lines)
-        : identifyLine(u.line, mapAureportRow(u.row, new Map()).timestamp),
+    (u) => {
+      if (u.kind === "aureport") return identifyLine(u.line, mapAureportRow(u.row, new Map()).timestamp);
+      if (u.ev.printed && !u.ev.tsMs) return identifyLine(u.lines.join("\n"), "");
+      return auditdEventIdentity(u.node, u.ev.tsMs, u.ev.serial, u.lines);
+    },
     (u) => mapUnit(u, iocSink),
   );
   return finishAudit(text, read, rows, iocSink, opts, { duplicates, provenance: ledger.provenance });

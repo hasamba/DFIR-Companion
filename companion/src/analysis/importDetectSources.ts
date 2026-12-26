@@ -199,7 +199,9 @@ export function spotlightStoreCsvSig(h: Set<string>): boolean {
 // matching line anywhere in the head is enough to claim it ahead of the generic log fallback.
 // A log written with `name_format` set, or aggregated through audisp-remote, opens every record
 // with `node=<host> ` — still the same per-line shape, so the optional prefix loosens nothing (#3369).
-const RE_AUDITD = /(?:^|\n)[^\S\n]*(?:node=\S+\s+)?type=\w+\s+msg=audit\(\d+\.\d+:\d+\)/;
+// `ausearch -i` prints a local date and time in place of the seconds, in the form of its language (#4237).
+const RE_AUDITD =
+  /(?:^|\n)[^\S\n]*(?:node=\S+\s+)?type=\w+\s+msg=audit\((?:\d+|[^\s()]{6,20} \d{2}:\d{2}:\d{2})\.\d+:\d+\)/;
 // 8 KB was not enough: a real audit.log opens with a boot banner and a run of SYSCALL-less noise,
 // and a file whose first `type=… msg=audit(…)` sat past that window sniffed as a plain log and went
 // to AI line-triage. 256 KB clears any realistic preamble while still being a cheap slice. The

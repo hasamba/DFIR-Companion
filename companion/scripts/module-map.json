@@ -1058,6 +1058,8 @@
     "auditCommandRules.ts": "analysis/ingest",
     "auditPortTests.ts": "analysis/ingest",
     "auditCallerRows.ts": "analysis/ingest",
+    "auditReadable.ts": "analysis/ingest",
+    "auditSockaddr.ts": "analysis/ingest",
     "signInCallerRows.ts": "analysis/ingest",
     "signInNames.ts": "analysis/ingest",
     "localAccountNames.ts": "analysis/ingest",

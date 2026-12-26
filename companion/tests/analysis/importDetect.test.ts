@@ -1004,6 +1004,14 @@ describe("detectImportKind — Linux evidence sources (#62)", () => {
       ),
     ).toBe("sysdig");
   });
+  it("auditd: the readable form of `ausearch -i`, also with node= (#4237)", () => {
+    const line = "type=USER_LOGIN msg=audit(03/21/26 08:15:30.250:7001) : pid=9 uid=root res=failed";
+    expect(detectImportKind("ausearch.txt", `----\n${line}`)).toBe("auditd");
+    expect(detectImportKind("ausearch.txt", `node=web01 ${line}`)).toBe("auditd");
+    expect(
+      detectImportKind("notes.txt", "The msg=audit(03/21/26 08:15:30.250:7001) stamp is local."),
+    ).not.toBe("auditd");
+  });
   it("auditd: the first record sits past the old 8 KB sniff window", () => {
     // A real audit.log opens with a boot banner and a run of records the regex does not match; a
     // file whose first `type=… msg=audit(…)` landed past 8 KB sniffed as a plain log and went to

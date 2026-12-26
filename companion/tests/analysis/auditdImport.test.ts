@@ -1126,6 +1126,41 @@ describe("parseAuditdLog — failed sign-ins of an aureport table (#4194)", () =
     }
   });
 
+  it("says in the import note how the times of the readable form were read (#4237)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-ausearch-"));
+    try {
+      const caseStore = new CaseStore(root);
+      await caseStore.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: "mock" });
+      const pipeline = new AnalysisPipeline({
+        provider: new MockProvider("mock", "{}"),
+        stateStore: new StateStore(caseStore),
+        imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
+      });
+      const on = (date: string) =>
+        `type=USER_LOGIN msg=audit(${date} 08:15:30.250:7001) : pid=9 uid=root msg='op=login acct=dana exe=/usr/sbin/sshd hostname=? addr=203.0.113.9 terminal=ssh res=failed' `;
+      const noteOf = async (id: string, text: string) => {
+        const state = await pipeline.importAuditd("c1", text, {
+          label: `${id}.txt`,
+          idPrefix: id,
+          importedAt: "2026-04-01T00:00:00.000Z",
+        });
+        return state.timeline.at(-1)?.description ?? "";
+      };
+      const LOCAL = "record times are the local clock of the computer that printed the export, read as UTC";
+      const clear = await noteOf("ad1", on("03/21/26"));
+      expect(clear).toContain(LOCAL);
+      expect(clear).not.toContain("have no time");
+      const unclear = await noteOf("ad2", on("05/03/26"));
+      expect(unclear).toContain("1 record(s) have no time");
+      expect(unclear).toContain("`ausearch --raw`");
+      expect(unclear).not.toContain(LOCAL);
+      const raw = await noteOf("ad3", on("X").replace("X 08:15:30.250", "1774080931.250"));
+      expect(raw).not.toMatch(/local clock|have no time/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("tells the AI and the attacker label which addresses the rows hold", () => {
     const stored = (columns: string[]) =>
       rows(...columns).map((e, i) => ({

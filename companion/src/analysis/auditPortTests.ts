@@ -97,6 +97,12 @@ function listed(values: readonly string[], room: number, separator = ", "): stri
   return [...values.slice(0, shown), ...(more > 0 ? [`and ${more} more`] : [])].join(separator);
 }
 
+/** The mark of a time read from a local clock (#4237), which the summary's own time has too. */
+function localClock(row: MappedEvent): { timezone?: string; clockConfidence?: "inferred" } {
+  const time = row.canonical?.time;
+  return time?.clockConfidence === "inferred" ? { timezone: time.timezone, clockConfidence: "inferred" } : {};
+}
+
 type Summary = Pick<
   MappedEvent,
   "description" | "message" | "severity" | "mitre" | "aggKey" | "asset" | "sources" | "canonical"
@@ -135,7 +141,7 @@ function summaryOf(tests: readonly Test[]): Summary {
     canonical: createCanonicalEvent({
       event: { category: "process", type: "port-tests", outcome: "pattern" },
       ...(machine ? { target: { kind: "host", name: machine } } : {}),
-      time: { observed: start, normalized: start },
+      time: { observed: start, normalized: start, ...localClock(row) },
       evidence: { rawRecords: locators },
       producer: {
         importer: "auditd",
