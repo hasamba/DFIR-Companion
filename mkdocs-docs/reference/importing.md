@@ -501,6 +501,7 @@ lines. Import the file as it is; each record is read by its own reader.
 - **Ordinary system work is Low** in every audit source: cron running its own hourly or daily folders
   (the Debian and the Red Hat form, with the small programs the Red Hat script starts for each job),
   `systemctl start` without `enable`, a loaded AppArmor profile, and a container's own network interface.
+  Records of the Azure Linux collector, which keep the shell quotes around the command, get the same grade.
 
 Many port tests by one account become one row; see
 [Detection Passes](advanced.md#detection-passes). To correct a case that was imported before, import the

@@ -135,6 +135,15 @@ describe("parseSentinelLinux — AUOMS / auditd SyslogMessage", () => {
     const r = parseSentinelLinux(ndjson(commands.map((c, i) => syslogRow(auoms(i + 1, c)))));
     expect(r.events.map((e) => commands.findIndex((c) => e.description.includes(c))).sort()).toEqual([0, 1]);
   });
+
+  it("grades cron housekeeping recorded with its shell quotes Low (#4197)", () => {
+    const command = '/bin/sh -c "cd / && run-parts --report /etc/cron.hourly"';
+    const record = `type=AUOMS_EXECVE audit(1652292621.986:1): SchemaVersion="1" syscall=execve success=yes exit=0 pid=1 user=root uid=0 comm="sh" exe="/usr/bin/dash" cmdline="${command}" redactors= containerid=`;
+    const [event] = parseSentinelLinux(ndjson([syslogRow(record)])).events;
+    expect(event.description).toContain(command);
+    expect(event.severity).toBe("Low");
+    expect(event.mitreTechniques).not.toContain("T1053.003");
+  });
 });
 
 describe("parseSentinelLinux — Linux-Sysmon XML SyslogMessage", () => {

@@ -63,14 +63,28 @@ const RUN_PARTS_HELPERS: readonly { exe: RegExp; command: RegExp }[] = [
   {
     exe: /^\/(?:usr\/)?bin\/g?awk$/, // awk is a link to gawk there
     command: new RegExp(
-      `^awk -v progname=${FOLDER}/${JOB_NAME} progname \\{ print progname ":\\\\n" progname=""; \\} \\{ print; \\}$`,
+      `^awk -v progname=${FOLDER}/${JOB_NAME} progname \\{ print progname ":(?:\\\\n| )" progname=""; \\} \\{ print; \\}$`,
     ),
   },
 ];
 
+// The Azure Linux collector (AUOMS) quotes each argument that needs it: "..." for a space or a shell
+// character, $'...' for a line break or tab, written \n and \t (#4197). An argument with an escaped
+// quote keeps its quotes, so it matches nothing: the audit reader can cut a command short at such a quote.
+const COLLECTOR_QUOTED_RE = /(?<=^|\s)(?:"([^"\\]*)"|\$'((?:[^'\\]|\\[^'])*)')(?=\s|$)/g;
+
+/** The command without the collector's quotes, for the comparison below only: a row shows the record. */
+function withoutCollectorQuotes(commandLine: string): string {
+  return commandLine.replace(
+    COLLECTOR_QUOTED_RE,
+    (_whole, plain: string | undefined, escaped: string | undefined) =>
+      plain ?? (escaped ?? "").replace(/\\[nt]/g, " "),
+  );
+}
+
 /** True for cron running its own periodic folders: the whole command, by the system's own programs. */
 export function isCronHousekeeping(exe: string, commandLine: string): boolean {
-  const command = commandLine.replace(/\s+/g, " ").trim();
+  const command = withoutCollectorQuotes(commandLine).replace(/\s+/g, " ").trim();
   if (!exe || SHELL_EXE_RE.test(exe)) return CRON_HOUSEKEEPING_RES.some((re) => re.test(command));
   if (NICE_EXE_RE.test(exe)) return NICE_RUN_PARTS_RE.test(command);
   return RUN_PARTS_HELPERS.some((helper) => helper.exe.test(exe) && helper.command.test(command));
