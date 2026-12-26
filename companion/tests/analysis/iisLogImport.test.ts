@@ -249,6 +249,28 @@ describe("one IIS request", () => {
     }
   });
 
+  it.each(["GET", "POST"])(
+    "gives each folder joined to a command with one & its own Medium row, sent by %s (#4257)",
+    (method) => {
+      const { events } = parse(
+        file(
+          FULL_FIELDS,
+          ["C:\\inetpub", "C:\\backup"].map((d) => ({
+            "cs-method": method,
+            "cs-uri-stem": "/up.aspx",
+            "cs-uri-query": `cmd=cd+/d+${d}+%26+dir`,
+          })),
+        ),
+      );
+      expect(events).toHaveLength(2);
+      for (const folder of ["C:\\inetpub", "C:\\backup"]) {
+        const row = events.find((e) => e.description.includes(`"cd /d ${folder} & dir"`));
+        expect(row?.severity).toBe("Medium");
+        expect(row?.mitreTechniques).toContain("T1190");
+      }
+    },
+  );
+
   it.each([
     ["POST", "Medium"],
     ["GET", "High"],

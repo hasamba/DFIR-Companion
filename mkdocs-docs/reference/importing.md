@@ -1016,7 +1016,8 @@ decoded text and in the User-Agent:
   (`;cat /etc/passwd`, `&& curl http://…`), or by a recon command (`;id`, `|whoami`, `x|uname -a`).
   A REST field list such as `fields=name|id` does not count. A request that adds a Windows account or a
   group member through a parameter such as `cmd=` or `exec=` (`cmd=net user bob … /add`) counts too; plain
-  `net user` and `net use` do not.
+  `net user` and `net use` do not. In such a parameter, a change of folder joined to a known command with
+  one `&`, as the Windows shell does it (`cmd=cd C:\inetpub & dir`), counts as well.
 - **expression** — `${jndi:…}`, a nested lookup, or a template expression with an operator or a
   call (`{{7*7}}`); a plain placeholder such as `${price}` does not count.
 - **sqli** — `union select`, `' or 1=1`, a timing call with an argument, a stacked statement; a

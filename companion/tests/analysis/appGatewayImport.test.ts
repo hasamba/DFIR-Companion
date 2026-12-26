@@ -327,6 +327,18 @@ describe("App Gateway attack payloads (#4159)", () => {
     }
   });
 
+  it("gives each folder joined to a command with one & its own Medium row (#4257)", () => {
+    const { events } = parseAppGateway(
+      jsonl(["inetpub", "backup"].map((d, i) => page(i, `cmd=cd%20/d%20C:%5C${d}%20%26%20dir`))),
+    );
+    expect(events).toHaveLength(2);
+    for (const folder of ["inetpub", "backup"]) {
+      const row = events.find((e) => e.description.includes(`cmd=cd%20/d%20C:%5C${folder}%20%26%20dir`));
+      expect(row?.severity).toBe("Medium");
+      expect(row?.mitreTechniques).toContain("T1190");
+    }
+  });
+
   it("the status and the WAF verdict stay beside the attack mark and do not change it", () => {
     for (const status of [403, 404, 500]) {
       const [row] = rowsOf(jsonl([page(1, ALTER, { HttpStatus: status })]));

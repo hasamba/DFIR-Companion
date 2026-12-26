@@ -180,9 +180,9 @@ const FREE_TIER = String.raw`(?:whoami|ifconfig|ipconfig|netstat|tasklist|system
 const STRICT_TIER = String.raw`(?:hostname|uname|id|ls|dir|pwd|ps|env|set|net|reg)`;
 // Query parameters whose NAME says "run this". Their value fires without a separator, but only
 // with EXECUTION evidence — a tool with an argument, a recon name that is not a selector word, or
-// a command followed by a separator — or when it adds a Windows account (see ACCOUNT_ADD). `?run=php`,
-// `?command=ls&format=json` are runtime and listing selectors on ordinary APIs; `?cmd=whoami`,
-// `?cmd=cat /etc/passwd` are web shells.
+// a command followed by a separator — or when it adds a Windows account (see ACCOUNT_ADD) or changes
+// folder in front of a command (see FOLDER_THEN_COMMAND). `?run=php`, `?command=ls&format=json` are
+// runtime and listing selectors on ordinary APIs; `?cmd=whoami`, `?cmd=cat /etc/passwd` are web shells.
 const EXEC_NAMES = "(?:cmd|exec|execute|command|shell|run|system)";
 const EXEC_PARAM = new RegExp(`(?:^|&)${EXEC_NAMES}=`, "gi");
 const EXEC_NAME = new RegExp(`^${EXEC_NAMES}$`, "i");
@@ -292,6 +292,13 @@ const ACCOUNT_ADD = new RegExp(
   "i",
 );
 
+// A change of folder and a command behind one `&`, the way the Windows shell joins them (#4257). Only in an
+// exec-named parameter and only behind `cd`: elsewhere one `&` is the separator between two parameters.
+const FOLDER_THEN_COMMAND = new RegExp(
+  String.raw`^(?:cd|chdir)[\s\\/.][^]*?&\s{0,8}(?:${Q}${TOOL_PATH}${TOOLS}${Q}\s+${ARG}|${Q}${READERS}${Q}\s+${PATH_ARG}|${Q}(?:${FREE_TIER}|${STRICT_TIER})${Q}${TAIL})`,
+  "i",
+);
+
 // A change of folder in front of another command (#4247). It is no attack rule: it only moves the start of a
 // command that a rule found.
 const FOLDER_CHANGE = new RegExp(String.raw`(?:^|${SEP})\s{0,8}(?:cd|chdir)\s[^;&|]{1,200}${SEP}`, "i");
@@ -343,7 +350,11 @@ function execParamCommand(query: string): string | null {
     const at = param.index + param[0].length;
     const next = query.indexOf("&", at);
     const command = wholeCommand(query, at);
-    if (EXEC_VALUE.test(query.slice(at, next < 0 ? undefined : next)) || ACCOUNT_ADD.test(command)) {
+    if (
+      EXEC_VALUE.test(query.slice(at, next < 0 ? undefined : next)) ||
+      ACCOUNT_ADD.test(command) ||
+      FOLDER_THEN_COMMAND.test(command)
+    ) {
       return command;
     }
   }
