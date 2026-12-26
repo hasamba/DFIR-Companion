@@ -2,9 +2,9 @@
 // `su` command (#4239). The importers' keys ignore the numbers of a message, so two new accounts `svc-01`
 // and `svc-02` were one row that named the first. signInCallerRows.ts keeps the rows apart by these names.
 //
-// A line is read only when a name in it has a number: the message itself keeps all other names apart.
-// The command of `sudo` is free text, so nothing after its start is read. Names are bounded, which also
-// keeps the patterns linear on a hostile line.
+// A line is read only when a name in it, or the command of `sudo`, has a number: the message itself keeps
+// all others apart (#4251). The command is free text, so no name is read after its start. Names are
+// bounded, which also keeps the patterns linear on a hostile line.
 
 /** A name with the text of the message before it, which finds its place in the row's description. */
 export interface NameInText {
@@ -21,6 +21,8 @@ export interface LocalAccountNames {
   /** The other account or the group of the line, which keeps rows apart but is not counted. */
   other?: string;
   word: NameWord;
+  /** The command of a `sudo` line that has a number in it, which keeps rows apart too. */
+  command?: NameInText;
 }
 
 /** The part of the body from `start` to `end`, or undefined when it is empty. */
@@ -34,6 +36,7 @@ interface LineNames {
   who?: NameInText;
   target?: NameInText;
   group?: string;
+  command?: NameInText;
 }
 
 interface LineForm {
@@ -56,7 +59,15 @@ const byPattern =
 
 const SUDO_WHO_RE = /^\s*(\S.{0,255}?) : /;
 const SUDO_FREE_TEXT_RE = / [;:] (?:ENV|COMMAND)=/; // from here the user of `sudo` writes the text
+const SUDO_COMMAND_MARK = "COMMAND=";
 const SUDO_TARGET_MARK = " USER=";
+
+/** The text after `COMMAND=`; an environment that the user set stands before that, and is part of it. */
+function sudoCommand(body: string, fieldsEnd: number): NameInText | undefined {
+  const free = fieldsEnd + " ; ".length;
+  const start = body.startsWith(SUDO_COMMAND_MARK, free) ? free + SUDO_COMMAND_MARK.length : free;
+  return nameAt(body, start, body.length);
+}
 
 /** `svc-01 : TTY=pts/0 ; PWD=/srv ; USER=root ; COMMAND=/usr/bin/id` */
 function sudoNames(body: string): LineNames | null {
@@ -72,6 +83,7 @@ function sudoNames(body: string): LineNames | null {
   return {
     who: nameAt(body, whoEnd - who[1].length, whoEnd),
     target: mark < 0 ? undefined : nameAt(body, start, end < 0 ? fieldsEnd : end),
+    command: sudoCommand(body, fieldsEnd),
   };
 }
 
@@ -110,23 +122,40 @@ const LINE_FORMS: readonly LineForm[] = [
     program: SU_RE,
     read: byPattern(/^(?:FAILED SU )?\(to (?<target>[^)]{1,256})\) (?<who>.{1,256}) on \S+$/di),
   },
-  { program: SU_RE, read: byPattern(/^FAILED su for (?<target>.{1,256}?) by (?<who>.{1,256})$/di) },
+  {
+    program: SU_RE,
+    read: byPattern(/^(?:FAILED|Successful) su for (?<target>.{1,256}?) by (?<who>.{1,256})$/di),
+  },
+  // The tty line of an older `su`: `+ /dev/pts/0 caller:target`, `-` for a refused one.
+  { program: SU_RE, read: byPattern(/^[+-] \S+ (?<who>[^:\s]{1,256}):(?<target>[^:\s]{1,256})$/d) },
 ];
 
 const hasNumber = (name: string | undefined): boolean => /\d/.test(name ?? "");
 
-/** The accounts that a line about local accounts names. Null for any other line, and with no number. */
+/** The accounts of a line whose names are read, or null when no name in it has a number. */
+function numberedNames({ who, target, group }: LineNames, word: NameWord): LocalAccountNames | null {
+  if (!who) return null;
+  // One account that acts as many numbered ones is one row, which counts those.
+  if (target && hasNumber(target.text) && !hasNumber(who.text))
+    return { account: target, other: who.text, word };
+  const other = target?.text ?? group;
+  if (!hasNumber(who.text) && !hasNumber(other)) return null;
+  return { account: who, ...(other ? { other } : {}), word };
+}
+
+/**
+ * The accounts that a line about local accounts names, and the numbered command of a `sudo` line. Null
+ * for any other line, and with no number.
+ */
 export function localAccountNames(app: string, body: string): LocalAccountNames | null {
   for (const { program, word = "accounts", read } of LINE_FORMS) {
     const names = program.test(app) ? read(body) : null;
     if (!names?.who) continue;
-    const { who, target, group } = names;
-    // One account that acts as many numbered ones is one row, which counts those.
-    if (target && hasNumber(target.text) && !hasNumber(who.text))
-      return { account: target, other: who.text, word };
-    const other = target?.text ?? group;
-    if (!hasNumber(who.text) && !hasNumber(other)) return null;
-    return { account: who, ...(other ? { other } : {}), word };
+    const { who, target, command } = names;
+    const numbered = numberedNames(names, word);
+    if (!command || !hasNumber(command.text)) return numbered;
+    const own = { account: who, ...(target ? { other: target.text } : {}), word };
+    return { ...(numbered ?? own), command };
   }
   return null;
 }

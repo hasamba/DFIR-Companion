@@ -187,6 +187,21 @@ describe("parseJournald — journalctl -o json", () => {
     expect(events[1].description).toContain("svc-02");
   });
 
+  // #4251
+  it.each([
+    ["su", (a: string) => `Successful su for ${a} by root`],
+    ["su", (a: string) => `+ /dev/pts/0 ${a}:root`],
+    ["sshd", (a: string) => `Disconnecting: Too many authentication failures for ${a} [preauth]`],
+    ["sudo", (a: string) => `dana : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/usr/bin/ssh ${a}`],
+  ])("gives %s lines that differ in a number two rows: %#", (ident, message) => {
+    const names = ["svc-01", "svc-02", "svc-01"];
+    const { events } = parseJournald(ndjson(...names.map((a, i) => entry(ident, message(a), "web01", i))));
+    expect(events.map((e) => [e.description.includes("svc-02"), e.count ?? 1])).toEqual([
+      [false, 2],
+      [true, 1],
+    ]);
+  });
+
   it("puts the number of sudo accounts in the place of the account (#4239)", () => {
     const sudo = (_: unknown, i: number) =>
       entry("sudo", `svc-${i} : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/usr/bin/id`, "web01", i);

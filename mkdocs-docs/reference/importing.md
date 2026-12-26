@@ -284,6 +284,11 @@ import adds only the records the case does not already have, and its import resu
   row says how many (`new user: name=12 different accounts (svc-0, …, +7 more), UID=1000, …`). The rest of that
   row, such as the user number and the home folder, is of the first account only. A case imported before this
   release keeps its joined rows: use a new case.
+- **`sudo` commands are kept apart too.** `ssh 10.0.0.1` and `ssh 10.0.0.2` by one account are two rows. The
+  limit is 10 for each command form (commands that differ only in their numbers), or fewer in a very large
+  import. Above it, one row says how many (`COMMAND=5000 different commands (…)`), so a scheduled job does not
+  fill the timeline. A command longer than 40 characters is counted but not listed. A case imported before this
+  release keeps its joined rows: use a new case.
 - **Watched Linux connections are kept apart by address.** One program that connects to two addresses is two
   rows. Above 10 addresses, one row says how many (`3000 different addresses (…)`), so a scan does not fill
   the import. An outgoing connection or a UDP send shows the remote address as its destination, not as its

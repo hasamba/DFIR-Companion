@@ -394,3 +394,80 @@ describe("withCallerRows: local accounts and other refused lines (#4239)", () =>
     expect(rows.every((r) => r.labelAddresses?.length === 1)).toBe(true);
   });
 });
+
+// #4251: the `sudo` commands of one account that differ only in a number or an address.
+describe("withCallerRows: sudo commands", () => {
+  const run = (account: string, command: string, second = 0, tty = 0): string =>
+    `<38>1 ${at(second)} web01 sudo 900 - - ${account} : TTY=pts/${tty} ; PWD=/srv ; USER=root ; COMMAND=${command}`;
+  const newAccount = (name: string): string =>
+    `<38>1 ${at(0)} web01 useradd 900 - - new user: name=${name}, UID=1001, GID=1001`;
+  const ssh = [run("dana", "/usr/bin/ssh 10.0.0.1"), run("dana", "/usr/bin/ssh 10.0.0.2")];
+  const stem = (i: number): string =>
+    `${String.fromCharCode(97 + Math.floor(i / 26))}${"abcdefghijklmnopqrstuvwxyz"[i % 26]}`;
+  const descriptions = (lines: readonly string[], heldRowsMax?: number) =>
+    rowsOf(lines, heldRowsMax).map((r) => r.description);
+
+  it("keeps two commands on two rows, and case counts", () => {
+    expect(rowsOf(ssh)).toHaveLength(2);
+    expect(rowsOf([run("dana", "/bin/ls -a /1"), run("dana", "/bin/ls -A /1")])).toHaveLength(2);
+  });
+
+  it("joins one command from two terminals", () => {
+    const rows = rowsOf([run("dana", "/bin/kill 100", 0, 1), run("dana", "/bin/kill 100", 1, 2)]);
+    expect(rows.map((r) => r.count)).toEqual([2]);
+  });
+
+  it("counts thousands of commands with a changing number on one row", () => {
+    const rows = rowsOf(range(5000, (i) => run("cron", `/usr/bin/pg_dump db${i}`, i)));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].count).toBe(5000);
+    expect(rows[0].description).toContain("COMMAND=5000 different commands (/usr/bin/pg_dump db0, ");
+  });
+
+  it("keeps ten repeated commands on ten rows", () => {
+    expect(rowsOf(range(1000, (i) => run("cron", `/usr/bin/ping 10.0.0.${i % 10}`, i)))).toHaveLength(10);
+  });
+
+  it("does not let many single commands join two commands of one account", () => {
+    const busy = range(600, (i) => run("cron", `/opt/${stem(i)} 1`, i));
+    expect(rowsOf([...busy, ...ssh])).toHaveLength(602);
+  });
+
+  it("stays inside the budget with many numbered command forms", () => {
+    // Priority 34 is above Info; Info rows are outside the budget.
+    const low = (i: number) => run("cron", `/opt/${stem(i % 200)} ${i}`, i).replace("<38>", "<34>");
+    const rows = rowsOf(range(1600, low));
+    expect(rows).toHaveLength(200);
+  });
+
+  it("does not let command forms join two new accounts or two sudo accounts", () => {
+    const busy = range(600, (i) => run("cron", `/opt/${stem(i % 300)} ${i}`, i));
+    const two = [
+      newAccount("svc-01"),
+      newAccount("svc-02"),
+      run("app-1", "/bin/id"),
+      run("app-2", "/bin/id"),
+    ];
+    const rows = descriptions([...busy, ...two]);
+    expect(rows.filter((text) => /app-\d|svc-0\d/.test(text))).toHaveLength(4);
+  });
+
+  it("does not let held commands fill the buffer of the accounts", () => {
+    const busy = range(100, (i) => run("cron", `/usr/bin/pg_dump db${i}`, i));
+    const rows = descriptions([...busy, newAccount("svc-01"), newAccount("svc-02")], 50);
+    expect(rows.filter((text) => text.includes("new user: name=svc-0"))).toHaveLength(2);
+  });
+
+  it("counts a command that comes after the decision, and keeps the commands that have rows", () => {
+    const rows = descriptions([...ssh, run("dana", "/usr/bin/ssh 10.0.0.3"), ssh[0]], 2);
+    expect(rows).toHaveLength(3);
+    expect(rows.some((text) => text.endsWith("COMMAND=/usr/bin/ssh 10.0.0.3"))).toBe(true);
+  });
+
+  it("stays bounded with numbered accounts that run numbered commands", () => {
+    const rows = descriptions(range(3000, (i) => run(`svc-${i}`, `/bin/kill ${i}`, i)));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain("3000 different accounts (svc-0, ");
+    expect(rows[0]).toContain("COMMAND=3000 different commands (/bin/kill 0, ");
+  });
+});
