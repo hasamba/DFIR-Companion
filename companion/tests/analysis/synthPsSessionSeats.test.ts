@@ -6,6 +6,7 @@ import {
 } from "../../src/analysis/ai/synthPsSessionSeats.js";
 import { createTimelineSelection } from "../../src/analysis/ai/synthesisPromptEvents.js";
 import { createCanonicalEvent } from "../../src/analysis/canonicalEvent.js";
+import { TOOL_TREE_SCRIPT_NOTE } from "../../src/analysis/veloDetectionNoise.js";
 import { emptyState, type ForensicEvent, type Severity } from "../../src/analysis/stateTypes.js";
 
 // #2078 (design B1): once any row of a PowerShell session is graded High, the session's other
@@ -170,5 +171,21 @@ describe("createTimelineSelection — PowerShell session seats end to end (#2078
     const events = scenario().map(({ canonical: _c, ...e }) => e as ForensicEvent);
     const t = createTimelineSelection({ ...emptyState("c2078"), forensicTimeline: events }, events);
     expect(t.promptEvents.some((e) => e.id === "netuse")).toBe(false);
+  });
+});
+
+describe("a command that holds the collector note's words (#4273)", () => {
+  it.each(["High", "Critical"] as const)("still opens its session from a %s row", (severity) => {
+    const seats = psSessionSeats({
+      events: [
+        ev("hi", 0, severity, {
+          pid: 4242,
+          description: `Script block logged (EID 4104) - #${TOOL_TREE_SCRIPT_NOTE} @ ${HOST}`,
+        }),
+        ev("netuse", 5, "Low", { pid: 4242 }),
+      ],
+      hostOf: lower,
+    });
+    expect(seats.map((s) => s.event.id)).toEqual(["netuse"]);
   });
 });

@@ -8,6 +8,8 @@ import {
   scriptCommandTechniques,
   SCRIPT_COMMAND_TAGS_MAX,
 } from "../../src/analysis/scriptBlockCommands.js";
+import { parseChainsawReport } from "../../src/analysis/chainsawImport.js";
+import { mapWindows } from "../../src/analysis/siemImport.js";
 import { reconTechniques } from "../../src/analysis/reconTechniques.js";
 import { gradeScriptAsCollector, TOOL_TREE_SCRIPT_NOTE } from "../../src/analysis/veloDetectionNoise.js";
 import { scriptBlockSignal } from "../../src/analysis/tradecraftRules.js";
@@ -223,6 +225,7 @@ describe("the guards", () => {
     const byOrigin = ev({ message: BLOCK, origin: "collector" });
     const byNote = ev({
       severity: "Critical",
+      asset: "ws01.example.com",
       message: BLOCK,
       description:
         "Sigma: Potential WinAPI Calls Via PowerShell (EID 4104) [DFIR collector footprint — script the Velociraptor client ran from its tool tree]",
@@ -245,7 +248,9 @@ describe("the guards", () => {
     gradeScriptAsCollector(m, TOOL_TREE_SCRIPT_NOTE);
     expect(m.severity).toBe("Critical");
     expect(m.origin).toBeUndefined();
-    expect(isCollectorRow({ description: m.description })).toBe(true);
+    expect(
+      isCollectorRow({ description: m.description, severity: "Critical", asset: "ws01.example.com" }),
+    ).toBe(true);
   });
 
   it("refuses a row that is not a PowerShell script record", () => {
@@ -307,5 +312,77 @@ describe("renderScriptCommandTags", () => {
     expect(
       renderScriptCommandTags(ev({ message: "Creating Scriptblock text (1 of 1):\nWrite-Host hi" })),
     ).toEqual([]);
+  });
+});
+
+// #4273: the note's words are public, so a command can hold them. Rows come from the real importers.
+describe("a command that holds the collector note's words is not the collector's row", () => {
+  const PWSH = "Microsoft-Windows-PowerShell/Operational";
+  const AT = "2026-03-01T11:29:52Z";
+
+  const mapped = (text: string, severity: ForensicEvent["severity"]): ForensicEvent => {
+    const record = { event_id: 4104, channel: PWSH, "@timestamp": AT, event_data: { ScriptBlockText: text } };
+    return ev({ ...mapWindows(record, "WS01", new Map())!, severity });
+  };
+
+  const detected = (text: string): ForensicEvent => {
+    const Event = {
+      System: {
+        EventID: 4104,
+        Channel: PWSH,
+        Computer: "WS01",
+        TimeCreated: { "#attributes": { SystemTime: AT } },
+      },
+      EventData: { ScriptBlockText: text },
+    };
+    const report = [
+      {
+        group: "Sigma",
+        kind: "individual",
+        name: "Demo",
+        level: "critical",
+        timestamp: AT,
+        document: { kind: "evtx", data: { Event } },
+      },
+    ];
+    return ev(parseChainsawReport(JSON.stringify(report)).events[0]);
+  };
+
+  const WORDS = "Get-Process # DFIR collector footprint";
+  const LITERAL = `Get-Process #${TOOL_TREE_SCRIPT_NOTE}`;
+  // An opening bracket after the copied note, so a later bracket note would close it.
+  const OPEN = `${LITERAL} [y`;
+
+  it.each([WORDS, LITERAL, OPEN])("keeps the facts of High and Critical rows: %s", (text) => {
+    const rows = [mapped(text, "High"), mapped(text, "Critical"), detected(text)];
+    const renamed = rows.map((e) => ({
+      ...e,
+      description: `${e.description} [logged under former hostname OLD01]`,
+    }));
+    for (const e of [...rows, ...renamed]) {
+      expect(isCollectorRow(e)).toBe(false);
+      expect(scriptCommandFacts(e)).not.toEqual([]);
+      expect(renderScriptCommandTags(e)).not.toEqual([]);
+    }
+  });
+
+  it("does not take a Critical row with no host, where the command ends the row", () => {
+    const e = ev({ severity: "Critical", description: `Script block logged (EID 4104) - ${LITERAL}` });
+    expect(isCollectorRow(e)).toBe(false);
+  });
+
+  it("still takes a genuine Critical collector row, also behind a former hostname", () => {
+    for (const renamed of ["", " [logged under former hostname OLD01]"]) {
+      const row = detected("Get-Process");
+      const m = { ...row, description: `${row.description}${renamed}` };
+      gradeScriptAsCollector(
+        m as unknown as Parameters<typeof gradeScriptAsCollector>[0],
+        TOOL_TREE_SCRIPT_NOTE,
+      );
+      expect(m.severity).toBe("Critical");
+      expect(m.origin).toBeUndefined();
+      expect(isCollectorRow(m)).toBe(true);
+      expect(isCollectorRow({ ...m, description: `${m.description} [also matched rule: Demo]` })).toBe(true);
+    }
   });
 });

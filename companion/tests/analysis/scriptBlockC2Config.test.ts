@@ -4,6 +4,7 @@ import {
   renderScriptC2Tag,
   SCRIPT_C2_TAG_MAX,
 } from "../../src/analysis/scriptBlockC2Config.js";
+import { TOOL_TREE_SCRIPT_NOTE } from "../../src/analysis/veloDetectionNoise.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 // Hostnames are example.com-shaped; addresses are RFC 5737 documentation ranges.
@@ -100,11 +101,19 @@ describe("scriptC2Config", () => {
     expect(
       scriptC2Config(
         ev({
+          severity: "Critical",
           message: ISSUE_BLOCK,
-          description: "Script block logged (EID 4104) [DFIR collector footprint]",
+          description: `Script block logged (EID 4104) @ ws01.example.com${TOOL_TREE_SCRIPT_NOTE}`,
         }),
       ),
     ).toBeNull();
+  });
+
+  it("reads a block whose command holds the collector note's words (#4273)", () => {
+    for (const severity of ["High", "Critical"] as const) {
+      const description = `Script block logged (EID 4104) - #${TOOL_TREE_SCRIPT_NOTE} @ ws01.example.com`;
+      expect(scriptC2Config(ev({ message: ISSUE_BLOCK, severity, description }))).not.toBeNull();
+    }
   });
 
   it("returns nothing for a row that is not a script record", () => {

@@ -29,7 +29,8 @@
 //   2. NOT THE COLLECTOR (#1500). PersistenceSniper's own 4104 blocks call `Get-Process` and
 //      `Invoke-Command`. A row the import attributed to the case's own collector is refused — by
 //      `origin` AND by the footprint note, because gradeScriptAsCollector returns early on a
-//      Critical row and that row carries the note but no origin.
+//      Critical row and that row carries the note but no origin. Only the product's own note
+//      counts, never the same words inside a command (#4273).
 //   3. CONTEXT WHERE THE COMMAND ALONE PROVES NOTHING. A named pipe is ordinary IPC and a shadow
 //      copy is ordinary backup; each maps to a technique only with a corroborating token nearby.
 //      Without it the command is still reported — as evidence text with no technique.
@@ -262,10 +263,16 @@ export function scriptCommandTechniques(text: string): string[] {
 
 // The collector's own script blocks, the two ways an import marks them (#1500): the structured
 // origin, and — on a Critical row, where gradeScriptAsCollector returns before setting either the
-// Info grade or the origin — the footprint note it appends to the description.
-const COLLECTOR_NOTE = /DFIR collector footprint/i;
-export function isCollectorRow(e: Pick<ForensicEvent, "origin" | "description">): boolean {
-  return e.origin === "collector" || COLLECTOR_NOTE.test(e.description ?? "");
+// Info grade or the origin — the footprint note it appends to the description. The note's words are
+// public and a command can hold them (#4273), so it counts only where the product writes it: after
+// the row's ` @ host`, at the end, followed by nothing but whole bracket notes. A row with no host
+// has nothing between the command and that end, so its note is not read.
+const COLLECTOR_NOTE = /\[DFIR collector footprint — [^[\]]*\](?: \[[^[\]]*\])*$/;
+export function isCollectorRow(
+  e: Pick<ForensicEvent, "origin" | "description" | "severity" | "asset">,
+): boolean {
+  if (e.origin === "collector") return true;
+  return e.severity === "Critical" && !!e.asset && COLLECTOR_NOTE.test(e.description ?? "");
 }
 
 // A row that positively IS a PowerShell script/module record: the rendered head the Windows mapper
