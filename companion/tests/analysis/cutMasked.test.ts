@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { cutKeepingMasks, cutStart, maskForCut } from "../../src/analysis/cutMasked.js";
+import { cutKeepingMasks, cutStart, keyBeginAbove, maskForCut } from "../../src/analysis/cutMasked.js";
 import { headAndTail, plainHeadAndTail } from "../../src/analysis/ai/promptDescription.js";
-import { BLOB, FORMS, leak, masked, PASSWORD, words } from "./cutMaskingFixtures.js";
+import { BLOB, FORMS, KEY_HEADERS, leak, masked, PASSWORD, pemKey, words } from "./cutMaskingFixtures.js";
 
 // #4182: masking runs on the finished prompt and knows a value by the text around it. A cut that parts
 // the two sent the rest of the value to the AI in clear.
@@ -78,5 +78,37 @@ describe("cutMasked helpers (#4182)", () => {
   it("cutKeepingMasks cuts the masked text when the plain cut parts a value", () => {
     const cut = (t: string) => ({ text: t.slice(-12), head: "", tail: t.slice(-12) });
     expect(cutKeepingMasks(`password=${PASSWORD}`, cut)).toBe("[REDACTED_SECRET]".slice(-12));
+  });
+});
+
+describe("keyBeginAbove (#4222)", () => {
+  const row = (lines: readonly string[], n: number): [number, number] => {
+    const start = lines.slice(0, n).join("\n").length + (n > 0 ? 1 : 0);
+    return [start, start + lines[n].length];
+  };
+  const above = (lines: readonly string[], n: number): number =>
+    keyBeginAbove(lines.join("\n"), ...row(lines, n));
+
+  it.each(Object.entries(KEY_HEADERS))(
+    "finds the BEGIN line of a %s over its header lines",
+    (what, headers) => {
+      const lines = ["log start", ...pemKey(what, 5, headers)];
+      for (let n = headers.length + 2; n < lines.length - 1; n++) expect(above(lines, n)).toBe(10);
+    },
+  );
+
+  it("is -1 for a row that is no key text, and below any other row", () => {
+    const key = pemKey("RSA PRIVATE KEY", 5);
+    expect(above(key, 0)).toBe(-1);
+    expect(above(key, 6)).toBe(-1);
+    expect(above([...key, key[1]], 7)).toBe(-1);
+    expect(above([...key.slice(0, 3), "Error: cut", key[3]], 4)).toBe(-1);
+    expect(above(key.slice(1), 2)).toBe(-1);
+  });
+
+  it("looks back a limited way", () => {
+    const key = pemKey("RSA PRIVATE KEY", 400);
+    expect(above(key, 100)).toBe(0);
+    expect(above(key, 399)).toBe(-1);
   });
 });

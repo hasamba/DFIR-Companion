@@ -33,10 +33,27 @@ export const SECRET_PLACEHOLDER = "[REDACTED_SECRET]";
 const ROW_NUMBER = "\\d{1,9}:[ \\t]{0,17}";
 const ROW_START = `\\r?\\n[ \\t]{0,16}${ROW_NUMBER}`;
 const KEY_ROW = "[A-Za-z0-9+/]{16,}={0,2}[ \\t]*(?:$|[\\r\\n\"'`,;\\\\)}\\]<…])";
+
+// #4222: a key's own header lines stand between the BEGIN line and the key text, and the fallback stopped
+// at the first one. They have fixed names, never "a word and a colon", so a log row is not taken for one.
+// On one line, as an import stores it, only a header that key text follows counts. No space is taken after
+// the Proc-Type value: DEK-Info needs the one in front of it.
+const TEXT_KEY_HEADERS = "Version|Comment|Hash|Charset|MessageID|Subject";
+/** The names of the header lines a private key can have before its key text. */
+export const KEY_HEADER_NAMES = `Proc-Type|DEK-Info|${TEXT_KEY_HEADERS}`;
+/** The first line of a private key, in every armor. */
+export const KEY_BEGIN = "-{4,5} ?BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)? ?-{4,5}";
+const HEADER_BREAK = `\\r?\\n[ \\t]{0,16}(?:${ROW_NUMBER})?`;
+const HEADER_START = `(?:${HEADER_BREAK}| {1,4})`;
+const KEY_HEADERS =
+  `(?:${HEADER_START}Proc-Type: 4,[A-Z-]{1,20}` +
+  `(?:${HEADER_START}DEK-Info: [A-Za-z0-9-]{1,40},[0-9A-Fa-f]{0,64})?|` +
+  `(?:${HEADER_BREAK}(?:${TEXT_KEY_HEADERS}): [^\\r\\n]{0,200}){1,6}|` +
+  ` {1,4}(?:${TEXT_KEY_HEADERS}): [^\\r\\n]{0,300}?(?= [A-Za-z0-9+/]{60}))?`;
 const PEM_PRIVATE_KEY = new RegExp(
-  "-{4,5} ?BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)? ?-{4,5}" +
+  KEY_BEGIN +
     "(?:[\\s\\S]{0,8192}?-{4,5} ?END [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)? ?-{4,5}|" +
-    `(?:(?:${ROW_START}){1,3}(?=${KEY_ROW})|(?!${ROW_START})[A-Za-z0-9+/=\\s]){0,8192})`,
+    `${KEY_HEADERS}(?:(?:${ROW_START}){1,3}(?=${KEY_ROW})|(?!${ROW_START})[A-Za-z0-9+/=\\s]){0,8192})`,
   "g",
 );
 
@@ -218,11 +235,12 @@ const BARE_BASIC_RE = /\b(Basic[ \t]{1,4})([A-Za-z0-9+/]{8,}={0,2})(?![A-Za-z0-9
 const BARE_BEARER_RE = new RegExp(`\\b(Bearer[ \\t]{1,4})([A-Za-z0-9._~+/=-]{8,})(${GLUED_V6_TAIL})`, "gi");
 
 // URL userinfo password (scheme://user:pass@host) — the password only; the user is tokenized later.
+// A Redis address has no user name (redis://:pass@host), so the user part can be empty (#4222).
 // A match starts only where a run of scheme characters starts (#2967). Without that, a long run with
 // no "://" (a long word, dotted words with no space) was rescanned to its end from every position in
 // it: quadratic. A leading digit or "+.-" before the scheme's first letter joins group 1 and is
 // written back unchanged, so the output is what the unanchored form gave.
-const URL_USERINFO_RE = /(?<![a-z0-9+.-])([0-9+.-]*[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:)([^\s:@/]+)(@)/gi;
+const URL_USERINFO_RE = /(?<![a-z0-9+.-])([0-9+.-]*[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:)([^\s:@/]+)(@)/gi;
 
 // #4211: a web address cut before its "@", as an importer's length limit leaves it. After a host only a
 // port can stand, so any other value up to a space or the end is the start of a password. Only schemes
@@ -232,7 +250,7 @@ const LOGIN_SCHEMES =
   "https?|ftps?|sftp|ssh|smb|wss?|ldaps?|socks\\d?[ah]?|mysql|mariadb|postgres(?:ql)?|mongodb|rediss?|amqps?|" +
   "mssql|sqlserver|rtsps?|git|svn|mqtts?";
 const URL_PASSWORD_CUT_RE = new RegExp(
-  `(?<=(?:${LOGIN_SCHEMES})(?:\\+[a-z0-9]{1,20})?)(://[^\\s:@/"'\`<>\\\\,;|?#&(){}\\[\\]…]+:)` +
+  `(?<=(?:${LOGIN_SCHEMES})(?:\\+[a-z0-9]{1,20})?)(://[^\\s:@/"'\`<>\\\\,;|?#&(){}\\[\\]…]*:)` +
     "([^\\s:@/…]+)(?=[\\s…]|$)",
   "gi",
 );

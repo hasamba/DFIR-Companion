@@ -430,3 +430,59 @@ describe("redactSecretText — a value cut before its end (#4211)", () => {
     expectLinearScan("numbered keys", (n) => redactSecretText(block.repeat(n)), 20);
   });
 });
+
+// #4222: a Redis address has a password and no user name; the rules needed at least one character of it.
+describe("redactSecretText — an address with a password and no user name (#4222)", () => {
+  const pw = join("Synth3tic!", "ValueQx7");
+  const url = (scheme: string, value: string): string => join(scheme, "://:", value);
+
+  it("hides the password of a whole address", () => {
+    for (const scheme of ["redis", "rediss", "amqp"])
+      for (const [before, after] of [
+        ["redis-cli -u ", "@127.0.0.1:6379 ping"],
+        ["REDIS_URL=", "@cache:6379/0"],
+        ['{"broker":"', '@cache:6379/1"}'],
+      ])
+        expect(redactSecretText(`${before}${url(scheme, pw)}${after}`)).toBe(
+          `${before}${url(scheme, PH)}${after}`,
+        );
+    expect(redactSecretText(`${url("redis", "Synth3%2FValueQx7")}@cache`)).toBe(`${url("redis", PH)}@cache`);
+  });
+
+  it("hides the password of an address that was cut", () => {
+    for (const after of ["", " | addr=192.0.2.7", "…", " …[clipped]", "\n2: next"])
+      expect(redactSecretText(`redis-cli -u ${url("redis", pw)}${after}`)).toBe(
+        `redis-cli -u ${url("redis", PH)}${after}`,
+      );
+  });
+
+  it("gives the same text when it runs twice", () => {
+    for (const after of ["", "@cache:6379"]) {
+      const once = redactSecretText(`${url("redis", pw)}${after}`);
+      expect(redactSecretText(once)).toBe(once);
+    }
+  });
+
+  it.each([
+    "http://:8080",
+    "listening on http://:8080 now",
+    "https://:443;",
+    "redis://:6379/0",
+    "http://:$PORT up",
+    "http://:${PORT} up",
+    "http://: connection refused",
+    "ws://:8080,ws://:8081",
+    "http://::1",
+    "http://[::]:80",
+    "ldap:///",
+    "file:///etc/passwd",
+    "http://:8000-8010 open",
+  ])("leaves %s as it is", (text) => {
+    expect(redactSecretText(text)).toBe(text);
+  });
+
+  it("scans in linear time", () => {
+    expectLinearScan("no-user addresses", (n) => redactSecretText(url("redis", "a").repeat(n)), 2000);
+    expectLinearScan("bare openings", (n) => redactSecretText("redis://:".repeat(n)), 2000);
+  });
+});

@@ -5,7 +5,16 @@ import { parseAuditdLog } from "../../src/analysis/auditdImport.js";
 import { parseShellHistoryFile } from "../../src/analysis/bashHistoryImport.js";
 import { parseJournald } from "../../src/analysis/journaldImport.js";
 import type { SiemEvent } from "../../src/analysis/siemImport.js";
-import { FORMS, JWT_CLAIMS, leak, masked, words } from "./cutMaskingFixtures.js";
+import {
+  FORMS,
+  JWT_CLAIMS,
+  KEY_HEADERS,
+  leak,
+  masked,
+  pemKey,
+  shownKeyLines,
+  words,
+} from "./cutMaskingFixtures.js";
 
 // #4211: an importer stores a limited length of a description, and that is the evidence, so it stays as it
 // is. When the limit cuts a password in a web address or a token, the masker must know the piece.
@@ -66,8 +75,8 @@ describe.each(IMPORTERS)("a value cut by the length limit of the %s import (#421
     return stored;
   }
 
-  it("web address: the row keeps the evidence, and the AI gets no part of the password", () => {
-    const [, text, value] = form("web address");
+  it.each(["web address", "web address, no user"])("%s: the AI gets no part of the password", (name) => {
+    const [, text, value] = form(name);
     const stored = sweep(text, value, (e, before) => {
       const sent = [e.description, promptDescription(e.description), timelineRow(e)];
       for (const s of sent) expect(leak(masked(s), value), `${before} characters before`).toBe("");
@@ -83,4 +92,14 @@ describe.each(IMPORTERS)("a value cut by the length limit of the %s import (#421
     });
     expect(stored).toBeGreaterThan(5);
   });
+});
+
+// #4222: the import puts a key on one line and stores its start, so there is never an END line.
+it.each(Object.entries(KEY_HEADERS))("a journald row with a %s that has header lines", (what, headers) => {
+  const key = pemKey(what, 25, headers);
+  const [, row] = IMPORTERS[2];
+  const { description } = row(key.join("\n"));
+  expect(shownKeyLines(description, key).length).toBeGreaterThan(4);
+  for (const sent of [description, promptDescription(description)])
+    expect(shownKeyLines(masked(sent), key)).toEqual([]);
 });

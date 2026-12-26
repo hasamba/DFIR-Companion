@@ -33,6 +33,8 @@ export const FORMS: readonly (readonly [string, string, string])[] = [
   ["--password quoted", `--password "${PASSWORD}"`, PASSWORD],
   ["password=", `password=${PASSWORD}`, PASSWORD],
   ["web address", `ftp://svc:${PASSWORD}@files.example.com/x`, PASSWORD],
+  // A Redis login has no user name (#4222). The host has no dot, so the e-mail pass cannot hide the value.
+  ["web address, no user", `redis://:${PASSWORD}@cache:6379`, PASSWORD],
   ["-enc", `powershell -enc ${BLOB}`, BLOB],
   ["FromBase64String", `[Convert]::FromBase64String('${BLOB}')`, BLOB],
   ["JWT", `curl ${JWT}`, JWT],
@@ -60,10 +62,21 @@ export function cutProbe(max: number, render: (text: string) => string): void {
   }
 }
 
-const DASHES = "-".repeat(5);
-/** `lines` lines of a made-up PEM key: the BEGIN line, the body, the END line (#4211). */
-export function pemKey(what = "RSA PRIVATE KEY", lines = 49): string[] {
+/** The lines of a made-up key's own headers, with the empty line after them (#4222). */
+export const KEY_HEADERS: Readonly<Record<string, readonly string[]>> = {
+  "RSA PRIVATE KEY": ["Proc-Type: 4,ENCRYPTED", `DEK-Info: AES-128-CBC,${"0A1B2C3D".repeat(4)}`, ""],
+  "PGP PRIVATE KEY BLOCK": ["Version: GnuPG v2.0.22 (GNU/Linux)", "Comment: made-up key, not in use", ""],
+  "SSH2 ENCRYPTED PRIVATE KEY": ['Comment: "2048-bit made-up key"'],
+};
+
+/** `lines` lines of a made-up key: the BEGIN line, its headers, the body, the END line (#4211). */
+export function pemKey(what = "RSA PRIVATE KEY", lines = 49, headers: readonly string[] = []): string[] {
+  const [open, close] = what.startsWith("SSH2") ? ["---- ", " ----"] : ["-".repeat(5), "-".repeat(5)];
   const bytes = Buffer.from(Array.from({ length: lines * 48 }, (_, i) => (i * 37 + (i >> 3)) & 0xff));
   const body = bytes.toString("base64").match(/.{1,64}/g) ?? [];
-  return [`${DASHES}BEGIN ${what}${DASHES}`, ...body, `${DASHES}END ${what}${DASHES}`];
+  return [`${open}BEGIN ${what}${close}`, ...headers, ...body, `${open}END ${what}${close}`];
 }
+
+/** The body lines of `key` that `out` still shows. */
+export const shownKeyLines = (out: string, key: readonly string[]): string[] =>
+  key.filter((line) => /^[A-Za-z0-9+/]{40,}={0,2}$/.test(line) && out.includes(line));
