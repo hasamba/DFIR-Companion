@@ -297,6 +297,21 @@ describe("parseSiemExport — Windows Event Log mapping", () => {
     expect(["Medium", "High"]).toContain(r.events[0].severity);
   });
 
+  it("keeps the grade of a process-create whose command line is a long chain of service stops (#4227)", () => {
+    // 8,191 characters is the longest line cmd.exe takes.
+    const last = '& net stop "VeeamBackupSvc" /y';
+    const chain = `cmd.exe /c ${'net stop "SvcA1" /y & '.repeat(400)}`.slice(0, 8_191 - last.length) + last;
+    const stops = {
+      "@timestamp": "2024-03-20T10:01:00Z",
+      log_name: "Microsoft-Windows-Sysmon/Operational",
+      computer_name: "WS1",
+      event_id: 1,
+      event_data: { Image: "C:\\Windows\\System32\\cmd.exe", CommandLine: chain },
+    };
+    expect(chain).toHaveLength(8_191);
+    expect(parseSiemExport(elastic(stops)).events[0].severity).toBe("Medium");
+  });
+
   it("downgrades benign CreateRemoteThread (Sysmon EID 8) from csrss/wininit to Low", () => {
     const benign = {
       "@timestamp": "2017-03-20T11:14:13Z",

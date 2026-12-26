@@ -1465,6 +1465,7 @@
     "yaraImport.ts": "analysis/ingest",
     "yieldToEventLoop.ts": "shared",
     "guardedRegex.ts": "shared",
+    "onePassRegex.ts": "shared",
     "zeekTsv.ts": "analysis/ingest",
     "zipArchive.ts": "analysis/ingest",
     "zipCrypto.ts": "analysis/ingest",

@@ -23,6 +23,7 @@
 
 import { secretSpillSignal } from "./secretSpillRules.js";
 import { commandCandidates } from "./commandNormalize.js";
+import { onePassRegex, type TextMatcher } from "./onePassRegex.js";
 import { reconTechniques } from "./reconTechniques.js";
 import { scriptCommandTechniques } from "./scriptBlockCommands.js";
 import { scriptPayloadSignal } from "./scriptPayloadRules.js";
@@ -81,8 +82,9 @@ export const RECORDED_COMMAND_RULES: readonly TradecraftRule[] = [
 ];
 
 // Worst-first is irrelevant — a command may match several rules; their techniques are unioned and
-// the strongest weight wins. Every `re` is anchored on literal tokens with bounded `[^\n]*` runs (no
-// nested quantifiers) so there is no catastrophic backtracking.
+// the strongest weight wins. Every `re` is anchored on literal tokens. A `program[^\n]*action` pattern is
+// slow as written on a line that repeats the program name, so `matchingRules` tests the `onePassRegex`
+// form of each rule (#4227). Write a new rule the plain way; only runs outside a group are converted.
 export const TRADECRAFT_RULES: TradecraftRule[] = [
   // ───────────── Defense Evasion: impair Microsoft Defender / AV (T1562.001) ─────────────
   // Recurs in nearly every ransomware intrusion in the corpus.
@@ -563,6 +565,11 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   { re: /\brm\b[^\n]*\.(?:tgz|tar\.gz|tar|zip|7z|rar|sql|dump)\b/i, weight: "weak", ids: ["T1070.004"] },
 ];
 
+// Built once, at load. RECORDED_COMMAND_RULES holds the same rule objects, so it is covered too.
+const ONE_PASS: ReadonlyMap<TradecraftRule, TextMatcher> = new Map(
+  TRADECRAFT_RULES.map((rule) => [rule, onePassRegex(rule.re)]),
+);
+
 // ───────────────────────────── Command-line pattern tables ─────────────────────────────
 // The two command-line markers, beside the rule table they belong with. They grade the same thing
 // TRADECRAFT_RULES grades — an executable payload — and living in the Windows-event importer put
@@ -571,11 +578,15 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
 // host looks like (LOLBINS, NOISY_LOLBINS, SUSP_PATH, the benign actors) lives in
 // winProcessBaseline.ts. siemImport imports both.
 
-// Command-line markers strongly associated with attacker tradecraft → stronger bump.
-export const STRONG_CMD =
+// Command-line markers strongly associated with attacker tradecraft → stronger bump. The patterns as
+// written; callers use STRONG_CMD and SUSP_CMD below, which match the same texts.
+export const STRONG_CMD_WRITTEN =
   /mimikatz|sekurlsa|lsadump|invoke-mimikatz|-dumpcr|comsvcs\.dll.*minidump|vssadmin\s+delete|wbadmin\s+delete|wevtutil\s+cl\b|fsutil\s+usn\s+deletejournal|lsass[^\n]{0,40}\.dmp|\.dmp[^\n]{0,40}lsass|(?:-p|--pid|--process)\s+lsass|nanodump|dumpert|handlekatz|procdump[^\n]*lsass|reg\s+save\s+[^\n]*\\sam\b|ntds\.dit|ntdsutil[^\n]*ifm/i;
-export const SUSP_CMD =
+export const SUSP_CMD_WRITTEN =
   /-enc\b|-e\s+[A-Za-z0-9+/]{20,}|encodedcommand|frombase64string|-nop\b|-noni\b|-noprofile|-w\s*hidden|-windowstyle\s+hidden|iex\b|invoke-expression|downloadstring|downloadfile|net\.webclient|-bypass|certutil.*-urlcache|bitsadmin.*\/transfer|\/add\b|reg(?:\.exe)?["']?\s+add.*\\run|mysqldump|pg_dump|mongodump|(?:curl|wget)\b[^\n]*(?:--data-binary|--upload-file|\s-T\b|\s-F\b|--form|-d\s+@)/i;
+
+export const STRONG_CMD: TextMatcher = onePassRegex(STRONG_CMD_WRITTEN);
+export const SUSP_CMD: TextMatcher = onePassRegex(SUSP_CMD_WRITTEN);
 
 // The weight + ATT&CK techniques a process command line indicates, or null. Strong wins over weak;
 // techniques across all matching rules are unioned. `image` and `cmd` are concatenated so a rule can
@@ -593,7 +604,10 @@ export function tradecraftSignal(
 }
 
 function matchingRules(blobs: readonly string[], rules: readonly TradecraftRule[]): TradecraftRule[] {
-  return rules.filter((rule) => blobs.some((b) => rule.re.test(b)));
+  return rules.filter((rule) => {
+    const matcher = ONE_PASS.get(rule) ?? rule.re;
+    return blobs.some((b) => matcher.test(b));
+  });
 }
 
 function signalOf(matched: readonly TradecraftRule[]): { weight: "strong" | "weak"; mitre: string[] } | null {
