@@ -91,7 +91,8 @@ describe("renderRequestTag (#4153)", () => {
     for (let pad = 240; pad < 320; pad += 4) {
       const target = `/r?p=${"y".repeat(pad)}&password=${maskedValue}&z=${"z%20".repeat(200)}end`;
       const tag = renderRequestTag(row(target));
-      for (let i = 0; i + 6 <= maskedValue.length; i++) expect(tag).not.toContain(maskedValue.slice(i, i + 6));
+      for (let i = 0; i + 6 <= maskedValue.length; i++)
+        expect(tag).not.toContain(maskedValue.slice(i, i + 6));
     }
   });
 
