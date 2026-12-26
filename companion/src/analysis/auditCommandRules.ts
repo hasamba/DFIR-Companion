@@ -89,3 +89,60 @@ export function calmAuditType(
     return { label: "Container network interface entered promiscuous mode", severity: "Low" };
   return undefined;
 }
+
+// ── Numbers that change on each run (#4183) ──
+//
+// Two commands that share a row lose the second one's text, so every number counts as part of the
+// command unless it stands in a place listed here. A place missed costs an extra visible row; a wrong
+// one hides a target. Only whole numbers of three or more digits are ignored.
+
+const ANY = /\b\d{3,}\b/g;
+const PROC_PID_RE = /(?<=\/proc\/)\d{3,}\b/g;
+const TAG_PID_RE = /(?<=[A-Za-z]\[)\d{3,}(?=\])/g; // run-parts[4410]
+const LONG_PID_OPTION_RE = /(?<=--pid[ =])\d{3,}\b/g; // tail --pid=4410
+const ANSIBLE_FOLDER_RE = /ansible-tmp-[\d.-]+/g;
+// Epoch time in seconds or milliseconds, but not an address written as one number in a URL.
+const EPOCH_RE = /(?<![\w.]|\/\/)1[4-9]\d{8}(?:\d{3})?(?!\w)/g;
+
+const TEMP_NAME_RE = /\/(?:tmp|dev\/shm)\/[^\s"'`;|&<>(),:]+/g;
+// Not a CVE number, and not a name that starts with the number: `/tmp/50383.py` is a saved exploit.
+const TEMP_NUMBER_RE = /(?<!\/|cve[-_]?\d{4}-)\b\d{5,}\b/gi;
+const TEMP_SUFFIX_RE = /(?<=[A-Za-z]\.)\d{3,}$/; // the shell's name.$$
+
+const KILL_RE = /(?<![\w.-])kill(?:\s+(?:(?:-s|--signal)[ =]\w+|-{1,2}\w*|\d+)(?![\w.:/-]))+/g;
+
+// `-p` is a port for ssh and nmap, so only the options of a program that takes a process id are read, up
+// to the first other word. That word can be a program it starts (`strace ssh -p 2222`), or the next line
+// of a script, because the line breaks are already spaces here.
+const pidOptions = (program: string, withValue: string, pid: string) => ({
+  options: new RegExp(
+    `(?<![\\w.-])${program}(?:\\s+${withValue}\\s+[^\\s;|&()-][^\\s;|&()]*` +
+      `|\\s+-[^\\s;|&()]+(?:\\s+[\\d,]+(?![^\\s;|&()<>"'\`]))?)*`,
+    "g",
+  ),
+  pid: new RegExp(`(?<=\\s${pid}[ =])\\d{3,}(?:,\\d{3,})*\\b`, "g"),
+});
+const PID_OPTIONS = [
+  pidOptions("ps", "-[A-Za-z]*[oOCuUgGt]", "(?:-[A-Za-z]*p|--ppid)"),
+  pidOptions("lsof", "-[A-Za-z]*[ucd]", "-[A-Za-z]*p"),
+  pidOptions("strace", "-[abeEIoOPsSuUX]", "-[A-Za-z]*p"),
+  pidOptions("gdb", "--?(?:ex|iex|x)", "-p"),
+  pidOptions("nsenter", "-[SG]", "(?:-t|--target)"),
+];
+
+/** The command with `#` for each number that changes on every run. Call it before lower-casing. */
+export function foldRunNumbers(command: string): string {
+  const fold = (text: string): string => text.replace(ANY, "#");
+  const placed = command
+    .replace(PROC_PID_RE, "#")
+    .replace(TAG_PID_RE, "#")
+    .replace(LONG_PID_OPTION_RE, "#")
+    .replace(ANSIBLE_FOLDER_RE, fold)
+    .replace(TEMP_NAME_RE, (name) => name.replace(TEMP_NUMBER_RE, "#").replace(TEMP_SUFFIX_RE, "#"))
+    .replace(EPOCH_RE, "#")
+    .replace(KILL_RE, fold);
+  return PID_OPTIONS.reduce(
+    (text, { options, pid }) => text.replace(options, (part) => part.replace(pid, fold)),
+    placed,
+  );
+}

@@ -252,6 +252,11 @@ import adds only the records the case does not already have, and its import resu
   later works, you see two rows, each with its own result, count and times. A sign-in that works after many
   refused ones is therefore a row of its own. A record that states no result is counted with the ones that did
   not fail. A case imported before this release keeps its joined rows: use a new case.
+- **Linux audit rows are kept apart by account, address, port and other numbers.** The same command against
+  two addresses or ports, or by two accounts with number ids, is two rows. Only numbers that change on each
+  run are ignored when repeated commands are counted on one row: process ids, temporary file numbers and
+  epoch times. In an `aureport` table only the event number is ignored. A raw audit log imported before this
+  release keeps its joined rows: use a new case.
 - **SIEM and host logs that skip records already imported:** Wazuh, Security Onion, Hayabusa, Chainsaw,
   journald, auditd. A record is its own id: the Wazuh alert id, the Security Onion document id, the journald
   cursor, the auditd `audit(time:serial)` stamp, or for Hayabusa and Chainsaw the rule and the Windows record

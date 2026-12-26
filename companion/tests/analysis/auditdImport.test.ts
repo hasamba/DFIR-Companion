@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { foldRunNumbers } from "../../src/analysis/auditCommandRules.js";
 import { parseAuditdLog } from "../../src/analysis/auditdImport.js";
 import { parseLoginEvent } from "../../src/analysis/loginGraph.js";
 
@@ -438,5 +439,151 @@ describe("parseAuditdLog — a failed and a successful record stay two rows (#41
     expect(events[0].canonical?.event.outcome).toBe("failed");
     expect(events[1].canonical?.event.outcome).toBeUndefined();
     expect(events[0].severity).toBe(events[1].severity);
+  });
+});
+
+describe("parseAuditdLog — a number that names a target keeps rows apart (#4183)", () => {
+  let serial = 7000;
+  const T0 = 1764928800;
+  const exec = (command: string, { uid = 0, exe = "/usr/bin/tool" } = {}): string => {
+    const stamp = `audit(${T0 + serial}.000:${serial++})`;
+    return (
+      `node=db01 type=SYSCALL msg=${stamp}: syscall=59 success=yes pid=10 uid=${uid} comm="x" exe="${exe}"\n` +
+      `node=db01 type=EXECVE msg=${stamp}: argc=1 a0=${Buffer.from(`${command} `).toString("hex")}`
+    );
+  };
+  const events = (...lines: string[]) => parseAuditdLog(lines.join("\n")).events;
+  const pair = (a: string, b: string) => events(exec(a), exec(b));
+
+  it.each([
+    ["ping -c 1 192.0.2.105", "ping -c 1 192.0.2.205"],
+    ["curl http://198.51.100.7:8080/x", "curl http://198.51.100.7:9090/x"],
+    ["ssh -p 2222 dana@192.0.2.5", "ssh -p 2022 dana@192.0.2.5"],
+    ["nc 192.0.2.5 4444", "nc 192.0.2.5 5555"],
+    ["nmap -p 8080 192.0.2.5", "nmap -p 8443 192.0.2.5"],
+    ["chmod 4755 /srv/x", "chmod 0755 /srv/x"],
+    ["ls /tmp/CVE-2021-4034", "ls /tmp/CVE-2021-3156"],
+    ["ls /tmp/CVE-2021-44228", "ls /tmp/CVE-2021-41773"],
+    // An exploit saved under its catalogue number.
+    ["python3 /tmp/50383.py", "python3 /tmp/50808.py"],
+    ["scp /srv/a /tmp/out-192.0.2.105", "scp /srv/a /tmp/out-192.0.2.205"],
+    // `-P` and `-i` of lsof are not a process id.
+    ["lsof -nP -i :8080", "lsof -nP -i :9090"],
+    // The port of a program that strace, nsenter or gdb starts.
+    ["strace -f ssh -p 2222 dana@192.0.2.5", "strace -f ssh -p 2022 dana@192.0.2.5"],
+    ["nsenter -t 4410 -n nmap -p 8080 192.0.2.5", "nsenter -t 4410 -n nmap -p 8443 192.0.2.5"],
+    ["gdb --args ssh -p 2222 192.0.2.5", "gdb --args ssh -p 2022 192.0.2.5"],
+    // The next line of a script: its line breaks are spaces by now.
+    ["sh -c ps aux\nssh -p 2222 192.0.2.5", "sh -c ps aux\nssh -p 2022 192.0.2.5"],
+    ["sh -c lsof -i\nssh -p 2222 192.0.2.5", "sh -c lsof -i\nssh -p 2022 192.0.2.5"],
+    // An address written as one number.
+    ["curl http://1760622629/x", "curl http://1760622630/x"],
+  ])("gives two rows: %s | %s", (a, b) => {
+    const rows = pair(a, b);
+    expect(rows).toHaveLength(2);
+    for (const [i, command] of [a, b].entries()) {
+      expect(rows[i].description).toContain(`cmd=${command.replace("\n", " ")}`);
+      expect(rows[i].count ?? 1).toBe(1);
+    }
+  });
+
+  it("gives one command by two accounts two rows", () => {
+    const rows = events(exec("cat /etc/shadow", { uid: 1001 }), exec("cat /etc/shadow", { uid: 1002 }));
+    expect(rows.map((e) => /acct=(\d+)/.exec(e.description)?.[1])).toEqual(["1001", "1002"]);
+  });
+
+  it("gives two programs that differ in a number two rows", () => {
+    const rows = events(exec("run", { exe: "/srv/agent-101" }), exec("run", { exe: "/srv/agent-102" }));
+    expect(rows.map((e) => e.processName)).toEqual(["agent-101", "agent-102"]);
+  });
+
+  it.each([
+    ["kill -9 4410", "kill -9 5521"],
+    ["/bin/kill -s TERM 4410 4411", "/bin/kill -s TERM 5521 5522"],
+    ["cat /proc/4410/status", "cat /proc/5521/status"],
+    ["ps -p 4410 -o comm=", "ps -p 5521 -o comm="],
+    ["ps -o pid= --ppid 4410", "ps -o pid= --ppid 5521"],
+    ["ps -fp 4410,4411", "ps -fp 5521,5522"],
+    ["sh -c ps -p 4410; echo", "sh -c ps -p 5521; echo"],
+    ["sh -c echo $(ps -eo comm= -p 4410)", "sh -c echo $(ps -eo comm= -p 5521)"],
+    ["lsof -nP -p 4410", "lsof -nP -p 5521"],
+    ["strace -f -e trace=network -s 1000 -p 4410", "strace -f -e trace=network -s 1000 -p 5521"],
+    ["gdb -batch -ex bt -p 4410", "gdb -batch -ex bt -p 5521"],
+    ["nsenter -m -t 4410 -n ip addr", "nsenter -m -t 5521 -n ip addr"],
+    ["nsenter --target 4410 --mount sh", "nsenter --target 5521 --mount sh"],
+    ["tail --pid=4410 -f /srv/log", "tail --pid=5521 -f /srv/log"],
+    ["logger -t run-parts[4410] done", "logger -t run-parts[5521] done"],
+    ["rm /tmp/job.4410", "rm /tmp/job.5521"],
+    ["rm /tmp/job-44101.log", "rm /tmp/job-55212.log"],
+    [
+      "rm -rf /root/.ansible/tmp/ansible-tmp-1764928800.1234-4410-112233445566/",
+      "rm -rf /root/.ansible/tmp/ansible-tmp-1764929900.5678-5521-665544332211/",
+    ],
+    ["date -d @1764928800", "date -d @1764929900"],
+    ["report --since 1764928800123", "report --since 1764929900456"],
+  ])("still counts one repeated command on one row: %s | %s", (a, b) => {
+    const rows = pair(a, b);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].count).toBe(2);
+  });
+
+  describe("aureport", () => {
+    const rows = (...columns: string[]) =>
+      events(...columns.map((c, i) => `${i + 1}. 04/01/2024 10:00:0${i} ${c}`));
+
+    it("gives two addresses and two accounts their own rows", () => {
+      const from = (acct: string, ip: string, event: number): string =>
+        `${acct} ${ip} ssh /usr/sbin/sshd no ${event}`;
+      expect(rows(from("dana", "203.0.113.10", 234), from("dana", "203.0.113.45", 235))).toHaveLength(2);
+      expect(rows(from("1001", "203.0.113.10", 234), from("1002", "203.0.113.10", 235))).toHaveLength(2);
+      const same = rows(from("dana", "203.0.113.10", 234), from("dana", "203.0.113.10", 235));
+      expect(same).toHaveLength(1);
+      expect(same[0].count).toBe(2);
+    });
+
+    it("ignores the event number where the event report puts it: first", () => {
+      expect(rows("234 USER_LOGIN 1001 yes", "235 USER_LOGIN 1001 yes")).toHaveLength(1);
+      expect(rows("234 USER_LOGIN 1001 yes", "235 USER_LOGIN 1002 yes")).toHaveLength(2);
+    });
+
+    it("keeps two very long rows apart", () => {
+      const long = `/srv/${"x".repeat(500)}`;
+      expect(
+        rows(`${long}a open yes /usr/bin/cat 1001 9`, `${long}b open yes /usr/bin/cat 1001 9`),
+      ).toHaveLength(2);
+    });
+  });
+});
+
+describe("foldRunNumbers (#4183)", () => {
+  // A number today's older rule kept is never ignored now, so no two rows that were apart join.
+  it.each(["kill 41", "cat /proc/41/status", "lsof -p4410", "kill 192.0.2.5", "pkill 4410"])(
+    "leaves %s as it is",
+    (command) => expect(foldRunNumbers(command)).toBe(command),
+  );
+
+  const SIZE = 200_000;
+  const fill = (unit: string): string => unit.repeat(Math.ceil(SIZE / unit.length));
+  it.each([
+    ["digits", "1".repeat(SIZE)],
+    ["spaces after kill", `kill${" ".repeat(SIZE)}x`],
+    ["kill arguments", `kill${fill(" -9")}.`],
+    ["one long kill argument", `kill -${"a".repeat(SIZE)}.`],
+    ["kill repeated", fill("kill ")],
+    ["temp digits", `/tmp/${"1".repeat(SIZE)}x`],
+    ["temp dotted parts", `/tmp/${fill("a.111")}x`],
+    ["temp folders", fill("/tmp/")],
+    ["ps option letters", `ps -${"p".repeat(SIZE)}`],
+    ["ps options", `ps${fill(" -p 111,")}`],
+    ["gdb options", `gdb${fill(" -ex -p 111,")}`],
+    ["strace options", `strace${fill(" -e -s 1000")} x`],
+    ["strace repeated", fill("strace -s ")],
+    ["nsenter spaces", `nsenter -t${" ".repeat(SIZE)}x`],
+    ["ansible folder", `ansible-tmp-${fill("1.-")}`],
+    ["brackets", fill("a[111")],
+  ])("stays fast on a 200,000-character command: %s", (_name, command) => {
+    const start = performance.now();
+    foldRunNumbers(command);
+    expect(performance.now() - start).toBeLessThan(300);
   });
 });

@@ -117,6 +117,12 @@ describe("parseSentinelLinux — AUOMS / auditd SyslogMessage", () => {
     const r = parseSentinelLinux(ndjson([syslogRow(open(1, "no")), syslogRow(open(2, "yes"))]));
     expect(r.events.map((e) => e.description.includes("res=failed")).sort()).toEqual([false, true]);
   });
+
+  it("gives one command against two addresses two rows (#4183)", () => {
+    const commands = ["ping -c 1 192.0.2.105", "ping -c 1 192.0.2.205"];
+    const r = parseSentinelLinux(ndjson(commands.map((c, i) => syslogRow(auoms(i + 1, c)))));
+    expect(r.events.map((e) => commands.findIndex((c) => e.description.includes(c))).sort()).toEqual([0, 1]);
+  });
 });
 
 describe("parseSentinelLinux — Linux-Sysmon XML SyslogMessage", () => {

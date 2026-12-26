@@ -139,6 +139,13 @@ describe("Elastic auditd documents", () => {
     expect(sameCommand.events.map((e) => e.asset).sort()).toEqual(["db01", "db02"]);
   });
 
+  it("gives one command against two addresses two rows (#4183)", () => {
+    const targets = ["192.0.2.105", "192.0.2.205"];
+    const docs = targets.flatMap((ip, i) => execDocs({ seq: i + 1, args: ["ping", "-c", "1", ip] }));
+    const r = parseSiemUpload(ndjson(docs));
+    expect(r.events.map((e) => targets.findIndex((ip) => e.description.includes(ip))).sort()).toEqual([0, 1]);
+  });
+
   it("decodes a hex argument and leaves numbers and hashes alone", () => {
     const script = "cat /srv/app/a.txt; echo 'done'";
     const hash = "0123456789abcdef0123456789abcdef01234567";
