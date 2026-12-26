@@ -2268,10 +2268,17 @@ describe("pipeline Velociraptor import — typed command lines imported twice", 
         linux(SHELL, "/Users/user1/.zsh_history"),
       ],
     ],
-    ["two PowerShell users", [windows("Invoke-Mimikatz"), windows("Invoke-Mimikatz", "user2")]],
+    ["one PowerShell user", [windows("Invoke-Mimikatz"), windows("Invoke-Mimikatz")]],
   ])("keeps the same line from the files of %s on one row", async (_name, rows) => {
     const before = await importAs(rows, "v1");
     expect(before).toHaveLength(1);
+    expect(await importAs(rows, "v2")).toEqual(before);
+  });
+
+  it("keeps the same line of two PowerShell users on two rows", async () => {
+    const rows = [windows("Invoke-Mimikatz"), windows("Invoke-Mimikatz", "user2")];
+    const before = await importAs(rows, "v1");
+    expect(before).toHaveLength(2);
     expect(await importAs(rows, "v2")).toEqual(before);
   });
 });

@@ -935,17 +935,26 @@ The file has no time per line, so a row does not show when its command was typed
 older version stored as Info, import the same history file again: the rows get the new grade and are not
 doubled.
 
+A Velociraptor row names the account whose home folder holds the file, at any grade, so the same command
+from two accounts is two rows. A collection imported again into a case made by an older version adds these
+rows a second time.
+
 ### Linux shell history collected with Velociraptor
 
 The rows of `Linux.Sys.BashHistory`, or of any artifact that returns the text of a shell history file in
 `Line` and its path in `OSPath`, get the same grade as the imported history file: a reverse shell, a download
-piped to a shell and a read of `/etc/shadow` are High. A row above Info names the account whose home folder
-holds the file. Two commands that differ are two rows, at any grade and at any length, so a web scanner run
-against two addresses keeps both. A row longer than 600 characters ends in a short mark, and the row's details
-show the full command. A time that zsh stores in front of a line does not stop the web scanner tag. Lines of
-other files, such as `.python_history`, `.mysql_history` or `.bashrc`, are not graded this way. The artifact
-gives no time per line, so a row does not show when its command was typed. If a case already holds these rows
-from an older version, import them into a new case: the new rows are added, and the old rows stay beside them.
+piped to a shell and a read of `/etc/shadow` are High. Every row, at any grade, names the account whose home
+folder holds the file, so the same command from two accounts is two rows. Two commands that differ are two
+rows, at any grade and at any length, so a web scanner run against two addresses keeps both. A row longer
+than 600 characters ends in a short mark, and the row's details show the full command. A time that zsh stores
+in front of a line does not stop the web scanner tag. Lines of other files, such as `.python_history`,
+`.mysql_history` or `.bashrc`, are not graded this way.
+
+A row stands at the time the command was typed when the history holds it, as in the imported file: the zsh
+time in front of the line, or the bash `#` time line before it. A command without such a time has no typed
+time: the row has no time, or the file or collection time that the export carries. If a case already holds
+these rows from an older version, import them into a new case. A collection imported again into the old case
+adds these rows a second time, and the old rows stay beside them.
 
 ### PowerShell transcripts
 

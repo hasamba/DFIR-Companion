@@ -6,6 +6,7 @@
 
 import { boundedTextTo, stripNoteBrackets } from "./aggKey.js";
 import {
+  historyLineTime,
   isHistoryTimeLine,
   isShellHistoryFile,
   shellHistoryGrade,
@@ -30,6 +31,28 @@ function accountOfPath(path: string): string {
   return stripNoteBrackets(oneLine(name)).slice(0, ACCOUNT_MAX);
 }
 
+/** The typed time of one row's line, or undefined when the history gives the line none. */
+export type HistoryClock = (row: Row, host: string) => string | undefined;
+
+/**
+ * Reads the typed times of one parse, row by row in file order (#4275). A line's own time wins. A bash
+ * time line is held for the next line of the same file on the same computer only.
+ */
+export function historyClock(): HistoryClock {
+  const held = new Map<string, string>();
+  return (row, host) => {
+    const line = str(getCI(row, "Line")).trim();
+    const path = firstStr(row, ["OSPath", "FullPath"]);
+    if (!line || !isShellHistoryFile(path)) return undefined;
+    const key = `${host}\n${path}`;
+    const before = held.get(key);
+    held.delete(key);
+    const own = historyLineTime(line);
+    if (own !== undefined && isHistoryTimeLine(line)) held.set(key, own);
+    return own ?? before;
+  };
+}
+
 // The row's length limit, the same as every generic Velociraptor row.
 const DESCRIPTION_MAX = 600;
 
@@ -49,15 +72,21 @@ function typedText(full: string, command: string, host: string): Partial<MappedE
 }
 
 /**
- * The event of a typed line, with the grade and techniques of its command; any other row unchanged. It
- * only raises. A typed line is one row per exact line, because the generic key folds digits and would keep
+ * The event of a typed line, with the grade and techniques of its command; any other row unchanged. The
+ * grade only goes up. `time` is the typed time (historyClock) and replaces the row's time. A typed line is one row per exact line, because the generic key folds digits and would keep
  * the address of one command only; at Info too, since the tagger can raise the row later (#4259). The key
  * holds what the row SHOWS and no more: a second import is matched on the text, so two rows that read the
- * same would become three. A Linux row above Info therefore names its account; the PowerShell text stays as
- * older cases hold it. An Info key leaves out the zsh time, and a bash time line keeps the generic key, so
+ * same would become three. Every row therefore names the account of its file, at Info and in a PowerShell
+ * history too: rows of two accounts never fold (#4275). An Info key leaves out the zsh time, and a bash time line keeps the generic key, so
  * the times of a history do not become a row each.
  */
-export function withTypedHistory(m: MappedEvent, row: Row, artifact: string, host: string): MappedEvent {
+export function withTypedHistory(
+  m: MappedEvent,
+  row: Row,
+  artifact: string,
+  host: string,
+  time?: string,
+): MappedEvent {
   const line = str(getCI(row, "Line")).trim();
   if (!line) return m;
   const path = firstStr(row, ["OSPath", "FullPath"]);
@@ -69,14 +98,16 @@ export function withTypedHistory(m: MappedEvent, row: Row, artifact: string, hos
   const graded = { ...m, severity, mitre: [...new Set([...m.mitre, ...typed.mitre])] };
   const lead = `Velociraptor${artifact ? ` [${artifact}]` : ""}`;
   // Another tool's finding that came through the artifact keeps its own text and identity.
-  if (!m.description.startsWith(`${lead}: `) || isHistoryTimeLine(line)) return graded;
+  if (!m.description.startsWith(`${lead}: `)) return graded;
+  const timed = time === undefined ? graded : { ...graded, timestamp: time };
+  if (isHistoryTimeLine(line)) return timed;
 
-  const account = powershell || severity === "Info" ? "" : accountOfPath(path);
+  const account = accountOfPath(path);
   const shown = account ? `${lead} [${account}]` : lead;
   const command = powershell ? oneLine(line) : typedCommand(oneLine(line));
   const full = `${shown}: ${oneLine(line)}`;
   return {
-    ...graded,
+    ...timed,
     aggKey: typedHistoryAggKey(host, shown, severity === "Info" ? command : oneLine(line)),
     description: `${shown}${m.description.slice(lead.length)}`,
     ...typedText(full, command, host),

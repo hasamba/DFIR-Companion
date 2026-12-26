@@ -270,6 +270,15 @@ export function isHistoryTimeLine(line: string): boolean {
   return BASH_TS_RE.test(line.trim());
 }
 
+/**
+ * The time a history line holds itself (zsh, or bash's `#<epoch>` line), as this file's import reads it:
+ * "" for a time it cannot read, so that the command stays undated. Undefined when the line holds none.
+ */
+export function historyLineTime(line: string): string | undefined {
+  const epoch = (ZSH_LINE_RE.exec(line) ?? BASH_TS_RE.exec(line.trim()))?.[1];
+  return epoch === undefined ? undefined : epochToIso(epoch);
+}
+
 /** The grade this file's import gives one history line, with or without the zsh time before the command. */
 export function shellHistoryGrade(line: string): { severity: Severity; mitre: string[] } {
   return classify(typedCommand(line));
