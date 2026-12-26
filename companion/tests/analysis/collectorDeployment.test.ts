@@ -1146,6 +1146,8 @@ describe("isCollectorSpawn — a process the Velociraptor client itself started"
       "powershell -ExecutionPolicy bypass -command Invoke-Mimikatz -DumpCreds",
       "cmd.exe /c reg save hklm\\sam C:\\Windows\\Temp\\s.hiv",
       "wevtutil cl Security",
+      "wevtutil.exe cl Security",
+      "wbadmin.exe delete backup -keepVersions:0 -quiet",
       // Strong in the importer's tradecraft tables, not in STRONG_CMD (Codex, review of #1593).
       "powershell -c Set-MpPreference -DisableRealtimeMonitoring $true",
       "powershell -c Add-MpPreference -ExclusionPath C:\\Users\\Public",

@@ -244,8 +244,12 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   // essentially never do this to an arbitrary file.
   { re: /\bchattr\s+\+i\b/i, weight: "strong", ids: ["T1222.002"] },
   // Bulk Windows Event Log wipe via the .NET EventLogSession API — broader than the literal
-  // `wevtutil cl` / `Clear-EventLog` cmdlet already covered, and evades detections keyed on those.
+  // `wevtutil cl` below / the `Clear-EventLog` cmdlet, and evades detections keyed on those.
   { re: /\beventlogsession\b/i, weight: "strong", ids: ["T1070.001"] },
+  // The three programs of #4193 (this one, `wbadmin delete backup` and `fsutil usn deletejournal`
+  // below): STRONG_CMD knows them only without `.exe` and stamps T1003. The action word stays next to
+  // the program name, so a script line that only TALKS about the act does not match.
+  { re: /\bwevtutil(?:\.exe)?"?\s+(?:cl|clear-log)\b/i, weight: "strong", ids: ["T1070.001"] },
   // A QEMU instance launched purely to open a loopback SSH backdoor via port-forwarding — a
   // persistence + tunnel primitive distinct from a plain SSH/plink reverse tunnel.
   { re: /\bqemu-system-\w+(?:\.exe)?\b[^\n]*hostfwd=tcp/i, weight: "strong", ids: ["T1572"] },
@@ -279,6 +283,9 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     weight: "strong",
     ids: ["T1490"],
   },
+  { re: /\bwbadmin(?:\.exe)?"?\s+delete\s+backup\b/i, weight: "strong", ids: ["T1490"] },
+  // Deleting the NTFS change journal removes the record of which files were touched.
+  { re: /\bfsutil(?:\.exe)?"?\s+usn\s+deletejournal\b/i, weight: "strong", ids: ["T1070"] },
   { re: /\bget-vm\b[^\n]*stop-vm|\bdisable-computerrestore\b/i, weight: "strong", ids: ["T1490"] },
   // Forced reboot to Safe Mode so EDR/AV is offline during encryption (REvil/Snatch et al.).
   {

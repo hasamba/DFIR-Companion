@@ -430,3 +430,50 @@ describe("bundled data/tags.yaml — web-server spawned shells (#1501)", () => {
     ParentCommandLine: "C:\\Windows\\Explorer.EXE",
   });
 });
+
+describe("bundled data/tags.yaml — shadow-copy and backup deletion in any spelling (#4193)", () => {
+  const RULES = compileText(
+    readFileSync(fileURLToPath(new URL("../../data/tags.yaml", import.meta.url)), "utf8"),
+  );
+  const SYS = "C:\\Windows\\System32\\";
+  // The command stands in ONE field, so each half of the rule is proven by itself.
+  const fires = (field: "description" | "message", text: string): boolean => {
+    const event: ForensicEvent = {
+      id: "e1",
+      timestamp: "2026-06-01T00:00:00Z",
+      description: "Process started",
+      severity: "Info",
+      mitreTechniques: [],
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+      [field]: text,
+    };
+    return (runTagger([event], RULES).perEvent[0]?.ruleIds ?? []).includes("win_shadow_copy_delete");
+  };
+
+  it.each(["description", "message"] as const)("matches every spelling of the program in %s", (field) => {
+    for (const [prog, args] of [
+      ["vssadmin", "delete shadows /all /quiet"],
+      ["wmic", "shadowcopy delete"],
+      ["wbadmin", "delete backup -keepVersions:0"],
+      ["wbadmin", "delete catalog -quiet"],
+    ])
+      for (const name of [prog, `${prog}.exe`, `${SYS}${prog}.exe`, `"${SYS}${prog}.exe"`]) {
+        const text = `Process Create: CommandLine: ${name} ${args}`;
+        expect(fires(field, text), text).toBe(true);
+      }
+    for (const text of ["bcdedit /set {default} recoveryenabled no", "Delete Catalog"])
+      expect(fires(field, text), text).toBe(true);
+  });
+
+  it.each(["description", "message"] as const)("leaves list, get and start commands in %s alone", (field) => {
+    for (const text of [
+      "vssadmin.exe list shadows",
+      "wmic.exe shadowcopy list brief",
+      "wbadmin.exe get versions",
+      "wbadmin.exe start backup -backupTarget:E:",
+      "bcdedit /enum",
+    ])
+      expect(fires(field, text), text).toBe(false);
+  });
+});

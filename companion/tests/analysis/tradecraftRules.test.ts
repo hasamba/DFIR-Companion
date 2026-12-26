@@ -508,3 +508,46 @@ describe("tradecraftRules — Linux/Unix attacker tradecraft", () => {
     }
   });
 });
+
+describe("tradecraftRules — log clearing, backup deletion and journal deletion in any spelling (#4193)", () => {
+  const SYS = "C:\\Windows\\System32\\";
+  const ACTS: [program: string, args: string, technique: string][] = [
+    ["wevtutil", "cl Security", "T1070.001"],
+    ["wevtutil", "clear-log Security", "T1070.001"],
+    ["wbadmin", "delete backup -keepVersions:0 -quiet", "T1490"],
+    ["fsutil", "usn deletejournal /d C:", "T1070"],
+  ];
+
+  it.each(ACTS)("grades `%s %s` strong with %s alone, however the program is named", (prog, args, id) => {
+    for (const cmd of [
+      `${prog} ${args}`,
+      `${prog}.exe ${args}`,
+      `${prog}.exe  ${args}`,
+      `${SYS}${prog}.exe ${args}`,
+      `"${SYS}${prog}.exe" ${args}`,
+      `cmd.exe /c "${prog}.exe ${args}"`,
+    ]) {
+      expect(sig(cmd), cmd).toEqual({ weight: "strong", mitre: [id] });
+    }
+  });
+
+  it("leaves the ordinary uses of the same programs alone", () => {
+    for (const cmd of [
+      "wevtutil.exe el",
+      "wevtutil.exe qe System /c:5 /f:text",
+      "wevtutil.exe gl Security",
+      "wevtutil.exe sl Security /ms:1073741824",
+      "wevtutil.exe im C:\\Setup\\provider.man",
+      "wevtutil.exe epl Security C:\\Logs\\security.evtx",
+      "wbadmin.exe get versions",
+      "wbadmin.exe start backup -backupTarget:E: -include:C: -quiet",
+      "wbadmin.exe start systemstatebackup -backupTarget:E:",
+      "fsutil.exe usn queryjournal C:",
+      "fsutil.exe usn createjournal m=1000 a=100 C:",
+      "fsutil.exe behavior query DisableLastAccess",
+      "Write-Host 'wbadmin failed to delete backup set'",
+    ]) {
+      expect(sig(cmd), cmd).toBeNull();
+    }
+  });
+});

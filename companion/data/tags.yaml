@@ -849,9 +849,12 @@ win_shadow_copy_delete:
   description: Volume shadow copy / backup deletion (recovery inhibition)
   # NOT bare 'bcdedit': `bcdedit /enum` is a routine admin query and graded High. The two bcdedit
   # forms that actually inhibit recovery are named in full instead.
+  # The program may be written with `.exe` or as a quoted full path (#4193).
   any:
-    - { field: message, contains: ['vssadmin delete shadows', 'wmic shadowcopy delete', 'wbadmin delete', 'Delete Catalog', 'recoveryenabled no', 'bootstatuspolicy ignoreallfailures'] }
-    - { field: description, contains: ['vssadmin delete shadows', 'wmic shadowcopy delete', 'wbadmin delete', 'Delete Catalog', 'recoveryenabled no', 'bootstatuspolicy ignoreallfailures'] }
+    - { field: message, regex: '\b(?:vssadmin(?:\.exe)?"?\s+delete\s+shadows|wmic(?:\.exe)?"?\s+shadowcopy\s+delete|wbadmin(?:\.exe)?"?\s+delete)\b', flags: 'i' }
+    - { field: message, contains: ['Delete Catalog', 'recoveryenabled no', 'bootstatuspolicy ignoreallfailures'] }
+    - { field: description, regex: '\b(?:vssadmin(?:\.exe)?"?\s+delete\s+shadows|wmic(?:\.exe)?"?\s+shadowcopy\s+delete|wbadmin(?:\.exe)?"?\s+delete)\b', flags: 'i' }
+    - { field: description, contains: ['Delete Catalog', 'recoveryenabled no', 'bootstatuspolicy ignoreallfailures'] }
   tags: ['shadow-copy-delete', 'impact']
   mitre: ['T1490']
   severity: High

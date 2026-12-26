@@ -2327,3 +2327,36 @@ describe("mapWindows — network address direction per event ID (#3096)", () => 
     expect(prov(e)["network.destination.address"]?.rawFields).toEqual(["EventData.DestAddress"]);
   });
 });
+
+describe("log clearing, backup deletion and journal deletion with the .exe name (#4193)", () => {
+  const SYS = "C:\\Windows\\System32\\";
+  const ACTS: [exe: string, args: string, technique: string][] = [
+    ["wevtutil.exe", "cl Security", "T1070.001"],
+    ["wbadmin.exe", "delete backup -keepVersions:0 -quiet", "T1490"],
+    ["fsutil.exe", "usn deletejournal /d C:", "T1070"],
+  ];
+  const sysmon1 = (image: string, commandLine: string) => ({
+    "@timestamp": "2026-06-01T12:00:00Z",
+    log_name: "Microsoft-Windows-Sysmon/Operational",
+    computer_name: "ws01.example.test",
+    event_id: 1,
+    event_data: { Image: image, CommandLine: commandLine, ParentImage: `${SYS}cmd.exe` },
+  });
+  const sec4688 = (image: string, commandLine: string) => ({
+    "@timestamp": "2026-06-01T12:00:00Z",
+    log_name: "Security",
+    computer_name: "ws01.example.test",
+    event_id: 4688,
+    event_data: { NewProcessName: image, CommandLine: commandLine, ParentProcessName: `${SYS}cmd.exe` },
+  });
+
+  it.each(ACTS)("grades `%s %s` High with %s in Sysmon 1 and Security 4688", (exe, args, id) => {
+    for (const record of [sysmon1, sec4688])
+      for (const cmd of [`${exe} ${args}`, `"${SYS}${exe}" ${args}`]) {
+        const e = parseSiemExport(elastic(record(SYS + exe, cmd))).events[0];
+        expect(e.severity, cmd).toBe("High");
+        expect(e.mitreTechniques, cmd).toContain(id);
+        expect(e.mitreTechniques, cmd).not.toContain("T1003");
+      }
+  });
+});
