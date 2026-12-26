@@ -2284,6 +2284,15 @@ seconds.
 Reads by OAuth or Kerberos name their principal and are not summed. The summary says the service
 answered the reads; it does not say where the data went.
 
+A caller that **guesses container names** gives one Medium row (T1619), `Possible storage container
+name guessing`: one caller with one credential asked one storage account for **10 or more different
+container names within 60 seconds**, and the service answered that the container does not exist or
+that the name is not valid. The row gives the caller, the credential type, the number of names and
+requests, and up to ten names. Repeated tries of one name, missing blobs, refused requests, anonymous
+requests and Azure's own calls do not count, and neither does a name that the same log shows to exist
+or to be created. A tool that checks many containers looks the same, so see who the caller is first.
+Slow guessing (about 7 seconds or more between names) is not found, and each import is counted alone.
+
 Every successful operation signed with the **account key** is also counted into one Low row per
 account and import: `Storage account-key use on <account>: 10 read(s), 90 write(s) and 0 delete(s)`.
 Each record is counted, before any row limit. When the Azure Activity log in the same case shows that

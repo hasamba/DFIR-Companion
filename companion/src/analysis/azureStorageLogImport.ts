@@ -281,6 +281,7 @@ export function parseAzureStorageLog(
   const sink = new Map<string, SiemIoc>();
   const groups = createStorageReadGroups();
   const mapped = records.flatMap((rec, index) => {
+    groups.observe(rec);
     groups.add(rec);
     return mapAzureStorageLogRecord(rec, sink, index, opts.debug) ?? [];
   });
@@ -335,6 +336,7 @@ export async function parseAzureStorageLogGated(
   const records = extractAzureStorageLog(text).map((rec, index) => ({ rec, index }));
   const sink = new Map<string, SiemIoc>();
   const groups = createStorageReadGroups();
+  for (const { rec } of records) groups.observe(rec); // also the records the case already holds
   const identify = storageRecordIdentifier();
   const { rows, duplicates } = await gateMappedRecords(
     opts.recordLedger,
@@ -377,6 +379,7 @@ export function mapAzureStorageBatch(
   const mapped: MappedEvent[] = [];
   const rowRecords: number[] = [];
   records.forEach((rec, i) => {
+    ctx.readGroups?.observe(rec);
     if (isDuplicateRecord(ctx.gate, i)) return;
     ctx.readGroups?.add(rec);
     const row = mapAzureStorageLogRecord(rec, sink, ctx.base + i, ctx.debug);

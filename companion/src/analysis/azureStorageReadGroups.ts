@@ -29,6 +29,7 @@ import { getCI, isObject, str } from "./siemFieldPick.js";
 import { addressReach } from "./publicAddress.js";
 import { boundedAggKey } from "./aggKey.js";
 import { createStorageKeyUse } from "./azureStorageKeyUse.js";
+import { createStorageNameGuess } from "./azureStorageNameGuess.js";
 import {
   byteCount,
   containerObjectFromUri,
@@ -69,6 +70,9 @@ interface Group {
 }
 
 export interface StorageReadGroups {
+  /** Every record, before the duplicate check: a record the case holds still shows a name exists (#4160). */
+  observe(rec: Row): void;
+  /** A record the case does not hold yet. */
   add(rec: Row): void;
   rows(): SiemEvent[];
 }
@@ -221,6 +225,7 @@ function summaryRow(g: Group, n: number): SiemEvent {
 export function createStorageReadGroups(): StorageReadGroups {
   const groups = new Map<string, Group>();
   const keyUse = createStorageKeyUse(); // #4155: every record, for the key listing join
+  const nameGuess = createStorageNameGuess(); // #4160: many container names tried by one caller
   let overflow = 0;
   const admit = (r: Read): Group | null => {
     const have = groups.get(r.key);
@@ -237,8 +242,10 @@ export function createStorageReadGroups(): StorageReadGroups {
     return g;
   };
   return {
+    observe: (rec) => nameGuess.observe(rec),
     add(rec) {
       keyUse.add(rec);
+      nameGuess.add(rec);
       const r = readOf(rec);
       if (!r) return;
       const g = admit(r);
@@ -256,7 +263,7 @@ export function createStorageReadGroups(): StorageReadGroups {
           mitreTechniques: [],
           sources: [READ_SUMMARY_SOURCE],
         });
-      return [...out, ...keyUse.rows()];
+      return [...out, ...keyUse.rows(), ...nameGuess.rows()];
     },
   };
 }

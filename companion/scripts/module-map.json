@@ -299,6 +299,7 @@
     "uploadFilterPassed.ts": "analysis/ingest",
     "azureStorageLogImport.ts": "analysis/ingest",
     "azureStorageLogRecord.ts": "analysis/ingest",
+    "azureStorageNameGuess.ts": "analysis/ingest",
     "azureStorageReadGroups.ts": "analysis/ingest",
     "appGatewayAccess.ts": "analysis/ingest",
     "appGatewayImport.ts": "analysis/ingest",
