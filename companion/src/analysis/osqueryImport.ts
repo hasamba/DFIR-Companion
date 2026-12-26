@@ -13,7 +13,7 @@
 // columns become IOCs (path/hash → file/hash, remote address → ip, cmdline → scraped indicators) and
 // the query's own `unixTime` is the event time. Tagged osquery.
 
-import { boundedAggKey } from "./aggKey.js";
+import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { foldRunNumbers } from "./auditCommandRules.js";
 import type { LabelAddress } from "./canonicalLabelAddresses.js";
 import type { Severity } from "./stateTypes.js";
@@ -118,6 +118,9 @@ function firstCol(cols: Row, keys: string[]): string {
   return "";
 }
 
+// Longest column value a row shows whole. A longer one shows 120 characters, `#` and a 16-character digest.
+const SHOWN_MAX = 137;
+
 const RUN_NUMBER_KEYS = new Set(["path", "cmdline", "command_line"]);
 
 /** A shown column's value without the numbers that change on each run. Call it before lower-casing. */
@@ -181,14 +184,15 @@ function mapRow(
   // Compact description: the query name + action + a few salient columns.
   const parts: string[] = [];
   // Another machine, address, account or port is another row; only numbers that change on each run are
-  // ignored (#4194). The shown text, not the whole value: two rows must not look the same.
+  // ignored (#4194). The whole value is compared, and the shown text of a long one ends in its digest:
+  // correlation joins two rows of one time and host that read the same (#4216).
   const keyParts: string[] = [];
   for (const k of SUMMARY_KEYS) {
     const v = str(getCI(cols, k)).trim();
     if (v && v !== "-") {
-      const shown = oneLine(v).slice(0, 120);
-      parts.push(`${k}=${shown}`);
-      keyParts.push(`${k}=${foldColumn(k, shown)}`);
+      const whole = oneLine(v);
+      parts.push(`${k}=${boundedTextTo(whole, SHOWN_MAX)}`);
+      keyParts.push(`${k}=${foldColumn(k, whole)}`);
     }
     if (parts.length >= 5) break;
   }
@@ -208,6 +212,8 @@ function mapRow(
     ...(host ? { asset: host } : {}),
     ...(path && /[\\/]/.test(path) ? { path } : {}),
     ...(procName ? { processName: procName } : {}),
+    // Only when the row cannot show it: on a short row it would change the identity of rows already stored.
+    ...(oneLine(cmd).length > SHOWN_MAX ? { commandLine: cmd } : {}),
     ...(pid !== undefined ? { pid } : {}),
   };
 }
