@@ -197,11 +197,14 @@ const SENSITIVE_TARGETS = [
 const TRAVERSAL_WINDOW = 160; // how far before the target a `../` may sit
 const SEGMENT = /\.\.[\\/]/;
 
+// The rest of a stacked statement, so two statements are two identities (#4217): up to 200 characters,
+// ending at `;`, at `&` (or a cache-busting parameter behind it would make every request its own row) or
+// at a `--` comment (tools put random text behind it). Optional, so it never decides whether a rule fires.
+const STATEMENT_TAIL = String.raw`(?:[^;&-]|-(?!-)){0,200}`;
+
 // A stacked statement that changes the database's structure or its accounts (#4159): a value that was
 // closed (a quote, a closing bracket or a digit), then `;`, then the statement with an object word AND a
-// name. CREATE TABLE / VIEW / INDEX stay out: too common in ordinary SQL text. The statement, up to 200
-// characters, is part of the match, so two statements are two identities; it ends at `&`, or a
-// cache-busting parameter behind it would make every request its own row.
+// name. CREATE TABLE / VIEW / INDEX stay out: too common in ordinary SQL text.
 const DDL_NAME = String.raw`["'\[` + BT + String.raw`]?\w`;
 const DDL_STATEMENT = [
   String.raw`alter\s{1,8}(?:table|view|index|database|schema|role|user|login|function|procedure|extension|trigger|system)\s{1,8}${DDL_NAME}`,
@@ -209,11 +212,16 @@ const DDL_STATEMENT = [
   String.raw`truncate\s{1,8}table\s{1,8}${DDL_NAME}`,
   String.raw`(?:grant|revoke)\s{1,8}(?:all|select|insert|update|delete|execute|usage|create|alter|control|connect|file|super|dba|\w{1,40}_\w{1,40})\b[^;&]{0,120}?\s(?:on|to|from)\s{1,8}(?:\*|${DDL_NAME})`,
 ].join("|");
-const STACKED_DDL = new RegExp(String.raw`["')\]\d]\s{0,8};\s{0,8}(?:${DDL_STATEMENT})[^;&]{0,200}`, "i");
+const STACKED_DDL = new RegExp(
+  String.raw`["')\]\d]\s{0,8};\s{0,8}(?:${DDL_STATEMENT})${STATEMENT_TAIL}`,
+  "i",
+);
 
 interface AttackRule {
   family: string;
   re: RegExp;
+  /** The match holds the rest of a SQL statement, so it can end inside a quoted value (see excerptOf). */
+  statement?: boolean;
 }
 
 // Rules that run over the WHOLE decoded text (any field).
@@ -230,9 +238,16 @@ const TEXT_RULES: AttackRule[] = [
   { family: "sqli", re: /(?:'|\d)\s{0,8}(?:or|and)\s{1,8}(?:'?\w{1,64}'?\s{0,8}=\s{0,8}'?\w{1,64}'?)/i },
   { family: "sqli", re: /\b(?:or|and)\s{1,8}(?:sleep|benchmark|pg_sleep)\s{0,8}\(\s{0,8}\d/i },
   { family: "sqli", re: /;\s{0,8}waitfor\s{1,8}delay\s{1,8}'/i },
-  { family: "sqli", re: /;\s{0,8}(?:drop|insert|update|delete|exec|xp_cmdshell)\s{1,8}\w/i },
+  {
+    family: "sqli",
+    re: new RegExp(
+      String.raw`;\s{0,8}(?:drop|insert|update|delete|exec|xp_cmdshell)\s{1,8}\w${STATEMENT_TAIL}`,
+      "i",
+    ),
+    statement: true,
+  },
   // Last of the family: a request an older rule reads keeps the match it had.
-  { family: "sqli", re: STACKED_DDL },
+  { family: "sqli", re: STACKED_DDL, statement: true },
 ];
 
 // Rules that run over the query string of a URL (or the whole User-Agent).
@@ -303,6 +318,26 @@ function queryPairs(url: string): Array<{ name: string; value: string }> {
     });
 }
 
+/** The quote a statement leaves open, or "". One in front of its `;` closed the value it was injected in. */
+function openQuote(statement: string): string {
+  let open = "";
+  for (const c of statement.slice(statement.indexOf(";") + 1)) {
+    if (open ? c === open : c === "'" || c === '"') open = open ? "" : c;
+  }
+  return open;
+}
+
+/**
+ * The shown start of a match. A quote that a statement leaves open is closed behind a `…`: masking for the
+ * AI reads a quoted password to its closing quote, and would hide the rest of the row with it.
+ */
+function excerptOf(match: string, statement: boolean): string {
+  const shown = escapeControlChars(match).slice(0, EXCERPT_MAX);
+  if (!statement || !openQuote(shown)) return shown;
+  const kept = shown.slice(0, EXCERPT_MAX - 2);
+  return `${kept}…${openQuote(kept)}`;
+}
+
 /**
  * The attack families a decoded field carries, with each match's identity form and display form,
  * or null. One match per family (the first). `isUrl` says the field is a request target or a
@@ -314,10 +349,10 @@ export function webAttackSignal(text: string, isUrl = true): WebAttackSignal | n
   if (!text) return null;
   const matches: AttackMatch[] = [];
   const seen = new Set<string>();
-  const push = (family: string, raw: string): void => {
+  const push = (family: string, raw: string, statement = false): void => {
     seen.add(family);
     const match = raw.slice(0, MATCH_MAX);
-    matches.push({ family, match, excerpt: escapeControlChars(match).slice(0, EXCERPT_MAX) });
+    matches.push({ family, match, excerpt: excerptOf(match, statement) });
   };
   const traversal = traversalMatch(text);
   if (traversal) push("traversal", traversal);
@@ -325,7 +360,7 @@ export function webAttackSignal(text: string, isUrl = true): WebAttackSignal | n
   for (const rule of TEXT_RULES) {
     if (seen.has(rule.family)) continue;
     const m = rule.re.exec(rule.family === "sqli" ? sql : text);
-    if (m) push(rule.family, m[0]);
+    if (m) push(rule.family, m[0], rule.statement);
   }
   // The command rules run over the QUERY of a URL (the path's `;` is matrix syntax) as one string —
   // not per `&`-split value, because `&&` is itself a separator — and over the whole User-Agent.

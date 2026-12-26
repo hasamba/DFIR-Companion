@@ -453,6 +453,25 @@ describe("parseCombinedLog — attack-variant bound per path", () => {
     expect(overflow.severity).toBe("Medium");
   });
 
+  it("gives each dropped table its own Medium row (#4217)", () => {
+    const r = parseCombinedLog(
+      ["users", "orders"].map((t) => line(`/page?id=1;DROP%20TABLE%20${t}`)).join("\n"),
+    );
+    expect(r.events).toHaveLength(2);
+    for (const table of ["users", "orders"]) {
+      const row = r.events.find((e) => e.description.includes(`[match: ";DROP TABLE ${table}"]`));
+      expect(row?.severity).toBe("Medium");
+      expect(row?.mitreTechniques).toContain("T1190");
+    }
+  });
+
+  it("bounds a run of dropped tables and counts every request (#4217)", () => {
+    const r = parseCombinedLog(distinct(200, (i) => `/page?id=1;DROP%20TABLE%20t${i}`));
+    expect(r.events).toHaveLength(65);
+    expect(r.events.filter((e) => e.description.includes("[overflow:"))).toHaveLength(1);
+    expect(r.events.reduce((n, e) => n + (e.count ?? 1), 0)).toBe(200);
+  });
+
   it("names the complete family union on the overflow row when families and fields rotate", () => {
     const rows = Array.from({ length: 1000 }, (_, i) => {
       const k = i % 3;

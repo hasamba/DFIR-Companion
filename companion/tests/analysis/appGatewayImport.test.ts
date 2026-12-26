@@ -292,6 +292,17 @@ describe("App Gateway attack payloads (#4159)", () => {
     expect(alter?.description).toMatch(/^\[web-attack: sqli\]/);
   });
 
+  it("gives each dropped table its own Medium row (#4217)", () => {
+    const { events } = parseAppGateway(
+      jsonl(["users", "orders"].map((t, i) => page(i, `id=1;DROP TABLE ${t}`))),
+    );
+    expect(events).toHaveLength(2);
+    for (const table of ["users", "orders"]) {
+      const row = events.find((e) => e.description.includes(`DROP TABLE ${table}`));
+      expect(row?.severity).toBe("Medium");
+    }
+  });
+
   it("the status and the WAF verdict stay beside the attack mark and do not change it", () => {
     for (const status of [403, 404, 500]) {
       const [row] = rowsOf(jsonl([page(1, ALTER, { HttpStatus: status })]));

@@ -961,6 +961,9 @@ shows the decoded request, at most 600 characters, start and end. The AI gets th
 An access log holds no POST body, and the first 2,048 characters of a request are stored.
 
 Two different payloads on one path are two rows; the same payload with different padding is one.
+A stacked statement is compared up to 200 characters, or to the next `;`, `&` or `--`. So
+`DROP TABLE users` and `DROP TABLE orders` are two rows, and random text behind `--` makes no new row.
+A quoted value that is cut short in the match ends with `…` and its quote.
 A scanner run is bounded: after 64 distinct payloads on one path, the rest fold into one
 `[overflow: …]` row per path that names every family seen. A field longer than 64 KiB is not
 inspected at all — the row says `oversized@target (N chars, not inspected)` instead of silently

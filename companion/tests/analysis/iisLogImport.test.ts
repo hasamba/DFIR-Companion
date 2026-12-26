@@ -196,6 +196,23 @@ describe("one IIS request", () => {
     expect(alter?.description).toMatch(/^\[web-attack: sqli\]/);
   });
 
+  it("gives each dropped table its own Medium row (#4217)", () => {
+    const { events } = parse(
+      file(
+        FULL_FIELDS,
+        ["users", "orders"].map((t) => ({
+          "cs-uri-stem": "/page",
+          "cs-uri-query": `id=1;DROP+TABLE+${t}`,
+        })),
+      ),
+    );
+    expect(events).toHaveLength(2);
+    for (const table of ["users", "orders"]) {
+      const row = events.find((e) => e.description.includes(`";DROP TABLE ${table}"`));
+      expect(row?.severity).toBe("Medium");
+    }
+  });
+
   it("keeps a path whose decoded name holds a question mark whole", () => {
     const e = one({ "cs-uri-stem": "/a?b.txt", "cs-uri-query": "x=1" });
     expect(e.canonical?.web?.target).toBe("/a%3Fb.txt?x=1");
