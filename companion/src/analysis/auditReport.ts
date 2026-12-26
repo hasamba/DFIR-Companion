@@ -8,7 +8,7 @@
 
 import { boundedAggKey } from "./aggKey.js";
 import { refusedTableSignIn, type AuditRow } from "./auditCallerRows.js";
-import { headerDate, orderOfDates, readableTime } from "./auditReadable.js";
+import { headerDate, orderOfDates, readableTime, unreadDateNote } from "./auditReadable.js";
 import { AUDIT_TYPES } from "./auditTypes.js";
 import type { DateOrder } from "./m365ExportAdapters.js";
 import { addIoc, cleanIp, oneLine, type SiemIoc } from "./siemImport.js";
@@ -41,6 +41,7 @@ export function auditDateOrder(lines: readonly string[]): DateOrder | null {
 export interface AureportRow {
   timestamp: string;
   body: string;
+  date?: string; // as printed, kept when `timestamp` is "" (#4281)
 }
 
 export function readAureportRow(line: string, order: DateOrder | null): AureportRow | null {
@@ -48,10 +49,14 @@ export function readAureportRow(line: string, order: DateOrder | null): Aureport
   if (!match) return null;
   const [, date, time, rest] = match;
   const tsMs = readableTime(date, time, "0", order);
-  return { timestamp: tsMs > 0 ? new Date(tsMs).toISOString() : "", body: oneLine(rest) };
+  const body = oneLine(rest);
+  return tsMs > 0 ? { timestamp: new Date(tsMs).toISOString(), body } : { timestamp: "", body, date };
 }
 
-export function mapAureportRow({ timestamp, body }: AureportRow, iocSink: Map<string, SiemIoc>): AuditRow {
+export function mapAureportRow(
+  { timestamp, body, date }: AureportRow,
+  iocSink: Map<string, SiemIoc>,
+): AuditRow {
   for (const ip of body.matchAll(RE_IPV4_G)) {
     const c = cleanIp(ip[0]);
     if (c) addIoc(iocSink, "ip", c);
@@ -60,13 +65,17 @@ export function mapAureportRow({ timestamp, body }: AureportRow, iocSink: Map<st
   // Only a record type that means it is password guessing: a refused file open is not (#4215).
   const refusedType = RE_AUREPORT_REFUSED_TYPE.exec(body)?.[1] ?? "";
   const isGuessing = AUDIT_TYPES[refusedType]?.mitre?.includes("T1110") ?? false;
-  const { key = body, ...signIn } = refusedTableSignIn(body) ?? {};
+  // Behind the prefix, not at the end: the counted-address text of a refused sign-in reads the end.
+  const lead = date ? `${unreadDateNote(date)} ` : "";
+  const { key = body, ...signIn } = refusedTableSignIn(body, lead) ?? {};
   return {
     timestamp,
-    description: `aureport: ${body}`.slice(0, 600),
+    description: `aureport: ${lead}${body}`.slice(0, 600),
     severity: failed ? "Low" : "Info",
     mitre: isGuessing ? ["T1110"] : [],
-    aggKey: boundedAggKey(`aureport|${key.replace(RE_AUREPORT_EVENT, "#")}`.toLowerCase()),
+    aggKey: boundedAggKey(
+      `aureport|${date ? `date ${date}|` : ""}${key.replace(RE_AUREPORT_EVENT, "#")}`.toLowerCase(),
+    ),
     sources: ["auditd"],
     ...signIn,
   };

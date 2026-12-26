@@ -21,7 +21,7 @@ import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { CONTEXT_TYPES, mapAuditEvent, type AuditEvent } from "./auditdImport.js";
 import { decodeAuditHex } from "./auditCommandRules.js";
 import { hasSplitAddress, splitByCallerAddress } from "./auditCallerRows.js";
-import { orderedPathNames, type AuditPath } from "./auditPaths.js";
+import { auditCall, eventPaths, type AuditPath } from "./auditPaths.js";
 import { foldPortTests, isPortTestRow } from "./auditPortTests.js";
 import { azureEventTableRow } from "./azureEventTableRow.js";
 import { createCanonicalEvent, stampSourceArtifactHash } from "./canonicalEvent.js";
@@ -135,13 +135,18 @@ function addDocument(open: OpenEvent, type: string, rec: Row, log: Row): void {
     const name = decodeAuditHex(str(log["name"]));
     const nametype = str(log["nametype"]) || str(log["objtype"]);
     if (name) open.paths.push({ name, item: str(log["item"]), nametype });
+  } else if (type === "CWD") {
+    const cwd = firstStr(rec, ["process.working_directory"]) || str(log["cwd"]);
+    if (cwd) ev.cwd ??= decodeAuditHex(cwd);
   } else if (type === "PROCTITLE") {
     // Elastic writes the byte between two arguments as `^@`.
     const title = str(log["proctitle"]) || firstStr(rec, ["process.title"]);
     if (title) ev.fields = { proctitle: title.replaceAll("^@", " "), ...ev.fields };
   } else if (type === "SOCKADDR") ev.saddr ??= str(log["saddr"]) || undefined;
-  else if (type === "SYSCALL") ev.fields = { ...ev.fields, ...documentFields(rec, log, type) };
-  else if (!CONTEXT_TYPES.has(type)) ev.fields = { ...documentFields(rec, log, type), ...ev.fields };
+  else if (type === "SYSCALL") {
+    ev.fields = { ...ev.fields, ...documentFields(rec, log, type) };
+    ev.call ??= auditCall(Object.fromEntries(Object.entries(log).map(([k, v]) => [k, str(v)])));
+  } else if (!CONTEXT_TYPES.has(type)) ev.fields = { ...documentFields(rec, log, type), ...ev.fields };
 }
 
 // ───────────────────────────── proxy documents ─────────────────────────────
@@ -303,8 +308,8 @@ export function createElasticLinuxReader(
   };
   const close = (key: string, event: OpenEvent): void => {
     open.delete(key);
-    const pathNames = orderedPathNames(event.paths);
-    const row = mapAuditEvent({ ...event.ev, pathNames }, iocSink);
+    const named = eventPaths(event.paths, event.ev.cwd, event.ev.call);
+    const row = mapAuditEvent({ ...event.ev, ...named }, iocSink);
     const isHeld = isPortTestRow(row) || hasSplitAddress(row);
     if (opts.aggregate === false || !isHeld) return add(row, event.index);
     heldRows.push({ row, index: event.index });

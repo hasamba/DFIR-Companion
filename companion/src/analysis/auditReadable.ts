@@ -68,6 +68,9 @@ export function readableTime(
   return iso ? Date.parse(iso) + Number(millis) : 0;
 }
 
+/** What a row says in place of a time that could not be read: the date as it was printed (#4281). */
+export const unreadDateNote = (date: string): string => `[date ${date}, time not read]`;
+
 const LOCAL_CLOCK_ZONE = "unknown (host local clock)"; // as for a PowerShell transcript
 
 /** The time of an audit event; `printed` is the local one of the readable form, which is read as UTC. */

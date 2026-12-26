@@ -61,8 +61,8 @@ import {
   type AuditRow,
 } from "./auditCallerRows.js";
 import { foldPortTests } from "./auditPortTests.js";
-import { orderedPathNames, type AuditPath } from "./auditPaths.js";
-import { auditTime, parseReadableAuditLine, type AuditLine } from "./auditReadable.js";
+import { auditCall, eventPaths, type AuditCall, type AuditPath } from "./auditPaths.js";
+import { auditTime, parseReadableAuditLine, unreadDateNote, type AuditLine } from "./auditReadable.js";
 import { auditDateOrder, mapAureportRow, readAureportRow, type AureportRow } from "./auditReport.js";
 import { decodeSaddr } from "./auditSockaddr.js";
 import { AUDIT_TYPES } from "./auditTypes.js";
@@ -217,6 +217,9 @@ export interface AuditEvent {
   fields: Fields; // merged across records (context types fill in exe/argv/path/addr)
   argv: string[]; // EXECVE args, hex-decoded
   pathNames: string[]; // PATH name= entries, the event's own file first
+  cwd?: string; // the folder of the CWD record, decoded
+  call?: AuditCall; // of the SYSCALL record
+  folder?: string; // of the first path name, when it was joined to `cwd` (#4281)
   saddr?: string; // SOCKADDR saddr=, or the collector's saddr_r=
 }
 
@@ -268,6 +271,16 @@ function isFailure(f: Fields): boolean {
 function account(f: Fields): string {
   const acct = (f["acct"] ?? f["uid"] ?? f["auid"] ?? "").trim();
   return acct && acct !== "-" && acct !== "unset" && acct !== "4294967295" ? acct : "";
+}
+
+// The folder is attacker text: one line, no field mark of its own, and no longer than the row has room for,
+// so that it pushes neither the result nor the machine off the end.
+function withFolder(description: string, at: number, folder: string | undefined): string {
+  if (!folder) return description;
+  const mark = " | folder=";
+  const room = Math.max(40, Math.min(200, 600 - description.length - mark.length));
+  const shown = boundedTextTo(oneLine(folder).replaceAll("|", "¦"), room);
+  return `${description.slice(0, at)}${mark}${shown}${description.slice(at)}`;
 }
 
 export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): AuditRow {
@@ -361,6 +374,7 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
   else if (exe) description += ` | exe=${exe}`;
   const target = failedStartTarget(f, ev.argv, ev.pathNames[0]);
   if (target) description += ` | target=${boundedTextTo(target, 200)}`;
+  const headEnd = description.length; // the folder goes here (#4281)
   if (failed) description += " | res=failed";
   if (bound) description += ` | ${boundText(bound.ip, bound.port)}`;
   else if (addr || farEnd) description += ` | addr=${addr || farEnd?.ip}`;
@@ -368,15 +382,21 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
   const term = (f["terminal"] ?? f["tty"] ?? "").trim();
   if (term && term !== "(none)" && term !== "?") description += ` term=${term}`;
   if (key && key !== "(null)") description += ` key=${key}`;
+  // A time that could not be read: the printed date tells two days apart (#4281).
+  const printedDate = ev.printed && !ev.tsMs ? ev.printed.split(" ")[0] : "";
+  if (printedDate) description += ` ${unreadDateNote(printedDate)}`;
   if (node) description += ` @ ${node}`;
-  description = description.slice(0, 600);
+  description = withFolder(description, headEnd, ev.folder).slice(0, 600);
 
   // The machine, account and program stay whole: web-101 and web-102 are two machines (#4164), and
   // 1001 and 1002 two accounts. Only the command has numbers that change on each run (#4183).
   const who = `${node}|${ptype}|${acct}|${baseName(exe)}${bound ? `|bound ${bound.ip}` : ""}`;
   // A sign-in that worked must not disappear into the refused ones before it (#4177).
   const result = failed ? "failed" : "not-failed";
-  const what = `${target ? `target ${foldRunNumbers(target)}|` : ""}${foldRunNumbers(oneLine(cmdLine))}`;
+  // One command in two folders is two actions; the file name is left out, as for an absolute one.
+  const where =
+    (printedDate ? `date ${printedDate}|` : "") + (ev.folder ? `folder ${foldRunNumbers(ev.folder)}|` : "");
+  const what = `${where}${target ? `target ${foldRunNumbers(target)}|` : ""}${foldRunNumbers(oneLine(cmdLine))}`;
   const aggKey = boundedAggKey(`auditd|${result}|${who}|${what}`.toLowerCase());
 
   const procName = baseName(exe) || comm || undefined;
@@ -575,6 +595,8 @@ function readAudit(text: string): ReadAudit {
     for (const [k, v] of Object.entries(parsed.fields)) if (!(k in ev.fields)) ev.fields[k] = v;
 
     if (parsed.type === "EXECVE") ev.argv = execveArgv(parsed.fields);
+    if (parsed.type === "SYSCALL") ev.call ??= auditCall(parsed.fields);
+    if (parsed.type === "CWD" && parsed.fields["cwd"]) ev.cwd ??= decodeAuditHex(parsed.fields["cwd"]);
     const { name, item, nametype, objtype } = parsed.fields;
     if (parsed.type === "PATH" && name)
       unit.paths.push({ name: decodeAuditHex(name), item, nametype: nametype ?? objtype });
@@ -585,7 +607,8 @@ function readAudit(text: string): ReadAudit {
     if (node) hostTally.set(node, (hostTally.get(node) ?? 0) + 1);
   }
 
-  for (const unit of eventUnits) unit.ev.pathNames = orderedPathNames(unit.paths);
+  // After the last record: the folder and the call can come behind the names.
+  for (const { ev, paths } of eventUnits) Object.assign(ev, eventPaths(paths, ev.cwd, ev.call));
 
   const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   return {

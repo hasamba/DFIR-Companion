@@ -114,7 +114,10 @@ function tableSignIn(body: string): { account: string; host: string; rest: strin
 }
 
 /** A refused sign-in of an `aureport` table, graded like the raw record, or undefined for another row. */
-export function refusedTableSignIn(body: string):
+export function refusedTableSignIn(
+  body: string,
+  lead = "", // in front of the columns, behind the prefix
+):
   | (Pick<AuditRow, "description" | "severity" | "mitre" | "splitAddress" | "labelAddresses"> & {
       key: string;
     })
@@ -123,7 +126,7 @@ export function refusedTableSignIn(body: string):
   if (!columns && !TABLE_SIGN_IN_EVENT_RE.test(body)) return undefined;
   const address = columns ? cleanIp(columns.host) : "";
   return {
-    description: `${`aureport: ${body}`.slice(0, DESCRIPTION_MAX - FAILED_MARK.length)}${FAILED_MARK}`,
+    description: `${`aureport: ${lead}${body}`.slice(0, DESCRIPTION_MAX - FAILED_MARK.length)}${FAILED_MARK}`,
     severity: "Medium",
     mitre: ["T1110"],
     key: columns && address ? `${columns.account} <address> ${columns.rest}` : body,
