@@ -14,6 +14,7 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { stampSourceArtifactHash } from "./canonicalEvent.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateRows, isDuplicateRecord, type RecordGate } from "./cloudRecordGate.js";
@@ -610,7 +611,11 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
       ).events
     : [];
   return {
-    events: withPortScans(withBursts([...events, ...spray], burst, opts), scan, opts),
+    // The whole text, untrimmed, and around the summary rows, so they carry it too (#4214).
+    events: stampSourceArtifactHash(
+      withPortScans(withBursts([...events, ...spray], burst, opts), scan, opts),
+      input,
+    ),
     iocs: [...iocSink.values()].slice(0, maxIocs),
     total,
     kept: events.length,

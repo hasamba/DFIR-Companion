@@ -29,6 +29,11 @@ Each envelope points back to its raw record by a stable locator and records the 
 source artifact when the importer has the original file. It also names the importer, parser,
 mapping, and deterministic rule versions used.
 
+In a Microsoft Defender XDR advanced-hunting export, the sign-in rows and the summary rows of that
+file (password spray, port scan, command burst) carry the file's SHA-256. Its device, email and
+inventory rows do not have this importer's envelope yet, so they do not. A row that rests on several
+uploads names no single file. Rows imported before this change keep no hash.
+
 Every Microsoft 365 Unified Audit Log row and every Azure Activity row, uploaded or collected,
 cites the record it came from: its place in the file and the record's own id. Before, most of these
 rows cited only their event id. A row that stands for several identical records cites one of them.
