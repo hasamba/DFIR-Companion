@@ -983,6 +983,7 @@
     "kapeAcquisitionLog.ts": "analysis/ingest",
     "diskImageAcquisitionLog.ts": "analysis/ingest",
     "keyRows.ts": "analysis/privacy",
+    "keyRowContext.ts": "analysis/privacy",
     "kev.ts": "analysis/intel",
     "kevStore.ts": "analysis/intel",
     "kevEventCves.ts": "analysis/findings",

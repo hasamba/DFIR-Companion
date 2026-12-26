@@ -167,7 +167,11 @@ export function registerJevReviewRoutes(app: Express, ctx: RouteContext): void {
     // #1840: the review masks every batch with this one snapshot, so it records the revision the
     // snapshot was built at (read BEFORE the lists load) and holds any batch that would leave after
     // a Hide or a settings change. Batches already sent cannot be recalled; the rest are not sent.
-    const { maskedAt, masker } = await jevMasking(store, caseId, state, read);
+    const { maskedAt, masker } = await jevMasking(store, caseId, state, {
+      read,
+      sent: candidates,
+      query: (q) => options.superTimelineStore!.query(caseId, q),
+    });
     const mask = masker.mask;
     // The Presidio gate: every batch up front, then each one right before it leaves (#1952, #2980).
     const presidio = jevReviewPresidioGate(options, caseId, masker);

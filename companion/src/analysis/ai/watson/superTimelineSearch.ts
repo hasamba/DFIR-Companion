@@ -1,5 +1,6 @@
 import { cutStart } from "../../cutMasked.js";
-import { toAnonPolicy, type AnonControlStore } from "../../anonControl.js";
+import type { AnonControlStore } from "../../anonControl.js";
+import { keyRowContext, keyRowsHidden } from "../../keyRowContext.js";
 import { stateEventResolver } from "../../eventAliasLookup.js";
 import { filterFalsePositiveEvents } from "../../falsePositive.js";
 import { canonicalHostName, resolveHost, type HostAliasIndex } from "../../hostAlias.js";
@@ -232,21 +233,21 @@ type MaskingContext = AiCallContext & { readonly opts: { readonly anonStore?: An
 
 /**
  * #4277: the rows are raw, so the AI-call gate does not see them and cannot know a key line in them.
- * They are hidden here, under the same settings. A control that cannot be read hides them.
+ * They are hidden here, under the same settings. A control that cannot be read hides them. When the
+ * search left a BEGIN row out, the minute before the shown rows is read, for the masker only.
  */
 async function hideKeyLines(
   ctx: MaskingContext,
+  reader: WatsonRawReader,
   caseId: string,
-  text: string,
+  out: { text: string; shown: ForensicEvent[] },
   rows: readonly ForensicEvent[],
 ): Promise<string> {
   const store = ctx.opts.anonStore;
-  if (!store) return text; // no store: the gate does not anonymize either
-  const hidden = await store.load(caseId).then(
-    (control) => toAnonPolicy(control).enabled && toAnonPolicy(control).redactSecrets,
-    () => true,
-  );
-  return (hidden && keyRowMasker(rows)?.(text)) || text;
+  // No store: the gate does not anonymize either.
+  if (!store || !(await keyRowsHidden(store, caseId))) return out.text;
+  const before = await keyRowContext(store, caseId, out.shown, rows, (q) => reader.query(caseId, q));
+  return keyRowMasker([...rows, ...before.rows], before.lines)?.(out.text) ?? out.text;
 }
 
 /** A host search with no term the store can run: refused in words, never reported as "no match". */
@@ -289,7 +290,8 @@ export async function searchSuperTimeline(
     ...(fetched.floor ? { matchedIsFloor: true } : {}),
     ...(evicted ? { capEvicted: evicted } : {}),
   };
-  const text = await hideKeyLines(ctx, caseId, out.text, [...state.forensicTimeline, ...fetched.events]);
+  const known = [...state.forensicTimeline, ...fetched.events];
+  const text = await hideKeyLines(ctx, reader, caseId, out, known);
   const excerpt = { what, text, ...(evicted ? { capNote: capNote(evicted) } : {}) };
   return { excerpt, lookedUp, shown: out.shown, roster: rosterOf(out.shown) };
 }

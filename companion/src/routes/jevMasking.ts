@@ -1,4 +1,5 @@
 import { caseMasker, type CaseMasker } from "../analysis/ai/maskRequest.js";
+import { keyRowContext, type ReadRawRows } from "../analysis/keyRowContext.js";
 import { anonRevision } from "../analysis/anonRevision.js";
 import { AnonControlStore } from "../analysis/anonControl.js";
 import { CustomEntitiesStore } from "../analysis/anonEntities.js";
@@ -38,14 +39,36 @@ export function jevAnonStores(store: CaseStore) {
   };
 }
 
+/** The raw rows of a review (#4277): all it read, those it sends, and the read for the rows before them. */
+export interface JevRawRows {
+  readonly read: readonly ForensicEvent[];
+  readonly sent: readonly ForensicEvent[];
+  readonly query: ReadRawRows;
+}
+
 export async function jevMasking(
   store: CaseStore,
   caseId: string,
   state: InvestigationState,
-  maskRows?: readonly ForensicEvent[], // #4277: the raw rows a review read, for the masker only
+  raw?: JevRawRows, // for the masker only
 ): Promise<JevMasking> {
   const maskedAt = anonRevision(caseId);
   const sendCtx = { log: getServerLogger(), opts: jevAnonStores(store) };
-  const masker = await caseMasker(sendCtx, caseId, state, undefined, undefined, undefined, maskRows);
+  const read = raw?.read ?? [];
+  const known = [...state.forensicTimeline, ...read];
+  const before = raw
+    ? await keyRowContext(sendCtx.opts.anonStore, caseId, raw.sent, known, raw.query)
+    : { rows: [], lines: [] };
+  const rows = [...read, ...before.rows];
+  const masker = await caseMasker(
+    sendCtx,
+    caseId,
+    state,
+    undefined,
+    undefined,
+    undefined,
+    rows,
+    before.lines,
+  );
   return { maskedAt, masker };
 }

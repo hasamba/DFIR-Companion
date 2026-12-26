@@ -7,7 +7,7 @@ import { KEY_BEGIN, PUTTY_KEY_BEGIN, SECRET_PLACEHOLDER } from "./anonSecrets.js
 import type { ForensicEvent } from "./stateTypes.js";
 
 /** A key line can reach the case this long after the first line of its key. */
-const WINDOW_MS = 60_000;
+export const KEY_WINDOW_MS = 60_000;
 /** The line widths of PEM and PuTTY (64), OpenSSH (70) and PGP or MIME (76). */
 const FULL_WIDTHS: readonly number[] = [64, 70, 76];
 /** A shorter last line than this is left: a shorter run could be an ordinary word of the same program. */
@@ -20,7 +20,7 @@ const HOLDS_END = new RegExp(`${END_MARK}|Private-MAC:`);
 const LAST_MARK = new RegExp(`${END_MARK}|Private-MAC: [0-9a-f]+`, "g");
 const RUN = /[A-Za-z0-9+/]+={0,2}/g;
 
-interface Span {
+export interface Span {
   readonly from: number;
   readonly to: number;
 }
@@ -28,7 +28,7 @@ interface Span {
 const hostOf = (e: ForensicEvent): string => (e.asset ?? "").trim().toLowerCase();
 
 /** When a row happened; a folded row covers its first to its last time. An undated row has NaN. */
-function spanOf(e: ForensicEvent): Span {
+export function spanOf(e: ForensicEvent): Span {
   const from = Date.parse(e.timestamp);
   const end = Date.parse(e.endTimestamp ?? "");
   return { from, to: Number.isFinite(end) ? Math.max(from, end) : from };
@@ -46,7 +46,7 @@ function keyWindows(events: readonly ForensicEvent[]): Map<string, Span[]> {
     const { from, to } = spanOf(e);
     const list = windows.get(hostOf(e)) ?? [];
     windows.set(hostOf(e), list);
-    list.push({ from, to: to + WINDOW_MS });
+    list.push({ from, to: to + KEY_WINDOW_MS });
   }
   return windows;
 }
@@ -129,6 +129,40 @@ export function keyRowValues(events: readonly ForensicEvent[]): string[] {
   }
   for (const line of lastLines(rows, sources)) values.add(line);
   return [...values];
+}
+
+/** The runs of a row with the width and the look of a full key line. */
+const fullRuns = (e: ForensicEvent): string[] =>
+  (e.description.match(RUN) ?? []).filter((run) => FULL_WIDTHS.includes(run.length) && looksRandom(run));
+
+/**
+ * The rows about to be sent that hold a full key line or an END line which no key start among `known`
+ * explains: the BEGIN row can be in the raw record but not among the rows read.
+ */
+export function rowsWithoutKeyStart(
+  sent: readonly ForensicEvent[],
+  known: readonly ForensicEvent[],
+): ForensicEvent[] {
+  const shaped = sent.filter((e) => HOLDS_END.test(e.description) || fullRuns(e).length > 0);
+  if (!shaped.length) return [];
+  const values = new Set(keyRowValues(known));
+  const windows = keyWindows(known);
+  return shaped.filter((e) => {
+    const full = fullRuns(e);
+    return full.length ? full.some((run) => !values.has(run)) : !inWindow(e, windows);
+  });
+}
+
+/**
+ * What to hide when the rows around these could not be read: every full key line, and with an END line
+ * among them every run that can be the shorter last line.
+ */
+export function keyShapedLines(rows: readonly ForensicEvent[]): string[] {
+  const full = rows.flatMap(fullRuns);
+  if (!rows.some((e) => HOLDS_END.test(e.description))) return full;
+  const widths = new Set(FULL_WIDTHS);
+  const short = rows.flatMap((e) => (e.description.match(RUN) ?? []).filter((r) => isShortLine(r, widths)));
+  return [...full, ...short];
 }
 
 /** Replaces each full-width value inside a run that has more text glued to it. */
