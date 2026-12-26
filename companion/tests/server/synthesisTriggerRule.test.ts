@@ -62,7 +62,7 @@ beforeEach(async () => {
   const pipeline = {
     hasAiProvider: () => true,
     hasSynthesisProvider: () => true,
-    presidioPreflight: async () => undefined,
+    runPreflight: async () => undefined,
     synthesize,
     promoteSuperTimeline: vi.fn(async () => {}),
   } as unknown as AnalysisPipeline;

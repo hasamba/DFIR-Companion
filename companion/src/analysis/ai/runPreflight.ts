@@ -25,14 +25,18 @@ import { presidioEnabledFor, presidioScanFailed } from "./presidioScan.js";
 import { throwIfSuperseded } from "./synthesisCall.js";
 
 /**
- * What a run checks before it spends anything (#4168): is the Presidio analyzer up, and does a
- * duplicate-host decision hold the case.
+ * What a run checks before it spends anything (#4168, #4189): is the Presidio analyzer up, and does a
+ * duplicate-host decision hold the case. `runPreflight` asks both.
  *
  * The Presidio gate scans the finished prompt, so a dead analyzer used to be found only after the
  * backup, the whole-case load and the prompt build — minutes on a large case, for a run that could
  * never finish. `presidioPreflight` asks the analyzer the Settings health question first. It never
  * replaces the gate: an analyzer that fails later is still stopped there, and the gate still fails
  * closed.
+ *
+ * `hostHoldPreflight` does the same for the merge gate (`resolveHostsOrThrow`), which a run reached
+ * only after its backup and case load, and a deep pass only after every paid batch. The gate stays: a
+ * pair that arrives while the run works is still caught there.
  */
 
 /** A second try covers an analyzer that is restarting; longer would only delay the answer. */
@@ -139,11 +143,7 @@ async function heldPairCount(
   const tooSlow = new Promise<number>((resolve) => {
     timer = setTimeout(() => resolve(0), PREFLIGHT_HOLD_READ_MS);
   });
-  const read = loadPendingHostDuplicates(
-    { ...hostNameSources(ctx), state: ctx.opts.stateStore, dismissals },
-    caseId,
-    signal ? { signal } : {},
-  ).then(
+  const read = pendingHostPairs(ctx, dismissals, caseId, signal).then(
     (pairs) => pairs.length,
     (err: unknown) => {
       ctx.log.debug(`[presidio] duplicate-host count not read: ${(err as Error).message}`, { caseId });
@@ -155,6 +155,52 @@ async function heldPairCount(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The pairs awaiting a decision, from the host names alone: the case itself is not loaded. */
+const pendingHostPairs = (
+  ctx: RunPreflightContext,
+  dismissals: HostDuplicateDismissalStore,
+  caseId: string,
+  signal: AbortSignal | undefined,
+) =>
+  loadPendingHostDuplicates(
+    { ...hostNameSources(ctx), state: ctx.opts.stateStore, dismissals },
+    caseId,
+    signal ? { signal } : {},
+  );
+
+/**
+ * Stop a run that the merge gate would hold, before the run costs anything (#4189). Throws the gate's
+ * own HostMergeDecisionRequired, so every caller reports the hold as it does today. A no-op when the
+ * gate is not wired, and inside an AI preview, which may not open the super-timeline's storage.
+ *
+ * Not part of `presidioPreflight`: a second look with nothing to promote finishes on a held case.
+ */
+export async function hostHoldPreflight(
+  ctx: RunPreflightContext,
+  caseId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const dismissals = ctx.opts.hostDuplicateDismissalStore;
+  if (!dismissals || activeAiPreview()) return;
+  throwIfSuperseded(signal);
+  const pending = await untilAborted(pendingHostPairs(ctx, dismissals, caseId, signal), signal);
+  if (!pending.length) return;
+  // With no forensic row synthesize() answers "nothing to synthesize" before its gate. Two spellings
+  // seen only in the super-timeline must not turn that answer into a hold.
+  const page = await untilAborted(ctx.opts.stateStore.queryForensicTimeline(caseId, { limit: 1 }), signal);
+  if (page.entities.length) throw new HostMergeDecisionRequired(pending);
+}
+
+/** Both checks. Presidio first: its message already carries the number of pairs. */
+export async function runPreflight(
+  ctx: RunPreflightContext,
+  caseId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await presidioPreflight(ctx, caseId, signal);
+  await hostHoldPreflight(ctx, caseId, signal);
 }
 
 const hostNameSources = (ctx: HostGateContext) => ({

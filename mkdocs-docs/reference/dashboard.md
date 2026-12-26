@@ -87,6 +87,8 @@ The top of the dashboard shows:
 
 If a synthesis you start with **Re-synthesize**, **Generate hypotheses** or a replay from the Analysis runs panel fails, the AI status shows *conclusions out of date* until a synthesis succeeds. A cancelled run, or a run held for a duplicate-host decision, does not change it.
 
+When two spellings of one host (a short name and a full name) wait for a decision in **Duplicate Hosts**, **Re-synthesize** stops at once, before the backup, and the AI status gives the number of pairs that wait. Merge or dismiss each pair, then run again.
+
 A case that has events in its forensic timeline but has never finished a synthesis shows *evidence not yet synthesized — press Re-synthesize*, not *up to date*. This happens when the AI was off at import, or when the server stopped before the automatic synthesis began. While an automatic synthesis waits to start, the AI status shows *synthesis scheduled*. If the server stops before that synthesis runs, on a case that was synthesized before, the AI status shows *conclusions out of date — press Re-synthesize* after the restart. It does not show *up to date*. The same happens if you cancel an automatic synthesis that new evidence started.
 
 ---
@@ -424,6 +426,8 @@ These are **unverified candidates**, not CVE matches: KEV gives no affected vers
 A section (and toolbar button) between **Findings** and the **Forensic Timeline** for an analyst-triggered, batched AI pass that reads **every** graded event at or above a chosen severity floor — full coverage of a large, multi-host case a single synthesis prompt can't show.
 
 A free pre-flight preview reports the events/rows/batches/tokens each severity floor would cost **on this case** before anything is spent. **Run** shows live batch progress with **Cancel**; **Re-synthesize**/**2nd opinion** are locked meanwhile, since a deep pass ends in its own synthesis call. The result card (**What did my last deep pass do?**) names the floor, events, batches and observations, flags **partial coverage** in red if any batch failed, survives a page reload, and says when a later synthesis has replaced its conclusions; refusals (over the batch ceiling, or a closed/archived case) render as guidance naming a floor that would fit.
+
+If a pair in **Duplicate Hosts** waits for a decision, **Run** stops before the first batch and says how many pairs wait, so no AI call is paid for. A pair that arrives from an import while the pass runs still holds its final synthesis.
 
 The preview also gives a verdict from what the **last synthesis** read. **Deep pass will not help** — synthesis already read every graded event, so a deep pass would read the same events or fewer; **Run** stays off unless you tick **Run anyway** (a legitimate re-read after changing the model). **Deep pass: benefit unknown** — the timeline changed since that synthesis; run synthesis again first. **Deep pass will help** — the size limit cut events from the synthesis prompt, and the panel names how many a deep pass at Low+ would recover. Gated on the **synthesis** provider, not vision — see [Advanced → Synthesis Grouping & Budget](advanced.md#synthesis-grouping--budget) and [Settings → AI](settings.md#ai) for the tunables (`DFIR_DEEP_PASS_MAX_BATCHES`, `DFIR_AI_OBSERVE_PROMPT_FILE`).
 

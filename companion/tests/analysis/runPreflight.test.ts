@@ -8,12 +8,17 @@ import { runAiPreview } from "../../src/analysis/ai/aiPreviewScope.js";
 import {
   PREFLIGHT_HOLD_READ_MS,
   PRESIDIO_PREFLIGHT_RETRY_MS,
+  hostHoldPreflight,
   presidioPreflight,
+  runPreflight,
   type RunPreflightContext,
 } from "../../src/analysis/ai/runPreflight.js";
 import { AnonControlStore } from "../../src/analysis/anonControl.js";
 import { AssetOverridesStore } from "../../src/analysis/assetOverrides.js";
+import { createCanonicalEvent } from "../../src/analysis/canonicalEvent.js";
+import { HostMergeDecisionRequired } from "../../src/analysis/hostDuplicateGate.js";
 import { HostDuplicateDismissalStore } from "../../src/analysis/hostDuplicateDismissals.js";
+import { loadHostDuplicatePanelCandidates } from "../../src/analysis/hostScopeLoad.js";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import {
   PRESIDIO_SAMPLE_TEXT,
@@ -199,14 +204,14 @@ describe("the check does not run when the gate would not (#4168)", () => {
   ])("%s", async (_why, patch) => {
     await anonStore.save("c1", { ...(await anonStore.load("c1")), ...patch });
     const h = down();
-    await pipelineWith(h.client).presidioPreflight("c1");
+    await pipelineWith(h.client).runPreflight("c1");
     expect(h.texts).toHaveLength(0);
   });
 
   it("no analyzer is configured, or none was wired for the check", async () => {
     const h = down();
     await presidioPreflight(contextWith(h.client, { presidio: undefined }), "c1");
-    await pipelineWith(undefined).presidioPreflight("c1");
+    await pipelineWith(undefined).runPreflight("c1");
     expect(h.texts).toHaveLength(0);
   });
 
@@ -302,5 +307,118 @@ describe("the other runs that end in a synthesis (#4168)", () => {
     await superTimelineStore.append("c1", [ev("rawhit", "srv-01", "rsync -a /data archive.zip")]);
     await pipelineWith(h.client).secondLook("c1", { resynthesize: false });
     expect(h.texts).toHaveLength(0);
+  });
+});
+
+// #4189: the other reason a run cannot finish. Found by the gate only after the backup, the case load
+// and, for a deep pass, every paid batch.
+describe("the duplicate-host hold is found before the run spends anything (#4189)", () => {
+  const PAIR = ["srv-01", "srv-01.example.test"];
+  const up = () => health().client;
+  const holdContext = (extra: Partial<RunPreflightContext["opts"]> = {}) =>
+    contextWith(up(), {
+      superTimelineStore,
+      hostDuplicateDismissalStore: new HostDuplicateDismissalStore(cases),
+      ...extra,
+    });
+
+  it("stops on a pending pair without loading the case, and says how many wait", async () => {
+    await seed([...PAIR, "srv-02", "srv-02.example.test"]);
+    const load = vi.spyOn(stateStore, "load");
+    const err = await failure(pipelineWith(up()).runPreflight("c1"));
+    expect(err).toBeInstanceOf(HostMergeDecisionRequired);
+    expect(err.message).toBe("2 possible duplicate hosts awaiting a merge decision");
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("stops on a pair whose second spelling only the super-timeline names", async () => {
+    await superTimelineStore.append("c1", [ev("s1", "srv-01.example.test")]);
+    const err = await failure(pipelineWith(up()).runPreflight("c1"));
+    expect(err).toBeInstanceOf(HostMergeDecisionRequired);
+  });
+
+  it("does not hold an empty forensic timeline: that run ends with nothing to synthesize", async () => {
+    await seed([]);
+    await superTimelineStore.append("c1", [ev("s1", PAIR[0]), ev("s2", PAIR[1])]);
+    await pipelineWith(up()).runPreflight("c1");
+    const onSkip = vi.fn();
+    await pipelineWith(up()).synthesize("c1", { force: true, onSkip });
+    expect(onSkip).toHaveBeenCalled();
+  });
+
+  it("does not hold on an address the panel only suggests a name for", async () => {
+    const at = "2026-04-22T11:41:00Z";
+    const canonical = createCanonicalEvent({
+      event: { category: "authentication", type: "logon", outcome: "success" },
+      target: { kind: "host", name: "dc-01" },
+      account: { name: "j.doe" },
+      authentication: { logonType: 3 },
+      session: { terminal: "srv-01" },
+      network: { source: { address: "192.0.2.10", provenance: "edge-observed" } },
+      time: { observed: at, normalized: at },
+      evidence: { rawRecords: [{ source: "evtx", locator: "event:e1", recordId: "e1" }] },
+      producer: { importer: "windows-event", parserVersion: "1", mappingVersion: "test" },
+    });
+    await stateStore.save({
+      ...emptyState("c1"),
+      forensicTimeline: [ev("e0", "192.0.2.10"), { ...ev("e1", "dc-01"), canonical }],
+    });
+    const shown = await loadHostDuplicatePanelCandidates(
+      { state: stateStore, superTimeline: superTimelineStore, dismissals: { load: async () => [] } },
+      "c1",
+    );
+    expect(shown.map((pair) => pair.reason)).toEqual(["network-identity"]);
+    await pipelineWith(up()).runPreflight("c1");
+  });
+
+  it("reads nothing when the gate is not wired", async () => {
+    await seed(PAIR);
+    const hosts = vi.spyOn(stateStore, "forensicHostsInOrder");
+    await hostHoldPreflight(holdContext({ hostDuplicateDismissalStore: undefined }), "c1");
+    expect(hosts).not.toHaveBeenCalled();
+  });
+
+  it("ends at once when the job is cancelled during the read", async () => {
+    const job = new AbortController();
+    const started = vi.fn();
+    const never = {
+      load: () => {
+        started();
+        return new Promise<never>(() => undefined);
+      },
+    };
+    const ctx = holdContext({ hostDuplicateDismissalStore: never as never });
+    const stopped = failure(hostHoldPreflight(ctx, "c1", job.signal));
+    await vi.waitFor(() => expect(started).toHaveBeenCalled());
+    job.abort();
+    expect((await stopped).name).toBe("AbortError");
+  });
+
+  it("reports Presidio first when both stop the run, with the count in the same message", async () => {
+    await seed(PAIR);
+    const err = await failure(pipelineWith(down().client).runPreflight("c1"));
+    expect(err).toBeInstanceOf(PresidioScanError);
+    expect(err.message).toContain("Also on hold: 1 possible duplicate host awaiting a merge decision");
+  });
+
+  it("still holds at the gate for a pair that arrives after the check", async () => {
+    await runPreflight(holdContext(), "c1");
+    await seed(PAIR);
+    const err = await failure(pipelineWith(up()).synthesize("c1", { force: true }));
+    expect(err).toBeInstanceOf(HostMergeDecisionRequired);
+    expect(provider.requests).toHaveLength(0);
+  });
+
+  it("a deep pass on a held case pays for no batch", async () => {
+    await seed(PAIR);
+    const err = await failure(pipelineWith(up()).deepPass("c1", { minSeverity: "High" }));
+    expect(err).toBeInstanceOf(HostMergeDecisionRequired);
+    expect(provider.requests).toHaveLength(0);
+  });
+
+  it("a second look with nothing to promote still finishes on a held case", async () => {
+    await seed(PAIR);
+    const result = await pipelineWith(up()).secondLook("c1", {});
+    expect(result?.promoted).toBe(0);
   });
 });

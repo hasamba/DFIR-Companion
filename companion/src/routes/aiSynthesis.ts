@@ -193,8 +193,9 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       // Inside the try: cancelling a still-QUEUED job rejects its admission, so this throws — and
       // the catch below reports that as 499 "cancelled" rather than a 500. See jobManager's deferred().
       await job?.ready;
-      // #4168: a dead Presidio analyzer stops the run here, before the backup and the case load.
-      await options.pipeline.presidioPreflight(caseId, job?.signal);
+      // #4168, #4189: a dead Presidio analyzer or a waiting duplicate-host decision stops the run here,
+      // before the backup and the case load.
+      await options.pipeline.runPreflight(caseId, job?.signal);
       // Pre-synthesis backup (#180): snapshot state before overwriting conclusions. Best-effort, but
       // never silent (#3696): a run without a rollback point is told to the analyst.
       const backupWarning = await preSynthesisBackup(ctx, caseId);
