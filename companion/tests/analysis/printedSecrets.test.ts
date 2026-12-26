@@ -121,6 +121,15 @@ describe("printedSecrets: the id", () => {
     expect(one).toEqual(two);
     expect(one).toMatchObject({ kind: "db_uri", id: "" });
   });
+
+  it("names a database address without a user name once, and never its password (#4236)", () => {
+    const address = (pw: string) => ["redis://:", pw, "@cache.example.com:6379"].join("");
+    const found = printedSecrets(`${address("Fake-pw-1")} ${address("Fake-pw-2")}`);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ kind: "db_uri", severity: "Medium", id: "" });
+    expect(JSON.stringify(found)).not.toContain("Fake-pw");
+    expect(printedSecrets(address("${REDIS_PASSWORD}"))).toEqual([]);
+  });
 });
 
 describe("printedSecrets: cost", () => {

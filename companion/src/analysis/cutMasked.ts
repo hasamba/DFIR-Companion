@@ -11,7 +11,7 @@
 // PURE — no I/O.
 
 import { replaceEncodedCommands } from "./anonEncodedCmd.js";
-import { KEY_BEGIN, KEY_HEADER_NAMES, redactSecretText } from "./anonSecrets.js";
+import { KEY_BEGIN, KEY_HEADER_NAMES, PUTTY_KEY_BEGIN, redactSecretText } from "./anonSecrets.js";
 
 const ENCODED_BLOCK = "[ENCODED_BLOCK]";
 
@@ -112,12 +112,13 @@ export function cutMiddle(text: string, at: number, width: number): MiddleText {
 const KEY_REACH = 10_000;
 const KEY_ROW = /^[ \t]*[A-Za-z0-9+/]{16,}={0,2}$/;
 const KEY_HEADER_ROW = new RegExp(`^(?:$|[ \\t]*(?:${KEY_HEADER_NAMES}):(?: |$))`);
-const KEY_BEGIN_ROW = new RegExp(`${KEY_BEGIN}$`);
+const KEY_BEGIN_ROW = new RegExp(`(?:${KEY_BEGIN}|${PUTTY_KEY_BEGIN})$`);
 
 /**
  * Where the BEGIN line of the private key starts that the row [start, end) of `text` is a line of, or -1
- * (#4222). A row of a key shown without that line is plain base64, which masking cannot know. Only key
- * lines, header lines and empty lines can stand between the two, so the row after a cut key is not one.
+ * (#4222). In a PuTTY key that is the line with the row count (#4236). A row of a key shown without that
+ * line is plain base64, which masking cannot know. Only key lines, header lines and empty lines can stand
+ * between the two, so the row after a cut key is not one.
  */
 export function keyBeginAbove(text: string, start: number, end: number): number {
   if (end - start > KEY_REACH || !KEY_ROW.test(text.slice(start, end).trimEnd())) return -1;

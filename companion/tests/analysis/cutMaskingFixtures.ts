@@ -80,3 +80,50 @@ export function pemKey(what = "RSA PRIVATE KEY", lines = 49, headers: readonly s
 /** The body lines of `key` that `out` still shows. */
 export const shownKeyLines = (out: string, key: readonly string[]): string[] =>
   key.filter((line) => /^[A-Za-z0-9+/]{40,}={0,2}$/.test(line) && out.includes(line));
+
+const PUTTY_HEADS: Readonly<Record<2 | 3, readonly string[]>> = {
+  2: [],
+  3: [
+    "Key-Derivation: Argon2id",
+    "Argon2-Memory: 8192",
+    "Argon2-Passes: 13",
+    "Argon2-Parallelism: 1",
+    `Argon2-Salt: ${"0a1b2c3d".repeat(4)}`,
+  ],
+};
+
+export interface PuttyKey {
+  /** The whole file. */
+  lines: string[];
+  publicRows: string[];
+  privateRows: string[];
+}
+
+/** A made-up PuTTY key file (#4236): it has no BEGIN line, only a count in front of its private rows. */
+export function puttyKey(
+  opts: { version?: 2 | 3; encrypted?: boolean; privateBytes?: number; mac?: boolean } = {},
+): PuttyKey {
+  const { version = 3, encrypted = false, privateBytes = 640, mac = true } = opts;
+  const rows = (count: number, step: number): string[] =>
+    Buffer.from(Array.from({ length: count }, (_, i) => (i * step + (i >> 3)) & 0xff))
+      .toString("base64")
+      .match(/.{1,64}/g) ?? [];
+  const publicRows = rows(279, 29);
+  const privateRows = rows(privateBytes, 37);
+  const lines = [
+    `PuTTY-User-Key-File-${version}: ssh-rsa`,
+    `Encryption: ${encrypted ? "aes256-cbc" : "none"}`,
+    "Comment: made-up-key",
+    `Public-Lines: ${publicRows.length}`,
+    ...publicRows,
+    ...(encrypted ? PUTTY_HEADS[version] : []),
+    `Private-Lines: ${privateRows.length}`,
+    ...privateRows,
+    ...(mac ? [`Private-MAC: ${"4e5f6a7b".repeat(version === 3 ? 8 : 5)}`] : []),
+  ];
+  return { lines, publicRows, privateRows };
+}
+
+/** The rows, or the first 16 characters of a row, that `out` still shows. */
+export const shownRows = (out: string, rows: readonly string[]): string[] =>
+  rows.filter((row) => row.length >= 16 && out.includes(row.slice(0, 16)));

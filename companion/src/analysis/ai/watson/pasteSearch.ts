@@ -1,7 +1,7 @@
 // Bounded search over analyst-pasted text. Pure and streaming: one pass over the
 // string by line offsets, no array of all lines, no regex built from model input.
 
-import { KEY_BEGIN, SECRET_PLACEHOLDER } from "../../anonSecrets.js";
+import { KEY_BEGIN, PUTTY_KEY_BEGIN, SECRET_PLACEHOLDER } from "../../anonSecrets.js";
 import { cutMiddle, keyBeginAbove } from "../../cutMasked.js";
 
 export const WATSON_PASTE_MAX_BYTES = 50 * 1024 * 1024;
@@ -12,7 +12,7 @@ const EXCERPT_MAX_CHARS = 24000;
 const LINE_MAX_CHARS = 2000;
 const CLIP_MARK = " …[clipped]";
 const CLIP_LEAD = "…[clipped] ";
-const HOLDS_KEY_BEGIN = new RegExp(KEY_BEGIN);
+const HOLDS_KEY_BEGIN = new RegExp(`${KEY_BEGIN}|${PUTTY_KEY_BEGIN}`);
 
 export interface PasteSearchResult {
   excerpt: string;

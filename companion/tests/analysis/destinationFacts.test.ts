@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { renderDestinationTags, redactTextSecrets } from "../../src/analysis/destinationFacts.js";
+import {
+  redactUrlSecrets,
+  renderDestinationTags,
+  redactTextSecrets,
+} from "../../src/analysis/destinationFacts.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 function ev(p: Partial<ForensicEvent>): ForensicEvent {
@@ -268,4 +272,22 @@ describe("redactTextSecrets", () => {
     for (const text of hostile) redactTextSecrets(text);
     expect(performance.now() - started).toBeLessThan(5_000);
   });
+});
+
+// #4236: the password was hidden only when a user name stood in front of it.
+describe("a web address with a password and no user name", () => {
+  const url = ["https://:", "Fake-pw-1", "@files.example.com/x"].join("");
+  const hidden = "https://:[redacted]@files.example.com/x";
+
+  it("loses its password, also in the tag", () => {
+    expect(redactUrlSecrets(url)).toBe(hidden);
+    expect(renderDestinationTags(ev({ commandLine: `curl ${url}` }))).toEqual([`<url:${hidden}>`]);
+  });
+
+  it.each([
+    "https://:8443/x",
+    "http://h.example.com:8080/a@b",
+    "http://[::1]:80/",
+    "https://:@h.example.com/",
+  ])("leaves %s unchanged", (address) => expect(redactUrlSecrets(address)).toBe(address));
 });

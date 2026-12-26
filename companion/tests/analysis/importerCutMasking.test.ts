@@ -13,7 +13,9 @@ import {
   leak,
   masked,
   pemKey,
+  puttyKey,
   shownKeyLines,
+  shownRows,
   words,
 } from "./cutMaskingFixtures.js";
 
@@ -119,4 +121,14 @@ it.each(Object.entries(KEY_HEADERS))("a journald row with a %s that has header l
   expect(shownKeyLines(description, key).length).toBeGreaterThan(4);
   for (const sent of [description, promptDescription(description)])
     expect(shownKeyLines(masked(sent), key)).toEqual([]);
+});
+
+// #4236: a PuTTY key file has no BEGIN line. The stored text is the evidence and stays as it is.
+it("a journald row with a PuTTY key: stored as before, no private row in what the AI gets", () => {
+  const { lines, privateRows } = puttyKey();
+  const [, row] = IMPORTERS[3];
+  const { description } = row(lines.slice(lines.indexOf(`Private-Lines: ${privateRows.length}`)).join("\n"));
+  expect(shownRows(description, privateRows).length).toBeGreaterThan(4);
+  for (const sent of [description, promptDescription(description)])
+    expect(shownRows(masked(sent), privateRows)).toEqual([]);
 });

@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { cutKeepingMasks, cutStart, keyBeginAbove, maskForCut } from "../../src/analysis/cutMasked.js";
 import { headAndTail, plainHeadAndTail } from "../../src/analysis/ai/promptDescription.js";
-import { BLOB, FORMS, KEY_HEADERS, leak, masked, PASSWORD, pemKey, words } from "./cutMaskingFixtures.js";
+import {
+  BLOB,
+  FORMS,
+  KEY_HEADERS,
+  leak,
+  masked,
+  PASSWORD,
+  pemKey,
+  puttyKey,
+  words,
+} from "./cutMaskingFixtures.js";
 
 // #4182: masking runs on the finished prompt and knows a value by the text around it. A cut that parts
 // the two sent the rest of the value to the AI in clear.
@@ -104,6 +114,14 @@ describe("keyBeginAbove (#4222)", () => {
     expect(above([...key, key[1]], 7)).toBe(-1);
     expect(above([...key.slice(0, 3), "Error: cut", key[3]], 4)).toBe(-1);
     expect(above(key.slice(1), 2)).toBe(-1);
+  });
+
+  it("finds the row in front of the private rows of a PuTTY key, and not for its public rows (#4236)", () => {
+    const { lines, publicRows, privateRows } = puttyKey();
+    const begin = lines.join("\n").indexOf("Private-Lines");
+    for (const r of privateRows.slice(0, -1)) expect(above(lines, lines.indexOf(r))).toBe(begin);
+    for (const r of publicRows) expect(above(lines, lines.indexOf(r))).toBe(-1);
+    expect(above(lines, lines.length - 1)).toBe(-1);
   });
 
   it("looks back a limited way", () => {

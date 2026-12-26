@@ -143,9 +143,12 @@ function rcloneTags(text: string): string[] {
 
 const stripTrailing = (u: string): string => u.replace(/[.!?:]+$/u, "");
 
-/** The URL with its userinfo password and any token-bearing query/fragment parameter redacted. */
+/**
+ * The URL with its userinfo password and any token-bearing query/fragment parameter redacted. The user
+ * name can be empty (#4236).
+ */
 export function redactUrlSecrets(u: string): string {
-  let out = u.replace(/^([a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:)([^\s@/]+)(@)/iu, `$1${URL_SECRET_PLACEHOLDER}$3`);
+  let out = u.replace(/^([a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:)([^\s@/]+)(@)/iu, `$1${URL_SECRET_PLACEHOLDER}$3`);
   out = out.replace(/([?&#])([^=&#]+)=([^&#]*)/gu, (m, sep: string, k: string) =>
     SECRET_PARAM_RE.test(k) ? `${sep}${k}=${URL_SECRET_PLACEHOLDER}` : m,
   );

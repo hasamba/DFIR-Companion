@@ -57,6 +57,26 @@ const PEM_PRIVATE_KEY = new RegExp(
   "g",
 );
 
+// #4236: a PuTTY key file has no BEGIN line. A count stands in front of its private rows, which are 64
+// characters wide with a shorter last one, and a "Private-MAC" line ends the file. Only the private rows
+// are replaced: the public rows, the comment and the MAC are not secret. The start is kept apart from
+// KEY_BEGIN on purpose: PEM_PRIVATE_KEY would run on from it to the END line of a later key.
+/** The line in front of the private rows of a PuTTY key file. */
+export const PUTTY_KEY_BEGIN = "Private-Lines: \\d{1,3}";
+const PUTTY_BREAK = HEADER_START;
+const PUTTY_FULL_ROW = `${PUTTY_BREAK}[A-Za-z0-9+/]{64}(?![A-Za-z0-9+/=])`;
+// The word that ends the rows, whole or as far as a length limit left it at the end of the text.
+const PUTTY_MAC = "Private-MAC";
+const PUTTY_END = `(?:${PUTTY_MAC}|(?:${Array.from(PUTTY_MAC, (_c, i) => PUTTY_MAC.slice(0, i + 1)).join("|")})(?:$|…))`;
+// The last row: up to the end of its line, or any length when the MAC follows it.
+const PUTTY_LAST_ROW =
+  `${PUTTY_BREAK}(?:(?=${KEY_ROW})[A-Za-z0-9+/]{16,64}={0,2}(?![A-Za-z0-9+/=])|` +
+  `[A-Za-z0-9+/]{1,64}={0,2}(?=${PUTTY_BREAK}${PUTTY_END}))`;
+const PUTTY_PRIVATE_ROWS = new RegExp(
+  `(${PUTTY_KEY_BEGIN})(?:(?:${PUTTY_FULL_ROW}){1,200}(?:${PUTTY_LAST_ROW})?|${PUTTY_LAST_ROW})`,
+  "g",
+);
+
 // A private key, a certificate file with its key (PFX) or a Kerberos ticket as base64 (#4162), known by the
 // fixed start of its file format, so ordinary base64, certificates and hashes stay readable. The shapes
 // are those of printedSecrets.ts, which says how each start is built. Wrapped output goes too: each
@@ -291,6 +311,7 @@ function redactPrefixed(text: string): string {
 /** One-way redact every credential in `text`. Pure; the result never contains a reversible token. */
 export function redactSecretText(text: string): string {
   let out = text.replace(PEM_PRIVATE_KEY, SECRET_PLACEHOLDER);
+  out = out.replace(PUTTY_PRIVATE_ROWS, (_m, start: string) => `${start} ${SECRET_PLACEHOLDER}`);
   for (const re of BASE64_KEY_FILES) out = out.replace(re, SECRET_PLACEHOLDER);
   out = redactPrefixed(out);
   out = redactCliFlagSecrets(out, SECRET_PLACEHOLDER);

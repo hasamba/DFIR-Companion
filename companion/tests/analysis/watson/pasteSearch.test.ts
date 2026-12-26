@@ -9,7 +9,9 @@ import {
   masked,
   PASSWORD,
   pemKey,
+  puttyKey,
   shownKeyLines,
+  shownRows,
   words,
 } from "../cutMaskingFixtures.js";
 import {
@@ -318,5 +320,42 @@ describe("a search hit inside a pasted key (#4222)", () => {
     const [, ...body] = pemKey("RSA PRIVATE KEY", 20);
     const text = (n: number): string => `${body.slice(0, -1).join("\n")}\n`.repeat(n);
     expectLinearScan("base64 rows", (n) => searchPaste(text(n), ["a", "b", "c"]), 200);
+  });
+});
+
+// #4236: a PuTTY key file has no BEGIN line; the row that counts its private rows is the start.
+describe("a pasted PuTTY key", () => {
+  const PH = "[REDACTED_SECRET]";
+  const NEXT = "2026-12-25 10:00:00 user logged on";
+
+  it("the first lines of the paste show no private row", () => {
+    const { lines, privateRows } = puttyKey();
+    const head = pasteHead([...lines, NEXT].join("\n"));
+    expect(shownRows(head, privateRows)).not.toEqual([]);
+    expect(shownRows(masked(head), privateRows)).toEqual([]);
+    expect(masked(head)).toContain(`\n${lines.length + 1}: ${NEXT}`);
+  });
+
+  it.each([true, false])("a hit on any line shows no private row (with its MAC: %s)", (mac) => {
+    const { lines, publicRows, privateRows } = puttyKey({ mac });
+    const rows = ["log start", ...lines, NEXT, "log end"];
+    for (const newline of ["\n", "\r\n"]) {
+      const text = rows.join(newline);
+      for (const [i, row] of rows.entries()) {
+        const { excerpt, emittedMatchLines } = searchPaste(text, [row]);
+        expect(shownRows(masked(excerpt), privateRows), `line ${i + 1}`).toEqual([]);
+        expect(emittedMatchLines).toContain(i + 1);
+        if (publicRows.includes(row)) expect(excerpt).toContain(`${i + 1}: ${row}`);
+      }
+      const next = rows.indexOf(NEXT) + 1;
+      expect(searchPaste(text, ["logged on"]).excerpt).toContain(`${next}: ${NEXT}\n${next + 1}: log end`);
+    }
+  });
+
+  it("keeps the number of each hidden row", () => {
+    const { lines, privateRows } = puttyKey();
+    const n = lines.indexOf(privateRows[4]) + 1;
+    const { excerpt } = searchPaste(lines.join("\n"), [privateRows[4]]);
+    expect(excerpt).toBe(`${n - 1}: ${PH}\n${n}: ${PH}\n${n + 1}: ${PH}`);
   });
 });

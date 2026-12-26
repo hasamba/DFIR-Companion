@@ -163,6 +163,17 @@ describe("backfillScriptC2Findings", () => {
     expect(ids([ev({ id: "x" }), ranBy("a", ADMIN), ranBy("b", INTRUDER)])).toHaveLength(3);
   });
 
+  it.each(["", "svc"])(
+    "never writes the password of an address into the finding (user name %j) (#4236)",
+    (user) => {
+      const server = ["https://", user, ":", "Fake-pw-1", "@x.example.com"].join("");
+      const s = state([ev({ message: ISSUE_BLOCK.replace("x.example.com", server) })]);
+      const [found] = minted(backfillScriptC2Findings(s, all(s), ts));
+      expect(JSON.stringify(found)).toContain("[redacted]@x.example.com");
+      expect(JSON.stringify(found)).not.toContain("Fake-pw-1");
+    },
+  );
+
   it("is idempotent: a second run mints nothing new", () => {
     const s = state([ev({})]);
     const once = backfillScriptC2Findings(s, all(s), ts);

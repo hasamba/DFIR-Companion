@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { redactSecretText } from "../../src/analysis/anonSecrets.js";
 import { parseCombinedLog } from "../../src/analysis/combinedLogImport.js";
 import { secretSpillSignal } from "../../src/analysis/secretSpillRules.js";
+import { parseSyslog } from "../../src/analysis/syslogImport.js";
 
 // Fixtures for the eleven surfaces exercised by the EvidenceForge `spillage-full-matrix-test`
 // scenario. The values are synthetic ("EvidenceForgeFake") and cryptographically worthless, but
@@ -285,5 +286,60 @@ describe("secretSpillRules — AI provider keys", () => {
     expect(secretSpillSignal(`${named("proj", "a")}${MARK}`.repeat(5_000))).toBeNull();
     expect(secretSpillSignal(`sk-ant-api03-${"a".repeat(200_000)}`)).toBeNull();
     expect(performance.now() - started).toBeLessThan(2_000);
+  });
+});
+
+// #4236: a Redis login has no user name, so its address was not reported.
+describe("secretSpillRules — a database address without a user name", () => {
+  const PW = `${FAKE}R2p`;
+  const address = (scheme: string, user: string, password: string): string =>
+    [scheme, "://", user, ":", password, "@cache.example.com:6379/0"].join("");
+
+  it.each(["redis", "rediss", PG, "amqp"])("reports a %s address with and without a user name", (scheme) => {
+    for (const user of ["", "svc"])
+      expect(secretSpillSignal(`redis-cli -u ${address(scheme, user, PW)} ping`)?.families).toEqual([
+        "db_uri",
+      ]);
+  });
+
+  it("is a Medium syslog row", () => {
+    const line = `<30>1 2026-05-16T13:40:26Z APP-01 app - - - cache at ${address("redis", "", PW)}`;
+    const [event] = parseSyslog(line).events;
+    expect(event.severity).toBe("Medium");
+    expect(event.mitreTechniques).toContain("T1552.001");
+  });
+
+  it("stays quiet on a port, an empty password and a masked one", () => {
+    for (const text of [
+      "redis://cache.example.com:6379/0",
+      "redis://:6379/0",
+      "rediss://[2001:db8::1]:6379",
+      address("redis", "", ""),
+      address("redis", "", "********"),
+      address("redis", "", "[REDACTED]"),
+    ])
+      expect(secretSpillSignal(text), text).toBeNull();
+  });
+
+  const REFERENCES = [
+    "${REDIS_PASSWORD}",
+    "$REDIS_PASSWORD",
+    "$redis_password",
+    "%REDIS_PASSWORD%",
+    "{password}",
+    "{{redis_password}}",
+  ];
+
+  it.each(REFERENCES)("a variable name in place of the password (%s) is no secret", (reference) => {
+    for (const user of ["", "svc"]) {
+      const text = address("redis", user, reference);
+      expect(secretSpillSignal(text), text).toBeNull();
+      expect(secretSpillSignal(`${text} ${address("redis", "", PW)}`)?.families).toEqual(["db_uri"]);
+    }
+  });
+
+  it("a password that starts like a variable is still a password", () => {
+    for (const password of ["$ecretPass1", "$ecret-pass", "${X}tail9", "%41bc%x"])
+      expect(secretSpillSignal(address("redis", "", password))?.families, password).toEqual(["db_uri"]);
   });
 });
