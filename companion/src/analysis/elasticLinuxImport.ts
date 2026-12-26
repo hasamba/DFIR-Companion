@@ -20,7 +20,7 @@ import { isIP } from "node:net";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { CONTEXT_TYPES, mapAuditEvent, type AuditEvent } from "./auditdImport.js";
 import { decodeAuditHex } from "./auditCommandRules.js";
-import { splitByCallerAddress } from "./auditCallerRows.js";
+import { hasSplitAddress, splitByCallerAddress } from "./auditCallerRows.js";
 import { foldPortTests, isPortTestRow } from "./auditPortTests.js";
 import { azureEventTableRow } from "./azureEventTableRow.js";
 import { createCanonicalEvent, stampSourceArtifactHash } from "./canonicalEvent.js";
@@ -55,8 +55,8 @@ type Fields = Record<string, string>;
 /** Audit events held open for further documents; the oldest closes first. One event's documents are close together. */
 export const OPEN_EVENTS_MAX = 5_000;
 /**
- * Port tests and rows with a caller address held for the two folds, which must see them together. Past
- * it the held ones are folded and a new set starts.
+ * Port tests and rows with a caller or connection address held for the two folds, which must see them
+ * together. Past it the held ones are folded and a new set starts.
  */
 const HELD_ROWS_MAX = 50_000;
 const DESCRIPTION_MAX = 600;
@@ -303,7 +303,7 @@ export function createElasticLinuxReader(
     open.delete(key);
     const pathNames = [...event.paths].sort((a, b) => a.item - b.item).map((p) => p.name);
     const row = mapAuditEvent({ ...event.ev, pathNames }, iocSink);
-    const isHeld = isPortTestRow(row) || !!row.canonical?.labelAddresses?.length;
+    const isHeld = isPortTestRow(row) || hasSplitAddress(row);
     if (opts.aggregate === false || !isHeld) return add(row, event.index);
     heldRows.push({ row, index: event.index });
     if (heldRows.length >= heldRowsMax) foldHeld();

@@ -266,6 +266,13 @@ import adds only the records the case does not already have, and its import resu
   more)`), and shows no single source address. In a very large attack this starts at fewer addresses, so that
   the refused sign-ins do not push other rows out of the import. A case imported before this release keeps
   its joined rows: use a new case.
+- **Watched Linux connections are kept apart by address.** One program that connects to two addresses is two
+  rows. Above 10 addresses, one row says how many (`3000 different addresses (…)`), so a scan does not fill
+  the import. A failed sign-in in an `aureport` table is **Medium** (T1110), like the same sign-in in the raw
+  log, and follows the same rule for its caller addresses. For a raw audit log imported before this release,
+  use a new case.
+- **osquery rows are kept apart by machine, address, account and port.** Only process ids, temporary file
+  numbers and epoch times are ignored when repeated rows are counted on one row.
 - **SIEM and host logs that skip records already imported:** Wazuh, Security Onion, Hayabusa, Chainsaw,
   journald, auditd. A record is its own id: the Wazuh alert id, the Security Onion document id, the journald
   cursor, the auditd `audit(time:serial)` stamp, or for Hayabusa and Chainsaw the rule and the Windows record

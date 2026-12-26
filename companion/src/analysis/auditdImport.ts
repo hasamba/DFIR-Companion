@@ -50,7 +50,12 @@ import {
   PERSISTENCE_COMMAND_RE,
   type AuditTypeDef,
 } from "./auditCommandRules.js";
-import { splitByCallerAddress } from "./auditCallerRows.js";
+import {
+  connectionAddress,
+  refusedTableSignIn,
+  splitByCallerAddress,
+  type AuditRow,
+} from "./auditCallerRows.js";
 import { foldPortTests } from "./auditPortTests.js";
 
 type Fields = Record<string, string>;
@@ -339,7 +344,7 @@ function account(f: Fields): string {
   return acct && acct !== "-" && acct !== "unset" && acct !== "4294967295" ? acct : "";
 }
 
-export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEvent {
+export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): AuditRow {
   const f = ev.fields;
   const ptype = primaryType(ev.types);
   const def = calmAuditType(ptype, f) ??
@@ -444,6 +449,11 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Ma
   const authEvent = ptype === "USER_LOGIN" || ptype === "USER_AUTH" || ptype === "USER_ACCT";
   const caller = cleanIp(addr);
   const sourceAddress = caller || saddrInfo?.ip;
+  const splitAddress: AuditRow["splitAddress"] = caller
+    ? { address: caller, kind: "caller", role: "source" }
+    : authEvent
+      ? undefined
+      : connectionAddress(cleanIp(saddrInfo?.ip ?? ""), f["syscall"] ?? "");
   const canonical = createCanonicalEvent({
     event: {
       category: authEvent ? "authentication" : procName || cmdLine ? "process" : "other",
@@ -538,6 +548,7 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Ma
     ...(procName ? { processName: procName } : {}),
     ...(sourceAddress ? { srcIp: sourceAddress } : {}),
     ...(saddrInfo?.port ? { port: saddrInfo.port } : {}),
+    ...(splitAddress ? { splitAddress } : {}),
   };
 }
 
@@ -545,14 +556,15 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Ma
 
 // An `aureport` numbered row: "1. 04/01/2024 10:00:00 <columns…>". Column meaning varies per
 // report (-au/-x/-f/…), so we keep the row whole as an Info evidence event at its own time and
-// scrape any IP out of it. (The rich mapping is for the audit-record format above.)
+// scrape any IP out of it. (The rich mapping is for the audit-record format above.) Only a refused
+// sign-in has a shape of its own, and the grade of the raw record (#4194).
 const RE_AUREPORT = /^\s*\d+\.\s+(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}:\d{2}:\d{2})\s+(.*)$/;
 // The audit event's own number, different on every row: the last column, or the first one of the
 // event report (`<number> <TYPE> <account> <yes|no>`). Every other number is evidence (#4183).
 const RE_AUREPORT_EVENT = /(?<=\s)\d+$|^\d+(?=\s+[A-Z][A-Z0-9_]*\s+\S+\s+(?:yes|no)$)/;
 const RE_IPV4_G = /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
 
-function mapAureportRow(m: RegExpMatchArray, iocSink: Map<string, SiemIoc>): MappedEvent {
+function mapAureportRow(m: RegExpMatchArray, iocSink: Map<string, SiemIoc>): AuditRow {
   const [, mm, dd, yyyy, time, rest] = m;
   const iso = `${yyyy}-${mm}-${dd}T${time}Z`;
   const d = new Date(iso);
@@ -562,13 +574,15 @@ function mapAureportRow(m: RegExpMatchArray, iocSink: Map<string, SiemIoc>): Map
     if (c) addIoc(iocSink, "ip", c);
   }
   const failed = /\bno\b\s*$|\bfailed\b/i.test(body);
+  const { key = body, ...signIn } = refusedTableSignIn(body) ?? {};
   return {
     timestamp: Number.isNaN(d.getTime()) ? "" : d.toISOString(),
     description: `aureport: ${body}`.slice(0, 600),
     severity: failed ? "Low" : "Info",
     mitre: failed ? ["T1110"] : [],
-    aggKey: boundedAggKey(`aureport|${body.replace(RE_AUREPORT_EVENT, "#")}`.toLowerCase()),
+    aggKey: boundedAggKey(`aureport|${key.replace(RE_AUREPORT_EVENT, "#")}`.toLowerCase()),
     sources: ["auditd"],
+    ...signIn,
   };
 }
 
@@ -664,7 +678,7 @@ function readAudit(text: string): ReadAudit {
   };
 }
 
-const mapUnit = (u: AuditUnit, iocSink: Map<string, SiemIoc>): MappedEvent =>
+const mapUnit = (u: AuditUnit, iocSink: Map<string, SiemIoc>): AuditRow =>
   u.kind === "event" ? mapAuditEvent(u.ev, iocSink) : mapAureportRow(u.row, iocSink);
 
 function finishAudit(

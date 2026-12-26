@@ -315,6 +315,39 @@ describe("Elastic auditd documents", () => {
     expect(events[1].description).toContain("from 12 different addresses");
   });
 
+  /** One watched outgoing connection to 203.0.113.<host>; sequence numbers from 4000. */
+  const connectDocs = (i: number, host: number): object[] => [
+    auditDoc(
+      "SYSCALL",
+      4000 + i,
+      i * 1000,
+      "db01",
+      { syscall: "connect", success: true, key: "net" },
+      { process: { executable: "/opt/agent", name: "agent", pid: 4242 }, user: { name: "appsvc" } },
+    ),
+    auditDoc(
+      "SOCKADDR",
+      4000 + i,
+      i * 1000,
+      "db01",
+      { saddr: `020001BBCB0071${host.toString(16).padStart(2, "0")}0000000000000000` },
+      {},
+    ),
+  ];
+
+  it("keeps connections to different addresses apart, and counts more than ten on one row (#4194)", () => {
+    const two = parseSiemUpload(ndjson([10, 20, 10].flatMap((host, i) => connectDocs(i, host))));
+    expect(two.events.map((e) => [e.srcIp, e.count ?? 1])).toEqual([
+      ["203.0.113.10", 2],
+      ["203.0.113.20", 1],
+    ]);
+    const many = parseSiemUpload(ndjson(Array.from({ length: 11 }, (_, i) => connectDocs(i, i + 1)).flat()));
+    expect(many.events.map((e) => e.count)).toEqual([11]);
+    expect(many.events[0].description).toContain("| 11 different addresses (203.0.113.1,");
+    expect(many.events[0].canonical?.labelAddresses?.[0].role).toBe("destination");
+    expect(many.dropped).toBe(0);
+  });
+
   it("keeps a steady service check out of the port tests (#4184)", () => {
     const docs = Array.from({ length: 40 }, (_, round) =>
       [5432, 6379].flatMap((port, i) =>

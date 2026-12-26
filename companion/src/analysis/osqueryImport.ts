@@ -13,6 +13,8 @@
 // columns become IOCs (path/hash → file/hash, remote address → ip, cmdline → scraped indicators) and
 // the query's own `unixTime` is the event time. Tagged osquery.
 
+import { boundedAggKey } from "./aggKey.js";
+import { foldRunNumbers } from "./auditCommandRules.js";
 import type { LabelAddress } from "./canonicalLabelAddresses.js";
 import type { Severity } from "./stateTypes.js";
 import {
@@ -116,6 +118,14 @@ function firstCol(cols: Row, keys: string[]): string {
   return "";
 }
 
+const RUN_NUMBER_KEYS = new Set(["path", "cmdline", "command_line"]);
+
+/** A shown column's value without the numbers that change on each run. Call it before lower-casing. */
+function foldColumn(key: string, value: string): string {
+  if (key === "pid") return value.replace(/\b\d{3,}\b/g, "#");
+  return RUN_NUMBER_KEYS.has(key) ? foldRunNumbers(value) : value;
+}
+
 // Map ONE result row (a `columns` object or one element of a `snapshot`) to a forensic event.
 function mapRow(
   name: string,
@@ -170,9 +180,16 @@ function mapRow(
 
   // Compact description: the query name + action + a few salient columns.
   const parts: string[] = [];
+  // Another machine, address, account or port is another row; only numbers that change on each run are
+  // ignored (#4194). The shown text, not the whole value: two rows must not look the same.
+  const keyParts: string[] = [];
   for (const k of SUMMARY_KEYS) {
     const v = str(getCI(cols, k)).trim();
-    if (v && v !== "-") parts.push(`${k}=${oneLine(v).slice(0, 120)}`);
+    if (v && v !== "-") {
+      const shown = oneLine(v).slice(0, 120);
+      parts.push(`${k}=${shown}`);
+      keyParts.push(`${k}=${foldColumn(k, shown)}`);
+    }
     if (parts.length >= 5) break;
   }
   let description = `osquery ${name}${action ? ` [${action}]` : ""}`;
@@ -180,16 +197,12 @@ function mapRow(
   if (host) description += ` @ ${host}`;
   description = description.slice(0, 600);
 
-  const colSig = parts.join("|") || firstCol(cols, SUMMARY_KEYS);
   return {
     timestamp: ts,
     description,
     severity,
     mitre,
-    aggKey: `osquery|${name}|${action}|${colSig}`
-      .toLowerCase()
-      .replace(/\b\d{3,}\b/g, "#")
-      .slice(0, 400),
+    aggKey: boundedAggKey(["osquery", host, name, action, ...keyParts].join("|").toLowerCase()),
     sources: ["osquery"],
     ...(labelAddresses.length ? { labelAddresses } : {}),
     ...(host ? { asset: host } : {}),

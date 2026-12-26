@@ -55,7 +55,7 @@ const DESCRIPTION_CAP = 600;
 const HOST_KEYS = ["HostName", "Computer"] as const;
 const TIME_KEYS = ["TimeGenerated", "EventTime"] as const;
 const AUDIT_RECORD_RE =
-  /^type=(?:AUOMS_\w+|SYSCALL|EXECVE|PROCTITLE|PATH|CWD|USER_\w+|CRED_\w+|LOGIN)\s+(?:msg=)?audit\(/;
+  /^type=(?:AUOMS_\w+|SYSCALL|EXECVE|PROCTITLE|PATH|CWD|SOCKADDR|USER_\w+|CRED_\w+|LOGIN)\s+(?:msg=)?audit\(/;
 const SYSMON_XML_RE = /^\s*<Event[\s>]/;
 // Sentinel strips the `;` from the entities inside SyslogMessage (`&lt unknown process&gt `). Put
 // it back so the XML parser decodes the entity instead of printing it.

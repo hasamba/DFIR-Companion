@@ -123,6 +123,19 @@ describe("parseSentinelLinux — AUOMS / auditd SyslogMessage", () => {
     ]);
   });
 
+  it("gives connections to two addresses two rows (#4194)", () => {
+    const connection = (serial: number, address: string): string[] => [
+      `type=SYSCALL msg=audit(1652292621.986:${serial}): arch=c000003e syscall=42 success=yes pid=80 uid=1001 comm="agent" exe="/opt/agent" key="net"`,
+      `type=SOCKADDR msg=audit(1652292621.986:${serial}): saddr=020001BB${address}0000000000000000`,
+    ];
+    const lines = ["CB00710A", "C6336414", "CB00710A"].flatMap((a, i) => connection(i + 1, a));
+    const r = parseSentinelLinux(ndjson(lines.map((l) => syslogRow(l))));
+    expect(r.events.map((e) => [e.srcIp, e.count ?? 1])).toEqual([
+      ["203.0.113.10", 2],
+      ["198.51.100.20", 1],
+    ]);
+  });
+
   it("gives a system call that was refused and then allowed two rows (#4177)", () => {
     const open = (serial: number, success: string): string =>
       `type=AUOMS_SYSCALL audit(1652292621.986:${serial}): SchemaVersion="1" syscall=openat success=${success} exit=${success === "no" ? -13 : 3} pid=${serial} user=tomcat uid=1001 comm="cat" exe="/usr/bin/cat" key="payroll" cmdline="cat /srv/payroll.csv" redactors= containerid=`;

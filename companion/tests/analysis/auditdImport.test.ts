@@ -1,6 +1,14 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import { foldRunNumbers } from "../../src/analysis/auditCommandRules.js";
 import { parseAuditdLog } from "../../src/analysis/auditdImport.js";
+import { stampLabelAddresses } from "../../src/analysis/labelAddressStamp.js";
+import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
+import { StateStore } from "../../src/analysis/stateStore.js";
+import { MockProvider } from "../../src/providers/provider.js";
+import { CaseStore } from "../../src/storage/caseStore.js";
 import { parseLoginEvent } from "../../src/analysis/loginGraph.js";
 import { withAttackerRaise } from "../../src/analysis/attackerAddressRaise.js";
 import { canonicalConformanceIssues } from "../../src/analysis/canonicalEvent.js";
@@ -822,5 +830,167 @@ describe("parseAuditdLog — records from different addresses stay separate rows
     );
     expect(connection.srcIp).toBe("192.0.2.7");
     expect(connection.canonical?.labelAddresses).toBeUndefined();
+  });
+});
+
+describe("parseAuditdLog — failed sign-ins of an aureport table (#4194)", () => {
+  const table = (...columns: string[]): string =>
+    columns.map((c, i) => `${i + 1}. 03/01/2026 10:00:${String(i % 60).padStart(2, "0")} ${c}`).join("\n");
+  const rows = (...columns: string[]) => parseAuditdLog(table(...columns)).events;
+  const refused = (address: string, event: number, acct = "dana"): string =>
+    `${acct} ${address} ssh /usr/sbin/sshd no ${event}`;
+  const callers = (n: number, acct?: string): string[] =>
+    Array.from({ length: n }, (_, i) =>
+      refused(`198.18.${Math.floor(i / 250)}.${(i % 250) + 1}`, 1000 + i, acct),
+    );
+
+  it.each([
+    "dana 203.0.113.10 ssh /usr/sbin/sshd no 234",
+    "dana 203.0.113.10 ssh /usr/sbin/sshd no",
+    "dana gw.example.com ssh ? no 234",
+    "dana ? pts/0 /usr/bin/sudo no 234",
+    "1001 203.0.113.10 /dev/pts/1 /usr/sbin/sshd no 234",
+    "234 USER_LOGIN 1001 no",
+    "234 USER_AUTH dana no",
+  ])("grades %j like any refused sign-in", (columns) => {
+    const [event] = rows(columns);
+    expect(event).toMatchObject({ severity: "Medium", mitreTechniques: ["T1110"] });
+    expect(event.description).toBe(`aureport: ${columns} | res=failed`);
+  });
+
+  it.each([
+    "dana 203.0.113.10 ssh /usr/sbin/sshd yes 234",
+    "1001 ? pts/0 /usr/sbin/useradd newacct no 234", // a failed account change has one column more
+    "CONFIG_CHANGE 1001 no 234",
+    "payroll no /usr/bin/cat 1001 234", // use of an audit key
+    "/srv/payroll.csv openat no /usr/bin/cat 1001 234", // access to a file
+  ])("leaves %j as it is", (columns) => {
+    const [event] = rows(columns);
+    expect(event).toMatchObject({ severity: "Info", mitreTechniques: [] });
+    expect(event.description).toBe(`aureport: ${columns}`);
+  });
+
+  it("gives ten callers ten rows and eleven one row that counts them", () => {
+    expect(rows(...callers(10))).toHaveLength(10);
+    const [event, ...others] = rows(...callers(11));
+    expect(others).toEqual([]);
+    expect(event.count).toBe(11);
+    expect(event.description).toBe(
+      "aureport: dana from 11 different addresses (198.18.0.1, 198.18.0.2, 198.18.0.3, 198.18.0.4, 198.18.0.5," +
+        " +6 more) ssh /usr/sbin/sshd no 1000 | res=failed",
+    );
+  });
+
+  it("keeps an account name that looks like an address", () => {
+    const [event] = rows(...callers(11, "198.18.0.1"));
+    expect(event.description).toContain("aureport: 198.18.0.1 from 11 different addresses (");
+  });
+
+  it("keeps a good sign-in beside 3,000 refused ones", () => {
+    const events = rows(...callers(3000), "erin 198.51.100.20 ssh /usr/sbin/sshd yes 9000");
+    expect(events).toHaveLength(2);
+    expect(events[0].description).toContain("from 3000 different addresses");
+    expect(events[1].description).toContain("erin 198.51.100.20");
+  });
+
+  it("stores the counted addresses with the case, not only in the parsed rows", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dfir-aureport-"));
+    try {
+      const caseStore = new CaseStore(root);
+      await caseStore.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: "mock" });
+      const pipeline = new AnalysisPipeline({
+        provider: new MockProvider("mock", "{}"),
+        stateStore: new StateStore(caseStore),
+        imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
+      });
+      const state = await pipeline.importAuditd("c1", table(...callers(11)), {
+        label: "aureport.txt",
+        idPrefix: "ad1",
+        importedAt: "2026-03-02T00:00:00.000Z",
+      });
+      expect(state.forensicTimeline).toHaveLength(1);
+      expect(state.forensicTimeline[0].canonical?.labelAddresses).toHaveLength(11);
+      expect(state.forensicTimeline[0].severity).toBe("Medium");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("tells the AI and the attacker label which addresses the rows hold", () => {
+    const stored = (columns: string[]) =>
+      rows(...columns).map((e, i) => ({
+        ...stampLabelAddresses({ ...e, id: `e${i}` }),
+        relatedFindingIds: [],
+        sourceScreenshots: [],
+      }));
+    const five = stored(callers(5));
+    expect(renderGroupSuffix(groupDetections(five)[0])).toContain("from 5 addresses (198.18.0.1,");
+    expect(parseLoginEvent(five[0])).toBeNull();
+    const [counted] = stored(callers(60));
+    expect(withAttackerRaise(counted, new Set(["198.18.0.44"])).severity).toBe("High");
+  });
+});
+
+describe("parseAuditdLog — connections to different addresses stay separate rows (#4194)", () => {
+  const T0 = Date.UTC(2026, 2, 1, 10, 0, 0) / 1000;
+  const saddr = (address: string, port = 443): string =>
+    `0200${[port >> 8, port & 255, ...address.split(".").map(Number)]
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("")}0000000000000000`.toUpperCase();
+  interface Connect {
+    address: string;
+    port?: number;
+    title?: string;
+    exe?: string;
+  }
+  const connect = ({ address, port, title, exe = "/opt/agent" }: Connect, n: number): string =>
+    [
+      `node=web01 type=SYSCALL msg=audit(${T0 + n}.000:${n + 1}): arch=c000003e syscall=42 success=yes ` +
+        `pid=80 uid=1001 comm="agent" exe="${exe}" key="net"`,
+      `node=web01 type=SOCKADDR msg=audit(${T0 + n}.000:${n + 1}): saddr=${saddr(address, port)}`,
+      ...(title ? [`node=web01 type=PROCTITLE msg=audit(${T0 + n}.000:${n + 1}): proctitle="${title}"`] : []),
+    ].join("\n");
+  const rows = (connections: readonly Connect[], ...more: string[]) =>
+    parseAuditdLog([...connections.map(connect), ...more].join("\n")).events;
+  const [ONE, TWO] = ["203.0.113.10", "198.51.100.20"];
+  const scan = (n: number): Connect[] =>
+    Array.from({ length: n }, (_, i) => ({ address: `198.18.${Math.floor(i / 250)}.${(i % 250) + 1}` }));
+
+  it.each([undefined, "agent"])("gives two addresses two rows (command text: %s)", (title) => {
+    const events = rows([
+      { address: ONE, title },
+      { address: TWO, title },
+      { address: ONE, title, port: 8443 },
+    ]);
+    expect(events.map((e) => [e.srcIp, e.count ?? 1])).toEqual([
+      [ONE, 2],
+      [TWO, 1],
+    ]);
+    for (const e of events) expect(e.canonical?.labelAddresses).toBeUndefined();
+  });
+
+  it("counts connections to more than ten addresses on one row that names no single one", () => {
+    expect(rows(scan(10))).toHaveLength(10);
+    const [event, ...others] = rows(scan(11));
+    expect(others).toEqual([]);
+    expect(event.count).toBe(11);
+    expect(event.description).toBe(
+      "auditd syscall (SYSCALL) — acct=1001 | exe=/opt/agent" +
+        " | 11 different addresses (198.18.0.1, 198.18.0.2, 198.18.0.3, 198.18.0.4, 198.18.0.5, +6 more)" +
+        " key=net @ web01",
+    );
+    expect([event.srcIp, event.port, event.canonical?.network]).toEqual([undefined, undefined, undefined]);
+    expect(event.canonical?.labelAddresses?.[0]).toEqual({ address: "198.18.0.1", role: "destination" });
+    expect(canonicalConformanceIssues(event.canonical)).toEqual([]);
+  });
+
+  it("keeps a sudo command beside a scan of 3,000 addresses", () => {
+    const sudo =
+      `node=web01 type=USER_CMD msg=audit(${T0 + 9000}.000:9000): pid=80 uid=1001 ` +
+      `msg='cwd="/" cmd="id" exe="/usr/bin/sudo" terminal=pts/0 res=success'`;
+    const events = rows(scan(3000), sudo);
+    expect(events).toHaveLength(2);
+    expect(events.find((e) => e.description.includes("USER_CMD"))).toBeDefined();
+    expect(events.find((e) => e.description.includes("| 3000 different addresses ("))?.count).toBe(3000);
   });
 });

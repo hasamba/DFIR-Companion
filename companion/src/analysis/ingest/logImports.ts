@@ -9,6 +9,7 @@ import {
   type CombinedLogImportOptions,
 } from "../combinedLogImport.js";
 import { parseDiskImageLog } from "../diskImageAcquisitionLog.js";
+import { stampLabelAddresses } from "../labelAddressStamp.js";
 import { parseJournaldGated, type JournaldImportOptions } from "../journaldImport.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
@@ -445,11 +446,14 @@ export async function importAuditd(
     findings: [],
     iocs: parsed.iocs.map((c, i) => ({ id: `${opts.idPrefix}i${i + 1}`, type: c.type, value: c.value })),
     mitreTechniques: [],
-    forensicEvents: parsed.events.map((e, i) => ({
-      ...e,
-      id: `${opts.idPrefix}e${i + 1}`,
-      sources: e.sources?.length ? e.sources : ["auditd"],
-    })),
+    // A refused sign-in of an aureport table has its addresses on the row, with no envelope (#4194).
+    forensicEvents: parsed.events.map((e, i) =>
+      stampLabelAddresses({
+        ...e,
+        id: `${opts.idPrefix}e${i + 1}`,
+        sources: e.sources?.length ? e.sources : ["auditd"],
+      }),
+    ),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:

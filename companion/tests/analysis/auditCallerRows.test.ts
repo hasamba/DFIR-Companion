@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { splitByCallerAddress } from "../../src/analysis/auditCallerRows.js";
 import { mapAuditEvent, parseAuditdLog } from "../../src/analysis/auditdImport.js";
 import { canonicalConformanceIssues } from "../../src/analysis/canonicalEvent.js";
+import { withAttackerRaise } from "../../src/analysis/attackerAddressRaise.js";
 import type { MappedEvent } from "../../src/analysis/siemImport.js";
 
 const T0 = Date.UTC(2026, 2, 1, 10, 0, 0) / 1000;
@@ -156,5 +157,68 @@ describe("a large attack does not push other sign-ins out (#4190)", () => {
     const row = events.find((e) => e.description.includes("acct=dana"));
     expect(row?.count).toBe(2);
     expect(row?.description).toContain("| from 2 different addresses (192.0.2.5, 198.51.100.20) term=ssh");
+  });
+});
+
+describe("connections have a budget of their own (#4194)", () => {
+  const hex = (i: number): string => (i + 1).toString(16).padStart(2, "0");
+  /** A watched call of one program to 192.0.2.<i + 1>. */
+  const call = (program: number, i: number, syscall = "42"): MappedEvent =>
+    mapAuditEvent(
+      {
+        serial: String(program * 100 + i + 1),
+        tsMs: (T0 + i) * 1000,
+        types: ["SYSCALL", "SOCKADDR"],
+        fields: { node: "web01", uid: "1001", exe: `/opt/agent${program}`, key: "net", syscall },
+        argv: [],
+        pathNames: [],
+        saddr: `020001BBC00002${hex(i)}0000000000000000`,
+      },
+      new Map(),
+    );
+  const keys = (rows: readonly MappedEvent[]): number => new Set(rows.map((r) => r.aggKey)).size;
+
+  it("does not make refused sign-ins join when many programs connect", () => {
+    const calls = range(60, (program) => range(10, (i) => call(program, i))).flat();
+    const signIns = [row({ addr: "203.0.113.10" }), row({ addr: "198.51.100.20", second: 5 })];
+    const split = splitByCallerAddress([...calls, ...signIns]);
+    expect(keys(split.slice(0, calls.length))).toBe(60);
+    expect(keys(split.slice(calls.length))).toBe(2);
+  });
+
+  it("raises a counted row for an attacker address its text does not show", () => {
+    const [counted] = splitByCallerAddress(range(11, (i) => call(1, i)));
+    expect(counted.description).not.toContain("192.0.2.9");
+    const stored = {
+      ...counted,
+      id: "e1",
+      mitreTechniques: counted.mitre,
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+    };
+    expect(withAttackerRaise(stored, new Set(["192.0.2.9"]))).toMatchObject({
+      severity: "High",
+      attackerRaise: { address: "192.0.2.9", basis: "destination" },
+    });
+  });
+
+  it("keeps the direction of each address when one program calls and is called", () => {
+    const [counted] = splitByCallerAddress([
+      ...range(6, (i) => call(1, i, "43")),
+      ...range(6, (i) => call(1, 6 + i)),
+    ]);
+    const roles = counted.canonical?.labelAddresses?.map((a) => a.role);
+    expect(roles).toEqual([...range(6, () => "source"), ...range(6, () => "destination")]);
+  });
+
+  it.each([
+    ["42", "destination"],
+    ["203", "destination"],
+    ["connect", "destination"],
+    ["43", "source"], // accept: the other machine called
+  ])("a counted row of system call %s keeps its addresses as %s", (syscall, role) => {
+    const [counted] = splitByCallerAddress(range(11, (i) => call(1, i, syscall)));
+    expect(counted.canonical?.labelAddresses?.map((a) => a.role)).toEqual(range(11, () => role));
+    expect(canonicalConformanceIssues(counted.canonical)).toEqual([]);
   });
 });
