@@ -1464,12 +1464,16 @@ describe("parseAuditdLog — sudo, failed starts and watch keys of a collector r
     const [event] = parse(sudo(HARMFUL)).events;
     expect(event.canonical?.process?.commandLine).toBe(HARMFUL);
     expect(event.description).toBe(
-      `auditd User-run command (sudo) (USER_CMD) — acct=1001 | cmd=${HARMFUL} term=pts/0 @ db01`,
+      `auditd User-run command (sudo) (USER_CMD) — acct=dana | cmd=${HARMFUL} term=pts/0 @ db01`,
     );
     expect(event.severity).toBe("Medium");
     expect(event.mitreTechniques).toContain("T1003.008");
     const [raw] = parse(rawSudo(hex(HARMFUL))).events;
-    expect([raw.description, raw.severity]).toEqual([event.description, event.severity]);
+    // The raw record holds no account name (#4250).
+    expect([raw.description, raw.severity]).toEqual([
+      event.description.replace("acct=dana", "acct=1001"),
+      event.severity,
+    ]);
   });
 
   it("does not read the words of a sudo command as fields of the record", () => {
@@ -1477,7 +1481,7 @@ describe("parseAuditdLog — sudo, failed starts and watch keys of a collector r
       'sh -c echo "x" addr=198.51.100.9 hostname=evil.example.test res=failed key=k1 terminal=pts/9';
     const { events, iocs } = parse(sudo(cmd));
     expect(events[0].description).toBe(
-      `auditd User-run command (sudo) (USER_CMD) — acct=1001 | cmd=${cmd} term=pts/0 @ db01`,
+      `auditd User-run command (sudo) (USER_CMD) — acct=dana | cmd=${cmd} term=pts/0 @ db01`,
     );
     expect(events[0].canonical?.event.outcome).toBeUndefined();
     expect(events[0].srcIp).toBeUndefined();
@@ -1592,6 +1596,81 @@ describe("parseAuditdLog — sudo, failed starts and watch keys of a collector r
     ["a raw record with no key", rawWatched("(null)"), "Info"],
   ])("grades a system call with %s", (_case, record, severity) => {
     expect(parse(record).events[0].severity).toBe(severity);
+  });
+});
+
+// #4250: a collector sudo row showed the number only, and two watch keys showed as one hex text.
+describe("parseAuditdLog — the sudo account name and several watch keys (#4250)", () => {
+  const parse = (...records: string[]) => parseAuditdLog(records.join("\n"));
+  const only = (record: string) => {
+    const { events } = parse(record);
+    expect(events).toHaveLength(1);
+    return events[0];
+  };
+  const sudo = (user: string, cmd = "cat /etc/hostname"): string =>
+    `type=USER_CMD audit(1764928800.123:1): SchemaVersion="1" node=db01 pid=10 user=${user} uid=1001 acct=1001 cwd="/srv" cmd="${cmd}" redactors= terminal=pts/0 res=success containerid=`;
+
+  it("names the account of a collector sudo record that holds its name", () => {
+    const event = only(sudo("dana"));
+    expect(event.description).toContain("(USER_CMD) — acct=dana | cmd=cat /etc/hostname");
+    expect(event.canonical?.account).toEqual({ id: "dana", name: "dana" });
+  });
+
+  it.each(["unknown-uid(1001)", "unset"])("keeps the number when the name is %s", (user) => {
+    expect(only(sudo(user)).description).toContain("— acct=1001 |");
+  });
+
+  it("does not take the account from the words of the command", () => {
+    const record = sudo("unset", 'sh -c echo "x" user=mallory');
+    expect(only(record).description).toContain("— acct=1001 |");
+  });
+
+  it("does not take the account from the working folder of a readable record", () => {
+    const record = `node=db01 type=USER_CMD msg=audit(03/21/26 08:15:30.250:7001) : pid=500 uid=dana auid=dana ses=4 msg='cwd=/srv/x user=mallory cmd=id terminal=pts/1 res=success' `;
+    expect(only(record).description).toContain("— acct=dana |");
+  });
+
+  const hex = (...keys: string[]): string => Buffer.from(keys.join("\u0001")).toString("hex").toUpperCase();
+  const stamp = "msg=audit(1764928800.123:1):";
+  const syscall = (key: string): string =>
+    `node=web01 type=SYSCALL ${stamp} arch=c000003e syscall=257 success=yes exit=3 pid=10 uid=1001 comm="cat" exe="/usr/bin/cat" key=${key}`;
+  const config = (key: string): string =>
+    `node=web01 type=CONFIG_CHANGE ${stamp} auid=1001 ses=2 op=add_rule key=${key} list=4 res=1`;
+
+  it.each([
+    ["SYSCALL", syscall, "Low"],
+    ["CONFIG_CHANGE", config, "High"],
+  ])("shows each key of a %s record with two keys", (_type, record, severity) => {
+    const event = only(record(hex("payroll", "finance")));
+    expect(event.description).toContain(" key=payroll,finance @ web01");
+    expect(event.severity).toBe(severity);
+  });
+
+  it("shows each of three keys, one of them with a space", () => {
+    const event = only(syscall(hex("payroll", "month end", "finance")));
+    expect(event.description).toContain(" key=payroll,month end,finance @ web01");
+  });
+
+  it.each([
+    ['"deadbeef"', "deadbeef"],
+    ["deadbeef", "deadbeef"],
+    ["706179726F6C6C", "706179726F6C6C"],
+    ["706179726F6C6C016", "706179726F6C6C016"],
+    [`"${hex("a", "b")}"`, hex("a", "b")],
+  ])("leaves a single key as it is: %s", (key, shown) => {
+    expect(only(syscall(key)).description).toContain(` key=${shown} @ web01`);
+  });
+
+  // The collector's own key is matched by name, so each key of the joined text has to be seen.
+  it.each([
+    ["auoms", "payroll"],
+    ["payroll", "auoms"],
+  ])("grades a collector system call with the joined keys %s and %s as watched", (first, second) => {
+    const event = only(
+      `type=AUOMS_SYSCALL audit(1764928800.123:1): SchemaVersion="1" node=db01 syscall=openat success=yes exit=3 pid=10 user=dana uid=1001 comm="cat" exe="/usr/bin/cat" key=${hex(first, second)} proctitle=cat /srv/payroll.csv redactors= containerid=`,
+    );
+    expect(event.description).toContain(` key=${first},${second}`);
+    expect(event.severity).toBe("Low");
   });
 });
 

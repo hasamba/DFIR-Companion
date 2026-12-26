@@ -46,6 +46,7 @@ import {
   calmAuditType,
   collectorCommand,
   decodeAuditHex,
+  decodeAuditKey,
   failedStartTarget,
   foldRunNumbers,
   hasWatchKey,
@@ -232,7 +233,9 @@ function parseFields(body: string): Fields {
       continue;
     }
     if (key in out) continue; // first occurrence wins (kernel duplicates are identical)
-    out[key] = ENCODED_NAMES.has(key) && !/^["']/.test(rawVal) ? decodeAuditHex(rawVal) : unquote(rawVal);
+    const bare = !/^["']/.test(rawVal);
+    if (key === "key" && bare) out[key] = decodeAuditKey(rawVal);
+    else out[key] = ENCODED_NAMES.has(key) && bare ? decodeAuditHex(rawVal) : unquote(rawVal);
   }
   return out;
 }
@@ -340,8 +343,9 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
 
   const exe = (f["exe"] ?? "").trim();
   const comm = (f["comm"] ?? "").trim();
-  // AUOMS resolves the uid to a name in `user=`; prefer it over the numeric uid.
-  const auomsUser = ptype.startsWith("AUOMS_") ? (f["user"] ?? "").trim() : "";
+  // AUOMS resolves the uid to a name in `user=`, in its sudo records too; prefer it over the number.
+  const sudoUser = ptype === "USER_CMD" && !ev.printed && !f["user"]?.startsWith("unknown-uid(");
+  const auomsUser = ptype.startsWith("AUOMS_") || sudoUser ? (f["user"] ?? "").trim() : "";
   const acct = auomsUser && auomsUser !== "unset" ? auomsUser : account(f);
   const node = (f["node"] ?? "").trim();
   const cmdLine = ev.argv.length

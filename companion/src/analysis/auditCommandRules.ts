@@ -29,6 +29,15 @@ export function decodeAuditHex(value: string): string {
   return text.replaceAll("\0", " ").replace(/\s+/g, " ").trim() || value;
 }
 
+/** The keys of a rule that has several: the kernel joins them with byte 0x01 and writes the result as hex. */
+export function decodeAuditKey(value: string): string {
+  if (value.length % 2 !== 0 || !HEX_RE.test(value)) return value;
+  const parts = Buffer.from(value, "hex").toString("utf8").split("\u0001");
+  return parts.length > 1 && parts.every((p) => /^[^\u0000-\u001f\u007f\ufffd]+$/.test(p))
+    ? parts.join(",")
+    : value;
+}
+
 // The last name counts, because the text can hold the name too. One \s: \s+ is slow on a long run of spaces.
 const COMMAND_END = [/^(.*)"(?=\s+redactors=)/s, /^(.*)"(?=\s+containerid=)/s];
 const TITLE_END = [/^(.*)(?=\sredactors=)/s, /^(.*)(?=\scontainerid=)/s];
