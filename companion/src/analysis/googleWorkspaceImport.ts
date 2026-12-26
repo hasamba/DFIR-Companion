@@ -10,6 +10,7 @@ import {
   addIoc,
   oneLine,
   isObject,
+  unwrapSource,
   getCI,
   getPath,
   cleanIp,
@@ -17,6 +18,7 @@ import {
   type SiemEvent,
   type SiemIoc,
 } from "./siemImport.js";
+import { WORKSPACE_PAGE_KIND } from "./importDetectSources.js";
 import { normalizeTimeOrEmpty } from "./undatedTime.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { applySigmaMatches, sigmaMatchesFor, type SigmaGradingSnapshot } from "./sigmaImportGrade.js";
@@ -155,6 +157,17 @@ export function isWorkspaceActivity(rec: Row): boolean {
   const id = getCI(rec, "id");
   if (!isObject(id)) return false;
   return Boolean(getCI(id, "time")) && Boolean(getCI(id, "applicationName"));
+}
+
+/**
+ * The activities of one Reports API result page (#4206); a page with no activities gives none. A record
+ * that is not a page is returned as it is. The activity check comes first: an activity is never opened.
+ */
+export function pageActivities(rec: Row): Row[] {
+  if (isWorkspaceActivity(rec)) return [rec];
+  const items = getCI(rec, "items");
+  if (Array.isArray(items)) return items.map(unwrapSource).filter((r): r is Row => r !== null);
+  return getCI(rec, "kind") === WORKSPACE_PAGE_KIND ? [] : [rec];
 }
 
 function text(value: unknown): string {

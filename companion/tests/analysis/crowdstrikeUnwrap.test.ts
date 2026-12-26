@@ -170,6 +170,33 @@ describe("splitCrowdstrikeFile", () => {
       expect([...s.groups.entries()]).toEqual([["gws", [activity]]]);
     }
   });
+  it("a wrapped Google Workspace API page is split into its activities (#4206)", () => {
+    const activity = (n: number, over: object = {}) => ({
+      kind: "admin#reports#activity",
+      id: { time: "2024-11-12T08:00:00.000Z", uniqueQualifier: `${n}`, applicationName: "login" },
+      events: [{ type: "login", name: "suspicious_login" }],
+      ...over,
+    });
+    const page = (over: object) => ({ kind: "admin#reports#activities", etag: "e", ...over });
+    const wrap = (inner: object) => ({
+      "@timestamp": 1731398400000,
+      "#repo": "3pi_workspace",
+      "@rawstring": JSON.stringify(inner),
+    });
+    const own = activity(4, { items: [activity(9)] }); // an activity, not a page
+    const s = splitCrowdstrikeFile(
+      nd(
+        wrap(page({})),
+        wrap(page({ items: [activity(1), activity(2)] })),
+        wrap(page({ items: [] })),
+        wrap(page({ items: [activity(3)] })),
+        wrap(own),
+      ),
+    );
+    expect(s.wrapped).toBe(5);
+    expect([...s.groups.entries()]).toEqual([["gws", [activity(1), activity(2), activity(3), own]]]);
+    expect(s.places.get("gws")).toEqual([1, 1, 3, 4]);
+  });
   it("drops prototype-polluting and oversized dotted paths", () => {
     const inner = innerRecord({
       "#repo": "x",

@@ -38,16 +38,20 @@ export function isWorkspaceActivityRow(s: Row): boolean {
   return Array.isArray(getCI(s, "events")) || String(getCI(s, "kind") ?? "").includes("reports#activity");
 }
 
+/** The `kind` of one Reports API result page. A page with no activities can leave `items` out (#4206). */
+export const WORKSPACE_PAGE_KIND = "admin#reports#activities";
+
 // ROOT-AWARE ON PURPOSE. The Reports API wraps its rows in `{ items: [...] }`, and `items` is not in
 // CONTAINER_KEYS — widening that list would change how every other format samples. Left unhandled
 // the wrapper reads as an object whose values are arrays, which isVelociraptor claims as an artifact
 // map, so the check looks at the envelope itself as well as the sampled row. The root can also be one
 // activity (a file of one record per line, or a single record, #4200): its own `events` list is taken
-// for a list of records, so the sampled row is an event and only the root shows the activity.
+// for a list of records, so the sampled row is an event and only the root shows the activity. In a file
+// of several API pages the root is the first page, which can be empty: its `kind` alone names it (#4206).
 export function isGoogleWorkspace(s: Row, root: unknown): boolean {
   if (isWorkspaceActivityRow(s)) return true;
   if (!isObject(root)) return false;
-  if (isWorkspaceActivityRow(root)) return true;
+  if (isWorkspaceActivityRow(root) || getCI(root, "kind") === WORKSPACE_PAGE_KIND) return true;
   const items = getCI(root, "items");
   if (!Array.isArray(items)) return false;
   const first = firstObj(items);

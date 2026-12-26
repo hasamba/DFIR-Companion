@@ -16,6 +16,7 @@ import { detectImportKind, type ImportKind } from "./importDetect.js";
 import { readCrowdstrikeRecords, isCrowdstrikeWrapper } from "./crowdstrikeImport.js";
 import { field } from "./crowdstrikeFields.js";
 import { crowdstrikeTimeOf } from "./crowdstrikeTime.js";
+import { pageActivities } from "./googleWorkspaceImport.js";
 
 type Row = Record<string, unknown>;
 
@@ -151,6 +152,7 @@ export function splitCrowdstrikeFile(text: string): CrowdstrikeSplit {
     split.falcon.push(row);
     split.falconIndexes.push(index);
   };
+  let emptyPage: { row: Row; index: number } | undefined;
   for (const [index, rec] of records.entries()) {
     if (!isObj(rec)) continue;
     if (!isCrowdstrikeWrapper(rec)) {
@@ -167,7 +169,16 @@ export function splitCrowdstrikeFile(text: string): CrowdstrikeSplit {
     const kind = detectImportKind("inner.json", JSON.stringify(inner));
     if (kind === "crowdstrike") pushFalcon(inner, index);
     else if (GENERIC.has(kind)) push("siem", fallbackRecord(rec, inner), index);
-    else push(kind, inner, index);
+    else if (kind === "gws") {
+      // The Workspace importer opens an API page into its activities, so open it here: one place in
+      // the upload per activity, and none for an empty page (#4206).
+      const activities = pageActivities(inner);
+      for (const activity of activities) push(kind, activity, index);
+      if (activities.length === 0) emptyPage ??= { row: inner, index };
+    } else push(kind, inner, index);
   }
+  // Nothing but empty pages: send one, so the import still leaves its "no events" note.
+  if (emptyPage && split.falcon.length === 0 && split.groups.size === 0)
+    push("gws", emptyPage.row, emptyPage.index);
   return split;
 }

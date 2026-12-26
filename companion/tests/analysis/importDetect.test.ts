@@ -325,6 +325,19 @@ describe("detectImportKind — JSON formats", () => {
         "siem",
       );
     });
+    it("API pages one after another, whatever the first page holds (#4206)", () => {
+      const page = (...items: unknown[]) => ({ kind: "admin#reports#activities", etag: "e", items });
+      const noItems = { kind: "admin#reports#activities", etag: "e" };
+      const full = [page(rows[0], rows[1]), page(rows[2])];
+      for (const pages of [full, [noItems, ...full], [page(), ...full]]) {
+        expect(detectImportKind("audit.json", pages.map(j).join("\n"))).toBe("gws");
+        expect(detectImportKind("audit.json", pages.map(pretty).join("\n"))).toBe("gws");
+      }
+    });
+    it("another product's pages are still generic (#4206)", () => {
+      const pods = { kind: "PodList", items: [{ metadata: { name: "pod-1" } }] };
+      expect(detectImportKind("pods.json", [pods, pods].map(j).join("\n"))).toBe("siem");
+    });
   });
   it("chainsaw: hunt output with document+rule", () => {
     expect(

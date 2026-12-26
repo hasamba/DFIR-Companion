@@ -299,3 +299,38 @@ describe("one Google Workspace record in an export (#4200)", () => {
     expect(rows[0].canonical?.evidence.sourceArtifactHash).toBe(sourceArtifactHash(text));
   });
 });
+
+describe("whole Google Workspace API pages in an export (#4206)", () => {
+  const activity = (i: number) =>
+    gwsLoginFailure(i, {
+      id: { time: at(i), uniqueQualifier: `${i}`, applicationName: "login", customerId: "C0test" },
+      actor: { email: `user${i}@example.test`, profileId: `${i}` },
+      events: [{ type: "login", name: "suspicious_login" }],
+    });
+  const page = (over: Row): Row => ({ kind: "admin#reports#activities", etag: "e", ...over });
+
+  it("each activity cites the export row that holds its page", async () => {
+    const h = await logLedgerApp();
+    const records = [
+      wrap(0, "3pi_workspace", page({})),
+      wrap(1, "3pi_workspace", page({ items: [activity(10), activity(11)] })),
+      wrap(2, "3pi_okta", okta(2)),
+      wrap(3, "3pi_workspace", page({ items: [activity(30)] })),
+    ];
+    await importLog(h, ndjson(records), "mixed.ndjson");
+    const rows = (await allEvents(h)).filter((e) => e.sources?.includes("Google Workspace"));
+    const cited = rows.map((e) => [minuteOf(e), pointers(e).map((p) => p.locator)]);
+    expect(cited.sort((a, b) => Number(a[0]) - Number(b[0]))).toEqual([
+      [10, ["record:1/event:0"]],
+      [11, ["record:1/event:0"]],
+      [30, ["record:3/event:0"]],
+    ]);
+  });
+
+  it("an export that holds only an empty page adds nothing", async () => {
+    const h = await logLedgerApp();
+    const note = await importLog(h, ndjson([wrap(0, "3pi_workspace", page({}))]), "empty.ndjson");
+    expect(note).toContain("no events");
+    expect(await allEvents(h)).toHaveLength(0);
+  });
+});
