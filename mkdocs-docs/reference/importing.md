@@ -3953,6 +3953,16 @@ address or failed, and when the completion itself failed. Repeated routine insta
 together: one row for the starts and one row for the completions. A failed completion is never
 replaced by a start row in the AI prompt.
 
+**Azure Key Vault: secret reads and refused calls.** A Key Vault record says *Success* even when
+the service refused the call; only its HTTP result shows the refusal. The row reads that result. A
+403 says *read attempt refused (403)* with the first line of the service's own reason, and another
+error says *not completed* with its code (for example 404). Both are stored as failed and are
+counted apart from allowed calls to the same secret. The refusal alone does not raise the grade: a
+secret read by an application or a managed identity is Medium only when its address or client
+program is not usual for that identity in the same upload, and Low otherwise. A refused call never
+makes an address or a client usual. Rows imported before this change keep their old text. To correct
+them, undo that import and import the file again, or use a new case.
+
 **Azure Activity: caller names.** The Activity Log names a service principal (an application) by
 its id, a long GUID. When an Entra sign-in export or an Entra directory-audit export in the same
 case names that id, the Azure row shows the name in parentheses after the id:

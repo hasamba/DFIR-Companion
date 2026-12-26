@@ -11,8 +11,14 @@
 // managed identity token replayed from an outside host, or a script on the VM reading secrets with a
 // tool the application never used. The address is compared by network (/24, IPv6 /64): Azure's own
 // services call from a pool of neighbouring addresses.
+//
+// The outcome (#4151): a call the service refused still says `ResultType: Success`; only the HTTP
+// result says 403. keyVaultFailure reads it once, for the wording, the stored outcome and the fold
+// key, and a refused call is never history (azureUploadHistory.ts).
 
 import { addressNetwork } from "./azureCallerNetwork.js";
+import { show } from "./gcpIdentity.js";
+import { azureHttpStatus } from "./loggingChangeCloud.js";
 import { getCI, getPath, str } from "./siemFieldPick.js";
 import type { SourceHistory, SourceSighting } from "./azureSourceHistory.js";
 
@@ -94,6 +100,37 @@ export function keyVaultFacts(rec: Row, op: string, resource: string): KeyVaultF
 
 export { addressNetwork };
 
+/** The fields a Key Vault record states its HTTP result in, in the order they are read. */
+const HTTP_CODE_KEYS = ["httpStatusCode_d", "httpStatusCode", "properties.httpStatusCode"];
+const SIGNATURE_KEYS = ["resultSignature", "ResultSignature"];
+export const KEY_VAULT_RESULT_KEYS = [...HTTP_CODE_KEYS, ...SIGNATURE_KEYS];
+
+export interface KeyVaultFailure {
+  code: number;
+  /** 403: the service knew the caller and said no. */
+  refused: boolean;
+  /** What the row says happened, without the reason: "read attempt refused (403)". */
+  label: string;
+  /** The service's own reason: the first line of its description, else its signature; may be "". */
+  reason: string;
+}
+
+/** The HTTP failure one Key Vault record states; null when it succeeded or states no HTTP result. */
+export function keyVaultFailure(rec: Row, op: string): KeyVaultFailure | null {
+  const signature = pick(rec, SIGNATURE_KEYS);
+  const code = azureHttpStatus(pick(rec, HTTP_CODE_KEYS)) ?? azureHttpStatus(signature);
+  if (code === null || code < 400) return null;
+  const refused = code === 403;
+  const attempt = SECRET_READ_RE.test(op) ? "read attempt" : "attempt";
+  const firstLine = pick(rec, ["resultDescription", "ResultDescription"]).split(/[\r\n]/)[0];
+  return {
+    code,
+    refused,
+    label: `${attempt} ${refused ? "refused" : "not completed"} (${code})`,
+    reason: (firstLine.trim() || signature).replace(/[.\s]+$/, ""),
+  };
+}
+
 const ADDRESS = "kv-address";
 const CLIENT = "kv-client";
 
@@ -133,10 +170,34 @@ export function keyVaultReadNovelty(
 }
 
 /** The row's wording for a graded read. */
-export function keyVaultNoveltyWords(n: KeyVaultNovelty, ip: string, client: string): string {
+function noveltyWords(n: KeyVaultNovelty, ip: string, client: string): string {
   const parts = [
     n.newAddress ? `${ip || "this address"} is not a usual address for this identity in this upload` : "",
     n.newClient ? `client ${client} is new for this identity in this upload` : "",
   ].filter(Boolean);
   return ` — ${parts.join("; ")}`;
+}
+
+/** The longest service reason shown: older access-policy texts start with about 200 characters of ids. */
+const REASON_MAX = 300;
+const REASON_MIN = 40;
+
+/**
+ * What follows the target on a Key Vault row: the failure with the service's reason, then why the
+ * read is unusual. `room` is the space left in the description; a long reason gives way first, so
+ * the words that explain a Medium are not clipped.
+ */
+export function keyVaultWords(
+  room: number,
+  failure: KeyVaultFailure | null,
+  novelty: KeyVaultNovelty | null,
+  ip: string,
+  client: string,
+): string {
+  const unusual = novelty ? noveltyWords(novelty, ip, client) : "";
+  if (!failure) return unusual;
+  const label = ` — ${failure.label}`;
+  const left = room - label.length - ": ".length - unusual.length;
+  const reason = show(failure.reason, Math.max(REASON_MIN, Math.min(REASON_MAX, left)));
+  return `${label}${reason ? `: ${reason}` : ""}${unusual}`;
 }

@@ -34,7 +34,7 @@ import {
   createAzureUploadHistory,
   type AzureUploadHistory,
 } from "./azureUploadHistory.js";
-import { keyVaultFacts, keyVaultNoveltyWords, keyVaultReadNovelty } from "./azureKeyVaultRead.js";
+import { keyVaultFacts, keyVaultFailure, keyVaultReadNovelty, keyVaultWords } from "./azureKeyVaultRead.js";
 import { gcpComputeLifecycles, GCP_COMPUTE_MAX } from "./gcpCompute.js";
 import { classifyAzureFailure, decodeAzureLogging } from "./loggingChangeCloud.js";
 import { renderLoggingDescription } from "./loggingChange.js";
@@ -324,13 +324,16 @@ function mapAzure(
     "resultSignature",
     "ResultSignature",
   ]);
-  const failed = /fail/i.test(status);
+  // A refused Key Vault call says so only in its HTTP result (#4151), and is not raised for it.
+  const kvFailure = vault && keyVaultFailure(rec, op);
+  const statusFailed = !kvFailure && /fail/i.test(status);
+  const failed = statusFailed || !!kvFailure;
   const azureFailure = failed ? classifyAzureFailure(subStatus) : null;
 
   const def = matchRule(AZURE_RULES, op);
   let severity: Severity = def?.severity ?? "Low";
   const mitre = [...(def?.mitre ?? [])];
-  if (failed) severity = worst(severity, "Medium");
+  if (statusFailed) severity = worst(severity, "Medium");
   if (ip) addIoc(sink, "ip", ip);
   // #3707/#3827: an extension write from an IP that is not this caller's usual one is Medium.
   const extWrite = AZURE_VM_EXTENSION_WRITE_RE.test(op);
@@ -389,8 +392,8 @@ function mapAzure(
   else if (vault) description += ` on vault ${vault.vault}${vault.secret ? `, secret ${vault.secret}` : ""}`;
   else if (shortRes && !logging) description += ` on ${shortRes}`;
   if (ext) description += ext.words;
-  if (kvNovel && vault) description += keyVaultNoveltyWords(kvNovel, ip, vault.client);
-  if (failed) description += ` [${status}]`;
+  if (vault) description += keyVaultWords(600 - description.length, kvFailure, kvNovel, ip, vault.client);
+  if (statusFailed) description += ` [${status}]`;
   // A logging row goes through the logging renderer: every slot neutralised, the qualifiers reserved.
   description = logging
     ? renderLoggingDescription(description, "", logging)
@@ -423,7 +426,7 @@ function mapAzure(
     // it, listings of DIFFERENT storage accounts by the same caller/IP collapse into one row, and
     // the key→read correlator can only ever see the first account.
     aggKey: boundedAggKey(
-      `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}${script ? `|${script.key}` : ""}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${ext ? `|ext:${resource}|${ext.keyPart}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}` : ""}`.toLowerCase(),
+      `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}${script ? `|${script.key}` : ""}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${ext ? `|ext:${resource}|${ext.keyPart}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}${kvFailure ? `|http:${kvFailure.code}` : ""}` : ""}`.toLowerCase(),
     ),
     sources: ["Azure Activity"],
     ...(exec ? { azureCall: azureCallOf({ operation: op, resource, caller, correlationId, status }) } : {}),
@@ -507,6 +510,7 @@ function mapAzure(
               observed,
               normalized: normalizeTimeOrEmpty(observed),
               failed,
+              keyVault: !!vault,
               index: recordIndex,
               recordId,
             }),

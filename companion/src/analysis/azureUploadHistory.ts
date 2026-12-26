@@ -7,7 +7,7 @@ import { getCI, getPath, str } from "./siemFieldPick.js";
 import { cleanIp, normalizeTime } from "./siemImport.js";
 import { callerHistory, type AzureCallSighting, type CallerHistory } from "./azureVmExtension.js";
 import { createSourceHistory, type SourceHistory, type SourceSighting } from "./azureSourceHistory.js";
-import { keyVaultFacts, keyVaultSightings } from "./azureKeyVaultRead.js";
+import { keyVaultFacts, keyVaultFailure, keyVaultSightings } from "./azureKeyVaultRead.js";
 
 type Row = Record<string, unknown>;
 
@@ -77,7 +77,9 @@ export function createAzureUploadHistory(records: Iterable<Row> = []): AzureUplo
     if (!pick(rec, CALLER_KEYS) && !KEY_VAULT_RE.test(pick(rec, AZURE_RESOURCE_KEYS))) return;
     const s = azureSighting(rec);
     callers.add(s);
-    for (const k of azureKeyVaultSightings(rec, s)) keyVault.add(k);
+    // A refused call must not make its address or client usual (#4151); it is still judged itself.
+    const sightings = azureKeyVaultSightings(rec, s);
+    if (sightings.length > 0 && !keyVaultFailure(rec, s.op)?.refused) sightings.forEach(keyVault.add);
   };
   for (const rec of records) add(rec);
   return { callers, keyVault, add };
