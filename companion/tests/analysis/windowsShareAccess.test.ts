@@ -9,6 +9,7 @@ import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { applyToForensicEvent, runTagger } from "../../src/analysis/tagger.js";
 import { compileText } from "../../src/analysis/taggerStore.js";
 import { parseVelociraptorJson } from "../../src/analysis/velociraptorImport.js";
+import { refusedShareLabel } from "../../src/analysis/windowsShareAccess.js";
 
 // #4152: Security 5140 / 5145 have one event id for an allowed and a refused share access. Only the audit
 // mark tells them apart, so a refusal read as an access. Synthetic host, account, share and addresses.
@@ -209,5 +210,24 @@ describe("a refusal keeps every grade an access has (#4152)", () => {
   it("a refusal from an address labelled attacker still matches the label", () => {
     const event = stored(parse(record(5140, { Keywords: FAILURE }))[0]);
     expect(matchAttackerAddress(event, new Set([SOURCE]))).toMatchObject({ address: SOURCE });
+  });
+});
+
+describe("refusedShareLabel, for imports that print a tool's own rule title (#4174)", () => {
+  it.each([
+    [5140, "Network share access refused"],
+    [5145, "Network share access check denied"],
+  ])("%i with the failure mark gives the label, and only then", (eid, label) => {
+    expect(refusedShareLabel("Security", eid, { Keywords: FAILURE })).toBe(label);
+    expect(refusedShareLabel("Security", eid, { event: { outcome: "failure" } })).toBe(label);
+    expect(refusedShareLabel("Security", eid, { Keywords: SUCCESS })).toBe("");
+    expect(refusedShareLabel("Security", eid, {})).toBe("");
+  });
+
+  it("gives nothing for another event, another log or no event id", () => {
+    expect(refusedShareLabel("Security", 4663, { Keywords: FAILURE })).toBe("");
+    expect(refusedShareLabel("Security", 4625, { Keywords: FAILURE })).toBe("");
+    expect(refusedShareLabel("Application", 5145, { Keywords: FAILURE })).toBe("");
+    expect(refusedShareLabel("Security", Number.NaN, { Keywords: FAILURE })).toBe("");
   });
 });

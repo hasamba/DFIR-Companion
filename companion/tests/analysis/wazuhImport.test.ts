@@ -214,3 +214,14 @@ describe("parseWazuhAlerts — aggregation and hostname", () => {
     expect(r.groups).toBe(1);
   });
 });
+
+// #4174: no change was needed here. Wazuh's stock rules already tell a refused access apart.
+describe("parseWazuhAlerts — a refused Windows share access (#4174)", () => {
+  it("keeps Wazuh's own words for the audit failure", () => {
+    const refused = alert({
+      rule: { level: 5, description: "Windows audit failure event", id: "60104" },
+      data: { win: { system: { eventID: "5140", channel: "Security", severityValue: "AUDIT_FAILURE" } } },
+    });
+    expect(parseWazuhAlerts(j(refused)).events[0].description).toContain("Windows audit failure event");
+  });
+});

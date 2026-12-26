@@ -666,3 +666,76 @@ describe("Hayabusa rows Velociraptor wrote, dropped in by hand", () => {
     expect(e?.description.startsWith("Velociraptor Hayabusa: ")).toBe(true);
   });
 });
+
+// #4174: Hayabusa prints the rule title for a refused share access and an allowed one alike. Rows that
+// Velociraptor wrote carry the whole Windows record, whose Keywords mask tells the two apart.
+describe("a refused share access in Hayabusa rows Velociraptor wrote (#4174)", () => {
+  const FAILURE = "9227875636482146304"; // raw JSON numbers, as Velociraptor writes the mask
+  const SUCCESS = "9232379236109516800";
+  const HOST = "HOST-A.example.com";
+
+  const wrapped = (eid: number, mark: string, recordId: number): string =>
+    JSON.stringify({
+      Timestamp: "2099-01-02T03:04:05Z",
+      Computer: HOST,
+      Channel: "Security",
+      EID: eid,
+      Level: "low",
+      Title: "Access To ADMIN$ Network Share",
+      RecordID: recordId,
+      Details: "SrcUser: alice ¦ ShareName: \\\\*\\ADMIN$ ¦ SrcIP: 192.0.2.10",
+      _Event: {
+        System: {
+          EventID: { Value: eid },
+          Channel: "Security",
+          Computer: HOST,
+          EventRecordID: recordId,
+          Keywords: "@mark@",
+          TimeCreated: { SystemTime: 4070991845 },
+        },
+        EventData: { SubjectUserName: "alice", ShareName: "\\\\*\\ADMIN$", IpAddress: "192.0.2.10" },
+      },
+      _Source: "Windows.Hayabusa.Rules",
+    }).replace('"@mark@"', mark);
+  const parse = (...rows: string[]) => parseHayabusaTimeline(`[${rows.join(",")}]`).events;
+
+  it.each([
+    [5140, "Network share access refused"],
+    [5145, "Network share access check denied"],
+  ])("%i: a refusal says so and is not counted with an allowed access", (eid, label) => {
+    const events = parse(wrapped(eid, FAILURE, 1), wrapped(eid, SUCCESS, 2));
+    const title = `Velociraptor Hayabusa: Access To ADMIN$ Network Share (EID ${eid} Security)`;
+    expect(events).toHaveLength(2);
+    expect(events.filter((e) => e.description.startsWith(`${title} [${label}] — `))).toHaveLength(1);
+    expect(events.filter((e) => e.description.startsWith(`${title} — `))).toHaveLength(1);
+    expect(events.map((e) => e.severity)).toEqual(["Low", "Low"]);
+  });
+
+  it("two refusals are one counted row", () => {
+    const events = parse(wrapped(5140, FAILURE, 1), wrapped(5140, FAILURE, 2));
+    expect(events.map((e) => e.count)).toEqual([2]);
+  });
+
+  it("reads the mark of a share record only", () => {
+    const [event] = parse(wrapped(4663, FAILURE, 1));
+    expect(event.description).toContain("(EID 4663 Security) — ");
+  });
+
+  it("a plain Hayabusa timeline has no mark, so its text does not change", () => {
+    const text = csvTimeline([
+      [
+        "2099-01-02 03:04:05.000 +00:00",
+        HOST,
+        "Sec",
+        "5140",
+        "low",
+        "Access To ADMIN$ Network Share",
+        "SrcUser: alice ¦ SrcIP: 192.0.2.10",
+        "",
+      ],
+    ]);
+    expect(parseHayabusaTimeline(text).events[0].description).toBe(
+      `Hayabusa: Access To ADMIN$ Network Share (EID 5140 Sec) — SrcUser=alice SrcIP=192.0.2.10 @ ${HOST}`,
+    );
+  });
+});

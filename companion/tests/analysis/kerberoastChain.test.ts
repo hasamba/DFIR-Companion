@@ -9,6 +9,7 @@ import {
   ACCOUNTS_MAX,
 } from "../../src/analysis/kerberoastChain.js";
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { kerberoastChainSection } from "../../src/reports/kerberoastChainSection.js";
 
 // #930 item 6: a ticket request names a service account; a later row where that exact account
 // acts is a use; the baseline is what the case holds before the request; nothing says "cracked".
@@ -473,19 +474,33 @@ describe("kerberoastChain — stages over exact identity", () => {
       ["u2", "available", true],
     ]);
   });
-  it("#4152: a refused share access after the request is still a use, and no failed logon", () => {
-    const refused = ev({
-      id: "u1",
-      timestamp: at(12),
-      asset: "FS01",
-      ...canon({
-        event: { category: "network", type: "share-access", outcome: "failed" },
-        actor: { kind: "account", name: "CORP\\svc_sql", domain: "CORP" },
-      }),
-    });
-    const a = kerberoastChain(stateOf([tgs("svc_sql", at(10), { id: "t1" }), refused]), NOW).accounts[0];
-    expect(a.uses.map((u) => [u.eventId, u.kind])).toEqual([["u1", "share-access"]]);
+  it("#4152, #4174: a refused share access after the request is still a use, marked refused, and no failed logon", () => {
+    const share = (id: string, outcome: string) =>
+      ev({
+        id,
+        timestamp: at(12),
+        asset: "FS01",
+        ...canon({
+          event: { category: "network", type: "share-access", outcome },
+          actor: { kind: "account", name: "CORP\\svc_sql", domain: "CORP" },
+        }),
+      });
+    const state = stateOf([
+      tgs("svc_sql", at(10), { id: "t1" }),
+      share("u1", "failed"),
+      share("u2", "success"),
+    ]);
+    const a = kerberoastChain(state, NOW).accounts[0];
+    expect(a.uses.map((u) => [u.eventId, u.kind, u.refused])).toEqual([
+      ["u1", "share-access", true],
+      ["u2", "share-access", undefined],
+    ]);
+    expect(a.uses[1]).not.toHaveProperty("refused");
     expect(a.failedLogonsAfter).toBe(0);
+    const lines: string[] = [];
+    kerberoastChainSection(state, lines);
+    expect(lines.find((l) => l.startsWith("| u1 |"))).toContain("| share-access (refused) |");
+    expect(lines.find((l) => l.startsWith("| u2 |"))).toContain("| share-access |");
   });
   it("Codex code round 1: identity is checked before the quota — thousands of OTHER\\svc_sql rows never hide the CORP\\svc_sql use; account cap applied before analysis", () => {
     const noise = Array.from({ length: USE_ROWS_PER_ACCOUNT_MAX + 5 }, (_, i) =>

@@ -2114,7 +2114,8 @@ service install or a share access where the *exact* account acts is a use of the
 short name must match and the realm must be compatible on both sides (the DC's domain, from its
 FQDN, against the row's domain — `CORP` matches `corp.local`). A bare name is a *candidate* that
 advances nothing; a different realm is another account. The SID, when the row carries one, is
-shown.
+shown. A share access that Windows refused is still a use, because the account signed in and tried
+the share; its kind reads *share-access (refused)*.
 
 **Stages, per service account:** *ticket requested* → *account used after* (a use after the
 earliest RC4 request) → *first-seen-host use* (a use on a host the account was not seen on

@@ -175,3 +175,88 @@ describe("parseSecurityOnion — IOC provenance", () => {
     expect(iocA?.sourceAggKeys).not.toEqual(iocB?.sourceAggKeys);
   });
 });
+
+// #4174: Security Onion prints the rule title for a refused share access and an allowed one alike. A
+// Sigma alert holds the matched Windows record under `event_data`; a Hunt row is that record itself.
+describe("a refused Windows share access in Security Onion (#4174)", () => {
+  const REFUSED = "Network share access refused";
+  const parse = (...rows: object[]) => parseSecurityOnion(JSON.stringify(rows)).events;
+  const alert = (over: Record<string, unknown>) => ({
+    _Source: "Security Onion Alerts",
+    "@timestamp": "2099-01-02T03:04:05Z",
+    "event.module": "sigma",
+    "event.severity_label": "high",
+    "rule.name": "SMB Create Remote File Admin Share",
+    ...over,
+  });
+  const matched = (outcome: string, keyword: string, code = "5140") => ({
+    "event_data.event.code": code,
+    "event_data.event.outcome": outcome,
+    "event_data.winlog.channel": "Security",
+    "event_data.winlog.keywords": [keyword],
+  });
+  const title = "SMB Create Remote File Admin Share [sigma]";
+
+  it("a refused and an allowed Sigma alert are two rows, both still High", () => {
+    const events = parse(
+      alert(matched("failure", "Audit Failure")),
+      alert(matched("success", "Audit Success")),
+    );
+    expect(events.map((e) => e.description).sort()).toEqual([
+      `Security Onion alert: ${title}`,
+      `Security Onion alert: [${REFUSED}] ${title}`,
+    ]);
+    expect(events.map((e) => e.severity)).toEqual(["High", "High"]);
+  });
+
+  it("two refused alerts are one counted row", () => {
+    const row = alert(matched("failure", "Audit Failure"));
+    expect(parse(row, row).map((e) => e.count)).toEqual([2]);
+  });
+
+  it.each([
+    [
+      "the keyword alone",
+      { "event_data.event.code": "5145", "event_data.winlog.keywords": ["Audit Failure"] },
+    ],
+    ["the outcome alone", { "event_data.event.code": "5145", "event_data.event.outcome": "failure" }],
+    [
+      "a nested record",
+      { event_data: { event: { code: "5145", outcome: "failure" }, winlog: { channel: "Security" } } },
+    ],
+  ])("reads the mark from %s", (_name, fields) => {
+    expect(parse(alert(fields))[0].description).toBe(
+      `Security Onion alert: [Network share access check denied] ${title}`,
+    );
+  });
+
+  it("an alert's own outcome is not taken for the matched record's", () => {
+    const [event] = parse(alert({ "event_data.event.code": "5140", "event.outcome": "failure" }));
+    expect(event.description).toBe(`Security Onion alert: ${title}`);
+  });
+
+  it("another Windows event with a failure mark keeps its text", () => {
+    const [event] = parse(alert(matched("failure", "Audit Failure", "4663")));
+    expect(event.description).toBe(`Security Onion alert: ${title}`);
+  });
+
+  it("a Hunt row whose title is a very long Windows message still says refused", () => {
+    const hunt = (outcome: string) => ({
+      _Source: "Security Onion Hunt",
+      "@timestamp": "2099-01-02T03:04:05Z",
+      message: `A network share object was accessed. ${"Share Information ".repeat(50)}`,
+      "event.code": "5140",
+      "event.outcome": outcome,
+      "winlog.channel": "Security",
+    });
+    const events = parse(hunt("failure"), hunt("success"));
+    expect(events).toHaveLength(2);
+    expect(events.filter((e) => e.description.includes(`[${REFUSED}]`))).toHaveLength(1);
+  });
+
+  it("a Suricata alert keeps its exact text", () => {
+    expect(parse(soAlert())[0].description).toBe(
+      "Security Onion alert: ET MALWARE Agent Tesla CnC Exfil via TCP [suricata] - 10.0.0.5:51000 → 203.0.113.9:443",
+    );
+  });
+});

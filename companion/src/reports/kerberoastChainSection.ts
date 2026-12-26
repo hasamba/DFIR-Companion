@@ -69,7 +69,7 @@ function useRow(u: AccountUse): string {
   const same = u.sameObservedAddress
     ? `${u.sameObservedAddress.useAddress} (this host) and ${u.sameObservedAddress.requestAddress} (seen by ${u.sameObservedAddress.requestObserver}, request ${u.sameObservedAddress.requestEventId}) both read ${u.sameObservedAddress.normalised} — a shared address may be NAT / VPN / VDI`
     : "—";
-  return `| ${cellMd(u.eventId)} | ${cellMd(u.at)} | ${cellMd(u.host)} | ${u.kind}${u.logonType !== undefined ? ` (type ${u.logonType})` : ""} | ${cellMd(u.account)}${u.sid ? ` [${cellMd(u.sid)}]` : ""}${u.realmState === "not-established" ? " (candidate: realm not established)" : ""}${u.initiator ? ` by ${cellMd(u.initiator)}` : ""} | ${u.placement} | ${u.hostBaseline} | ${u.firstSeenHost ? "yes" : "no"} | ${cellMd(same)} | ${cellMd(u.detail ?? "")} |`;
+  return `| ${cellMd(u.eventId)} | ${cellMd(u.at)} | ${cellMd(u.host)} | ${u.kind}${u.refused ? " (refused)" : ""}${u.logonType !== undefined ? ` (type ${u.logonType})` : ""} | ${cellMd(u.account)}${u.sid ? ` [${cellMd(u.sid)}]` : ""}${u.realmState === "not-established" ? " (candidate: realm not established)" : ""}${u.initiator ? ` by ${cellMd(u.initiator)}` : ""} | ${u.placement} | ${u.hostBaseline} | ${u.firstSeenHost ? "yes" : "no"} | ${cellMd(same)} | ${cellMd(u.detail ?? "")} |`;
 }
 
 function leads(tool: ReturnType<typeof kerberoastChain>["toolLeads"], gaps: string[], lines: string[]): void {

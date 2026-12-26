@@ -54,3 +54,13 @@ export function windowsEventDef(channel: string, eid: number, rec: Row): WinEven
   const outcome = auditOutcome(rec);
   return outcome ? { ...def, label: labels[outcome] ?? def.label, outcome } : def;
 }
+
+/**
+ * The label of a share record Windows refused, else "" (#4174). For an import that prints a detection
+ * tool's own rule title, which reads the same for a refused access and an allowed one.
+ */
+export function refusedShareLabel(channel: string, eid: number, rec: Row): string {
+  if (!SHARE_LABELS[eid]) return "";
+  const def = windowsEventDef(channel, eid, rec);
+  return def?.outcome === "failed" ? def.label : "";
+}

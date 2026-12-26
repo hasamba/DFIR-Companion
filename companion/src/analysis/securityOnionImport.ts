@@ -38,6 +38,7 @@ import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { securityOnionRecordIdentity } from "./siemRecordIdentity.js";
+import { refusedShareLabel } from "./windowsShareAccess.js";
 
 type Row = Record<string, unknown>;
 
@@ -191,6 +192,16 @@ function pickHost(row: Row, onKey?: (key: string) => void): string {
   return firstOf(row, HOST_KEYS, onKey);
 }
 
+// The refusal a Windows share record states about itself (#4174). A Sigma alert holds the matched record
+// under `event_data`; a Hunt row is the record. Every field comes from the one record that has the id.
+function refusedShare(row: Row): string {
+  const prefix = fstr(row, "event_data.event.code") ? "event_data." : "";
+  return refusedShareLabel(fstr(row, `${prefix}winlog.channel`), Number(fstr(row, `${prefix}event.code`)), {
+    Keywords: field(row, `${prefix}winlog.keywords`),
+    event: { outcome: field(row, `${prefix}event.outcome`) },
+  });
+}
+
 function mapSecurityOnionRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorder): MappedEvent {
   const ruleName = firstOf(row, ["rule.name", "signal.rule.name", "message", "event.action"], (k) =>
     debug?.field("rule", k),
@@ -223,7 +234,9 @@ function mapSecurityOnionRow(row: Row, sink: Map<string, SiemIoc>, debug?: Impor
   addHash(sink, md5);
   addFile(sink, fstr(row, "file.name") || fstr(row, "file.path"));
 
-  let description = `Security Onion alert: ${ruleName || "event"}`;
+  // Before the title: a Hunt row's title is the whole Windows message, and both cuts below would lose it.
+  const refused = refusedShare(row);
+  let description = `Security Onion alert: ${refused ? `[${refused}] ` : ""}${ruleName || "event"}`;
   if (moduleName) description += ` [${moduleName}]`;
   else if (category) description += ` [${category}]`;
   if (src && dst) description += ` - ${src}${sp ? `:${sp}` : ""} → ${dst}${dp ? `:${dp}` : ""}`;
@@ -238,10 +251,11 @@ function mapSecurityOnionRow(row: Row, sink: Map<string, SiemIoc>, debug?: Impor
     description,
     severity,
     mitre: soMitre(row),
-    aggKey: `securityonion|${(ruleName || moduleName || "event").toLowerCase()}|${src}|${dst}|${dp}`.slice(
-      0,
-      400,
-    ),
+    aggKey:
+      `securityonion|${refused ? "refused|" : ""}${(ruleName || moduleName || "event").toLowerCase()}|${src}|${dst}|${dp}`.slice(
+        0,
+        400,
+      ),
     sources: ["Security Onion"],
     ...(host ? { asset: host } : {}),
     ...(src ? { srcIp: src } : {}),

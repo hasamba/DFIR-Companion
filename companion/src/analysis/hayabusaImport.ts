@@ -73,6 +73,8 @@ import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier, type LineIdentifier } from "./logRecordIdentity.js";
 import { evtxDetectionIdentity } from "./siemRecordIdentity.js";
+import { winRowToFlat } from "./veloWinRow.js";
+import { refusedShareLabel } from "./windowsShareAccess.js";
 
 type Row = Record<string, unknown>;
 
@@ -225,6 +227,14 @@ const DST_IP_KEYS = ["TgtIP", "DstIP", "DestinationIp"];
 const DST_PORT_KEYS = ["TgtPort", "DstPort", "DestinationPort"];
 const PROTO_KEYS = ["Proto", "Protocol"];
 
+// The refusal a share record states about itself (#4174). Only a row Velociraptor wrote carries the
+// Windows record under `_Event`; a plain Hayabusa timeline has no audit mark, so it stays neutral.
+function refusedShare(rec: Row, eid: string): string {
+  if (eid !== "5140" && eid !== "5145") return "";
+  const win = winRowToFlat(rec)?.rec;
+  return win ? refusedShareLabel(str(win.channel), Number(win.event_id), win) : "";
+}
+
 // Map one Hayabusa record (already field-merged: top-level fields + the parsed details map)
 // to a forensic event, pulling IOCs into the sink. Verdict-first; null only if there is no
 // usable rule/title at all.
@@ -299,6 +309,8 @@ function mapRecord(
   // the dashboard's title/details boundary, leaving just "PUA" as the title.
   let description = `${origin}: ${ruleTitle ? titleSafe(ruleTitle) : `Event ${eid}`}`;
   if (eid || channel) description += ` (EID ${eid || "?"}${channel ? ` ${channel}` : ""})`;
+  const refused = refusedShare(rec, eid);
+  if (refused) description += ` [${refused}]`;
   if (subject) description += ` — ${subject}`;
   if (host) description += ` @ ${host}`;
   description = withFormerHostSuffix(description.slice(0, 600), rh.formerName);
@@ -328,7 +340,7 @@ function mapRecord(
   // on the first (#1905). The host sits before the unbounded subject, and the bound keeps a digest
   // of the full key, so a long subject can never push the host or a later difference out of it.
   const aggKey = boundedAggKey(
-    `${foldVolatileIds(`hayabusa|${(ruleTitle || eid).toLowerCase()}|${channel.toLowerCase()}|${eid}`)}|${host.toLowerCase()}${proc}${peer}|${foldVolatileIds(subject)}`,
+    `${foldVolatileIds(`hayabusa|${(ruleTitle || eid).toLowerCase()}|${channel.toLowerCase()}|${eid}`)}|${host.toLowerCase()}${proc}${peer}${refused ? "|refused" : ""}|${foldVolatileIds(subject)}`,
   );
 
   // A write of a file or the start of a process says so on its envelope (#1557), so correlate keeps a
