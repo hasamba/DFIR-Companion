@@ -261,6 +261,24 @@ describe("readEntraAuditRecord — UAL shape", () => {
     })!;
     expect(r.initiator).toMatchObject({ kind: "app", id: SP, name: "Sync" });
   });
+  it("a UAL application actor takes its app id from the bare GUID and its object id from the prefixed pair", () => {
+    const APP = "5e0a6f4d-4444-4ddd-8eee-000000000004";
+    const r = readEntraAuditRecord({
+      Workload: "AzureActiveDirectory",
+      RecordType: 8,
+      Operation: "Add service principal.",
+      ResultStatus: "Success",
+      Actor: [
+        { ID: "Sync", Type: 1 },
+        { ID: APP, Type: 3 },
+        { ID: `ServicePrincipal_${SP}`, Type: 2 },
+        { ID: "ServicePrincipal", Type: 2 },
+      ],
+      Target: [],
+      ModifiedProperties: [],
+    })!;
+    expect(r.initiator).toMatchObject({ kind: "app", id: SP, appId: APP, name: "Sync" });
+  });
   // #2484: real UAL exports carry a `NotAgentic` flag pair inside a Target identity. It is a flag
   // word, not an identifier, so it must never become the target's name.
   const ualTargets = (Target: unknown[]) =>
