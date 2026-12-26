@@ -109,6 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Passwords piped to su or given in a here-document are masked** — also in shortened Falco, sysdig and persistence rows (closes #4286)
 - **Azure script lines and ssh port checks** — commands on later lines of a script are graded, and port checks over `ssh` are no longer remote shells (closes #4289)
 - **Here-document passwords in collected shell history** — `chpasswd` passwords in Velociraptor and osquery shell history are hidden from the AI in new imports (closes #4290)
+- **Lone private key lines masked** — a line of a private key that is promoted alone from the super-timeline no longer reaches the AI (closes #4291)
 
 ## [0.51.0] - 2026-12-25
 
