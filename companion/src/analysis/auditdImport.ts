@@ -41,12 +41,14 @@ import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { auditdEventIdentity } from "./siemRecordIdentity.js";
-import { boundedAggKey } from "./aggKey.js";
+import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import {
   calmAuditType,
   collectorCommand,
   decodeAuditHex,
+  failedStartTarget,
   foldRunNumbers,
+  hasWatchKey,
   isCronHousekeeping,
   PERSISTENCE_COMMAND_RE,
   type AuditTypeDef,
@@ -391,7 +393,7 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
     if (!mitre.includes("T1110")) mitre.push("T1110");
   }
   // A watched-rule hit (admin assigned an audit key) on an otherwise-context event is worth a floor.
-  if (key && key !== "(null)" && (CONTEXT_TYPES.has(ptype) || ptype === "SYSCALL")) {
+  if (hasWatchKey(ptype, key) && (CONTEXT_TYPES.has(ptype) || ptype === "AUOMS_SYSCALL")) {
     severity = worst(severity, "Low");
   }
   // Suspicious command line → bump + MITRE.
@@ -442,6 +444,8 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
   if (acct) description += ` — acct=${acct}`;
   if (cmdLine) description += ` | cmd=${oneLine(cmdLine).slice(0, 200)}`;
   else if (exe) description += ` | exe=${exe}`;
+  const target = failedStartTarget(f, ev.argv, ev.pathNames[0]);
+  if (target) description += ` | target=${boundedTextTo(target, 200)}`;
   if (failed) description += " | res=failed";
   if (bound) description += ` | ${boundText(bound.ip, bound.port)}`;
   else if (addr || farEnd) description += ` | addr=${addr || farEnd?.ip}`;
@@ -457,7 +461,8 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
   const who = `${node}|${ptype}|${acct}|${baseName(exe)}${bound ? `|bound ${bound.ip}` : ""}`;
   // A sign-in that worked must not disappear into the refused ones before it (#4177).
   const result = failed ? "failed" : "not-failed";
-  const aggKey = boundedAggKey(`auditd|${result}|${who}|${foldRunNumbers(oneLine(cmdLine))}`.toLowerCase());
+  const what = `${target ? `target ${foldRunNumbers(target)}|` : ""}${foldRunNumbers(oneLine(cmdLine))}`;
+  const aggKey = boundedAggKey(`auditd|${result}|${who}|${what}`.toLowerCase());
 
   const procName = baseName(exe) || comm || undefined;
   const timestamp = ev.tsMs > 0 ? new Date(ev.tsMs).toISOString() : "";

@@ -182,6 +182,25 @@ describe("Elastic auditd documents", () => {
       expect(parseSiemUpload(ndjson(list)).events[0].description).toContain("cmd=tool --first");
   });
 
+  it("names the program that could not be started (#4238)", () => {
+    const start = (seq: number, name: string): object[] => [
+      auditDoc(
+        "SYSCALL",
+        seq,
+        seq * 1000,
+        "db01",
+        { syscall: "execve", success: false, exit: "ENOENT(No such file or directory)" },
+        { process: { executable: "/opt/agent", name: "agent", pid: 4242 }, user: { name: "appsvc" } },
+      ),
+      auditDoc("PATH", seq, seq * 1000, "db01", { name, item: "0", nametype: "UNKNOWN" }, {}),
+    ];
+    const { events } = parseSiemUpload(ndjson([...start(1, "/opt/a/tool"), ...start(2, "/usr/bin/socat")]));
+    expect(events.map((e) => / \| target=(\S+) \| res=failed/.exec(e.description)?.[1]).sort()).toEqual([
+      "/opt/a/tool",
+      "socat",
+    ]);
+  });
+
   it("words and grades a failed SSH login as the raw record is", () => {
     const secs = (T0 + 5000) / 1000;
     const raw = parseAuditdLog(

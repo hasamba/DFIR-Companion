@@ -179,6 +179,26 @@ describe("parseSentinelLinux — AUOMS / auditd SyslogMessage", () => {
     expect(event.asset).toBe("host-a"); // the row's Computer, not the node= of the title
   });
 
+  it("reads a sudo command, a failed start and a watched system call as raw audit logs do (#4238)", () => {
+    const command = 'sh -c echo "x" node=web02 ; cat /etc/shadow';
+    const head = 'SchemaVersion="1" pid=1 user=tomcat uid=1001';
+    const records = [
+      `type=USER_CMD audit(1652292621.986:1): ${head} acct=1001 cmd="${command}" redactors= terminal=pts/0 res=success containerid=`,
+      `type=AUOMS_EXECVE audit(1652292622.986:2): ${head} syscall=execve success=no exit=-2 comm="agent" exe="/opt/agent" name="/tmp/.x/updater" redactors= containerid=`,
+      `type=AUOMS_SYSCALL audit(1652292623.986:3): ${head} syscall=openat success=yes exit=3 comm="cat" exe="/usr/bin/cat" key="auoms,payroll" redactors= containerid=`,
+    ];
+    const { events } = parseSentinelLinux(ndjson(records.map((r) => syslogRow(r))));
+    const row = (type: string) => events.find((e) => e.description.includes(`(${type})`));
+    expect(row("USER_CMD")?.canonical?.process?.commandLine).toBe(command);
+    expect(row("AUOMS_EXECVE")?.description).toContain(" | target=/tmp/.x/updater | res=failed");
+    expect(["USER_CMD", "AUOMS_EXECVE", "AUOMS_SYSCALL"].map((t) => row(t)?.severity)).toEqual([
+      "Medium",
+      "Low",
+      "Low",
+    ]);
+    expect(events.map((e) => e.asset)).toEqual(["host-a", "host-a", "host-a"]);
+  });
+
   // The collector writes the raw address after the readable one, whose port has its bytes swapped.
   const socketCall = (syscall: string, i = 0): string => {
     const address = Buffer.from([2, 0, 1, 187, 203, 0, 113, 10 + i, 0, 0, 0, 0, 0, 0, 0, 0]).toString("hex");

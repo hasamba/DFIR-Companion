@@ -1414,3 +1414,148 @@ describe("parseAuditdLog — encoded names, enriched records and the direction o
     expect(event).toMatchObject({ severity: "Medium", mitreTechniques: ["T1110"] });
   });
 });
+
+describe("parseAuditdLog — sudo, failed starts and watch keys of a collector record (#4238)", () => {
+  const LAYOUT = " redactors= terminal=pts/0 res=success containerid=";
+  const sudo = (cmd: string, { after = `"${LAYOUT}`, serial = 1 } = {}): string =>
+    `type=USER_CMD audit(1764928800.123:${serial}): SchemaVersion="1" node=db01 pid=10 user=dana uid=1001 acct=1001 cwd="/srv" cmd="${cmd}${after}`;
+  const rawSudo = (value: string): string =>
+    `node=db01 type=USER_CMD msg=audit(1764928800.123:1): pid=10 uid=1001 auid=1001 ses=3 msg='cwd="/srv" cmd=${value} terminal=pts/0 res=success'`;
+  const hex = (text: string): string => Buffer.from(text).toString("hex").toUpperCase();
+  const parse = (...records: string[]) => parseAuditdLog(records.join("\n"));
+  const HARMFUL = 'sh -c echo "x" ; cat /etc/shadow';
+
+  it("stores and grades the whole sudo command, as the raw record does", () => {
+    const [event] = parse(sudo(HARMFUL)).events;
+    expect(event.canonical?.process?.commandLine).toBe(HARMFUL);
+    expect(event.description).toBe(
+      `auditd User-run command (sudo) (USER_CMD) — acct=1001 | cmd=${HARMFUL} term=pts/0 @ db01`,
+    );
+    expect(event.severity).toBe("Medium");
+    expect(event.mitreTechniques).toContain("T1003.008");
+    const [raw] = parse(rawSudo(hex(HARMFUL))).events;
+    expect([raw.description, raw.severity]).toEqual([event.description, event.severity]);
+  });
+
+  it("does not read the words of a sudo command as fields of the record", () => {
+    const cmd =
+      'sh -c echo "x" addr=198.51.100.9 hostname=evil.example.test res=failed key=k1 terminal=pts/9';
+    const { events, iocs } = parse(sudo(cmd));
+    expect(events[0].description).toBe(
+      `auditd User-run command (sudo) (USER_CMD) — acct=1001 | cmd=${cmd} term=pts/0 @ db01`,
+    );
+    expect(events[0].canonical?.event.outcome).toBeUndefined();
+    expect(events[0].srcIp).toBeUndefined();
+    expect(iocs.map((i) => i.value)).not.toContain("198.51.100.9");
+    expect(iocs.map((i) => i.value)).not.toContain("evil.example.test");
+  });
+
+  it("reads the terminal and the refusal the record states after the sudo command", () => {
+    const after = '" redactors= terminal=pts/0 res=failed containerid=';
+    const [event] = parse(sudo('sh -c echo "x" res=success', { after })).events;
+    expect(event.description).toContain(" | res=failed term=pts/0");
+    expect(event.canonical?.event.outcome).toBe("failed");
+  });
+
+  it("gives two sudo commands that are alike up to the first quote two rows", () => {
+    const commands = ['sh -c echo "a" >> /srv/a', 'sh -c echo "b" >> /srv/b'];
+    const { events } = parse(...commands.map((c, i) => sudo(c, { serial: i + 1 })));
+    expect(events.map((e) => e.canonical?.process?.commandLine).sort()).toEqual(commands);
+  });
+
+  it("keeps a sudo command that holds the end name itself whole", () => {
+    const cmd = 'sh -c echo " redactors= x"; cat /etc/shadow';
+    const [event] = parse(sudo(cmd)).events;
+    expect(event.canonical?.process?.commandLine).toBe(cmd);
+    expect(event.severity).toBe("Medium");
+  });
+
+  it.each([
+    ["quoted", '"id"', "id"],
+    ["hex", hex("id -u dana"), "id -u dana"],
+  ])("reads a raw sudo record as before: %s", (_form, value, command) => {
+    const [event] = parse(rawSudo(value)).events;
+    expect(event.description).toBe(
+      `auditd User-run command (sudo) (USER_CMD) — acct=1001 | cmd=${command} term=pts/0 @ db01`,
+    );
+  });
+
+  // A start that failed: the collector folds it into one record, raw auditd writes two.
+  const collectorStart = (name: string, serial = 1, more = "syscall=execve success=no exit=-2"): string =>
+    `type=AUOMS_EXECVE audit(1764928800.123:${serial}): SchemaVersion="1" node=db01 ${more} pid=10 user=dana uid=1001 comm="agent" exe="/opt/agent" name="${name}" proctitle=agent --run redactors= containerid=`;
+  const rawStart = (name: string, serial = 1, more = "syscall=59 success=no exit=-2"): string =>
+    [
+      `node=db01 type=SYSCALL msg=audit(1764928800.123:${serial}): arch=c000003e ${more} pid=10 uid=1001 comm="agent" exe="/opt/agent"`,
+      `node=db01 type=PATH msg=audit(1764928800.123:${serial}): item=0 name=${name === "(null)" ? name : `"${name}"`} nametype=UNKNOWN`,
+    ].join("\n");
+  const FORMS: [string, typeof collectorStart][] = [
+    ["collector", collectorStart],
+    ["raw", rawStart],
+  ];
+  const targets = (events: ReturnType<typeof parse>["events"]): [string, number][] =>
+    events
+      .map((e): [string, number] => [/ target=(\S+)/.exec(e.description)?.[1] ?? "", e.count ?? 1])
+      .sort();
+
+  it.each(FORMS)("names the program that could not be started, one row each (%s)", (_form, start) => {
+    const { events } = parse(start("/tmp/.x/updater", 1), start("/usr/bin/socat", 2));
+    expect(targets(events)).toEqual([
+      ["/tmp/.x/updater", 1],
+      ["socat", 1],
+    ]);
+    for (const event of events) expect(event.description).toMatch(/ \| target=\S+ \| res=failed/);
+  });
+
+  it.each(FORMS)("counts a search through the system program folders on one row (%s)", (_form, start) => {
+    const folders = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"];
+    const { events } = parse(...folders.map((folder, i) => start(`${folder}/nc`, i + 1)));
+    expect(targets(events)).toEqual([["nc", 6]]);
+  });
+
+  it.each(FORMS)("keeps one name in two other folders apart (%s)", (_form, start) => {
+    const { events } = parse(start("/opt/a/tool", 1), start("/opt/b/tool", 2), start("./tool", 3));
+    expect(targets(events)).toEqual([
+      ["./tool", 1],
+      ["/opt/a/tool", 1],
+      ["/opt/b/tool", 1],
+    ]);
+  });
+
+  it("adds no indicator and no file for a collector program that could not be started", () => {
+    const { events, iocs } = parse(collectorStart("/tmp/.x/updater"));
+    expect(iocs.map((i) => i.value)).not.toContain("/tmp/.x/updater");
+    expect(events[0].canonical?.file).toBeUndefined();
+  });
+
+  it.each([
+    ["a collector start with no name", collectorStart("(null)")],
+    ["a raw start with no name", rawStart("(null)")],
+    ["a start that worked", collectorStart("/opt/a/tool", 1, "syscall=execve success=yes exit=0")],
+    ["a refused file open", rawStart("/etc/shadow", 1, "syscall=257 success=no exit=-13")],
+    [
+      "a start with its own command",
+      collectorStart("/opt/a/tool").replace("proctitle=agent", 'cmdline="./t"'),
+    ],
+  ])("shows no target for %s", (_case, record) => {
+    const { events } = parse(record);
+    expect(events).toHaveLength(1);
+    expect(events[0].description).not.toContain("target=");
+  });
+
+  const watched = (key: string): string =>
+    `type=AUOMS_SYSCALL audit(1764928800.123:1): SchemaVersion="1" node=db01 syscall=openat success=yes exit=3 pid=10 user=dana uid=1001 comm="cat" exe="/usr/bin/cat" key=${key} proctitle=cat /srv/payroll.csv redactors= containerid=`;
+  const rawWatched = (key: string): string =>
+    `node=db01 type=SYSCALL msg=audit(1764928800.123:1): arch=c000003e syscall=257 success=yes exit=3 pid=10 uid=1001 comm="cat" exe="/usr/bin/cat" key=${key}`;
+
+  it.each([
+    ["an administrator's key", watched('"payroll"'), "Low"],
+    ["an administrator's key beside the collector's own", watched('"auoms,payroll"'), "Low"],
+    ["the collector's own key", watched('"auoms"'), "Info"],
+    ["no key", watched("(null)"), "Info"],
+    ["a raw record with a key", rawWatched('"payroll"'), "Low"],
+    ["a raw record with the collector's key", rawWatched('"auoms"'), "Low"],
+    ["a raw record with no key", rawWatched("(null)"), "Info"],
+  ])("grades a system call with %s", (_case, record, severity) => {
+    expect(parse(record).events[0].severity).toBe(severity);
+  });
+});

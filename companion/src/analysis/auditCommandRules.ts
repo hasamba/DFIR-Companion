@@ -35,7 +35,7 @@ const TITLE_END = [/^(.*)(?=\sredactors=)/s, /^(.*)(?=\scontainerid=)/s];
 
 /** The text of a collector record, the field it came from, and the record without it. */
 export interface CollectorCommand {
-  field: "cmdline" | "proctitle";
+  field: "cmdline" | "proctitle" | "cmd";
   text: string;
   rest: string;
 }
@@ -49,6 +49,7 @@ export interface CollectorCommand {
  * text, so all of it counts. Read the other fields from `rest`: words of the text are not fields.
  */
 export function collectorCommand(type: string, body: string): CollectorCommand | null {
+  if (type === "USER_CMD") return collectorSudoCommand(body);
   // A raw PROCTITLE record has a field of the same name, in quotes or hex: another layout.
   const start = (type.startsWith("AUOMS_") ? /\s(?:cmdline="|proctitle=)/ : /\scmdline="/).exec(body);
   if (!start) return null;
@@ -60,6 +61,46 @@ export function collectorCommand(type: string, body: string): CollectorCommand |
   const text = isTitle ? raw.trim().replace(/^"([^"]*)"$/, "$1") : closed ? raw : raw.replace(/"$/, "");
   const rest = body.slice(0, start.index) + (closed ? value.slice(closed[0].length) : "");
   return { field: isTitle ? "proctitle" : "cmdline", text, rest };
+}
+
+/**
+ * The command of a collector sudo record (#4238), whose quotes are not escaped either. A raw record has
+ * no `redactors=`: it writes such a command as hex, and other fields follow it, so it is left alone.
+ */
+function collectorSudoCommand(body: string): CollectorCommand | null {
+  const start = /\scmd="/.exec(body);
+  if (!start) return null;
+  const value = body.slice(start.index + start[0].length);
+  const closed = COMMAND_END[0].exec(value);
+  if (!closed) return null;
+  const rest = body.slice(0, start.index) + value.slice(closed[0].length);
+  return { field: "cmd", text: closed[1], rest };
+}
+
+// The calls that start a program: by name, on x86-64 and on ARM64.
+const START_CALLS = new Set(["execve", "execveat", "59", "322", "221", "281"]);
+// A caller that searches PATH tries one name in each of these folders and leaves a record for each.
+const SYSTEM_FOLDER_RE = /^\/(?:(?:usr\/)?(?:local\/)?s?bin|usr\/(?:local\/)?games|snap\/bin)\/(?=[^/]+$)/;
+
+/**
+ * The program that a failed start could not run, on one line, or "" (#4238). A system program folder is
+ * left out, so a search through those folders is one counted row. A record with a command of its own
+ * already shows what failed.
+ */
+export function failedStartTarget(
+  fields: Readonly<Record<string, string>>,
+  argv: readonly string[],
+  path = fields["name"] ?? "",
+): string {
+  if (argv.length || fields["cmdline"] !== undefined || path === "(null)") return "";
+  if (fields["success"] !== "no" || !START_CALLS.has(fields["syscall"] ?? "")) return "";
+  return path.replace(/\s+/g, " ").trim().replace(SYSTEM_FOLDER_RE, "");
+}
+
+/** True for a key a person gave a rule: the Azure collector adds its own to every rule it loads (#4238). */
+export function hasWatchKey(type: string, key: string): boolean {
+  const keys = type.startsWith("AUOMS_") ? key.split(",").filter((k) => k !== "auoms") : [key];
+  return keys.some((k) => k !== "" && k !== "(null)");
 }
 
 const SHELL_EXE_RE = /^\/(?:usr\/)?bin\/(?:sh|dash|bash|run-parts)$/;
