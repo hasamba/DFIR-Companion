@@ -16,6 +16,7 @@
 // What the commands PRINTED is kept as Info output rows. A secret among it (#4162: a token, a private
 // key, a Kerberos ticket) gets a row of its own, graded by its kind, that names the kind and never the
 // value. The output row is not raised for it: it holds up to 12,000 characters, the secret among them.
+// For a Kubernetes client key (#4176) that row carries a note, because a tag rule would raise it.
 //
 // Not a script-block record: a transcript command is a line a person or script entered and the
 // engine ran, so the rows carry their own source ("PowerShell transcript") and never the 4104 head
@@ -40,6 +41,7 @@ import { recordMappedAggregation } from "./siemImportDebug.js";
 import { scriptBlockSignal } from "./tradecraftRules.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { COLLECTOR_RUN_NOTE, PSTRANSCRIPT_SOURCE, isCollectorRun } from "./collectionTimeRows.js";
+import { KUBE_CLIENT_KEY, showsKubeClientKey } from "./printedSecrets.js";
 import type { Severity } from "./stateTypes.js";
 import {
   isTranscriptFileName,
@@ -61,6 +63,12 @@ const OUTPUT_CHUNK_CHARS = 12_000; // leaves room in MESSAGE_CAP for the context
 /** Different values of one kind of printed secret that get their own row, per computer. */
 const SECRET_ROWS_MAX = 5;
 const SECRET_ID_SHOWN = 6;
+/**
+ * On the output row that holds a Kubernetes client key with its own event. The tag rule
+ * transcript_kube_private_key leaves a row with this line alone: keep the two texts the same. It is not
+ * in the description, which tells a row imported again from a new one.
+ */
+const KUBE_KEY_NOTE = "A Kubernetes client key printed in this transcript has its own event";
 const LOCAL_CLOCK_ZONE = "unknown (host local clock)";
 
 export interface PsTranscriptParseResult extends SiemParseResult {
@@ -139,6 +147,8 @@ interface EventInput {
   localClock: boolean;
   locator: string;
   header: TranscriptHeader;
+  /** A line of the details, before the context lines. */
+  note?: string;
 }
 
 function canonicalFor(e: EventInput, user: string) {
@@ -174,7 +184,9 @@ function mapEvent(e: EventInput, sink: Map<string, SiemIoc>): MappedEvent {
   const lead =
     e.kind === "output" && !e.localClock ? "Output (distinct lines, not in file order)" : HEADS[e.kind].lead;
   const shown = ran ? oneLine(e.text) : outputSummary(e.text);
-  const message = [`${lead}: ${e.text}`, ...contextLines(e.t, h)].join("\n").slice(0, MESSAGE_CAP);
+  const message = [`${lead}: ${e.text}`, ...(e.note ? [e.note] : []), ...contextLines(e.t, h)]
+    .join("\n")
+    .slice(0, MESSAGE_CAP);
   return {
     timestamp: e.timestamp,
     description: `${head}${userTag(h)}: ${shown}`.slice(0, DESCRIPTION_CAP),
@@ -227,6 +239,7 @@ function transcriptEvents(
     ),
   );
   const o = t.output;
+  const hasKubeKey = !!o?.secrets.some((s) => s.kind === KUBE_CLIENT_KEY);
   const output = (o ? outputChunks(o.lines) : []).map((text, i) =>
     mapEvent(
       {
@@ -238,6 +251,7 @@ function transcriptEvents(
         localClock: o!.localClock,
         locator: `${t.file}#output${i + 1}`,
         header: t.commands[0]?.header ?? t.header,
+        ...(hasKubeKey && showsKubeClientKey(text) ? { note: KUBE_KEY_NOTE } : {}),
       },
       sink,
     ),

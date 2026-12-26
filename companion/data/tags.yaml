@@ -503,9 +503,9 @@ net_user_domain_password_set:
   severity: Medium
   view: 'Account changes'
 
-# What a PowerShell transcript SHOWS, not what was typed: the output rows arrive as Info and only these
-# rules read them for stolen secrets. Files in ...\Microsoft\Credentials with a 32-character name are
-# the ones Windows keeps saved passwords in; a listing of them is a search for passwords. The name
+# What a PowerShell transcript SHOWS, not what was typed: the output rows arrive as Info, and the next two
+# rules read them. The importer itself gives most printed secrets an event of their own.
+# Files in ...\Microsoft\Credentials with a 32-character name are the ones Windows keeps saved passwords in; a listing of them is a search for passwords. The name
 # follows the folder directly, or stands in a table below it.
 transcript_saved_password_files:
   description: PowerShell transcript lists the files Windows keeps saved passwords in
@@ -521,15 +521,29 @@ transcript_saved_password_files:
 # A Kubernetes admin file shown on screen with its private key: whoever reads it controls the cluster.
 # A key is PEM text in base64, so it begins like "-----BEGIN"; an example value does not.
 # `kubectl config view` prints DATA+OMITTED or REDACTED there, which is not a key.
+# The importer gives the key its own High event and says so in the row that holds it, so the rule leaves
+# that row alone: it is for rows that an earlier version stored. The line in `none` is KUBE_KEY_NOTE in
+# psTranscriptImport.ts: keep the two the same.
 transcript_kube_private_key:
   description: PowerShell transcript shows the private key of a Kubernetes login file
   all:
     - { field: sources, equals: 'PowerShell transcript' }
     - { field: description, regex: '^PowerShell transcript output' }
     - { field: message, regex: '\b[Cc]lient-key-data"?\s*[:=]\s*["'']?LS0tLS1CRUdJTi[A-Za-z0-9+/=]{26,}' }
+  none:
+    - { field: message, regex: '\nA Kubernetes client key printed in this transcript has its own event\n' }
   tags: ['kubernetes-key', 'credential-access']
   mitre: ['T1552.001']
   severity: High
+  view: 'Credential store theft'
+
+# The importer's own event for that key. It is graded already, so this only labels it for the filter and view.
+transcript_kube_client_key_event:
+  description: PowerShell transcript shows the client key of a Kubernetes login file (value not shown)
+  all:
+    - { field: sources, equals: 'PowerShell transcript' }
+    - { field: description, regex: '^PowerShell transcript shows .*Kubernetes client key' }
+  tags: ['kubernetes-key', 'credential-access']
   view: 'Credential store theft'
 
 # ── possible-aof: an event that may come from an agentic offensive framework (AOF), an AI agent that

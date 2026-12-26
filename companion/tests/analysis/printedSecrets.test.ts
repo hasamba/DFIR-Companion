@@ -47,13 +47,36 @@ describe("printedSecrets: what is a secret", () => {
       ]);
   });
 
-  it("leaves the Kubernetes client key to its own High rule, and reads another key beside it", () => {
-    const key = fakePemBase64("EC PRIVATE KEY");
-    for (const line of [`client-key-data: ${key}`, `client-key-data=${key}`, `"client-key-data": "${key}"`])
-      expect(kinds(line)).toEqual([]);
-    expect(kinds(`{"client-key-data":"${key}","other":"${fakePemBase64("PRIVATE KEY", 2)}"}`)).toHaveLength(
-      1,
-    );
+  // #4176: the client key of a Kubernetes login file, in each form a transcript shows it.
+  const CLIENT_KEY = ["kube_client_key", "High", "T1552.001"];
+  const clientKeyLines = (key: string): Array<[string, string]> => [
+    ["YAML", `    client-key-data: ${key}`],
+    ["an equals sign", `client-key-data=${key}`],
+    ["a quoted value after an equals sign", `client-key-data = "${key}"`],
+    ["JSON", `"client-key-data": "${key}"`],
+    ["one-line JSON", `{"users":[{"name":"a","user":{"client-key-data":"${key}"}}]}`],
+    ["a PowerShell property list", `client-key-data${" ".repeat(9)}: ${key}`],
+    ["JSON inside a JSON string", `{"file":"{\\"client-key-data\\":\\"${key}\\"}"}`],
+    ["the first line of a wrapped value", `client-key-data: ${key.slice(0, 64)}`],
+  ];
+
+  it.each(clientKeyLines(fakePemBase64("EC PRIVATE KEY")))(
+    "names a Kubernetes client key once, and as nothing else: %s",
+    (_name, line) => expect(kinds(line)).toEqual([CLIENT_KEY]),
+  );
+
+  it("gives one client key one id in every form", () => {
+    const whole = clientKeyLines(fakePemBase64("RSA PRIVATE KEY")).slice(0, -1);
+    expect(new Set(whole.flatMap(([, line]) => printedSecrets(line).map((s) => s.id))).size).toBe(1);
+  });
+
+  it("reads another private key beside a client key as a private key", () => {
+    const [key, other] = [fakePemBase64("EC PRIVATE KEY"), fakePemBase64("PRIVATE KEY", 2)];
+    expect(kinds(`{"client-key-data":"${key}","other":"${other}"}`).sort()).toEqual([
+      CLIENT_KEY,
+      ["private_key", "Medium", "T1552.004"],
+    ]);
+    expect(kinds(`tls.key: ${key}`)).toEqual([["private_key", "Medium", "T1552.004"]]);
   });
 });
 
@@ -63,6 +86,9 @@ describe("printedSecrets: what is not", () => {
     ["a PEM certificate", fakePemBase64("CERTIFICATE")],
     ["a DER certificate", fakeCertDer()],
     ["a public key", fakePemBase64("PUBLIC KEY")],
+    ["a Kubernetes client certificate", `client-certificate-data: ${fakePemBase64("CERTIFICATE")}`],
+    ["a client key kubectl left out", "client-key-data: DATA+OMITTED"],
+    ["a client key kubectl hid", "client-key-data: REDACTED"],
     ["PowerShell's own error echo", "+ $secret = Invoke-RestMethod -Uri https://api.example.com/V1/x"],
     ["a password field", "Password : Sup3r-Fake-Value99"],
     ["a masked key id", ["AK", "IA", "X".repeat(16)].join("")],
@@ -102,5 +128,12 @@ describe("printedSecrets: cost", () => {
     expectLinearScan("base64", (n) => printedSecrets("QUJD".repeat(n)), 20_000);
     expectLinearScan("certificate heads", (n) => printedSecrets("MIACAQMwg.".repeat(n)), 8_000);
     expectLinearScan("application secret heads", (n) => printedSecrets("abc8Q~".repeat(n)), 8_000);
+    expectLinearScan("blanks", (n) => printedSecrets(" ".repeat(n)), 20_000);
+    expectLinearScan("client key names", (n) => printedSecrets("client-key-data : ".repeat(n)), 4_000);
+    expectLinearScan(
+      "client key heads",
+      (n) => printedSecrets(`client-key-data${" ".repeat(32)}:${" ".repeat(32)}LS0tLS1CRUdJTi `.repeat(n)),
+      1_000,
+    );
   });
 });

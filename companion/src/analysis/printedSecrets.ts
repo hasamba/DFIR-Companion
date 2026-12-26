@@ -60,6 +60,16 @@ const SHARED_RULES: readonly PrintedSecretRule[] = SECRET_SPILL_RULES.filter(
   ...(r.family === "db_uri" ? { noId: true as const } : {}),
 }));
 
+/** "-----BEGIN" in base64: the head of every PEM text. */
+const PEM_HEAD = "LS0tLS1CRUdJTi";
+/** "-----BEGIN [EC |RSA |ENCRYPTED |OPENSSH ]PRIVATE KEY" in base64. */
+const PEM_PRIVATE_KEY = `${PEM_HEAD}(?:BQUklWQVRFIEtF|BSU0EgUFJJVkFURSBL|BFQyBQUklWQVRFIEtF|BPUEVOU1NIIFBSSVZBVEUg|BFTkNSWVBURUQgUFJJVkFURSBL)[A-Za-z0-9+/]{20,}`;
+/** What stands before the client key of a Kubernetes login file: YAML, `=`, JSON, JSON inside a string. */
+const CLIENT_KEY_NAME = String.raw`\b[Cc]lient-key-data\\?["']?\s{0,32}[:=]\s{0,32}\\?["']?`;
+/** The kind of that key. Its name part tells it from `private_key`, so one key is never both. */
+export const KUBE_CLIENT_KEY = "kube_client_key";
+const CLIENT_KEY_START = new RegExp(CLIENT_KEY_NAME + PEM_HEAD);
+
 const OUTPUT_RULES: readonly PrintedSecretRule[] = [
   // Entra gives every application secret this form: 3 characters, a digit, "Q~", then 31 to 34 more.
   {
@@ -78,14 +88,22 @@ const OUTPUT_RULES: readonly PrintedSecretRule[] = [
     mitre: PRIVATE_KEY,
     re: /(?<![A-Za-z0-9+/])(?:MIACAQMwg|MI[I-L][A-Za-z0-9+/]{2}[AQgw]IBAzC)[A-Za-z0-9+/]{30,}/,
   },
-  // "-----BEGIN [EC |RSA |ENCRYPTED |OPENSSH ]PRIVATE KEY" in base64. Not the client key of a Kubernetes
-  // login file: the tag rule transcript_kube_private_key grades the row that holds it High.
+  // The client key of a Kubernetes login file (#4176): whoever holds an admin's controls the cluster. The
+  // name is looked behind at, not matched, so one key has one id however it was written.
+  {
+    family: KUBE_CLIENT_KEY,
+    label: "Kubernetes client key",
+    severity: "High",
+    mitre: FILE,
+    re: new RegExp(`(?<=${CLIENT_KEY_NAME})${PEM_PRIVATE_KEY}`),
+  },
+  // Any other private key in base64.
   {
     family: "private_key",
     label: "private key",
     severity: "Medium",
     mitre: PRIVATE_KEY,
-    re: /(?<![A-Za-z0-9+/])(?<!\b[Cc]lient-key-data"?\s{0,8}[:=]\s{0,8}["']?)LS0tLS1CRUdJTi(?:BQUklWQVRFIEtF|BSU0EgUFJJVkFURSBL|BFQyBQUklWQVRFIEtF|BPUEVOU1NIIFBSSVZBVEUg|BFTkNSWVBURUQgUFJJVkFURSBL)[A-Za-z0-9+/]{20,}/,
+    re: new RegExp(`(?<![A-Za-z0-9+/])(?<!${CLIENT_KEY_NAME})${PEM_PRIVATE_KEY}`),
   },
   // KRB-CRED: [APPLICATION 22] SEQUENCE { pvno 5, msg-type 22, … }, the form ticket tools print.
   {
@@ -100,6 +118,11 @@ const OUTPUT_RULES: readonly PrintedSecretRule[] = [
 const RULES: readonly PrintedSecretRule[] = [...SHARED_RULES, ...OUTPUT_RULES];
 
 const digest = (value: string): string => createHash("sha256").update(value).digest("hex");
+
+/** Whether one of these output lines shows a Kubernetes client key, or the start of one that was cut. */
+export function showsKubeClientKey(lines: string): boolean {
+  return lines.split("\n").some((line) => CLIENT_KEY_START.test(line));
+}
 
 /** The different secrets on one output line, each once. */
 export function printedSecrets(line: string): PrintedSecret[] {

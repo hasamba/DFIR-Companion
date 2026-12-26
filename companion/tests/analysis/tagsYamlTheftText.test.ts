@@ -11,6 +11,7 @@ import { fakePfxDer, fakeTicket, fakeToken } from "../helpers/printedSecretSampl
 // Three signs of theft that an importer keeps but nothing graded: a domain password set with
 // `net user`, and two things a PowerShell transcript shows on screen: the files Windows keeps saved
 // passwords in, and a Kubernetes private key. Rows come from the real importers. Synthetic data only.
+// Where in a transcript that key is found is psTranscriptKubeKey.test.ts.
 
 const RULES = compileText(
   readFileSync(fileURLToPath(new URL("../../data/tags.yaml", import.meta.url)), "utf8"),
@@ -19,6 +20,7 @@ const OURS = [
   "net_user_domain_password_set",
   "transcript_saved_password_files",
   "transcript_kube_private_key",
+  "transcript_kube_client_key_event",
 ];
 
 function graded(events: object[]): Array<{ severity: string; ruleIds: string[]; mitre: string[] }> {
@@ -147,8 +149,21 @@ describe("a transcript shows saved passwords or keys", () => {
   it("is High when it shows the private key of a Kubernetes admin file", () => {
     const rows = transcript("$text", "users:", "- name: admin", `    client-key-data: ${KEY}`);
     const hit = rows.filter((r) => r.ruleIds.length);
-    expect(hit.map((r) => [r.ruleIds, r.severity])).toEqual([[["transcript_kube_private_key"], "High"]]);
+    expect(hit.map((r) => [r.ruleIds, r.severity])).toEqual([[["transcript_kube_client_key_event"], "High"]]);
     expect(hit[0].mitre).toContain("T1552.001");
+  });
+
+  // An output row stored before #4176 has no event of its own for the key, so the rule still raises it.
+  it("still raises an output row that an earlier version stored", () => {
+    const row = {
+      description: "PowerShell transcript output [EXAMPLE\\alice]: users: (+1 more line(s))",
+      message: `Output: users:\n    client-key-data: ${KEY}\nUser: EXAMPLE\\alice\nTranscript: a.txt`,
+      severity: "Info",
+      sources: ["PowerShell transcript"],
+    };
+    expect(graded([row])).toEqual([
+      { severity: "High", ruleIds: ["transcript_kube_private_key"], mitre: ["T1552.001"] },
+    ]);
   });
 
   it("reads the usual folder listing, where the folder stands above the file names", () => {
@@ -166,7 +181,7 @@ describe("a transcript shows saved passwords or keys", () => {
 
   it("reads the key in JSON too", () => {
     const rows = transcript("$text", "{", `  "client-key-data": "${KEY}"`);
-    expect(rows.flatMap((r) => r.ruleIds)).toEqual(["transcript_kube_private_key"]);
+    expect(rows.flatMap((r) => r.ruleIds)).toEqual(["transcript_kube_client_key_event"]);
   });
 
   // #4162: `kubectl config set-credentials` style and .env style listings write `=`.
@@ -174,7 +189,7 @@ describe("a transcript shows saved passwords or keys", () => {
     for (const line of [`client-key-data=${KEY}`, `client-key-data = "${KEY}"`]) {
       const rows = transcript("$text", line);
       expect(rows.filter((r) => r.severity !== "Info").map((r) => [r.ruleIds, r.severity])).toEqual([
-        [["transcript_kube_private_key"], "High"],
+        [["transcript_kube_client_key_event"], "High"],
       ]);
     }
   });

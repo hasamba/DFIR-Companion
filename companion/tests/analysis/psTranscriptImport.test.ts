@@ -528,7 +528,9 @@ describe("#4162 secrets printed in transcript output", () => {
   it("still names the kind and the id after the secrets are hidden from the AI", () => {
     const uri = ["post", "gres://app:", "Fake-pw-1", "@db.example.com/x"].join("");
     const keyId = ["AK", "IA", "FAKEFAKEFAKEWXYZ"].join("");
-    const one = [fakePfxDer(), fakeTicket(), fakePemBase64("PRIVATE KEY"), fakeAppSecret(), uri, keyId];
+    const clientKey = `client-key-data: ${fakePemBase64("EC PRIVATE KEY")}`;
+    const other = [fakePfxDer(), fakeTicket(), fakePemBase64("PRIVATE KEY"), fakeAppSecret(), uri, keyId];
+    const one = [clientKey, ...other];
     const tokens = Array.from({ length: 7 }, (_, i) => fakeToken(i));
     const found = secretRows(parseFile(session([...one, ...tokens])));
     expect(found).toHaveLength(one.length + 6);
@@ -542,6 +544,7 @@ describe("#4162 secrets printed in transcript output", () => {
     const body = (n: number) => "aB3dE5gH".repeat(Math.ceil(n / 8)).slice(0, n);
     const values = [
       ...[fakeToken(), fakeAppSecret(), fakePfxBer(), fakeTicket(), fakePemBase64("PRIVATE KEY")],
+      `client-key-data: ${fakePemBase64("EC PRIVATE KEY")}`,
       ["AK", "IA", "FAKEFAKEFAKEWXYZ"].join(""),
       ["AI", "za", body(35)].join(""),
       ["github", "_pat_", body(60)].join(""),
