@@ -484,6 +484,18 @@ describe("parseCombinedLog — attack-variant bound per path", () => {
     }
   });
 
+  it("gives each folder a web-shell command lists its own Medium row (#4247)", () => {
+    const r = parseCombinedLog(
+      ["/var/www", "/home"].map((d) => line(`/up.php?cmd=cd%20${d}%20%26%26%20ls%20-la`)).join("\n"),
+    );
+    expect(r.events).toHaveLength(2);
+    for (const folder of ["/var/www", "/home"]) {
+      const row = r.events.find((e) => e.description.includes(`[match: "cd ${folder} && ls -la"]`));
+      expect(row?.severity).toBe("Medium");
+      expect(row?.mitreTechniques).toContain("T1190");
+    }
+  });
+
   it("bounds a run of web-shell commands and counts every request (#4232)", () => {
     const r = parseCombinedLog(distinct(200, (i) => `/up.aspx?cmd=cmd%20/c%20ping%20h${i}`));
     expect(r.events).toHaveLength(65);

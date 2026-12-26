@@ -231,6 +231,48 @@ describe("one IIS request", () => {
     }
   });
 
+  it("gives each folder a web-shell command lists its own Medium row (#4247)", () => {
+    const { events } = parse(
+      file(
+        FULL_FIELDS,
+        ["C:\\inetpub", "C:\\backup"].map((d) => ({
+          "cs-uri-stem": "/up.aspx",
+          "cs-uri-query": `cmd=cd+/d+${d}+%26%26+dir`,
+        })),
+      ),
+    );
+    expect(events).toHaveLength(2);
+    for (const folder of ["C:\\inetpub", "C:\\backup"]) {
+      const row = events.find((e) => e.description.includes(`"cd /d ${folder} && dir"`));
+      expect(row?.severity).toBe("Medium");
+      expect(row?.mitreTechniques).toContain("T1190");
+    }
+  });
+
+  it.each([
+    ["POST", "Medium"],
+    ["GET", "High"],
+  ])("gives each Windows account added by %s its own %s row (#4247)", (method, severity) => {
+    const snapshot = createSigmaImportGrader(loadBundledSigmaRuleSet().set).snapshot();
+    const { events } = parse(
+      file(
+        FULL_FIELDS,
+        ["bob", "eve"].map((user) => ({
+          "cs-method": method,
+          "cs-uri-stem": "/up.aspx",
+          "cs-uri-query": `cmd=net+user+${user}+Zq7Zq7+/add`,
+        })),
+      ),
+      { sigma: snapshot },
+    );
+    expect(events).toHaveLength(2);
+    for (const user of ["bob", "eve"]) {
+      const row = events.find((e) => e.description.includes(`net user ${user} Zq7Zq7 /add`));
+      expect(row?.severity).toBe(severity);
+      expect(row?.mitreTechniques).toContain("T1190");
+    }
+  });
+
   it("keeps a path whose decoded name holds a question mark whole", () => {
     const e = one({ "cs-uri-stem": "/a?b.txt", "cs-uri-query": "x=1" });
     expect(e.canonical?.web?.target).toBe("/a%3Fb.txt?x=1");

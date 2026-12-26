@@ -991,7 +991,9 @@ decoded text and in the User-Agent:
   `.ssh/`, `id_rsa`, `.git/`); a lone `../` or a relative image path does not count.
 - **cmd** — a shell separator followed by an interpreter or transfer tool with an argument
   (`;cat /etc/passwd`, `&& curl http://…`), or by a recon command (`;id`, `|whoami`, `x|uname -a`).
-  A REST field list such as `fields=name|id` does not count.
+  A REST field list such as `fields=name|id` does not count. A request that adds a Windows account or a
+  group member through a parameter such as `cmd=` or `exec=` (`cmd=net user bob … /add`) counts too; plain
+  `net user` and `net use` do not.
 - **expression** — `${jndi:…}`, a nested lookup, or a template expression with an operator or a
   call (`{{7*7}}`); a plain placeholder such as `${price}` does not count.
 - **sqli** — `union select`, `' or 1=1`, a timing call with an argument, a stacked statement; a
@@ -1013,11 +1015,14 @@ shows the decoded request, at most 600 characters, start and end. The AI gets th
 An access log holds no POST body, and the first 2,048 characters of a request are stored.
 
 Two different payloads on one path are two rows; the same payload with different padding is one.
-A command is compared from the point where it is recognised to the next parameter (`&name=`), at most
-8,192 characters. So `cmd=cmd /c whoami` and `cmd=cmd /c net user` are two rows, and each match shows
-its command. A stacked statement is compared together with the statements behind it, up to 200
-characters, or to the next `&` or `--`. So `DROP TABLE users` and `DROP TABLE orders` are two rows,
-also behind `' OR 1=1` or a `UNION SELECT`, and random text behind `--` makes no new row.
+In a parameter such as `cmd=` or `exec=`, a command is compared from the start of the value. In any other
+parameter it is compared from the first command the importer knows, or from a change of folder (`cd`) in
+front of it; other text in front of it is padding. The comparison runs to the next parameter (`&name=`),
+at most 8,192 characters. So `cmd=cd /var/www && ls` and `cmd=cd /home && ls` are two rows, and each match
+starts with its first command. A stacked statement is compared together with the statements in front of it
+and behind it. Each is read up to 200 characters, or to the next `&` or `--`. So `DROP TABLE users` and
+`DROP TABLE orders` are two rows, also behind `' OR 1=1`, a `UNION SELECT` or an `ALTER TABLE`, and random
+text behind `--` makes no new row.
 A quoted value that is cut short in the match ends with `…` and its quote.
 A scanner run is bounded: after 64 distinct payloads on one path, the rest fold into one
 `[overflow: …]` row per path that names every family seen. A field longer than 64 KiB is not
