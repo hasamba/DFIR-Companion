@@ -16,6 +16,9 @@ import { SEVERITY_RANK as GATE_RANK } from "./forensicGate.js";
 import { isManualId } from "./manualId.js";
 import { mergedSeverity } from "./eventRevision.js";
 import { splitDerivedNotes } from "./derivedNote.js";
+import { IMPORT_ONLY_NOTE_NAMES } from "./derivedNoteNames.js";
+import { noteSpans } from "./aiPartnerNote.js";
+import { AZURE_CALL_MARKER, AZURE_GRANT_MARKER } from "./azureCallFold.js";
 import { PROMOTED_MARKER } from "./labIntel.js";
 import { worstSeverity, type ForensicEvent, type Severity } from "./stateTypes.js";
 import type { SiemEvent } from "./siemImport.js";
@@ -145,6 +148,15 @@ function sameBase(a: string, b: string): boolean {
   return cutOf(x.replace(DIGEST_TAIL, ""), y.replace(DIGEST_TAIL, ""));
 }
 
+/** The registered notes of `from` whose name `held` does not carry, as text to append (#4218). */
+function newNotes(held: string, from: string, names?: readonly string[]): string {
+  const has = new Set(noteSpans(held).notes.map((n) => n.name));
+  return noteSpans(from)
+    .notes.filter((n) => !has.has(n.name) && (!names || names.includes(n.name)))
+    .map((n) => ` ${n.text}`)
+    .join("");
+}
+
 const uniq = <T>(xs: readonly T[]): T[] => [...new Set(xs)];
 
 /**
@@ -183,8 +195,9 @@ export function regradeCopy(
 ): { event: ForensicEvent; unresolved: string[] } | undefined {
   const old = splitSigmaOverlay(stored.description, stored.message);
   const now = splitSigmaOverlay(fresh.description, fresh.message);
-  const notes = splitDerivedNotes(old.description).notes;
-  if (!sameBase(splitDerivedNotes(old.description).base, now.description)) return undefined;
+  const { base, notes } = splitDerivedNotes(old.description);
+  // The re-read record can carry a note of its own (a look-alike name): it is not base text (#4218).
+  if (!sameBase(base, splitDerivedNotes(now.description).base)) return undefined;
   // A build-time or lab-setup cap re-applies only at import: keep the capped grade.
   const severity = capped(stored)
     ? stored.severity
@@ -220,7 +233,9 @@ export function regradeCopy(
           ),
         }
       : stored.canonical;
-  const description = notes ? `${fresh.description} ${notes}` : fresh.description;
+  const description = notes
+    ? `${splitDerivedNotes(fresh.description).base} ${notes}${newNotes(notes, fresh.description)}`
+    : fresh.description;
   const event: ForensicEvent = {
     ...stored,
     description,
@@ -274,7 +289,9 @@ function pairFresh(rows: readonly SiemEvent[]): Map<string, SiemEvent[]> {
 /** The re-parsed row that reads like `stored`; several siblings share one locator (Entra audit). */
 function findFresh(stored: ForensicEvent, candidates: readonly SiemEvent[]): SiemEvent | undefined {
   const base = splitDerivedNotes(splitSigmaOverlay(stored.description, stored.message).description).base;
-  return candidates.find((c) => sameBase(base, splitSigmaOverlay(c.description, c.message).description));
+  return candidates.find((c) =>
+    sameBase(base, splitDerivedNotes(splitSigmaOverlay(c.description, c.message).description).base),
+  );
 }
 
 const RANK = (s: Severity): number => GATE_RANK[s];
@@ -332,9 +349,44 @@ export function sigmaMatchedRow(e: Pick<ForensicEvent, "canonical" | "message">)
   return record ? record.length > 0 : /(?:^|\n)Sigma rule: /.test(e.message ?? "");
 }
 
-/** Rows whose re-parsed record a rule matches but that no stored row claimed. */
-function countNotKept(fresh: readonly SiemEvent[], claimed: ReadonlySet<SiemEvent>): number {
-  return fresh.filter((r) => !claimed.has(r) && sigmaMatchedRow(r)).length;
+/** What the records of one Azure command or role grant share: the action, the resource, the caller. */
+function azureCallKey(e: Pick<ForensicEvent, "canonical">): string {
+  const c = e.canonical;
+  return JSON.stringify([c?.event.action, c?.cloud?.resource, c?.actor?.name]).toLowerCase();
+}
+
+/** The time spans of the stored rows that hold every record of one Azure call (#4136, #4167). */
+function azureCallSpans(stored: Iterable<StoredRow>): Map<string, [number, number][]> {
+  const spans = new Map<string, [number, number][]>();
+  for (const row of stored) {
+    const e = [row.forensic, row.super].find(
+      (c) => c?.description.includes(AZURE_CALL_MARKER) || c?.description.includes(AZURE_GRANT_MARKER),
+    );
+    if (!e) continue;
+    const key = azureCallKey(e);
+    const span: [number, number] = [Date.parse(e.timestamp), Date.parse(e.endTimestamp ?? e.timestamp)];
+    const same = spans.get(key);
+    if (same) same.push(span);
+    else spans.set(key, [span]);
+  }
+  return spans;
+}
+
+/**
+ * Rows whose re-parsed record a rule matches but that no stored row claimed. The other records of a
+ * joined Azure call are on its row, so they are not missing (#4218).
+ */
+function countNotKept(
+  fresh: readonly SiemEvent[],
+  claimed: ReadonlySet<SiemEvent>,
+  stored: Iterable<StoredRow>,
+): number {
+  const spans = azureCallSpans(stored);
+  const joined = (r: SiemEvent): boolean => {
+    const at = Date.parse(r.timestamp);
+    return (spans.get(azureCallKey(r)) ?? []).some(([start, end]) => at >= start && at <= end);
+  };
+  return fresh.filter((r) => !claimed.has(r) && sigmaMatchedRow(r) && !joined(r)).length;
 }
 
 /**
@@ -387,7 +439,7 @@ export function planSigmaRegrade(input: {
       if (planned) rows.push(planned);
       else unmatched.push({ id, file: f.file, reason: "text-differs" });
     }
-    notKept += countNotKept(reparsed, claimed);
+    notKept += countNotKept(reparsed, claimed, f.rows.values());
     if (graded.length || stored.some(([, r]) => sigmaTokensOf((r.forensic ?? r.super)!).length))
       files.push({
         file: f.file,
@@ -403,8 +455,9 @@ export function planSigmaRegrade(input: {
 }
 
 /**
- * The row the merge restates: the re-graded copy with its correlation notes taken off, as a
- * re-import would send it — the passes put their notes back after the merge.
+ * The row the merge restates: the re-graded copy with every note taken off. The merge passes write
+ * their own notes again; finalizeRegradedRow puts back the ones only an import writes (#4218). Keeping
+ * those here would make the change history compare whole texts and record a false text change.
  */
 export function regradeMergeRow(r: RegradeRow): ForensicEvent {
   const after = (r.forensic ?? r.super)!.after;
@@ -414,7 +467,8 @@ export function regradeMergeRow(r: RegradeRow): ForensicEvent {
 /**
  * After the merge, the fields it does not restate exactly: the merge unions ATT&CK techniques and
  * rule versions and keeps a message it is not handed, so the old Sigma techniques, lines, token and
- * matched-rule record (#3613) are replaced here. A row lifted from the super-timeline keeps its original import time. Returns
+ * matched-rule record (#3613) are replaced here. The notes only an import writes are put back as they
+ * were (#4218). A row lifted from the super-timeline keeps its original import time. Returns
  * `e` itself when nothing differs (idempotent: rewriteRows may re-run it). Never sets `promotedAt`.
  */
 export function finalizeRegradedRow(
@@ -431,6 +485,11 @@ export function finalizeRegradedRow(
   if ((e.message ?? "") !== (planned.message ?? "")) {
     if (planned.message) next.message = planned.message;
     else delete next.message;
+    changed = true;
+  }
+  const notes = newNotes(e.description, planned.description, IMPORT_ONLY_NOTE_NAMES);
+  if (notes) {
+    next.description = `${e.description}${notes}`;
     changed = true;
   }
   const wanted = sigmaTokensOf(planned);

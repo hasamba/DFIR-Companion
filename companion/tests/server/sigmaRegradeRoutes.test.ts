@@ -372,6 +372,108 @@ describe("POST /cases/:id/sigma/regrade — the apply (#2206)", () => {
   });
 });
 
+// #4218: the notes only an import writes have no pass that writes them back after the merge.
+describe("POST /cases/:id/sigma/regrade — the notes an import wrote (#4218)", () => {
+  const SUB = "/subscriptions/00000000-0000-0000-0000-000000000001";
+  const AUTH = "providers/Microsoft.Authorization";
+  const REASON = "The example client may not write role assignments.";
+  const grantRecord = (status: string, time: string, properties: object) => ({
+    operationName: { value: "Microsoft.Authorization/roleAssignments/write" },
+    caller: "admin@example.test",
+    resourceId: `${SUB}/${AUTH}/roleAssignments/aaaaaaaa-0000-4000-8000-00000000000a`,
+    correlationId: "corr-1",
+    httpRequest: { clientIpAddress: "203.0.113.9" },
+    status: { value: status },
+    eventTimestamp: `2026-03-04T${time}Z`,
+    properties,
+  });
+  const REFUSED = JSON.stringify([
+    grantRecord("Started", "10:00:00.0", {
+      requestbody: JSON.stringify({
+        Properties: {
+          PrincipalId: "principal-1",
+          RoleDefinitionId: `${SUB}/${AUTH}/roleDefinitions/8e3af657-a8ff-443c-a75c-2fe8c4bcb635`,
+          Scope: SUB,
+        },
+      }),
+    }),
+    grantRecord("Failed", "10:00:02.0", {
+      statusCode: "Forbidden",
+      statusMessage: JSON.stringify({ error: { code: "ExampleDenied", message: REASON } }),
+    }),
+  ]);
+  const location = {
+    id: "00000000-0000-4000-8000-0000000000c1",
+    displayName: "branch egress",
+    ipRanges: [{ cidrAddress: "198.51.100.7/32" }],
+    isTrusted: true,
+  };
+  const LOCATED = JSON.stringify([
+    {
+      id: "loc-1",
+      activityDisplayName: "Add named location",
+      activityDateTime: "2026-03-01T09:00:00Z",
+      result: "success",
+      category: "Policy",
+      initiatedBy: { user: { id: "u-admin", userPrincipalName: "admin@example.com" } },
+      targetResources: [
+        {
+          id: location.id,
+          displayName: location.displayName,
+          type: "Policy",
+          modifiedProperties: [
+            { displayName: "NamedLocation", oldValue: null, newValue: JSON.stringify(location) },
+          ],
+        },
+      ],
+    },
+    // A Medium risk keeps the sign-in in the forensic timeline when its rule is switched off.
+    { ...JSON.parse(SIGN_INS).value[0], riskLevelDuringSignIn: "medium" },
+  ]);
+
+  const count = (text: string | undefined, part: string) => (text ?? "").split(part).length - 1;
+  const row = async (marker: string) =>
+    (await stateStore.load("c1")).forensicTimeline.find((e) => e.description.includes(marker));
+
+  /** Import, switch off every rule that matched the noted row, apply. The row before, and its two copies. */
+  async function regradeWithRulesOff(route: string, text: string, marker: string) {
+    const app = build();
+    const res = await request(app).post(`/cases/c1/${route}`).send({ filename: "a.json", text });
+    expect(res.status).toBe(202);
+    const before = await pollFor("the import to settle", async () => {
+      const m = await new ImportMetaStore(cases).load("c1");
+      return m.lastImportKind ? await row(marker) : undefined;
+    });
+    const ids = (before.canonical?.producer.sigmaMatches ?? []).map((m) => m.id);
+    expect(ids.length).toBeGreaterThan(0);
+    rules = loadBundledSigmaRuleSet({ disabled: new Map(ids.map((id) => [id, "noisy here"])) }).set;
+    const applied = await request(app).post("/cases/c1/sigma/regrade").send({});
+    expect(applied.status, serverError(applied)).toBe(200);
+    expect(applied.body.counts.changed).toBeGreaterThan(0);
+    const forensic = (await stateStore.load("c1")).forensicTimeline.find((e) => e.id === before.id)!;
+    return { before, forensic, sup: (await superRow(before.id))! };
+  }
+
+  it("a refused role grant still says that it was refused, in both timelines", async () => {
+    const note = `[Azure role grant: attempted, Failed, took 2 s — ${REASON}]`;
+    const { before, forensic, sup } = await regradeWithRulesOff("import-cloud-activity", REFUSED, note);
+    expect(forensic.canonical?.producer.sigmaMatches).toEqual([]);
+    expect(count(forensic.description, note)).toBe(1);
+    expect(count(sup.description, note)).toBe(1);
+    // The rule wrote no head on this row, so its text did not change and the history says nothing.
+    expect(before.description).not.toMatch(/^Sigma: /);
+    expect(forensic.description).toBe(before.description);
+    expect(forensic.revisions ?? []).toEqual([]);
+  });
+
+  it("a sign-in inside a named location keeps the label", async () => {
+    const note = '[named location: 198.51.100.7 (trusted named location "branch egress")]';
+    const { forensic } = await regradeWithRulesOff("import-m365", LOCATED, note);
+    expect(forensic.description).not.toMatch(/^Sigma: /);
+    expect(count(forensic.description, note)).toBe(1);
+  });
+});
+
 // #2227: the apply re-parses every stored import file, so it is single-flight per case and sized
 // for the memory guard like every other import section.
 describe("POST /cases/:id/sigma/regrade — admission (#2227)", () => {

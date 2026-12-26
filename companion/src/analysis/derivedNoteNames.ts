@@ -92,6 +92,19 @@ export const SUPER_RESTATED_NOTE_NAMES: readonly string[] = SUPER_KEYLESS_NOTE_N
 );
 
 /**
+ * The notes on a row a Sigma re-grade can read that no merge pass writes (#4218). The merge brings back
+ * its own notes after a re-grade; these come from the import or its settle, so the re-grade puts them
+ * back itself (sigmaRegrade.ts).
+ */
+export const IMPORT_ONLY_NOTE_NAMES: readonly string[] = [
+  "Azure command",
+  "Azure role grant",
+  "look-alike account",
+  "named location",
+  "bidi masquerade",
+];
+
+/**
  * How the product's own bracketed suffixes with no registered name open. A rule's note may stand
  * before one, so both readers of a text's trailing notes (the super key, the restate) read past it.
  */

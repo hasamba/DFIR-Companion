@@ -888,13 +888,16 @@ so two imports graded under different exclusions never look the same.
       rule's ATT&CK techniques and the release stamp. The new severity is the highest of the importer's
       own grade, the new Sigma grade and the content tagger's grade, so it can go down. The row's
       "changed after first recorded" history records the move.
+      Notes that the import wrote on a row stay on it: the result of an Azure command or role grant,
+      a look-alike name, a named location.
     - Both timelines change. A row raised above the forensic gate joins the forensic timeline as a
       normal graded row (it is not marked promoted, so a later re-grade can take it out again). A row
       lowered below the gate leaves the forensic timeline and stays in the super-timeline. A row you
       promoted stays in the forensic timeline at its new grade.
     - Only rows the import kept are re-graded. A record that a rule now matches but that the import
       did not keep as its own row (below the severity floor, over the event cap, or folded into a
-      grouped row) is counted in the preview: re-import the file to add it. A grouped row is
+      grouped row) is counted in the preview: re-import the file to add it. The records that Azure
+      writes for one command or one role grant share one row, so they count as kept. A grouped row is
       re-graded on the record that sets its identity. A row whose stored file is missing or changed,
       or whose record reads differently now, is left as it is and counted.
     - A compressed (`.gz`) import is re-read decompressed. A stored file whose text is larger than

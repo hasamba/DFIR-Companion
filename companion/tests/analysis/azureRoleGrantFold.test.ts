@@ -288,7 +288,39 @@ describe("what the row of a role grant keeps", () => {
       });
       expect(plan.unmatched).toEqual([]);
       expect(plan.rows.map((r) => r.kind)).toEqual(["unchanged", "unchanged"]);
+      expect(plan.counts.notKept).toBe(0); // #4218: the end record of each grant is on its row
     }
+  });
+
+  it.each([
+    ["REST", rest],
+    ["Log Analytics", logAnalytics],
+  ])("grants that were not joined are all kept rows: %s", (_shape, grant) => {
+    const [a, doneA] = grant({ end: "10:00:09.0" });
+    const [b, doneB] = grant({ start: "10:00:01.0", end: "10:00:05.0", failed: true });
+    const text = JSON.stringify([a, b, doneB, doneA]);
+    const rows = parseCloudActivity(text, { sigma }).events.map((e, i) => ({
+      ...e,
+      id: `a1e${i + 1}`,
+      relatedFindingIds: [],
+      sourceScreenshots: ["0001_activity.json"],
+    }));
+    const plan = planSigmaRegrade({
+      files: [
+        {
+          file: "0001_activity.json",
+          importer: "azure-activity",
+          rows: new Map(rows.map((e) => [e.id, { forensic: e }])),
+          reparsed: reparseForRegrade("azure-activity", text, sigma),
+        },
+      ],
+      token: sigma.token,
+      gate: "Low",
+      ruleMitre: sigmaRuleMitreIndex(set),
+    });
+    for (const e of rows) expect(e.description).not.toContain(NOTE);
+    expect(plan.unmatched).toEqual([]);
+    expect(plan.counts.notKept).toBe(0);
   });
 
   it("counts every record as kept", () => {
