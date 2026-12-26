@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { correlateEvents, eventHashes, eventPath } from "../../src/analysis/correlate.js";
+import { typedStart } from "../helpers/typedStart.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 function ev(over: Partial<ForensicEvent> & { id: string }): ForensicEvent {
@@ -207,9 +208,8 @@ describe("correlateEvents", () => {
     expect(correlateEvents([a, b, c])).toHaveLength(3);
   });
 
-  it("merges a process creation seen by two tools on the same command line + parent (different pids) (#68)", () => {
-    // Sysmon and the EDR both record the same powershell creation, but each assigns its OWN pid and
-    // neither shares a file hash — steps 0–3 all miss it. The normalized command line + parent link them.
+  it("keeps two typed process starts with different process IDs as two rows, whatever their command line (#68, #4269)", () => {
+    // Both tools report the operating system's process ID, so two IDs are two starts.
     const sysmon = ev({
       id: "sm",
       description:
@@ -233,9 +233,13 @@ describe("correlateEvents", () => {
       sources: ["EDR (ECAR)"],
       timestamp: "2024-05-14T13:29:40.2Z",
     });
-    const out = correlateEvents([sysmon, edr]);
-    expect(out).toHaveLength(1);
-    expect(out[0].sources).toEqual(expect.arrayContaining(["Sysmon", "EDR (ECAR)"]));
+    expect(correlateEvents([typedStart(sysmon), typedStart(edr)])).toHaveLength(2);
+    // The same ID still joins.
+    const same = correlateEvents([typedStart(sysmon), typedStart({ ...edr, pid: 5292 })]);
+    expect(same).toHaveLength(1);
+    expect(same[0].sources).toEqual(expect.arrayContaining(["Sysmon", "EDR (ECAR)"]));
+    // A row that is no typed start records no ID, so the command line + parent still link it.
+    expect(correlateEvents([typedStart(sysmon), edr])).toHaveLength(1);
   });
 
   it("does NOT merge distinct commands from ONE tool that share a parent, nor the same command outside the window (#68)", () => {
@@ -966,10 +970,9 @@ describe("correlateEvents reads a device path and a drive path as one file (#424
     expect(correlateEvents(out)).toEqual(out);
   });
 
-  it("one command line under two process IDs: one row", () => {
-    const out = correlateEvents([sysmon, { ...falcon, pid: 8765 }]);
-    expect(out).toHaveLength(1);
-    expect(out[0].path).toBe(DRIVE);
+  it("one command line under two process IDs: two rows (#4269)", () => {
+    const out = correlateEvents([typedStart(sysmon), typedStart({ ...falcon, pid: 8765 })]);
+    expect(out.map((e) => e.pid)).toEqual([4321, 8765]);
   });
 
   it("the joined row still joins a later row about the same drive-letter file", () => {
@@ -1113,5 +1116,53 @@ describe("correlateEvents keeps the name of every scanner rule that matched one 
     expect(first.description).toContain("[also matched rule: Invented_One]");
     const [again] = correlateEvents([first, ...rows.map((e) => ({ ...e, id: `again-${e.id}` }))]);
     expect(again.description).toBe(first.description);
+  });
+});
+
+describe("correlateEvents never joins two typed process starts with different IDs (#4269)", () => {
+  const start = (id: string, source: string, pid: number, over: Partial<ForensicEvent> = {}) =>
+    typedStart(
+      ev({
+        id,
+        description: `${source}: process started`,
+        sources: [source],
+        asset: "WS01",
+        pid,
+        processName: "invented.exe",
+        commandLine: "invented.exe -run one",
+        path: "C:\\Tools\\invented.exe",
+        ...over,
+      }),
+    );
+  const other = start("f2", "CrowdStrike Falcon", 5432);
+
+  it("a joined row keeps its ID, so a later import cannot add a second one", () => {
+    const [joined, ...rest] = correlateEvents([
+      start("s1", "Sysmon", 4321),
+      start("f1", "CrowdStrike Falcon", 4321),
+    ]);
+    expect(rest).toHaveLength(0);
+    const out = correlateEvents([joined, other]);
+    expect(out.map((e) => e.pid)).toEqual([4321, 5432]);
+    expect(correlateEvents(out)).toEqual(out);
+  });
+
+  it("a shown row with no ID does not bridge a second one on the next pass", () => {
+    const shown = typedStart(
+      ev({
+        id: "h1",
+        description: "Hayabusa: process started, the longer text of the record",
+        severity: "Critical",
+        sources: ["Hayabusa"],
+        asset: "WS01",
+        sourceRecordId: "evtx:security:1",
+      }),
+    );
+    const [joined] = correlateEvents([
+      shown,
+      start("c1", "Chainsaw", 4321, { sourceRecordId: "evtx:security:1" }),
+    ]);
+    expect(joined.pid).toBe(4321);
+    expect(correlateEvents([joined, other])).toHaveLength(2);
   });
 });

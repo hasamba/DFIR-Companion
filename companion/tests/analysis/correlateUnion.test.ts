@@ -6,6 +6,7 @@ import { describe, it, expect } from "vitest";
 import {
   DSU,
   networkPeerFacts,
+  startPidFact,
   unionEligible,
   type EligibleMember,
   type UnionFacts,
@@ -356,5 +357,19 @@ describe("networkPeerFacts", () => {
       dstPort: undefined,
       proto: undefined,
     });
+  });
+});
+
+describe("startPidFact (#4269)", () => {
+  it("writes a typed start's process ID as a number, so hex and decimal are one ID", () => {
+    expect(startPidFact("0x1a2b", "process-start")).toBe("6699");
+    expect(startPidFact(6699, "process-start")).toBe("6699");
+  });
+
+  it("records nothing for another act or a value that is no process ID", () => {
+    expect(startPidFact(6699, "file-write")).toBeUndefined();
+    expect(startPidFact(6699, undefined)).toBeUndefined();
+    for (const bad of [undefined, 0, -1, 1.5, "-"])
+      expect(startPidFact(bad, "process-start")).toBeUndefined();
   });
 });

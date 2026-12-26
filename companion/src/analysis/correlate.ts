@@ -25,7 +25,7 @@ import { combineMarkings } from "./tlp.js";
 import { trustForSources, type SourceTrustMap } from "./sourceTrust.js";
 import { computeChainSignature, executionIdentity, legacyChainSignature } from "./chainSignature.js";
 import { isHostAddress, shortHostKey } from "./hostShortKey.js";
-import { DSU, networkPeerFacts, unionEligible, type UnionFacts } from "./correlateUnion.js";
+import { DSU, networkPeerFacts, startPidFact, unionEligible, type UnionFacts } from "./correlateUnion.js";
 import { mergedPathVolumes, rowPathFacts, shownPath } from "./correlatePath.js";
 import { isLabProduced } from "./labIntel.js";
 import { mergeGroupCanonical } from "./canonicalMerge.js";
@@ -115,13 +115,15 @@ function epoch(ts: string): number | undefined {
 // bucketed pair walk that feeds it (#1483) live in correlateUnion.ts; the facts are read here.
 // The full host is a fact (#3202) — except when clock skew asks for artifacts ACROSS hosts.
 function unionFactsOf(e: ForensicEvent, crossHost: boolean, distinct?: ReadonlySet<string>): UnionFacts {
+  const act = writeOrLaunch(e);
   return {
     fqdn: crossHost ? undefined : machineFact(e.asset, distinct),
     ...rowPathFacts(e), // the volume is its own fact (#4248)
     exec: executionIdentity(e) || undefined,
     record: e.sourceRecordId?.trim() || undefined,
     ...logGroupFacts(e.sourceRecords?.group), // two imports' records stay two rows (#3294, #3361)
-    act: writeOrLaunch(e),
+    act,
+    startPid: startPidFact(e.pid, act), // two process IDs are two starts (#4269)
     launch: isOwnDefenderLaunch(e) ? readingKey(e) : undefined,
     ...networkPeerFacts(e), // a connection's peer: two peers are two rows (#1922)
   };
@@ -689,11 +691,11 @@ function groupEvents(
   }
 
   // 4) Same host + normalized COMMAND LINE within a window → union. Cross-tool corroboration for a
-  //    process CREATION that steps 0–3 miss: Sysmon and the EDR both record the same command but with
-  //    different wording, no shared file hash, and DIFFERENT pids (each tool assigns its own view of the
-  //    creation), so the host+pid step can't link them. The command line + parent + host does. Keyed on
-  //    the time-independent `chainSignature`; corroboration is required (one side carries a source the
-  //    other lacks) so two DISTINCT commands from ONE tool never merge — only genuine cross-tool pairs
+  //    process CREATION that steps 0–3 miss: two tools word it differently, share no file hash, and
+  //    step 3 cannot pair them by process ID. Two TYPED starts with different IDs are never joined,
+  //    in this or any step (`startPid`, #4269). Keyed on the time-independent `chainSignature`
+  //    (command line + parent + host); corroboration is required (one side carries a source the other
+  //    lacks) so two DISTINCT commands from ONE tool never merge — only genuine cross-tool pairs
   //    do — and a genuine re-run of the same command later is kept apart by the window. (#68)
   const cmdWindowMs = (opts.cmdlineWindowSeconds ?? 60) * 1000;
   const bySig = new Map<string, number[]>();
