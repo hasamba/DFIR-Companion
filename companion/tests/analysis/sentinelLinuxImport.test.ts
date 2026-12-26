@@ -157,6 +157,16 @@ describe("parseSentinelLinux — AUOMS / auditd SyslogMessage", () => {
     expect(event.severity).toBe("Low");
     expect(event.mitreTechniques).not.toContain("T1053.003");
   });
+
+  it("reads the whole of a command with a quote before a name=value word (#4207)", () => {
+    const command = String.raw`sh -c "echo \"start\" mode=fast node=web02; cat /etc/shadow > /tmp/s"`;
+    const [event] = parseSentinelLinux(ndjson([syslogRow(auoms(1, command))])).events;
+    expect(event.description).toContain(command);
+    expect(event.canonical?.process?.commandLine).toBe(command);
+    expect(event.severity).toBe("Medium");
+    expect(event.mitreTechniques).toContain("T1003.008");
+    expect(event.asset).toBe("host-a"); // the row's Computer, not the node= of the command
+  });
 });
 
 describe("parseSentinelLinux — Linux-Sysmon XML SyslogMessage", () => {

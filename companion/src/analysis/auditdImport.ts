@@ -44,6 +44,7 @@ import { auditdEventIdentity } from "./siemRecordIdentity.js";
 import { boundedAggKey } from "./aggKey.js";
 import {
   calmAuditType,
+  collectorCommand,
   decodeAuditHex,
   foldRunNumbers,
   isCronHousekeeping,
@@ -190,9 +191,6 @@ const SUSP_CMD: { re: RegExp; mitre: string[] }[] = [
 
 // `msg=` is optional: AUOMS writes `type=AUOMS_EXECVE audit(…): …` with no prefix (#2098).
 const RE_MSG_AUDIT = /(?:msg=)?audit\((\d+)\.(\d+):(\d+)\)/;
-// AUOMS `cmdline="…"` leaves the command's own quotes unescaped (`cmdline="bash -c "x""`), so the
-// value runs to the last quote that is followed by another `key=` or the end of the record.
-const RE_AUOMS_CMDLINE = /\scmdline="(.*?)"(?=\s+[A-Za-z0-9_-]+=|\s*$)/;
 const RE_TYPE = /(?:^|\s)type=(\w+)/;
 // `name_format` / audisp-remote write `node=<host> ` ahead of `type=` on every record (#3369).
 const RE_LEADING_NODE = /^node=(\S+)\s+type=/;
@@ -242,12 +240,12 @@ function parseAuditLine(line: string): AuditLine | null {
   // Parse pairs from after the "msg=audit(...):" header so we don't re-capture it.
   const headerEnd = line.indexOf("):", auditM.index);
   const body = headerEnd >= 0 ? line.slice(headerEnd + 2) : line;
-  const parsed = parseFields(body);
+  const command = collectorCommand(body);
+  const parsed = parseFields(command ? command.rest : body);
   // The header is skipped above, so a leading node= would be lost; a body node (AUOMS) still wins.
   const leadNode = RE_LEADING_NODE.exec(line)?.[1];
   const fields = leadNode && !parsed["node"] ? { ...parsed, node: leadNode } : parsed;
-  const cmdM = RE_AUOMS_CMDLINE.exec(body);
-  return { type: typeM[1], serial, tsMs, fields: cmdM ? { ...fields, cmdline: cmdM[1] } : fields };
+  return { type: typeM[1], serial, tsMs, fields: command ? { ...fields, cmdline: command.text } : fields };
 }
 
 // ───────────────────────────── sockaddr decode ─────────────────────────────

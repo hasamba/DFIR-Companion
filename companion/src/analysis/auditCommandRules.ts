@@ -29,6 +29,23 @@ export function decodeAuditHex(value: string): string {
   return text.replaceAll("\0", " ").replace(/\s+/g, " ").trim() || value;
 }
 
+/**
+ * The command of an Azure Linux collector (AUOMS) record, and the record without it; null when it has
+ * none. The collector does not escape the command's own quotes, so a quote does not show where the
+ * command ends (#4207). It writes `redactors=` straight after the command, and `containerid=` there in
+ * versions from before command redaction: the end is the last quote with that name after it. The last,
+ * because the command can hold the name too. With neither, the record stops inside or right after the
+ * command, so all its text counts. Read the other fields from `rest`: words of the command are not fields.
+ */
+export function collectorCommand(body: string): { text: string; rest: string } | null {
+  const start = /\scmdline="/.exec(body);
+  if (!start) return null;
+  const value = body.slice(start.index + start[0].length);
+  const closed = /^(.*)"(?=\s+redactors=)/s.exec(value) ?? /^(.*)"(?=\s+containerid=)/s.exec(value);
+  const text = closed ? closed[1] : value.trimEnd().replace(/"$/, "");
+  return { text, rest: body.slice(0, start.index) + (closed ? value.slice(closed[0].length) : "") };
+}
+
 const SHELL_EXE_RE = /^\/(?:usr\/)?bin\/(?:sh|dash|bash|run-parts)$/;
 const FOLDER = "/etc/cron\\.(?:hourly|daily|weekly|monthly|yearly)";
 const JOB_NAME = "[\\w.-]+";
@@ -70,7 +87,7 @@ const RUN_PARTS_HELPERS: readonly { exe: RegExp; command: RegExp }[] = [
 
 // The Azure Linux collector (AUOMS) quotes each argument that needs it: "..." for a space or a shell
 // character, $'...' for a line break or tab, written \n and \t (#4197). An argument with an escaped
-// quote keeps its quotes, so it matches nothing: the audit reader can cut a command short at such a quote.
+// quote keeps its quotes, so it matches nothing and the command is not taken for housekeeping.
 const COLLECTOR_QUOTED_RE = /(?<=^|\s)(?:"([^"\\]*)"|\$'((?:[^'\\]|\\[^'])*)')(?=\s|$)/g;
 
 /** The command without the collector's quotes, for the comparison below only: a row shows the record. */
