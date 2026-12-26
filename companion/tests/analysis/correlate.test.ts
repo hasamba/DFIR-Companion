@@ -932,3 +932,74 @@ describe("correlateEvents keeps the name of every rule that matched one process 
     expect(eventHashes(named)).toEqual([]);
   });
 });
+
+// #4248: Falcon writes the program path on its disk volume, the other tools with a drive letter.
+describe("correlateEvents reads a device path and a drive path as one file (#4248)", () => {
+  const COMMAND = "invented.exe -run one";
+  const REST = "Tools\\invented.exe";
+  const DRIVE = `C:\\${REST}`;
+  const DEVICE = `\\Device\\HarddiskVolume3\\${REST}`;
+  const start = (id: string, source: string, path: string, over: Partial<ForensicEvent> = {}) =>
+    ev({
+      id,
+      description: `${source}: process started - ${COMMAND} @ WS01`,
+      sources: [source],
+      asset: "WS01",
+      pid: 4321,
+      processName: "invented.exe",
+      commandLine: COMMAND,
+      path,
+      ...over,
+    });
+  const at = (second: number) => `2026-05-26T12:00:0${second}Z`;
+  const sysmon = start("s1", "Sysmon", DRIVE);
+  const falcon = start("f1", "CrowdStrike Falcon", DEVICE);
+
+  it.each([
+    ["Sysmon first", [sysmon, falcon]],
+    ["Falcon first", [falcon, sysmon]],
+  ])("one process ID: one row with both tools and the drive letter (%s)", (_name, rows) => {
+    const out = correlateEvents(rows);
+    expect(out).toHaveLength(1);
+    expect(out[0].sources).toEqual(expect.arrayContaining(["Sysmon", "CrowdStrike Falcon"]));
+    expect(out[0].path).toBe(DRIVE);
+    expect(correlateEvents(out)).toEqual(out);
+  });
+
+  it("one command line under two process IDs: one row", () => {
+    const out = correlateEvents([sysmon, { ...falcon, pid: 8765 }]);
+    expect(out).toHaveLength(1);
+    expect(out[0].path).toBe(DRIVE);
+  });
+
+  it("the joined row still joins a later row about the same drive-letter file", () => {
+    // The Falcon row is shown (longer text), so only the kept drive letter can match the later row.
+    const shown = { ...falcon, description: `${falcon.description} (parent explorer.exe)` };
+    const [joined] = correlateEvents([sysmon, shown]);
+    expect(joined.description).toContain("CrowdStrike Falcon");
+    const amcache = ev({ id: "a1", description: "Amcache entry", sources: ["Amcache"], asset: "WS01" });
+    const out = correlateEvents([joined, { ...amcache, path: DRIVE }]);
+    expect(out).toHaveLength(1);
+    expect(out[0].sources).toContain("Amcache");
+  });
+
+  it.each([
+    ["two drive letters", DRIVE, `D:\\${REST}`],
+    ["two disk volumes", DEVICE, `\\Device\\HarddiskVolume5\\${REST}`],
+    ["two folders", DRIVE, "\\Device\\HarddiskVolume3\\Other\\invented.exe"],
+    ["a path with no volume", DRIVE, `\\${REST}`],
+    ["a shadow copy", DRIVE, `\\Device\\HarddiskVolumeShadowCopy3\\${REST}`],
+  ])("keeps %s as two rows", (_name, a, b) => {
+    expect(correlateEvents([start("a", "Sysmon", a), start("b", "CrowdStrike Falcon", b)])).toHaveLength(2);
+  });
+
+  it("a device-form row does not bridge two drives", () => {
+    const out = correlateEvents([
+      start("s1", "Sysmon", DRIVE, { timestamp: at(0) }),
+      start("f1", "CrowdStrike Falcon", DEVICE, { timestamp: at(1) }),
+      start("c1", "Chainsaw", `D:\\${REST}`, { timestamp: at(2) }),
+    ]);
+    expect(out.map((e) => e.path)).toEqual([DRIVE, `D:\\${REST}`]);
+    expect(correlateEvents(out)).toEqual(out);
+  });
+});

@@ -41,7 +41,11 @@
 export interface UnionFacts {
   /** The FQDN the row's asset names; two domains' same-short-name hosts are two machines (#3202). */
   fqdn?: string;
+  /** The structured path; below the volume when the volume is known (#4248, correlatePath.ts). */
   path?: string;
+  /** The path's drive letter, or its NT volume number: two of one kind are two files (#4248). */
+  drive?: string;
+  ntVolume?: string;
   exec?: string;
   record?: string;
   /** A log importer's record-ledger group (#3294): two groups are two sets of source records. */
@@ -108,6 +112,8 @@ const FACT_KEYS = [
   "logGroup",
   "hayabusaGroup",
   "chainsawGroup",
+  "drive",
+  "ntVolume",
 ] as const;
 const FACT_COUNT = FACT_KEYS.length;
 type Facts = string[];
