@@ -2428,8 +2428,11 @@ Each record is counted, before any row limit. When the Azure Activity log in the
 someone listed the keys of that account, a Medium row `Storage key listed for <account>` (T1552.001)
 gives the reads, writes and deletes of the 24 hours after the listing, or up to the next listing. When
 one caller listed the keys more than once in one Activity log file, those listings share one row: it
-gives the first and the last time, and covers the 24 hours after each listing. The two files can come
-in either order. The row shows closeness in time only, never that the listed key
+gives the first and the last time, and covers the 24 hours after each listing. Only a listing that
+worked counts. Azure writes a begin and an end record for one call: when the end record says that the
+listing failed, the row of the begin record ends with `[this call failed]`. Both records must be in one
+file. The two files can come in either order. When a later import brings a listing nearer to the
+operations, they move to the row of that listing, and a row left with none is removed. The row shows closeness in time only, never that the listed key
 was the one used. It also says when the numbers are incomplete: the log covers a part of that time,
 some records have no readable time, or the numbers come from rows of an import made before this
 count existed (import the log into a new case for exact numbers). For a very busy account a number

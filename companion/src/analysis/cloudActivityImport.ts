@@ -17,7 +17,12 @@ import type { Severity } from "./stateTypes.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { azureCallOf } from "./azureCall.js";
 import { describeGrantRecords, planAzureCalls } from "./azureCallFold.js";
-import { keyListingTimes } from "./azureStorageKeyListing.js";
+import {
+  isListKeys,
+  keyListingTimes,
+  REFUSED_LISTING_NOTE,
+  REFUSED_LISTING_STATUS,
+} from "./azureStorageKeyListing.js";
 import { gcpRows } from "./gcpRow.js";
 import { show as neutral } from "./gcpIdentity.js";
 import { matchGcpRule } from "./gcpSeverityRules.js";
@@ -147,10 +152,6 @@ function isObjectRead(action: string): boolean {
 }
 
 /** A storage-account shared-key listing — the control-plane half of #931 item 4's key→read join. */
-function isListKeys(action: string): boolean {
-  return /storageaccounts\/listkeys\/action/i.test((action ?? "").trim());
-}
-
 /** The non-failure lifecycle words of ONE Azure call — REST/az shape and Log-Analytics shape. */
 const AZURE_LIFECYCLE_STATUS_RE = /^(started|accepted|succeeded|start|accept|success)$/i;
 const AZURE_LIFECYCLE_KEY = "lifecycle";
@@ -332,6 +333,8 @@ function mapAzure(
   const kvFailure = vault && keyVaultFailure(rec, op);
   const statusFailed = !kvFailure && /fail/i.test(status);
   const failed = statusFailed || !!kvFailure;
+  // #4224: the begin record of a refused key listing does not say that the call failed.
+  const refusedStart = !failed && isListKeys(op) && !!history?.refusedListing(rec);
   const azureFailure = failed ? classifyAzureFailure(subStatus) : null;
 
   const def = matchRule(AZURE_RULES, op);
@@ -400,6 +403,7 @@ function mapAzure(
   if (ext) description += ext.words;
   if (vault) description += keyVaultWords(600 - description.length, kvFailure, kvNovel, ip, vault.client);
   if (statusFailed) description = failedRowText(description, status, logging ? null : reason, 600);
+  if (refusedStart) description = failedRowText(description, REFUSED_LISTING_NOTE, null, 600);
   // A logging row goes through the logging renderer: every slot neutralised, the qualifiers reserved.
   description = logging
     ? renderLoggingDescription(description, "", logging, reason ? `reason: ${reason.words}` : "")
@@ -432,7 +436,7 @@ function mapAzure(
     // it, listings of DIFFERENT storage accounts by the same caller/IP collapse into one row, and
     // the key→read correlator can only ever see the first account.
     aggKey: boundedAggKey(
-      `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${reason ? `|why:${reason.key}` : ""}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}${script ? `|${script.key}` : ""}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${ext ? `|ext:${resource}|${ext.keyPart}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}${kvFailure ? `|http:${kvFailure.code}` : ""}` : ""}`.toLowerCase(),
+      `azure|${op}|${caller}|${ip}|${refusedStart ? REFUSED_LISTING_STATUS : azureAggStatus(status)}${reason ? `|why:${reason.key}` : ""}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}${script ? `|${script.key}` : ""}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${ext ? `|ext:${resource}|${ext.keyPart}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}${kvFailure ? `|http:${kvFailure.code}` : ""}` : ""}`.toLowerCase(),
     ),
     sources: ["Azure Activity"],
     ...(exec || roleGrant?.grant
@@ -493,7 +497,7 @@ function mapAzure(
                 category: "cloud",
                 type: "storage-key-list",
                 action: op,
-                outcome: failed ? "failure" : "success",
+                outcome: failed || refusedStart ? "failure" : "success",
               },
               ...(caller ? { actor: { kind: "account", name: caller } } : {}),
               ...(ip ? { network: { source: { address: ip, provenance: "edge-observed" } } } : {}),

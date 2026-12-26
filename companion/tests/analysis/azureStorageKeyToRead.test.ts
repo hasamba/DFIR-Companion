@@ -264,4 +264,64 @@ describe("correlateStorageKeyToRead", () => {
     expect(joins.length).toBe(STORAGE_KEY_JOINS_MAX);
     expect(out.some((e) => e.description.includes("further storage key"))).toBe(true);
   });
+
+  // #4224: a row of an earlier merge that is no longer true goes; one that cannot be made again stays.
+  const joined = (events: ForensicEvent[]) => events.filter((e) => e.id.startsWith("storage-key-to-read|"));
+
+  it("removes a row whose operations moved to a nearer listing", () => {
+    const first = correlateStorageKeyToRead([listing({ time: 0 }), use([[2, 2, 0, 0]])]);
+    expect(joined(first).map((e) => e.timestamp)).toEqual([at(0)]);
+    const next = correlateStorageKeyToRead([...first, listing({ time: 1 })]);
+    expect(joined(next).map((e) => [e.timestamp, e.count])).toEqual([[at(1), 2]]);
+  });
+
+  it("replaces the row of a listing row that now starts earlier", () => {
+    const operations = use([[2, 2, 0, 0]]);
+    const first = correlateStorageKeyToRead([listing({ time: 0 }), operations]);
+    const next = correlateStorageKeyToRead([
+      ...joined(first),
+      operations,
+      listing({ time: -5, last: 0, count: 2, times: [-5, 0] }),
+    ]);
+    expect(joined(next).map((e) => [e.timestamp, e.count])).toEqual([[at(-5), 2]]);
+  });
+
+  it("keeps a row it cannot make again when an unrelated later listing, or another account, joins", () => {
+    // The writes of an import from before the use rows have left the timeline, so only the row holds them.
+    const [old] = joined(
+      correlateStorageKeyToRead([
+        listing({ time: 0 }),
+        read({ time: 2, count: 90, text: "PutBlob (StorageWrite)" }),
+      ]),
+    );
+    const next = correlateStorageKeyToRead([
+      listing({ time: 0 }),
+      old,
+      listing({ time: 120 }),
+      read({ time: 121 }),
+      listing({ time: 1, account: "acct2" }),
+      read({ time: 2, account: "acct2" }),
+    ]);
+    expect(joined(next)).toHaveLength(3);
+    expect(joined(next)).toContainEqual(old);
+  });
+
+  it("keeps the limit, and one line for the rest, over two passes", () => {
+    const pair = (hour: number, account: string) => [
+      listing({ time: hour, account }),
+      read({ time: hour + 1, account }),
+    ];
+    const total = STORAGE_KEY_JOINS_MAX + 2;
+    const all = Array.from({ length: total }, (_, i) => pair(i * 48, `acct-${i}`));
+    // The second import brings the two earliest listings, which push the two latest past the limit.
+    const first = correlateStorageKeyToRead(all.slice(2).flat());
+    expect(joined(first)).toHaveLength(STORAGE_KEY_JOINS_MAX);
+    const next = correlateStorageKeyToRead([...first, ...all.slice(0, 2).flat()]);
+    expect(joined(next)).toHaveLength(STORAGE_KEY_JOINS_MAX);
+    const omitted = next.filter((e) => e.id === "storage-key-to-read-omitted");
+    expect(omitted.map((e) => e.description)).toEqual([expect.stringMatching(/^2 further storage key/)]);
+    // Back under the limit: the line about hidden rows goes too.
+    const fewer = correlateStorageKeyToRead([...omitted, ...all[0]]);
+    expect(fewer.some((e) => e.id === "storage-key-to-read-omitted")).toBe(false);
+  });
 });

@@ -15,7 +15,8 @@
 //   - an operation joins the nearest PRECEDING successful listing only, never more than one — avoids
 //     inflating a finding when two listings' windows overlap one operation;
 //   - a row that folds several listings (#4175) opens a window after EACH of them and gives one joined
-//     row; an operation, or a time bucket, that touches several of its windows is counted once.
+//     row; an operation, or a time bucket, that touches several of its windows is counted once;
+//   - a row of an earlier merge whose operations are now counted on another row is removed (#4224).
 //
 // The numbers come from the "Storage account-key use" rows (azureStorageKeyUse.ts, #4155), which count
 // every record of an import before any row cap. A case imported before those rows existed has only its
@@ -300,6 +301,31 @@ function factsOf({ account, listing, atLeast, atMost }: StorageKeyJoin): string 
 const SAS_NOTE =
   "Operations signed with a SAS are not counted here; SAS reads are in the read summaries, by caller address.";
 
+const JOIN_ID = "storage-key-to-read";
+const OMITTED_ID = `${JOIN_ID}-omitted`;
+
+/**
+ * The rows of an earlier merge that are no longer true (#4224): the line about hidden rows, and a row
+ * with a joined listing of its account inside the window after it, which now holds its operations. Any
+ * other row stays: a case from before the use rows may no longer hold the operations to make it again.
+ */
+function staleJoinRow(joins: readonly StorageKeyJoin[]): (e: ForensicEvent) => boolean {
+  const windowMs = storageKeyUseWindowHours() * 3_600_000;
+  const joinedTimes = new Map<string, number[]>();
+  for (const { account, listing } of joins) {
+    const times = joinedTimes.get(account) ?? [];
+    listing.times.forEach((t) => times.push(t));
+    joinedTimes.set(account, times);
+  }
+  return (e) => {
+    if (e.id === OMITTED_ID) return true;
+    if (!e.id.startsWith(`${JOIN_ID}|`)) return false;
+    const time = ms(e.timestamp);
+    const times = joinedTimes.get(e.id.split("|")[1]);
+    return time !== null && !!times?.some((t) => t >= time && t <= time + windowMs);
+  };
+}
+
 export function correlateStorageKeyToRead(events: readonly ForensicEvent[]): ForensicEvent[] {
   const joins = storageKeyJoins(events);
   if (joins.length === 0) return events as ForensicEvent[];
@@ -317,7 +343,7 @@ export function correlateStorageKeyToRead(events: readonly ForensicEvent[]): For
         join.notes.map((n) => ` [${n}]`).join(""),
       DESCRIPTION_MAX,
     );
-    const key = boundedText(`storage-key-to-read|${join.account}|${timestamp}`, 390);
+    const key = boundedText(`${JOIN_ID}|${join.account}|${timestamp}`, 390);
     const nth = (sameId.get(key) ?? 0) + 1;
     sameId.set(key, nth);
     return {
@@ -334,7 +360,7 @@ export function correlateStorageKeyToRead(events: readonly ForensicEvent[]): For
   });
   if (overflow > 0) {
     rows.push({
-      id: "storage-key-to-read-omitted",
+      id: OMITTED_ID,
       timestamp: "",
       description: `${overflow} further storage key→use join(s) beyond the ${STORAGE_KEY_JOINS_MAX} reported — not shown`,
       severity: "Low",
@@ -346,5 +372,6 @@ export function correlateStorageKeyToRead(events: readonly ForensicEvent[]): For
   }
 
   const replacedIds = new Set(rows.map((r) => r.id));
-  return [...events.filter((e) => !replacedIds.has(e.id)), ...rows];
+  const stale = staleJoinRow(joins);
+  return [...events.filter((e) => !replacedIds.has(e.id) && !stale(e)), ...rows];
 }

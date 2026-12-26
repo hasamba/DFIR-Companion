@@ -389,3 +389,94 @@ describe("storage key listed more than once by one caller (#4175)", () => {
     expect(counts(row)).toEqual(exact(500, 1000, 0));
   });
 });
+
+// #4224 — a refused listing opens no window, and an operation is counted on one row only.
+describe("refused key listings, and operations that move to a nearer listing (#4224)", () => {
+  type Listing = Record<string, unknown>;
+  const OPS = "ops@example.test";
+  /** The begin and end record of one call. */
+  const call = (time: number, begin: string, end: string, caller = OPS): Listing[] => {
+    const record = listing(time, caller);
+    return [
+      { ...record, status: begin },
+      { ...record, status: end, eventTimestamp: iso(time + SEC) },
+    ];
+  };
+  const refused = (time: number) => call(time, "Started", "Failed");
+  const workspace = (row: Listing): Listing => ({
+    TimeGenerated: row.eventTimestamp,
+    OperationNameValue: row.operationName,
+    ResourceId: row.resourceId,
+    Caller: row.caller,
+    CallerIpAddress: row.callerIpAddress,
+    ActivityStatusValue: row.status,
+    CorrelationId: row.correlationId,
+    Type: "AzureActivity",
+  });
+  const listed = (s: { forensicTimeline: ForensicEvent[] }) =>
+    s.forensicTimeline.filter((e) => e.canonical?.event.type === "storage-key-list");
+  const loaded = async (t: TempCase, how: string, rows: Listing[]) => {
+    if (how === "whole") return activity(t, 1, rows);
+    const path = join(t.root, "activity.json");
+    await writeFile(path, jsonl(rows));
+    // One record per batch: the begin record is mapped before the batch of its end record.
+    await t.pipeline.importCloudFile("c1", "cloud", path, { ...base(1), batchRecords: 1 });
+    return t.stateStore.load("c1");
+  };
+
+  describe.each(["whole", "streamed"])("%s file", (how) => {
+    it.each([
+      ["REST words", refused(T0)],
+      ["REST words, newest first", refused(T0).reverse()],
+      ["Log Analytics words", call(T0, "Start", "Failure").map(workspace)],
+    ])("gives no row for a refused listing: %s", async (_name, rows) => {
+      const t = await tempCase();
+      const before = listed(await loaded(t, how, rows));
+      expect(before.map((e) => e.canonical?.event.outcome)).toEqual(["failure", "failure"]);
+      expect(before.map((e) => e.severity)).toEqual(["High", "High"]);
+      expect(before.filter((e) => e.description.endsWith("[this call failed]"))).toHaveLength(1);
+      expect(joins(await log(t, 2, [op(T0 + HOUR, "GetBlob")]))).toEqual([]);
+    });
+
+    it("counts from the successful listing only when an earlier one was refused", async () => {
+      const t = await tempCase();
+      const worked = T0 + 30 * HOUR;
+      await loaded(t, how, [...refused(T0), listing(worked, OPS)]);
+      const s = await log(t, 2, [op(T0 + HOUR, "GetBlob"), op(worked + HOUR, "GetBlob")]);
+      const rows = joins(s);
+      expect(rows.map((e) => [Date.parse(e.timestamp), e.count])).toEqual([[worked, 1]]);
+      expect(rows[0].description).not.toContain("more than once");
+    });
+
+    it("keeps the row of a call that worked, and of a call that failed and then worked", async () => {
+      for (const rows of [
+        call(T0, "Started", "Succeeded"),
+        [...refused(T0), listing(T0 + 2 * SEC, OPS)].map((r) => ({ ...r, correlationId: "retry-1" })),
+      ]) {
+        const t = await tempCase();
+        const all = listed(await loaded(t, how, rows));
+        expect(all.some((e) => e.description.includes("[this call failed]"))).toBe(false);
+        const found = joins(await log(t, 2, [op(T0 + HOUR, "GetBlob")]));
+        expect(found).toHaveLength(1);
+        expect(found[0].description).toContain("1 account-key-authenticated read(s)");
+      }
+    });
+  });
+
+  it("moves all operations to a nearer listing of a later import and removes the empty row", async () => {
+    const t = await tempCase();
+    await activity(t, 1, [listing(T0)]);
+    const before = joins(await log(t, 2, [op(T0 + 2 * HOUR, "GetBlob"), op(T0 + 3 * HOUR, "PutBlob")]));
+    expect(before.map((e) => e.count)).toEqual([2]);
+    const after = joins(await activity(t, 3, [listing(T0 + HOUR)]));
+    expect(after.map((e) => [Date.parse(e.timestamp), e.count])).toEqual([[T0 + HOUR, 2]]);
+  });
+
+  it("keeps both rows when a nearer listing takes some of the operations", async () => {
+    const t = await tempCase();
+    await activity(t, 1, [listing(T0)]);
+    await log(t, 2, [op(T0 + HOUR, "GetBlob"), op(T0 + 3 * HOUR, "PutBlob")]);
+    const after = joins(await activity(t, 3, [listing(T0 + 2 * HOUR)]));
+    expect(after.map((e) => e.count)).toEqual([1, 1]);
+  });
+});
