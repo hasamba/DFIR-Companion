@@ -831,7 +831,9 @@ What you see:
 - **Commands are graded like a logged script block (event 4104).** A command is Info unless the
   PowerShell tables find something: credential dumping is High, and a download cradle, an encoded command or
   an execution-policy bypass is Medium. Discovery commands (`whoami`, `net group`) get their ATT&CK
-  technique but stay Info. The content tagger then runs as for every import, so an Info command is
+  technique but stay Info. One difference: a transcript command that names a security setting (WDigest, UAC,
+  a Defender off switch) keeps its High also when it only reads it, because the write can be in the next
+  command. The content tagger then runs as for every import, so an Info command is
   searchable in the super-timeline and the AI does not read it unless a rule grades it up.
 - **One event per PowerShell launch**: *"PowerShell transcript session started"* with the full
   `powershell.exe` command line from the transcript header. It is graded on its own, so an

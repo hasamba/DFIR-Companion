@@ -1392,6 +1392,8 @@
     "rowFacts.ts": "analysis/case",
     "tradecraftRules.ts": "analysis/detect",
     "scriptPayloadRules.ts": "analysis/detect",
+    "scriptSettingParts.ts": "analysis/ingest",
+    "scriptSettingWrite.ts": "analysis/detect",
     "webChainJoin.ts": "analysis/ingest",
     "webChainRead.ts": "analysis/ingest",
     "webChainRows.ts": "analysis/ingest",

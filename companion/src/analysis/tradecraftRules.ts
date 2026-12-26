@@ -31,6 +31,8 @@ export interface TradecraftRule {
   re: RegExp;
   weight: "strong" | "weak";
   ids: string[];
+  /** Matches the NAME of a security setting. In a logged script it needs a write too (#4163). */
+  setting?: boolean;
 }
 
 // Adding a Microsoft Defender exclusion.
@@ -94,6 +96,7 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     re: /\bdisableantispyware\b|\bdisableantivirus\b|\bdisablerealtimemonitoring\b|\btamperprotection\b[^\n]*\b0\b/i,
     weight: "strong",
     ids: ["T1562.001"],
+    setting: true,
   },
   {
     re: /\bdefender\s*control\b|\bdefendercontrol\b|\bdis_defender\b|\bdefendermalwar/i,
@@ -120,13 +123,14 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   { re: /\bprocess\s*hacker\b|\bprocesshacker\b/i, weight: "weak", ids: ["T1562.001"] },
 
   // ───────────── Defense Evasion: weaken auth / UAC policy via registry ─────────────
-  { re: /\brunasppl\b[^\n]*\b0\b/i, weight: "strong", ids: ["T1562.001"] }, // disable LSA Protection (PPL)
-  { re: /\buselogoncredential\b[^\n]*\b1\b/i, weight: "strong", ids: ["T1003.001"] }, // WDigest plaintext creds
-  { re: /\bdisablerestrictedadmin\b[^\n]*\b0\b/i, weight: "strong", ids: ["T1112"] }, // enable RDP pass-the-hash
+  { re: /\brunasppl\b[^\n]*\b0\b/i, weight: "strong", ids: ["T1562.001"], setting: true }, // disable LSA Protection (PPL)
+  { re: /\buselogoncredential\b[^\n]*\b1\b/i, weight: "strong", ids: ["T1003.001"], setting: true }, // WDigest plaintext creds
+  { re: /\bdisablerestrictedadmin\b[^\n]*\b0\b/i, weight: "strong", ids: ["T1112"], setting: true }, // enable RDP pass-the-hash
   {
     re: /\benablelua\b[^\n]*\b0\b|\bconsentpromptbehavioradmin\b[^\n]*\b0\b/i,
     weight: "strong",
     ids: ["T1548.002"],
+    setting: true,
   },
   { re: /ms-settings\\shell\\open\\command/i, weight: "strong", ids: ["T1548.002"] }, // fodhelper/computerdefaults hijack
   { re: /\b(?:fodhelper|computerdefaults|wsreset|slui)\.exe\b/i, weight: "weak", ids: ["T1548.002"] },
@@ -550,18 +554,24 @@ export function tradecraftSignal(
   // The original text and its de-escaped reading, as SEPARATE strings (#908 item 1). Each rule is
   // tested against each in turn, so a match must exist wholly inside one reading — joining them
   // let `vssadmin\s+delete` match across the join. See commandNormalize.ts.
-  const blobs = commandCandidates(image, cmd);
-  let strong = false;
-  let weak = false;
-  const mitre = new Set<string>();
-  for (const rule of rules) {
-    if (!blobs.some((b) => rule.re.test(b))) continue;
-    if (rule.weight === "strong") strong = true;
-    else weak = true;
-    for (const id of rule.ids) mitre.add(id);
-  }
-  if (!strong && !weak) return null;
-  return { weight: strong ? "strong" : "weak", mitre: [...mitre] };
+  return signalOf(matchingRules(commandCandidates(image, cmd), rules));
+}
+
+function matchingRules(blobs: readonly string[], rules: readonly TradecraftRule[]): TradecraftRule[] {
+  return rules.filter((rule) => blobs.some((b) => rule.re.test(b)));
+}
+
+function signalOf(matched: readonly TradecraftRule[]): { weight: "strong" | "weak"; mitre: string[] } | null {
+  if (!matched.length) return null;
+  return {
+    weight: matched.some((rule) => rule.weight === "strong") ? "strong" : "weak",
+    mitre: [...new Set(matched.flatMap((rule) => rule.ids))],
+  };
+}
+
+export interface ScriptSignal {
+  weight: "strong" | "weak" | null;
+  mitre: string[];
 }
 
 // Grade a logged PowerShell SCRIPT BLOCK (Windows PowerShell/Operational EID 4104) the way the
@@ -577,36 +587,45 @@ export function tradecraftSignal(
 //
 // Deliberately NOT given the LOLBIN or SUSP_PATH check: both test an IMAGE path, and a script block
 // has no image. Pure — no I/O, no mutation.
-export function scriptBlockSignal(
-  text: string,
-): { weight: "strong" | "weak" | null; mitre: string[] } | null {
+export function scriptBlockSignal(text: string): ScriptSignal | null {
+  return scriptBlockGrades(text).signal;
+}
+
+/**
+ * The same signal twice from one pass: with every rule, and without the rules that match the name of a
+ * security setting. Both are the SAME object when none of those matched. scriptSettingParts.ts decides
+ * which one a logged record gets (#4163).
+ */
+export function scriptBlockGrades(text: string): {
+  signal: ScriptSignal | null;
+  withoutSettings: ScriptSignal | null;
+} {
   const script = String(text ?? "").trim();
-  if (!script) return null;
+  if (!script) return { signal: null, withoutSettings: null };
   // reconTechniques plus the discovery/credential families it does not cover (#1531): the AD group
   // and GPO cmdlets, process enumeration, PowerShell remoting with an explicit target, the IFM dump,
   // and a named pipe or shadow copy WITH its corroborating context. Techniques only — a discovery
   // command is tagged, never promoted, exactly as the recon branch treats one.
-  const mitre = new Set<string>([...reconTechniques("", script), ...scriptCommandTechniques(script)]);
-  let weight: "strong" | "weak" | null = null;
-  if (STRONG_CMD.test(script)) {
-    weight = "strong";
-    mitre.add("T1003");
-  } else if (SUSP_CMD.test(script)) weight = "weak";
-  const tc = tradecraftSignal("", script);
-  if (tc) {
-    if (tc.weight === "strong" || !weight) weight = tc.weight;
-    for (const t of tc.mitre) mitre.add(t);
-  }
+  const discovery = [...reconTechniques("", script), ...scriptCommandTechniques(script)];
+  const marker = STRONG_CMD.test(script) ? "strong" : SUSP_CMD.test(script) ? "weak" : null;
   const payload = scriptPayloadSignal(script); // in-script-only tradecraft (#2025)
-  if (payload) {
-    if (payload.weight === "strong" || !weight) weight = payload.weight;
-    for (const t of payload.mitre) mitre.add(t);
-  }
   const spill = secretSpillSignal(script);
-  if (spill) {
-    weight ??= "weak";
-    for (const t of spill.mitre) mitre.add(t);
-  }
-  if (weight) mitre.add("T1059.001");
-  return weight === null && mitre.size === 0 ? null : { weight, mitre: [...mitre] };
+  const signalWith = (rules: readonly TradecraftRule[]): ScriptSignal | null => {
+    const tc = signalOf(rules);
+    const weights = [marker, tc?.weight, payload?.weight, spill ? "weak" : null];
+    const weight = weights.includes("strong") ? "strong" : weights.includes("weak") ? "weak" : null;
+    const mitre = new Set<string>([
+      ...discovery,
+      ...(marker === "strong" ? ["T1003"] : []),
+      ...(tc?.mitre ?? []),
+      ...(payload?.mitre ?? []),
+      ...(spill?.mitre ?? []),
+      ...(weight ? ["T1059.001"] : []),
+    ]);
+    return weight === null && mitre.size === 0 ? null : { weight, mitre: [...mitre] };
+  };
+  const matched = matchingRules(commandCandidates("", script), TRADECRAFT_RULES);
+  const others = matched.filter((rule) => !rule.setting);
+  const signal = signalWith(matched);
+  return { signal, withoutSettings: others.length === matched.length ? signal : signalWith(others) };
 }

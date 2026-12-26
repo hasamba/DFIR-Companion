@@ -44,7 +44,8 @@ import {
 export { normalizeTime } from "./siemTime.js"; // #3858: moved out to break the undatedTime.ts cycle
 import { isUnreadableTime, normalizeTimeOrEmpty } from "./undatedTime.js";
 import { reconTechniques } from "./reconTechniques.js";
-import { tradecraftSignal, scriptBlockSignal, STRONG_CMD, SUSP_CMD } from "./tradecraftRules.js";
+import { tradecraftSignal, STRONG_CMD, SUSP_CMD } from "./tradecraftRules.js";
+import { gradeLoggedScript, settleScriptParts } from "./scriptSettingParts.js";
 import { decodeDefenderEvent, defenderDescription } from "./defenderEvents.js";
 import { commandCandidates } from "./commandNormalize.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
@@ -749,14 +750,10 @@ export function mapWindows(
   if (ads) ({ description, severity } = ads);
   for (const t of ads?.mitre ?? []) if (!mitre.includes(t)) mitre.push(t);
   // A logged script block or pipeline payload is executable content — the same thing a command line
-  // is — so it is graded by the same tables (scriptBlockSignal). Keyed on the FIELD, not the channel
+  // is — so it is graded by the same tables (scriptBlockGrades). Keyed on the FIELD, not the channel
   // or `kind`: every shape that reaches a parsed 4104/4103 funnels through here, as the IOC scrape
-  // below does.
-  const sbs = scriptBlockSignal(psText);
-  if (sbs) {
-    if (sbs.weight) severity = worst(severity, sbs.weight === "strong" ? "High" : "Medium");
-    for (const t of sbs.mitre) if (!mitre.includes(t)) mitre.push(t);
-  }
+  // below does. The name of a security setting alone is no longer High there (#4163).
+  if (psText) ({ severity, mitre } = gradeLoggedScript(rec, ed, psText, { severity, mitre }));
   // What earns a persistence install its High: the payload, not the event id. A service names its
   // binary in a structured field; a scheduled task hides its action inside the rendered message,
   // which is the only place the command it runs appears at all. Graded by the same tables a process
@@ -1410,6 +1407,7 @@ export function buildSiemResult(
   }
 
   markUploadProbes(records, mapped).forEach((m, i) => (mapped[i] = m)); // #3827: upload-filter probing
+  settleScriptParts(records, mapped).forEach((m, i) => (mapped[i] = m)); // #4163: scripts cut into several records
   if (opts.aggregate !== false) boundDnsVariants(mapped, iocSink, createDnsVariantKeeper()); // #933 item 2, #3765
   runWindowsDnsConnJoin(mapped, iocSink, dnsIocs); // #996 — always after boundDnsVariants
   const { events, groups } = aggregateEvents(markRepeats(mapped, burst), {

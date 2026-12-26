@@ -26,6 +26,7 @@ import {
 } from "./siemDnsConnJoin.js";
 import { createServerCommandBurst, withBursts, type ServerCommandBurst } from "./serverCommandBurst.js";
 import { createUploadFilterPassed, withUploadsPassed } from "./uploadFilterPassed.js";
+import { createScriptPartsLedger, type HeldPart } from "./scriptSettingParts.js";
 import { createSiemDebugTally, type SiemDebugTally } from "./siemImportDebug.js";
 import { createClockDisputeTally } from "./siemFieldPick.js";
 
@@ -57,6 +58,9 @@ async function yieldToServer(signal?: AbortSignal): Promise<void> {
 // whole-upload steps) rewrite its aggKey, and the join needs every connection first. Its IOCs merge
 // at once, as buildSiemResult does, and both steps follow the rewrite through the IOC sink. A
 // connection row is aggregated at once; only its small join candidate is kept.
+//
+// So does a part of a cut PowerShell script that names a security setting (#4163): whether the script
+// changes it can stand in a part that comes later. Its key does not change, so its IOCs merge at once.
 export class WindowsEventBuilder {
   private readonly iocSink = new Map<string, SiemIoc>();
   private readonly hostTally = new Map<string, number>();
@@ -74,6 +78,8 @@ export class WindowsEventBuilder {
   private readonly clock = createClockDisputeTally(); // #2089 — Sysmon rows re-dated by the record time
   private readonly burst: ServerCommandBurst;
   private readonly uploads = createUploadFilterPassed(); // #4158
+  private readonly scripts = createScriptPartsLedger(); // #4163
+  private scriptHeld: { m: MappedEvent; part: HeldPart; ordinal: number }[] = [];
   private undatedTimes = 0; // #3858 — records kept with an unreadable time
 
   /**
@@ -120,7 +126,9 @@ export class WindowsEventBuilder {
       return;
     }
     mergeRowIocsHoldingDns(this.iocSink, rowSink, mapped, this.dnsIocs);
-    if (mapped.canonical?.dns) {
+    const part = this.scripts.note(record, mapped);
+    if (part) this.scriptHeld.push({ m: mapped, part, ordinal: recordIndex });
+    else if (mapped.canonical?.dns) {
       this.dnsHeld.push(mapped);
       this.dnsOrdinals.push(recordIndex);
     } else this.aggregator.add(mapped, recordIndex);
@@ -129,11 +137,16 @@ export class WindowsEventBuilder {
   /** Judge the held rows, then add each to the aggregator, yielding the running count. Idempotent. */
   *drainHeld(): Generator<number> {
     if (this.rules.osBehaviour !== false) this.os.resolve();
-    const held = this.held;
+    const [held, scriptHeld] = [this.held, this.scriptHeld];
     this.held = [];
+    this.scriptHeld = [];
     for (const [i, { m, rowSink, ordinal }] of held.entries()) {
       mergeRowIocs(this.iocSink, rowSink, m.aggKey);
       this.aggregator.add(m, ordinal);
+      yield i + 1;
+    }
+    for (const [i, { m, part, ordinal }] of scriptHeld.entries()) {
+      this.aggregator.add(this.scripts.settle(m, part), ordinal);
       yield i + 1;
     }
   }
