@@ -230,9 +230,80 @@ describe("automatic findings per host, technique and episode (#4169)", () => {
       return run([ran("a", SID_A), ran("b", sid)]).findings[1].title;
     };
     const mask = createAnonymizer(redactedExportPolicy(), deriveKnownEntities(state([])));
-    expect(title(SID_B)).toContain(SID_B);
-    expect(mask.apply(title(SID_B))).not.toContain(SID_B);
-    expect(title("S-1-12-1-1000000001-1000000002-1000000003-1000000004")).not.toContain("S-1-");
+    // The second is the form of a user on an Entra-joined computer (#4234).
+    for (const sid of [SID_B, "S-1-12-1-1000000001-1000000002-1000000003-1000000004"]) {
+      expect(title(sid)).toContain(sid);
+      expect(mask.apply(title(sid))).not.toContain("S-1-");
+    }
+    expect(title("S-1-5-82-1000000001-1000000002-1000000003-1000000004-1000000005")).not.toContain("S-1-");
+  });
+
+  // #4234: a process start names the account and its SID, a script block record only the SID.
+  describe("one person, recorded by name on one row and by SID on another", () => {
+    const person = (id: string, sid: string, name?: string, over: Omit<Row, "id"> = {}): ForensicEvent => ({
+      ...row({
+        id,
+        description: name ? "Shadow copy tool started" : "Script block read a snapshot",
+        ...over,
+      }),
+      mitreTechniques: [NTDS],
+      canonical: {
+        event: { category: "process", type: "start" },
+        ...(name ? { actor: { kind: "account", name } } : {}),
+        account: { id: sid, ...(name ? { name } : {}) },
+      } as ForensicEvent["canonical"],
+    });
+    const started = person("a", SID_A, "CORP\\demo-a");
+    const script = person("b", SID_A, undefined, { minute: 2 });
+    /** A Sysmon process start: a name and no SID. */
+    const sysmon = row({
+      id: "c",
+      description: "Copy tool started",
+      mitreTechniques: [NTDS],
+      by: "CORP\\demo-a",
+      minute: 3,
+    });
+
+    it("is one finding that names the account", () => {
+      for (const events of [
+        [started, script],
+        [started, script, sysmon],
+      ]) {
+        const out = run(events);
+        expect(out.findings.map((f) => f.title)).toEqual([
+          "OS Credential Dumping: NTDS on DC-ALPHA by CORP\\demo-a, from 2026-01-10 08:00",
+        ]);
+        expect(shape(run(events, out))).toEqual(shape(out));
+      }
+    });
+
+    it("stays two findings for two people", () => {
+      const other = person("d", SID_B, undefined, { minute: 2 });
+      expect(run([started, other]).findings).toHaveLength(2);
+      expect(run([started, person("e", SID_B, "CORP\\demo-b"), script, other]).findings).toHaveLength(2);
+    });
+
+    it("stays two findings when no row records the name with the SID", () => {
+      expect(run([script, sysmon]).findings).toHaveLength(2);
+    });
+
+    it("gives a local administrator on two hosts one finding per host", () => {
+      const on = (asset: string, sid: string, key: string) => [
+        person(`${key}1`, sid, `${asset}\\administrator`, { asset }),
+        person(`${key}2`, sid, undefined, { asset, minute: 2 }),
+      ];
+      const out = run([...on("SRV-DEMO", SID_A, "a"), ...on("SRV-TEST", SID_B, "b")]);
+      expect(out.findings.map((f) => rowsOf(out, f.id))).toEqual([
+        ["a1", "a2"],
+        ["b1", "b2"],
+      ]);
+    });
+
+    it("keeps the id and the rows of a finding the case already has", () => {
+      const prior = priorState(priorFinding("f-auto-b", "Kept title", ["a", "b"]));
+      const out = run([started, script, sysmon], prior);
+      expect(shape(out)).toEqual(["f-auto-b|Kept title|a,b,c"]);
+    });
   });
 
   it("joins a row with no recorded actor to the only named actor, and says so", () => {

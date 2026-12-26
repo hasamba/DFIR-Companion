@@ -51,13 +51,13 @@ const DIGIT_GROUP = /:(\d{1,4})$/;
 // A REG token (#3037) or a SID left in clear (REG off, #3048), then a saved phone or address value
 // or dotted numbers glued after it. A RID with the address's first number glued on runs to 13 digits.
 const SID_TAIL_RE =
-  /(?<![A-Za-z0-9_])(ANON_REG_\d+|[Ss]-1-5-21(?:-\d{1,10}){3}-\d{2,13})(?:((?:\.\d{1,3})*\.)(ANON_(?:PHONE|IP|EXTIP)_\d+)(?!\d)|((?:\.\d{1,3}){3,})\b)/g;
-const SID_VALUE = /^S-1-5-21(?:-\d{1,10}){3}-\d{1,14}$/i;
+  /(?<![A-Za-z0-9_])(ANON_REG_\d+|[Ss]-1-(?:5-21|12-1)(?:-\d{1,10}){3}-\d{2,13})(?:((?:\.\d{1,3})*\.)(ANON_(?:PHONE|IP|EXTIP)_\d+)(?!\d)|((?:\.\d{1,3}){3,})\b)/g;
+const SID_VALUE = /^S-1-(?:5-21|12-1)(?:-\d{1,10}){3}-\d{1,14}$/i;
 // #3052: an IPv6 address that opens with "::" glued after a REG token or a SID left in clear. The
 // address scan reads the RID's digits into it ("1001::c0a8:105"), a literal it never masks. On a
 // seeded call the dotted IPv4 in it may be a saved IP token already.
 const SID_V6_RE =
-  /(?<![A-Za-z0-9_])(ANON_REG_\d+|[Ss]-1-5-21(?:-\d{1,10}){4})(::(?:[0-9A-Fa-f]{1,4}:){0,6}(?:\d{1,3}(?:\.\d{1,3}){3}(?!\d)|[0-9A-Fa-f]{1,4}(?!:))|::(?:[Ff]{4}:)?ANON_(?:IP|EXTIP|PHONE)_\d+)(?![0-9A-Za-z_])/g;
+  /(?<![A-Za-z0-9_])(ANON_REG_\d+|[Ss]-1-(?:5-21|12-1)(?:-\d{1,10}){4})(::(?:[0-9A-Fa-f]{1,4}:){0,6}(?:\d{1,3}(?:\.\d{1,3}){3}(?!\d)|[0-9A-Fa-f]{1,4}(?!:))|::(?:[Ff]{4}:)?ANON_(?:IP|EXTIP|PHONE)_\d+)(?![0-9A-Za-z_])/g;
 const SAVED_RUN = /^\d{1,3}(?:\.\d{1,3}){3,}$/;
 // #3066: an IPv4 or SID-run token, then more dotted numbers ("<a>.<b>." + the token of "<c>.<d>.<e>.<f>" +
 // ".<g>"). GLUED_VALUE: a value that ends in four dotted numbers whose last is not an octet (#3058).

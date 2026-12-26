@@ -1,8 +1,8 @@
 // What the automatic findings (f-auto-*) read off one High/Critical row before grouping it (#4169):
 // its wording, host, actor, time and dominant technique. Pure; every fact is optional on a row.
 
-import { isIP } from "node:net";
 import { shortHostKey } from "./hostShortKey.js";
+import { recordedName, recordedSid, type AccountName, type AccountNames } from "./recordedAccountNames.js";
 import { capAtWord } from "./wordSafeCap.js";
 import type { ForensicEvent } from "./stateTypes.js";
 
@@ -23,52 +23,34 @@ export function groupTitle(description: string): string {
 
 /** The actor key every spelling of a machine's own account shares. */
 const SYSTEM_ACTOR = "system";
-// Entities that are where an action came from, not who did it. An address is listed, never keyed on.
-const NOT_AN_ACTOR = new Set(["network", "host", "process", "file"]);
-const NO_NAME = new Set(["", "-", "n/a", "unknown", "(unknown)", "null"]);
-
-const SID = /^S-1-\d{1,14}(?:-\d{1,10}){1,15}$/;
 const SYSTEM_SID = "S-1-5-18";
-// The SIDs a finding may write: the form the anonymiser masks, and the two service accounts it need not.
-// Another SID (an Entra-joined device's S-1-12-1-…) says who a person is and would go out unmasked.
-const WRITABLE_SID = /^S-1-5-(?:19|20|21(?:-\d{1,10}){4})$/;
+// The SIDs a finding may write: the forms the anonymiser masks (a domain's or a computer's user, an Entra
+// user), and the two service accounts it need not. Another SID would go out unmasked.
+const WRITABLE_SID = /^S-1-(?:5-(?:19|20)|(?:5-21|12-1)(?:-\d{1,10}){4})$/;
 
 const flat = (s: string | undefined): string => (s ?? "").replace(/\s+/g, " ").trim();
-const named = (s: string): boolean => !NO_NAME.has(s.toLowerCase()) && !isIP(s);
-
-/** The SID a row records for its account (#4212). A cloud or Linux account id is no SID and is not read. */
-function recordedSid(e: ForensicEvent): string | undefined {
-  const id = flat(e.canonical?.account?.id).toUpperCase();
-  return SID.test(id) ? id : undefined;
-}
-
-/** The account a row records, split from its domain: a name, else the SID; undefined when it has neither. */
-function recordedActor(e: ForensicEvent): { name: string; domain: string } | undefined {
-  const actor = e.canonical?.actor;
-  const recorded = actor && !NOT_AN_ACTOR.has(actor.kind) ? actor.name : undefined;
-  for (const raw of [recorded, e.callerName]) {
-    const parts = flat(raw).split("\\");
-    const name = parts.pop()!.trim();
-    if (!named(name)) continue;
-    const domain = parts.pop()?.trim() || (raw === recorded ? flat(actor?.domain) : "");
-    return { name, domain: named(domain) && domain !== "." ? domain : "" };
-  }
+/**
+ * The account a row records, split from its domain: a name, else the name the case has for its SID (#4234),
+ * else the SID; undefined when it has neither.
+ */
+function recordedActor(e: ForensicEvent, linked: AccountName | undefined): AccountName | undefined {
+  const known = recordedName(e) ?? linked;
+  if (known) return known;
   const sid = recordedSid(e);
   return sid ? { name: sid === SYSTEM_SID ? SYSTEM_ACTOR : sid, domain: "" } : undefined;
 }
 
-function actorKeyOf(e: ForensicEvent, host: string): string {
-  const name = (recordedActor(e)?.name ?? "").toLowerCase();
-  return host && name === `${host}$` ? SYSTEM_ACTOR : name;
-}
+const keyOf = (name: string, host: string): string =>
+  host && name.toLowerCase() === `${host}$` ? SYSTEM_ACTOR : name.toLowerCase();
 
 /**
- * The account key of a row whose act is one account's own (#4212): the SID when the row has one, else
- * the actor key. "" when no account is recorded.
+ * The account key of a row whose act is one account's own (#4212): the SID when the row has one, or
+ * the name the case has for that SID (#4234), else the actor key. "" when no account is recorded.
  */
 export function accountKeyOf(row: AutoRow): string {
   const sid = recordedSid(row.event);
   if (!sid) return row.actor;
+  if (row.linked) return keyOf(row.linked.name, row.host);
   return sid === SYSTEM_SID ? SYSTEM_ACTOR : sid.toLowerCase();
 }
 
@@ -90,15 +72,21 @@ export function shownIn(e: ForensicEvent, value: string): boolean {
 /**
  * How a finding may write the row's actor. The anonymiser learns accounts from event text and knows a
  * `DOMAIN\\user` or an address-like name by its shape, so a bare name that only a structured field
- * holds would leave the case unmasked in a finding's title: it is not written. A SID follows WRITABLE_SID.
+ * holds would leave the case unmasked in a finding's title: it is not written. A SID follows WRITABLE_SID,
+ * and stands in for its linked name when that name may not be written.
  */
 export function actorLabel(row: AutoRow): string | undefined {
   if (row.actor === SYSTEM_ACTOR) return "SYSTEM";
-  const actor = recordedActor(row.event);
+  const actor = recordedActor(row.event, row.linked);
   if (!actor) return undefined;
+  const label = writable(row.event, actor);
+  return label || !row.linked || recordedName(row.event) ? label : recordedSid(row.event);
+}
+
+function writable(e: ForensicEvent, actor: AccountName): string | undefined {
   if (actor.domain && !actor.name.includes("@")) return `${actor.domain}\\${actor.name}`;
   const maskable = /^\S+@\S+\.\S+$/.test(actor.name) || WRITABLE_SID.test(actor.name);
-  return maskable || shownIn(row.event, actor.name) ? actor.name : undefined;
+  return maskable || shownIn(e, actor.name) ? actor.name : undefined;
 }
 
 const ZONELESS = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
@@ -118,17 +106,23 @@ export interface AutoRow {
   host: string;
   /** Lower-case actor key; "" when the row names no actor. */
   actor: string;
+  /** The name the case records for the row's SID, when `names` was given and is certain of it. */
+  linked?: AccountName;
   time: number;
 }
 
-export function autoRow(event: ForensicEvent, index: number): AutoRow {
+/** `names`: the case's recordedAccountNames, so a row with a SID meets the rows that name its account. */
+export function autoRow(event: ForensicEvent, index: number, names?: AccountNames): AutoRow {
   const host = shortHostKey(event.asset);
+  const sid = recordedSid(event);
+  const linked = sid ? names?.(host, sid) : undefined;
   return {
     event,
     index,
     title: groupTitle(event.description),
     host,
-    actor: actorKeyOf(event, host),
+    actor: keyOf(recordedActor(event, linked)?.name ?? "", host),
+    ...(linked ? { linked } : {}),
     time: rowTime(event.timestamp),
   };
 }

@@ -774,6 +774,7 @@
     "autoFindingEpisodes.ts": "analysis/findings",
     "autoFindingFollow.ts": "analysis/findings",
     "autoFindingRows.ts": "analysis/findings",
+    "recordedAccountNames.ts": "analysis/findings",
     "autoFindingText.ts": "analysis/findings",
     "autoFindingFollowRows.ts": "analysis/findings",
     "ruleFindingReasons.ts": "shared",

@@ -7,6 +7,7 @@ import { absorbedHighRowIds } from "./absorbedHighRows.js";
 import { dismissedClusters, findDismissedCluster } from "./dismissedClusterFold.js";
 import { followOf } from "./autoFindingFollow.js";
 import { independentToolCount } from "./observationCount.js";
+import { recordedAccountNames } from "./recordedAccountNames.js";
 import type { InvestigationState, Finding, Severity, ForensicEvent } from "./stateTypes.js";
 
 export { shortTitle } from "./autoFindingRows.js";
@@ -248,8 +249,11 @@ export function backfillHighSeverityFindings(
   const newFindings: Finding[] = [];
   const linkByEvent = new Map(foldOnto);
   const eventById = new Map(state.forensicTimeline.map((e) => [e.id, e] as const));
-  const groups = groupIntoEpisodes(eligible, { findings: priorAutoFindings, markedIds }, (id) =>
-    eventById.get(id),
+  const groups = groupIntoEpisodes(
+    eligible,
+    { findings: priorAutoFindings, markedIds },
+    (id) => eventById.get(id),
+    recordedAccountNames(state.forensicTimeline), // a SID and its name are one actor (#4234)
   );
   const titles = autoFindingTitles(groups, priorAutoFindings);
   for (const group of groups) {

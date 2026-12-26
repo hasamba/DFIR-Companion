@@ -30,6 +30,7 @@ import { SCRIPT_COMMAND_FINDING_REASON } from "./ruleFindingReasons.js";
 import { AUTO_FINDING_ID_PREFIX, SCRIPT_COMMAND_FINDING_ID_PREFIX } from "./responseSchema.js";
 import { scriptCommandFacts, type ScriptCommandMatch } from "./scriptBlockCommands.js";
 import { byAccount, perAccountKeys, scriptRow, type ScriptRow } from "./scriptFindingAccount.js";
+import { recordedAccountNames, type AccountNames } from "./recordedAccountNames.js";
 import type { Finding, ForensicEvent, InvestigationState } from "./stateTypes.js";
 
 /** A lead about content, not a confirmed action — the same moderate footing a coverage gap gets. */
@@ -95,8 +96,8 @@ function actKey(e: ForensicEvent, facts: readonly ScriptCommandMatch[]): string 
   return `${host}\n${day}\n${signature}`;
 }
 
-function describe(g: Group, repEvent: ForensicEvent): string {
-  const by = byAccount([repEvent, ...g.events]);
+function describe(g: Group, repEvent: ForensicEvent, names: AccountNames): string {
+  const by = byAccount([repEvent, ...g.events], names);
   const named = g.facts.slice(0, COMMANDS_NAMED).map((f) => f.command);
   const more = g.facts.length > named.length ? `, +${g.facts.length - named.length} more` : "";
   const host = repEvent.asset ? ` on ${repEvent.asset}` : "";
@@ -132,9 +133,10 @@ export function backfillScriptCommandFindings(
   // minting a second one beside it.
   const enrich = new Map<string, Set<string>>();
   const rows: (ScriptRow & { facts: ScriptCommandMatch[] })[] = [];
+  const names = recordedAccountNames(state.forensicTimeline);
   state.forensicTimeline.forEach((e, index) => {
     const facts = eligibleIds.has(e.id) ? scriptCommandFacts(e) : [];
-    if (facts.length) rows.push({ ...scriptRow(e, index, actKey(e, facts)), facts });
+    if (facts.length) rows.push({ ...scriptRow(e, index, actKey(e, facts), names), facts });
   });
   // Read over every row, the covered ones too: they still say how many accounts ran the script.
   const keys = perAccountKeys(rows);
@@ -186,7 +188,7 @@ export function backfillScriptCommandFindings(
       confidence: CONFIDENCE,
       confidenceReason: SCRIPT_COMMAND_FINDING_REASON,
       title: `Discovery and credential-access commands present in logged PowerShell script content${host}`,
-      description: describe(g, repEvent),
+      description: describe(g, repEvent, names),
       relatedIocs: [],
       mitreTechniques: [...g.uncovered],
       sourceScreenshots: [...new Set(g.events.flatMap((e) => e.sourceScreenshots ?? []))],

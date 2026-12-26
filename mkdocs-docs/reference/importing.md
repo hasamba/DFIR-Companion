@@ -448,6 +448,10 @@ ran it. The same script run by two accounts stays two rows, not one row with a c
 hold only the account's SID, so the recorded account is the SID. It is a name when the log collector
 wrote one, or when a pipeline row's own context names the user. The row's text and severity do not change.
 
+Pipeline rows (event 800) of the older **Windows PowerShell** log hold no SID, so their account is the name
+in the record's own context. A record whose context cannot be read with certainty, for example because the
+command has more than one line, names no account. The start and stop records of that log name no account.
+
 Hayabusa output does not include the SID, so its rows have no account. **Existing cases keep their joined
 rows** — re-import the PowerShell logs to split them.
 

@@ -18,7 +18,7 @@
 
 import { isChoosableContentPath, isUnforgeableContentPath } from "./detectionStackPaths.js";
 import { getCI, getPath, isObject, str, type MappedEvent } from "./siemImport.js";
-import { contextInfoLine, SYSTEM_SID_PATHS } from "./psAccount.js";
+import { contextInfoLine, engineContextBlock, PIPELINE_EID, SYSTEM_SID_PATHS } from "./psAccount.js";
 import { tradecraftSignal } from "./tradecraftRules.js";
 
 type Row = Record<string, unknown>;
@@ -88,7 +88,6 @@ const SCRIPT_BLOCK_EID = 4104;
 // The other two records the engine writes for the SAME running script: module logging (4103) and
 // legacy pipeline execution details (800). PersistenceSniper's `Add-Type … AdjPriv` lands in both.
 const MODULE_LOGGING_EID = 4103;
-const PIPELINE_EID = 800;
 // And the engine ERROR record (4100, #1555): same ContextInfo block as 4103, so it names the script
 // that failed the same engine-written way. PersistenceSniper's `Import-Csv` of a missing
 // false_positives.csv lands here, and DetectRaptor's "-Enc" rule matches `-encoding ASCII` in it.
@@ -181,21 +180,16 @@ export function eventData(row: Row): Row | null {
 // searching a joined blob would find it (Codex, review of #1477). A flattened export (one string) or
 // a row whose EventData is gone leaves nothing that separates the context from the command, so it is
 // not read at all — the row keeps its grade, which is the direction a wrong answer must fall.
-const CONTEXT_LINE = /^\t?[A-Za-z]+=.*$/;
 function pipelineContext(row: Row): string {
   return engineContext(row, 1, ["UserId", "ScriptName"]);
 }
 // The engine's `\t<Key>=<value>` block at Data[index], when every line has that shape and each named
-// key appears exactly once; else "". Shared by the 800 above and the 400 engine-state record, whose
-// block is Data[2] (#1555).
+// key appears exactly once; else "" (engineContextBlock, psAccount.ts). Shared by the 800 above and the
+// 400 engine-state record, whose block is Data[2] (#1555).
 function engineContext(row: Row, index: number, unique: readonly string[]): string {
   const data = eventData(row)?.Data;
   if (!Array.isArray(data) || data.length <= index || typeof data[index] !== "string") return "";
-  const block: string = data[index];
-  const lines = block.split(/\r?\n/).filter((l) => l.trim() !== "");
-  if (lines.length === 0 || !lines.every((l) => CONTEXT_LINE.test(l))) return "";
-  const count = (key: string) => lines.filter((l) => new RegExp(`^\\t?${key}=`).test(l)).length;
-  return unique.every((key) => count(key) === 1) ? block : "";
+  return engineContextBlock(data[index], unique);
 }
 // One line of a 4103 / 4100 ContextInfo; "" when two lines carry the key (psAccount.ts), so the row
 // keeps its grade.

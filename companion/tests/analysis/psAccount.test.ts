@@ -3,7 +3,7 @@ import { canonicalConformanceIssues } from "../../src/analysis/canonicalEvent.js
 import { parseChainsawReport } from "../../src/analysis/chainsawImport.js";
 import { correlateEvents } from "../../src/analysis/correlate.js";
 import { parseEvtxXml } from "../../src/analysis/evtxXmlImport.js";
-import { powerShellAccount } from "../../src/analysis/psAccount.js";
+import { powerShellAccount, PIPELINE_EID } from "../../src/analysis/psAccount.js";
 import { parseSiemExport, type SiemEvent } from "../../src/analysis/siemImport.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { parseVelociraptorJson } from "../../src/analysis/velociraptorImport.js";
@@ -27,6 +27,19 @@ const context = (...users: string[]): string =>
     ...users.map((u) => `        User = ${u}`),
     "        Connected User = ",
     "        Shell ID = Microsoft.PowerShell",
+  ].join("\r\n");
+
+/** The block the engine writes as the second element of event 800, in the older log. */
+const engineContext = (user: string): string =>
+  [
+    "\tDetailSequence=1",
+    "\tDetailTotal=1",
+    "",
+    `\tUserId=${user}`,
+    "\tHostName=ConsoleHost",
+    "\tHostApplication=powershell.exe",
+    "\tScriptName=",
+    "\tCommandLine=Get-Date",
   ].join("\r\n");
 
 describe("powerShellAccount", () => {
@@ -76,6 +89,33 @@ describe("powerShellAccount", () => {
     ["text that is no SID", { SecurityUserID: "S-1-5-21-x" }, {}],
   ])("records nothing for %s", (_label, rec, data) => {
     expect(powerShellAccount(rec, data)).toEqual({});
+  });
+
+  it("reads the user of event 800 from the engine's own element only (#4234)", () => {
+    const own = engineContext("CORP\\demo-a");
+    const read = (data: object, eid = PIPELINE_EID, rec = {}) =>
+      powerShellAccount(rec, { ...data }, eid).account;
+    const who = { name: "CORP\\demo-a", domain: "CORP" };
+    expect(read({ Data: ["Get-Date", own, "details"] })).toEqual(who);
+    expect(read({ Data: { "#text": ["Get-Date", own, "details"] } })).toEqual(who);
+    expect(read({ Data1: "Get-Date", Data2: own, Data3: "details" })).toEqual(who);
+    expect(read({ param1: "Get-Date", param2: own, param3: "details" })).toEqual(who);
+
+    expect(read({ Data: ["Get-Date", own, "details"] }, 400)).toBeUndefined();
+    expect(read({ Data: ["Get-Date", own, "details"] }, PIPELINE_EID, { UserSID: ADMIN })).toEqual({
+      id: ADMIN,
+    });
+    const forged = "\tUserId=CORP\\demo-b";
+    expect(read({ Data: [forged, own, forged] })).toEqual(who);
+    for (const second of [
+      `${own}\r\n${forged}`, // two users, of which one can be forged
+      own.replace("CommandLine=Get-Date", "CommandLine=if ($x) {\r\n  Get-Date }"), // a command of two lines
+      engineContext(""),
+      "",
+    ])
+      expect(read({ Data: [forged, second, forged] })).toBeUndefined();
+    expect(read({ Data: own })).toBeUndefined();
+    expect(read({ Data: [own] })).toBeUndefined();
   });
 
   it("does not write a SID that stands in a name field as a name", () => {
@@ -316,5 +356,153 @@ describe("pipeline records (event 4103)", () => {
     const r = parseSiemExport(JSON.stringify([rec]));
     expect(r.events[0].canonical?.account).toBeUndefined();
     expect(r.events[0].canonical?.actor).toBeUndefined();
+  });
+});
+
+// #4234: the older "Windows PowerShell" log has no SID on its records.
+describe("pipeline records of the older log (event 800)", () => {
+  const OLD = "Windows PowerShell";
+  interface Ran {
+    user: string;
+    minute: number;
+    command?: string;
+  }
+  const parts = ({ user, command = "Get-Date" }: Ran): string[] => [
+    command,
+    engineContext(user),
+    `CommandInvocation(Get-Date): "Get-Date"\r\n\tUserId=CORP\\forged`,
+  ];
+  const text = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+  const xml = (runs: Ran[]): Parsed =>
+    parseEvtxXml(
+      `<Events>${runs
+        .map(
+          (r) => `<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System><Provider Name="PowerShell"/><EventID Qualifiers="0">800</EventID>
+<TimeCreated SystemTime="${at(r.minute)}"/><EventRecordID>${700 + r.minute}</EventRecordID>
+<Channel>${OLD}</Channel><Computer>${HOST}</Computer><Security/></System>
+<EventData>${parts(r)
+            .map((p) => `<Data>${text(p)}</Data>`)
+            .join("")}</EventData></Event>`,
+        )
+        .join("")}</Events>`,
+    );
+  // The evtx crate writes unnamed elements as one "#text" list.
+  const chainsaw = (runs: Ran[]): Parsed =>
+    parseChainsawReport(
+      JSON.stringify(
+        runs.map((r) => ({
+          group: "Sigma",
+          kind: "individual",
+          document: {
+            kind: "evtx",
+            data: {
+              Event: {
+                System: {
+                  Provider_attributes: { Name: "PowerShell" },
+                  EventID: 800,
+                  Channel: OLD,
+                  Computer: HOST,
+                  Security: null,
+                  TimeCreated_attributes: { SystemTime: at(r.minute) },
+                },
+                EventData: { Data: { "#text": parts(r) } },
+              },
+            },
+          },
+          name: "Demo discovery rule",
+          level: "medium",
+          tags: [],
+          timestamp: at(r.minute),
+        })),
+      ),
+    );
+  const winlogbeat800 = (runs: Ran[]): Parsed =>
+    parseSiemExport(
+      JSON.stringify(
+        runs.map((r) => {
+          const [param1, param2, param3] = parts(r);
+          return {
+            "@timestamp": at(r.minute),
+            winlog: {
+              channel: OLD,
+              event_id: 800,
+              computer_name: HOST,
+              event_data: { param1, param2, param3 },
+            },
+          };
+        }),
+      ),
+    );
+  const velociraptor = (runs: Ran[]): Parsed =>
+    parseVelociraptorJson(
+      JSON.stringify(
+        runs.map((r) => ({
+          System: {
+            EventID: { Value: 800 },
+            Channel: OLD,
+            Computer: HOST,
+            TimeCreated: { SystemTime: Date.parse(at(r.minute)) / 1000 },
+          },
+          EventData: { Data: parts(r) },
+        })),
+      ),
+    );
+  const detectRaptor = (runs: Ran[]): Parsed =>
+    parseVelociraptorJson(
+      JSON.stringify(
+        runs.map((r) => ({
+          EventTime: at(r.minute),
+          Detection: "Demo discovery rule",
+          Computer: HOST,
+          Channel: OLD,
+          EventID: 800,
+          UserSID: null,
+          EventData: { Data: parts(r) },
+        })),
+      ),
+      { artifact: "DetectRaptor.Windows.Detection.Evtx" },
+    );
+
+  describe.each([
+    ["Windows event XML", xml],
+    ["Chainsaw", chainsaw],
+    ["Winlogbeat", winlogbeat800],
+    ["Velociraptor", velociraptor],
+    ["Velociraptor, DetectRaptor row", detectRaptor],
+  ])("%s", (_label, parse) => {
+    it("gives one row per account, and the rows stay apart in the case", () => {
+      const rows = parse([
+        { user: "CORP\\demo-a", minute: 0 },
+        { user: "CORP\\demo-b", minute: 1 },
+      ]).events;
+      expect(rows.map((e) => e.canonical?.actor?.name)).toEqual(["CORP\\demo-a", "CORP\\demo-b"]);
+      for (const e of rows) expect(canonicalConformanceIssues(e.canonical)).toEqual([]);
+      expect(correlateEvents(rows.map(stored))).toHaveLength(2);
+    });
+
+    it("names no account when the command or the details alone hold a user line", () => {
+      const forged = "Get-Date\r\n\tUserId=CORP\\forged";
+      for (const e of parse([{ user: "", minute: 0, command: forged }]).events)
+        expect(e.canonical?.account).toBeUndefined();
+    });
+  });
+
+  it("counts a repeat by one account on one row, and changes nothing but the account", () => {
+    const run = (user: string) =>
+      xml([
+        { user, minute: 0 },
+        { user, minute: 1 },
+      ]).events;
+    const [mine, ...others] = run("CORP\\demo-a");
+    expect(others).toEqual([]);
+    expect(mine.count).toBe(2);
+    const [plain] = run("");
+    expect([mine.description, mine.severity, mine.mitreTechniques]).toEqual([
+      plain.description,
+      plain.severity,
+      plain.mitreTechniques,
+    ]);
   });
 });

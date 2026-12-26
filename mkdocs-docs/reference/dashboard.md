@@ -1915,6 +1915,10 @@ things follow from this:
 - A mark made before this version has no finding id. It still covers every rule finding with that title.
   To narrow it, un-mark it and mark the finding again.
 
+A SID and a name count as one account when a row in the forensic timeline records both together. A person's
+process starts (by name) and scripts (by SID) can then be one finding, and a mark on it covers both. They stay
+two when no row links them, or when that computer records the name with another SID or another domain.
+
 The same script commands or C2 settings run by two accounts on one computer on one day are two findings,
 when the log records the account. A row that names no account joins the finding of the only account that
 ran the same script; with several accounts it gets its own finding. In the **similar items** list, a line

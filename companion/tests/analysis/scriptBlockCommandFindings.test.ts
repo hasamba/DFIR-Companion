@@ -5,6 +5,7 @@ import {
   SCRIPT_COMMAND_FINDING_ID_PREFIX,
   isDeterministicFindingId,
 } from "../../src/analysis/responseSchema.js";
+import { applyFalsePositive, type FalsePositiveMarker } from "../../src/analysis/falsePositive.js";
 import type { Finding, ForensicEvent, InvestigationState } from "../../src/analysis/stateTypes.js";
 
 // The real INC-2026-001 Phase-2 script block, trimmed; hostnames are example.com-shaped and
@@ -220,6 +221,55 @@ describe("backfillScriptCommandFindings", () => {
       expect(minted(next)[2].description).toContain("by account SYSTEM");
     });
 
+    /** A row about something else that records an account's SID with its name. */
+    const linking = (name: string, domain?: string) =>
+      ev({
+        id: "z1",
+        description: "Process created: notepad.exe",
+        message: "",
+        canonical: { account: { id: ADMIN, name, domain } } as ForensicEvent["canonical"],
+      });
+
+    it("reads a SID and a name as one account when another row records both", () => {
+      const views = [ranBy({ id: "a1" }, { id: ADMIN }), ranBy({ id: "a2" }, { name: "CORP\\demo-a" })];
+      const apart = state(views);
+      expect(minted(backfillScriptCommandFindings(apart, all(apart), ts))).toHaveLength(2);
+      const s = state([...views, linking("CORP\\demo-a", "CORP")]);
+      const next = backfillScriptCommandFindings(s, all(s), ts);
+      expect(minted(next).map((f) => f.id)).toEqual(["f-cmd-a1"]);
+      expect(minted(next)[0].description).toContain("by account CORP\\demo-a");
+    });
+
+    it("writes the SID when the linked name could leave the case unmasked", () => {
+      const s = state([ranBy({ id: "a1" }, { id: ADMIN }), linking("zorbaq")]);
+      const [f] = minted(backfillScriptCommandFindings(s, all(s), ts));
+      expect(f.description).toContain(`by account ${ADMIN}`);
+      expect(f.description).not.toContain("zorbaq");
+    });
+
+    it("lets a mark cover the rows of the same account that a later import links to it", () => {
+      const views = [ranBy({ id: "a1" }, { id: ADMIN }), ranBy({ id: "a2" }, { name: "CORP\\demo-a" })];
+      const before = state(views);
+      const first = backfillScriptCommandFindings(before, all(before), ts);
+      const [marked] = minted(first);
+      const mark: FalsePositiveMarker = {
+        id: "m1",
+        kind: "finding",
+        ref: marked.title,
+        findingId: marked.id,
+        reason: "authorized-test",
+        note: "",
+        markedAt: ts,
+        markedBy: "anonymous",
+      };
+      expect(minted(applyFalsePositive(first, [mark])).map((f) => f.id)).toEqual(["f-cmd-a2"]);
+
+      const after = state([...views, linking("CORP\\demo-a", "CORP")]);
+      const second = backfillScriptCommandFindings(after, all(after), ts);
+      expect(minted(second).map((f) => f.id)).toEqual(["f-cmd-a1"]);
+      expect(minted(applyFalsePositive(second, [mark]))).toEqual([]);
+    });
+
     it("joins a view with no account to the only account, and leaves it alone when there are two", () => {
       const one = state([ev({ id: "x1" }), ranBy({ id: "a1" }, { id: ADMIN })]);
       const joined = backfillScriptCommandFindings(one, all(one), ts);
@@ -251,11 +301,18 @@ describe("backfillScriptCommandFindings", () => {
     });
 
     it("does not write an account that could leave the case unmasked", () => {
-      const entra = "S-1-12-1-1000000001-1000000002-1000000003-1000000004";
-      const s = state([ranBy({ id: "a1" }, { id: entra }), ranBy({ id: "b1" }, { name: "zorbaq" })]);
+      const service = "S-1-5-82-1000000001-1000000002-1000000003-1000000004-1000000005";
+      const s = state([ranBy({ id: "a1" }, { id: service }), ranBy({ id: "b1" }, { name: "zorbaq" })]);
       const next = backfillScriptCommandFindings(s, all(s), ts);
       expect(minted(next)).toHaveLength(2);
-      expect(JSON.stringify(minted(next))).not.toMatch(/zorbaq|S-1-12/);
+      expect(JSON.stringify(minted(next))).not.toMatch(/zorbaq|S-1-5-82/);
+    });
+
+    it("writes the SID of a user on an Entra-joined computer, which the anonymiser masks", () => {
+      const entra = "S-1-12-1-1000000001-1000000002-1000000003-1000000004";
+      const s = state([ranBy({ id: "a1" }, { id: entra })]);
+      const [f] = minted(backfillScriptCommandFindings(s, all(s), ts));
+      expect(f.description).toContain(`by account ${entra}`);
     });
   });
 

@@ -1,6 +1,7 @@
 import { autoRow, type AutoRow } from "./autoFindingRows.js";
 import { factsOf, listed } from "./autoFindingText.js";
 import { markHidesFinding, type FalsePositiveCover, type FalsePositiveMarker } from "./falsePositive.js";
+import { recordedAccountNames } from "./recordedAccountNames.js";
 import { isDeterministicFindingId } from "./responseSchema.js";
 import type { Finding, InvestigationState } from "./stateTypes.js";
 
@@ -28,10 +29,11 @@ function rowsByFinding(
   for (const f of findings)
     for (const eventId of f.relatedEventIds ?? [])
       citedBy.set(eventId, [...(citedBy.get(eventId) ?? []), f.id]);
+  const names = recordedAccountNames(state.forensicTimeline); // the account as the finding names it (#4234)
   state.forensicTimeline.forEach((e, index) => {
     const ids = new Set([...e.relatedFindingIds, ...(citedBy.get(e.id) ?? [])].filter((id) => rows.has(id)));
     if (!ids.size) return;
-    const row = autoRow(e, index);
+    const row = autoRow(e, index, names);
     for (const id of ids) rows.get(id)!.push(row);
   });
   return rows;

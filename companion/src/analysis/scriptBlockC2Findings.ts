@@ -24,6 +24,7 @@ import { SCRIPT_C2_FINDING_REASON } from "./ruleFindingReasons.js";
 import { SCRIPT_C2_FINDING_ID_PREFIX } from "./responseSchema.js";
 import { scriptC2Config, type ScriptC2Config } from "./scriptBlockC2Config.js";
 import { byAccount, perAccountKeys, scriptRow, type ScriptRow } from "./scriptFindingAccount.js";
+import { recordedAccountNames, type AccountNames } from "./recordedAccountNames.js";
 import type { Finding, ForensicEvent, InvestigationState } from "./stateTypes.js";
 
 /** A lead about content, not a confirmed connection — the same footing as the #1531 finding. */
@@ -80,9 +81,9 @@ function actKey(e: ForensicEvent, config: ScriptC2Config): string {
   return `${host}\n${day}\n${signature}`;
 }
 
-function describe(g: Group, repEvent: ForensicEvent): string {
+function describe(g: Group, repEvent: ForensicEvent, names: AccountNames): string {
   const host = repEvent.asset ? ` on ${repEvent.asset}` : "";
-  const by = byAccount([repEvent, ...g.events]);
+  const by = byAccount([repEvent, ...g.events], names);
   const settings = g.config.entries.map((x) => `${x.key}=${x.value}`).join("; ");
   const views =
     g.events.length > 1 ? ` The same script content was reported by ${g.events.length} rows.` : "";
@@ -112,9 +113,10 @@ export function backfillScriptC2Findings(
   const findingById = new Map(state.findings.map((f) => [f.id, f] as const));
   const groups = new Map<string, Group>();
   const rows: (ScriptRow & { config: ScriptC2Config })[] = [];
+  const names = recordedAccountNames(state.forensicTimeline);
   state.forensicTimeline.forEach((e, index) => {
     const config = eligibleIds.has(e.id) ? scriptC2Config(e) : undefined;
-    if (config) rows.push({ ...scriptRow(e, index, actKey(e, config)), config });
+    if (config) rows.push({ ...scriptRow(e, index, actKey(e, config), names), config });
   });
   // Read over every row, the covered ones too: they still say how many accounts ran the script.
   const keys = perAccountKeys(rows);
@@ -145,7 +147,7 @@ export function backfillScriptC2Findings(
       confidence: CONFIDENCE,
       confidenceReason: SCRIPT_C2_FINDING_REASON,
       title: `C2 settings defined in logged PowerShell script content${host}`,
-      description: describe(g, repEvent),
+      description: describe(g, repEvent, names),
       relatedIocs: [],
       mitreTechniques: [],
       sourceScreenshots: [...new Set(g.events.flatMap((e) => e.sourceScreenshots ?? []))],

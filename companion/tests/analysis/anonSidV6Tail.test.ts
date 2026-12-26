@@ -174,3 +174,16 @@ describe("#3052: a SID glued to letters is still a REG token", () => {
     expect(r.values).not.toContain(SID);
   });
 });
+
+describe("#4234: a '::' IPv6 address glued after the SID of an Entra-joined computer's user", () => {
+  const ENTRA = "S-1-12-1-1111111111-2222222222-3333333333-4044444444";
+  it("is masked with the SID masked, and with the SID left in clear", () => {
+    const input = `x ${ENTRA}${COMPAT} y`;
+    const on = run(input, false);
+    expect(on.out).toMatch(/^x ANON_REG_\d+ANON_IP_\d+ y$/);
+    expect(on.back).toBe(input);
+    const off = run(input, false, { REG: false });
+    expect(off.out).toMatch(new RegExp(`^x ${ENTRA}ANON_IP_\\d+ y$`));
+    expect(off.back).toBe(input);
+  });
+});

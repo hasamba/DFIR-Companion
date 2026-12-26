@@ -1,4 +1,4 @@
-import { firstKeyed, getCI, str } from "./siemFieldPick.js";
+import { firstKeyed, getCI, isObject, str } from "./siemFieldPick.js";
 import { accountEntity, type RoleBlocks } from "./winAccountRoles.js";
 
 // The account a PowerShell record ran under (#4212). A 4104 or 4103 record has no account in its event
@@ -55,6 +55,38 @@ export function contextInfoLine(contextInfo: string, key: string): string {
   return hits.length === 1 ? hits[0] : "";
 }
 
+/** Pipeline execution details, in the older "Windows PowerShell" log. */
+export const PIPELINE_EID = 800;
+const CONTEXT_LINE = /^\t?[A-Za-z]+=.*$/;
+
+/**
+ * The block of `\t<Key>=<value>` lines the engine writes as one element of an 800 or a 400 record, when
+ * every line has that shape and each key in `unique` appears exactly once; else "". The elements beside it
+ * are the script's own text, and a value in the block can hold a newline: both can forge a line.
+ */
+export function engineContextBlock(block: string, unique: readonly string[]): string {
+  const lines = block.split(/\r?\n/).filter((l) => l.trim() !== "");
+  if (lines.length === 0 || !lines.every((l) => CONTEXT_LINE.test(l))) return "";
+  const count = (key: string) => lines.filter((l) => new RegExp(`^\\t?${key}=`).test(l)).length;
+  return unique.every((key) => count(key) === 1) ? block : "";
+}
+
+/** The second unnamed element of a record, in each spelling the readers and the shippers give it. */
+function secondElement(data: Row): { key: string; value: string } | undefined {
+  const list = getCI(data, "Data");
+  const elements = isObject(list) ? list["#text"] : list; // the evtx crate's spelling (Chainsaw)
+  if (Array.isArray(elements)) return { key: "Data", value: str(elements[1]) };
+  return firstKeyed(data, ["Data2", "param2"]); // the EVTX-XML reader's, Winlogbeat's
+}
+
+/** Who ran the pipeline of an 800 record, whose log has no SID (#4234). Never read from its message. */
+function pipelineUser(data: Row): Named | undefined {
+  const second = secondElement(data);
+  const block = second ? engineContextBlock(second.value, ["UserId"]) : "";
+  const user = /^\t?UserId=(.*)$/m.exec(block)?.[1] ?? "";
+  return second && named("", user.trim(), [`EventData.${second.key}`]);
+}
+
 function recordedSid(rec: Row): { key: string; value: string } | undefined {
   for (const key of SID_KEYS) {
     const hit = firstKeyed(rec, [key]);
@@ -90,13 +122,17 @@ function recordedName(rec: Row): Named | undefined {
 }
 
 /** Who ran the script of a PowerShell-channel record, in the form winRoleBlocks uses; empty when not recorded. */
-export function powerShellAccount(rec: Row, data: Row): RoleBlocks {
+export function powerShellAccount(rec: Row, data: Row, eid?: number): RoleBlocks {
   const sid = recordedSid(rec);
   const who =
     recordedName(rec) ??
     (sid
       ? undefined
-      : named("", contextInfoLine(str(getCI(data, "ContextInfo")), CONTEXT_USER), ["EventData.ContextInfo"]));
+      : eid === PIPELINE_EID
+        ? pipelineUser(data)
+        : named("", contextInfoLine(str(getCI(data, "ContextInfo")), CONTEXT_USER), [
+            "EventData.ContextInfo",
+          ]));
   if (!sid && !who) return {};
   return {
     ...who,

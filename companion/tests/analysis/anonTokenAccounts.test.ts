@@ -90,9 +90,11 @@ describe("an account whose qualifier a custom or saved value masked (#3020)", ()
   });
 
   it("stops a long user half before a SID, which keeps its own token", () => {
-    const text = "by CORP\\jdoe-S-1-5-21-1-2-3-4 ok";
-    const { out } = run(text, { ...KNOWN, custom: custom("CORP", "DOMAIN") });
-    expect(out).toBe("by ANON_DOMAIN_1\\ANON_USER_1-ANON_REG_1 ok");
+    for (const sid of ["S-1-5-21-1-2-3-4", "S-1-12-1-1-2-3-4"]) {
+      const text = `by CORP\\jdoe-${sid} ok`;
+      const { out } = run(text, { ...KNOWN, custom: custom("CORP", "DOMAIN") });
+      expect(out).toBe("by ANON_DOMAIN_1\\ANON_USER_1-ANON_REG_1 ok");
+    }
   });
 
   it("masks a file-name user as one whole value, as a fresh call does", () => {

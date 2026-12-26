@@ -29,7 +29,7 @@ export { addIoc, mergeRowIocs, resolveExtractedFrom, type SiemIoc };
 import { MONTHS, parseBsdTime } from "./bsdTime.js";
 import { isInternalIpv4 } from "./internalIp.js";
 import { roleFieldMap, winRoleBlocks } from "./winAccountRoles.js";
-import { isPowerShellChannel, powerShellAccount } from "./psAccount.js";
+import { isPowerShellChannel, powerShellAccount as psAccount } from "./psAccount.js";
 import {
   windowsAddressKeys,
   windowsDestinationHost,
@@ -857,7 +857,7 @@ export function mapWindows(
   const logonType = logonTypeRaw && Number.isFinite(Number(logonTypeRaw)) ? Number(logonTypeRaw) : undefined;
   const isLogon = !isSysmon && (eid === 4624 || eid === 4625);
   // Who acted / who initiated / the acting SID / the typed Kerberos ticket (winAccountRoles.ts).
-  const roles = isPwsh ? powerShellAccount(rec, ed) : winRoleBlocks(eid, isSysmon, (k) => str(getCI(ed, k)));
+  const roles = isPwsh ? psAccount(rec, ed, eid) : winRoleBlocks(eid, isSysmon, (k) => str(getCI(ed, k)));
   const runBy = roles.account?.id ?? roles.actor?.name; // keeps two accounts apart in the fold key (#4212)
   const category = roles.event
     ? roles.event.category

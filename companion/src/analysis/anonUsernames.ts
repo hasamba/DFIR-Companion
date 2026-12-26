@@ -89,10 +89,10 @@ export function freshQualifier(before: string): { qualifier: string; cut: string
   const qualifier = m ? before.slice(wordStart(before, m.index, 0)) : "";
   return m ? { qualifier, cut: legacyReading(qualifier, "").qualifier } : null;
 }
-// A domain SID glued into a user half (`jdoe-S-1-5-21-…-1001`): the SID pass cannot read it once the
+// A user's SID glued into a user half (`jdoe-S-1-5-21-…-1001`): the SID pass cannot read it once the
 // user is a token, so the account pass gives it its own token (#3049). Text after the SID is left to
 // the later passes, as the 20-character pattern left it, unless the old pattern read it all (≤ 20).
-const GLUED_SID = /^(.+?)([.$-])(S-1-5-21(?:-\d{1,10}){4})(?!\d)(.*)$/is;
+const GLUED_SID = /^(.+?)([.$-])(S-1-(?:5-21|12-1)(?:-\d{1,10}){4})(?!\d)(.*)$/is;
 const OLD_USER_MAX = 20;
 
 /** Split a user half at a glued domain SID: the user, the separator, the SID and the text after it. */

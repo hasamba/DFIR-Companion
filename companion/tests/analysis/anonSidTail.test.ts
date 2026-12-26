@@ -135,3 +135,37 @@ describe("a public address glued after a SID", () => {
     expect(run(`x ${SID}${PUBLIC} y`, false).out).toBe(`x ANON_REG_1.${ip(8, 8, 8)} y`);
   });
 });
+
+// #4234: the SID of a user on an Entra-joined computer (S-1-12-1- and four numbers) names a person as a
+// domain SID does, and went to the AI and into redacted exports in clear.
+describe("the SID of an Entra-joined computer's user", () => {
+  const ENTRA = "S-1-12-1-1111111111-2222222222-3333333333-4044444444";
+
+  it("is one token, alone and with text directly before or after it, and comes back", () => {
+    for (const input of [
+      `profile ${ENTRA} loaded`,
+      `HKEY_USERS\\${ENTRA}_Classes`,
+      `(${ENTRA.toLowerCase()})`,
+      `${ENTRA}: signed in`,
+    ]) {
+      const r = run(input, false);
+      expect(r.out).toBe(input.replace(/S-1-12-1(?:-\d+){4}/i, "ANON_REG_1"));
+      expect(r.back).toBe(input);
+    }
+  });
+
+  it("stays when the category is off, and the well-known SIDs always stay", () => {
+    const off = policy(false);
+    const a = createAnonymizer({ ...off, categories: { ...off.categories, REG: false } }, known());
+    expect(a.apply(`profile ${ENTRA} loaded`)).toBe(`profile ${ENTRA} loaded`);
+    for (const sid of ["S-1-5-18", "S-1-5-32-544", "S-1-12-1"])
+      expect(run(`by ${sid} ok`, false).out).toBe(`by ${sid} ok`);
+  });
+
+  it("joins an IPv4 address glued after it, as a domain SID does", () => {
+    const input = `x ${ENTRA}${PRIVATE} y`;
+    const r = run(input, false);
+    expect(r.out).toMatch(/^x ANON_REG_\d+ y$/);
+    expect(r.back).toBe(input);
+  });
+});

@@ -1,5 +1,6 @@
 import { AUTO_FINDING_ID_PREFIX } from "./responseSchema.js";
 import { autoRow, dominantTechnique, type AutoRow } from "./autoFindingRows.js";
+import type { AccountNames } from "./recordedAccountNames.js";
 import type { Finding, ForensicEvent } from "./stateTypes.js";
 
 /**
@@ -170,10 +171,14 @@ const byEventId = (a: AutoRow, b: AutoRow): number => a.event.id.localeCompare(b
  * The actor an open finding keeps when its rows name several: the one its id's own row names (that
  * row may itself be covered by now), else the first named by event id. "" when nothing is mixed.
  */
-function keptActor(rows: readonly AutoRow[], ownRow: ForensicEvent | undefined): string {
+function keptActor(
+  rows: readonly AutoRow[],
+  ownRow: ForensicEvent | undefined,
+  names: AccountNames | undefined,
+): string {
   const named = rows.filter((r) => r.actor);
   if (new Set(named.map((r) => r.actor)).size < 2) return "";
-  const own = ownRow ? autoRow(ownRow, 0).actor : "";
+  const own = ownRow ? autoRow(ownRow, 0, names).actor : "";
   return named.some((r) => r.actor === own) ? own : [...named].sort(byEventId)[0].actor;
 }
 
@@ -186,6 +191,7 @@ function settle(
   rows: readonly AutoRow[],
   priors: PriorAutoFindings,
   eventById: (id: string) => ForensicEvent | undefined,
+  names: AccountNames | undefined,
 ): Settled {
   const owner = ownersOf(priors.findings);
   const held = new Map<string, AutoRow[]>();
@@ -197,7 +203,7 @@ function settle(
   }
   for (const [id, own] of held) {
     if (standingOf(id, priors) !== "open" || priors.findings.get(id)!.watsonReview) continue;
-    const kept = keptActor(own, eventById(ownRowId(id)));
+    const kept = keptActor(own, eventById(ownRowId(id)), names);
     if (!kept) continue;
     const stays = (r: AutoRow): boolean => !r.actor || r.actor === kept;
     append(
@@ -311,8 +317,10 @@ export function groupIntoEpisodes(
   events: readonly ForensicEvent[],
   priors: PriorAutoFindings,
   eventById: (id: string) => ForensicEvent | undefined,
+  names?: AccountNames,
 ): AutoGroup[] {
-  const { held, loose } = settle(events.map(autoRow), priors, eventById);
+  const rows = events.map((e, i) => autoRow(e, i, names));
+  const { held, loose } = settle(rows, priors, eventById, names);
   const index = indexHeld(held, priors);
   const settled = new Map<string, AutoRow[]>([...held].map(([id, rows]) => [id, [...rows]]));
   const addTo: AddTo = (id, rows) => append(settled.get(id)!, rows);
