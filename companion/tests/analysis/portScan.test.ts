@@ -248,6 +248,17 @@ describe("port scan row from command lines (#4156)", () => {
     [`nc -z ${A} 0`],
     [`nc -z ${A} 70000`],
     ["tool-192.0.2.4 80"],
+    ["nmap -p 21,22,80 192.0.2.0/24"],
+    [`nmap -p 1-100,200-300 ${A}`],
+    [`mysql -h ${A} -p12345 app`],
+    ["ps -p 101,102,103"],
+    [`xargs -P 21,22,80 nc ${A}`],
+    [`New-NetFirewallRule -DisplayName dc -RemoteAddress ${A} -Protocol TCP -RemotePort 53,88,135,389,445`],
+    [`iptables -A INPUT -s ${A} -p tcp -m multiport --dports 80,443 -j ACCEPT`],
+    [`sqlcmd -Q "insert into hosts values('${A}',445)"`],
+    [`powershell "1..1024 | % { (New-Object Net.Sockets.TcpClient).Connect('${A}',$_) }"`],
+    [`powershell "foreach ($p in 1..1024) { Test-NetConnection ${A} -Port $p }"`],
+    [`powershell "Get-Process -Id 101,102,103; ping ${A}"`],
   ])("reads no port from: %s", (command) => {
     expect(testedTargets(command)).toEqual([]);
   });
@@ -261,6 +272,99 @@ describe("port scan row from command lines (#4156)", () => {
     // The part read ends inside "2222": a cut number is not a port.
     const cut = `nc -z ${A} 2222`;
     expect(testedTargets(`${" x".repeat((2002 - cut.length) / 2)}${cut}`.padEnd(2100, " x"))).toEqual([]);
+  });
+});
+
+describe("port scan row from many ports in one command and from TCP clients (#4201)", () => {
+  const portsOf = (command: string): number[] =>
+    testedTargets(command)
+      .map((t) => {
+        expect(t.address).toBe(A);
+        return t.port;
+      })
+      .sort((a, b) => a - b);
+
+  it.each([
+    ["-p", `nmap -Pn -p 21,22,80,443 ${A}`],
+    ["-p without a space", `nmap -p21,22,80,443 ${A}`],
+    ["-p in quotes", `nmap -p "21,22,80,443" ${A}`],
+    ["--ports", `masscan ${A} --ports 21,22,80,443 --rate 100`],
+    ["--port=", `tool --port=21,22,80,443 --host ${A}`],
+    ["-Ports", `Invoke-Portscan -Hosts ${A} -Ports "21, 22, 80, 443"`],
+    ["-Port", `Test-Port -ComputerName ${A} -Port 21,22,80,443`],
+    ["ports after the address", `nc -zv ${A} 21 22 80 443`],
+    ["ports after the address, in a shell", `bash -c "nc -zv ${A} 21 22 80 443 2>&1"`],
+    ["a % loop", `powershell "21,22,80,443 | % { (New-Object Net.Sockets.TcpClient).Connect('${A}',$_) }"`],
+    [
+      "a foreach loop",
+      `powershell "foreach ($p in 21, 22, 80, 443) { [Net.Sockets.TcpClient]::new('${A}', $p) }"`,
+    ],
+    [
+      "a list in a variable",
+      `powershell "$l=@(21,22,80,443); foreach ($p in $l) { $c=New-Object Net.Sockets.TcpClient; $c.ConnectAsync('${A}',$p).Wait(200) }"`,
+    ],
+    ["a Test-NetConnection loop", `powershell "21,22,80,443 | % { Test-NetConnection ${A} -Port $_ }"`],
+    ["a tnc loop", `powershell "foreach ($p in 21,22,80,443) { tnc -Port $p -ComputerName '${A}' }"`],
+  ])("reads every port: %s", (_name, command) => {
+    expect(portsOf(command)).toEqual([21, 22, 80, 443]);
+  });
+
+  it("leaves the ranges of a list out, and ends a list at what is no port", () => {
+    expect(portsOf(`nmap -p 22,80,1000-2000 ${A}`)).toEqual([22, 80]);
+    expect(portsOf(`nmap -p 1-1000,3389,70000 ${A}`)).toEqual([3389]);
+    expect(portsOf(`nc -zv ${A} 21 22 80 2>&1`)).toEqual([21, 22, 80]);
+    expect(portsOf(`nc -zv ${A} 21 22 80-90`)).toEqual([21, 22]);
+    expect(portsOf(`nc -zv ${A} 21 22 8080x`)).toEqual([21, 22]);
+  });
+
+  it.each([
+    [`New-Object System.Net.Sockets.TcpClient('${A}',445)`],
+    [`New-Object System.Net.Sockets.TcpClient ${A},445`],
+    [`[Net.Sockets.TcpClient]::new("${A}", 445)`],
+    [`(New-Object Net.Sockets.TcpClient).Connect('${A}',445)`],
+    [`powershell -c "(New-Object Net.Sockets.TcpClient).Connect(\\"${A}\\",445)"`],
+    [`$c.BeginConnect('${A}',445,$null,$null)`],
+    [`$c.ConnectAsync('${A}',445).Wait(200)`],
+    [`python3 -c "import socket;s=socket.socket();s.connect(('${A}',445))"`],
+  ])("reads the port of a TCP client: %s", (command) => {
+    expect(portsOf(command)).toEqual([445]);
+  });
+
+  it("reads a list of numbers only for a call whose port is a variable", () => {
+    expect(portsOf(`$x=1,2,3; $c.Connect('${A}',445)`)).toEqual([445]);
+    expect(portsOf(`$x=1,2,3; Test-NetConnection ${A} -Port 445`)).toEqual([445]);
+    expect(portsOf(`21,22,80 | % { $c.Connect($name,$_) }; ping ${A}`)).toEqual([]);
+  });
+
+  const list = (n: number, separator: string): string =>
+    Array.from({ length: n }, (_, i) => 101 + i * 2).join(separator);
+
+  it.each([
+    ["nmap -p", (n: number) => `nmap -p ${list(n, ",")} ${A}`],
+    ["nmap -p without a space", (n: number) => `nmap -p${list(n, ",")} ${A}`],
+    ["nc", (n: number) => `nc -zv ${A} ${list(n, " ")}`],
+    ["masscan --ports", (n: number) => `masscan --ports ${list(n, ",")} ${A}`],
+    [
+      "a PowerShell loop",
+      (n: number) =>
+        `powershell -c "${list(n, ",")} | % { (New-Object Net.Sockets.TcpClient).Connect('${A}',$_) }"`,
+    ],
+  ])("gives one row for one command that names 17 ports, none for 14: %s", (_name, make) => {
+    const [row, ...rest] = scans([created(0, make(17))]);
+    expect(rest).toEqual([]);
+    expect(row.severity).toBe("Medium");
+    expect(row.description).toContain(`at least 17 ports on ${A}: 101, 103, 105`);
+    expect(row.description).toContain("Counted from command lines between");
+    expect(scans([created(0, make(14))])).toEqual([]);
+  });
+
+  it("gives one row for 20 commands that test one port each with a TCP client", () => {
+    const rows = Array.from({ length: 20 }, (_, i) =>
+      created(i * 5, `powershell -c "New-Object Net.Sockets.TcpClient('${A}',${100 + i})"`),
+    );
+    const [row, ...rest] = scans(rows);
+    expect(rest).toEqual([]);
+    expect(row.description).toContain(`at least 20 ports on ${A}: 100-119`);
   });
 });
 

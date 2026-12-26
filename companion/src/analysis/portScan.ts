@@ -147,6 +147,27 @@ const OPTION_RES = [
   new RegExp(`(?:^|\\s)-p\\s+["']?(\\d{1,5})${PORT_END}`, "g"),
   new RegExp(`(?:^|\\s)(?:--port|-(?:Remote)?Port)(?:\\s+|=)["']?(\\d{1,5})${PORT_END}`, "gi"),
 ];
+// Several ports in one option: `-p 22,80,443`, also `-p22,80` (a lone `-p80` can be a password). A list
+// after `-RemotePort` is a firewall rule, so that option is not here.
+const PORT_LIST = String.raw`["']?(\d{1,5}(?:-\d{1,5})?(?:, ?\d{1,5}(?:-\d{1,5})?)+)(?![\w:./,-])`;
+const OPTION_LIST_RES = [
+  new RegExp(`(?:^|\\s)-p\\s*${PORT_LIST}`, "g"),
+  new RegExp(`(?:^|\\s)(?:--ports?|-Ports?)(?:\\s+|=)${PORT_LIST}`, "gi"),
+];
+// `nc -zv 10.0.0.5 21 22 80`: every whole number behind the address.
+const PORTS_AFTER_RE = new RegExp(`${ADDRESS}["']?((?:[ \\t]+\\d{1,5}(?![\\w:.,/<>-])){2,})`, "g");
+// `TcpClient('10.0.0.5',80)`, `.Connect("10.0.0.5", 80)`. The call has to be named: `values('10.0.0.5',80)`
+// in a query is no port test.
+const CLIENT_CALL =
+  String.raw`(?:\bTcpClient(?:\]::new)?|\.(?:Begin)?Connect(?:Async)?)["']?[\s(]*(?:\\?["'])?` +
+  String.raw`${ADDRESS}(?:\\?["'])?\s*,\s*`;
+const CLIENT_RE = new RegExp(`${CLIENT_CALL}(\\d{1,5})(?![\\w.:-])`, "gi");
+// The same call, or Test-NetConnection, with a variable as its port: a loop over ports. Only then is a
+// bare list of numbers in that command line read as ports.
+const CLIENT_LOOP_RE = new RegExp(`${CLIENT_CALL}\\$\\w`, "gi");
+const NET_TEST_RE = /\b(?:Test-NetConnection|tnc)\b/i;
+const VARIABLE_PORT_RE = /\s-(?:Remote)?Port\s+\$\w/i;
+const LOOP_LIST_RE = /(?<![\w.,$-])(\d{1,5}(?:\s*,\s*\d{1,5}){2,})(?!\s*[,.]|[\w-])/g;
 const BARE_ADDRESS_RE = new RegExp(`${ADDRESS}(?!\\w|\\.\\d|:\\d|/\\d)`, "g");
 const COMMAND_SPLIT_RE = /[;&|\n]+/;
 
@@ -156,20 +177,43 @@ const readPart = (line: string): string =>
 
 const firstGroups = (re: RegExp, text: string): string[] => [...text.matchAll(re)].map((m) => m[1]);
 
+/** The entries of a port list; one that is a range is dropped later, as no whole port number. */
+const listEntries = (list: string): string[] => list.trim().split(/\s*,\s*|\s+/);
+
+const eachWithEach = (addresses: readonly string[], ports: readonly string[]): string[][] =>
+  [...new Set(addresses)].flatMap((address) => [...new Set(ports)].map((port) => [address, port]));
+
 /** Each address of one command with each port option of it. */
 function optionPairs(part: string): string[][] {
-  const ports = new Set(OPTION_RES.flatMap((re) => firstGroups(re, part)));
-  if (!ports.size) return [];
-  const addresses = new Set(firstGroups(BARE_ADDRESS_RE, part));
-  return [...addresses].flatMap((address) => [...ports].map((port) => [address, port]));
+  const ports = [
+    ...OPTION_RES.flatMap((re) => firstGroups(re, part)),
+    ...OPTION_LIST_RES.flatMap((re) => firstGroups(re, part)).flatMap(listEntries),
+  ];
+  return ports.length ? eachWithEach(firstGroups(BARE_ADDRESS_RE, part), ports) : [];
+}
+
+/** The addresses that a PowerShell loop tests, with each port of the lists in the same line. */
+function loopPairs(line: string, parts: readonly string[]): string[][] {
+  const addresses = [
+    ...firstGroups(CLIENT_LOOP_RE, line),
+    ...parts
+      .filter((part) => NET_TEST_RE.test(part) && VARIABLE_PORT_RE.test(part))
+      .flatMap((part) => firstGroups(BARE_ADDRESS_RE, part)),
+  ];
+  return addresses.length
+    ? eachWithEach(addresses, firstGroups(LOOP_LIST_RE, line).flatMap(listEntries))
+    : [];
 }
 
 /** The literal IPv4 addresses and ports one command line names, each pair once. */
 export function testedTargets(commandLine: string): Array<{ address: string; port: number }> {
   const line = readPart(commandLine);
+  const parts = line.split(COMMAND_SPLIT_RE);
   const pairs = [
-    ...PAIR_RES.flatMap((re) => [...line.matchAll(re)].map((m) => [m[1], m[2]])),
-    ...line.split(COMMAND_SPLIT_RE).flatMap(optionPairs),
+    ...[...PAIR_RES, CLIENT_RE].flatMap((re) => [...line.matchAll(re)].map((m) => [m[1], m[2]])),
+    ...parts.flatMap(optionPairs),
+    ...[...line.matchAll(PORTS_AFTER_RE)].flatMap((m) => eachWithEach([m[1]], listEntries(m[2]))),
+    ...loopPairs(line, parts),
   ];
   const counted = new Map([...new Set(pairs.map(([raw]) => raw))].map((raw) => [raw, scannable(raw)]));
   const found = new Map<string, { address: string; port: number }>();
