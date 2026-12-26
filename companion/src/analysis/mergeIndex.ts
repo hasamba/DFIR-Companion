@@ -106,6 +106,7 @@ export function correlationKeys(event: ForensicEvent): string[] {
 // is a trigger until someone shows it is inert.
 const INERT_NOTES = new Set([
   "Azure command", // azureCallFold (#4136): written at import, no chain pass reads or strips it
+  "Azure role grant", // azureCallFold (#4167): written at import, like "Azure command"
   "unexpected parent", // processLifetime: per-row rule, marked rows are skipped
   "sacrificial process", // processLifetime: needs an injector, which is a trigger
   "initial access", // initialAccess: marked rows are skipped, never stripped

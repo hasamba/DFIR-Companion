@@ -104,6 +104,12 @@ describe("sumCloudStreamDisclosure (#2546)", () => {
     expect(describeCloudStreamDisclosure(old).join("\n")).not.toContain("Defender for Cloud");
   });
 
+  it("says that the joined records can be those of a command or a role grant (#4167)", () => {
+    expect(describeCloudStreamDisclosure(streamDisclosure({ callStagesJoined: 2 }))).toContain(
+      "2 of those Critical/High row(s) are further stages of an Azure command or role grant and share its row",
+    );
+  });
+
   it("never mutates its inputs", () => {
     const a = streamDisclosure({ records: 5 });
     const b = streamDisclosure({ records: 7, superEvicted: 3 });

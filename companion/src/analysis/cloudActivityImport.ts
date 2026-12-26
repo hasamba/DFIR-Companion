@@ -16,7 +16,7 @@
 import type { Severity } from "./stateTypes.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { azureCallOf } from "./azureCall.js";
-import { planAzureCalls } from "./azureCallFold.js";
+import { describeGrantRecords, planAzureCalls } from "./azureCallFold.js";
 import { gcpRows } from "./gcpRow.js";
 import { show as neutral } from "./gcpIdentity.js";
 import { matchGcpRule } from "./gcpSeverityRules.js";
@@ -123,6 +123,8 @@ const AZURE_RULES: Rule[] = [
   // azureRemoteExecutionTarget below both match against it too, so none of the three can drift.
   [AZURE_RUN_COMMAND_RE, "High", ["T1651", "T1059"]],
   [/(networksecuritygroups|securityrules).*\/write/, "Medium", ["T1562.007"]],
+  // Only turns the service on in a subscription, like any other provider's registration (#4167).
+  [/^microsoft\.keyvault\/register\/action$/, "Low", []],
   [/keyvault.*\/(accesspolicies\/write|write|action)/, "High", ["T1552"]],
   [/storageaccounts\/listkeys\/action/, "High", ["T1552.001"]],
   [/diagnosticsettings\/(delete|write)/, "High", ["T1562.008"]],
@@ -385,6 +387,7 @@ function mapAzure(
   }
   // A role assignment names the role, the principal and the scope its request body grants.
   const roleGrant = decodeAzureRoleAssignment(op, rec);
+  const grant = roleGrant?.grant && { ...roleGrant.grant, reason: reason?.words ?? "" };
   let description = `Azure ${op}`;
   if (caller) description += ` by ${caller}`;
   if (ip) description += ` from ${ip}`;
@@ -431,7 +434,9 @@ function mapAzure(
       `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${reason ? `|why:${reason.key}` : ""}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}${script ? `|${script.key}` : ""}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${ext ? `|ext:${resource}|${ext.keyPart}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}${kvFailure ? `|http:${kvFailure.code}` : ""}` : ""}`.toLowerCase(),
     ),
     sources: ["Azure Activity"],
-    ...(exec ? { azureCall: azureCallOf({ operation: op, resource, caller, correlationId, status }) } : {}),
+    ...(exec || roleGrant?.grant
+      ? { azureCall: azureCallOf({ operation: op, resource, caller, correlationId, status, grant }) }
+      : {}),
     ...(logging
       ? {
           canonical: createCanonicalEvent({
@@ -700,9 +705,9 @@ function parseActivityRecords(
     return { events: [], iocs: [], total, kept: 0, dropped: total, groups: 0, format: "empty", coverage };
   }
 
-  // One row per Run Command call (#4136), as the streamed import's output budget does.
+  // One row per Run Command call (#4136) or role grant (#4167), as the streamed import's output budget does.
   const calls = planAzureCalls(opts.aggregate === false ? [] : mapped);
-  const aggregated = aggregateEvents(opts.aggregate === false ? mapped : calls.rows, {
+  const aggregated = aggregateEvents(opts.aggregate === false ? describeGrantRecords(mapped) : calls.rows, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),

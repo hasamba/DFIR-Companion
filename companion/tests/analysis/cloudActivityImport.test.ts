@@ -177,6 +177,20 @@ describe("parseCloudActivity — GCP", () => {
 });
 
 describe("parseCloudActivity — Azure", () => {
+  it("grades the registration of the Key Vault provider as any other provider's (#4167)", () => {
+    const row = (op: string, over: object = {}) =>
+      parseCloudActivity(JSON.stringify([azure(op, over)])).events[0];
+    for (const op of ["Microsoft.KeyVault/register/action", "MICROSOFT.KEYVAULT/REGISTER/ACTION"]) {
+      expect(row(op).severity).toBe("Low");
+      expect(row(op).mitreTechniques).not.toContain("T1552");
+      expect(row(op, { status: { value: "Failed" } }).severity).toBe("Medium");
+    }
+    for (const op of ["Microsoft.KeyVault/vaults/write", "Microsoft.KeyVault/vaults/accessPolicies/write"]) {
+      expect(row(op).severity).toBe("High");
+      expect(row(op).mitreTechniques).toContain("T1552");
+    }
+  });
+
   it("derives High for a role assignment write (priv-esc)", () => {
     const r = parseCloudActivity(JSON.stringify([azure("Microsoft.Authorization/roleAssignments/write")]));
     expect(r.format).toBe("azure");

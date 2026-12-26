@@ -3,6 +3,7 @@
 
 export const DERIVED_NOTE_NAMES: readonly string[] = [
   "Azure command", // azureCallFold.ts (#4136): the name, result and duration of one Run Command
+  "Azure role grant", // azureCallFold.ts (#4167): the result of one role assignment write, and why it failed
   "host source", // kapeHost.ts (#3610): where an EZ Tools row's host came from
   "confirmed exfiltration",
   "initial access",
@@ -74,10 +75,10 @@ export const DERIVED_NOTE_NAMES: readonly string[] = [
 
 /**
  * The notes the super-timeline's content key ignores (#4086): every one a pass can write after a row
- * was stored. "host source" and "Azure command" are written at import: they stay part of the row's text.
+ * was stored. The three left out are written at import: they stay part of the row's text.
  */
 export const SUPER_KEYLESS_NOTE_NAMES: readonly string[] = DERIVED_NOTE_NAMES.filter(
-  (name) => name !== "host source" && name !== "Azure command",
+  (name) => !["host source", "Azure command", "Azure role grant"].includes(name),
 );
 
 /**

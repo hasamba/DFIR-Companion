@@ -18,6 +18,8 @@ type Row = Record<string, unknown>;
 
 /** A request body longer than this is not parsed: a real role assignment body is under 2 KB. */
 export const ROLE_BODY_MAX = 64 * 1024;
+/** The text around a body: every quote in the body is escaped, and the other properties are short. */
+const PROPERTIES_TEXT_MAX = 2 * ROLE_BODY_MAX;
 const KEY_PART_MAX = 400;
 const ROLE_ASSIGNMENT_OP = /microsoft\.authorization\/roleassignments\/(write|delete)$/i;
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,6 +31,11 @@ export interface AzureRoleAssignmentReading {
   message: string;
   /** Appended to the aggregation key: the assignment id, and role + principal + scope when decoded. */
   keySegment: string;
+  /**
+   * A write only (#4167): what tells this grant from another. The id is that of the record's resource,
+   * never the one in the request body, which the caller chooses; "" when the record does not name it.
+   */
+  grant?: { assignmentId: string; role: string };
 }
 
 /** The request body under any of the spellings the Activity Log exports use. */
@@ -45,6 +52,18 @@ const safe = (v: string, max: number): string => {
   const shown = showToken(v.replace(FORMAT_CHARS, ""));
   return shown.length > max ? `${shown.slice(0, max - 1)}…` : shown;
 };
+
+/** Log Analytics writes Properties as JSON text, with the request body as JSON text inside it. */
+function textProperties(rec: Row): Row | undefined {
+  const raw = getCI(rec, "properties");
+  if (typeof raw !== "string" || raw.length > PROPERTIES_TEXT_MAX) return undefined;
+  try {
+    const o: unknown = JSON.parse(raw);
+    return isObject(o) && !Array.isArray(o) ? o : undefined;
+  } catch {
+    return undefined; // cut or not JSON: the row then says that the body is not in the record
+  }
+}
 
 function firstStr(rec: Row, keys: string[]): string {
   for (const k of keys) {
@@ -96,10 +115,16 @@ export function shortAzureScope(scope: string): string {
 }
 
 function assignmentId(rec: Row, body: Body): string {
-  if (body.state === "ok" && body.id) return lastSegment(body.id);
-  const res = firstStr(rec, ["resourceId", "ResourceId"]);
-  const m = /\/roleassignments\/([^/]+)/i.exec(res);
-  return m ? m[1] : "";
+  return body.state === "ok" && body.id ? lastSegment(body.id) : resourceAssignmentId(rec);
+}
+
+/** The assignment id of the record's resource. Log Analytics writes it in _ResourceId. */
+function resourceAssignmentId(rec: Row): string {
+  for (const key of ["resourceId", "_ResourceId"]) {
+    const m = /\/roleassignments\/([^/]+)/i.exec(str(getCI(rec, key)).trim());
+    if (m) return m[1];
+  }
+  return "";
 }
 
 function bodyNote(body: Body, isEnd: boolean): string | undefined {
@@ -120,15 +145,18 @@ export function decodeAzureRoleAssignment(op: string, rec: Row): AzureRoleAssign
   const opMatch = ROLE_ASSIGNMENT_OP.exec(op.trim());
   if (!opMatch) return null;
   const removes = opMatch[1].toLowerCase() === "delete";
+  const inText = textProperties(rec);
   let body: Body;
   try {
-    body = parseBody(azureRequestBody(rec));
+    body = parseBody(azureRequestBody(rec) ?? (inText && getCI(inText, "requestbody")));
   } catch {
     body = { state: "bad" };
   }
   const eventName = firstStr(rec, ["eventName.value", "eventName", "EventName", "EventNameValue"]);
   const isEnd = /endrequest$/i.test(eventName);
-  const status = firstStr(rec, ["properties.statusCode", "Properties.statusCode"]);
+  const status =
+    firstStr(rec, ["properties.statusCode", "Properties.statusCode"]) ||
+    firstStr(inText ?? {}, ["statusCode"]);
   const id = assignmentId(rec, body);
 
   const lines: string[] = [];
@@ -170,5 +198,12 @@ export function decodeAzureRoleAssignment(op: string, rec: Row): AzureRoleAssign
   // The assignment id is in every row's resource id, so two bodiless End rows for two different
   // assignments by one caller stay two rows as well.
   if (id) keySegment += `|ra-id|${id.slice(0, KEY_PART_MAX)}`;
-  return { ...(titleSuffix ? { titleSuffix } : {}), message: lines.join("\n"), keySegment };
+  return {
+    ...(titleSuffix ? { titleSuffix } : {}),
+    message: lines.join("\n"),
+    keySegment,
+    ...(removes
+      ? {}
+      : { grant: { assignmentId: resourceAssignmentId(rec), role: titleSuffix?.slice(": ".length) ?? "" } }),
+  };
 }

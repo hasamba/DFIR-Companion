@@ -92,7 +92,7 @@ export interface OutputDisclosure {
   aggregatedRows: { medium: number; low: number; info: number };
   /** Medium rows kept in detail by joining a matching detail row (same aggKey, #2502). */
   mediumMerged: number;
-  /** Critical/High rows that are a further stage of an Azure command and share its row (#4136). */
+  /** Critical/High rows that are a further stage of an Azure command (#4136) or role grant (#4167). */
   callStagesJoined: number;
   /** Critical/High rows that are a further record of a Defender for Cloud alert already kept (#4154). */
   alertUpdatesJoined: number;

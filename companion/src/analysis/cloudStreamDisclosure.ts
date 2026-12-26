@@ -26,7 +26,7 @@ export const cloudStreamDisclosureSchema = z.object({
   aggregatedRows: z.object({ medium: z.number(), low: z.number(), info: z.number() }),
   /** Optional: disclosures stored before #2502 lack it. */
   mediumMerged: z.number().int().nonnegative().optional(),
-  /** Only on an import that joined Azure command records (#4136). */
+  /** Only on an import that joined Azure command (#4136) or role grant (#4167) records. */
   callStagesJoined: z.number().int().nonnegative().optional(),
   /** Only on an import that joined Defender for Cloud alert records (#4154). */
   alertUpdatesJoined: z.number().int().nonnegative().optional(),
@@ -232,7 +232,7 @@ export function describeCloudStreamDisclosure(d: CloudStreamDisclosure): string[
       ? `${n(d.mediumMerged)} of those Medium row(s) merged into a matching kept row (same grouping key as a small-file import)`
       : "",
     d.callStagesJoined
-      ? `${n(d.callStagesJoined)} of those Critical/High row(s) are further stages of an Azure command and share its row`
+      ? `${n(d.callStagesJoined)} of those Critical/High row(s) are further stages of an Azure command or role grant and share its row`
       : "",
     d.alertUpdatesJoined
       ? `${n(d.alertUpdatesJoined)} of those Critical/High row(s) are further records of a Defender for Cloud alert and share its row`

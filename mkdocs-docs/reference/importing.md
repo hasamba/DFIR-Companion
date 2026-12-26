@@ -1939,6 +1939,16 @@ The name appears when Azure records one. Two commands are never joined. A comman
 result is not in the same file says so. Import the file into a new case to see this for a case
 imported with an older version.
 
+**One role grant is one row.** Azure logs one role assignment as a begin record, which names the role,
+the account and the scope, and an end record, which says how it ended. They share one **High** row, for
+example `[Azure role grant: Succeeded, took 2 s]`. A refused grant says so, with the reason that Azure
+gives: `[Azure role grant: attempted, Failed, took 2 s — <reason>]`. Two grants are never joined, also
+when they are in the same second. When the records overlap, or do not say which assignment they belong
+to, each record keeps its own row. This also applies to the Azure Activity table of Log Analytics.
+
+**Registering the Key Vault provider is Low.** It only turns the service on in a subscription. A failed
+registration is **Medium**. Writes to a vault and changes to its access policies stay **High**.
+
 **A failed Azure call says why.** Every failed Activity Log row shows the reason that its own record
 gives, before the outcome: `— reason: <Azure's message> [Failed]`. For a call that Azure Policy denied,
 the reason names the policy. Calls that failed for different reasons are different rows. When the record
@@ -4066,8 +4076,8 @@ disk in batches of 5,000 records and never holds it whole, so memory does not gr
 **What you get.**
 
 - **Critical and High rows: always kept, one event each.** Nothing graded High is ever folded into
-  a count, with two exceptions that stand for one thing each: the records of one Azure command, and the
-  status updates of one Defender for Cloud alert, share a row.
+  a count, with three exceptions that stand for one thing each: the records of one Azure command, the
+  records of one Azure role grant, and the status updates of one Defender for Cloud alert, share a row.
 - **Medium rows: kept in detail, up to a budget** — 25 distinct rows per rule and actor (for
   example 25 `Set-Mailbox` by one admin), and 10,000 per import. Rows that a small-file import would
   merge (for example the same sign-in repeated by one user from one address) become one counted row with its first and
