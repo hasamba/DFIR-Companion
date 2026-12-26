@@ -26,11 +26,12 @@
 // Pure + table-driven + unit-tested. No AI.
 
 import { createHash } from "node:crypto";
+import { cutStart } from "./cutMasked.js";
 
 /** The per-field inspection bound: a field at or under it is decoded and scanned IN FULL. */
 export const MAX_FIELD = 65_536;
 const MAX_PASSES = 3;
-const MATCH_MAX = 512; // the identity form of a match (feeds the aggregation digest)
+const MATCH_MAX = 512; // the identity form of a match (feeds the aggregation digest); a command is not cut
 const EXCERPT_MAX = 60; // the display form of a match
 
 export interface DecodedTarget {
@@ -44,7 +45,10 @@ export interface DecodedTarget {
 
 export interface AttackMatch {
   family: string;
-  /** The full regex match (≤ MATCH_MAX) — identity, never displayed raw. */
+  /**
+   * Identity, never displayed raw: the regex match (≤ MATCH_MAX) with the stacked statement beside it, or
+   * the whole command (see COMMAND_REST).
+   */
   match: string;
   /** Bounded, control-escaped display form. */
   excerpt: string;
@@ -178,7 +182,12 @@ const STRICT_TIER = String.raw`(?:hostname|uname|id|ls|dir|pwd|ps|env|set|net|re
 // with EXECUTION evidence — a tool with an argument, a recon name that is not a selector word, or
 // a command followed by a separator. `?run=php`, `?command=ls&format=json` are runtime and
 // listing selectors on ordinary APIs; `?cmd=whoami`, `?cmd=cat /etc/passwd` are web shells.
-const EXEC_PARAM = /^(?:cmd|exec|execute|command|shell|run|system)$/i;
+const EXEC_PARAM = /(?:^|&)(?:cmd|exec|execute|command|shell|run|system)=/gi;
+
+// The rest of a command, so two commands are two identities (#4232): to the next `&name=` (a cache-busting
+// parameter is no new command), at most the longest request line Apache takes. Any other `&` joins two
+// commands and stays inside.
+const COMMAND_REST = /(?:[^&]|&(?![\w.[\]-]{1,40}=)){0,8192}/y;
 
 // Sensitive targets a traversal must reach; searched with indexOf, never a regex over the whole
 // field (see traversalMatch).
@@ -198,9 +207,10 @@ const TRAVERSAL_WINDOW = 160; // how far before the target a `../` may sit
 const SEGMENT = /\.\.[\\/]/;
 
 // The rest of a stacked statement, so two statements are two identities (#4217): up to 200 characters,
-// ending at `;`, at `&` (or a cache-busting parameter behind it would make every request its own row) or
-// at a `--` comment (tools put random text behind it). Optional, so it never decides whether a rule fires.
-const STATEMENT_TAIL = String.raw`(?:[^;&-]|-(?!-)){0,200}`;
+// ending at `&` (or a cache-busting parameter behind it would make every request its own row) or at a `--`
+// comment (tools put random text behind it). It runs over `;`: the statements behind the first one are part
+// of the same attack (#4232). Optional, so it never decides whether a rule fires.
+const STATEMENT_TAIL = String.raw`(?:[^&-]|-(?!-)){0,200}`;
 
 // A stacked statement that changes the database's structure or its accounts (#4159): a value that was
 // closed (a quote, a closing bracket or a digit), then `;`, then the statement with an object word AND a
@@ -304,18 +314,69 @@ function traversalMatch(text: string): string | null {
   return null;
 }
 
-// The query of a decoded URL as (name, value) pairs; a URL with no query has none.
-function queryPairs(url: string): Array<{ name: string; value: string }> {
-  const q = url.indexOf("?");
-  if (q < 0) return [];
-  return url
-    .slice(q + 1)
-    .split("&")
-    .filter(Boolean)
-    .map((part) => {
-      const eq = part.indexOf("=");
-      return eq < 0 ? { name: part, value: "" } : { name: part.slice(0, eq), value: part.slice(eq + 1) };
-    });
+/** The command that starts at `at`, whole: a match of `length` characters and what follows it. */
+function wholeCommand(scope: string, at: number, length: number): string {
+  COMMAND_REST.lastIndex = at + length;
+  return (scope.slice(at, at + length) + (COMMAND_REST.exec(scope)?.[0] ?? "")).trim();
+}
+
+/** The command in an exec-named parameter of a query, with execution evidence, or null. */
+function execParamCommand(query: string): string | null {
+  for (const param of query.matchAll(EXEC_PARAM)) {
+    const at = param.index + param[0].length;
+    const next = query.indexOf("&", at);
+    const m = EXEC_VALUE.exec(query.slice(at, next < 0 ? undefined : next));
+    if (m) return wholeCommand(query, at, m[0].length);
+  }
+  return null;
+}
+
+/** The command a query or a User-Agent carries, or null. An exec-named parameter holds it from its start. */
+function commandMatch(scope: string, isUrl: boolean): string | null {
+  const named = isUrl ? execParamCommand(scope) : null;
+  if (named) return named;
+  for (const rule of VALUE_RULES) {
+    const m = rule.re.exec(scope);
+    if (m) return wholeCommand(scope, m.index, m[0].length);
+  }
+  return null;
+}
+
+/** Two matches in one text as one, in the order they stand. They can overlap, or one can hold the other. */
+function joined(text: string, a: RegExpExecArray, b: RegExpExecArray): string {
+  const [first, second] = a.index <= b.index ? [a, b] : [b, a];
+  const end = first.index + first[0].length;
+  const from = Math.max(end, second.index);
+  return first[0] + (from > end ? "…" : "") + text.slice(from, second.index + second[0].length);
+}
+
+/** The first stacked statement in a text, or null. */
+function statementMatch(sql: string): RegExpExecArray | null {
+  for (const rule of TEXT_RULES) {
+    const m = rule.statement ? rule.re.exec(sql) : null;
+    if (m) return m;
+  }
+  return null;
+}
+
+/** The quotes a command leaves open, in the order that closes them. */
+function openQuotes(command: string): string {
+  return ["'", '"']
+    .filter((q) => command.split(q).length % 2 === 0)
+    .sort((a, b) => command.lastIndexOf(b) - command.lastIndexOf(a))
+    .join("");
+}
+
+/**
+ * The shown start of a command. It is cut so that no part of an encoded block or a password is left where
+ * masking for the AI cannot know it, and each quote it leaves open is closed behind a `…` (see excerptOf).
+ */
+function commandExcerpt(command: string): string {
+  const text = escapeControlChars(command);
+  const shown = cutStart(text, EXCERPT_MAX);
+  if (!openQuotes(shown)) return shown;
+  const kept = cutStart(text, EXCERPT_MAX - 3);
+  return `${kept}…${openQuotes(kept)}`;
 }
 
 /** The quote a statement leaves open, or "". One in front of its `;` closed the value it was injected in. */
@@ -340,10 +401,11 @@ function excerptOf(match: string, statement: boolean): string {
 
 /**
  * The attack families a decoded field carries, with each match's identity form and display form,
- * or null. One match per family (the first). `isUrl` says the field is a request target or a
- * Referer: the command rules run over its query string only (a `;` in the path is matrix syntax
- * and never scanned), and an exec-named parameter is judged on its own value. A User-Agent is
- * scanned whole.
+ * or null. One match per family (the first); a stacked statement beside another SQL shape is part of
+ * that match, or two requests that drop different tables would be one row (#4232). `isUrl` says the
+ * field is a request target or a Referer: the command rules run over its query string only (a `;` in
+ * the path is matrix syntax and never scanned), and an exec-named parameter is judged on its own
+ * value. A User-Agent is scanned whole.
  */
 export function webAttackSignal(text: string, isUrl = true): WebAttackSignal | null {
   if (!text) return null;
@@ -360,31 +422,16 @@ export function webAttackSignal(text: string, isUrl = true): WebAttackSignal | n
   for (const rule of TEXT_RULES) {
     if (seen.has(rule.family)) continue;
     const m = rule.re.exec(rule.family === "sqli" ? sql : text);
-    if (m) push(rule.family, m[0], rule.statement);
+    if (!m) continue;
+    const statement = rule.family === "sqli" && !rule.statement ? statementMatch(sql) : null;
+    push(rule.family, statement ? joined(sql, m, statement) : m[0], rule.statement || !!statement);
   }
   // The command rules run over the QUERY of a URL (the path's `;` is matrix syntax) as one string —
   // not per `&`-split value, because `&&` is itself a separator — and over the whole User-Agent.
   const q = text.indexOf("?");
   const scope = isUrl ? (q < 0 ? "" : text.slice(q + 1)) : text;
-  if (scope) {
-    for (const rule of VALUE_RULES) {
-      const m = rule.re.exec(scope);
-      if (m) {
-        push("cmd", m[0]);
-        break;
-      }
-    }
-  }
-  if (isUrl && !seen.has("cmd")) {
-    for (const { name, value } of queryPairs(text)) {
-      if (!EXEC_PARAM.test(name)) continue;
-      const m = EXEC_VALUE.exec(value);
-      if (m) {
-        push("cmd", m[0].trim());
-        break;
-      }
-    }
-  }
+  const command = commandMatch(scope, isUrl);
+  if (command) matches.push({ family: "cmd", match: command, excerpt: commandExcerpt(command) });
   if (!matches.length) return null;
   matches.sort((a, b) => (a.family < b.family ? -1 : a.family > b.family ? 1 : 0));
   return { families: matches.map((x) => x.family), matches };

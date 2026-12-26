@@ -303,6 +303,18 @@ describe("App Gateway attack payloads (#4159)", () => {
     }
   });
 
+  it("gives each web-shell command on one page its own Medium row (#4232)", () => {
+    const { events } = parseAppGateway(
+      jsonl(["whoami", "net%20user"].map((c, i) => page(i, `cmd=cmd%20/c%20${c}`))),
+    );
+    expect(events).toHaveLength(2);
+    for (const command of ["whoami", "net%20user"]) {
+      const row = events.find((e) => e.description.includes(`cmd=cmd%20/c%20${command}`));
+      expect(row?.severity).toBe("Medium");
+      expect(row?.mitreTechniques).toContain("T1190");
+    }
+  });
+
   it("the status and the WAF verdict stay beside the attack mark and do not change it", () => {
     for (const status of [403, 404, 500]) {
       const [row] = rowsOf(jsonl([page(1, ALTER, { HttpStatus: status })]));

@@ -213,6 +213,24 @@ describe("one IIS request", () => {
     }
   });
 
+  it("gives each web-shell command on one page its own Medium row (#4232)", () => {
+    const { events } = parse(
+      file(
+        FULL_FIELDS,
+        ["whoami", "net+user"].map((c) => ({
+          "cs-uri-stem": "/up.aspx",
+          "cs-uri-query": `cmd=cmd+/c+${c}`,
+        })),
+      ),
+    );
+    expect(events).toHaveLength(2);
+    for (const command of ["whoami", "net user"]) {
+      const row = events.find((e) => e.description.includes(`"cmd /c ${command}"`));
+      expect(row?.severity).toBe("Medium");
+      expect(row?.mitreTechniques).toContain("T1190");
+    }
+  });
+
   it("keeps a path whose decoded name holds a question mark whole", () => {
     const e = one({ "cs-uri-stem": "/a?b.txt", "cs-uri-query": "x=1" });
     expect(e.canonical?.web?.target).toBe("/a%3Fb.txt?x=1");
