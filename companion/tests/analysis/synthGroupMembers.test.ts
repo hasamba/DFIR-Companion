@@ -5,7 +5,7 @@ import {
   DEFAULT_MAX_MEMBER_LINES,
   MEMBER_LINE_CAP,
 } from "../../src/analysis/synthGroupMembers.js";
-import { masked, PASSWORD } from "./cutMaskingFixtures.js";
+import { FORMS, leak, masked, PASSWORD, words } from "./cutMaskingFixtures.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 const IMAGE = "C:\\Users\\Public\\Sim\\hosts\\CONFLUENCE01\\Confluence\\tomcat9.exe";
@@ -176,6 +176,12 @@ describe("a burst line that drops the program name (#4256)", () => {
     ["mysql", "C:\\t\\mysql.exe", (n: number) => `-uroot -p${PASSWORD} shop${n}`],
     ["sqlplus", "/opt/ora/sqlplus", (n: number) => `svc${n}/${PASSWORD}@db1`],
     ["net user", "C:\\Windows\\net.exe", (n: number) => `user svc${n} ${PASSWORD} /add`],
+    // #4265
+    ["net use", "C:\\Windows\\net.exe", (n: number) => `use \\\\srv0${n}\\c$ ${PASSWORD} /user:svc`],
+    ["psexec", "C:\\t\\PsExec.exe", (n: number) => `\\\\srv0${n} -u svc -p ${PASSWORD} cmd`],
+    ["schtasks", "C:\\Windows\\schtasks.exe", (n: number) => `/create /tn t${n} /ru svc /rp ${PASSWORD}`],
+    ["plink", "C:\\t\\plink.exe", (n: number) => `-l svc -pw ${PASSWORD} srv0${n}`],
+    ["rar", "C:\\t\\rar.exe", (n: number) => `a -hp${PASSWORD} out${n}.rar c:\\data`],
   ])("%s: no password, and every command still has its line", (_name, image, args) => {
     const { lines, distinct } = groupMemberLines(burst(image, args));
     expect(distinct).toBe(3);
@@ -191,5 +197,37 @@ describe("a burst line that drops the program name (#4256)", () => {
   it("a line without such a password is not changed", () => {
     const { lines } = groupMemberLines(burst("C:\\t\\curl.exe", (n) => `-s http://srv0${n}/ --token=a${n}`));
     expect(lines[0]).toMatch(/\] … -s http:\/\/srv01\/ --token=a1$/);
+  });
+});
+
+describe("the cut of a long burst line (#4265)", () => {
+  const TAG = "[p1 15:00:01 srv01] ";
+  const burst = (args: string): ForensicEvent[] =>
+    ["/c whoami", args, `${args} again`].map((a, n) => proc(`p${n}`, n, a, { asset: "srv01" }));
+
+  // The value slides over each edge: the end of the kept start, and the start of the kept end.
+  const EDGES: readonly (readonly [string, (text: string, step: number) => string])[] = [
+    ["end of the start", (text, step) => `/c ${words(170 + step)} ${text} ${words(400)}`],
+    ["start of the end", (text, step) => `/c ${words(500)} ${text} ${words(step)}`],
+  ];
+
+  describe.each(EDGES)("%s", (_edge, line) => {
+    it.each(FORMS)("%s: no part of the value is left", (_name, text, value) => {
+      for (let step = 0; step <= 140; step++) {
+        const { lines, distinct } = groupMemberLines(burst(line(text, step)));
+        expect(distinct).toBe(3);
+        for (const shown of lines) {
+          expect(shown.length).toBeLessThanOrEqual(TAG.length + MEMBER_LINE_CAP);
+          expect(leak(masked(shown), value, value === PASSWORD ? 4 : 9), `step ${step}`).toBe("");
+        }
+      }
+    });
+  });
+
+  it("a long line with no such value keeps the plain cut", () => {
+    const args = `/c ${words(500).trim()} http://srv02/a`;
+    const [shown] = groupMemberLines(burst(args)).lines;
+    const line = `… ${args}`;
+    expect(shown).toBe(`${TAG}${line.slice(0, 301).trimEnd()} … ${line.slice(-96).trimStart()}`);
   });
 });

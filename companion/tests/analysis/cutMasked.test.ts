@@ -79,10 +79,13 @@ describe("a cut that drops the name of a database client hides the password (#42
   });
 });
 
-describe("a cut inside a command or statement with a password (#4256)", () => {
+describe("a cut inside a command or statement with a password (#4256, #4265)", () => {
   it.each([
     ["net user", `net user svcweb ${PASSWORD} /add`],
     ["IDENTIFIED BY", `CREATE USER svcweb IDENTIFIED BY '${PASSWORD}'`],
+    ["net use", `net use \\\\srv01\\c$ ${PASSWORD} /user:svcweb`],
+    // The mark stands behind the password.
+    ["chpasswd", `echo svcweb:${PASSWORD} | chpasswd`],
   ])("%s, at every cut position", (_name, text) => {
     for (let before = 0; before <= 260; before++) {
       const row = `${words(before)}; ${text} ; ${words(120)}`;

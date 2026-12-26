@@ -5,6 +5,7 @@ import { isBasicCredential, redactCliFlagSecrets, redactKeyedSecrets } from "./a
 import { redactRegistryCredentialPairs } from "./anonSecretRegPairs.js";
 import { withProgramNames } from "./anonSecretRowNames.js";
 import { redactStatementPasswords } from "./anonSecretStatements.js";
+import { redactPwVariables, redactToolPasswords } from "./anonSecretToolOptions.js";
 
 // The one-way secret pass of the anonymizer: credentials, API keys and tokens are replaced with a
 // placeholder before text reaches the AI, and NOTHING maps the placeholder back. This is the
@@ -317,6 +318,7 @@ function redactPrefixed(text: string): string {
 function redactProgramPasswords(text: string): string {
   return withProgramNames(text, (named) => {
     let out = redactCommandPasswords(named, SECRET_PLACEHOLDER); // net user <name> <password> (#4256)
+    out = redactToolPasswords(out, SECRET_PLACEHOLDER); // net use <share> <password>, psexec -p (#4265)
     out = redactCliFlagSecrets(out, SECRET_PLACEHOLDER);
     return redactDbClientPasswords(out, SECRET_PLACEHOLDER); // mysql -p<password> (#4243)
   });
@@ -332,6 +334,7 @@ function redactPlain(text: string): string {
   out = redactKeyedSecrets(out, SECRET_PLACEHOLDER);
   out = redactRegistryCredentialPairs(out, SECRET_PLACEHOLDER); // name and data apart (#3021)
   out = redactKeyedSecrets(out, SECRET_PLACEHOLDER, true); // a key after a JSON-escaped newline (#3053)
+  out = redactPwVariables(out, SECRET_PLACEHOLDER); // $pw = '<password>' (#4265)
   // Vendor shapes last (#3005): a keyed or flag value that holds a vendor shape plus a glued tail
   // is hidden whole first; the vendor pass then catches shapes outside any key.
   for (const re of VENDOR_SECRETS_GLUED_V6) out = out.replace(re, SECRET_PLACEHOLDER);

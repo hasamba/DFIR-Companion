@@ -38,8 +38,8 @@ function bareEnd(text: string, from: number): { end: number; closed: boolean } {
       i += 1;
       continue;
     }
-    // --user="a b", -p"a b": the quote belongs to the value of an option.
-    const opens = /[=:]/.test(text[i - 1]) || (i - from === 2 && /^-[a-zA-Z]$/.test(text.slice(from, i)));
+    // --user="a b", -p"a b", -hp"a b": the quote belongs to the value of an option.
+    const opens = /[=:]/.test(text[i - 1]) || (i - from <= 3 && /^-(?:[a-z]|hp)$/i.test(text.slice(from, i)));
     const quoted = opens ? readQuoted(text, i) : null;
     if (!quoted) return { end: i, closed: true };
     i = quoted.after;

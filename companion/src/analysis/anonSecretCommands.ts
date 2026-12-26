@@ -12,7 +12,7 @@ import type { Span } from "./anonSecretValues.js";
 import { insideQuotes, isQuoted, replaceSpans, wordsAt, type Word } from "./anonSecretWords.js";
 
 /** The passwords of one command, and where the scan goes on. */
-interface Found {
+export interface Found {
   spans: Span[];
   end: number;
 }
@@ -27,10 +27,11 @@ const PROGRAM_RE = new RegExp(
 );
 const PROGRAM_WORD = new RegExp(`^(?:${PROGRAMS})(?:\\.exe)?$`, "i");
 
-// What ends a `net user` command inside a stored row or a sentence: " - NewProcessName=", " @ host", "(512b)".
-const ROW_END = /^(?:[-@—→]$|[([#{])/;
+// What ends a `net user` or `net use` command inside a stored row or a sentence: " - NewProcessName=",
+// " @ host", "(512b)".
+export const ROW_END = /^(?:[-@—→]$|[([#{])/;
 // What stands in front of a program name that starts a command.
-const COMMAND_START = /(?:^|[\\/"'=;|&(:{>…]\s*|\/[ck]\s+|\s-(?:command|c)\s+|\n\s*)$/i;
+export const COMMAND_START = /(?:^|[\\/"'=;|&(:{>…]\s*|\/[ck]\s+|\s-(?:command|c)\s+|\n\s*)$/i;
 
 interface NetUser {
   names: Word[]; // the words that are no switch

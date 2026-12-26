@@ -27,6 +27,7 @@ const COMMANDS: readonly (readonly [string, (value: string) => string])[] = [
   ["mysql -p", (v) => `mysql -uroot -p${v} shop`],
   ["mysql --password", (v) => `mysql --password=${v} -e x`],
   ["curl -u", (v) => `curl -u svcweb:${v} http://srv01/`],
+  ["net use", (v) => `net use \\\\srv01\\c$ ${v} /user:svcweb`], // #4265
 ];
 
 const request = (value: string): string => `GET /s.aspx?cmd=${value}&x=1 (512b) (ua Mozilla/5.0)`;

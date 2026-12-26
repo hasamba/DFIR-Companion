@@ -68,6 +68,7 @@ const EXACT_KEYS = new Set(
     "connStr",
     "passphrase",
     "mysqlPwd", // the environment variable of the MySQL client (#4256)
+    "redisCliAuth", // and of the Redis client (#4265)
     "passwordHash",
     "pwdHash",
     "otp",
@@ -171,7 +172,7 @@ const KEY_RE =
   /(?:(?<![\w.-])|(?<=(?<![\w.-])\d{1,16})|(?<=(?<!\\)(?:\\\\)*\\[nrt]))(?:(?<!\\)|(?=[A-Za-z][\w-]{0,127}[ \t]*=))(\\"|"|')?([A-Za-z][\w.-]{0,127})\1(\s*)[:=](\s*)/g;
 
 const CLI_FLAG_RE =
-  /(?<![\w-])--(?:password|secret|token|api-key|apikey|access-token|client-secret)(?:[ \t]{1,16}|=)/gi;
+  /(?<![\w-])--(?:(?:http-|ftp-|proxy-)?passw(?:or)?d|secret|token|api-key|apikey|access-token|client-secret)(?:[ \t]{1,16}|=)/gi;
 
 // An auth scheme word inside a value: the scheme is kept and the credential after it goes.
 const SCHEME_RE = /^(bearer|basic|negotiate|ntlm|digest)([ \t]+)/i;
@@ -260,7 +261,10 @@ export function redactKeyedSecrets(text: string, placeholder: string, escaped = 
     // The same holds after a JSON-escaped \n (C:\\src\\reset-password.ts reads `\\r` + a file name).
     const digits = /\d*$/.exec(text.slice(Math.max(0, m.index - 16), m.index))?.[0].length ?? 0;
     const afterBackslash = !m[1] && text[m.index - 1 - digits] === "\\";
-    if (afterBackslash || escaped ? !isExactKey(normalizeKey(m[2])) : !isSecretKey(m[2])) {
+    // SSHPASS=<password> (#4265); "sshpass: command not found" holds none.
+    const assigned =
+      normalizeKey(m[2]) === "sshpass" && (!!m[1] || text[re.lastIndex - m[4].length - 1] === "=");
+    if (!assigned && (afterBackslash || escaped ? !isExactKey(normalizeKey(m[2])) : !isSecretKey(m[2]))) {
       // `\npassword=` is a JSON-escaped newline before `password=`, not the key `npassword` (#3053).
       if (afterBackslash && /^[nrt]/.test(m[2])) re.lastIndex = m.index + 1;
       continue;
