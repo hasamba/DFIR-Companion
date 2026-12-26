@@ -1915,6 +1915,12 @@ things follow from this:
 - A mark made before this version has no finding id. It still covers every rule finding with that title.
   To narrow it, un-mark it and mark the finding again.
 
+The same script commands or C2 settings run by two accounts on one computer on one day are two findings,
+when the log records the account. A row that names no account joins the finding of the only account that
+ran the same script; with several accounts it gets its own finding. In the **similar items** list, a line
+under each finding shows its id, time, host and account, so you can tell two findings with one title
+apart before you tick them. If the finding's events are not loaded, the line shows the id and the day only.
+
 **Preview before the mark is saved.** When you press **Confirm**, a short preview shows what the mark
 will change before anything is saved:
 

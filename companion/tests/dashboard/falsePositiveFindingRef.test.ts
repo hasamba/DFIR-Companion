@@ -156,3 +156,115 @@ describe("a mark says which finding it was put on (#4192)", () => {
     expect(extraRefs).toEqual([{ kind: "finding", ref: TITLE, label: TITLE, findingId: "f-cmd-e6" }]);
   });
 });
+
+// #4212 — two similar findings can have one title, so each says which act it is about.
+describe("a similar finding says its id, time, host and account (#4212)", () => {
+  const TITLE = "Script commands on SRV-DEMO";
+  const SID = "S-1-5-21-1000000001-1000000002-1000000003-1104";
+  const candidate = (id: string, kind = "finding") => ({
+    id,
+    kind,
+    label: TITLE,
+    score: 1,
+    reasons: ["same title"],
+  });
+  const event = (id: string, time: string, over: Record<string, unknown> = {}) => ({
+    id,
+    timestamp: `2026-01-${time}`,
+    asset: "SRV-DEMO",
+    relatedFindingIds: [],
+    ...over,
+  });
+  const ranBy = (name: string) => ({ canonical: { actor: { kind: "account", name } } });
+
+  function listHtml(state: unknown, candidates = [candidate("f-cmd-e5"), candidate("f-cmd-e6")]): string {
+    const list = fakeElement();
+    const api = loadDashboardModule<{ renderFpCandidates(data: unknown): void }>(
+      "dashboard-false-positive.js",
+      ["dashboard-escape.js"],
+      {
+        document: { getElementById: () => list },
+        ...(state ? { DfirState: { lastState: () => state } } : {}),
+      },
+    );
+    api.renderFpCandidates({ candidates });
+    return list.innerHTML;
+  }
+  /** The facts line of each candidate, in order, as text. */
+  const facts = (html: string): string[] =>
+    [...html.matchAll(/class="fp-candidate-facts"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  const finding = (id: string, firstSeen: string, relatedEventIds?: string[]) => ({
+    id,
+    title: TITLE,
+    firstSeen,
+    relatedEventIds,
+  });
+
+  it("tells two findings of one title apart, and keeps the saved title as it is", () => {
+    const html = listHtml({
+      findings: [
+        finding("f-cmd-e5", "2026-01-10T08:00:00Z", ["e5", "e7"]),
+        finding("f-cmd-e6", "2026-01-12T22:00:00Z"),
+      ],
+      forensicTimeline: [
+        event("e5", "10T08:00:00Z", ranBy("CORP\\demo-a")),
+        event("e7", "10T08:20:00Z", ranBy("corp\\demo-a")),
+        event("e6", "12T22:00:00Z", { relatedFindingIds: ["f-cmd-e6"], canonical: { account: { id: SID } } }),
+        event("e8", "13T22:00:00Z", { asset: "SRV-OTHER", ...ranBy("CORP\\other") }),
+      ],
+    });
+    expect(facts(html)).toEqual([
+      "f-cmd-e5 · 2026-01-10 08:00 to 2026-01-10 08:20 UTC · host SRV-DEMO · account CORP\\demo-a",
+      `f-cmd-e6 · 2026-01-12 22:00 UTC · host SRV-DEMO · account ${SID}`,
+    ]);
+    expect([...html.matchAll(/data-label="([^"]*)"/g)].map((m) => m[1])).toEqual([TITLE, TITLE]);
+  });
+
+  it("says when the rows name no host or account", () => {
+    const html = listHtml({
+      findings: [finding("f-cmd-e5", "2026-01-10T08:00:00Z", ["e5"])],
+      forensicTimeline: [event("e5", "10T08:00:00Z", { asset: undefined })],
+    });
+    expect(facts(html)[0]).toBe("f-cmd-e5 · 2026-01-10 08:00 UTC · host not recorded · account not recorded");
+  });
+
+  it("gives the id and the day only when no row is loaded, and says when only some are", () => {
+    const findings = [
+      finding("f-cmd-e5", "2026-01-10T08:00:00Z", ["e5"]),
+      finding("f-cmd-e6", "2026-01-12T22:00:00Z", ["e6", "e7", "e9"]),
+    ];
+    const html = listHtml({
+      findings,
+      forensicTimeline: [event("e6", "12T22:00:00Z", ranBy("CORP\\demo-b"))],
+    });
+    expect(facts(html)).toEqual([
+      "f-cmd-e5 · 2026-01-10",
+      "f-cmd-e6 · 2026-01-12 22:00 UTC · host SRV-DEMO · account CORP\\demo-b · 1 of 3 events loaded",
+    ]);
+    expect(facts(listHtml(undefined))).toEqual(["f-cmd-e5", "f-cmd-e6"]);
+  });
+
+  it("does not read an address as an account, counts a long list, and escapes a hostile name", () => {
+    const hosts = ["<img src=x onerror=alert(1)>", "SRV-2", "SRV-3", "SRV-4", "SRV-5"];
+    const html = listHtml(
+      {
+        findings: [finding("f-cmd-e5", "2026-01-10T08:00:00Z")],
+        forensicTimeline: hosts.map((asset, i) =>
+          event(`e${i}`, "10T08:00:00Z", {
+            asset,
+            relatedFindingIds: ["f-cmd-e5"],
+            canonical: { actor: { kind: "network", name: "192.0.2.9" } },
+          }),
+        ),
+      },
+      [candidate("f-cmd-e5")],
+    );
+    expect(html).not.toContain("<img");
+    expect(facts(html)[0]).toContain("host &lt;img src=x onerror=alert(1)&gt;, SRV-2, SRV-3, 2 more");
+    expect(facts(html)[0]).toContain("account not recorded");
+  });
+
+  it("leaves an event candidate as it was", () => {
+    expect(facts(listHtml({ findings: [], forensicTimeline: [] }, [candidate("e5", "event")]))).toEqual([]);
+  });
+});

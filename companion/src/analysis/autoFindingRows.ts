@@ -27,10 +27,22 @@ const SYSTEM_ACTOR = "system";
 const NOT_AN_ACTOR = new Set(["network", "host", "process", "file"]);
 const NO_NAME = new Set(["", "-", "n/a", "unknown", "(unknown)", "null"]);
 
+const SID = /^S-1-\d{1,14}(?:-\d{1,10}){1,15}$/;
+const SYSTEM_SID = "S-1-5-18";
+// The SIDs a finding may write: the form the anonymiser masks, and the two service accounts it need not.
+// Another SID (an Entra-joined device's S-1-12-1-…) says who a person is and would go out unmasked.
+const WRITABLE_SID = /^S-1-5-(?:19|20|21(?:-\d{1,10}){4})$/;
+
 const flat = (s: string | undefined): string => (s ?? "").replace(/\s+/g, " ").trim();
 const named = (s: string): boolean => !NO_NAME.has(s.toLowerCase()) && !isIP(s);
 
-/** The account a row records, split from its domain; undefined when it names no actor. */
+/** The SID a row records for its account (#4212). A cloud or Linux account id is no SID and is not read. */
+function recordedSid(e: ForensicEvent): string | undefined {
+  const id = flat(e.canonical?.account?.id).toUpperCase();
+  return SID.test(id) ? id : undefined;
+}
+
+/** The account a row records, split from its domain: a name, else the SID; undefined when it has neither. */
 function recordedActor(e: ForensicEvent): { name: string; domain: string } | undefined {
   const actor = e.canonical?.actor;
   const recorded = actor && !NOT_AN_ACTOR.has(actor.kind) ? actor.name : undefined;
@@ -41,12 +53,23 @@ function recordedActor(e: ForensicEvent): { name: string; domain: string } | und
     const domain = parts.pop()?.trim() || (raw === recorded ? flat(actor?.domain) : "");
     return { name, domain: named(domain) && domain !== "." ? domain : "" };
   }
-  return undefined;
+  const sid = recordedSid(e);
+  return sid ? { name: sid === SYSTEM_SID ? SYSTEM_ACTOR : sid, domain: "" } : undefined;
 }
 
 function actorKeyOf(e: ForensicEvent, host: string): string {
   const name = (recordedActor(e)?.name ?? "").toLowerCase();
   return host && name === `${host}$` ? SYSTEM_ACTOR : name;
+}
+
+/**
+ * The account key of a row whose act is one account's own (#4212): the SID when the row has one, else
+ * the actor key. "" when no account is recorded.
+ */
+export function accountKeyOf(row: AutoRow): string {
+  const sid = recordedSid(row.event);
+  if (!sid) return row.actor;
+  return sid === SYSTEM_SID ? SYSTEM_ACTOR : sid.toLowerCase();
 }
 
 const WORD_CHAR = /[a-z0-9]/;
@@ -67,14 +90,15 @@ export function shownIn(e: ForensicEvent, value: string): boolean {
 /**
  * How a finding may write the row's actor. The anonymiser learns accounts from event text and knows a
  * `DOMAIN\\user` or an address-like name by its shape, so a bare name that only a structured field
- * holds would leave the case unmasked in a finding's title: it is not written.
+ * holds would leave the case unmasked in a finding's title: it is not written. A SID follows WRITABLE_SID.
  */
 export function actorLabel(row: AutoRow): string | undefined {
   if (row.actor === SYSTEM_ACTOR) return "SYSTEM";
   const actor = recordedActor(row.event);
   if (!actor) return undefined;
   if (actor.domain && !actor.name.includes("@")) return `${actor.domain}\\${actor.name}`;
-  return /^\S+@\S+\.\S+$/.test(actor.name) || shownIn(row.event, actor.name) ? actor.name : undefined;
+  const maskable = /^\S+@\S+\.\S+$/.test(actor.name) || WRITABLE_SID.test(actor.name);
+  return maskable || shownIn(row.event, actor.name) ? actor.name : undefined;
 }
 
 const ZONELESS = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;

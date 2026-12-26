@@ -2,6 +2,7 @@ import { getCI, getPath, isObject, str } from "./siemImport.js";
 import { resolveRowHost } from "./hostIdentity.js";
 import { pickTime, vrTime } from "./veloRowTime.js";
 import { systemExecutionPid } from "./psSession.js";
+import { powerShellUserSid } from "./psAccount.js";
 
 type Row = Record<string, unknown>;
 
@@ -47,6 +48,7 @@ export function winRowToFlat(row: Row): { rec: Row; host: string } | null {
     // never met, and the path step was left to guess.
     const recordId = getCI(sys, "EventRecordID");
     const executionPid = systemExecutionPid(sys); // the PowerShell session key (#2078)
+    const userSid = powerShellUserSid(channel, row); // who ran the script (#4212)
     return {
       host: resolveRowHost(row).asset, // collector identity first; System.Computer only when no Fqdn (#1417)
       rec: {
@@ -58,6 +60,7 @@ export function winRowToFlat(row: Row): { rec: Row; host: string } | null {
         message,
         ...(recordId != null && str(recordId).trim() ? { EventRecordID: recordId } : {}),
         ...(executionPid != null ? { ExecutionProcessID: executionPid } : {}),
+        ...(userSid ? { SecurityUserID: userSid } : {}),
       },
     };
   }
@@ -66,15 +69,18 @@ export function winRowToFlat(row: Row): { rec: Row; host: string } | null {
   let eidFlat: unknown = getCI(row, "EventID") ?? getCI(row, "EventId");
   if (eidFlat == null && !isObject(edRaw)) return null;
   if (isObject(eidFlat)) eidFlat = getCI(eidFlat, "Value") ?? getCI(eidFlat, "#text");
+  const channelFlat = str(getCI(row, "Channel"));
+  const userSid = powerShellUserSid(channelFlat, row);
   return {
     host: resolveRowHost(row).asset,
     rec: {
       event_id: eidFlat,
-      channel: str(getCI(row, "Channel")),
+      channel: channelFlat,
       Keywords: getCI(row, "Keywords"), // the audit success / failure mark (#4152)
       event_data: isObject(edRaw) ? edRaw : {},
       "@timestamp": pickTime(row),
       message: str(getCI(row, "Message")),
+      ...(userSid ? { SecurityUserID: userSid } : {}),
     },
   };
 }

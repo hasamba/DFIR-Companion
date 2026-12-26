@@ -420,6 +420,16 @@ Hayabusa output does not include the process ID, so Hayabusa rows get no session
 do not have the session** — re-import the PowerShell logs to add it. Until you do, synthesis selects
 rows for those cases exactly as before.
 
+### PowerShell rows carry their account
+
+A script block (4104) or pipeline row (4103) from the same import paths also records the account that
+ran it. The same script run by two accounts stays two rows, not one row with a count of two. Most logs
+hold only the account's SID, so the recorded account is the SID. It is a name when the log collector
+wrote one, or when a pipeline row's own context names the user. The row's text and severity do not change.
+
+Hayabusa output does not include the SID, so its rows have no account. **Existing cases keep their joined
+rows** — re-import the PowerShell logs to split them.
+
 ### THOR file hits: content versus name
 
 If a THOR file hit's content does not match its name (for example, an executable named

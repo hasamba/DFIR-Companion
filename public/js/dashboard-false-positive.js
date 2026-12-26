@@ -118,6 +118,74 @@
     return fromAi.length ? "" : "AI found no other similar items.";
   }
 
+  // Two similar findings can have one title (#4212), so each says which act it is about: its id, and the
+  // time, host and account of its loaded rows. With no loaded row it says the id and the day only.
+  const FP_FACT_VALUES = 3;
+  const FP_FACT_LENGTH = 120;
+  const FP_NOT_ACCOUNTS = new Set(["network", "host", "process", "file"]);
+
+  function fpAccount(e) {
+    const { actor, account } = e.canonical || {};
+    const named = actor && !FP_NOT_ACCOUNTS.has(actor.kind) ? actor.name : "";
+    const sid = account && /^S-1-/i.test(account.id || "") ? account.id : "";
+    return named || e.callerName || (account && account.name) || sid || "";
+  }
+
+  function fpListed(label, values) {
+    const distinct = new Map();
+    for (const v of values.map((x) => String(x || "").trim()).filter(Boolean))
+      if (!distinct.has(v.toLowerCase())) distinct.set(v.toLowerCase(), v);
+    if (!distinct.size) return `${label} not recorded`;
+    const shown = [...distinct.values()].slice(0, FP_FACT_VALUES);
+    const more = distinct.size - shown.length;
+    const cut = shown.map((v) => (v.length > FP_FACT_LENGTH ? `${v.slice(0, FP_FACT_LENGTH)}…` : v));
+    return `${label} ${[...cut, ...(more ? [`${more} more`] : [])].join(", ")}`;
+  }
+
+  // A time with no zone is UTC, as on the server.
+  function fpUtc(timestamp) {
+    const t = String(timestamp || "").trim();
+    const at = Date.parse(/^\d{4}-\d{2}-\d{2}[T ][\d:.]+$/.test(t) ? `${t.replace(" ", "T")}Z` : t);
+    return Number.isNaN(at) ? "" : new Date(at).toISOString().slice(0, 16).replace("T", " ");
+  }
+
+  function fpFindingFacts(id, finding, rows) {
+    if (!rows.length) return [id, fpUtc(finding && finding.firstSeen).slice(0, 10)].filter(Boolean).join(" · ");
+    const times = rows.map((e) => fpUtc(e.timestamp)).filter(Boolean).sort();
+    const [first, last] = [times[0], times[times.length - 1]];
+    const cited = ((finding && finding.relatedEventIds) || []).length;
+    return [
+      id,
+      first ? `${first === last ? first : `${first} to ${last}`} UTC` : "",
+      fpListed("host", rows.map((e) => e.asset)),
+      fpListed("account", rows.map(fpAccount)),
+      cited > rows.length ? `${rows.length} of ${cited} events loaded` : "",
+    ].filter(Boolean).join(" · ");
+  }
+
+  /** Candidate finding id -> its line. Read from the loaded state: the server does not read the timeline for this. */
+  function fpFactsById(list) {
+    const ids = new Set(list.filter((c) => c.kind === "finding").map((c) => c.id));
+    if (!ids.size) return new Map();
+    const state = (typeof DfirState !== "undefined" && DfirState.lastState()) || {};
+    const findings = new Map((state.findings || []).filter((f) => ids.has(f.id)).map((f) => [f.id, f]));
+    const rows = new Map([...ids].map((id) => [id, []]));
+    const citedBy = new Map();
+    for (const f of findings.values())
+      for (const eid of f.relatedEventIds || []) citedBy.set(eid, [...(citedBy.get(eid) || []), f.id]);
+    for (const e of state.forensicTimeline || [])
+      for (const id of new Set([...(e.relatedFindingIds || []), ...(citedBy.get(e.id) || [])]))
+        if (rows.has(id)) rows.get(id).push(e);
+    return new Map([...rows].map(([id, own]) => [id, fpFindingFacts(id, findings.get(id), own)]));
+  }
+
+  // Never part of the label: a ticked item is saved with its label as the title the mark matches on.
+  function fpFactsHtml(facts) {
+    return facts
+      ? `<span class="fp-candidate-facts" data-safe-style="display:block;color:var(--text-muted);font-size:11px;margin-left:22px">${esc(facts)}</span>`
+      : "";
+  }
+
   // `aiNote` is set only by the Ask-AI pass; the first, deterministic list carries none.
   function renderFpCandidates(data, aiNote) {
     const list = (data && data.candidates) || [];
@@ -128,13 +196,14 @@
         fpAiNoteHtml(aiNote);
       return;
     }
+    const facts = fpFactsById(list);
     el.innerHTML =
       "<div data-safe-style='color:var(--text-muted);font-size:12px;margin-bottom:4px'>Also mark as false positive:</div>" +
       `<label data-safe-style="display:block;font-weight:600"><input type="checkbox" id="fpCandidatesSelectAll"> Select all (${list.length})</label>` +
       list
         .map(
           (c) =>
-            `<label data-safe-style="display:block"><input type="checkbox" class="fp-candidate" value="${escAttr(c.id)}" data-kind="${escAttr(c.kind)}" data-label="${escAttr(c.label)}"> ${esc(c.label)} <span data-safe-style="color:var(--text-muted);font-size:11px">(${esc((c.reasons || []).join(", "))})</span></label>`,
+            `<label data-safe-style="display:block"><input type="checkbox" class="fp-candidate" value="${escAttr(c.id)}" data-kind="${escAttr(c.kind)}" data-label="${escAttr(c.label)}"> ${esc(c.label)} <span data-safe-style="color:var(--text-muted);font-size:11px">(${esc((c.reasons || []).join(", "))})</span>${fpFactsHtml(c.kind === "finding" && facts.get(c.id))}</label>`,
         )
         .join("") +
       fpAiNoteHtml(aiNote);

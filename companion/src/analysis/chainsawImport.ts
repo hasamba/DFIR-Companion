@@ -60,6 +60,7 @@ import { mergeHostRenameRecords, type HostRenameRecord } from "./hostRenameRecor
 import { loadCollectorInfrastructure } from "./collectorDeployment.js";
 import { CollectorFootprintLedger } from "./collectorChildren.js";
 import { systemExecutionPid } from "./psSession.js";
+import { powerShellUserSid } from "./psAccount.js";
 import {
   createDecisionTally,
   tallyRowHost,
@@ -239,6 +240,7 @@ function toFlatRecord(event: Row): { rec: Row; host: string } {
     // produced two unrelatable timeline rows for one Windows record.
     EventRecordID: getCI(sys, "EventRecordID"),
     ExecutionProcessID: systemExecutionPid(sys), // the PowerShell session key (#2078)
+    SecurityUserID: powerShellUserSid(channel, event), // who ran the script (#4212)
     event_data: normalizeEventData(getCI(event, "EventData")),
     "@timestamp": systemTime(sys),
     message: str(getPath(event, "RenderingInfo.Message")),

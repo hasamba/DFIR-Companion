@@ -23,6 +23,8 @@ import {
 // per host, actor, technique and episode, and the findings a case already has do not move.
 
 const NTDS = "T1003.003";
+const SID_A = "S-1-5-21-1000000001-1000000002-1000000003-1104";
+const SID_B = "S-1-5-21-1000000001-1000000002-1000000003-1105";
 const at = (minutes: number): string => new Date(Date.UTC(2026, 0, 10, 8, minutes)).toISOString();
 
 interface Row extends Partial<ForensicEvent> {
@@ -186,6 +188,51 @@ describe("automatic findings per host, technique and episode (#4169)", () => {
       text,
       `${text} on DC-ALPHA by intruder@example.com, from 2026-01-10 08:00`,
     ]);
+  });
+
+  // #4212: a PowerShell record holds a SID and often no name.
+  it("reads a SID as the actor when no name is recorded, and SYSTEM's as SYSTEM", () => {
+    const text = "Volume snapshot created";
+    const ran = (id: string, sid: string, over: Omit<Row, "id"> = {}): ForensicEvent => {
+      const base = row({ id, description: text, ...over });
+      return {
+        ...base,
+        canonical: { ...base.canonical, account: { id: sid } } as ForensicEvent["canonical"],
+      };
+    };
+    const two = run([ran("a", SID_A), ran("b", SID_B)]);
+    expect(two.findings.map((f) => f.title)).toEqual([
+      text,
+      `${text} on DC-ALPHA by ${SID_B}, from 2026-01-10 08:00`,
+    ]);
+    expect(
+      run([ran("a", "S-1-5-18"), row({ id: "b", description: text, by: "NT AUTHORITY\\SYSTEM" })]).findings,
+    ).toHaveLength(1);
+    expect(
+      run([ran("a", SID_A, { by: "CORP\\demo-a" }), row({ id: "b", description: text, by: "demo-a" })])
+        .findings,
+    ).toHaveLength(1);
+    // A cloud principal's or a Linux user's account id is not read as an actor.
+    for (const [x, y] of [
+      ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"],
+      ["1000", "1001"],
+    ])
+      expect(run([ran("a", x), ran("b", y)]).findings).toHaveLength(1);
+  });
+
+  it("writes a SID only in the form that the anonymiser masks", () => {
+    const text = "Volume snapshot created";
+    const title = (sid: string): string => {
+      const ran = (id: string, who: string): ForensicEvent => ({
+        ...row({ id, description: text }),
+        canonical: { account: { id: who } } as ForensicEvent["canonical"],
+      });
+      return run([ran("a", SID_A), ran("b", sid)]).findings[1].title;
+    };
+    const mask = createAnonymizer(redactedExportPolicy(), deriveKnownEntities(state([])));
+    expect(title(SID_B)).toContain(SID_B);
+    expect(mask.apply(title(SID_B))).not.toContain(SID_B);
+    expect(title("S-1-12-1-1000000001-1000000002-1000000003-1000000004")).not.toContain("S-1-");
   });
 
   it("joins a row with no recorded actor to the only named actor, and says so", () => {

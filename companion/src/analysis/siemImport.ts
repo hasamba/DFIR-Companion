@@ -28,7 +28,8 @@ import { addIoc, mergeRowIocs, resolveExtractedFrom, type SiemIoc } from "./iocS
 export { addIoc, mergeRowIocs, resolveExtractedFrom, type SiemIoc };
 import { MONTHS, parseBsdTime } from "./bsdTime.js";
 import { isInternalIpv4 } from "./internalIp.js";
-import { winRoleBlocks } from "./winAccountRoles.js";
+import { roleFieldMap, winRoleBlocks } from "./winAccountRoles.js";
+import { isPowerShellChannel, powerShellAccount } from "./psAccount.js";
 import {
   windowsAddressKeys,
   windowsDestinationHost,
@@ -663,7 +664,7 @@ export function mapWindows(
   const edRaw = windowsEventDataRaw(rec);
   const defender = decodeDefenderEvent(channel, eid, isObject(edRaw) ? edRaw : {}); // #930 item 1
   const ed: Row = isObject(edRaw) ? edRaw : {};
-  const [isSysmon, isPwsh] = [/sysmon/i.test(channel), /powershell/i.test(channel)];
+  const [isSysmon, isPwsh] = [/sysmon/i.test(channel), isPowerShellChannel(channel)];
   // The rendered event message, verbatim. It was read for the unknown-event LABEL and then dropped,
   // so a Windows event reached the case with `message` UNSET while every other importer populated
   // it — and the content tagger's default ruleset matches `message`. Twelve of its rules, the ones
@@ -856,8 +857,8 @@ export function mapWindows(
   const logonType = logonTypeRaw && Number.isFinite(Number(logonTypeRaw)) ? Number(logonTypeRaw) : undefined;
   const isLogon = !isSysmon && (eid === 4624 || eid === 4625);
   // Who acted / who initiated / the acting SID / the typed Kerberos ticket (winAccountRoles.ts).
-  const roles = winRoleBlocks(eid, isSysmon, (k) => str(getCI(ed, k)));
-  const accountName = roles.actor?.name; // kept for the rawFieldMap entry
+  const roles = isPwsh ? powerShellAccount(rec, ed) : winRoleBlocks(eid, isSysmon, (k) => str(getCI(ed, k)));
+  const runBy = roles.account?.id ?? roles.actor?.name; // keeps two accounts apart in the fold key (#4212)
   const category = roles.event
     ? roles.event.category
     : isLogon
@@ -1021,7 +1022,7 @@ export function mapWindows(
     rawFieldMap: {
       "time.observed": ["EventData.UtcTime", ...TIME_KEYS],
       ...(pa?.rawFields ?? {}),
-      ...(roles.actorFields ? { "actor.name": roles.actorFields } : {}),
+      ...roleFieldMap(roles),
       ...(host ? { "target.name": ["Computer", "host.name"] } : {}),
       ...(logonType !== undefined ? { "authentication.logonType": ["EventData.LogonType"] } : {}),
       ...windowsNetworkProvenance(addrKeys, net),
@@ -1082,7 +1083,7 @@ export function mapWindows(
     // srv-a stay one host); a host-less export keys on "". pid keeps process creations distinct; a
     // Sysmon 15 stream carries its exact path's digest and the host file's hash (ntfsStreams.ts).
     aggKey:
-      `win|${host}|${channel}|${eid}|${accts.join(",")}${isSysmon && accountName ? `|u=${accountName}` : ""}|${pa ? "" : subject}${pid !== undefined ? `|pid=${pid}` : ""}${defender ? `|${defender.identity}` : ""}${ads?.identity ?? ""}${pa?.identity ?? ""}${dq?.identity ?? ""}${regWriteIdentity(channel, eid, ed)}${objectAccessIdentity(channel, eid, ed, normalizedTimestamp)}${def.outcome ? `|${def.outcome}` : ""}`.toLowerCase(),
+      `win|${host}|${channel}|${eid}|${accts.join(",")}${(isSysmon || isPwsh) && runBy ? `|u=${runBy}` : ""}|${pa ? "" : subject}${pid !== undefined ? `|pid=${pid}` : ""}${defender ? `|${defender.identity}` : ""}${ads?.identity ?? ""}${pa?.identity ?? ""}${dq?.identity ?? ""}${regWriteIdentity(channel, eid, ed)}${objectAccessIdentity(channel, eid, ed, normalizedTimestamp)}${def.outcome ? `|${def.outcome}` : ""}`.toLowerCase(),
     ...(sha256 ? { sha256 } : {}),
     ...(md5 ? { md5 } : {}),
     ...(imagePath ? { path: imagePath } : regWritePath(channel, eid, ed)), // 4657: the written key (#1670)

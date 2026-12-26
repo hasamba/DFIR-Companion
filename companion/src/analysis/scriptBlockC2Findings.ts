@@ -17,11 +17,13 @@
 // any such qualifier, says plainly the settings are script content and not a proven connection,
 // claims no technique, and is Medium. Nothing is ever raised.
 //
-// Pure: returns a new state, never mutates. One finding per host, per config signature, per UTC day.
+// Pure: returns a new state, never mutates. One finding per host, per config signature, per UTC day,
+// per account (#4212).
 
 import { SCRIPT_C2_FINDING_REASON } from "./ruleFindingReasons.js";
 import { SCRIPT_C2_FINDING_ID_PREFIX } from "./responseSchema.js";
 import { scriptC2Config, type ScriptC2Config } from "./scriptBlockC2Config.js";
+import { byAccount, perAccountKeys, scriptRow, type ScriptRow } from "./scriptFindingAccount.js";
 import type { Finding, ForensicEvent, InvestigationState } from "./stateTypes.js";
 
 /** A lead about content, not a confirmed connection — the same footing as the #1531 finding. */
@@ -68,7 +70,7 @@ interface Group {
   config: ScriptC2Config;
 }
 
-function groupKey(e: ForensicEvent, config: ScriptC2Config): string {
+function actKey(e: ForensicEvent, config: ScriptC2Config): string {
   const host = e.asset || "(host not recorded)";
   const day = (e.timestamp || "").slice(0, 10);
   const signature = config.entries
@@ -80,6 +82,7 @@ function groupKey(e: ForensicEvent, config: ScriptC2Config): string {
 
 function describe(g: Group, repEvent: ForensicEvent): string {
   const host = repEvent.asset ? ` on ${repEvent.asset}` : "";
+  const by = byAccount([repEvent, ...g.events]);
   const settings = g.config.entries.map((x) => `${x.key}=${x.value}`).join("; ");
   const views =
     g.events.length > 1 ? ` The same script content was reported by ${g.events.length} rows.` : "";
@@ -88,7 +91,7 @@ function describe(g: Group, repEvent: ForensicEvent): string {
     ? ` The script's own text records: ${notes.join("; ")} — read those before treating any of this as traffic that happened.`
     : "";
   return (
-    `A logged PowerShell script record${host} defines C2-style settings that no other finding in this ` +
+    `A logged PowerShell script record${host}${by} defines C2-style settings that no other finding in this ` +
     `case names: ${settings}. Infrastructure named: ${g.config.infrastructure.join(", ")}. ` +
     `A script-block record is the COMPILED TEXT of a script, so these settings are script content, ` +
     `not a proven connection.${status}${views} Corroborate against network telemetry (Sysmon EID 3, ` +
@@ -108,11 +111,17 @@ export function backfillScriptC2Findings(
 ): InvestigationState {
   const findingById = new Map(state.findings.map((f) => [f.id, f] as const));
   const groups = new Map<string, Group>();
-  for (const e of state.forensicTimeline) {
-    if (!eligibleIds.has(e.id)) continue;
-    const config = scriptC2Config(e);
-    if (!config || coveredBy(e, config, findingById)) continue;
-    const key = groupKey(e, config);
+  const rows: (ScriptRow & { config: ScriptC2Config })[] = [];
+  state.forensicTimeline.forEach((e, index) => {
+    const config = eligibleIds.has(e.id) ? scriptC2Config(e) : undefined;
+    if (config) rows.push({ ...scriptRow(e, index, actKey(e, config)), config });
+  });
+  // Read over every row, the covered ones too: they still say how many accounts ran the script.
+  const keys = perAccountKeys(rows);
+  for (const [i, { row, config }] of rows.entries()) {
+    const e = row.event;
+    if (coveredBy(e, config, findingById)) continue;
+    const key = keys[i];
     const group = groups.get(key);
     if (group) group.events.push(e);
     else groups.set(key, { events: [e], config });

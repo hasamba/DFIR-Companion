@@ -18,6 +18,7 @@
 
 import { isChoosableContentPath, isUnforgeableContentPath } from "./detectionStackPaths.js";
 import { getCI, getPath, isObject, str, type MappedEvent } from "./siemImport.js";
+import { contextInfoLine, SYSTEM_SID_PATHS } from "./psAccount.js";
 import { tradecraftSignal } from "./tradecraftRules.js";
 
 type Row = Record<string, unknown>;
@@ -196,16 +197,11 @@ function engineContext(row: Row, index: number, unique: readonly string[]): stri
   const count = (key: string) => lines.filter((l) => new RegExp(`^\\t?${key}=`).test(l)).length;
   return unique.every((key) => count(key) === 1) ? block : "";
 }
-// One `Key = value` line of a 4103 / 4100 ContextInfo, only when exactly one line carries that key.
-// Host Application sits ABOVE Script Name and Runspace ID in the block, and it is the invoker's
-// command line: a newline in it forges a second line that a first-match read finds first (#1555).
-// Two lines for one key are ambiguous, so neither is read — the row keeps its grade.
+// One line of a 4103 / 4100 ContextInfo; "" when two lines carry the key (psAccount.ts), so the row
+// keeps its grade.
 function contextInfoField(row: Row, key: string): string {
   const ed = eventData(row);
-  if (!ed) return "";
-  const re = new RegExp(`^\\s*${key}\\s*=[ \\t]*(.*?)\\s*$`, "gim");
-  const hits = [...str(getCI(ed, "ContextInfo")).matchAll(re)];
-  return hits.length === 1 ? hits[0][1] : "";
+  return ed ? contextInfoLine(str(getCI(ed, "ContextInfo")), key) : "";
 }
 export function engineScriptPath(row: Row): string {
   const ed = eventData(row);
@@ -289,14 +285,8 @@ const SYSTEM_SID = "S-1-5-18";
 function logonSid(row: Row): string {
   const flat = str(getCI(row, "UserSID")).trim();
   if (flat) return flat;
-  const paths = [
-    "SystemData.Security_attributes.UserID",
-    "System.Security.UserID",
-    "System.Security_attributes.UserID",
-    "System.Security.#attributes.UserID", // the evtx crate's spelling in a nested Chainsaw document
-  ];
   for (const w of ["", ...EVENT_WRAPPERS]) {
-    for (const path of paths) {
+    for (const path of SYSTEM_SID_PATHS) {
       const v = str(getPath(row, w ? `${w}.${path}` : path)).trim();
       if (v) return v;
     }

@@ -21,7 +21,9 @@ export interface RoleBlocks {
   /** The raw fields the actor was read from (provenance). */
   actorFields?: string[];
   subject?: RoleEntity;
-  account?: { id?: string; name: string; domain?: string };
+  account?: { id?: string; name?: string; domain?: string };
+  /** The raw field `account.id` was read from, when it is not event data (psAccount.ts). */
+  accountIdField?: string;
   event?: {
     category: "authentication" | "network" | "file" | "process" | "other";
     type: string;
@@ -35,6 +37,14 @@ export interface RoleBlocks {
   process?: ReturnType<typeof objectAccessBlocks>["process"];
 }
 
+/** The raw fields the actor and the account were read from, for the canonical rawFieldMap. */
+export function roleFieldMap(roles: RoleBlocks): Record<string, string[]> {
+  return {
+    ...(roles.actorFields ? { "actor.name": roles.actorFields } : {}),
+    ...(roles.accountIdField ? { "account.id": [roles.accountIdField] } : {}),
+  };
+}
+
 type Field = (key: string) => string;
 
 const EXPLICIT_CREDENTIAL_LOGON = 4648;
@@ -43,7 +53,8 @@ const TGS_REQUEST = 4769;
 const TGT_REQUEST = 4768;
 const SYSMON_PROCESS_CREATE = 1;
 
-function entity(name: string, domain: string, sid: string): RoleEntity | undefined {
+/** A named account and its domain; undefined for an empty or placeholder name. */
+export function accountEntity(name: string, domain: string, sid: string): RoleEntity | undefined {
   const user = name.trim();
   if (!user || user === "-" || user === "*") return undefined;
   const dom = domain.trim();
@@ -83,7 +94,7 @@ function ticketBlocks(eid: number, field: Field): Pick<RoleBlocks, "event" | "au
 /** The role blocks for one Windows / Sysmon record; empty when the record names no account. */
 export function winRoleBlocks(eid: number, isSysmon: boolean, field: Field): RoleBlocks {
   if (isSysmon) {
-    const user = eid === SYSMON_PROCESS_CREATE ? entity(field("User"), "", "") : undefined;
+    const user = eid === SYSMON_PROCESS_CREATE ? accountEntity(field("User"), "", "") : undefined;
     return {
       ...(user
         ? {
@@ -95,8 +106,12 @@ export function winRoleBlocks(eid: number, isSysmon: boolean, field: Field): Rol
       ...objectAccessBlocks(eid, true, field),
     };
   }
-  const target = entity(field("TargetUserName"), field("TargetDomainName"), field("TargetUserSid"));
-  const subject = entity(field("SubjectUserName"), field("SubjectDomainName"), field("SubjectUserSid"));
+  const target = accountEntity(field("TargetUserName"), field("TargetDomainName"), field("TargetUserSid"));
+  const subject = accountEntity(
+    field("SubjectUserName"),
+    field("SubjectDomainName"),
+    field("SubjectUserSid"),
+  );
   const acting = target ?? subject;
   const initiator =
     target && subject && subject.name.toLowerCase() !== target.name.toLowerCase() ? subject : undefined;
