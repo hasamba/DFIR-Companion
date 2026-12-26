@@ -8,7 +8,9 @@ import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { correlateEvents } from "../../src/analysis/correlate.js";
 import { renderLookup, timelineRow } from "../../src/analysis/ai/watson/timelineLookup.js";
 import { watsonTimelineBlock } from "../../src/analysis/ai/watson/watsonTimeline.js";
+import { renderStructuredTags } from "../../src/analysis/synthEvidence.js";
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { leak, masked, PASSWORD } from "./cutMaskingFixtures.js";
 import type { AIProvider, AnalyzeRequest, AnalyzeResult } from "../../src/providers/provider.js";
 
 // #4153: the readers that show an event row to the AI also show what was run. Synthetic data only.
@@ -127,5 +129,29 @@ describe("a merged process row says what was run (#4153)", () => {
       expect(lineOf(await promptOf(call, row), "Repeated start")).toContain(
         "⟨30 times, last at 2026-01-01T11:00",
       );
+  });
+});
+
+describe("a password in a stored command does not reach the AI through the command tag", () => {
+  const COMMANDS: readonly (readonly [string, string])[] = [
+    ["mysql.exe", `mysql.exe -uroot -p${PASSWORD} orders`],
+    ["curl.exe", `curl.exe -u svc:${PASSWORD} https://files.example/x`],
+    ["psexec.exe", `psexec.exe \\\\ws01 -u svc -p ${PASSWORD} ipconfig`],
+  ];
+
+  it.each(COMMANDS)("%s, in every reader of the tag", async (processName, commandLine) => {
+    const row = ev({ description: "Process created (EID 4688)", processName, commandLine });
+    const texts = [
+      watsonTimelineBlock(emptyState("c1"), [row], 20_000).text,
+      renderLookup([row]).text,
+      renderStructuredTags(row),
+      await promptOf((p) => p.generateNarrative("c1"), row),
+      await promptOf((p) => p.explainEvent("c1", row.id), row),
+    ];
+    for (const text of texts) {
+      const sent = masked(text);
+      expect(sent).toContain("<cmd:");
+      expect(leak(sent, PASSWORD)).toBe("");
+    }
   });
 });

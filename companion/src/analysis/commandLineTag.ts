@@ -11,7 +11,8 @@
 // so a short row costs zero extra tokens and renders as before. The leading image path is dropped
 // when it repeats the row's image — `<proc:…>` already names it.
 //
-// A value that is cut is masked first (#4153): see maskThenClip.
+// A value that is cut is masked first (#4153): see maskThenClip. Dropping the image is a cut too, also in
+// a short command: see argsKeepingMasks.
 //
 // PURE — no I/O. Not a prompt constant: the eval change gate hashes only prompts/*.ts.
 
@@ -79,6 +80,25 @@ function stripRepeatedImage(cmd: string, e: ForensicEvent): string {
   return cmd;
 }
 
+/** The arguments as the tag prints them: one line, without the image the row already names. */
+const tagArgs = (cmd: string, e: ForensicEvent): string =>
+  cleanTagText(stripRepeatedImage(cleanTagText(cmd), e));
+
+/**
+ * `args` (the tag form of `cmd`), or the tag form of the MASKED command when masking finds more in the
+ * whole command than in `args`: `-p<password>` says nothing without `mysql` in front of it. Any other
+ * command stays as it is, so the normal pass still gives its values their own tokens.
+ */
+function argsKeepingMasks(cmd: string, args: string, e: ForensicEvent): string {
+  const oneLine = cleanTagText(cmd);
+  // Read as stored and as one line: a bracket or a line break can hide a program name in either form.
+  const stored = cleanTagText(maskForCut(cmd));
+  const masked = oneLine === cmd ? stored : maskForCut(stored);
+  if (masked === oneLine) return args;
+  const maskedArgs = tagArgs(masked, e);
+  return maskForCut(args) === maskedArgs ? args : maskedArgs;
+}
+
 /**
  * `<cmd:ARGS>` for a row whose stored command line the 240-character description render hides;
  * "" when the row has no command line, only an image, or the render already shows the arguments.
@@ -89,8 +109,8 @@ export function renderCommandLineTag(
   shown: string = plainPromptDescription(e.description),
 ): string {
   if (!e.commandLine) return "";
-  const args = cleanTagText(stripRepeatedImage(cleanTagText(e.commandLine), e));
+  const args = tagArgs(e.commandLine, e);
   if (!args) return "";
   if (cleanTagText(shown).includes(args)) return "";
-  return `<cmd:${maskThenClip(args, CMD_TAG_MAX)}>`;
+  return `<cmd:${maskThenClip(argsKeepingMasks(e.commandLine, args, e), CMD_TAG_MAX)}>`;
 }

@@ -3,7 +3,7 @@ import { createAnonymizer, type AnonPolicy } from "../../src/analysis/anonymize.
 import { renderCommandLineTag, CMD_TAG_MAX, maskThenClip } from "../../src/analysis/commandLineTag.js";
 import { renderStructuredTags } from "../../src/analysis/synthEvidence.js";
 import { promptDescription } from "../../src/analysis/ai/promptDescription.js";
-import { PASSWORD } from "./cutMaskingFixtures.js";
+import { BLOB, leak, masked as sentText, PASSWORD, words } from "./cutMaskingFixtures.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 function ev(p: Partial<ForensicEvent>): ForensicEvent {
@@ -192,5 +192,57 @@ describe("the tags of a row whose description is masked at the cut (#4182)", () 
     expect(promptDescription(row.description)).toContain("[REDACTED_SECRET]");
     expect(renderCommandLineTag(row)).toBe("");
     expect(renderStructuredTags(row)).not.toContain("<cmd:");
+  });
+});
+
+// Some passwords are known only by the program in front of them. The tag drops that program name, so the
+// whole stored command is masked first, also when it is short.
+describe("a password known only by its program is hidden in the command tag", () => {
+  const COMMANDS: readonly (readonly [string, string, string])[] = [
+    ["mysql.exe", `-uroot -p${PASSWORD} orders`, "-uroot -p[REDACTED_SECRET] orders"],
+    [
+      "curl.exe",
+      `-u svc:${PASSWORD} https://files.example/x`,
+      "-u svc:[REDACTED_SECRET] https://files.example/x",
+    ],
+    [
+      "psexec.exe",
+      `\\\\ws01 -u svc -p ${PASSWORD} ipconfig`,
+      "\\\\ws01 -u svc -p [REDACTED_SECRET] ipconfig",
+    ],
+  ];
+  const row = (image: string, commandLine: string): ForensicEvent =>
+    ev({ processName: image, path: `C:\\lab tools\\${image}`, commandLine, description: "Process created" });
+
+  for (const [image, args, shown] of COMMANDS) {
+    it(`${image}, for each way the program is written`, () => {
+      for (const lead of [image, `"C:\\lab tools\\${image}" `, `C:\\lab tools\\${image}`, `${image}\t`]) {
+        expect(renderCommandLineTag(row(image, `${lead} ${args}`)), lead).toBe(`<cmd:${shown}>`);
+      }
+    });
+
+    it(`${image}, in a command longer than the cap`, () => {
+      const out = sentText(renderCommandLineTag(row(image, `${image} ${args} ${words(400)}`)));
+      expect(out).toContain(" … ");
+      expect(leak(out, PASSWORD)).toBe("");
+    });
+  }
+
+  it("also when removing an angle bracket joins the program name to the word before it", () => {
+    const out = sentText(renderCommandLineTag(row("cmd.exe", `cmd.exe /c (echo a)>b<mysql -p${PASSWORD}`)));
+    expect(out).toContain("<cmd:/c (echo a)");
+    expect(leak(out, PASSWORD)).toBe("");
+  });
+
+  it("also when a line break stands between the program and its options", () => {
+    const out = sentText(renderCommandLineTag(row("curl.exe", `curl.exe\r\n -u svc:${PASSWORD}`)));
+    expect(out).toContain("<cmd:-u svc:");
+    expect(leak(out, PASSWORD)).toBe("");
+  });
+
+  it("leaves a command as it is when the normal masking pass still finds its values", () => {
+    for (const args of [`--password=${PASSWORD} --run`, `-enc ${BLOB.slice(0, 200)}`, "-p 3306 --verbose"]) {
+      expect(renderCommandLineTag(row("tool.exe", `tool.exe  ${args}`))).toBe(`<cmd:${args}>`);
+    }
   });
 });
