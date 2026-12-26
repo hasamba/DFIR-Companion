@@ -54,7 +54,8 @@ const asSubmitted = (s: string): string =>
 
 const ESCAPES: Readonly<Record<string, string>> = { n: "\n", r: "\r", t: "\t", '"': '"', "\\": "\\" };
 
-function statusMessageTexts(rec: Row): string[] {
+/** The messages of a failed record's error body, outermost first. */
+export function azureStatusMessages(rec: Row): string[] {
   const raw = getCI(rec, "properties");
   const props = typeof raw === "string" ? parsedJson(raw) : raw;
   if (!isObject(props)) return [];
@@ -81,7 +82,7 @@ export interface FailedRunCommandScript {
 
 /** The submitted script quoted by a failed Run Command's status message; null when there is none. */
 export function azureFailedScript(rec: Row): FailedRunCommandScript | null {
-  const quoted = statusMessageTexts(rec)
+  const quoted = azureStatusMessages(rec)
     .map((t) => (QUOTED_RE.exec(t) ?? QUOTED_CUT_RE.exec(t))?.[1] ?? "")
     .find((s) => s.trim());
   if (!quoted) return null;

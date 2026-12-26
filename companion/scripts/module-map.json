@@ -133,6 +133,7 @@
     "cloudCoverageMerge.ts": "analysis/ingest",
     "azureCall.ts": "analysis/ingest",
     "azureCallFold.ts": "analysis/ingest",
+    "azureFailureReason.ts": "analysis/ingest",
     "cloudOutputBudget.ts": "analysis/ingest",
     "cloudStreamDisclosure.ts": "analysis/ingest",
     "cloudStreamLimits.ts": "analysis/ingest",

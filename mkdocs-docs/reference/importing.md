@@ -1928,10 +1928,16 @@ The name appears when Azure records one. Two commands are never joined. A comman
 result is not in the same file says so. Import the file into a new case to see this for a case
 imported with an older version.
 
+**A failed Azure call says why.** Every failed Activity Log row shows the reason that its own record
+gives, before the outcome: `— reason: <Azure's message> [Failed]`. For a call that Azure Policy denied,
+the reason names the policy. Calls that failed for different reasons are different rows. When the record
+gives no reason, the row shows only `[Failed]`.
+
 **Microsoft Defender for Cloud alerts** inside an Activity Log export (category `Security`) import
 as their own events, naming the alert, the machine and the description. Credential theft, web
 shell, hack tool and pass-the-ticket alerts are **High**, other alerts **Medium**, and sample
-alerts **Low**.
+alerts **Low**. The status updates of one alert share its row. In a large file, alerts past the row
+limits are counted per alert name and machine (see *Large cloud exports*).
 
 ### IAM changes: what the record says
 
@@ -4042,7 +4048,8 @@ disk in batches of 5,000 records and never holds it whole, so memory does not gr
 **What you get.**
 
 - **Critical and High rows: always kept, one event each.** Nothing graded High is ever folded into
-  a count.
+  a count, with two exceptions that stand for one thing each: the records of one Azure command, and the
+  status updates of one Defender for Cloud alert, share a row.
 - **Medium rows: kept in detail, up to a budget** — 25 distinct rows per rule and actor (for
   example 25 `Set-Mailbox` by one admin), and 10,000 per import. Rows that a small-file import would
   merge (for example the same sign-in repeated by one user from one address) become one counted row with its first and
@@ -4050,6 +4057,10 @@ disk in batches of 5,000 records and never holds it whole, so memory does not gr
   become one counted event. Past the second, the rest are counted per rule and source
   address — a password spray against a million accounts becomes one counted event per attacking
   address, not a million events.
+- **Defender for Cloud alerts: counted per alert name and machine.** The budget of 25 applies to each
+  alert name on each machine, and a counted alert row holds one alert name on one machine, with its
+  count and its first and last time. If an import has too many different pairs even for that, the rest
+  share one row that says it holds several names or machines and names none of them.
 - **Failed read-only CloudTrail calls: 10 per principal, then one counted event.** A scanner or
   CSPM role that is denied on dozens of `Get`/`List`/`Describe` actions no longer fills the forensic
   timeline. The first 10 distinct failed reads by one principal (across all actions) are kept one by

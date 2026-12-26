@@ -89,6 +89,21 @@ describe("sumCloudStreamDisclosure (#2546)", () => {
     );
   });
 
+  it("counts the joined alert records and still parses a stored shape without them (#4154)", () => {
+    const old = streamDisclosure();
+    expect(old).not.toHaveProperty("alertUpdatesJoined");
+    expect(cloudStreamDisclosureSchema.safeParse(old).success).toBe(true);
+    expect(sumCloudStreamDisclosure(old, old)).not.toHaveProperty("alertUpdatesJoined");
+    const s = sumCloudStreamDisclosure(old, streamDisclosure({ alertUpdatesJoined: 3 }));
+    expect(s.alertUpdatesJoined).toBe(3);
+    expect(sumCloudStreamDisclosure(s, s).alertUpdatesJoined).toBe(6);
+    expect(cloudStreamDisclosureSchema.parse(s).alertUpdatesJoined).toBe(3);
+    expect(describeCloudStreamDisclosure(s)).toContain(
+      "3 of those Critical/High row(s) are further records of a Defender for Cloud alert and share its row",
+    );
+    expect(describeCloudStreamDisclosure(old).join("\n")).not.toContain("Defender for Cloud");
+  });
+
   it("never mutates its inputs", () => {
     const a = streamDisclosure({ records: 5 });
     const b = streamDisclosure({ records: 7, superEvicted: 3 });

@@ -95,6 +95,7 @@ export function mapAzureDefenderAlert(rec: Row, f: DefenderRowFacts): MappedEven
     ...(host ? { asset: host } : {}),
     // One alert's status updates (Active, Resolved) fold; two alerts never do.
     aggKey: boundedAggKey(`azure|defender|${alertId}|${name}|${host}`.toLowerCase()),
+    alertSubject: boundedAggKey(`${name}|${host}`.toLowerCase()),
     sources: ["Azure Activity"],
     canonical: azureRowCanonical({
       operation: f.operation,

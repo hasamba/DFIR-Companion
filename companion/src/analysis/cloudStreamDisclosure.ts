@@ -28,6 +28,8 @@ export const cloudStreamDisclosureSchema = z.object({
   mediumMerged: z.number().int().nonnegative().optional(),
   /** Only on an import that joined Azure command records (#4136). */
   callStagesJoined: z.number().int().nonnegative().optional(),
+  /** Only on an import that joined Defender for Cloud alert records (#4154). */
+  alertUpdatesJoined: z.number().int().nonnegative().optional(),
   /** failedReadBudget and failedReads are optional: disclosures stored before #2481 lack them. */
   mediumOverflow: z.object({
     ruleActorBudget: z.number(),
@@ -83,6 +85,8 @@ export interface DisclosureInputs {
 
 const stagesJoined = (count: number): Pick<CloudStreamDisclosure, "callStagesJoined"> =>
   count ? { callStagesJoined: count } : {};
+const updatesJoined = (count: number): Pick<CloudStreamDisclosure, "alertUpdatesJoined"> =>
+  count ? { alertUpdatesJoined: count } : {};
 
 export function buildCloudStreamDisclosure(i: DisclosureInputs): CloudStreamDisclosure {
   const o = i.output;
@@ -106,6 +110,7 @@ export function buildCloudStreamDisclosure(i: DisclosureInputs): CloudStreamDisc
     aggregatedRows: { ...o.aggregatedRows },
     mediumMerged: o.mediumMerged,
     ...stagesJoined(o.callStagesJoined),
+    ...updatesJoined(o.alertUpdatesJoined),
     mediumOverflow: { ...o.mediumOverflow },
     failedReads: { ...o.failedReads },
     groups: { ...o.groups },
@@ -163,6 +168,7 @@ export function sumCloudStreamDisclosure(
     aggregatedRows: addCounts(a.aggregatedRows, b.aggregatedRows, ["medium", "low", "info"]),
     mediumMerged: (a.mediumMerged ?? 0) + (b.mediumMerged ?? 0),
     ...stagesJoined((a.callStagesJoined ?? 0) + (b.callStagesJoined ?? 0)),
+    ...updatesJoined((a.alertUpdatesJoined ?? 0) + (b.alertUpdatesJoined ?? 0)),
     mediumOverflow: {
       ruleActorBudget: a.mediumOverflow.ruleActorBudget + b.mediumOverflow.ruleActorBudget,
       importBudget: a.mediumOverflow.importBudget + b.mediumOverflow.importBudget,
@@ -227,6 +233,9 @@ export function describeCloudStreamDisclosure(d: CloudStreamDisclosure): string[
       : "",
     d.callStagesJoined
       ? `${n(d.callStagesJoined)} of those Critical/High row(s) are further stages of an Azure command and share its row`
+      : "",
+    d.alertUpdatesJoined
+      ? `${n(d.alertUpdatesJoined)} of those Critical/High row(s) are further records of a Defender for Cloud alert and share its row`
       : "",
     d.superWritten
       ? `${n(d.superWritten)} ${superKinds} row(s) written to the super-timeline individually`

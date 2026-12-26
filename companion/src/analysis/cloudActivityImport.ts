@@ -26,6 +26,7 @@ import { azureVmssComputeLifecycles, VMSS_COMPUTE_MAX } from "./azureVmssCompute
 import { VMSS_MEMBER_RESOURCE_ID } from "./azureVmssComputeState.js";
 import { AZURE_RUN_COMMAND_RE } from "./azureComputeState.js";
 import { mapAzureDefenderAlert } from "./azureDefenderAlert.js";
+import { azureFailureReason, failedRowText } from "./azureFailureReason.js";
 import { azureFailedScript } from "./azureRunCommandScript.js";
 import { AZURE_VM_EXTENSION_WRITE_RE, extensionSource, extensionTarget } from "./azureVmExtension.js";
 import {
@@ -368,6 +369,7 @@ function mapAzure(
   );
   const correlationId = pickStr(rec, ["correlationId", "CorrelationId"]);
   const script = exec && failed ? azureFailedScript(rec) : null;
+  const reason = statusFailed ? azureFailureReason(rec, !!script) : null; // #4154
   // A diagnostic-setting or log-profile operation is read for the state its request body
   // establishes (#931 item 14); the reading's grade replaces the table's blanket High.
   const logging = decodeAzureLogging(
@@ -393,10 +395,10 @@ function mapAzure(
   else if (shortRes && !logging) description += ` on ${shortRes}`;
   if (ext) description += ext.words;
   if (vault) description += keyVaultWords(600 - description.length, kvFailure, kvNovel, ip, vault.client);
-  if (statusFailed) description += ` [${status}]`;
+  if (statusFailed) description = failedRowText(description, status, logging ? null : reason, 600);
   // A logging row goes through the logging renderer: every slot neutralised, the qualifiers reserved.
   description = logging
-    ? renderLoggingDescription(description, "", logging)
+    ? renderLoggingDescription(description, "", logging, reason ? `reason: ${reason.words}` : "")
     : boundedTextTo(description, 600); // an identity downstream — see mapGcp
   const observed = pickStr(rec, AZURE_TIME_KEYS, (k) => debug?.field("timestamp", k));
   const recordId = azureActivityRecordId(rec); // the key the Azure record dedup uses (#2485)
@@ -426,7 +428,7 @@ function mapAzure(
     // it, listings of DIFFERENT storage accounts by the same caller/IP collapse into one row, and
     // the key→read correlator can only ever see the first account.
     aggKey: boundedAggKey(
-      `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}${script ? `|${script.key}` : ""}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${ext ? `|ext:${resource}|${ext.keyPart}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}${kvFailure ? `|http:${kvFailure.code}` : ""}` : ""}`.toLowerCase(),
+      `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${reason ? `|why:${reason.key}` : ""}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}${script ? `|${script.key}` : ""}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${ext ? `|ext:${resource}|${ext.keyPart}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}${kvFailure ? `|http:${kvFailure.code}` : ""}` : ""}`.toLowerCase(),
     ),
     sources: ["Azure Activity"],
     ...(exec ? { azureCall: azureCallOf({ operation: op, resource, caller, correlationId, status }) } : {}),

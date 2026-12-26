@@ -20,6 +20,8 @@ export interface AzureCall {
 /** What a mapped row carries for the fold; never stored on an event. */
 export interface AzureCallRow {
   azureCall?: AzureCall;
+  /** The name and machine of a Defender for Cloud alert: a counted row holds one of them only (#4154). */
+  alertSubject?: string;
 }
 
 // The REST / az words, and the Log Analytics ones ("Start", "Accept", "Success", "Failure").
