@@ -41,7 +41,7 @@ A path or hash match never merges two network connections to different destinati
 
 CrowdStrike Falcon writes the program path of a process with the disk volume name (`\Device\HarddiskVolume3\Windows\…`), and most other tools write a drive letter (`C:\Windows\…`). When process rows are joined, the two spellings are read as the same file, and the joined row shows the drive letter. Two different drive letters, or two different volume numbers, stay two rows.
 
-A merged row shows the text of one tool. When other Sigma rules matched the same process (from Chainsaw, Hayabusa, Velociraptor or Security Onion), the row names each of them in a note at the end: `[also matched rule: …]`. Importing the same file again does not repeat a name. A name that was lost in a case merged by an older version does not come back; import the files into a new case to see it.
+A merged row shows the text of one row. When other detection rules matched the same process or the same file, the row names each of them in a note at the end: `[also matched rule: …]`. This covers Sigma rules (from Chainsaw, Hayabusa, Velociraptor, Security Onion or SO-CRATES), YARA rules, the YARA and Sigma rules in a THOR finding, and DetectRaptor rules. Two YARA rules of one scan that matched the same file are therefore one row with both names. Importing the same file again does not repeat a name. A name that was lost in a case merged by an older version does not come back; import the files into a new case to see it.
 
 ---
 

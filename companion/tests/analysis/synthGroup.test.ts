@@ -230,6 +230,28 @@ describe("detectionRuleHead", () => {
   });
 });
 
+// #4249: a Chainsaw title keeps its own " - ", so the head must not end inside the rule name.
+describe("detectionRuleHead on Chainsaw rows collected by Velociraptor (#4249)", () => {
+  const head = (rule: string, windows = "Sysmon Process created (EID 1)") =>
+    detectionRuleHead(
+      `[Windows.EventLogs.Chainsaw] Chainsaw/Sigma: ${rule} - ${windows} - CommandLine=x.exe - y (EID 5) @ WS01`,
+    );
+
+  it("gives two rules of one family two heads", () => {
+    expect(head("HackTool - Invented Dumper")).toBe(
+      "[Windows.EventLogs.Chainsaw] Chainsaw/Sigma: HackTool - Invented Dumper",
+    );
+    expect(head("HackTool - Invented Loader")).not.toBe(head("HackTool - Invented Dumper"));
+  });
+
+  it("reads a Defender row, and a name without a dash, as before", () => {
+    expect(head("Antivirus - Invented", "Defender: threat found (EID 1116, Microsoft Defender)")).toBe(
+      "[Windows.EventLogs.Chainsaw] Chainsaw/Sigma: Antivirus - Invented",
+    );
+    expect(head("Invented Rule")).toBe("[Windows.EventLogs.Chainsaw] Chainsaw/Sigma: Invented Rule");
+  });
+});
+
 describe("rule-identity grouping", () => {
   // One Sigma rule firing on many hosts, each hit carrying different per-event detail. Keying on the
   // whole description fragmented these into one group per host; keying on the rule identity is one group.

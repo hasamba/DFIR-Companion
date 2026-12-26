@@ -1,9 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { hiddenRuleNotes, isMatchedRuleNote, shownRuleName } from "../../src/analysis/matchedRuleNote.js";
+import { hiddenRuleNotes, isMatchedRuleNote, shownRuleNames } from "../../src/analysis/matchedRuleNote.js";
 import { parseChainsawReport } from "../../src/analysis/chainsawImport.js";
 import { parseHayabusaTimeline } from "../../src/analysis/hayabusaImport.js";
 import { parseSecurityOnion } from "../../src/analysis/securityOnionImport.js";
+import { parseSocrates } from "../../src/analysis/socratesImport.js";
+import { parseThorReport } from "../../src/analysis/thorImport.js";
 import { parseVelociraptorJson } from "../../src/analysis/velociraptorImport.js";
+import { parseYaraOutput } from "../../src/analysis/yaraImport.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 // #4196: a joined row shows one member's text, so the rule names of the others go into notes. The
@@ -83,7 +86,66 @@ const securityOnion = (rule: string, module = "sigma") =>
     ]),
   ).events[0].description;
 
-describe("shownRuleName: the name in the text each importer writes (#4196)", () => {
+const HASH = "ab".repeat(32);
+
+const socratesYara = (rule: string) =>
+  parseSocrates(
+    JSON.stringify([
+      {
+        event_type: "filealerts",
+        timestamp: TIME,
+        filealerts: { rule_name: rule, sha256: HASH, meta: { filename: "invented.exe" } },
+      },
+    ]),
+  ).events[0];
+
+const socratesSigma = (title: string, original?: object) =>
+  parseSocrates(
+    JSON.stringify([
+      {
+        timestamp: TIME,
+        rule_title: title,
+        rule_id: "invented-1",
+        level: "high",
+        severity: "high",
+        logsource: original ? "windows/process_creation" : "linux/process_creation",
+        ...(original ? { original_log: JSON.stringify(original) } : {}),
+      },
+    ]),
+  ).events[0];
+const WIN_START = { ...START, EventID: 1, Channel: SYSMON, Computer: HOST, SystemTime: TIME };
+
+const thorRow = (reasons: object) => ({
+  time: TIME,
+  hostname: HOST,
+  scanid: "S-invented",
+  level: "Warning",
+  module: "Filescan",
+  message: "Possibly Dangerous file found",
+  file: "C:\\Tools\\invented.exe",
+  sha256: HASH,
+  ...reasons,
+});
+const thor = (reasons: object) => parseThorReport(JSON.stringify(thorRow(reasons))).events[0];
+const collected = (row: object, artifact: string) =>
+  parseVelociraptorJson(JSON.stringify([{ ...row, _Source: artifact }]), { artifact }).events[0];
+const thorCollected = (reasons: object) =>
+  collected(thorRow(reasons), "Generic.Scanner.ThorZIP/ThorResultsJson");
+const veloYara = (rule: string | undefined) =>
+  collected(
+    {
+      ...(rule ? { Rule: rule } : {}),
+      Strings: ["$a"],
+      Meta: { author: "x" },
+      OSPath: "C:\\Tools\\invented.exe",
+      HashSHA256: HASH,
+    },
+    "Windows.Detection.Yara.Glob",
+  );
+const pack = (name: string, artifact: string) =>
+  collected({ Detection: { Name: name }, OSPath: "C:\\Tools\\invented.exe", EventTime: TIME }, artifact);
+
+describe("shownRuleNames: the name in the text each importer writes (#4196)", () => {
   it.each([
     ["Chainsaw", chainsaw("Invented Rule One"), "Invented Rule One"],
     ["Chainsaw, a dash in the name", chainsaw("HackTool - Invented Dumper"), "HackTool - Invented Dumper"],
@@ -122,19 +184,23 @@ describe("shownRuleName: the name in the text each importer writes (#4196)", () 
     ["Security Onion Sigma", securityOnion("Invented Rule One"), "Invented Rule One"],
   ])("%s", (_tool, description, name) => {
     expect(description).toContain(name);
-    expect(shownRuleName(description)).toBe(name);
+    expect(shownRuleNames({ description })).toEqual([name]);
   });
 
   it("reads the head of a Hayabusa row collected by Velociraptor", () => {
     expect(
-      shownRuleName("Velociraptor [Windows.Hayabusa.Rules] Hayabusa: Invented Rule (EID 1 Sysmon) — a=b"),
-    ).toBe("Invented Rule");
+      shownRuleNames({
+        description: "Velociraptor [Windows.Hayabusa.Rules] Hayabusa: Invented Rule (EID 1 Sysmon) — a=b",
+      }),
+    ).toEqual(["Invented Rule"]);
   });
 
   it("leaves a later note on the row out of the name", () => {
     expect(
-      shownRuleName("Velociraptor [Windows.Sigma.Base] Sigma: Invented Rule [unexpected parent: a - b]"),
-    ).toBe("Invented Rule");
+      shownRuleNames({
+        description: "Velociraptor [Windows.Sigma.Base] Sigma: Invented Rule [unexpected parent: a - b]",
+      }),
+    ).toEqual(["Invented Rule"]);
   });
 
   it.each([
@@ -145,7 +211,82 @@ describe("shownRuleName: the name in the text each importer writes (#4196)", () 
     ["a Suricata alert in Security Onion", securityOnion("ET INVENTED Scan", "suricata")],
     ["an empty text", ""],
   ])("gives no name for %s", (_what, description) => {
-    expect(shownRuleName(description)).toBe("");
+    expect(shownRuleNames({ description })).toEqual([]);
+  });
+});
+
+describe("shownRuleNames: SO-CRATES, THOR, YARA and DetectRaptor (#4249)", () => {
+  const two = {
+    reason_1: "YARA rule Invented_One / Finds the invented tool",
+    reason_2: "Sigma rule Invented Rule Two / Finds an invented command",
+  };
+
+  it.each([
+    ["SO-CRATES YARA", socratesYara("Invented_One"), ["Invented_One"]],
+    [
+      "a YARA command-line file",
+      parseYaraOutput("Invented_One [tag] C:\\Tools\\invented.exe\n").events[0],
+      ["Invented_One"],
+    ],
+    ["Velociraptor YARA", veloYara("Invented_One"), ["Invented_One"]],
+    ["THOR, two reasons", thor(two), ["Invented_One", "Invented Rule Two"]],
+    [
+      "THOR, a reason that names no rule",
+      thor({ reason_1: "Filename IOC invented.exe", reason_2: two.reason_1 }),
+      ["Invented_One"],
+    ],
+    ["THOR collected by Velociraptor", thorCollected(two), ["Invented_One", "Invented Rule Two"]],
+    [
+      "SO-CRATES Sigma on Windows, a dash in the name",
+      socratesSigma("HackTool - Invented Dumper", WIN_START),
+      ["HackTool - Invented Dumper"],
+    ],
+    [
+      "SO-CRATES Sigma on another system",
+      socratesSigma("HackTool - Invented Dumper"),
+      ["HackTool - Invented Dumper"],
+    ],
+    [
+      "a DetectRaptor file rule",
+      pack("HackTool - Invented", "DetectRaptor.Windows.Detection.MFT"),
+      ["HackTool — Invented — invented.exe"],
+    ],
+    [
+      "another Velociraptor pack",
+      pack("Invented Finding", "Custom.Windows.Detection.Invented"),
+      ["Invented Finding — invented.exe"],
+    ],
+  ])("%s", (_tool, event, names) => {
+    expect(shownRuleNames(event)).toEqual(names);
+  });
+
+  it.each([
+    ["SO-CRATES YARA without a rule", socratesYara("")],
+    ["Velociraptor YARA without a rule", veloYara(undefined)],
+    ["SO-CRATES Sigma without a title", socratesSigma("", WIN_START)],
+    ["THOR without a named rule", thor({ reason_1: "Filename IOC invented.exe" })],
+    ["a memory YARA row", { description: "MemProcFS YARA: invented.exe (PID 5)" }],
+    [
+      "a rule named in a THOR log entry, not in a reason",
+      thorCollected({ entry: "text YARA rule Planted_Name / x", reason_1: "Keyword IOC match" }),
+    ],
+    [
+      "another tool's text beside THOR details",
+      { description: "CrowdStrike Falcon: started", message: "reason 1: YARA rule Invented_One / x" },
+    ],
+  ])("gives no name for %s", (_what, event) => {
+    expect(shownRuleNames(event)).toEqual([]);
+  });
+
+  // The product's own bundled rules write the same bare "Sigma: " head, and count the others.
+  it("does not read a bundled Sigma head as a SO-CRATES one", () => {
+    const description = "Sigma: Invented Rule (+2 more) - an invented request";
+    expect(shownRuleNames({ description, sources: ["AWS CloudTrail"] })).toEqual([]);
+    const match = { id: "r", title: "Invented Rule", level: "high", cves: [], graded: true };
+    const others = ["r2", "r3"].map((id) => ({ ...match, id }));
+    const producer = { name: "x", version: "1", source: "s", sigmaMatches: [match, ...others] };
+    const event = { description, sources: ["SO-CRATES"], canonical: { producer } };
+    expect(shownRuleNames(event)).toEqual([]);
   });
 });
 
@@ -189,6 +330,18 @@ describe("hiddenRuleNotes (#4196)", () => {
   it("does not repeat the rule a SOCRATES text shows", () => {
     const shown = row("Sigma: Invented Rule One - Sysmon Process created (EID 1)");
     expect(hiddenRuleNotes(shown, [shown, one], [])).toEqual([]);
+  });
+
+  it("compares with every name the shown row has (#4249)", () => {
+    const shown = thor({ reason_1: "YARA rule Invented_One / a", reason_2: "YARA rule Invented_Two / b" });
+    const members = ["Invented_Two", "Invented_One", "Invented_Three"].map(socratesYara);
+    expect(
+      hiddenRuleNotes(
+        row(shown.description),
+        members.map((e) => ({ ...falcon, ...e })),
+        [],
+      ),
+    ).toEqual(["[also matched rule: Invented_Three]"]);
   });
 
   it("keeps a carried name, without a repeat, and drops it once the row shows it", () => {

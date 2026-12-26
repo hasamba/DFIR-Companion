@@ -1979,6 +1979,84 @@ describe("pipeline import — IOC extractedFrom", () => {
       expect(text.split("Invented Rule Two")).toHaveLength(2);
     }
   });
+
+  it("two SO-CRATES Sigma rules stay named when a CrowdStrike row of the same grade is shown (#4249)", async () => {
+    const pipeline = new AnalysisPipeline({
+      stateStore,
+      imageLoader: async () => ({ base64: "", mimeType: "image/webp" }),
+    });
+    const time = "2026-07-06T00:03:10.000Z";
+    const command = "powershell.exe -nop -enc SQBFAFgAIAAoAE4AZQB3AA==";
+    const alert = (title: string) => ({
+      timestamp: time,
+      rule_title: title,
+      rule_id: title,
+      level: "medium",
+      severity: "medium",
+      logsource: "windows/process_creation",
+      original_log: JSON.stringify({
+        EventID: 1,
+        Channel: "Microsoft-Windows-Sysmon/Operational",
+        Computer: "PC-ALFA",
+        SystemTime: time,
+        Image: "C:\\Tools\\powershell.exe",
+        CommandLine: command,
+        ProcessId: "4321",
+      }),
+    });
+    const sigma = JSON.stringify([alert("HackTool - Invented One"), alert("HackTool - Invented Two")]);
+    const falcon = JSON.stringify({
+      "#event_simpleName": "ProcessRollup2",
+      aid: "0123456789abcdef0123456789abcdef",
+      ComputerName: "PC-ALFA",
+      ContextTimeStamp: String(Date.parse(time) / 1000),
+      ImageFileName: "C:\\Tools\\powershell.exe", // spelled as in the alert, so that the rows join
+      CommandLine: command,
+      RawProcessId: "4321",
+    });
+    const meta = (label: string, idPrefix: string) => ({ label, idPrefix, importedAt: time });
+    await pipeline.importSocrates("c1", sigma, meta("sigma.json", "s1"));
+    const joined = await pipeline.importCrowdstrike("c1", falcon, meta("falcon.json", "f1"));
+    const again = await pipeline.importSocrates("c1", sigma, meta("sigma-2.json", "s2"));
+    for (const state of [joined, again]) {
+      expect(state.forensicTimeline).toHaveLength(1);
+      const text = state.forensicTimeline[0].description;
+      expect(text).toMatch(/^CrowdStrike/);
+      expect(text.split("[also matched rule: HackTool — Invented One]")).toHaveLength(2);
+      expect(text.split("[also matched rule: HackTool — Invented Two]")).toHaveLength(2);
+    }
+  });
+
+  it("Chainsaw rows from Velociraptor with a dash in the rule name do not double on a second import (#4249)", async () => {
+    const pipeline = new AnalysisPipeline({
+      stateStore,
+      imageLoader: async () => ({ base64: "", mimeType: "image/webp" }),
+    });
+    const hit = (rule: string, pid: string) => ({
+      "Rule Group": "Sigma",
+      Detection: rule,
+      Severity: "high",
+      EventTime: "2026-07-06T00:03:10Z",
+      Computer: "PC-ALFA",
+      Channel: "Microsoft-Windows-Sysmon/Operational",
+      EventID: 1,
+      EventData: { Image: `C:\\Tools\\${pid}.exe`, CommandLine: `${pid}.exe -run`, ProcessId: pid },
+      _Source: "Windows.EventLogs.Chainsaw",
+    });
+    const rows = JSON.stringify([
+      hit("HackTool - Invented One", "4321"),
+      hit("HackTool - Invented Two", "4322"),
+    ]);
+    const meta = (idPrefix: string) => ({
+      label: "chainsaw.json",
+      idPrefix,
+      importedAt: "2026-07-06T00:00:00Z",
+    });
+    const first = await pipeline.importVelociraptor("c1", rows, meta("v1"));
+    expect(first.forensicTimeline).toHaveLength(2);
+    const second = await pipeline.importVelociraptor("c1", rows, meta("v2"));
+    expect(second.forensicTimeline).toHaveLength(2);
+  });
 });
 
 // Captures every request so a test can assert on what actually reached the model. MockProvider

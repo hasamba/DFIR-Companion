@@ -1,7 +1,7 @@
 // Rule identity of a detection-style event description. Shared by detection grouping (synthGroup.ts)
 // and the mark-false-positive "find similar" scorer (falsePositiveSimilarity.ts).
 
-import { withoutMatchedRuleNotes } from "./matchedRuleNote.js";
+import { titleEnd, withoutMatchedRuleNotes } from "./matchedRuleNote.js";
 
 // Minimum length for an extracted rule header to be trusted (guards against a stray "[x] y: z").
 const DETECTION_MIN_HEAD = 10;
@@ -28,7 +28,7 @@ export function detectionRuleHead(description: string | undefined): string | nul
   const desc = withoutMatchedRuleNotes(String(description ?? ""));
   if (!/\[[^\]]+\]/.test(desc)) return null; // needs the "[Artifact]" bracket
   if (!desc.includes(": ")) return null; // needs the "<Detector>: <RuleName>" separator
-  const cut = desc.indexOf(" - ");
+  const cut = titleEnd(desc); // a Chainsaw rule name can hold " - " itself (#4249)
   const head = (cut > 0 ? desc.slice(0, cut) : desc).trim();
   return head.length >= DETECTION_MIN_HEAD ? head : null;
 }

@@ -129,6 +129,19 @@ describe("findSimilarEvents", () => {
     expect(findSimilarEvents(anchor, candidates)).toEqual([]);
   });
 
+  it("reads two Chainsaw rules that share the words before a dash as two rules (#4249)", () => {
+    const hit = (id: string, rule: string) =>
+      event({
+        id,
+        mitreTechniques: ["T1003"],
+        description: `[Windows.EventLogs.Chainsaw] Chainsaw/Sigma: ${rule} - Sysmon Process created (EID 1) - Image=x.exe`,
+      });
+    const anchor = hit("e1", "HackTool - Invented Dumper");
+    const same = hit("e2", "HackTool - Invented Dumper");
+    const other = hit("e3", "HackTool - Invented Loader");
+    expect(findSimilarEvents(anchor, [same, other]).map((c) => c.id)).toEqual(["e2"]);
+  });
+
   it("still suggests a different detection that carries the same file hash", () => {
     const anchor = event({
       id: "e1",

@@ -1003,3 +1003,69 @@ describe("correlateEvents reads a device path and a drive path as one file (#424
     expect(correlateEvents(out)).toEqual(out);
   });
 });
+
+// #4249: the hash step joins the rows of one scanner too, and two rules on one file are normal output.
+describe("correlateEvents keeps the name of every scanner rule that matched one file (#4249)", () => {
+  const sha256 = "ab".repeat(32);
+  const file = "C:\\Tools\\invented.exe";
+  const yara = (id: string, rule: string) =>
+    ev({ id, description: `YARA: ${rule} on invented.exe`, sources: ["SO-CRATES", "YARA"], sha256 });
+  const thor = (id: string, rule: string) =>
+    ev({
+      id,
+      description: `THOR Warning [Filescan]: Possibly Dangerous file found — ${file} | YARA rule ${rule} / Finds it`,
+      sources: ["THOR"],
+      path: file,
+      sha256,
+    });
+  const collected = (id: string, rule: string) =>
+    ev({
+      id,
+      description: "THOR Warning [Filescan]: Possibly Dangerous file found — invented.exe",
+      message: `file: ${file}\nreason 1: YARA rule ${rule} / Finds it (${rule}) [score 75]`,
+      sources: ["Velociraptor"],
+      path: file,
+      sha256,
+    });
+  const count = (text: string, part: string) => text.split(part).length - 1;
+
+  it.each([
+    ["two SO-CRATES YARA rules", [yara("a", "Invented_One"), yara("b", "Invented_Two")]],
+    ["two THOR rules", [thor("a", "Invented_One"), thor("b", "Invented_Two")]],
+    ["two THOR rules from Velociraptor", [collected("a", "Invented_One"), collected("b", "Invented_Two")]],
+    ["a YARA rule and a THOR rule", [yara("a", "Invented_One"), thor("b", "Invented_Two")]],
+    ["THOR from Velociraptor and YARA", [collected("a", "Invented_One"), yara("b", "Invented_Two")]],
+  ])("%s: one row, both names, and a second import adds none", (_what, rows) => {
+    const out = correlateEvents(rows);
+    expect(out).toHaveLength(1);
+    const text = `${out[0].description}\n${out[0].message ?? ""}`;
+    expect(text).toContain("Invented_One");
+    expect(text).toContain("Invented_Two");
+    expect(count(out[0].description, "[also matched rule: ")).toBe(1);
+    const again = correlateEvents([out[0], ...rows.map((e) => ({ ...e, id: `again-${e.id}` }))]);
+    expect(again).toHaveLength(1);
+    expect(again[0].description).toBe(out[0].description);
+  });
+
+  it("the same rule from two scanners gives no note", () => {
+    const out = correlateEvents([yara("a", "Invented_One"), thor("b", "invented_one")]);
+    expect(out).toHaveLength(1);
+    expect(out[0].description).not.toContain("also matched rule");
+  });
+
+  it("keeps the note when the details of a hidden THOR row move to another tool's row", () => {
+    const falcon = ev({
+      id: "f1",
+      description: `CrowdStrike Falcon: File written - ${file}`,
+      sources: ["CrowdStrike Falcon"],
+      path: file,
+      sha256,
+    });
+    const rows = [falcon, collected("a", "Invented_One")];
+    const [first, ...rest] = correlateEvents(rows);
+    expect(rest).toEqual([]);
+    expect(first.description).toContain("[also matched rule: Invented_One]");
+    const [again] = correlateEvents([first, ...rows.map((e) => ({ ...e, id: `again-${e.id}` }))]);
+    expect(again.description).toBe(first.description);
+  });
+});

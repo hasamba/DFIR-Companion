@@ -3,14 +3,15 @@ import {
   parseVelociraptorJson,
   parseVelociraptorJsonProgress,
 } from "../../src/analysis/velociraptorImport.js";
+import { titleEnd } from "../../src/analysis/matchedRuleNote.js";
 import { correlateEvents } from "../../src/analysis/correlate.js";
 
 // Mirrors public/js/dashboard-text.js's splitEventTitle: the row's displayed TITLE is everything
-// before the first " - "; the rest collapses into the [details] panel. Tests below use this to
+// before the first " - " (or the last one before a Windows event ID, #4249); the rest collapses into the [details] panel. Tests below use this to
 // assert what an analyst actually sees on the row without expanding it — e.g. that the host
 // (already shown in its own chip) never leaks into the title.
 function splitEventTitle(desc: string): { title: string; rest: string } {
-  const i = desc.indexOf(" - ");
+  const i = titleEnd(desc);
   return i < 0 ? { title: desc, rest: "" } : { title: desc.slice(0, i), rest: desc.slice(i + 3) };
 }
 

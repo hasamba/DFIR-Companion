@@ -46,7 +46,17 @@ function splitEventTitle(desc) {
     const m = /(?: \[[^\[\]]*\])+(?:\s+@\s*\S+)?\s*$/.exec(desc);
     if (m && m.index > 0) return { title: desc.slice(0, m.index), rest: desc.slice(m.index + 1) };
   }
-  const i = desc.indexOf(" - ");
+  // A Chainsaw rule name can hold " - " itself ("HackTool - X - Sysmon Process created (EID 1) - …", #4249).
+  // So when a Windows event ID follows the first separator, split at the last one before that ID. An "="
+  // before the ID means it is inside a field's value (a command line). A Velociraptor or DetectRaptor row
+  // never holds " - " in a rule name; the super-timeline can remove that start first, and then this check does
+  // not apply. Same rule: titleEnd() in companion/src/analysis/matchedRuleNote.ts.
+  let i = desc.indexOf(" - ");
+  const eid = /\(EID \d+[),]/.exec(desc);
+  const dashlessName = /^(?:Velociraptor|DetectRaptor) /.test(desc);
+  if (i >= 0 && !dashlessName && eid && eid.index > i && !desc.slice(0, eid.index).includes("=")) {
+    i = desc.lastIndexOf(" - ", eid.index);
+  }
   return i < 0 ? { title: desc, rest: "" } : { title: desc.slice(0, i), rest: desc.slice(i + 3) };
 }
 
