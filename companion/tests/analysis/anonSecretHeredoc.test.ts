@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { redactSecretText } from "../../src/analysis/anonSecrets.js";
+import { heredocFollower, heredocInput } from "../../src/analysis/anonSecretHeredoc.js";
 import { boundedDescription } from "../../src/analysis/aggKey.js";
 import { parseShellHistoryFile } from "../../src/analysis/bashHistoryImport.js";
 import { expectLinearScan } from "../helpers/growth.js";
@@ -145,5 +146,19 @@ describe("a chpasswd here-document split over shell history lines (#4286)", () =
     const rows = described(`chpasswd <<EOF\n${long}\nEOF`);
     expect(rows).toContain(`Shell command: [input of chpasswd <<EOF] ${long}`);
     expect(boundedDescription(`Shell command: ${long}`, 600)).toBe(`Shell command: ${long}`);
+  });
+});
+
+describe("the line by line follower (#4290)", () => {
+  it("labels a history one line at a time as heredocInput does", () => {
+    const commands = [
+      ...["chpasswd <<EOF", `svc:${PW}`, "EOF", "note:x"],
+      ...["chpasswd <<EOF\\", `svc:${PW}\\`, "ls -la", "ops:later"],
+      ...["cat <<END | chpasswd", `ops:${SECOND}`, `two:${SECOND}`, "END", "chpasswd <<EOF EOF", "a:b"],
+    ];
+    const follow = heredocFollower();
+    const labels = commands.map((c) => follow(c));
+    expect(labels).toEqual(heredocInput(commands));
+    expect(labels.filter(Boolean)).toHaveLength(4);
   });
 });

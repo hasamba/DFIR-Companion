@@ -17,9 +17,10 @@
 // Tagged osquery.
 
 import { boundedAggKey, boundedDescription, cutFed } from "./aggKey.js";
+import { heredocFollower } from "./anonSecretHeredoc.js";
 import { foldRunNumbers } from "./auditCommandRules.js";
 import { withLoggedSecret } from "./loggedSecrets.js";
-import { epochToIso, shellHistoryGrade } from "./bashHistoryImport.js";
+import { epochToIso, isHistoryTimeLine, shellHistoryGrade, typedCommand } from "./bashHistoryImport.js";
 import { isRemoteShell } from "./linuxPayload.js";
 import type { LabelAddress } from "./canonicalLabelAddresses.js";
 import type { Severity } from "./stateTypes.js";
@@ -147,6 +148,25 @@ function isTypedLine(cols: Row): boolean {
   return firstCol(cols, ["history_file"]) !== "" || EPOCH_RE.test(firstCol(cols, ["time"]));
 }
 
+type Documents = Map<string, ReturnType<typeof heredocFollower>>;
+
+/**
+ * The label of a typed line that a here-document gives to chpasswd, or "" (#4290). Rows are read in the
+ * order of the export; each computer, query, action, history file and account is followed apart. A
+ * snapshot row carries the time of its run, so that one run does not continue into the next.
+ */
+function historyInput(documents: Documents, origin: readonly string[], cols: Row): string {
+  // First, so that an ordinary row of a large export costs one look at one column.
+  if (!documents.size && !str(getCI(cols, "command")).includes("chpasswd")) return "";
+  if (!isTypedLine(cols)) return "";
+  const command = typedCommand(oneLine(firstCol(cols, ["command"])));
+  if (isHistoryTimeLine(command)) return "";
+  const key = [...origin, ...["history_file", "uid", "username"].map((k) => firstCol(cols, [k]))].join("\n");
+  const follow = documents.get(key) ?? heredocFollower();
+  documents.set(key, follow);
+  return follow(command);
+}
+
 // The two checks below ask whether a column is there, not what it holds: a logout entry has no name,
 // and one query must not split its rows between two clocks.
 const hasColumn = (cols: Row, keys: string[]): boolean => keys.some((k) => getCI(cols, k) !== undefined);
@@ -182,6 +202,7 @@ function mapRow(
   ts: string,
   cols: Row,
   sink: Map<string, SiemIoc>,
+  inputOf: string,
 ): MappedEvent {
   const path = firstCol(cols, PATH_KEYS);
   const recorded = firstCol(cols, CMD_KEYS);
@@ -251,15 +272,18 @@ function mapRow(
     const v = str(getCI(cols, k)).trim();
     if (v && v !== "-") {
       const whole = oneLine(v);
-      parts.push(`${k}=${boundedDescription(whole, SHOWN_MAX)}`);
+      // The label stands outside the cut of the command (#4290).
+      parts.push(`${k}=${k === "command" ? inputOf : ""}${boundedDescription(whole, SHOWN_MAX)}`);
       keyParts.push(`${k}=${foldColumn(k, whole)}`);
     }
     if (parts.length >= 5) break;
   }
+  // The AI mask hides a labelled line up to " @ ", so the command stands last and the account stays.
+  if (inputOf) parts.sort((a, b) => Number(a.startsWith("command=")) - Number(b.startsWith("command=")));
   let description = `osquery ${name}${action ? ` [${action}]` : ""}`;
   if (parts.length) description += ` — ${parts.join(", ")}`;
   if (host) description += ` @ ${host}`;
-  description = cutFed(description, 600);
+  description = cutFed(description, 600 + inputOf.length);
 
   const row: MappedEvent = {
     timestamp: typed || signIn || isAuditEvent(cols) ? ownTime(cols, action, ts) : ts,
@@ -289,6 +313,7 @@ export function parseOsqueryLog(text: string, opts: OsqueryImportOptions = {}): 
 
   const iocSink = new Map<string, SiemIoc>();
   const mapped: MappedEvent[] = [];
+  const documents: Documents = new Map();
   for (const rec of records) {
     const name = str(getCI(rec, "name"));
     const columns = getCI(rec, "columns");
@@ -306,17 +331,21 @@ export function parseOsqueryLog(text: string, opts: OsqueryImportOptions = {}): 
     const ts = timeOf(rec, (k) => opts.debug?.field("timestamp", k));
 
     if (isObject(columns)) {
-      mapped.push(mapRow(name, host, action, ts, columns, iocSink));
+      const origin = [host, name, action, action === "snapshot" ? ts : ""];
+      const inputOf = historyInput(documents, origin, columns);
+      mapped.push(mapRow(name, host, action, ts, columns, iocSink, inputOf));
     } else if (Array.isArray(snapshot)) {
       let n = 0;
       let seen = 0;
+      const inSnapshot: Documents = new Map(); // each snapshot starts its histories again
       for (const row of snapshot) {
         seen++;
         if (!isObject(row)) {
           opts.debug?.skipped("not_an_object");
           continue;
         }
-        mapped.push(mapRow(name, host, action || "snapshot", ts, row, iocSink));
+        const inputOf = historyInput(inSnapshot, [], row);
+        mapped.push(mapRow(name, host, action || "snapshot", ts, row, iocSink, inputOf));
         if (++n >= MAX_SNAPSHOT_ROWS) break;
       }
       // Rows past the per-snapshot bound are never read (#1736).

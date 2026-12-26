@@ -141,13 +141,13 @@ function leftOpen(line: string): string {
 }
 
 /**
- * For each line of a shell history, in file order: the label of a line that a here-document gives to
- * chpasswd, or "". The line itself is stored as it is written.
+ * Reads one shell history line by line, in file order. For each line it gives the label of a line that
+ * a here-document gives to chpasswd, or "". The line itself is stored as it is written.
  */
-export function heredocInput(commands: readonly string[]): string[] {
+export function heredocFollower(): (command: string) => string {
   let mark = "";
   let lines = 0;
-  return commands.map((command) => {
+  return (command) => {
     // zsh ends each continued line in "\".
     const line = command.replace(/\\$/, "").trim();
     if (mark && !isMark(line, mark) && ENTRY.test(line) && lines < MAX_INPUT_LINES) {
@@ -157,5 +157,10 @@ export function heredocInput(commands: readonly string[]): string[] {
     mark = leftOpen(line);
     lines = 0;
     return "";
-  });
+  };
+}
+
+/** The label of each line of a whole history (heredocFollower). */
+export function heredocInput(commands: readonly string[]): string[] {
+  return commands.map(heredocFollower());
 }

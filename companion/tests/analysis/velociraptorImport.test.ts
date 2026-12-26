@@ -8,6 +8,7 @@ import { correlateEvents } from "../../src/analysis/correlate.js";
 import { parseShellHistoryFile } from "../../src/analysis/bashHistoryImport.js";
 import { runVelociraptorBulk, type BulkImportSink } from "../../src/analysis/ingest/velociraptorBulk.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { leak, masked } from "./cutMaskingFixtures.js";
 
 // Mirrors public/js/dashboard-text.js's splitEventTitle: the row's displayed TITLE is everything
 // before the first " - " (or the last one before a Windows event ID, #4249); the rest collapses into the [details] panel. Tests below use this to
@@ -4957,5 +4958,118 @@ describe("parseVelociraptorJson — Linux shell history lines", () => {
       expect(e.commandLine).toBeUndefined();
       expect(e.description).toBe(`Velociraptor [${ARTIFACT}] [alice.example]: cat /etc/shadow - @ ${HOST}`);
     });
+  });
+});
+
+// #4290: the lines a here-document gives to chpasswd, collected one row per line.
+describe("a chpasswd here-document in a collected shell history (#4290)", () => {
+  const PW = ["Zk9!", "velo", "Qx7+", "Lm4vTr2"].join("");
+  const OTHER = ["Wp3#", "velo", "Rt8=", "Hn6bVc1"].join("");
+  const LABEL = "[input of chpasswd <<EOF] ";
+  const ENTRY = `svc:${PW}`;
+  const row = (Line: string, user = "demo", host = "h1.example", file = ".bash_history") => ({
+    _Source: "Linux.Sys.BashHistory",
+    OSPath: `/home/${user}/${file}`,
+    Line,
+    Fqdn: host,
+  });
+  const parse = (rows: object[]) => parseVelociraptorJson(JSON.stringify(rows)).events;
+  const labelled = (rows: object[]) => parse(rows).filter((e) => e.description.includes("[input of"));
+  const find = (events: ReturnType<typeof parse>, text: string) =>
+    events.find((e) => e.description.includes(text))!;
+
+  it("labels the password row, which the AI then cannot read", () => {
+    const [hit] = labelled([row("chpasswd <<EOF"), row(ENTRY), row("EOF"), row("id -u")]);
+    expect(hit.description).toContain(`[demo]: ${LABEL}${ENTRY}`);
+    const sent = masked(hit.description);
+    expect(leak(sent, PW)).toBe("");
+    expect(sent).toContain("Linux.Sys.BashHistory");
+    expect(sent).toContain("[REDACTED_SECRET] - @ ");
+  });
+
+  it("changes nothing but the text of the password row", () => {
+    const rest = [row(ENTRY), row("EOF"), row("id -u")];
+    const after = parse([row("chpasswd <<EOF"), ...rest]);
+    const before = parse(rest);
+    const a = find(after, ENTRY);
+    const b = find(before, ENTRY);
+    expect(a.description).toBe(b.description.replace(ENTRY, LABEL + ENTRY));
+    expect({ ...a, description: "" }).toEqual({ ...b, description: "" });
+    expect(find(after, "id -u")).toEqual(find(before, "id -u"));
+  });
+
+  it("follows each computer, account and file apart", () => {
+    const hits = labelled([
+      row("chpasswd <<EOF"),
+      row("note:one", "ops"),
+      row("note:two", "demo", "h2.example"),
+      row("note:three", "demo", "h1.example", ".zsh_history"),
+      row(ENTRY),
+      row("chpasswd <<EOF", "ops"),
+      row(`ops:${OTHER}`, "ops"),
+      row("EOF"),
+      row("note:four"),
+      row(`two:${OTHER}`, "ops"),
+    ]);
+    expect(hits.map((e) => e.description.split(LABEL)[1]?.split(":")[0]).sort()).toEqual([
+      "ops",
+      "svc",
+      "two",
+    ]);
+  });
+
+  it("is not reset by a bash time line or a blank line", () => {
+    const hits = labelled([row("chpasswd <<EOF"), row("#1772000000"), row("  "), row(ENTRY)]);
+    expect(hits).toHaveLength(1);
+  });
+
+  it("reads zsh extended history with its continued lines", () => {
+    const [hit] = labelled([row(": 1715688014:0;chpasswd <<EOF\\"), row(`${ENTRY}\\`), row("EOF")]);
+    expect(leak(masked(hit.description), PW)).toBe("");
+  });
+
+  it("labels nothing when the rows are out of order or the file is no shell history", () => {
+    const doc = ["chpasswd <<EOF", ENTRY, "EOF"];
+    expect(labelled([...doc].reverse().map((l) => row(l)))).toEqual([]);
+    expect(labelled(doc.slice(1).map((l) => row(l)))).toEqual([]);
+    expect(labelled([row("chpasswd <<EOF"), row("ls -la"), row("note:x")])).toEqual([]);
+    for (const file of [".bashrc", ".python_history"])
+      expect(labelled(doc.map((l) => row(l, "demo", "h1.example", file)))).toEqual([]);
+  });
+
+  it("keeps the whole of a long line and labels it", () => {
+    const long = `svc:${PW}${"a".repeat(700)}`;
+    const [hit] = labelled([row("chpasswd <<EOF"), row(long)]);
+    expect(hit.commandLine).toBe(long);
+    expect(hit.description).toContain(`${LABEL}svc:`);
+    expect(leak(masked(hit.description), PW)).toBe("");
+  });
+
+  it("leaves a row that fits without the label uncut", () => {
+    const long = `svc:${"a".repeat(530)}`;
+    const [hit] = labelled([row("chpasswd <<EOF"), row(long)]);
+    expect(hit.description).toContain(`${LABEL}${long} - @ `);
+  });
+
+  it("follows a here-document over two batches of a bulk import", async () => {
+    const forensic: ForensicEvent[] = [];
+    const sink: BulkImportSink = {
+      minBytes: 0,
+      batchRows: 1,
+      beginRun: async () => 0,
+      rollback: async () => ({ forensic: 0, super: 0, tags: 0 }),
+      appendForensic: async (_c, events) => forensic.push(...events),
+      appendSuper: async (_c, events) => ({
+        retained: events.length,
+        evicted: { count: 0, setAside: 0, from: "", to: "" },
+      }),
+      openTagger: async () => null,
+      forensicMinSeverity: async () => "Info",
+      log: () => {},
+    };
+    const input = JSON.stringify([row("chpasswd <<EOF"), row(ENTRY)]);
+    const opts = { label: "0001_velo.json", idPrefix: "1", importedAt: "2026-09-20T07:00:00.000Z" };
+    await runVelociraptorBulk(sink, "c1", input, opts, "forensic");
+    expect(forensic.filter((e) => e.description.includes(LABEL + ENTRY))).toHaveLength(1);
   });
 });

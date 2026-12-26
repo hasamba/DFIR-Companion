@@ -5,6 +5,7 @@
 // and can be pointed at .bashrc: those hold no typed shell commands, so the artifact name proves nothing.
 
 import { boundedDescription, stripNoteBrackets } from "./aggKey.js";
+import { heredocFollower } from "./anonSecretHeredoc.js";
 import {
   historyLineTime,
   isHistoryTimeLine,
@@ -31,25 +32,40 @@ function accountOfPath(path: string): string {
   return stripNoteBrackets(oneLine(name)).slice(0, ACCOUNT_MAX);
 }
 
-/** The typed time of one row's line, or undefined when the history gives the line none. */
-export type HistoryClock = (row: Row, host: string) => string | undefined;
+/** What the lines before one row's line say about it. */
+export interface HistoryLine {
+  /** The typed time of the line, or undefined when the history gives the line none. */
+  time?: string;
+  /** The label of a line that a here-document gives to chpasswd, or "" (#4290). */
+  inputOf: string;
+}
+
+export type HistoryClock = (row: Row, host: string) => HistoryLine;
 
 /**
- * Reads the typed times of one parse, row by row in file order (#4275). A line's own time wins. A bash
- * time line is held for the next line of the same file on the same computer only.
+ * Reads one parse row by row, in file order (#4275). A line's own time wins. A bash time line is held
+ * for the next line of the same file on the same computer only. A here-document for chpasswd is followed
+ * the same way, over the lines of one file; a time line or a blank line does not end it (#4290).
  */
 export function historyClock(): HistoryClock {
   const held = new Map<string, string>();
+  const documents = new Map<string, ReturnType<typeof heredocFollower>>();
   return (row, host) => {
     const line = str(getCI(row, "Line")).trim();
     const path = firstStr(row, ["OSPath", "FullPath"]);
-    if (!line || !isShellHistoryFile(path)) return undefined;
+    if (!line || !isShellHistoryFile(path)) return { inputOf: "" };
+    // The path names the account.
     const key = `${host}\n${path}`;
     const before = held.get(key);
     held.delete(key);
     const own = historyLineTime(line);
-    if (own !== undefined && isHistoryTimeLine(line)) held.set(key, own);
-    return own ?? before;
+    if (isHistoryTimeLine(line)) {
+      if (own !== undefined) held.set(key, own);
+      return { time: own ?? before, inputOf: "" };
+    }
+    const follow = documents.get(key) ?? heredocFollower();
+    documents.set(key, follow);
+    return { time: own ?? before, inputOf: follow(typedCommand(oneLine(line))) };
   };
 }
 
@@ -61,19 +77,20 @@ const DESCRIPTION_MAX = 600;
  * digest of the whole text, before the host, and carries the full command: a plain cut made two commands
  * that differ near the end read the same, and correlation joins those (#4259).
  */
-function typedText(full: string, command: string, host: string): Partial<MappedEvent> {
-  if (withHostSuffix(full, host).length <= DESCRIPTION_MAX) return {};
+function typedText(full: string, command: string, host: string, max: number): Partial<MappedEvent> {
+  if (withHostSuffix(full, host).length <= max) return {};
   // The longer suffix is reserved: the cut can remove the " - " or the host name that chose the shorter one.
-  const room = DESCRIPTION_MAX - (host ? ` - @ ${host}`.length : 0);
+  const room = max - (host ? ` - @ ${host}`.length : 0);
   return {
-    description: capWithHostSuffix(boundedDescription(full, room), host, DESCRIPTION_MAX),
+    description: capWithHostSuffix(boundedDescription(full, room), host, max),
     commandLine: command,
   };
 }
 
 /**
  * The event of a typed line, with the grade and techniques of its command; any other row unchanged. The
- * grade only goes up. `time` is the typed time (historyClock) and replaces the row's time. A typed line is one row per exact line, because the generic key folds digits and would keep
+ * grade only goes up. `history` (historyClock) gives the typed time, which replaces the row's time, and
+ * the here-document label, which stands before the line and takes none of its room. A typed line is one row per exact line, because the generic key folds digits and would keep
  * the address of one command only; at Info too, since the tagger can raise the row later (#4259). The key
  * holds what the row SHOWS and no more: a second import is matched on the text, so two rows that read the
  * same would become three. Every row therefore names the account of its file, at Info and in a PowerShell
@@ -85,7 +102,7 @@ export function withTypedHistory(
   row: Row,
   artifact: string,
   host: string,
-  time?: string,
+  history: HistoryLine,
 ): MappedEvent {
   const line = str(getCI(row, "Line")).trim();
   if (!line) return m;
@@ -99,17 +116,18 @@ export function withTypedHistory(
   const lead = `Velociraptor${artifact ? ` [${artifact}]` : ""}`;
   // Another tool's finding that came through the artifact keeps its own text and identity.
   if (!m.description.startsWith(`${lead}: `)) return graded;
+  const { time, inputOf } = history;
   const timed = time === undefined ? graded : { ...graded, timestamp: time };
   if (isHistoryTimeLine(line)) return timed;
 
   const account = accountOfPath(path);
   const shown = account ? `${lead} [${account}]` : lead;
   const command = powershell ? oneLine(line) : typedCommand(oneLine(line));
-  const full = `${shown}: ${oneLine(line)}`;
+  const full = `${shown}: ${inputOf}${oneLine(line)}`;
   return {
     ...timed,
     aggKey: typedHistoryAggKey(host, shown, severity === "Info" ? command : oneLine(line)),
-    description: `${shown}${m.description.slice(lead.length)}`,
-    ...typedText(full, command, host),
+    description: `${shown}: ${inputOf}${m.description.slice(lead.length + 2)}`,
+    ...typedText(full, command, host, DESCRIPTION_MAX + inputOf.length),
   };
 }
