@@ -1262,11 +1262,11 @@ export function genericIocs(pairs: [string, string][], iocSink: Map<string, Siem
 // semicolon stay excluded because a SIEM message is often delimited by them.
 const TEXT_URL_RE = /\bhttps?:\/\/(?:[^\s'"|;>(]|(?<!\])\()+/gi;
 // The IPv4 and hash shapes live in textIndicatorValues.ts: the case index reads them too (#3456).
-// Windows domain/local ACCOUNT SIDs only (S-1-5-21-<3 domain ids>-<RID>). These name a specific
-// principal and are genuinely investigative. Deliberately NOT the well-known service/builtin SIDs
+// Windows ACCOUNT SIDs only: domain/local (S-1-5-21-<3 domain ids>-<RID>) and Entra (S-1-12-1-<4 ids>,
+// #4253). They name one principal and are investigative. Deliberately NOT the service/builtin SIDs
 // (S-1-5-18/19/20 LocalSystem etc., S-1-5-32-* builtin groups) — those ride nearly every Windows
 // event and would flood the IOC list, exactly the signal-to-noise trap the analyst wants avoided.
-const TEXT_SID_RE = /\bS-1-5-21(?:-\d{1,10}){4}\b/gi;
+const TEXT_SID_RE = /\bS-1-(?:5-21|12-1)(?:-\d{1,10}){4}\b/gi;
 
 // #1459: free text ⇒ "mentioned" (a value the text quotes, not a structured column); a rendering of
 // structured columns (mapGeneric's key=value summary, freeText=false) ⇒ plain — the values came from

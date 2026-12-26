@@ -1203,6 +1203,18 @@ describe("textIocs — Windows account SID extraction (#221)", () => {
     });
   });
 
+  it("extracts the account SID of a user on an Entra-joined computer (#4253)", () => {
+    const iocs = scrape("Logon by s-1-12-1-1444444444-1255555555-2666666666-3777777777 succeeded");
+    expect(iocs).toContainEqual({
+      type: "sid",
+      value: "S-1-12-1-1444444444-1255555555-2666666666-3777777777",
+      provenance: "mentioned",
+    });
+    expect(scrape("S-1-12-1-1444444444-1255555555-2666666666 seen").filter((i) => i.type === "sid")).toEqual(
+      [],
+    );
+  });
+
   it("normalizes case so a lower-case rendering dedupes with the canonical form", () => {
     const iocs = scrape("s-1-5-21-1-2-3-500 and S-1-5-21-1-2-3-500");
     expect(iocs.filter((i) => i.type === "sid")).toHaveLength(1);

@@ -32,7 +32,8 @@ const BUILTIN_PRIVILEGED_RIDS = new Set([544, 548, 549, 550, 551]);
 // a localised domain STRICTLY worse than an English one, which is the whole bug this fixes.
 const DOMAIN_PRIVILEGED_RIDS = new Set([498, 512, 516, 518, 519, 520, 521, 522, 526, 527]);
 const BUILTIN_SID_RE = /^S-1-5-32-(\d{1,10})$/i;
-// Same shape as TEXT_SID_RE in siemImport.ts: exactly three domain sub-authorities, then the RID.
+// Exactly three domain sub-authorities, then the RID. Not the Entra form (S-1-12-1-…): its last number
+// is arbitrary, so 512 there does not mean Domain Admins (#4253).
 const DOMAIN_SID_RE = /^S-1-5-21-(?:\d{1,10}-){3}(\d{1,10})$/i;
 
 function isPrivilegedGroupSid(sid: string): boolean {

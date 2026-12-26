@@ -43,6 +43,17 @@ export function emptyDiscovered(): AnonDiscovered {
   return { discovered: [], suppressed: [] };
 }
 
+// A SID, alone or behind one root (`HKU\S-1-5`), saved as a user name.
+const SAVED_SID = /^(?:[^\\]+\\+)?(S-1-\d+(?:-\d+)*)$/i;
+const USER_SID = /^S-1-(?:5-21|12-1)(?:-\d{1,10}){4}$/i;
+
+// True for a piece of a SID an earlier version saved as a user name (#4253). It is replaced before the
+// SID pass runs, so `HKU\S-1-5` left the rest of every user's SID in clear on each later AI call.
+function isSidPiece(e: CustomEntity): boolean {
+  const sid = e.category === "USER" ? SAVED_SID.exec(e.value)?.[1] : undefined;
+  return sid !== undefined && !USER_SID.test(sid);
+}
+
 // Normalize a stored/loaded blob into a valid AnonDiscovered (defensive against hand-edits).
 export function sanitizeDiscovered(raw: unknown): AnonDiscovered {
   const obj = (raw ?? {}) as { discovered?: unknown; suppressed?: unknown };
@@ -57,7 +68,7 @@ export function sanitizeDiscovered(raw: unknown): AnonDiscovered {
     : [];
   const suppressedSet = new Set(suppressed);
   const discovered = sanitizeCustomEntities(obj.discovered).filter(
-    (e) => !suppressedSet.has(e.value.toLowerCase()),
+    (e) => !suppressedSet.has(e.value.toLowerCase()) && !isSidPiece(e),
   );
   return { discovered: discovered.slice(0, MAX_DISCOVERED), suppressed };
 }
