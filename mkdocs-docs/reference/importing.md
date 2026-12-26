@@ -2394,12 +2394,18 @@ Every successful operation signed with the **account key** is also counted into 
 account and import: `Storage account-key use on <account>: 10 read(s), 90 write(s) and 0 delete(s)`.
 Each record is counted, before any row limit. When the Azure Activity log in the same case shows that
 someone listed the keys of that account, a Medium row `Storage key listed for <account>` (T1552.001)
-gives the reads, writes and deletes of the 24 hours after the listing, or up to the next listing. The
-two files can come in either order. The row shows closeness in time only, never that the listed key
+gives the reads, writes and deletes of the 24 hours after the listing, or up to the next listing. When
+one caller listed the keys more than once in one Activity log file, those listings share one row: it
+gives the first and the last time, and covers the 24 hours after each listing. The two files can come
+in either order. The row shows closeness in time only, never that the listed key
 was the one used. It also says when the numbers are incomplete: the log covers a part of that time,
 some records have no readable time, or the numbers come from rows of an import made before this
 count existed (import the log into a new case for exact numbers). For a very busy account a number
 can be a range, such as `2996–3001`.
+
+Operations signed with a **SAS** are not in these numbers, and the row says so. A person who listed the
+key can make a SAS from it, and a key listing followed by SAS use alone gives no `Storage key listed`
+row. SAS reads are in the read summaries, by caller address, so look there too.
 
 When synthesis answers an exfiltration question in a cloud case, it is told whether the case holds
 storage data-plane rows: none means "not collected"; rows it was not given means "not checked".

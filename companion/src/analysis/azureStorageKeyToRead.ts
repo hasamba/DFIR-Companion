@@ -13,7 +13,9 @@
 //     already-held key drives the reads. The row says so.
 //   - only a SUCCESSFUL listing counts (a denied/failed attempt never retrieved a key);
 //   - an operation joins the nearest PRECEDING successful listing only, never more than one — avoids
-//     inflating a finding when two listings' windows overlap one operation.
+//     inflating a finding when two listings' windows overlap one operation;
+//   - a row that folds several listings (#4175) opens a window after EACH of them and gives one joined
+//     row; an operation, or a time bucket, that touches several of its windows is counted once.
 //
 // The numbers come from the "Storage account-key use" rows (azureStorageKeyUse.ts, #4155), which count
 // every record of an import before any row cap. A case imported before those rows existed has only its
@@ -36,6 +38,7 @@ function boundedText(text: string, max: number): string {
 
 export const STORAGE_KEY_USE_WINDOW_HOURS_DEFAULT = 24;
 export const STORAGE_KEY_JOINS_MAX = 128;
+const DESCRIPTION_MAX = 1_000; // the longest text with every note fits
 
 function envInt(name: string, fallback: number): number {
   const n = Number(process.env[name]);
@@ -95,11 +98,26 @@ export function isStorageKeyJoinInput(e: ForensicEvent): boolean {
   );
 }
 
+/** The time after `from`, up to and including `to` (ms). */
+interface Span {
+  from: number;
+  to: number;
+}
+
+/** One key-listing row and what its listings cover: spans in time order that do not touch. */
+interface ListingRow {
+  event: ForensicEvent;
+  times: number[];
+  spans: Span[];
+  /** Another row's listing ends one of the spans: later operations are counted there. */
+  cut: boolean;
+  /** The time of that listing when it ends the last span. */
+  next?: number;
+}
+
 interface StorageKeyJoin {
   account: string;
-  listing: ForensicEvent;
-  /** A later listing of the same account inside the window: its operations are counted there. */
-  next?: string;
+  listing: ListingRow;
   /** Operations surely inside the window, and with the buckets that straddle its edges. */
   atLeast: OpCounts;
   atMost: OpCounts;
@@ -114,27 +132,64 @@ interface AccountUse {
 const sum = (c: OpCounts): number => c[0] + c[1] + c[2];
 const iso = (time: number): string => new Date(time).toISOString();
 
-/** The account's operations after `after` and up to `until`, from its use rows and older rows. */
-function countBetween(
-  use: AccountUse,
-  after: number,
-  until: number,
-): { atLeast: OpCounts; atMost: OpCounts } {
+/** Listings this close are the records of one call, or one visit: the row names one time. */
+const ONE_LISTING_MS = 60_000;
+const severalListings = ({ times }: ListingRow): boolean =>
+  times[times.length - 1] - times[0] > ONE_LISTING_MS;
+
+/** When a row's listings were: the stored times, and the row's own first and last time. */
+function listingTimes(e: ForensicEvent): number[] {
+  const own = [ms(e.timestamp), ms(e.endTimestamp ?? "")].filter((t): t is number => t !== null);
+  return [...new Set([...own, ...(e.canonical?.storageKeyListings?.times ?? [])])].sort((a, b) => a - b);
+}
+
+/** Gives the time after each listing of an account to that listing's row, up to the next one or the window. */
+function assignSpans(rows: readonly ListingRow[], windowMs: number): void {
+  const listings = rows
+    .flatMap((row) => row.times.map((time) => ({ time, row })))
+    .sort((a, b) => a.time - b.time);
+  listings.forEach(({ time, row }, i) => {
+    const next = listings[i + 1];
+    const to = next ? Math.min(next.time, time + windowMs) : time + windowMs;
+    const byOther = !!next && next.row !== row && next.time < time + windowMs;
+    row.cut ||= byOther;
+    row.next = byOther ? next.time : undefined;
+    const last = row.spans[row.spans.length - 1];
+    if (last?.to === time) last.to = to;
+    else if (to > time) row.spans.push({ from: time, to });
+  });
+}
+
+/** How the time from `start` to `end` lies to the spans. Two spans never touch, so inside means in one. */
+function overlapOf(spans: readonly Span[], start: number, end: number): "none" | "part" | "inside" {
+  let lo = 0;
+  let hi = spans.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (spans[mid].to < start) lo = mid + 1;
+    else hi = mid;
+  }
+  const span = spans[lo];
+  if (!span || span.from >= end) return "none";
+  return span.from < start && end <= span.to ? "inside" : "part";
+}
+
+/** The account's operations inside the spans, from its use rows and older rows. */
+function countWithin(use: AccountUse, spans: readonly Span[]): { atLeast: OpCounts; atMost: OpCounts } {
   const atLeast: OpCounts = [0, 0, 0];
   const atMost: OpCounts = [0, 0, 0];
   for (const { width, buckets } of use.blocks)
     for (const [index, ...counts] of buckets) {
       const start = index * width;
-      const end = start + width - 1;
-      if (end <= after || start > until) continue;
-      const inside = start > after && end <= until;
+      const overlap = overlapOf(spans, start, start + width - 1);
+      if (overlap === "none") continue;
       counts.forEach((n, i) => {
         atMost[i] += n;
-        if (inside) atLeast[i] += n;
+        if (overlap === "inside") atLeast[i] += n;
       });
     }
   for (const r of use.rows)
-    if (r.time > after && r.time <= until) {
+    if (overlapOf(spans, r.time, r.time) !== "none") {
       atLeast[r.cls] += r.n;
       atMost[r.cls] += r.n;
     }
@@ -142,13 +197,21 @@ function countBetween(
 }
 
 /** What makes the counts incomplete: older rows, a log that covers part of the window, undated records. */
-function gapNotes(use: AccountUse, after: number, until: number): string[] {
+function gapNotes(use: AccountUse, listing: ListingRow): string[] {
   const notes: string[] = [];
-  if (use.rows.some((r) => r.time > after && r.time <= until))
+  const { event, spans } = listing;
+  const after = spans[0].from;
+  const until = spans[spans.length - 1].to;
+  // A row folded before the times were stored (#4175).
+  if (severalListings(listing) && (event.count ?? 1) > 2 && !event.canonical?.storageKeyListings)
+    notes.push("only the first and the last listing time are known, so the numbers can be too low");
+  if (use.rows.some((r) => overlapOf(spans, r.time, r.time) !== "none"))
     notes.push("counted from the kept rows of an earlier import, so the numbers can be incomplete");
   // Said of these imports only: one with no account-key operation has no use row to give its dates.
-  const spans = use.blocks.flatMap((b) => (b.from === undefined || b.to === undefined ? [] : [b.from, b.to]));
-  const dated = spans.length ? [...spans, ...use.rows.map((r) => r.time)] : [];
+  const logged = use.blocks.flatMap((b) =>
+    b.from === undefined || b.to === undefined ? [] : [b.from, b.to],
+  );
+  const dated = logged.length ? [...logged, ...use.rows.map((r) => r.time)] : [];
   const from = dated.reduce((a, t) => Math.min(a, t), Infinity);
   const to = dated.reduce((a, t) => Math.max(a, t), -Infinity);
   if (dated.length && (from > after || to < until))
@@ -167,7 +230,7 @@ export function storageKeyJoinsForm(events: readonly ForensicEvent[]): boolean {
 
 function storageKeyJoins(events: readonly ForensicEvent[]): StorageKeyJoin[] {
   const windowMs = storageKeyUseWindowHours() * 3_600_000;
-  const listingsByAccount = new Map<string, { time: number; event: ForensicEvent }[]>();
+  const listingsByAccount = new Map<string, ListingRow[]>();
   const useByAccount = new Map<string, AccountUse>();
   const useOf = (account: string): AccountUse => {
     const use = useByAccount.get(account) ?? { blocks: [], rows: [] };
@@ -186,30 +249,25 @@ function storageKeyJoins(events: readonly ForensicEvent[]): StorageKeyJoin[] {
     const account = accountNameOf(e.canonical?.cloud?.resource ?? "");
     if (!account) continue;
     if (cls !== null) useOf(account).rows.push({ time, cls, n: e.count ?? 1 });
-    else if (isSuccessfulKeyListing(e))
-      listingsByAccount.set(account, [...(listingsByAccount.get(account) ?? []), { time, event: e }]);
+    else if (isSuccessfulKeyListing(e)) {
+      const row: ListingRow = { event: e, times: listingTimes(e), spans: [], cut: false };
+      const rows = listingsByAccount.get(account);
+      if (rows) rows.push(row);
+      else listingsByAccount.set(account, [row]);
+    }
   }
 
   const joins: StorageKeyJoin[] = [];
-  for (const [account, unsorted] of listingsByAccount) {
+  for (const [account, listings] of listingsByAccount) {
     const use = useByAccount.get(account);
     if (!use) continue;
-    const listings = [...unsorted].sort((a, b) => a.time - b.time);
-    listings.forEach((l, i) => {
-      // Each operation belongs to the nearest PRECEDING listing whose window covers it, and only that one.
-      const next = listings[i + 1];
-      const cut = !!next && next.time < l.time + windowMs;
-      const until = cut ? next.time : l.time + windowMs;
-      const counts = countBetween(use, l.time, until);
-      if (!sum(counts.atMost)) return;
-      joins.push({
-        account,
-        listing: l.event,
-        ...(cut ? { next: next.event.timestamp } : {}),
-        ...counts,
-        notes: gapNotes(use, l.time, until),
-      });
-    });
+    // Each operation belongs to the nearest PRECEDING listing whose window covers it, and only that one.
+    assignSpans(listings, windowMs);
+    for (const listing of listings) {
+      const counts = countWithin(use, listing.spans);
+      if (!sum(counts.atMost)) continue;
+      joins.push({ account, listing, ...counts, notes: gapNotes(use, listing) });
+    }
   }
   return joins;
 }
@@ -217,37 +275,61 @@ function storageKeyJoins(events: readonly ForensicEvent[]): StorageKeyJoin[] {
 /** "10", or "9–12" when a wide time bucket straddles an edge of the window. */
 const range = (low: number, high: number): string => (low === high ? `${low}` : `${low}–${high}`);
 
+/** Without milliseconds: the AI reads about the first 197 characters, and the counts must be in them. */
+const toSecond = (time: number): string => iso(time).replace(/\.\d{3}Z$/, "Z");
+
+/** Which listing, how many operations and in what time. */
+function factsOf({ account, listing, atLeast, atMost }: StorageKeyJoin): string {
+  const [reads, writes, deletes] = atMost.map((n, i) => range(atLeast[i], n));
+  const { event, times, cut, next } = listing;
+  const window = `within ${storageKeyUseWindowHours()}h after`;
+  if (severalListings(listing))
+    return (
+      `Storage key listed for ${account} more than once, ${toSecond(times[0])} to ` +
+      `${toSecond(times[times.length - 1])}; ${reads} account-key read(s), ${writes} write(s) and ` +
+      `${deletes} delete(s) occurred on the same account ${window} a listing` +
+      (cut ? " or before the next listing on another row" : "")
+    );
+  return (
+    `Storage key listed for ${account} at ${event.timestamp}; ${reads} account-key-authenticated ` +
+    `read(s), ${writes} write(s) and ${deletes} delete(s) occurred on the same account ` +
+    (next === undefined ? window : `before the next key listing at ${iso(next)}`)
+  );
+}
+
+const SAS_NOTE =
+  "Operations signed with a SAS are not counted here; SAS reads are in the read summaries, by caller address.";
+
 export function correlateStorageKeyToRead(events: readonly ForensicEvent[]): ForensicEvent[] {
   const joins = storageKeyJoins(events);
   if (joins.length === 0) return events as ForensicEvent[];
 
-  joins.sort((a, b) => (ms(a.listing.timestamp) ?? 0) - (ms(b.listing.timestamp) ?? 0));
+  joins.sort((a, b) => a.listing.times[0] - b.listing.times[0]);
   const kept = joins.slice(0, STORAGE_KEY_JOINS_MAX);
   const overflow = joins.length - kept.length;
 
-  const rows: ForensicEvent[] = kept.map(({ account, listing, next, atLeast, atMost, notes }) => {
-    const [reads, writes, deletes] = atMost.map((n, i) => range(atLeast[i], n));
-    const window = next
-      ? `before the next key listing at ${next}`
-      : `within ${storageKeyUseWindowHours()}h after`;
+  const sameId = new Map<string, number>(); // two callers' first listings can have one time
+  const rows: ForensicEvent[] = kept.map((join) => {
+    const { timestamp } = join.listing.event;
     const description = boundedText(
-      `Storage key listed for ${account} at ${listing.timestamp}; ${reads} account-key-authenticated ` +
-        `read(s), ${writes} write(s) and ${deletes} delete(s) occurred on the same account ${window} — ` +
-        `temporal coexistence only, never proof the same actor used the listed key` +
-        notes.map((n) => ` [${n}]`).join(""),
-      800,
+      `${factsOf(join)} — temporal coexistence only, never proof the same actor used the listed key. ` +
+        SAS_NOTE +
+        join.notes.map((n) => ` [${n}]`).join(""),
+      DESCRIPTION_MAX,
     );
-    const id = boundedText(`storage-key-to-read|${account}|${listing.timestamp}`, 400);
+    const key = boundedText(`storage-key-to-read|${join.account}|${timestamp}`, 390);
+    const nth = (sameId.get(key) ?? 0) + 1;
+    sameId.set(key, nth);
     return {
-      id,
-      timestamp: listing.timestamp,
+      id: nth === 1 ? key : `${key}|${nth}`,
+      timestamp,
       description,
       severity: "Medium",
       mitreTechniques: ["T1552.001"],
       relatedFindingIds: [],
       sourceScreenshots: [],
       sources: ["Azure Storage Logs"],
-      count: sum(atMost), // reads, writes and deletes together
+      count: sum(join.atMost), // reads, writes and deletes together
     };
   });
   if (overflow > 0) {

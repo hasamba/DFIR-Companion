@@ -17,6 +17,7 @@ import type { Severity } from "./stateTypes.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { azureCallOf } from "./azureCall.js";
 import { describeGrantRecords, planAzureCalls } from "./azureCallFold.js";
+import { keyListingTimes } from "./azureStorageKeyListing.js";
 import { gcpRows } from "./gcpRow.js";
 import { show as neutral } from "./gcpIdentity.js";
 import { matchGcpRule } from "./gcpSeverityRules.js";
@@ -758,7 +759,7 @@ function parseActivityRecords(
       }).events
     : [];
   const rows = [
-    ...aggregated.events.map(calls.describe),
+    ...aggregated.events.map(calls.describe).map(keyListingTimes(mapped)), // #4175
     ...summaries,
     ...azureLifecycles,
     ...azureVmssLifecycles,

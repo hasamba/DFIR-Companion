@@ -2,6 +2,7 @@
 // import saw on one storage account, by class and time. The storage key listing join reads it instead
 // of the operation rows, which are capped, folded and (writes and deletes are Info) moved out of the
 // forensic timeline before a later merge.
+// And the block of a folded key-listing row (#4175): when each of its listings was.
 // Kept beside canonicalEvent.ts so the envelope schema stays within its size bound.
 
 import { z } from "zod";
@@ -29,9 +30,36 @@ export const storageKeyUseBlockSchema = z.object({
 });
 export type StorageKeyUseBlock = z.infer<typeof storageKeyUseBlockSchema>;
 
+/** Listing times kept per folded key-listing row. Past it, only the edges of growing time slots stay. */
+export const STORAGE_KEY_LISTING_TIMES_MAX = 1_024;
+const LISTING_SLOT_MS = 60_000;
+
+export const storageKeyListingsBlockSchema = z.object({
+  /** When each listing the row stands for was (ms), in time order. */
+  times: z.array(z.number().int()).max(STORAGE_KEY_LISTING_TIMES_MAX),
+});
+
+/**
+ * Listing times, each once, in time order and within the limit: past it, the first and the last time of
+ * each time slot stay. The windows after them cover what the windows after all of them do while a slot is
+ * shorter than a window, which holds for about a year of steady listings and a 24-hour window.
+ */
+export function boundedListingTimes(times: readonly number[]): number[] {
+  const sorted = [...new Set(times)].sort((a, b) => a - b);
+  let kept = sorted;
+  for (let width = LISTING_SLOT_MS; kept.length > STORAGE_KEY_LISTING_TIMES_MAX; width *= 2) {
+    const slot = (i: number): number => Math.floor(sorted[i] / width);
+    kept = sorted.filter(
+      (_, i) => i === 0 || i === sorted.length - 1 || slot(i) !== slot(i - 1) || slot(i) !== slot(i + 1),
+    );
+  }
+  return kept;
+}
+
 /** The Azure data-plane blocks of the envelope, spread into it. */
 export const azureDataPlaneEnvelopeBlocks = {
   agwAccess: agwAccessBlockSchema.optional(), // appGatewayAccess.ts, #3718: an access row's side of the WAF join across uploads
   agwWaf: agwWafBlockSchema.optional(), // appGatewayImport.ts, #3718: a WAF row's resolved verdicts, per transaction
   storageKeyUse: storageKeyUseBlockSchema.optional(), // azureStorageKeyUse.ts, #4155: account-key operations by class and time
+  storageKeyListings: storageKeyListingsBlockSchema.optional(), // azureStorageKeyListing.ts, #4175: the times of a folded key-listing row
 };

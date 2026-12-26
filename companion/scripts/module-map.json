@@ -288,6 +288,7 @@
     "azureComputeRow.ts": "analysis/ingest",
     "azureComputeState.ts": "analysis/ingest",
     "azureRoleAssignment.ts": "analysis/ingest",
+    "azureStorageKeyListing.ts": "analysis/ingest",
     "azureStorageKeyToRead.ts": "analysis/timeline",
     "azureStorageKeyUse.ts": "analysis/ingest",
     "azureVmExtension.ts": "analysis/ingest",

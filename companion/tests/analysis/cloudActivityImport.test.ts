@@ -514,6 +514,36 @@ describe("parseCloudActivity — Azure lifecycle statuses fold into one entry (#
   });
 });
 
+// #4175: the folded key-listing row stores when each listing was, for the storage key-use join.
+describe("parseCloudActivity — storage key listing times (#4175)", () => {
+  const KEYS = {
+    resourceId: "/subscriptions/abc/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/stsyn",
+  };
+  const at = (day: number, over: object = {}) => ({ eventTimestamp: `2023-07-0${day}T11:00:00Z`, ...over });
+  const listKeys = (day: number, over: object = {}) =>
+    azure("Microsoft.Storage/storageAccounts/listKeys/action", { ...KEYS, ...at(day, over) });
+  const ms = (day: number) => Date.parse(`2023-07-0${day}T11:00:00Z`);
+
+  it("keeps one row and stores the time of each listing, in time order", () => {
+    const r = parseCloudActivity(JSON.stringify([listKeys(7), listKeys(1), listKeys(4), listKeys(4)]));
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0].count).toBe(4);
+    expect(r.events[0].canonical?.storageKeyListings).toEqual({ times: [ms(1), ms(4), ms(7)] });
+  });
+
+  it("stores nothing on a single listing, a refused one, another operation or an unfolded parse", () => {
+    const failed = { status: { value: "Failed" } };
+    const other = (day: number) => azure("Microsoft.Compute/virtualMachines/start/action", at(day));
+    const rows = [listKeys(1), listKeys(2, failed), listKeys(3, failed), other(1), other(2)];
+    const none = (events: { canonical?: { storageKeyListings?: unknown } }[]) =>
+      events.every((e) => e.canonical?.storageKeyListings === undefined);
+    expect(none(parseCloudActivity(JSON.stringify(rows)).events)).toBe(true);
+    const unfolded = parseCloudActivity(JSON.stringify([listKeys(1), listKeys(2)]), { aggregate: false });
+    expect(unfolded.events).toHaveLength(2);
+    expect(none(unfolded.events)).toBe(true);
+  });
+});
+
 // #2485: every Azure Activity row cites its source record — not only the logging-change and
 // listKeys rows — so a collected or uploaded row never falls back to the legacy upgrade.
 describe("parseCloudActivity — Azure row provenance (#2485)", () => {

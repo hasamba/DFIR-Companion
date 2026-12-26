@@ -3,7 +3,11 @@ import { writeFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 import { parseAzureStorageLog } from "../../src/analysis/azureStorageLogImport.js";
-import { STORAGE_KEY_BUCKETS_MAX } from "../../src/analysis/canonicalStorageKeyUse.js";
+import {
+  STORAGE_KEY_BUCKETS_MAX,
+  STORAGE_KEY_LISTING_TIMES_MAX,
+} from "../../src/analysis/canonicalStorageKeyUse.js";
+import { promptDescription } from "../../src/analysis/ai/promptDescription.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { tempCase, type TempCase } from "../helpers/cloudCollectFakes.js";
 import { ACCOUNT, CONTAINER, blobLogRow, jsonl } from "../helpers/storageBlobLogFixtures.js";
@@ -35,21 +39,27 @@ const op = (time: number, name: Op, over: Record<string, unknown> = {}) =>
     Uri: `https://${ACCOUNT}.blob.core.windows.net/${CONTAINER}/item-${seq}.bin`,
     ...over,
   });
-const listing = (time: number) => ({
+const listing = (time: number, caller = `ops-${++seq}@example.test`) => ({
   operationName: "Microsoft.Storage/storageAccounts/listKeys/action",
   resourceId: `/subscriptions/s/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/${ACCOUNT}`,
-  caller: `ops-${++seq}@example.test`,
+  caller,
   callerIpAddress: "198.51.100.4",
   eventTimestamp: iso(time),
   status: "Succeeded",
-  correlationId: `list-${seq}`,
+  correlationId: `list-${++seq}`,
 });
 const mixed = () =>
   Array.from({ length: 100 }, (_, i) => op(T0 + 60 * SEC + i * SEC, i % 10 ? "PutBlob" : "GetBlob"));
 
 const base = (n: number) => ({ label: `f-${n}.json`, idPrefix: `p${n}`, importedAt: "2026-11-03T00:00:00Z" });
 const keys = (t: TempCase, n: number, ...times: number[]) =>
-  t.pipeline.importCloudActivity("c1", jsonl(times.map(listing)), base(n));
+  activity(
+    t,
+    n,
+    times.map((time) => listing(time)),
+  );
+const activity = (t: TempCase, n: number, rows: Record<string, unknown>[]) =>
+  t.pipeline.importCloudActivity("c1", jsonl(rows), base(n));
 const log = (t: TempCase, n: number, rows: Record<string, unknown>[], maxEvents?: number) =>
   t.pipeline.importAzureStorageLog("c1", jsonl(rows), {
     ...base(n),
@@ -193,5 +203,189 @@ describe("storage key listing: reads, writes and deletes apart (#4155)", () => {
     expect(low).toBeLessThanOrEqual(2999);
     expect(high).toBeGreaterThanOrEqual(2999);
     expect(high - low).toBeLessThanOrEqual(10);
+  });
+});
+
+// #4175 — one caller's listings in one file share one row, and each of them opens its own window.
+describe("storage key listed more than once by one caller (#4175)", () => {
+  const OPS = "ops@example.test";
+  const MIN = 60 * SEC;
+  const sec = (time: number): string => iso(time).replace(".000Z", "Z");
+  const by = (caller: string, ...times: number[]) => times.map((time) => listing(time, caller));
+  const listed = (s: { forensicTimeline: ForensicEvent[] }) =>
+    s.forensicTimeline.filter((e) => e.canonical?.event.type === "storage-key-list");
+  /** The [low, high] of the row's reads, writes and deletes. */
+  const counts = (e: ForensicEvent): [number, number][] =>
+    [...e.description.matchAll(/(\d+)(?:–(\d+))? (?:account-key\S* read|write|delete)\(s\)/g)].map((m) => [
+      Number(m[1]),
+      Number(m[2] ?? m[1]),
+    ]);
+  const exact = (...n: number[]) => n.map((v) => [v, v]);
+
+  it("counts use after the second listing only", async () => {
+    const t = await tempCase();
+    await activity(t, 1, by(OPS, T0, T0 + 72 * HOUR));
+    const s = await log(t, 2, [op(T0 + 73 * HOUR, "GetBlob"), op(T0 + 74 * HOUR, "PutBlob")]);
+    expect(listed(s)).toHaveLength(1);
+    const rows = joins(s);
+    expect(rows).toHaveLength(1);
+    expect(counts(rows[0])).toEqual(exact(1, 1, 0));
+    expect(rows[0].description).toContain(`more than once, ${sec(T0)} to ${sec(T0 + 72 * HOUR)}`);
+    expect(rows[0].description).toContain("never proof the same actor used the listed key");
+    expect(rows[0].severity).toBe("Medium");
+  });
+
+  it("counts only the operations inside a window of one of the listings", async () => {
+    const t = await tempCase();
+    await activity(t, 1, by(OPS, T0, T0 + 72 * HOUR));
+    const at = [-1, 1, 30, 73, 74, 97].map((h) => op(T0 + h * HOUR, "GetBlob"));
+    const [row] = joins(await log(t, 2, at));
+    expect(counts(row)).toEqual(exact(3, 0, 0));
+    expect(row.count).toBe(3);
+  });
+
+  it("counts use after the middle one of three listings", async () => {
+    const t = await tempCase();
+    await activity(t, 1, by(OPS, T0, T0 + 48 * HOUR, T0 + 96 * HOUR));
+    const s = await log(t, 2, [op(T0 + 49 * HOUR, "DeleteBlob"), op(T0 + 80 * HOUR, "DeleteBlob")]);
+    expect(joins(s).map(counts)).toEqual([exact(0, 0, 1)]);
+  });
+
+  it("keeps the words of one listing for the two records of one call", async () => {
+    const t = await tempCase();
+    const [started, succeeded] = by(OPS, T0, T0 + SEC);
+    await activity(t, 1, [{ ...started, status: "Started" }, succeeded]);
+    const rows = joins(await log(t, 2, [op(T0 + HOUR, "GetBlob")]));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].description).toContain(`Storage key listed for ${ACCOUNT} at ${iso(T0)}; 1 account-key`);
+    expect(rows[0].description).toContain("within 24h after —");
+  });
+
+  it("gives each operation to the nearest earlier listing when two callers take turns", async () => {
+    const t = await tempCase();
+    const other = "backup@example.test";
+    await activity(t, 1, [...by(OPS, T0, T0 + 4 * HOUR), ...by(other, T0 + 2 * HOUR, T0 + 6 * HOUR)]);
+    const s = await log(t, 2, [
+      op(T0 + HOUR, "GetBlob"),
+      op(T0 + 3 * HOUR, "PutBlob"),
+      op(T0 + 5 * HOUR, "GetBlob"),
+      op(T0 + 7 * HOUR, "PutBlob"),
+      op(T0 + 8 * HOUR, "DeleteBlob"),
+    ]);
+    const rows = joins(s);
+    expect(rows.map(counts)).toEqual([exact(2, 0, 0), exact(0, 2, 1)]);
+    expect(rows[0].description).toContain("or before the next listing on another row");
+  });
+
+  it("gives the same numbers in both upload orders, and after a later import", async () => {
+    for (const listingFirst of [true, false]) {
+      const t = await tempCase();
+      const steps = [
+        () => activity(t, 1, by(OPS, T0, T0 + 48 * HOUR, T0 + 96 * HOUR)),
+        () => log(t, 2, [op(T0 + 49 * HOUR, "PutBlob"), op(T0 + 97 * HOUR, "GetBlob")]),
+      ];
+      for (const step of listingFirst ? steps : steps.reverse()) await step();
+      const s = await t.stateStore.load("c1");
+      expect(joins(s).map(counts)).toEqual([exact(1, 1, 0)]);
+      await t.stateStore.save({
+        ...s,
+        forensicTimeline: s.forensicTimeline.filter((e) => e.severity !== "Info"),
+      });
+      const other = { ...listing(T0), operationName: "Microsoft.Compute/virtualMachines/start/action" };
+      expect(joins(await activity(t, 3, [other])).map(counts)).toEqual([exact(1, 1, 0)]);
+    }
+  });
+
+  it("keeps the listings of both exports when the same days were exported in two formats", async () => {
+    const days = [0, 48, 96, 144].map((h) => T0 + h * HOUR);
+    const workspace = (row: ReturnType<typeof listing>) => ({
+      TimeGenerated: row.eventTimestamp,
+      OperationNameValue: row.operationName,
+      ResourceId: row.resourceId,
+      Caller: row.caller,
+      CallerIpAddress: row.callerIpAddress,
+      ActivityStatusValue: "Success",
+      CorrelationId: row.correlationId,
+      Type: "AzureActivity",
+    });
+    const files = [by(OPS, ...days.slice(0, 2)), by(OPS, ...days).map(workspace)];
+    for (const order of [files, [...files].reverse()]) {
+      const t = await tempCase();
+      await activity(t, 1, order[0]);
+      const both = await activity(t, 2, order[1]);
+      expect(listed(both).map((e) => e.canonical?.storageKeyListings?.times)).toEqual([days]);
+      expect(joins(await log(t, 3, [op(T0 + 97 * HOUR, "GetBlob")])).map(counts)).toEqual([exact(1, 0, 0)]);
+    }
+  });
+
+  it("keeps one bounded row and the exact number for a service that lists every 5 minutes", async () => {
+    const t = await tempCase();
+    const times = Array.from({ length: 2880 }, (_, i) => T0 + i * 5 * MIN);
+    await activity(t, 1, by(OPS, ...times));
+    const s = await log(
+      t,
+      2,
+      Array.from({ length: 270 }, (_, i) => op(T0 + i * HOUR + 7 * SEC, "GetBlob")),
+    );
+    const [row] = listed(s);
+    expect(listed(s)).toHaveLength(1);
+    const kept = row.canonical!.storageKeyListings!.times;
+    expect(kept.length).toBeLessThanOrEqual(STORAGE_KEY_LISTING_TIMES_MAX);
+    expect([kept[0], kept.at(-1)]).toEqual([times[0], times.at(-1)]);
+    // The last listing is at +239 h 55 min, so its window ends before the operation of hour 264.
+    expect(joins(s).map(counts)).toEqual([exact(264, 0, 0)]);
+  });
+
+  it("loses and repeats no operation when a person lists once among a service's many listings", async () => {
+    const t = await tempCase();
+    const service = Array.from({ length: 1500 }, (_, i) => T0 + i * 10 * MIN);
+    await activity(t, 1, [...by(OPS, ...service), ...by("person@example.test", T0 + 100 * HOUR + 3 * MIN)]);
+    const s = await log(
+      t,
+      2,
+      Array.from({ length: 500 }, (_, i) => op(T0 + i * 30 * MIN + SEC, "GetBlob")),
+    );
+    expect(joins(s).reduce((n, e) => n + (e.count ?? 0), 0)).toBe(500);
+  });
+
+  it("says that SAS operations are not in the numbers, with every note present and nothing cut", async () => {
+    const t = await tempCase();
+    await activity(t, 1, [...by(OPS, T0, T0 + 48 * HOUR), ...by("b@example.test", T0 + 10 * HOUR)]);
+    const s = await log(t, 2, [op(T0 + HOUR, "GetBlob"), op(T0, "PutBlob", { TimeGenerated: "unknown" })]);
+    const [row] = joins(s);
+    expect(row.description).toContain(
+      "Operations signed with a SAS are not counted here; SAS reads are in the read summaries, by caller address.",
+    );
+    expect(row.description).toMatch(/\[1 operation\(s\) with no readable time are not counted\]$/);
+  });
+
+  it("says it on the row of a single listing too", async () => {
+    const t = await tempCase();
+    await keys(t, 1, T0);
+    const s = await log(t, 2, [
+      op(T0 + HOUR, "GetBlob"),
+      op(T0 + HOUR, "GetBlob", { AuthenticationType: "SAS" }),
+    ]);
+    expect(counts(joins(s)[0])).toEqual(exact(1, 0, 0));
+    expect(joins(s)[0].description).toContain("Operations signed with a SAS are not counted here");
+  });
+
+  it("keeps the three counts in the shortened text the AI reads, for the longest account name", async () => {
+    const t = await tempCase();
+    const name = "stsynbackupsarchive00001";
+    const resourceId = listing(T0).resourceId.replace(ACCOUNT, name);
+    await activity(
+      t,
+      1,
+      by(OPS, T0, T0 + 72 * HOUR).map((r) => ({ ...r, resourceId })),
+    );
+    const ops = Array.from({ length: 1500 }, (_, i) =>
+      op(T0 + 73 * HOUR + i * 20 * SEC, i % 3 ? "PutBlob" : "GetBlob", { AccountName: name }),
+    );
+    const [row] = joins(await log(t, 2, ops));
+    const text = promptDescription(row.description);
+    expect(text.length).toBeLessThan(row.description.length);
+    expect(counts({ ...row, description: text })).toEqual(counts(row));
+    expect(counts(row)).toEqual(exact(500, 1000, 0));
   });
 });

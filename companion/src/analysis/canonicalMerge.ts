@@ -12,6 +12,7 @@ import {
 import type { ForensicEvent } from "./stateTypes.js";
 import { unionLabelAddresses } from "./canonicalLabelAddresses.js";
 import { unionAgwAccess, unionAgwWaf } from "./canonicalAgwJoin.js";
+import { boundedListingTimes } from "./canonicalStorageKeyUse.js";
 
 // Merging two canonical envelopes that describe one row (#965). Two paths bring a second envelope
 // to a row: correlate.mergeGroup folds several tools' readings of one artifact into one row, and
@@ -92,12 +93,17 @@ function unionJoinBlocks(
     winner.labelAddresses && filler.labelAddresses
       ? unionLabelAddresses(winner.labelAddresses, filler.labelAddresses)
       : undefined; // #4029: a fold keeps both rows' addresses
-  if (!access && !waf && !addresses) return out;
+  const listings =
+    winner.storageKeyListings && filler.storageKeyListings
+      ? boundedListingTimes([...winner.storageKeyListings.times, ...filler.storageKeyListings.times])
+      : undefined; // #4175: two exports of one caller's key listings are all its listings
+  if (!access && !waf && !addresses && !listings) return out;
   return {
     ...out,
     ...(access ? { agwAccess: access } : {}),
     ...(waf ? { agwWaf: waf } : {}),
     ...(addresses ? { labelAddresses: addresses } : {}),
+    ...(listings ? { storageKeyListings: { times: listings } } : {}),
   };
 }
 

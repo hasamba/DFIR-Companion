@@ -9,10 +9,23 @@ let seq = 0;
 const at = (hOffset: number) =>
   new Date(Date.parse("2024-05-14T12:00:00Z") + hOffset * 3_600_000).toISOString();
 
-function listing(over: { time?: number; account?: string; outcome?: string } = {}): ForensicEvent {
+function listing(
+  over: {
+    time?: number;
+    account?: string;
+    outcome?: string;
+    /** A folded row: how many records, and the hour of the last one. */
+    count?: number;
+    last?: number;
+    /** The hours of the listings, as an import since #4175 stores them. */
+    times?: number[];
+  } = {},
+): ForensicEvent {
   return {
     id: `l${++seq}`,
     timestamp: at(over.time ?? 0),
+    ...(over.last !== undefined ? { endTimestamp: at(over.last) } : {}),
+    ...(over.count !== undefined ? { count: over.count } : {}),
     description: "Azure storageAccounts/listKeys/action",
     severity: "High",
     mitreTechniques: ["T1552.001"],
@@ -23,6 +36,7 @@ function listing(over: { time?: number; account?: string; outcome?: string } = {
       cloud: {
         resource: `/subscriptions/x/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/${over.account ?? "acct1"}`,
       },
+      ...(over.times ? { storageKeyListings: { times: over.times.map((h) => Date.parse(at(h))) } } : {}),
     },
   } as unknown as ForensicEvent;
 }
@@ -162,6 +176,81 @@ describe("correlateStorageKeyToRead", () => {
     const join = out.find((e) => e.description.includes("Storage key listed"))!;
     expect(join.description).toContain("8 account-key-authenticated read(s), 7 write(s) and 0 delete(s)");
     expect(join.description).toContain("counted from the kept rows of an earlier import");
+  });
+
+  // #4175: a row folded before the listing times were stored knows its first and last one only.
+  it("covers the last listing of an old folded row and says the others are not known", () => {
+    const out = correlateStorageKeyToRead([listing({ time: 0, last: 72, count: 3 }), use([[73, 2, 0, 0]])]);
+    const join = out.find((e) => e.description.includes("Storage key listed"))!;
+    expect(join.description).toContain("2 account-key read(s)");
+    expect(join.description).toContain("only the first and the last listing time are known");
+  });
+
+  it("does not say so of a row that stores its times, or of one call's records", () => {
+    const stored = listing({ time: 0, last: 72, count: 3, times: [0, 30, 72] });
+    const oneCall = listing({ time: 0, last: 0.001, count: 3 });
+    for (const l of [stored, oneCall]) {
+      const out = correlateStorageKeyToRead([l, use([[1, 2, 0, 0]])]);
+      const join = out.find((e) => e.description.includes("Storage key listed"))!;
+      expect(join.description).not.toContain("listing time are known");
+    }
+  });
+
+  it("cuts nothing from the longest text: every note, a range in each number, the longest account name", () => {
+    const account = "stsynbackupsarchive00001";
+    const width = 3_600_000;
+    const start = Math.floor(Date.parse(at(0)) / width);
+    const busy = use([[1, 0, 0, 0]]);
+    busy.canonical!.storageKeyUse = {
+      account,
+      width: width * 2,
+      buckets: Array.from({ length: 60 }, (_, i) => [Math.floor(start / 2) + i, 99_999, 99_999, 99_999]),
+      undated: 99_999,
+      from: Date.parse(at(1)),
+      to: Date.parse(at(90)),
+    };
+    const out = correlateStorageKeyToRead([
+      listing({ time: 0, last: 72, count: 3, account }),
+      listing({ time: 1, account }),
+      read({ time: 73, account }),
+      busy,
+    ]);
+    const text = out.find((e) => e.description.includes("more than once"))!.description;
+    expect(text).toMatch(/\d–\d+ account-key read/);
+    expect(text).toContain("or before the next listing on another row");
+    expect(text.match(/ \[/g)).toHaveLength(4);
+    expect(text).toMatch(/99999 operation\(s\) with no readable time are not counted\]$/);
+  });
+
+  it("counts a wide bucket that touches several windows of one row once", () => {
+    const width = 100 * 3_600_000;
+    const wide = use([[1, 0, 0, 0]]);
+    wide.canonical!.storageKeyUse = {
+      account: "acct1",
+      width,
+      buckets: [[Math.floor(Date.parse(at(0)) / width) + 1, 7, 0, 0]],
+      undated: 0,
+    };
+    const times = Array.from({ length: 6 }, (_, i) => i * 40);
+    const out = correlateStorageKeyToRead([listing({ time: 0, last: 200, count: 6, times }), wide]);
+    const join = out.find((e) => e.description.includes("Storage key listed"))!;
+    expect(join.description).toContain("0–7 account-key read(s)");
+    expect(join.count).toBe(7);
+  });
+
+  it("gives two callers whose first listings share one time a row each", () => {
+    const out = correlateStorageKeyToRead([
+      listing({ time: 0, last: 100, count: 2, times: [0, 100] }),
+      listing({ time: 0, last: 50, count: 2, times: [0, 50] }),
+      use([
+        [51, 1, 0, 0],
+        [101, 0, 1, 0],
+      ]),
+    ]);
+    const joins = out.filter((e) => e.description.includes("Storage key listed"));
+    expect(joins).toHaveLength(2);
+    expect(new Set(joins.map((e) => e.id)).size).toBe(2);
+    expect(correlateStorageKeyToRead(out)).toHaveLength(out.length);
   });
 
   it("caps total joins and discloses the overflow", () => {
