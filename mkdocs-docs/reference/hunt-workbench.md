@@ -31,6 +31,14 @@ AND timestamp during "last 2h"
 | sort count desc
 ```
 
+Okta stores a refused request (`DENY`) as denied, not as failed. To find every Okta event that did not
+succeed, ask for both. An Okta row from an import made before outcomes were stored has none: undo that
+import and import the file again, or use a new case.
+
+```text
+event.source=Okta AND (event.outcome=failed OR event.outcome=denied)
+```
+
 High or Critical activity on either of two hosts:
 
 ```text

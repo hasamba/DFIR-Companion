@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { parseOktaSystemLog } from "../../src/analysis/oktaImport.js";
+import { canonicalConformanceIssues } from "../../src/analysis/canonicalEvent.js";
+import { stampLabelAddresses } from "../../src/analysis/labelAddressStamp.js";
+import { parseOktaSystemLog, parseOktaSystemLogGated } from "../../src/analysis/oktaImport.js";
+import { huntRows } from "../helpers/huntRows.js";
+import { fakeLedger } from "../helpers/logLedgerFixtures.js";
 
 function evt(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -147,5 +151,117 @@ describe("parseOktaSystemLog", () => {
     );
     expect(r.events).toHaveLength(1);
     expect(r.events[0].severity).toBe("High");
+  });
+});
+
+describe("the stored outcome of an Okta row (#4178)", () => {
+  const one = (over: Record<string, unknown>) => parseOktaSystemLog(JSON.stringify([evt(over)])).events[0];
+
+  const RESULTS: [string | undefined, string | undefined][] = [
+    ["SUCCESS", "success"],
+    ["ALLOW", "success"],
+    ["FAILURE", "failure"],
+    ["DENY", "denied"],
+    ["UNKNOWN", "unknown"],
+    ["SKIPPED", undefined],
+    ["CHALLENGE", undefined],
+    ["PARTIAL_FAILURE", undefined],
+    ["constructor", undefined],
+    [undefined, undefined],
+  ];
+
+  it.each(RESULTS)("result %s is stored as %s, with and without a client address", (result, stored) => {
+    const outcome = result === undefined ? undefined : { result };
+    for (const client of [{ ipAddress: "203.0.113.10" }, undefined]) {
+      const row = one({ outcome, client });
+      expect(row.canonical?.event).toEqual({
+        category: "cloud",
+        type: "identity-event",
+        ...(stored ? { outcome: stored } : {}),
+      });
+      expect(canonicalConformanceIssues(row.canonical)).toEqual([]);
+    }
+  });
+
+  it("states only the outcome, the time and the record: no actor, address, action or cloud account", () => {
+    const row = one({});
+    for (const field of ["actor", "subject", "account", "network", "cloud"])
+      expect(row.canonical).not.toHaveProperty(field);
+    expect(row.canonical?.time).toMatchObject({ observed: "2026-05-02T10:00:00.000Z" });
+    expect(row.canonical?.producer).toMatchObject({
+      importer: "okta",
+      mappingVersion: "okta-system-log-v1",
+    });
+    expect(row.canonical?.evidence.rawRecords).toEqual([
+      { source: "okta-system-log", locator: "record:0", recordId: "e1" },
+    ]);
+  });
+
+  it("keeps the outcome when the client address is stamped on the row", () => {
+    const row = stampLabelAddresses(one({ outcome: { result: "DENY" } }));
+    expect(row.canonical?.producer.importer).toBe("okta");
+    expect(row.canonical?.event.outcome).toBe("denied");
+    expect(row.canonical?.labelAddresses).toEqual([{ address: "203.0.113.10", role: "source" }]);
+    expect(row.canonical?.network).toBeUndefined();
+  });
+
+  it("leaves the text, the grade and the techniques as they were", () => {
+    const row = one({ outcome: { result: "DENY", reason: "Policy" } });
+    expect(row.description).toBe(
+      "Okta user.session.start by jdoe@example.invalid from 203.0.113.10 (Tel Aviv, Israel) [FAILED: Policy]",
+    );
+    expect(row.severity).toBe("Medium");
+    expect(row.mitreTechniques).toEqual(["T1078.004", "T1110"]);
+    const skipped = one({ outcome: { result: "SKIPPED" } });
+    expect(skipped.description).toContain("[FAILED]");
+    expect(skipped.severity).toBe("Medium");
+  });
+
+  it("cites the record's place in the upload, also after a record that is not Okta's", async () => {
+    const text = JSON.stringify([{ hello: "world" }, evt({ uuid: "e2" }), evt({ uuid: undefined })]);
+    const pointers = [
+      { source: "okta-system-log", locator: "record:1", recordId: "e2" },
+      { source: "okta-system-log", locator: "record:2" },
+    ];
+    const plain = parseOktaSystemLog(text, { aggregate: false });
+    const { ledger } = fakeLedger();
+    const gated = await parseOktaSystemLogGated(text, { aggregate: false, recordLedger: ledger });
+    for (const { events } of [plain, gated])
+      expect(events.map((e) => e.canonical?.evidence.rawRecords[0])).toEqual(pointers);
+  });
+
+  it("repeated failures fold into one row and a success stays apart", () => {
+    const { events } = parseOktaSystemLog(
+      JSON.stringify([
+        evt({ uuid: "f1", outcome: { result: "FAILURE" } }),
+        evt({ uuid: "f2", outcome: { result: "FAILURE" } }),
+        evt({ uuid: "s1" }),
+      ]),
+    );
+    expect(events.map((e) => [e.count ?? 1, e.canonical?.event.outcome]).sort()).toEqual([
+      [1, "success"],
+      [2, "failure"],
+    ]);
+  });
+
+  it("a hunt finds the failed, the refused and the successful rows", async () => {
+    const { events } = parseOktaSystemLog(
+      JSON.stringify(
+        ["SUCCESS", "FAILURE", "DENY", "SKIPPED"].map((result, i) =>
+          evt({ uuid: `h${i}`, outcome: { result, reason: `reason ${result}` } }),
+        ),
+      ),
+    );
+    expect(await huntRows(events, "event.outcome=failed")).toEqual([
+      expect.stringContaining("[FAILED: reason FAILURE]"),
+    ]);
+    expect(await huntRows(events, "event.outcome=denied")).toEqual([
+      expect.stringContaining("[FAILED: reason DENY]"),
+    ]);
+    expect(await huntRows(events, "event.outcome=success")).toHaveLength(1);
+    // The query the manual gives (hunt-workbench.md).
+    const refused = "event.source=Okta AND (event.outcome=failed OR event.outcome=denied)";
+    expect(await huntRows(events, refused)).toHaveLength(2);
+    expect(await huntRows(events, refused.replace("Okta", "Other"))).toEqual([]);
   });
 });

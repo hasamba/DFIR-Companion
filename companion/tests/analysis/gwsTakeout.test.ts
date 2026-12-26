@@ -10,6 +10,7 @@ import {
 } from "../../src/analysis/canonicalEvent.js";
 import { correlateEvents } from "../../src/analysis/correlate.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { huntRows } from "../helpers/huntRows.js";
 
 const USER = "alice@corp.example";
 const JOB = "3f9c2b1a-0000-4000-8000-0123456789ab";
@@ -326,5 +327,61 @@ describe("gwsTakeoutLifecycles — one job, three stages, joined by tenant + TAK
     expect(r.summaries).toBe(1);
     expect(r.dropped).toBe(2);
     expect(lifecycle[0].canonical?.evidence.sourceArtifactHash).toMatch(/^sha256:/);
+  });
+});
+
+describe("the stored outcome of a Takeout row (#4178)", () => {
+  const scheduled = (status?: string) =>
+    act("SCHEDULED_USER_TAKEOUT", [
+      p("USER_EMAIL", USER),
+      p("PRODUCTS_REQUESTED", "drive"),
+      ...(status ? [p("TAKEOUT_STATUS", status)] : []),
+    ]);
+  const noStatus = act("COMPLETED_USER_TAKEOUT", [p("TAKEOUT_ID", JOB), p("USER_EMAIL", USER)]);
+  const recordRow = (rec: Record<string, unknown>) => imported([rec]).events[0];
+
+  it.each([
+    ["a FAILED completion", completed("FAILED"), "failure"],
+    ["a CANCELED completion", completed("CANCELED"), "failure"],
+    ["a COMPLETED completion", completed(), "success"],
+    ["a completion still IN_PROGRESS", completed("IN_PROGRESS"), undefined],
+    ["a completion with an undocumented status", completed("PAUSED"), undefined],
+    ["a completion without a status", noStatus, undefined],
+    ["a started record", started(), "success"],
+    ["a downloaded record", downloaded(), "success"],
+    ["a scheduled record", scheduled(), "success"],
+    ["a scheduled record still IN_PROGRESS", scheduled("IN_PROGRESS"), "success"],
+    ["a FAILED scheduled record", scheduled("FAILED"), "failure"],
+  ])("%s", (_name, rec, outcome) => {
+    const row = recordRow(rec);
+    expect(row.description).toContain("Google Workspace takeout:");
+    expect(row.canonical?.event.outcome).toBe(outcome);
+    expect(canonicalConformanceIssues(row.canonical)).toEqual([]);
+  });
+
+  it.each([
+    ["requested only", [started()], undefined],
+    ["prepared", [started(), completed()], "success"],
+    ["failed", [started(), completed("FAILED")], "failure"],
+    ["canceled", [started(), completed("CANCELED")], "failure"],
+    ["still in progress", [started(), completed("IN_PROGRESS")], undefined],
+    ["completed without a status", [started(), noStatus], undefined],
+    ["downloaded", [started(), completed(), downloaded()], "success"],
+    ["downloaded with no completion", [started(), downloaded()], "success"],
+    ["downloaded after a failed completion", [completed("FAILED"), downloaded()], "success"],
+  ])("the job summary: %s", (_name, recs, outcome) => {
+    const [row] = rows(recs);
+    expect(row.canonical?.event.outcome).toBe(outcome);
+    expect(canonicalConformanceIssues(row.canonical)).toEqual([]);
+  });
+
+  it("a hunt for failed events finds the failed job, a hunt for successes does not", async () => {
+    const { events } = imported([started(), completed("FAILED")]);
+    const failed = await huntRows(events, "event.outcome=failed");
+    expect(failed).toHaveLength(2);
+    expect(failed.every((d) => d.includes("status FAILED"))).toBe(true);
+    const succeeded = await huntRows(events, "event.outcome=success");
+    expect(succeeded).toHaveLength(1);
+    expect(succeeded[0]).toContain("Takeout requested");
   });
 });

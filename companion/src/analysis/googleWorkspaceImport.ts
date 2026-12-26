@@ -5,7 +5,7 @@ import type { CloudCoverageDraft } from "./cloudCoverage.js";
 import { renderAwsDescription } from "./awsDescription.js";
 import { decodeGwsToken, readGwsParams, type GwsTokenReading } from "./gwsOAuth.js";
 import { decodeGwsDrive, renderDriveDescription, type GwsDriveReading } from "./gwsDrive.js";
-import { decodeGwsTakeout, type GwsTakeoutReading } from "./gwsTakeout.js";
+import { decodeGwsTakeout, gwsTakeoutOutcome, type GwsTakeoutReading } from "./gwsTakeout.js";
 import {
   addIoc,
   oneLine,
@@ -459,8 +459,8 @@ function gwsEnvelope(
   extra: Record<string, unknown>,
   extraFields: Record<string, string[]> = {},
   resource = "",
-  /** Omitted for a generic row (#2522): its record states no outcome, and a login_failure is not one. */
-  outcome: "success" | null = "success",
+  /** Null for a generic row (#2522), whose record states no outcome, and a Takeout job not finished (#4178). */
+  outcome: "success" | "failure" | null = "success",
 ): MappedEvent["canonical"] {
   const who = readActor(rec);
   const tenant = text(getPath(rec, "id.customerId"));
@@ -555,6 +555,7 @@ function takeoutEnvelope(
       ...(t.block.userEmail ? { "subject.name": ["USER_EMAIL"] } : {}),
     },
     t.jobId,
+    gwsTakeoutOutcome(t.stage, t.block.status),
   );
 }
 

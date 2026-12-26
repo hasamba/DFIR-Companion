@@ -161,6 +161,20 @@ export function decodeGwsTakeout(eventName: string, params: readonly GwsParam[])
   };
 }
 
+/**
+ * The outcome a Takeout record states, or null when it states none: a job still in progress, a
+ * completion without a status or with an undocumented one. A failed or canceled status counts on
+ * whichever event carries it (a schedule has a status too).
+ */
+export function gwsTakeoutOutcome(
+  stage: TakeoutBlock["stage"],
+  status: string | undefined,
+): "success" | "failure" | null {
+  const recorded = (status ?? "").trim().toUpperCase();
+  if (recorded === "FAILED" || recorded === "CANCELED") return "failure";
+  return stage !== "completed" || recorded === "COMPLETED" ? "success" : null;
+}
+
 // ───────────────────────────── the lifecycle ─────────────────────────────
 
 interface Cited {
@@ -281,6 +295,12 @@ function gradeOf(job: Job): Severity {
   return "Medium";
 }
 
+/** A download needs a prepared export, so it decides; a job only requested has no outcome yet. */
+function outcomeOf(job: Job): "success" | "failure" | null {
+  if (job.downloaded) return "success";
+  return job.completion ? gwsTakeoutOutcome("completed", job.completion.status) : null;
+}
+
 function summaryRow(
   job: Job,
   grade: Severity,
@@ -350,6 +370,7 @@ function summaryRow(
     basis: BASIS,
   };
   const observed = iso(job.first);
+  const outcome = outcomeOf(job);
   const cited = [job.requested, job.completion, job.downloaded]
     .filter((c): c is NonNullable<typeof c> => c !== null)
     .map((c) => c.locator);
@@ -361,7 +382,12 @@ function summaryRow(
     aggKey: boundedAggKey(`gws-takeout-job|${identity}`),
     sources: ["Google Workspace"],
     canonical: createCanonicalEvent({
-      event: { category: "cloud", type: "takeout-lifecycle", action: "lifecycle", outcome: "success" },
+      event: {
+        category: "cloud",
+        type: "takeout-lifecycle",
+        action: "lifecycle",
+        ...(outcome ? { outcome } : {}),
+      },
       ...(job.userEmail ? { subject: { kind: "account", name: job.userEmail } } : {}),
       cloud: {
         provider: "google-workspace",

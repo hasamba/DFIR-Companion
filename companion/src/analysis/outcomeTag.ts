@@ -47,12 +47,11 @@ const SUMMARY_TYPES: ReadonlySet<string> = new Set([
   "privilege-path",
   "service-account-join",
   "storage-key-use",
-  "takeout-lifecycle",
 ]);
 
 /**
  * These importers store "success" for every record that names no failure: an Azure "Started", the first
- * record of a long Google Cloud operation, an audit row with no result, a Takeout job with status FAILED.
+ * record of a long Google Cloud operation, an audit row with no result.
  */
 const ASSUMED_SUCCESS_IMPORTERS: ReadonlySet<string> = new Set([
   "azure-activity",
@@ -76,7 +75,8 @@ const UPLOAD_PROBE_END = / rejected, \d+ rejected script\/executable uploads fro
 const UPLOAD_PROBE_TECHNIQUE = "T1505.003";
 
 /**
- * Two importers write the result only in the text. It is read at the END of the base text, where the
+ * Two kinds of row have the result only in the text: an upload probe, and an Okta row that stores none (a
+ * skipped step, or a row imported before #4178). It is read at the END of the base text, where the
  * importer puts it, and only on that importer's rows: a name in the middle is attacker-chosen.
  */
 function writtenOutcome(e: ForensicEvent): string {

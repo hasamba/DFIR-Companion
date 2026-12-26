@@ -5,6 +5,7 @@ import { promptDescription } from "../../src/analysis/ai/promptDescription.js";
 import { createCanonicalEvent } from "../../src/analysis/canonicalEvent.js";
 import { parseAuditdLog } from "../../src/analysis/auditdImport.js";
 import { parseCloudActivity } from "../../src/analysis/cloudActivityImport.js";
+import { parseGoogleWorkspaceReport } from "../../src/analysis/googleWorkspaceParse.js";
 import { parseLoginEvent } from "../../src/analysis/loginGraph.js";
 import { parseM365Audit } from "../../src/analysis/m365Import.js";
 import { parseOktaSystemLog } from "../../src/analysis/oktaImport.js";
@@ -114,13 +115,18 @@ describe("renderOutcomeTag (#4150)", () => {
     ["credential-lineage", "success"],
     ["mailbox-chain", "success"],
     ["service-account-join", "success"],
-    ["takeout-lifecycle", "success"],
     ["oauth-lifecycle", "success"],
     ["drive-exposure", "success"],
     ["storage-key-use", "success"],
     ["privilege-path", "partial"],
   ])("gives no tag to a %s summary row, whose stored word is not a record's outcome", (type, stored) => {
     expect(renderOutcomeTag(longRow(stored, { type }))).toBe("");
+  });
+
+  it("shows a failed Takeout job, and claims no success for a completed one", () => {
+    const job = { type: "takeout-lifecycle", importer: "google-workspace" };
+    expect(renderOutcomeTag(longRow("failure", job))).toBe("<outcome:failed>");
+    expect(renderOutcomeTag(longRow("success", job))).toBe("");
   });
 
   it("gives no tag to a Defender row: its outcome is Defender's own action, not the threat's", () => {
@@ -191,19 +197,65 @@ describe("the outcome tag on rows the real importers write (#4150)", () => {
     expect(renderStructuredTags(noted)).toContain("<outcome:failed, credentials rejected>");
   });
 
-  it("a long failed Okta operation", () => {
-    const record = {
-      uuid: "e1",
-      published: "2026-05-02T10:00:00.000Z",
-      eventType: "application.user_membership.change_password",
-      actor: { type: "User", alternateId: `${"long.account.name.".repeat(5)}jdoe@example.com` },
-      target: [{ type: "AppInstance", alternateId: "Example Application ".repeat(6), displayName: "App" }],
-      client: { ipAddress: "203.0.113.10", geographicalContext: { city: "Exampletown", country: "ZZ" } },
-      outcome: { result: "FAILURE", reason: "The password does not meet the policy of this organisation" },
-    };
-    const row = asEvent(parseOktaSystemLog(JSON.stringify([record])).events[0]);
+  const longOkta = (result: string) => ({
+    uuid: "e1",
+    published: "2026-05-02T10:00:00.000Z",
+    eventType: "application.user_membership.change_password",
+    actor: { type: "User", alternateId: `${"long.account.name.".repeat(5)}jdoe@example.com` },
+    target: [{ type: "AppInstance", alternateId: "Example Application ".repeat(6), displayName: "App" }],
+    client: { ipAddress: "203.0.113.10", geographicalContext: { city: "Exampletown", country: "ZZ" } },
+    outcome: { result, reason: "The password does not meet the policy of this organisation" },
+  });
+
+  it.each([
+    ["FAILURE", "<outcome:failed>"],
+    ["DENY", "<outcome:denied>"],
+    // Nothing is stored for a skipped step, so its text is still read.
+    ["SKIPPED", "<outcome:failed>"],
+  ])("a long Okta operation with the result %s", (result, tag) => {
+    const row = asEvent(parseOktaSystemLog(JSON.stringify([longOkta(result)])).events[0]);
     expect(row.description.length).toBeGreaterThan(240);
-    expect(renderStructuredTags(row)).toContain("<outcome:failed>");
+    expect(renderStructuredTags(row)).toContain(tag);
+  });
+
+  it("a stored Okta row of an older import, which has no outcome, is still read from its text", () => {
+    const row = asEvent(parseOktaSystemLog(JSON.stringify([longOkta("FAILURE")])).events[0]);
+    expect(renderStructuredTags({ ...row, canonical: canonical(undefined) })).toContain("<outcome:failed>");
+  });
+
+  it("a failed Takeout job: its record row and its summary row", () => {
+    const takeout = (name: string, time: string, status?: string) => ({
+      kind: "admin#reports#activity",
+      id: { time, uniqueQualifier: time, applicationName: "takeout", customerId: "C0test" },
+      actor: { email: "alice.example@corp.example.com", profileId: "100" },
+      ipAddress: "203.0.113.9",
+      events: [
+        {
+          type: "USER_TAKEOUT",
+          name,
+          parameters: [
+            { name: "TAKEOUT_ID", value: "00000000-0000-4000-8000-000000000001" },
+            { name: "USER_EMAIL", value: "alice.example@corp.example.com" },
+            { name: "INITIATED_BY", value: "alice.example@corp.example.com" },
+            { name: "PRODUCTS_REQUESTED", value: "mail, drive, calendar, contacts" },
+            { name: "TAKEOUT_DESTINATION", value: "EMAIL" },
+            ...(status ? [{ name: "TAKEOUT_STATUS", value: status }] : []),
+          ],
+        },
+      ],
+    });
+    const tagsOf = (status: string) =>
+      parseGoogleWorkspaceReport(
+        JSON.stringify([
+          takeout("STARTED_USER_TAKEOUT", "2026-05-02T10:00:00.000Z"),
+          takeout("COMPLETED_USER_TAKEOUT", "2026-05-02T10:42:00.000Z", status),
+        ]),
+        { aggregate: false },
+      )
+        .events.filter((e) => e.description.includes(`status ${status}`))
+        .map((e) => renderOutcomeTag(asEvent(e)));
+    expect(tagsOf("FAILED")).toEqual(["<outcome:failed>", "<outcome:failed>"]);
+    expect(tagsOf("COMPLETED")).toEqual(["", ""]);
   });
 
   it("a burst of rejected script uploads", () => {
