@@ -5,6 +5,7 @@ import { compileText } from "../../src/analysis/taggerStore.js";
 import { runTagger, applyToForensicEvent } from "../../src/analysis/tagger.js";
 import { parseSiemExport } from "../../src/analysis/siemImport.js";
 import { parseShellHistoryFile } from "../../src/analysis/bashHistoryImport.js";
+import { parseOsqueryLog } from "../../src/analysis/osqueryImport.js";
 import { parseVelociraptorJson } from "../../src/analysis/velociraptorImport.js";
 import { parseHayabusaTimeline } from "../../src/analysis/hayabusaImport.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
@@ -239,5 +240,75 @@ describe("bundled data/tags.yaml — web scanners in a collected shell history (
   it("does not read rows of other artifacts", () => {
     const row = { Line: "sqlmap -u http://203.0.113.5", OSPath: "/srv/notes.txt", _Source: "Custom.Lines" };
     expect(apply(parseVelociraptorJson(JSON.stringify([row])).events[0]).ruleIds).not.toContain(BASE);
+  });
+});
+
+// #4242: the same command in a shell history row of an osquery result log.
+describe("bundled data/tags.yaml — web scanners in osquery shell history rows (#4242)", () => {
+  const osquery = (columns: object): Tagged =>
+    apply(
+      parseOsqueryLog(
+        JSON.stringify({
+          name: "pack/example/typed",
+          hostIdentifier: "web-1",
+          unixTime: 1722513600,
+          action: "added",
+          columns,
+        }),
+      ).events[0],
+    );
+  const typed = (command: string): Tagged =>
+    osquery({ uid: "1000", time: "0", command, history_file: "/root/.bash_history" });
+
+  it.each([
+    "sqlmap -u http://203.0.113.5/?id=1 --batch",
+    "sudo python3 /opt/sqlmap/sqlmap.py -r req.txt",
+    "python3 dirsearch.py -u http://203.0.113.5",
+    "./xray_linux_amd64 webscan --url http://203.0.113.5",
+    "xray ws",
+  ])("grades a scan like the imported file: %s", (cmd) => {
+    const r = typed(cmd);
+    expect(r.ruleIds).toContain(BASE);
+    expect(r.ruleIds).not.toContain(EXPLOIT);
+    expect(r.severity).toBe("Medium");
+    expect(bash(cmd).severity).toBe("Medium");
+    expect(r.mitre).toContain("T1595.002");
+  });
+
+  it.each([
+    "sqlmap -u http://203.0.113.5/?id=1 --os-shell",
+    "python3 vulmap.py -u http://203.0.113.5 -m exp",
+    "sqlmap -u http://203.0.113.5 --file-write=a.php",
+  ])("grades an exploit mode High, also at the end of the command: %s", (cmd) => {
+    const r = typed(cmd);
+    expect(r.ruleIds).toContain(EXPLOIT);
+    expect(r.severity).toBe("High");
+    expect(r.mitre).toEqual(expect.arrayContaining(["T1595.002", "T1190"]));
+  });
+
+  it.each([
+    "cd /opt/sqlmap",
+    "vim vulmap.py",
+    "git clone https://github.com/sqlmapproject/sqlmap.git",
+    "pip install sqlmap",
+    "ls ~/xray",
+  ])("does not match: %s", (cmd) => {
+    const r = typed(cmd);
+    expect(r.ruleIds).not.toContain(BASE);
+    expect(r.ruleIds).not.toContain(EXPLOIT);
+  });
+
+  it("does not read process, crontab and container rows", () => {
+    const command = "sqlmap -u http://203.0.113.5 --os-shell";
+    const others = [
+      { pid: "4410", path: "/usr/bin/python3", cmdline: command },
+      { minute: "5", hour: "*", command, path: "/etc/cron.d/example" },
+      { id: "0123456789ab", name: "/app1", image: "example/app:1", command, state: "running" },
+    ];
+    for (const columns of others) {
+      const r = osquery(columns);
+      expect(r.ruleIds).not.toContain(BASE);
+      expect(r.ruleIds).not.toContain(EXPLOIT);
+    }
   });
 });

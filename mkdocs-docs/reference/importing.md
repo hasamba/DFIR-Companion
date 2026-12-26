@@ -301,6 +301,11 @@ import adds only the records the case does not already have, and its import resu
   mark, and the row's details show the full command. The command of the shell history, crontab and container
   tables is shown, compared and graded like the command of the other tables. For a log imported before this
   release, use a new case.
+- **osquery shell history rows stand at the time the command was typed**, when the shell kept that time. Rows
+  without it, and rows that say a line was removed from the history, stand at the time of the query. These rows
+  get the grade the same line gets from a shell history file, so a read of `/etc/shadow` is **High**. Commands in
+  process, crontab and container rows do not get this extra grading, because it would also raise the system's
+  own jobs. For a log imported before this release, use a new case.
 - **Two long shell history commands that differ only near the end are two rows**, each with its own grade. A row
   longer than 600 characters ends in a short mark, and the row's details show the full command. If a history file
   with such commands was imported before this release, use a new case.

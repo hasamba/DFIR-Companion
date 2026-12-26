@@ -78,7 +78,7 @@ export function looksLikeBashHistory(filename: string, text: string): boolean {
 }
 
 // Convert a bash/zsh epoch (seconds, or 13-digit milliseconds) to ISO "…Z"; "" if invalid.
-function epochToIso(epoch: string): string {
+export function epochToIso(epoch: string): string {
   const n = Number(epoch);
   if (!Number.isFinite(n) || n <= 0) return "";
   const ms = n >= 1e12 ? n : n * 1000;
@@ -339,7 +339,7 @@ export function parseShellHistoryFile(text: string, opts: BashHistoryImportOptio
 
   const maxIocs = opts.maxIocs ?? 5000;
   const represented = events.reduce((n, ev) => n + (ev.count ?? 1), 0);
-  // A plain bash history stores no time: the row is kept and mergeDelta dates it at import.
+  // A plain bash history stores no time: the row is kept and stays without one.
   opts.debug?.observed("no_timestamp", entries.filter((e) => !e.timestamp).length);
   recordMappedAggregation(opts.debug, mapped, opts.minSeverity, { groups, kept: events.length });
 

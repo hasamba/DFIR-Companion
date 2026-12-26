@@ -806,7 +806,9 @@ web_sensitive_file_served:
 # word and a radiology product name, so it matches only with a scan subcommand (webscan/ws/
 # servicescan/ss), with at most two option pairs before it. Bash rows carry the command only in
 # `description`, so that side is anchored on the "Shell command" prefix, or on the name of the
-# Velociraptor BashHistory artifact when the history was collected with it (#4229).
+# Velociraptor BashHistory artifact when the history was collected with it (#4229). An osquery shell
+# history row shows `command=` directly after the dash; a crontab row shows its path first, a container
+# row its name and a process row `cmdline=`, so those are not read (#4242). The next column follows a comma.
 web_scanner_tool:
   description: Web vulnerability scanner run (sqlmap, dirsearch, xray webscan/servicescan, vulmap, WebLogicScan)
   any:
@@ -814,6 +816,8 @@ web_scanner_tool:
     - { field: commandLine, regex: '(?:^|[\s"\\/])xray(?:_[a-z0-9_]+)?(?:\.exe)?"? (?:-{1,2}[a-z-]+[ =][^ ]+ ){0,2}(?:webscan|ws|servicescan|ss)(?= |$)', flags: 'i' }
     - { field: description, regex: '^(?:Shell command|Velociraptor \[[^\]\n]*BashHistory\])[^:\n]*:[^\n]*?(?:^|[\s"\\/])(?:sqlmap|dirsearch|vulmap|weblogicscan)(?:\.py|\.exe)?"?\s+(?:-|\d|https?:)', flags: 'i' }
     - { field: description, regex: '^(?:Shell command|Velociraptor \[[^\]\n]*BashHistory\])[^:\n]*:[^\n]*?(?:^|[\s"\\/])xray(?:_[a-z0-9_]+)?(?:\.exe)?"? (?:-{1,2}[a-z-]+[ =][^ ]+ ){0,2}(?:webscan|ws|servicescan|ss)(?= |$)', flags: 'i' }
+    - { field: description, regex: '^osquery [^\n]{1,300}? \[[a-z]+\] — command=(?:[^\n]*?[\s"\\/])?(?:sqlmap|dirsearch|vulmap|weblogicscan)(?:\.py|\.exe)?"?\s+(?:-|\d|https?:)', flags: 'i' }
+    - { field: description, regex: '^osquery [^\n]{1,300}? \[[a-z]+\] — command=(?:[^\n]*?[\s"\\/])?xray(?:_[a-z0-9_]+)?(?:\.exe)?"? (?:-{1,2}[a-z-]+[ =][^ ]+ ){0,2}(?:webscan|ws|servicescan|ss)(?=[ ,]|$)', flags: 'i' }
   none:
     - { field: commandLine, regex: '\b(?:pip[\d.]*|apt(?:-get)?|yum|dnf|brew|choco|winget|git)(?:\.exe)?\s+(?:install|download|clone|show|search)\b', flags: 'i' }
     - { field: description, regex: '\b(?:pip[\d.]*|apt(?:-get)?|yum|dnf|brew|choco|winget|git)(?:\.exe)?\s+(?:install|download|clone|show|search)\b', flags: 'i' }
@@ -827,6 +831,7 @@ web_scanner_exploit_mode:
   any:
     - { field: commandLine, regex: '(?:^|[\s"\\/])(?:sqlmap|dirsearch|vulmap|weblogicscan)(?:\.py|\.exe)?"?\s+(?:-|\d|https?:)[^\n]*?\s(?:--os-(?:shell|pwn|cmd|smbrelay|bof)|--file-write|--sql-shell|-m\s+exp|--mode[\s=]exp)(?=[\s=]|$)', flags: 'i' }
     - { field: description, regex: '^(?:Shell command|Velociraptor \[[^\]\n]*BashHistory\])[^:\n]*:[^\n]*?(?:^|[\s"\\/])(?:sqlmap|dirsearch|vulmap|weblogicscan)(?:\.py|\.exe)?"?\s+(?:-|\d|https?:)[^\n]*?\s(?:--os-(?:shell|pwn|cmd|smbrelay|bof)|--file-write|--sql-shell|-m\s+exp|--mode[\s=]exp)(?=[\s=]|$)', flags: 'i' }
+    - { field: description, regex: '^osquery [^\n]{1,300}? \[[a-z]+\] — command=(?:[^\n]*?[\s"\\/])?(?:sqlmap|dirsearch|vulmap|weblogicscan)(?:\.py|\.exe)?"?\s+(?:-|\d|https?:)[^\n]*?\s(?:--os-(?:shell|pwn|cmd|smbrelay|bof)|--file-write|--sql-shell|-m\s+exp|--mode[\s=]exp)(?=[\s=,]|$)', flags: 'i' }
   tags: ['web-scanner', 'exploitation']
   mitre: ['T1595.002', 'T1190']
   severity: High

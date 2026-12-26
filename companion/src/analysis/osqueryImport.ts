@@ -11,10 +11,12 @@
 // auditd raw-telemetry importers) with a CONSERVATIVE bump only when a row's command line matches
 // the shared tradecraft grader (process_events / process rows carry `cmdline`). Each row's structured
 // columns become IOCs (path/hash → file/hash, remote address → ip, cmdline → scraped indicators) and
-// the query's own `unixTime` is the event time. Tagged osquery.
+// the query's own `unixTime` is the event time. A shell history row is a line somebody typed: it is
+// graded like a history file and uses its own time when the shell kept one (#4242). Tagged osquery.
 
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { foldRunNumbers } from "./auditCommandRules.js";
+import { epochToIso, shellHistoryGrade } from "./bashHistoryImport.js";
 import type { LabelAddress } from "./canonicalLabelAddresses.js";
 import type { Severity } from "./stateTypes.js";
 import {
@@ -130,6 +132,23 @@ function foldColumn(key: string, value: string): string {
   return RUN_NUMBER_KEYS.has(key) ? foldRunNumbers(value) : value;
 }
 
+// A shell history row's `time`: an epoch, or 0 when the shell kept none.
+const TYPED_TIME_RE = /^(?:0|\d{9,13})$/;
+
+/** True for a row whose `command` was typed. The columns decide: the operator chooses the query name. */
+function isTypedLine(cols: Row): boolean {
+  if (firstCol(cols, CMD_KEYS) || !firstCol(cols, ["command"])) return false;
+  return firstCol(cols, ["history_file"]) !== "" || TYPED_TIME_RE.test(firstCol(cols, ["time"]));
+}
+
+/** When the line was typed, else the query time. A removed row says when the line left the file. */
+function typedTime(cols: Row, action: string, queryTime: string): string {
+  const time = firstCol(cols, ["time"]);
+  if (action === "removed" || time === "0" || !TYPED_TIME_RE.test(time)) return queryTime;
+  const own = epochToIso(time);
+  return !own || Date.parse(own) > Date.parse(queryTime) ? queryTime : own;
+}
+
 // Map ONE result row (a `columns` object or one element of a `snapshot`) to a forensic event.
 function mapRow(
   name: string,
@@ -145,6 +164,7 @@ function mapRow(
   // its first word (`cd`, `NAME=value`) is not a program.
   const cmd = recorded || firstCol(cols, ["command"]);
   const image = path || baseName(recorded.split(/\s+/)[0] || "");
+  const typed = isTypedLine(cols);
 
   let severity: Severity = "Info";
   const mitre: string[] = [];
@@ -161,6 +181,12 @@ function mapRow(
       for (const t of tc.mitre) if (!mitre.includes(t)) mitre.push(t);
     }
     for (const t of reconTechniques(image, cmd)) if (!mitre.includes(t)) mitre.push(t);
+    // Typed lines only: on process, crontab and container rows these rules raise the system's own jobs.
+    if (typed) {
+      const grade = shellHistoryGrade(cmd);
+      severity = worst(severity, grade.severity);
+      for (const t of grade.mitre) if (!mitre.includes(t)) mitre.push(t);
+    }
     textIocs(cmd, sink);
   }
 
@@ -206,7 +232,7 @@ function mapRow(
   description = description.slice(0, 600);
 
   return {
-    timestamp: ts,
+    timestamp: typed ? typedTime(cols, action, ts) : ts,
     description,
     severity,
     mitre,
