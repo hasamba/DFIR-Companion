@@ -4,6 +4,7 @@ import { applySeverityFloor } from "../severityFloor.js";
 import type { InvestigationState, Severity } from "../stateTypes.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import type { SiemParseResult } from "../siemImport.js";
+import { stampLabelAddresses } from "../labelAddressStamp.js";
 import { FORTIGATE_SOURCE, parseFortigateLogProgress } from "../fortigateImport.js";
 import { PANOS_SOURCE, parsePanosLogProgress } from "../panosImport.js";
 import type { FirewallImportOptions } from "../firewallVpn.js";
@@ -73,11 +74,13 @@ export async function importFirewall(
     findings: [],
     iocs: parsed.iocs.map((c, i) => ({ id: `${opts.idPrefix}i${i + 1}`, type: c.type, value: c.value })),
     mitreTechniques: [],
-    forensicEvents: parsed.events.map((e, i) => ({
-      ...e,
-      id: `${opts.idPrefix}e${i + 1}`,
-      sources: e.sources?.length ? e.sources : [vendor.source],
-    })),
+    forensicEvents: parsed.events.map((e, i) =>
+      stampLabelAddresses({
+        ...e,
+        id: `${opts.idPrefix}e${i + 1}`,
+        sources: e.sources?.length ? e.sources : [vendor.source],
+      }),
+    ),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:

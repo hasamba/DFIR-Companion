@@ -191,4 +191,56 @@ describe("Azure role assignment rows", () => {
     expect(d?.message).not.toContain("[fake]");
     expect(d?.message).not.toContain("‮");
   });
+
+  describe("the Log Analytics shape, where Properties is JSON text", () => {
+    const la = (properties: unknown, over: object = {}) => ({
+      TimeGenerated: "2026-11-01T10:00:00Z",
+      OperationNameValue: OP.toUpperCase(),
+      ActivityStatusValue: "Start",
+      Caller: "admin@example.com",
+      CallerIpAddress: "203.0.113.249",
+      ResourceId: "",
+      ResourceGroup: "rg-example",
+      _ResourceId: `/subscriptions/${SUB}/providers/microsoft.authorization/roleassignments/${ASSIGN}`,
+      Properties: properties,
+      ...over,
+    });
+
+    it("reads the role, the status and the assignment id", () => {
+      const d = decodeAzureRoleAssignment(
+        OP,
+        la(JSON.stringify({ requestbody: body(), statusCode: "Created" })),
+      );
+      expect(d?.titleSuffix).toBe(`: User Access Administrator → ${PRINCIPAL} at subscription ${SUB}`);
+      expect(d?.message).toContain("HTTP status: Created");
+      expect(d?.grant?.assignmentId).toBe(ASSIGN);
+    });
+
+    it("takes the grant's id from the resource, also when ResourceId names only the group", () => {
+      const other = JSON.stringify({ ...JSON.parse(body()), id: "another-id" });
+      const over = { ResourceId: `/subscriptions/${SUB}/resourceGroups/rg-example` };
+      const d = decodeAzureRoleAssignment(OP, la(JSON.stringify({ requestbody: other }), over));
+      expect(d?.grant?.assignmentId).toBe(ASSIGN);
+    });
+
+    it("two grants in one resource group stay two rows, and so do two removals", () => {
+      const second = {
+        _ResourceId: `/subscriptions/${SUB}/providers/microsoft.authorization/roleassignments/second`,
+      };
+      for (const over of [{}, { OperationNameValue: OP.replace("write", "delete") }])
+        expect(parse([la("{}", over), la("{}", { ...second, ...over })])).toHaveLength(2);
+    });
+
+    it.each([
+      ["cut", '{"requestbody":"{'],
+      ["oversized", JSON.stringify({ requestbody: body(), pad: "x".repeat(200_000) })],
+      ["a list", "[1]"],
+      ["null", "null"],
+      ["empty", ""],
+    ])("%s text never throws and names no role", (_name, properties) => {
+      const [e] = parse([la(properties)]);
+      expect(e.severity).toBe("High");
+      expect(e.description).not.toContain("→");
+    });
+  });
 });

@@ -1,7 +1,6 @@
 import type { Severity } from "./stateTypes.js";
 import {
   extractRecords,
-  aggregateEvents,
   addIoc,
   oneLine,
   isObject,
@@ -15,10 +14,12 @@ import {
   type SiemIoc,
   type SiemParseResult,
 } from "./siemImport.js";
-import { capEvents } from "./eventAggregate.js";
+import { capEvents, createEventAggregator } from "./eventAggregate.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import { stampSourceArtifactHash } from "./canonicalArtifactHash.js";
 import { parseEvtxXml } from "./evtxXmlImport.js";
 import { parseAuditdLog } from "./auditdImport.js";
+import { withCallerRows } from "./signInCallerRows.js";
 import { mapSyslogLine } from "./syslogImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { byteCounter, flowTransfer, type TransferVolume } from "./transferVolume.js";
@@ -55,7 +56,7 @@ const DESCRIPTION_CAP = 600;
 const HOST_KEYS = ["HostName", "Computer"] as const;
 const TIME_KEYS = ["TimeGenerated", "EventTime"] as const;
 const AUDIT_RECORD_RE =
-  /^type=(?:AUOMS_\w+|SYSCALL|EXECVE|PROCTITLE|PATH|CWD|USER_\w+|CRED_\w+|LOGIN)\s+(?:msg=)?audit\(/;
+  /^type=(?:AUOMS_\w+|SYSCALL|EXECVE|PROCTITLE|PATH|CWD|SOCKADDR|USER_\w+|CRED_\w+|LOGIN)\s+(?:msg=)?audit\(/;
 const SYSMON_XML_RE = /^\s*<Event[\s>]/;
 // Sentinel strips the `;` from the entities inside SyslogMessage (`&lt unknown process&gt `). Put
 // it back so the XML parser decodes the entity instead of printing it.
@@ -325,15 +326,18 @@ export function parseSentinelLinux(input: string, opts: SentinelLinuxImportOptio
   }
   for (const row of b.vmRows) mapped.push(mapVmConnection(row, sink));
   const capN = opts.maxEvents ?? maxEventsDefault();
-  const agg = aggregateEvents(mapped, {
-    aggregate: opts.aggregate,
-    minSeverity: opts.minSeverity,
-    maxEvents: capN,
-  });
+  const rows = withCallerRows(
+    createEventAggregator({ aggregate: opts.aggregate, minSeverity: opts.minSeverity, maxEvents: capN }),
+    { aggregate: opts.aggregate },
+  );
+  for (const m of mapped) rows.add(m);
+  const agg = rows.finish();
 
   const host = dominantHost(b.hosts);
   // Each part was capped alone; re-cap the merged list so the result honours maxEvents (#2108).
-  const events = finalize(capEvents([...parts.flatMap((p) => p.events), ...agg.events], capN), host);
+  const merged = finalize(capEvents([...parts.flatMap((p) => p.events), ...agg.events], capN), host);
+  // The parts hashed the text rebuilt for them, which is no file in the case: name the export (#4228).
+  const events = stampSourceArtifactHash(merged, input);
   // The parts recorded their own cuts; this is what the merged list and the VMConnection rows lost.
   const offered = parts.reduce((n, p) => n + p.events.length, agg.groups);
   opts.debug?.omitted("over_event_cap", offered - events.length);

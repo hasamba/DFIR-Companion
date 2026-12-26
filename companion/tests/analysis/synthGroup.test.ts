@@ -3,6 +3,7 @@ import {
   groupDetections,
   collapseForPrompt,
   renderGroupSuffix,
+  renderFoldSuffix,
   groupEnvOptions,
   groupingEnabled,
   detectionRuleHead,
@@ -215,6 +216,40 @@ describe("detectionRuleHead", () => {
     expect(detectionRuleHead("A file was written [somewhere]")).toBeNull(); // bracket but no ": "
     expect(detectionRuleHead("")).toBeNull();
   });
+
+  // The note's own bracket and colon must not make a plain Sysmon row read as a detection: its head
+  // "Sysmon Process create (EID 1)" would put different commands into one burst.
+  it("does not read a joined row's rule note as a detection format (#4196)", () => {
+    const note = "[also matched rule: HackTool - Invented Dumper]";
+    expect(
+      detectionRuleHead(`Sysmon Process create (EID 1) - CommandLine=invented.exe -run one ${note}`),
+    ).toBeNull();
+    expect(detectionRuleHead(`Velociraptor [Windows.Sigma.Base] Sigma: Invented Rule ${note}`)).toBe(
+      "Velociraptor [Windows.Sigma.Base] Sigma: Invented Rule",
+    );
+  });
+});
+
+// #4249: a Chainsaw title keeps its own " - ", so the head must not end inside the rule name.
+describe("detectionRuleHead on Chainsaw rows collected by Velociraptor (#4249)", () => {
+  const head = (rule: string, windows = "Sysmon Process created (EID 1)") =>
+    detectionRuleHead(
+      `[Windows.EventLogs.Chainsaw] Chainsaw/Sigma: ${rule} - ${windows} - CommandLine=x.exe - y (EID 5) @ WS01`,
+    );
+
+  it("gives two rules of one family two heads", () => {
+    expect(head("HackTool - Invented Dumper")).toBe(
+      "[Windows.EventLogs.Chainsaw] Chainsaw/Sigma: HackTool - Invented Dumper",
+    );
+    expect(head("HackTool - Invented Loader")).not.toBe(head("HackTool - Invented Dumper"));
+  });
+
+  it("reads a Defender row, and a name without a dash, as before", () => {
+    expect(head("Antivirus - Invented", "Defender: threat found (EID 1116, Microsoft Defender)")).toBe(
+      "[Windows.EventLogs.Chainsaw] Chainsaw/Sigma: Antivirus - Invented",
+    );
+    expect(head("Invented Rule")).toBe("[Windows.EventLogs.Chainsaw] Chainsaw/Sigma: Invented Rule");
+  });
 });
 
 describe("rule-identity grouping", () => {
@@ -383,5 +418,72 @@ describe("renderGroupSuffix — members with distinct command lines (#1501)", ()
     const s = renderGroupSuffix(g);
     expect(s).toContain("4× identical detection");
     expect(s).not.toContain("distinct command lines");
+  });
+});
+
+// #4149: a row the importer folded stands for many records; the suffix says how many and until when.
+describe("renderFoldSuffix — a row folded at import (#4149)", () => {
+  const row = (over: Partial<ForensicEvent>): ForensicEvent => ({
+    ...ev("f1", "2026-03-01T15:00:00.000Z", "High", "K8s list secrets in shop"),
+    ...over,
+  });
+
+  it("says the count and the last time", () => {
+    expect(renderFoldSuffix(row({ count: 30, endTimestamp: "2026-03-02T01:48:00.000Z" }))).toBe(
+      " ⟨30 times, last at 2026-03-02T01:48:00.000Z⟩",
+    );
+  });
+
+  it("leaves out the last time when it is absent or not later than the row's own", () => {
+    expect(renderFoldSuffix(row({ count: 30 }))).toBe(" ⟨30 times⟩");
+    expect(renderFoldSuffix(row({ count: 3, endTimestamp: "2026-03-01T15:00:00Z" }))).toBe(" ⟨3 times⟩");
+  });
+
+  it("is empty for a row that stands for one record", () => {
+    expect(renderFoldSuffix(row({}))).toBe("");
+    expect(renderFoldSuffix(row({ count: 1, endTimestamp: "2026-03-01T16:00:00.000Z" }))).toBe("");
+  });
+});
+
+describe("a burst of folded rows (#4149)", () => {
+  const caller = (i: number, over: Partial<ForensicEvent> = {}): ForensicEvent => ({
+    ...ev(`c${i}`, `2026-03-01T15:0${i}:00.000Z`, "High", `K8s list secrets in shop from 192.0.2.${i + 1}`),
+    canonical: { labelAddresses: [{ address: `192.0.2.${i + 1}`, role: "source" }] } as never,
+    ...over,
+  });
+
+  it("counts the records and ends at the latest END time", () => {
+    const events = [0, 1, 2, 3].map((i) =>
+      ev(`r${i}`, `2026-03-01T15:0${i}:00.000Z`, "High", "K8s list secrets in shop"),
+    );
+    const folded = events.map((e, i) => ({
+      ...e,
+      count: 30,
+      endTimestamp: i === 1 ? "2026-03-01T20:48:00.000Z" : "2026-03-01T16:00:00.000Z",
+    }));
+    const { events: rows, groupById } = collapseForPrompt(folded);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ count: 120, endTimestamp: "2026-03-01T20:48:00.000Z" });
+    const g = groupById.get("r0")!;
+    expect(g.count).toBe(4);
+    const s = renderGroupSuffix(g);
+    expect(s).toContain("4× identical detection (120 records)");
+    expect(s).toContain("between 2026-03-01T15:00:00.000Z and 2026-03-01T20:48:00.000Z");
+  });
+
+  it("says how many addresses it joins, naming a few", () => {
+    const s = renderGroupSuffix(groupDetections([0, 1, 2, 3, 4].map((i) => caller(i)))[0]);
+    expect(s).toContain("from 5 addresses (192.0.2.1, 192.0.2.2, 192.0.2.3, 192.0.2.4, +1 more)");
+    expect(s).not.toContain("records)");
+  });
+
+  it("does not list one shared address, nor an address that is not a caller", () => {
+    const shared = { labelAddresses: [{ address: "192.0.2.1", role: "source" }] } as never;
+    const far = (i: number) =>
+      ({ labelAddresses: [{ address: `203.0.113.${i}`, role: "destination" }] }) as never;
+    const same = [0, 1, 2, 3].map((i) => caller(i, { canonical: shared }));
+    const dest = [0, 1, 2, 3].map((i) => caller(i, { canonical: far(i) }));
+    for (const rows of [same, dest])
+      expect(renderGroupSuffix(groupDetections(rows)[0])).not.toContain("addresses");
   });
 });

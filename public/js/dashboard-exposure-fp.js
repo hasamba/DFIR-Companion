@@ -258,6 +258,10 @@
               `<div class="fp-marker-row">` +
               `<span class="fp-marker-kind">${esc(m.kind)}</span>` +
               `<span class="fp-marker-ref">${esc(shown)}</span>` +
+              // Two rule findings can have one title: the id says which one this mark is on (#4192).
+              (m.findingId
+                ? `<span class="finding-id-cell" title="This mark covers only the finding ${escAttr(m.findingId)}">${esc(m.findingId)}</span>`
+                : "") +
               (m.reason
                 ? `<span class="fp-marker-reason">${esc(m.reason)}</span>`
                 : "") +
@@ -302,24 +306,23 @@
         .map((m) => String(m.ref).trim().toLowerCase()),
     );
   }
-  // Finding TITLES the client confirmed as a false positive — findings are marked by title, not id
-  // (see fpBtn("finding", f.title) and buildFalsePositiveMarker on the server). Hidden from the
+  // The FINDING marks: the title, plus the finding's id when the mark is on a finding a rule wrote
+  // (see fpBtn("finding", …) and buildFalsePositiveMarker on the server). Hidden from the
   // Findings panel the instant the mark succeeds, rather than waiting for the background AI
   // re-synthesis to actually drop it from state (which can take many seconds) — see
   // isFindingFalsePositive below, used where `sorted` is built.
-  function fpFindingTitleSet() {
-    return new Set(
-      fpMarkers
-        .filter((m) => m.kind === "finding")
-        .map((m) => String(m.ref).trim().toLowerCase()),
-    );
+  function fpFindingMarks() {
+    return fpMarkers
+      .filter((m) => m.kind === "finding")
+      .map((m) => ({ ref: String(m.ref).trim().toLowerCase(), findingId: m.findingId }));
   }
 
   // fpMarkers is ONE page-level global, and four views derive their hidden sets from it: the
-  // Findings panel (fpFindingTitleSet), the MITRE panel, the forensic timeline (fpEventIdSet) and
+  // Findings panel (fpFindingMarks), the MITRE panel, the forensic timeline (fpEventIdSet) and
   // the IOC panel (fpIocValueSet). It had no case ownership (#937): a slow answer for case A that
   // landed after case B loaded installed A's markers over B and repainted B through them.
-  // Findings match by two-way title substring, so that needs no exact collision.
+  // A finding the model wrote matches by partial title in both directions, so that needs no exact
+  // collision; a finding a rule wrote needs its exact title (isFindingFalsePositive).
   //
   // THE OWNER IS THE PAGE'S ACTIVE CASE, decided at every commit — the same authority render()'s
   // stale guard uses (activeCaseId, set by dashboard-case-connect.js before any loader runs). A
@@ -562,7 +565,7 @@
         const kind = mark.dataset.kind,
           ref = mark.dataset.ref,
           label = mark.dataset.label;
-        openFalsePositiveModal(kind, ref, label != null ? label : ref, []);
+        openFalsePositiveModal(kind, ref, label != null ? label : ref, [], null, mark.dataset.findingId);
         return;
       }
       const iocMerge = e.target.closest(".ioc-merge-btn");
@@ -594,12 +597,14 @@
       }
       const un = e.target.closest(".unfp-btn");
       if (un) {
-        // Parse the marker id (`<kind>:<ref>`) so the reversal can be recorded in the Investigation
-        // Log too — symmetric with the mark action (#221).
+        // What was un-marked, so the reversal can be recorded in the Investigation Log too —
+        // symmetric with the mark action (#221). Read from the mark itself: its key can end in a
+        // finding id (#4192). A mark no longer in the list is parsed from the key (`<kind>:<ref>`).
         const mid = un.dataset.id || "";
         const ci = mid.indexOf(":");
-        const unKind = ci >= 0 ? mid.slice(0, ci) : "ioc";
-        const unRef = ci >= 0 ? mid.slice(ci + 1) : mid;
+        const unMark = fpMarkers.find((m) => m.id === mid);
+        const unKind = unMark ? unMark.kind : ci >= 0 ? mid.slice(0, ci) : "ioc";
+        const unRef = unMark ? unMark.ref : ci >= 0 ? mid.slice(ci + 1) : mid;
         const live = fpLive(caseId);
         fetch(`/cases/${caseId}/false-positive/remove`, {
           method: "POST",
@@ -637,7 +642,7 @@
   window.ceAutosaveTargets = ceAutosaveTargets;
   window.ceRemoveTarget = ceRemoveTarget;
   window.fpEventIdSet = fpEventIdSet;
-  window.fpFindingTitleSet = fpFindingTitleSet;
+  window.fpFindingMarks = fpFindingMarks;
   window.fpIocValueSet = fpIocValueSet;
   window.loadCustomerExposure = loadCustomerExposure;
   window.loadFalsePositives = loadFalsePositives;

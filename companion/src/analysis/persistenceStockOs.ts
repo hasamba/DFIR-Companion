@@ -14,9 +14,9 @@
 // 2. OneDrive's per-user tasks. OneDriveStandaloneUpdater.exe is on the LOLBAS list and lives in the
 //    user profile, so the module reports IsBuiltinBinary=False and the LOLBin rule fired on the two
 //    tasks every Windows 11 profile has. Only the exact stock shape counts: root-folder task name
-//    with a domain/local account SID, the updater at its stock path, the argument paired to the task
-//    name, and a user-level principal. The caller still escalates on a bad signature or a staged
-//    path. Residual risk, accepted in #1665: the artifact carries no resolved signature for the
+//    with a domain, local or Entra (S-1-12-1-…, #4253) account SID, the updater at its stock path,
+//    the argument paired to the task name, and a user-level principal. The caller still escalates on
+//    a bad signature or a staged path. Residual risk, accepted in #1665: the artifact carries no resolved signature for the
 //    %localappdata% form and no task principal, so a binary swapped in place under the stock task is
 //    not caught here.
 
@@ -49,7 +49,7 @@ export function isMicrosoftStoreAppPath(value: string): boolean {
 }
 
 const ONEDRIVE_TASK_RE =
-  /^\\OneDrive (Reporting Task|Standalone Update Task)-S-1-5-21-\d{1,10}-\d{1,10}-\d{1,10}-\d{1,10}$/i;
+  /^\\OneDrive (Reporting Task|Standalone Update Task)-S-1-(?:5-21|12-1)(?:-\d{1,10}){4}$/i;
 
 // The updater at its stock per-user location: the unresolved %localappdata% form, or the resolved
 // profile path. The profile name allows spaces (real account names do); hasUnsafeSegment rejects

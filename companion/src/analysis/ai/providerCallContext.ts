@@ -6,7 +6,7 @@ import type { DiscoveredEntitiesStore } from "../anonDiscovered.js";
 import type { AiCostStore } from "../aiCost.js";
 import type { OcrRunner } from "../ocrRedact.js";
 import type { OperationalMetricsStore } from "../operationalMetrics.js";
-import type { PresidioClient } from "../presidio.js";
+import type { PresidioLayer } from "../presidio.js";
 import type { PresidioPendingStore } from "../presidioPending.js";
 import type { AiAuthoredTextStore } from "../aiAuthoredText.js";
 import type { SafetyStopCapture } from "./safetyStopCapture.js";
@@ -31,7 +31,7 @@ export interface ProviderCallContext {
     /** Watson's masking roster (H3). Absent → only state-derived, custom and discovered entities. */
     rawNamesStore?: RawNamesSource;
     ocrRunner?: OcrRunner;
-    presidio?: { client: PresidioClient; url: string; minScore: number };
+    presidio?: PresidioLayer;
     presidioPendingStore?: PresidioPendingStore;
     /** Text the synthesis model wrote, which the gate skips. Absent → the gate skips nothing. */
     aiAuthoredStore?: AiAuthoredTextStore;

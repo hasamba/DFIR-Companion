@@ -1,6 +1,8 @@
 // The App Gateway golden input (#3719 AC 5): the existing App Gateway fixtures plus requests a
 // bundled web-server Sigma rule would match. Parsed WITHOUT a Sigma snapshot, its output must stay
 // byte-identical to the output recorded at master 47b850562 (appGatewayGolden.json).
+// #4159 changed the fixture by hand: the `aggKey` of an attack row also holds the payload's digest.
+// Nothing else in the recorded output differs.
 // Synthetic values only: RFC 5737 addresses, example names.
 
 import { accessRow, blobRecord, diagAccessRow, diagWafRow, jsonl, wafRow } from "./appGatewayFixtures.js";

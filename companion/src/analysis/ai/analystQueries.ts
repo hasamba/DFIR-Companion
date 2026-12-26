@@ -7,7 +7,10 @@ import type { CaseFleetInventory } from "../velociraptorClientStore.js";
 import { getExplainEventPrompt, getFpSimilarityPrompt } from "./prompts/index.js";
 import type { PromotionIntent } from "../ingest/timelineImports.js";
 import { callAiJson, loadCtxAliasIndex, type AiCallContext } from "./aiContext.js";
-import { promptDescription, PROMPT_DESCRIPTION_WIDE_MAX } from "./promptDescription.js";
+import { promptRowText } from "../outcomeTag.js";
+import { renderFoldSuffix } from "../synthGroup.js";
+import { renderActionTags } from "../webRequestTag.js";
+import { plainPromptDescription, PROMPT_DESCRIPTION_WIDE_MAX } from "./promptDescription.js";
 import type { AiControlStore } from "../aiControl.js";
 import type { HuntOutcomeStore } from "../huntOutcomeStore.js";
 import type { HypothesisStore } from "../hypothesisStore.js";
@@ -121,7 +124,9 @@ export async function explainEvent(
 
   const renderEv = (e: ForensicEvent, focal = false): string =>
     `[${e.id}]${focal ? " *** FOCAL EVENT ***" : ""} ${e.timestamp || "(undated)"} [${e.severity}]` +
-    ` ${promptDescription(e.description, PROMPT_DESCRIPTION_WIDE_MAX)}` +
+    ` ${promptRowText(e, PROMPT_DESCRIPTION_WIDE_MAX)}` +
+    renderActionTags(e, plainPromptDescription(e.description, PROMPT_DESCRIPTION_WIDE_MAX)) +
+    renderFoldSuffix(e) +
     (e.asset ? ` | asset: ${e.asset}` : "") +
     (e.processName ? ` | process: ${e.processName}` : "") +
     (e.parentName ? ` | parent: ${e.parentName}` : "") +

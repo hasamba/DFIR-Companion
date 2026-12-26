@@ -134,6 +134,53 @@ describe("brute force still sees duplicate failures (#3294 AC8)", () => {
   });
 });
 
+describe("syslog sign-ins kept apart by address (#4204)", () => {
+  const fileA = [syslogFail(10, 0, 0, "203.0.113.10"), syslogFail(10, 1, 0, "198.51.100.20")];
+
+  it("the same file again adds nothing, and an overlap adds only its new address", async () => {
+    const a = fakeLedger();
+    expect((await parseSyslogProgress(fileA.join("\n"), { recordLedger: a.ledger })).events).toHaveLength(2);
+    const again = await parseSyslogProgress(fileA.join("\n"), { recordLedger: fakeLedger(a.keys()).ledger });
+    expect(again.events).toEqual([]);
+    const overlap = [...fileA, syslogFail(10, 2, 0, "203.0.113.30")].join("\n");
+    const more = await parseSyslogProgress(overlap, { recordLedger: fakeLedger(a.keys()).ledger });
+    expect(more.events.map((e) => e.labelAddresses)).toEqual([[{ address: "203.0.113.30", role: "source" }]]);
+  });
+
+  it("an overlap adds only its new account (#4223)", async () => {
+    const by = (account: string, minute: number) =>
+      syslogFail(10, minute, 0, "203.0.113.10").replace("alice", account);
+    const file = [by("ops1", 0), by("ops2", 1)];
+    const a = fakeLedger();
+    expect((await parseSyslogProgress(file.join("\n"), { recordLedger: a.ledger })).events).toHaveLength(2);
+    const parseAgain = (lines: string[]) =>
+      parseSyslogProgress(lines.join("\n"), { recordLedger: fakeLedger(a.keys()).ledger });
+    expect((await parseAgain(file)).events).toEqual([]);
+    const { events } = await parseAgain([...file, by("ops3", 2)]);
+    expect(events).toHaveLength(1);
+    expect(events[0].description).toContain("ops3");
+  });
+
+  it("the same new accounts again add nothing (#4239)", async () => {
+    const created = (name: string, minute: number) =>
+      syslogFail(10, minute).replace(/sshd.*/, `useradd 900 - - new user: name=${name}, UID=1001, GID=1001`);
+    const file = [created("ops1", 0), created("ops2", 1)].join("\n");
+    const a = fakeLedger();
+    expect((await parseSyslogProgress(file, { recordLedger: a.ledger })).events).toHaveLength(2);
+    const again = await parseSyslogProgress(file, { recordLedger: fakeLedger(a.keys()).ledger });
+    expect(again.events).toEqual([]);
+  });
+
+  it("a conflicting record stays a row of its own", async () => {
+    let n = 0;
+    const { ledger } = fakeLedger(new Set(), () => (n++ === 0 ? "conflict" : "new"));
+    const lines = [syslogFail(10, 0), syslogFail(10, 1)];
+    const r = await parseSyslogProgress(lines.join("\n"), { recordLedger: ledger });
+    expect(r.events).toHaveLength(2);
+    expect(r.events.filter((e) => e.sourceRecords?.conflict)).toHaveLength(1);
+  });
+});
+
 describe("Zeek conn: the gate inside the flow fold (#3294)", () => {
   const conns = (uids: string[], sent = 1000) => uids.map((u, i) => zeekConn(u, 1772362800 + i * 60, sent));
   const gateFor = (lines: string[], verdict: (i: number) => ConnVerdict["verdict"]) => {

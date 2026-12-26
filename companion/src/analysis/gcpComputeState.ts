@@ -5,6 +5,7 @@
 // each provider's Row/identity conventions differ.
 
 import type { Severity } from "./stateTypes.js";
+import type { GcpDelegation } from "./canonicalGcp.js";
 import type { GcpComputeFact, GcpComputeLaunch, GcpComputeOperation } from "./canonicalGcpCompute.js";
 import { breakHashRuns, showToken } from "./recordIdentity.js";
 import { getCI, isObject, str } from "./siemImport.js";
@@ -158,7 +159,15 @@ export interface Cited {
   time: number;
   locator: string;
 }
-export type Operation = Omit<GcpComputeOperation, "time"> & Timed;
+/** What the row's words need about a caller beside `by`; never stored in the row's block. */
+export interface Caller {
+  /** `by` is a principal subject: the record has no e-mail (a federated identity, #4258). */
+  bySubject?: true;
+  /** Who acts through `by`: the record's delegation chain, when it has one (#4266). */
+  delegation?: readonly GcpDelegation[];
+}
+export type Operation = Omit<GcpComputeOperation, "time"> & Timed & Caller;
+export type Launch = Omit<GcpComputeLaunch, "time"> & Timed & Caller;
 /** One open-or-closed attachment interval — `to` absent while still open. */
 export interface Attachment extends Timed {
   email: string;
@@ -179,7 +188,7 @@ export interface Instance {
   project: string;
   zone: string;
   instanceName: string;
-  launch: (Omit<GcpComputeLaunch, "time"> & Timed) | null;
+  launch: Launch | null;
   operations: EdgeBuffer<Operation>;
   attachments: Attachment[];
   attachmentsBeyond: number;

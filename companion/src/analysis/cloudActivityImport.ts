@@ -16,9 +16,15 @@
 import type { Severity } from "./stateTypes.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { azureCallOf } from "./azureCall.js";
-import { planAzureCalls } from "./azureCallFold.js";
+import { describeGrantRecords, planAzureCalls } from "./azureCallFold.js";
+import {
+  isListKeys,
+  keyListingTimes,
+  REFUSED_LISTING_NOTE,
+  REFUSED_LISTING_STATUS,
+} from "./azureStorageKeyListing.js";
 import { gcpRows } from "./gcpRow.js";
-import { show as neutral } from "./gcpIdentity.js";
+import { gcpCaller, show as neutral } from "./gcpIdentity.js";
 import { matchGcpRule } from "./gcpSeverityRules.js";
 import { gcpServiceAccountJoins, GCP_SA_JOIN_MAX } from "./gcpServiceAccountJoin.js";
 import { azureComputeLifecycles, AZURE_COMPUTE_MAX } from "./azureCompute.js";
@@ -26,6 +32,7 @@ import { azureVmssComputeLifecycles, VMSS_COMPUTE_MAX } from "./azureVmssCompute
 import { VMSS_MEMBER_RESOURCE_ID } from "./azureVmssComputeState.js";
 import { AZURE_RUN_COMMAND_RE } from "./azureComputeState.js";
 import { mapAzureDefenderAlert } from "./azureDefenderAlert.js";
+import { azureFailureReason, failedRowText } from "./azureFailureReason.js";
 import { azureFailedScript } from "./azureRunCommandScript.js";
 import { AZURE_VM_EXTENSION_WRITE_RE, extensionSource, extensionTarget } from "./azureVmExtension.js";
 import {
@@ -34,7 +41,7 @@ import {
   createAzureUploadHistory,
   type AzureUploadHistory,
 } from "./azureUploadHistory.js";
-import { keyVaultFacts, keyVaultNoveltyWords, keyVaultReadNovelty } from "./azureKeyVaultRead.js";
+import { keyVaultFacts, keyVaultFailure, keyVaultReadNovelty, keyVaultWords } from "./azureKeyVaultRead.js";
 import { gcpComputeLifecycles, GCP_COMPUTE_MAX } from "./gcpCompute.js";
 import { classifyAzureFailure, decodeAzureLogging } from "./loggingChangeCloud.js";
 import { renderLoggingDescription } from "./loggingChange.js";
@@ -122,6 +129,8 @@ const AZURE_RULES: Rule[] = [
   // azureRemoteExecutionTarget below both match against it too, so none of the three can drift.
   [AZURE_RUN_COMMAND_RE, "High", ["T1651", "T1059"]],
   [/(networksecuritygroups|securityrules).*\/write/, "Medium", ["T1562.007"]],
+  // Only turns the service on in a subscription, like any other provider's registration (#4167).
+  [/^microsoft\.keyvault\/register\/action$/, "Low", []],
   [/keyvault.*\/(accesspolicies\/write|write|action)/, "High", ["T1552"]],
   [/storageaccounts\/listkeys\/action/, "High", ["T1552.001"]],
   [/diagnosticsettings\/(delete|write)/, "High", ["T1562.008"]],
@@ -143,10 +152,6 @@ function isObjectRead(action: string): boolean {
 }
 
 /** A storage-account shared-key listing — the control-plane half of #931 item 4's key→read join. */
-function isListKeys(action: string): boolean {
-  return /storageaccounts\/listkeys\/action/i.test((action ?? "").trim());
-}
-
 /** The non-failure lifecycle words of ONE Azure call — REST/az shape and Log-Analytics shape. */
 const AZURE_LIFECYCLE_STATUS_RE = /^(started|accepted|succeeded|start|accept|success)$/i;
 const AZURE_LIFECYCLE_KEY = "lifecycle";
@@ -192,7 +197,7 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
   const service = pp ? str(getCI(pp, "serviceName")) : "";
   if (!method || !pp) return [];
 
-  const principal = str(getPath(pp, "authenticationInfo.principalEmail"));
+  const caller = gcpCaller(pp);
   // GCP's own Cloud Audit Log field, recorded by GCP's own infrastructure at call time —
   // edge-observed, not client-asserted (#1184 audit).
   const ip = cleanIp(str(getPath(pp, "requestMetadata.callerIp")));
@@ -217,7 +222,7 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
   // Every imported string in the head is neutralised (brackets, controls, bidi) and bounded.
   // The title shows the method without its versioned package (#2486); the record keeps it whole.
   let head = `GCP ${neutral(shortGcpMethod(method), 120)}${shortSvc ? ` (${neutral(shortSvc, 40)})` : ""}`;
-  if (principal) head += ` by ${neutral(principal, 80)}`;
+  if (caller.shown) head += ` by ${caller.shown}`;
   if (ip) head += ` from ${ip}`;
   // The object name is kept whole here: the row's digest-preserving clip (#940) is what bounds it.
   if (shortRes) head += ` on ${neutral(shortRes, 800)}`;
@@ -237,7 +242,6 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
     pp,
     method,
     service,
-    principal,
     ip,
     resource,
     statusCode,
@@ -245,7 +249,7 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
     statusBracket,
     severity,
     mitre,
-    baseKey: `gcp|${method}|${principal}|${ip}|${statusCode}${isObjectRead(method) && shortRes ? `|${shortRes}` : ""}`,
+    baseKey: `gcp|${method}|${caller.key}|${ip}|${statusCode}${isObjectRead(method) && shortRes ? `|${shortRes}` : ""}`,
     locator,
   });
 }
@@ -324,13 +328,18 @@ function mapAzure(
     "resultSignature",
     "ResultSignature",
   ]);
-  const failed = /fail/i.test(status);
+  // A refused Key Vault call says so only in its HTTP result (#4151), and is not raised for it.
+  const kvFailure = vault && keyVaultFailure(rec, op);
+  const statusFailed = !kvFailure && /fail/i.test(status);
+  const failed = statusFailed || !!kvFailure;
+  // #4224: the begin record of a refused key listing does not say that the call failed.
+  const refusedStart = !failed && isListKeys(op) && !!history?.refusedListing(rec);
   const azureFailure = failed ? classifyAzureFailure(subStatus) : null;
 
   const def = matchRule(AZURE_RULES, op);
   let severity: Severity = def?.severity ?? "Low";
   const mitre = [...(def?.mitre ?? [])];
-  if (failed) severity = worst(severity, "Medium");
+  if (statusFailed) severity = worst(severity, "Medium");
   if (ip) addIoc(sink, "ip", ip);
   // #3707/#3827: an extension write from an IP that is not this caller's usual one is Medium.
   const extWrite = AZURE_VM_EXTENSION_WRITE_RE.test(op);
@@ -365,6 +374,7 @@ function mapAzure(
   );
   const correlationId = pickStr(rec, ["correlationId", "CorrelationId"]);
   const script = exec && failed ? azureFailedScript(rec) : null;
+  const reason = statusFailed ? azureFailureReason(rec, !!script) : null; // #4154
   // A diagnostic-setting or log-profile operation is read for the state its request body
   // establishes (#931 item 14); the reading's grade replaces the table's blanket High.
   const logging = decodeAzureLogging(
@@ -380,6 +390,7 @@ function mapAzure(
   }
   // A role assignment names the role, the principal and the scope its request body grants.
   const roleGrant = decodeAzureRoleAssignment(op, rec);
+  const grant = roleGrant?.grant && { ...roleGrant.grant, reason: reason?.words ?? "" };
   let description = `Azure ${op}`;
   if (caller) description += ` by ${caller}`;
   if (ip) description += ` from ${ip}`;
@@ -389,11 +400,12 @@ function mapAzure(
   else if (vault) description += ` on vault ${vault.vault}${vault.secret ? `, secret ${vault.secret}` : ""}`;
   else if (shortRes && !logging) description += ` on ${shortRes}`;
   if (ext) description += ext.words;
-  if (kvNovel && vault) description += keyVaultNoveltyWords(kvNovel, ip, vault.client);
-  if (failed) description += ` [${status}]`;
+  if (vault) description += keyVaultWords(600 - description.length, kvFailure, kvNovel, ip, vault.client);
+  if (statusFailed) description = failedRowText(description, status, logging ? null : reason, 600);
+  if (refusedStart) description = failedRowText(description, REFUSED_LISTING_NOTE, null, 600);
   // A logging row goes through the logging renderer: every slot neutralised, the qualifiers reserved.
   description = logging
-    ? renderLoggingDescription(description, "", logging)
+    ? renderLoggingDescription(description, "", logging, reason ? `reason: ${reason.words}` : "")
     : boundedTextTo(description, 600); // an identity downstream — see mapGcp
   const observed = pickStr(rec, AZURE_TIME_KEYS, (k) => debug?.field("timestamp", k));
   const recordId = azureActivityRecordId(rec); // the key the Azure record dedup uses (#2485)
@@ -423,10 +435,12 @@ function mapAzure(
     // it, listings of DIFFERENT storage accounts by the same caller/IP collapse into one row, and
     // the key→read correlator can only ever see the first account.
     aggKey: boundedAggKey(
-      `azure|${op}|${caller}|${ip}|${azureAggStatus(status)}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}${script ? `|${script.key}` : ""}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${ext ? `|ext:${resource}|${ext.keyPart}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}` : ""}`.toLowerCase(),
+      `azure|${op}|${caller}|${ip}|${refusedStart ? REFUSED_LISTING_STATUS : azureAggStatus(status)}${reason ? `|why:${reason.key}` : ""}${logging ? `|${subStatus}` : ""}${exec ? `|${exec.id}${script ? `|${script.key}` : ""}` : (isObjectRead(op) || isListKeys(op)) && shortRes ? `|${shortRes}` : ""}${logging?.keySegment ?? ""}${roleGrant?.keySegment ?? ""}${ext ? `|ext:${resource}|${ext.keyPart}` : ""}${vault ? `|kv:${vault.vault}|${vault.secret}|${vault.client}|${kvNovel ? "new" : "usual"}${kvFailure ? `|http:${kvFailure.code}` : ""}` : ""}`.toLowerCase(),
     ),
     sources: ["Azure Activity"],
-    ...(exec ? { azureCall: azureCallOf({ operation: op, resource, caller, correlationId, status }) } : {}),
+    ...(exec || roleGrant?.grant
+      ? { azureCall: azureCallOf({ operation: op, resource, caller, correlationId, status, grant }) }
+      : {}),
     ...(logging
       ? {
           canonical: createCanonicalEvent({
@@ -482,7 +496,7 @@ function mapAzure(
                 category: "cloud",
                 type: "storage-key-list",
                 action: op,
-                outcome: failed ? "failure" : "success",
+                outcome: failed || refusedStart ? "failure" : "success",
               },
               ...(caller ? { actor: { kind: "account", name: caller } } : {}),
               ...(ip ? { network: { source: { address: ip, provenance: "edge-observed" } } } : {}),
@@ -507,6 +521,7 @@ function mapAzure(
               observed,
               normalized: normalizeTimeOrEmpty(observed),
               failed,
+              keyVault: !!vault,
               index: recordIndex,
               recordId,
             }),
@@ -694,9 +709,9 @@ function parseActivityRecords(
     return { events: [], iocs: [], total, kept: 0, dropped: total, groups: 0, format: "empty", coverage };
   }
 
-  // One row per Run Command call (#4136), as the streamed import's output budget does.
+  // One row per Run Command call (#4136) or role grant (#4167), as the streamed import's output budget does.
   const calls = planAzureCalls(opts.aggregate === false ? [] : mapped);
-  const aggregated = aggregateEvents(opts.aggregate === false ? mapped : calls.rows, {
+  const aggregated = aggregateEvents(opts.aggregate === false ? describeGrantRecords(mapped) : calls.rows, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
@@ -747,7 +762,7 @@ function parseActivityRecords(
       }).events
     : [];
   const rows = [
-    ...aggregated.events.map(calls.describe),
+    ...aggregated.events.map(calls.describe).map(keyListingTimes(mapped)), // #4175
     ...summaries,
     ...azureLifecycles,
     ...azureVmssLifecycles,

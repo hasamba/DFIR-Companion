@@ -22,6 +22,7 @@ import type { ImportDebugRecorder } from "../importDebug.js";
 import type { WindowContext } from "../stateMerge.js";
 import { settleFailedWrite, withSaveAsCommitPoint, type MergeCommitHooks } from "../mergeCommitCheck.js";
 import { undatedTimeNote } from "../undatedTime.js";
+import { placeDelta, placeLocated } from "../importRecordPlaces.js";
 
 /**
  * The two shared tails every deterministic importer ends in (#418).
@@ -113,8 +114,11 @@ export async function mergeAndSaveDelta(
   hooks?: MergeCommitHooks,
 ): Promise<InvestigationState> {
   // No hooks of the caller's own: "saved" is still the commit point (#3587).
-  if (!hooks)
-    return saveAsCommitPoint(caseId, windowCtx, (h) => mergeAndSaveDelta(ctx, caseId, delta, windowCtx, h));
+  // Pointers move to the uploaded file here, once: the inner call gets the placed delta (#4191).
+  if (!hooks) {
+    const placed = placeDelta(delta);
+    return saveAsCommitPoint(caseId, windowCtx, (h) => mergeAndSaveDelta(ctx, caseId, placed, windowCtx, h));
+  }
   if (ctx.mergeIntoCase) return (await ctx.mergeIntoCase(caseId, delta, windowCtx, hooks)).state;
   const state = await ctx.mergeWithAliases(await ctx.opts.stateStore.load(caseId), delta, windowCtx);
   return saveWithHooks(ctx, caseId, state, delta, windowCtx, hooks);
@@ -381,7 +385,9 @@ export async function crossUploadSprayRows(
 ): Promise<CrossUploadSprayResult> {
   const store = ctx.opts.authObservationStore;
   if (!store) return { events: [], retentionNote: "", truncated: false };
-  const stamp = (o: Omit<StoredAuthObservation, "importBatch">) => ({ ...o, importBatch: opts.idPrefix });
+  // Stored with the pointer into the uploaded file (#4191); a row of this import is placed at its merge.
+  const stamp = (o: Omit<StoredAuthObservation, "importBatch">) =>
+    placeLocated({ ...o, importBatch: opts.idPrefix });
   const stamped = observations?.map(stamp);
   const upload = holder && {
     batch: holder.batch,
@@ -450,7 +456,8 @@ export async function crossUploadSprayRows(
     sourceIp: o.sourceIp,
     hostOrTenant: o.hostOrTenant,
     outcome: o.outcome as SprayCandidate["outcome"],
-    locator: o.locator,
+    // Another upload's record: cited under its import, as the other stored sign-in rows do (#4191).
+    locator: `${o.importBatch}:${o.locator}`,
     importBatch: o.importBatch,
   }));
 
@@ -469,16 +476,17 @@ export async function crossUploadSprayRows(
   // applies the floor once, to the combined [...sourceEvents, ...crossRows] array.
   const crossRows = aggregateEvents(crossPatterns, { maxEvents: SPRAY_PATTERNS_MAX + 1 }).events;
 
-  const toStore: StoredAuthObservation[] = withBatch.map((c) => ({
-    timestamp: c.timestamp,
-    account: c.account,
-    sourceIp: c.sourceIp,
-    hostOrTenant: c.hostOrTenant,
-    outcome: c.outcome,
-    locator: c.locator,
-    importer: meta.importer,
-    importBatch: c.importBatch ?? opts.idPrefix,
-  }));
+  const toStore: StoredAuthObservation[] = withBatch.map((c) =>
+    stamp({
+      timestamp: c.timestamp,
+      account: c.account,
+      sourceIp: c.sourceIp,
+      hostOrTenant: c.hostOrTenant,
+      outcome: c.outcome,
+      locator: c.locator,
+      importer: meta.importer,
+    }),
+  );
   await store.append(caseId, stamped ?? toStore, upload);
 
   return { events: crossRows, retentionNote, truncated };

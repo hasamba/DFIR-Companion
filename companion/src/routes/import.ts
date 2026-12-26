@@ -3,7 +3,8 @@ import { join, basename } from "node:path";
 import { parseCsv } from "../analysis/csvImport.js";
 import { parseLogLines } from "../analysis/logImport.js";
 import { parseThorReport } from "../analysis/thorImport.js";
-import { parseSiemExport, type SiemImportOptions } from "../analysis/siemImport.js";
+import type { SiemImportOptions } from "../analysis/siemImport.js";
+import { parseSiemUpload } from "../analysis/elasticLinuxImport.js";
 import { parseChainsawReport, type ChainsawImportOptions } from "../analysis/chainsawImport.js";
 import { parseHayabusaTimelineYielding, type HayabusaImportOptions } from "../analysis/hayabusaImport.js";
 import { parseVelociraptorJson, type VelociraptorImportOptions } from "../analysis/velociraptorImport.js";
@@ -808,7 +809,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
 
     try {
       // Parse up-front: reject a file with no parseable records, and report counts to the UI.
-      const preview = parseSiemExport(json, siemOpts);
+      const preview = parseSiemUpload(json, siemOpts);
       if (preview.total === 0)
         return res.status(400).json({
           error:

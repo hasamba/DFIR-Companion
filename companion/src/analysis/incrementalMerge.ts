@@ -104,7 +104,9 @@ import {
 //    12 lack that bit, so a stored flow would not be held when its threat file arrives.
 // 14: App Gateway WAF rows and joinable access rows are LOAD rows (#3718). Rows indexed under 13 lack
 //    that bit, so a stored request would not be held when its WAF file arrives.
-export const MERGE_INDEX_VERSION = 14;
+// 15: a device-form path and a drive-letter path of one file join (#4248). A case saved under 14 can hold
+//    two such rows with "nothing left to fold" recorded, so they would stay two.
+export const MERGE_INDEX_VERSION = 15;
 
 export type IncrementalResult =
   { ok: true; state: InvestigationState; read: number; written: number } | { ok: false; reason: string };

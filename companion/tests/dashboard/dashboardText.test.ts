@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TextApi } from "./dashboardApi.js";
+import { titleEnd } from "../../src/analysis/matchedRuleNote.js";
 import { loadDashboardModule } from "../helpers/dashboardModule.js";
 
 // public/js/dashboard-text.js — parsing, normalisation and shape-fingerprinting (#415).
@@ -66,6 +67,33 @@ describe("splitEventTitle", () => {
   it("returns the whole string as the title when there is no separator", () => {
     expect(t.splitEventTitle("Boot")).toEqual({ title: "Boot", rest: "" });
     expect(t.splitEventTitle("Boot-at-3pm")).toEqual({ title: "Boot-at-3pm", rest: "" });
+  });
+
+  // #4249: a Chainsaw rule name can hold " - " itself; the Windows event text follows it.
+  it.each([
+    "Chainsaw/Sigma: HackTool - Invented Dumper - Sysmon Process created (EID 1) - Image=x.exe",
+    "HackTool - Invented Dumper - Sysmon Process created (EID 1) - CommandLine=a - b (EID 5)",
+    "Antivirus - Invented Alert - Defender: threat found (EID 1116, Microsoft Defender) - x",
+    "Chainsaw/Sigma: Invented Rule - Sysmon Process created (EID 1) - Image=x.exe",
+  ])("keeps the whole rule name of a Windows detection: %s", (desc) => {
+    const { title, rest } = t.splitEventTitle(desc);
+    expect(title).toMatch(/(?:Invented Dumper|Invented Alert|Invented Rule)$/);
+    expect(rest).toMatch(/^(?:Sysmon|Defender)/);
+    expect(`${title} - ${rest}`).toBe(desc);
+    expect(title).toHaveLength(titleEnd(desc)); // the server's copy of the rule
+  });
+
+  it("leaves a row without a rule name as it was (#4249)", () => {
+    const plain = "Sysmon Process created (EID 1) - CORP\\ana - CommandLine=x.exe - y (EID 5)";
+    expect(t.splitEventTitle(plain).title).toBe("Sysmon Process created (EID 1)");
+    const command = "Shell history - CommandLine=x.exe - y (EID 5)";
+    expect(t.splitEventTitle(command).title).toBe("Shell history");
+    // Velociraptor writes no " - " in a rule name; the event's own message can hold one.
+    const update =
+      "Velociraptor [Windows.Sigma.Base] Sigma: Invented Rule - Windows System Installed: Update - KB0000001 (EID 19)";
+    for (const row of [plain, command, update])
+      expect(t.splitEventTitle(row).title).toHaveLength(titleEnd(row));
+    expect(t.splitEventTitle(update).title).toBe("Velociraptor [Windows.Sigma.Base] Sigma: Invented Rule");
   });
 
   it("ends an AI Agent Forensics title at the file name; the bracketed notes go to details (#2924)", () => {

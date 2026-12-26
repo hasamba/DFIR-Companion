@@ -8,6 +8,7 @@
 // record, never alone.
 
 import { SETTING_READ_MARKER } from "./derivedNote.js";
+import { hiddenRuleNotes, isMatchedRuleNote } from "./matchedRuleNote.js";
 import { SEVERITY_RANK, worstSeverity, type ForensicEvent, type Severity } from "./stateTypes.js";
 
 /** The derived note the build-time cap writes; registered in derivedNote.ts DERIVED_NOTE_NAMES. */
@@ -43,9 +44,26 @@ export function mergedBuildTime(
 }
 
 /**
+ * The notes with the rule names of the hidden members (#4196). The names stand where the first carried
+ * one stood, so a later join that adds none leaves the text as it was.
+ */
+function withHiddenRules(
+  primary: ForensicEvent,
+  members: readonly ForensicEvent[],
+  carried: readonly string[],
+): string[] {
+  const rules = hiddenRuleNotes(primary, members, carried.filter(isMatchedRuleNote));
+  const at = carried.findIndex(isMatchedRuleNote);
+  if (at < 0) return [...carried, ...rules];
+  const others = carried.filter((n) => !isMatchedRuleNote(n));
+  return [...others.slice(0, at), ...rules, ...others.slice(at)];
+}
+
+/**
  * Every derived note across the members (deduplicated, member order), the build-time record the merged
  * row keeps, and the notes it keeps: a build-time note only beside a record, a "setting only read" note
- * only when every member has it. A collector grade is final (#1477), so a collector-graded merge carries
+ * only when every member has it, and one "also matched rule" note for each Sigma rule the shown text does
+ * not name (#4196). A collector grade is final (#1477), so a collector-graded merge carries
  * no record to restore later.
  */
 export function mergeDerivedNotes(
@@ -54,9 +72,9 @@ export function mergeDerivedNotes(
   noteRe: RegExp,
   collectorGraded: boolean,
 ): { buildTime: ForensicEvent["buildTime"]; allNotes: string[]; notes: string[] } {
-  const allNotes = [
+  const allNotes = withHiddenRules(primary, members, [
     ...new Set(members.flatMap((e) => Array.from(e.description.matchAll(noteRe), (m) => m[0].trim()))),
-  ];
+  ]);
   const buildTime = collectorGraded ? undefined : mergedBuildTime(primary, members);
   // "Only read" is true of the merged row when it is true of every member: a write with the same time and
   // the same clipped text is a different record, and the note would hide it from the tag rule.

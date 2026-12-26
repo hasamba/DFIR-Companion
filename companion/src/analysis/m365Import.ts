@@ -62,6 +62,7 @@ import {
   mapSpSignIn,
   type Resolver,
 } from "./entraAuditImport.js";
+import { dropSharedChangeIds, singleReadings, stampCountedChanges } from "./entraChangeIdentity.js";
 import { principalNamesFromRecords } from "./principalNameHarvest.js";
 import type { PrincipalNameRecord } from "./principalNames.js";
 import { mergeNamedLocations, type NamedLocationRecord } from "./namedLocations.js";
@@ -668,7 +669,8 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
   // Export-wide raises: the BEC pairings (#2550), then look-alike account and app names (#2557) —
   // after neutralising forged notes in the rows they note, so a name cannot forge one (#2574).
   const clean = mapped.map(neutraliseRowNotes);
-  const paired = applyM365Lookalike(applyBecPairing(clean, rowRecords, normalized), rowRecords, normalized);
+  const noted = applyM365Lookalike(applyBecPairing(clean, rowRecords, normalized), rowRecords, normalized);
+  const paired = dropSharedChangeIds(noted); // one change in two logs (#4166)
   if (sigmaRows) opts.debug?.observed("sigma_match", sigmaRows);
   if (opts.rowsOnly)
     return {
@@ -711,7 +713,10 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
   const summaries = [
     ...(sawAudit || sawUal
       ? [
-          ...derived(entraPrivilegePaths(fresh, resolve, opts.scope), PRIVILEGE_PATHS_MAX + 1),
+          ...derived(
+            entraPrivilegePaths(singleReadings(fresh), resolve, opts.scope),
+            PRIVILEGE_PATHS_MAX + 1,
+          ),
           ...(sawUal ? derived(mailboxChains(fresh, opts.scope), MAILBOX_CHAINS_MAX + 1) : []),
         ]
       : []),
@@ -728,7 +733,7 @@ export function parseM365Audit(text: string, opts: M365ImportOptions = {}): M365
   ];
   // The hash of the parsed text on every row (#2353), as whole-file CloudTrail does. A parse with
   // no text (the streaming providers) stamps nothing: the stream stamps its own reader's hash.
-  const rows = [...capped.events, ...summaries];
+  const rows = [...stampCountedChanges(capped.events, paired), ...summaries];
   const events = text ? stampSourceArtifactHash(rows, text) : rows;
   const groups = capped.groups;
   const represented = capped.events.reduce((n, e) => n + (e.count ?? 1), 0);

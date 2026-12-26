@@ -61,6 +61,7 @@
 
 import type { Severity } from "./stateTypes.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import { withSourceArtifactHash } from "./canonicalArtifactHash.js";
 import { boundedAggKey, boundedTextTo, stripNoteBrackets } from "./aggKey.js";
 import { flowTransfer } from "./transferVolume.js";
 import { isInternalIpv4 } from "./internalIp.js";
@@ -408,7 +409,7 @@ export function parseAzureFlowLog(
   let failures = 0;
   const map = safeMapper(sink, () => failures++);
   const mapped = read.tuples.flatMap((t) => map(t) ?? []);
-  return finishFlowLog(read, mapped, sink, failures, opts);
+  return withSourceArtifactHash(finishFlowLog(read, mapped, sink, failures, opts), text);
 }
 
 /**
@@ -432,7 +433,8 @@ export async function parseAzureFlowLogGated(
     (t) => identify(t.identityLine, new Date(t.tuple.timeMs).toISOString()),
     safeMapper(sink, () => failures++),
   );
-  return finishFlowLog(read, rows, sink, failures, opts, opts.recordLedger?.provenance);
+  const result = finishFlowLog(read, rows, sink, failures, opts, opts.recordLedger?.provenance);
+  return withSourceArtifactHash(result, text);
 }
 
 /**

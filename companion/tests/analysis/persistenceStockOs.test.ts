@@ -9,6 +9,7 @@ import { isMicrosoftStoreAppPath, isStockOneDriveTask } from "../../src/analysis
 type Row = Record<string, unknown>;
 
 const SID = "S-1-5-21-1111111111-2222222222-3333333333-1001";
+const ENTRA_SID = "S-1-12-1-1444444444-1255555555-2666666666-3777777777"; // an Entra-joined computer (#4253)
 const PAINT =
   "C:\\Program Files\\WindowsApps\\Microsoft.Paint_11.2302.20.0_x64__8wekyb3d8bbwe\\PaintApp\\mspaint.exe";
 const NOTEPAD =
@@ -31,11 +32,11 @@ function appPathsRow(value: string, over: Row = {}): Row {
   };
 }
 
-function oneDriveRow(task: string, value: string, over: Row = {}): Row {
+function oneDriveRow(task: string, value: string, over: Row = {}, sid = SID): Row {
   return {
     Technique: "Scheduled Task",
     Classification: "MITRE ATT&CK T1053.005",
-    Path: `\\${task}-${SID}`,
+    Path: `\\${task}-${sid}`,
     Value: value,
     "Access Gained": "User",
     Signature: "Status = , Subject = ",
@@ -169,26 +170,30 @@ describe("#1665 stock Store apps (App Paths under WindowsApps)", () => {
   });
 });
 
-describe("#1665 stock per-user OneDrive tasks", () => {
+describe.each([
+  ["domain", SID],
+  ["Entra", ENTRA_SID],
+])("#1665 stock per-user OneDrive tasks (%s account SID)", (_form, sid) => {
+  const row = (task: string, value: string, over: Row = {}) => oneDriveRow(task, value, over, sid);
   const REPORTING = "OneDrive Reporting Task";
   const UPDATE = "OneDrive Standalone Update Task";
 
   it("the reporting task with /reporting grades Info", () => {
-    const ev = grade(oneDriveRow(REPORTING, `${UPDATER} /reporting`));
+    const ev = grade(row(REPORTING, `${UPDATER} /reporting`));
     expect(ev.severity).toBe("Info");
     expect(ev.description).not.toContain("[lolbin]");
   });
 
   it("the update task with no argument grades Info (the collector leaves a trailing space)", () => {
-    expect(grade(oneDriveRow(UPDATE, `${UPDATER} `)).severity).toBe("Info");
-    expect(grade(oneDriveRow(UPDATE, UPDATER)).severity).toBe("Info");
+    expect(grade(row(UPDATE, `${UPDATER} `)).severity).toBe("Info");
+    expect(grade(row(UPDATE, UPDATER)).severity).toBe("Info");
   });
 
   it("accepts the resolved profile path and the quoted form", () => {
     const resolved = "C:\\Users\\analyst\\AppData\\Local\\Microsoft\\OneDrive\\OneDriveStandaloneUpdater.exe";
-    expect(grade(oneDriveRow(UPDATE, resolved)).severity).toBe("Info");
-    expect(grade(oneDriveRow(REPORTING, `"${resolved}" /reporting`)).severity).toBe("Info");
-    expect(grade(oneDriveRow(REPORTING, `"${UPDATER}" /reporting`)).severity).toBe("Info");
+    expect(grade(row(UPDATE, resolved)).severity).toBe("Info");
+    expect(grade(row(REPORTING, `"${resolved}" /reporting`)).severity).toBe("Info");
+    expect(grade(row(REPORTING, `"${UPDATER}" /reporting`)).severity).toBe("Info");
   });
 
   it.each([
@@ -222,27 +227,28 @@ describe("#1665 stock per-user OneDrive tasks", () => {
       "a non-scheduled-task technique",
       REPORTING,
       `${UPDATER} /reporting`,
-      { Technique: "Registry Run Key", Path: `\\${REPORTING}-${SID}` },
+      { Technique: "Registry Run Key", Path: `\\${REPORTING}-${sid}` },
     ],
   ])("%s still grades High", (_label, task, value, over) => {
-    expect(grade(oneDriveRow(task, value, over)).severity).toBe("High");
+    expect(grade(row(task, value, over)).severity).toBe("High");
   });
 
   it.each([
-    ["a non-stock task name", "\\OneDrive Updater Task-" + SID],
-    ["a task in a subfolder", "\\Microsoft\\OneDrive Reporting Task-" + SID],
+    ["a non-stock task name", "\\OneDrive Updater Task-" + sid],
+    ["a task in a subfolder", "\\Microsoft\\OneDrive Reporting Task-" + sid],
     ["a task name with no SID", "\\OneDrive Reporting Task"],
     ["a non-domain SID", "\\OneDrive Reporting Task-S-1-5-18"],
-    ["a suffix after the SID", `\\OneDrive Reporting Task-${SID}-evil`],
+    ["a SID with a number missing", `\\OneDrive Reporting Task-${sid.replace(/-\d+$/, "")}`],
+    ["a suffix after the SID", `\\OneDrive Reporting Task-${sid}-evil`],
   ])("%s still grades High", (_label, taskPath) => {
-    expect(grade(oneDriveRow(REPORTING, `${UPDATER} /reporting`, { Path: taskPath })).severity).toBe("High");
+    expect(grade(row(REPORTING, `${UPDATER} /reporting`, { Path: taskPath })).severity).toBe("High");
   });
 
   it("the predicate itself refuses a staged path even with a stock task name", () => {
     expect(
       isStockOneDriveTask({
         technique: "Scheduled Task",
-        path: `\\${UPDATE}-${SID}`,
+        path: `\\${UPDATE}-${sid}`,
         value: "%TEMP%\\OneDriveStandaloneUpdater.exe",
         accessGained: "User",
       }),

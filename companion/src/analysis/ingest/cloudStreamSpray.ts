@@ -44,13 +44,15 @@ export function uploadBatchOf(batch: string): string {
   return PAGE_BATCH.exec(batch)?.[1] ?? batch;
 }
 
-const toCandidate = (o: StoredAuthObservation): SprayCandidate => ({
+// `own` is the batch of the row's own file. A record of any other batch is cited under it, as on the
+// whole-file path (#4191). Compared unfolded, so a collection's row names each record's page (#4199).
+const toCandidate = (o: StoredAuthObservation, own: string): SprayCandidate => ({
   timestamp: o.timestamp,
   account: o.account,
   sourceIp: o.sourceIp,
   hostOrTenant: o.hostOrTenant,
   outcome: o.outcome as SprayCandidate["outcome"],
-  locator: o.locator,
+  locator: o.importBatch === own ? o.locator : `${o.importBatch}:${o.locator}`,
   importBatch: uploadBatchOf(o.importBatch),
 });
 
@@ -100,7 +102,8 @@ export async function streamSprayRows(
   if (!store || !Number.isFinite(earliestMs)) return { events: [], truncated: false };
   const since = sinceFor(earliestMs, store.retentionHours());
   const { observations, truncated } = await store.queryWindow(caseId, since, { sprayOnly: true });
-  return sprayRowsFrom(observations.filter(isSprayAttempt).map(toCandidate), idPrefix, truncated);
+  const candidates = observations.filter(isSprayAttempt).map((o) => toCandidate(o, idPrefix));
+  return sprayRowsFrom(candidates, idPrefix, truncated);
 }
 
 type AuthStore = NonNullable<ImportContext["opts"]["authObservationStore"]>;
@@ -142,5 +145,6 @@ export async function collectionSprayRows(
   const since = sinceFor(earliestMs, store.retentionHours());
   const { observations, truncated } = await store.queryWindow(caseId, since, { sprayOnly: true });
   const others = observations.filter((o) => isSprayAttempt(o) && uploadBatchOf(o.importBatch) !== upload);
-  return sprayRowsFrom([...own, ...others].map(toCandidate), upload, truncated);
+  const candidates = [...own, ...others].map((o) => toCandidate(o, upload));
+  return sprayRowsFrom(candidates, upload, truncated);
 }

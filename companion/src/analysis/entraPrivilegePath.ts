@@ -25,10 +25,14 @@ import type { EntraPathBlock, EntraPathStep } from "./canonicalEntra.js";
 import { decodeEntraAppChanges, type EntraAppChange, type Resolver } from "./entraAppChange.js";
 import { isGuid, readEntraAuditRecord, type EntraAuditRecord } from "./entraAuditRecord.js";
 import type { CapabilityClass, RoleTier } from "./entraCapabilities.js";
+import { entraChangeId, entraPathId } from "./entraChangeIdentity.js";
 import { isServicePrincipalSignIn, readSpSignIn, type SpSignIn } from "./entraAuditImport.js";
 import { breakHashRuns, showToken } from "./recordIdentity.js";
-import { normalizeTime, type MappedEvent } from "./siemImport.js";
+import { getCI, normalizeTime, str, type MappedEvent } from "./siemImport.js";
+import { OPERATION_PERMISSIONS } from "./entraOperationPermissions.js";
 import { scopeBasis, scopeNoun, UPLOAD_SCOPE, type SummaryScope } from "./summaryScope.js";
+
+export { OPERATION_PERMISSIONS };
 
 type Row = Record<string, unknown>;
 
@@ -53,41 +57,6 @@ export const PRIVILEGED_CLASSES: ReadonlySet<CapabilityClass> = new Set<Capabili
 ]);
 const PRIVILEGED_TIERS: ReadonlySet<RoleTier> = new Set<RoleTier>(["tier-0", "admin"]);
 
-/**
- * The Microsoft Graph application permissions that SUFFICE for an operation: alternatives, each a
- * conjunction (Graph's own contracts — an owner write needs Directory.Read.All beside the
- * application permission). An operation this table does not name is unmapped; a tier-0 directory
- * role suffices for any directory operation.
- */
-export const OPERATION_PERMISSIONS: ReadonlyMap<string, readonly (readonly string[])[]> = new Map([
-  ["add member to role", [["RoleManagement.ReadWrite.Directory"]]],
-  ["add eligible member to role", [["RoleManagement.ReadWrite.Directory"]]],
-  ["add app role assignment to service principal", [["AppRoleAssignment.ReadWrite.All"]]],
-  ["add delegated permission grant", [["DelegatedPermissionGrant.ReadWrite.All"]]],
-  ["add service principal credentials", [["Application.ReadWrite.All"], ["Application.ReadWrite.OwnedBy"]]],
-  [
-    "update application - certificates and secrets management",
-    [["Application.ReadWrite.All"], ["Application.ReadWrite.OwnedBy"]],
-  ],
-  [
-    "add owner to application",
-    [
-      ["Application.ReadWrite.All", "Directory.Read.All"],
-      ["Application.ReadWrite.OwnedBy", "Directory.Read.All"],
-    ],
-  ],
-  [
-    "add owner to service principal",
-    [
-      ["Application.ReadWrite.All", "Directory.Read.All"],
-      ["Application.ReadWrite.OwnedBy", "Directory.Read.All"],
-    ],
-  ],
-  ["add user", [["User.ReadWrite.All"]]],
-  ["update user", [["User.ReadWrite.All"]]],
-  ["reset user password", [["User.ReadWrite.All"], ["User-PasswordProfile.ReadWrite.All"]]],
-  ["change user password", [["User.ReadWrite.All"], ["User-PasswordProfile.ReadWrite.All"]]],
-]);
 /** Steps read per application; the rest are counted. */
 export const STEPS_PER_APP_MAX = 1024;
 /** Credential episodes evaluated per application; the rest are counted. */
@@ -119,7 +88,12 @@ interface Step {
     | "excluded";
   time: number | null;
   observed: string;
+  /** The record it was read from: which log, where, and the record's own id. */
+  ual: boolean;
   locator: string;
+  recordId: string;
+  /** Set on a change ABOUT the application, failed ones too: its id, "" when the record proves none. */
+  changeId?: string;
   initiator: string;
   initiatorIsApp: boolean;
   words: string;
@@ -228,7 +202,10 @@ function changeStep(r: EntraAuditRecord, c: EntraAppChange, index: number): Step
   const base = {
     time: ms(r.time),
     observed: r.time,
+    ual: r.shape === "ual",
     locator: `record:${index}`,
+    recordId: r.recordId,
+    changeId: entraChangeId(r) ?? "",
     initiator: by,
     initiatorIsApp: isApp,
   };
@@ -301,7 +278,7 @@ function changeStep(r: EntraAuditRecord, c: EntraAppChange, index: number): Step
   return null;
 }
 
-function signInStep(s: SpSignIn, index: number): Step {
+function signInStep(s: SpSignIn, index: number, recordId: string): Step {
   const success = s.outcome === "success";
   const cred = s.credType
     ? `${show(s.credType, 20)}${s.credKeyId ? ` ${shortId(s.credKeyId)}` : s.credThumbprint ? ` thumbprint ${shortId(s.credThumbprint)}` : ""}`
@@ -310,7 +287,9 @@ function signInStep(s: SpSignIn, index: number): Step {
     kind: "sign-in",
     time: ms(s.observed),
     observed: s.observed,
+    ual: false,
     locator: `record:${index}`,
+    recordId,
     initiator: "",
     initiatorIsApp: true,
     ...(s.credKeyId ? { signInKey: lower(s.credKeyId) } : {}),
@@ -334,7 +313,9 @@ function actionStep(r: EntraAuditRecord, index: number): Step {
     kind: r.outcome === "success" ? "action" : "excluded",
     time: ms(r.time),
     observed: r.time,
+    ual: r.shape === "ual",
     locator: `record:${index}`,
+    recordId: r.recordId,
     initiator: "",
     initiatorIsApp: true,
     operation: r.operation,
@@ -578,7 +559,7 @@ export function entraPrivilegePaths(
   for (const { s, index } of signIns) {
     const appId = appOf(s.tenant, s.spId, s.appId);
     const c = appId ? chains.get(`${tenantOf(s.tenant)}|${appId}`) : undefined;
-    if (c) push(c, signInStep(s, index));
+    if (c) push(c, signInStep(s, index, str(getCI(records[index], "id")).trim()));
   }
   for (const { r, index, appId } of actions) {
     const c = chains.get(`${tenantOf(r.tenant)}|${appId}`);
@@ -696,29 +677,28 @@ function summaryRow(
     .update(`${chain.tenant.length}:${chain.tenant}|${chain.appId.length}:${chain.appId}`)
     .digest("hex")
     .slice(0, 32);
-  const steps: EntraPathStep[] = [
+  const cited = [
     e.credential,
     ...e.grants,
     ...(e.signIn ? [e.signIn] : []),
     ...(e.action ? [e.action] : []),
-  ]
-    .slice(0, 4 * STEPS_NAMED_MAX)
-    .map((s) => ({
-      stage:
-        s.kind === "credential"
-          ? "credential"
-          : s.kind === "grant" || s.kind === "role"
-            ? "grant"
-            : s.kind === "sign-in"
-              ? "sign-in"
-              : "action",
-      time: s.observed,
-      locator: s.locator,
-      ...(s.keyId ? { keyId: s.keyId } : {}),
-      ...(s.permission ? { permission: s.permission } : {}),
-      ...(s.matched !== undefined ? { matched: s.matched } : {}),
-      ...(s.initiatorIsApp ? { initiatorIsApp: true } : {}),
-    }));
+  ].slice(0, 4 * STEPS_NAMED_MAX);
+  const steps: EntraPathStep[] = cited.map((s) => ({
+    stage:
+      s.kind === "credential"
+        ? "credential"
+        : s.kind === "grant" || s.kind === "role"
+          ? "grant"
+          : s.kind === "sign-in"
+            ? "sign-in"
+            : "action",
+    time: s.observed,
+    locator: s.locator,
+    ...(s.keyId ? { keyId: s.keyId } : {}),
+    ...(s.permission ? { permission: s.permission } : {}),
+    ...(s.matched !== undefined ? { matched: s.matched } : {}),
+    ...(s.initiatorIsApp ? { initiatorIsApp: true } : {}),
+  }));
   const block: EntraPathBlock = {
     appId: chain.appId,
     ...(chain.tenant ? { tenant: chain.tenant } : {}),
@@ -738,13 +718,25 @@ function summaryRow(
     ...(e.grants.some((g) => g.kind === "role") ? ["T1098.003"] : []),
   ];
   const observed = e.credential.observed;
+  // The same changes read from the other log give the same id, so the two rows merge (#4180); a chain
+  // cut at the bound proves no set of changes. One log is named, never two: this is one derived row,
+  // and two labels on it would read as two tools that agree.
+  const changes = chain.steps.filter((s) => s.changeId !== undefined);
+  const pathId = chain.beyond
+    ? undefined
+    : entraPathId(
+        chain.appId,
+        changes.map((s) => s.changeId!),
+      );
+  const source = changes.every((s) => s.ual) ? "Microsoft 365" : "Entra ID";
   return {
     timestamp: normalizeTime(observed),
     description,
     severity: e.grade!,
     mitre,
     aggKey: boundedAggKey(`entra-privilege-path|${identity}`),
-    sources: ["Entra ID"],
+    sources: [source],
+    ...(pathId ? { sourceRecordId: pathId } : {}),
     canonical: createCanonicalEvent({
       event: {
         category: "cloud",
@@ -762,9 +754,13 @@ function summaryRow(
       entra: block,
       time: { observed, normalized: normalizeTime(observed) },
       evidence: {
-        rawRecords: [...new Set(steps.map((s) => s.locator))]
+        rawRecords: [...new Map(cited.map((s) => [s.locator, s])).values()]
           .slice(0, STEPS_NAMED_MAX)
-          .map((locator) => ({ source: "entra-export", locator })),
+          .map((s) => ({
+            source: s.ual ? "m365-ual" : "entra-export",
+            locator: s.locator,
+            ...(s.recordId ? { recordId: s.recordId } : {}),
+          })),
       },
       producer: { importer: "m365-audit", parserVersion: "1", mappingVersion: "entra-privilege-path-v1" },
     }),

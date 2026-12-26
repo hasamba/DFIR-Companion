@@ -41,6 +41,31 @@ import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { auditdEventIdentity } from "./siemRecordIdentity.js";
+import { boundedAggKey, boundedTextTo } from "./aggKey.js";
+import {
+  calmAuditType,
+  collectorCommand,
+  decodeAuditHex,
+  failedStartTarget,
+  foldRunNumbers,
+  hasWatchKey,
+  isCronHousekeeping,
+  PERSISTENCE_COMMAND_RE,
+  type AuditTypeDef,
+} from "./auditCommandRules.js";
+import {
+  boundText,
+  connectionAddress,
+  refusedTableSignIn,
+  socketRole,
+  splitByCallerAddress,
+  type AuditRow,
+} from "./auditCallerRows.js";
+import { foldPortTests } from "./auditPortTests.js";
+import { auditTime, parseReadableAuditLine, readableDateOrder, type AuditLine } from "./auditReadable.js";
+import { decodeSaddr } from "./auditSockaddr.js";
+import { secretSpillSignal } from "./secretSpillRules.js";
+import type { DateOrder } from "./m365ExportAdapters.js";
 
 type Fields = Record<string, string>;
 
@@ -61,18 +86,14 @@ export interface AuditdParseResult {
   groups: number; // distinct event groups before the cap
   format: string; // "auditd" | "aureport" | "empty"
   hostname: string; // best-effort dominant node/host
+  localClock: boolean; // a time is the local, zone-less one of the readable form (#4237)
+  untimed: number; // events of the readable form whose date could not be read
 }
 
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const DOMAIN = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i;
 
 // ───────────────────────────── per-type mapping ─────────────────────────────
-
-interface AuditTypeDef {
-  label: string;
-  severity: Severity;
-  mitre?: string[];
-}
 
 // auditd record types worth surfacing. Anything else falls back to a generic Info event.
 const AUDIT_TYPES: Record<string, AuditTypeDef> = {
@@ -141,7 +162,7 @@ const AUDIT_TYPES: Record<string, AuditTypeDef> = {
 };
 
 // Record types that only add CONTEXT to a logical event (they are never the "primary" type).
-const CONTEXT_TYPES = new Set([
+export const CONTEXT_TYPES: ReadonlySet<string> = new Set([
   "SYSCALL",
   "PATH",
   "CWD",
@@ -168,7 +189,7 @@ const SUSP_CMD: { re: RegExp; mitre: string[] }[] = [
   { re: /\/etc\/(?:shadow|gshadow)\b/i, mitre: ["T1003.008"] },
   { re: /\bchmod\s+(?:[0-7]*[4-7][0-7]{3}|u?\+s)\b|\bchattr\s+[+]i\b/i, mitre: ["T1548.001"] },
   { re: /\b(?:insmod|modprobe|rmmod)\b/i, mitre: ["T1547.006"] },
-  { re: /\bcrontab\b|\/etc\/cron|systemctl\s+(?:enable|start)\b/i, mitre: ["T1053.003"] },
+  { re: PERSISTENCE_COMMAND_RE, mitre: ["T1053.003"] },
   {
     re: /\bhistory\s+-c\b|\bunset\s+HISTFILE\b|>\s*\/var\/log\/|\btruncate\b[^|]*\/var\/log/i,
     mitre: ["T1070.003"],
@@ -180,26 +201,11 @@ const SUSP_CMD: { re: RegExp; mitre: string[] }[] = [
 
 // `msg=` is optional: AUOMS writes `type=AUOMS_EXECVE audit(…): …` with no prefix (#2098).
 const RE_MSG_AUDIT = /(?:msg=)?audit\((\d+)\.(\d+):(\d+)\)/;
-// AUOMS `cmdline="…"` leaves the command's own quotes unescaped (`cmdline="bash -c "x""`), so the
-// value runs to the last quote that is followed by another `key=` or the end of the record.
-const RE_AUOMS_CMDLINE = /\scmdline="(.*?)"(?=\s+[A-Za-z0-9_-]+=|\s*$)/;
 const RE_TYPE = /(?:^|\s)type=(\w+)/;
 // `name_format` / audisp-remote write `node=<host> ` ahead of `type=` on every record (#3369).
 const RE_LEADING_NODE = /^node=(\S+)\s+type=/;
 // One key=value pair: bareword, "double", or 'single' quoted.
 const RE_PAIR = /([A-Za-z0-9_-]+)=("(?:[^"\\]|\\.)*"|'[^']*'|\S+)/g;
-
-// Decode an even-length hex string (auditd hex-escapes PROCTITLE / EXECVE args / file names that
-// contain spaces or control chars). NUL separators (argv) become spaces. Non-hex → returned as-is.
-function decodeHex(v: string): string {
-  if (!/^[0-9A-Fa-f]+$/.test(v) || v.length < 2 || v.length % 2 !== 0) return v;
-  let out = "";
-  for (let i = 0; i < v.length; i += 2) {
-    const code = parseInt(v.slice(i, i + 2), 16);
-    out += code === 0 ? " " : String.fromCharCode(code);
-  }
-  return oneLine(out).trim();
-}
 
 function unquote(v: string): string {
   if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
@@ -207,6 +213,10 @@ function unquote(v: string): string {
   }
   return v;
 }
+
+// Names the kernel and programs write without quotes, as hex, when they hold a space (#4231). In quotes, a
+// value such as `c3a9` is the name itself.
+const ENCODED_NAMES = new Set(["acct", "exe", "comm"]);
 
 // Tokenize the `key=value` pairs of one record. The nested `msg='op=… acct="x" …'` blob USER_*
 // records carry is recursed into and merged. Uses `matchAll` (which scans on a clone of the regex)
@@ -222,19 +232,19 @@ function parseFields(body: string): Fields {
       continue;
     }
     if (key in out) continue; // first occurrence wins (kernel duplicates are identical)
-    out[key] = unquote(rawVal);
+    out[key] = ENCODED_NAMES.has(key) && !/^["']/.test(rawVal) ? decodeAuditHex(rawVal) : unquote(rawVal);
   }
   return out;
 }
 
-interface AuditLine {
-  type: string;
-  serial: string;
-  tsMs: number; // epoch ms from msg=audit(); 0 when absent
-  fields: Fields;
-}
+// After this byte an enriched log repeats the record's values in readable form. The copies are not read:
+// they would join the last value, and a socket path in them can hold words that look like fields (#4231).
+const ENRICHED_MARK = "\u001d";
 
-function parseAuditLine(line: string): AuditLine | null {
+function parseAuditLine(text: string, dateOrder: DateOrder | null): AuditLine | null {
+  const line = text.split(ENRICHED_MARK, 1)[0];
+  const readable = parseReadableAuditLine(line, dateOrder);
+  if (readable) return readable;
   const typeM = RE_TYPE.exec(line);
   if (!typeM) return null;
   const auditM = RE_MSG_AUDIT.exec(line);
@@ -244,55 +254,32 @@ function parseAuditLine(line: string): AuditLine | null {
   // Parse pairs from after the "msg=audit(...):" header so we don't re-capture it.
   const headerEnd = line.indexOf("):", auditM.index);
   const body = headerEnd >= 0 ? line.slice(headerEnd + 2) : line;
-  const parsed = parseFields(body);
+  const command = collectorCommand(typeM[1], body);
+  const parsed = parseFields(command ? command.rest : body);
   // The header is skipped above, so a leading node= would be lost; a body node (AUOMS) still wins.
   const leadNode = RE_LEADING_NODE.exec(line)?.[1];
   const fields = leadNode && !parsed["node"] ? { ...parsed, node: leadNode } : parsed;
-  const cmdM = RE_AUOMS_CMDLINE.exec(body);
-  return { type: typeM[1], serial, tsMs, fields: cmdM ? { ...fields, cmdline: cmdM[1] } : fields };
-}
-
-// ───────────────────────────── sockaddr decode ─────────────────────────────
-
-// Decode the hex `saddr=` of a SOCKADDR record. Linux stores the sockaddr in host byte order, so
-// the AF family is little-endian (`0200…` = AF_INET, `0A00…` = AF_INET6); the port + address that
-// follow are network (big-endian). Returns the IP (+ port) for AF_INET / AF_INET6; "" otherwise.
-function decodeSaddr(hex: string): { ip: string; port: number } | null {
-  if (!/^[0-9A-Fa-f]+$/.test(hex) || hex.length < 8) return null;
-  const byte = (i: number): number => parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  const family = byte(0) | (byte(1) << 8); // little-endian sa_family_t
-  if (family === 2 && hex.length >= 16) {
-    // AF_INET: family(2) port(2) addr(4)
-    const port = (byte(2) << 8) | byte(3);
-    const ip = [byte(4), byte(5), byte(6), byte(7)].join(".");
-    return { ip, port };
-  }
-  if (family === 10 && hex.length >= 56) {
-    // AF_INET6: family(2) port(2) flowinfo(4) addr(16)
-    const port = (byte(2) << 8) | byte(3);
-    const seg: string[] = [];
-    for (let i = 8; i < 24; i += 2) seg.push(((byte(i) << 8) | byte(i + 1)).toString(16));
-    return {
-      ip: seg
-        .join(":")
-        .replace(/(^|:)(0:)+/, "::")
-        .replace(/::+/, "::"),
-      port,
-    };
-  }
-  return null;
+  return {
+    type: typeM[1],
+    serial,
+    tsMs,
+    stamp: `${tsMs}:${serial}`,
+    fields: command ? { ...fields, [command.field]: command.text } : fields,
+  };
 }
 
 // ───────────────────────────── grouping + mapping ─────────────────────────────
 
-interface AuditEvent {
+/** One logical audit event. Exported for documents that hold the same records in another layout (#4164). */
+export interface AuditEvent {
   serial: string;
   tsMs: number;
+  printed?: string; // the local time of the readable form (#4237)
   types: string[];
   fields: Fields; // merged across records (context types fill in exe/argv/path/addr)
   argv: string[]; // EXECVE args, hex-decoded
   pathNames: string[]; // PATH name= entries
-  saddr?: string; // SOCKADDR saddr= hex
+  saddr?: string; // SOCKADDR saddr=, or the collector's saddr_r=
 }
 
 // EXECVE arguments are a0,a1,…; each may be hex-encoded (spaces / quotes) or quoted.
@@ -306,7 +293,7 @@ function execveArgv(f: Fields): string[] {
       if (i >= argc) break;
       else continue;
     }
-    argv.push(decodeHex(v));
+    argv.push(decodeAuditHex(v));
   }
   return argv;
 }
@@ -329,10 +316,14 @@ function primaryType(types: string[]): string {
   return types[0] ?? "UNKNOWN";
 }
 
+// Programs write the result as a word. The kernel writes its own records with a number, 0 for a
+// failure, and `ausearch -i` prints that 0 as "no" (#4177).
+const FAILED_RESULTS = new Set(["failed", "fail", "0", "no"]);
+
 function isFailure(f: Fields): boolean {
   const res = (f["res"] ?? "").toLowerCase();
   const success = (f["success"] ?? "").toLowerCase();
-  return res === "failed" || res === "fail" || success === "no";
+  return FAILED_RESULTS.has(res) || success === "no";
 }
 
 // Account reference for the description / asset graph (the acct username, else uid/auid).
@@ -341,10 +332,11 @@ function account(f: Fields): string {
   return acct && acct !== "-" && acct !== "unset" && acct !== "4294967295" ? acct : "";
 }
 
-function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEvent {
+export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): AuditRow {
   const f = ev.fields;
   const ptype = primaryType(ev.types);
-  const def = AUDIT_TYPES[ptype] ?? { label: ptype.replace(/_/g, " ").toLowerCase(), severity: "Info" };
+  const def = calmAuditType(ptype, f) ??
+    AUDIT_TYPES[ptype] ?? { label: ptype.replace(/_/g, " ").toLowerCase(), severity: "Info" };
 
   const exe = (f["exe"] ?? "").trim();
   const comm = (f["comm"] ?? "").trim();
@@ -354,7 +346,7 @@ function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEve
   const node = (f["node"] ?? "").trim();
   const cmdLine = ev.argv.length
     ? ev.argv.join(" ")
-    : decodeHex(f["cmdline"] ?? f["proctitle"] ?? f["cmd"] ?? "");
+    : decodeAuditHex(f["cmdline"] ?? f["proctitle"] ?? f["cmd"] ?? "");
   const key = (f["key"] ?? "").trim();
   const failed = isFailure(f);
 
@@ -373,17 +365,23 @@ function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEve
     if (!mitre.includes("T1110")) mitre.push("T1110");
   }
   // A watched-rule hit (admin assigned an audit key) on an otherwise-context event is worth a floor.
-  if (key && key !== "(null)" && (CONTEXT_TYPES.has(ptype) || ptype === "SYSCALL")) {
+  if (hasWatchKey(ptype, key) && (CONTEXT_TYPES.has(ptype) || ptype === "AUOMS_SYSCALL")) {
     severity = worst(severity, "Low");
   }
   // Suspicious command line → bump + MITRE.
   const cmdBlob = `${exe} ${cmdLine}`;
+  const housekeeping = isCronHousekeeping(exe, cmdLine);
   for (const s of SUSP_CMD) {
+    if (housekeeping && s.re === PERSISTENCE_COMMAND_RE) continue;
     if (s.re.test(cmdBlob)) {
       severity = worst(severity, "Medium");
       for (const t of s.mitre) if (!mitre.includes(t)) mitre.push(t);
     }
   }
+  // A secret in the command is graded as in the shell history (#4254).
+  const spill = secretSpillSignal(cmdLine);
+  if (spill) severity = worst(severity, "Medium");
+  for (const t of spill?.mitre ?? []) if (!mitre.includes(t)) mitre.push(t);
 
   // ── IOCs ──
   if (exe && exe !== "(null)") {
@@ -406,22 +404,27 @@ function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEve
       if (ip) addIoc(iocSink, "ip", ip);
     } else if (DOMAIN.test(hostField)) addIoc(iocSink, "domain", hostField.toLowerCase());
   }
-  let saddrInfo: { ip: string; port: number } | null = null;
-  if (ev.saddr) {
-    saddrInfo = decodeSaddr(ev.saddr);
-    if (saddrInfo) {
-      const ip = cleanIp(saddrInfo.ip);
-      if (ip) addIoc(iocSink, "ip", ip);
-    }
-  }
+  const authEvent = ptype === "USER_LOGIN" || ptype === "USER_AUTH" || ptype === "USER_ACCT";
+  const caller = cleanIp(addr);
+  const saddrInfo = ev.saddr ? decodeSaddr(ev.saddr) : null;
+  // What the socket address is: where a connection or a send went, the far end that called, or the
+  // machine's own address (#4215, #4231).
+  const saddrRole = caller || authEvent ? "source" : socketRole(f["syscall"] ?? "");
+  const bound = saddrRole === "own" ? saddrInfo : null;
+  const farEnd = bound ? null : saddrInfo;
+  const farIp = cleanIp(farEnd?.ip ?? "");
+  if (farIp) addIoc(iocSink, "ip", farIp);
 
   // ── description ──
   let description = `auditd ${def.label} (${ptype})`;
   if (acct) description += ` — acct=${acct}`;
   if (cmdLine) description += ` | cmd=${oneLine(cmdLine).slice(0, 200)}`;
   else if (exe) description += ` | exe=${exe}`;
+  const target = failedStartTarget(f, ev.argv, ev.pathNames[0]);
+  if (target) description += ` | target=${boundedTextTo(target, 200)}`;
   if (failed) description += " | res=failed";
-  if (addr || saddrInfo) description += ` | addr=${addr || saddrInfo?.ip}`;
+  if (bound) description += ` | ${boundText(bound.ip, bound.port)}`;
+  else if (addr || farEnd) description += ` | addr=${addr || farEnd?.ip}`;
   if (hostField && hostField !== "?") description += ` (from ${hostField})`;
   const term = (f["terminal"] ?? f["tty"] ?? "").trim();
   if (term && term !== "(none)" && term !== "?") description += ` term=${term}`;
@@ -429,22 +432,33 @@ function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEve
   if (node) description += ` @ ${node}`;
   description = description.slice(0, 600);
 
-  const aggKey = `auditd|${ptype}|${acct}|${baseName(exe)}|${oneLine(cmdLine)}`
-    .toLowerCase()
-    .replace(/\b\d{3,}\b/g, "#")
-    .slice(0, 400);
+  // The machine, account and program stay whole: web-101 and web-102 are two machines (#4164), and
+  // 1001 and 1002 two accounts. Only the command has numbers that change on each run (#4183).
+  const who = `${node}|${ptype}|${acct}|${baseName(exe)}${bound ? `|bound ${bound.ip}` : ""}`;
+  // A sign-in that worked must not disappear into the refused ones before it (#4177).
+  const result = failed ? "failed" : "not-failed";
+  const what = `${target ? `target ${foldRunNumbers(target)}|` : ""}${foldRunNumbers(oneLine(cmdLine))}`;
+  const aggKey = boundedAggKey(`auditd|${result}|${who}|${what}`.toLowerCase());
 
   const procName = baseName(exe) || comm || undefined;
   const timestamp = ev.tsMs > 0 ? new Date(ev.tsMs).toISOString() : "";
   const pidRaw = Number(f["pid"]);
   const pid = Number.isInteger(pidRaw) && pidRaw > 0 ? pidRaw : undefined;
-  const authEvent = ptype === "USER_LOGIN" || ptype === "USER_AUTH" || ptype === "USER_ACCT";
-  const sourceAddress = cleanIp(addr) || saddrInfo?.ip;
+  const isOutgoing = saddrRole === "destination";
+  const destinationAddress = isOutgoing ? farEnd?.ip : undefined;
+  const sourceAddress = isOutgoing ? undefined : caller || farEnd?.ip;
+  const saddrField = ptype.startsWith("AUOMS_") ? "saddr_r" : "SOCKADDR.saddr";
+  const splitAddress: AuditRow["splitAddress"] = caller
+    ? { address: caller, kind: "caller", role: "source" }
+    : authEvent
+      ? undefined
+      : connectionAddress(farIp, saddrRole, saddrField);
   const canonical = createCanonicalEvent({
     event: {
       category: authEvent ? "authentication" : procName || cmdLine ? "process" : "other",
       type: authEvent ? "logon" : procName || cmdLine ? "observation" : ptype.toLowerCase(),
-      ...(authEvent ? { outcome: failed ? "failed" : "success" } : {}),
+      // Not a sign-in: only a failure is stated by the record itself (#4150).
+      ...(failed ? { outcome: "failed" } : authEvent ? { outcome: "success" } : {}),
     },
     ...(acct
       ? {
@@ -477,6 +491,18 @@ function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEve
           },
         }
       : {}),
+    ...(destinationAddress
+      ? {
+          network: {
+            destination: {
+              address: destinationAddress,
+              ...(saddrInfo?.port ? { port: saddrInfo.port } : {}),
+            },
+          },
+        }
+      : {}),
+    // The record's own `addr` only: the address of a SOCKADDR is where a connection went (#4190).
+    ...(caller ? { labelAddresses: [{ address: caller, role: "source" as const }] } : {}),
     ...(procName || exe || cmdLine || pid
       ? {
           process: {
@@ -492,12 +518,7 @@ function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEve
           file: { path: ev.pathNames[0], name: baseName(ev.pathNames[0]) },
         }
       : {}),
-    time: {
-      observed: ev.tsMs > 0 ? String(ev.tsMs / 1000) : "",
-      normalized: timestamp,
-      timezone: "UTC",
-      precision: "millisecond",
-    },
+    time: auditTime(ev.tsMs, ev.printed),
     evidence: {
       rawRecords: [{ source: "auditd", locator: `serial:${ev.serial}`, recordId: ev.serial }],
     },
@@ -514,7 +535,9 @@ function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEve
       ...(procName ? { "process.name": ["exe", "comm"] } : {}),
       ...(exe ? { "process.executable": ["exe"] } : {}),
       ...(cmdLine ? { "process.commandLine": ["EXECVE.a0..aN", "cmdline", "proctitle", "cmd"] } : {}),
-      ...(sourceAddress ? { "network.source.address": ["addr", "hostname", "SOCKADDR.saddr"] } : {}),
+      ...(sourceAddress ? { "network.source.address": ["addr", "hostname", saddrField] } : {}),
+      ...(destinationAddress ? { "network.destination.address": [saddrField] } : {}),
+      ...(caller ? { labelAddresses: ["addr"] } : {}),
     },
   });
   return {
@@ -529,7 +552,9 @@ function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEve
     ...(exe && exe.includes("/") ? { path: exe } : {}),
     ...(procName ? { processName: procName } : {}),
     ...(sourceAddress ? { srcIp: sourceAddress } : {}),
+    ...(destinationAddress ? { dstIp: destinationAddress } : {}),
     ...(saddrInfo?.port ? { port: saddrInfo.port } : {}),
+    ...(splitAddress ? { splitAddress } : {}),
   };
 }
 
@@ -537,11 +562,17 @@ function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEve
 
 // An `aureport` numbered row: "1. 04/01/2024 10:00:00 <columns…>". Column meaning varies per
 // report (-au/-x/-f/…), so we keep the row whole as an Info evidence event at its own time and
-// scrape any IP out of it. (The rich mapping is for the audit-record format above.)
+// scrape any IP out of it. (The rich mapping is for the audit-record format above.) Only a refused
+// sign-in has a shape of its own, and the grade of the raw record (#4194).
 const RE_AUREPORT = /^\s*\d+\.\s+(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}:\d{2}:\d{2})\s+(.*)$/;
+// The audit event's own number, different on every row: the last column, or the first one of the
+// event report (`<number> <TYPE> <account> <yes|no>`). Every other number is evidence (#4183).
+const RE_AUREPORT_EVENT = /(?<=\s)\d+$|^\d+(?=\s+[A-Z][A-Z0-9_]*\s+\S+\s+(?:yes|no)$)/;
+// A refused row of the event report, whose first column after the number is the record type.
+const RE_AUREPORT_REFUSED_TYPE = /^\d+ (\w+) \S+ no$/;
 const RE_IPV4_G = /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
 
-function mapAureportRow(m: RegExpMatchArray, iocSink: Map<string, SiemIoc>): MappedEvent {
+function mapAureportRow(m: RegExpMatchArray, iocSink: Map<string, SiemIoc>): AuditRow {
   const [, mm, dd, yyyy, time, rest] = m;
   const iso = `${yyyy}-${mm}-${dd}T${time}Z`;
   const d = new Date(iso);
@@ -551,13 +582,18 @@ function mapAureportRow(m: RegExpMatchArray, iocSink: Map<string, SiemIoc>): Map
     if (c) addIoc(iocSink, "ip", c);
   }
   const failed = /\bno\b\s*$|\bfailed\b/i.test(body);
+  // Only a record type that means it is password guessing: a refused file open is not (#4215).
+  const refusedType = RE_AUREPORT_REFUSED_TYPE.exec(body)?.[1] ?? "";
+  const isGuessing = AUDIT_TYPES[refusedType]?.mitre?.includes("T1110") ?? false;
+  const { key = body, ...signIn } = refusedTableSignIn(body) ?? {};
   return {
     timestamp: Number.isNaN(d.getTime()) ? "" : d.toISOString(),
     description: `aureport: ${body}`.slice(0, 600),
     severity: failed ? "Low" : "Info",
-    mitre: failed ? ["T1110"] : [],
-    aggKey: `aureport|${body.toLowerCase().replace(/\b\d{2,}\b/g, "#")}`.slice(0, 400),
+    mitre: isGuessing ? ["T1110"] : [],
+    aggKey: boundedAggKey(`aureport|${key.replace(RE_AUREPORT_EVENT, "#")}`.toLowerCase()),
     sources: ["auditd"],
+    ...signIn,
   };
 }
 
@@ -575,6 +611,8 @@ interface ReadAudit {
   aureportRows: number;
   unparsed: number;
   hostname: string;
+  localClock: boolean;
+  untimed: number;
 }
 
 type EventUnit = Extract<AuditUnit, { kind: "event" }>;
@@ -594,13 +632,14 @@ function readAudit(text: string): ReadAudit {
   const eventUnits: EventUnit[] = [];
   const aureport: AuditUnit[] = [];
   let unparsed = 0;
+  const dateOrder = readableDateOrder(lines);
 
   for (const line of lines) {
     const l = line.trim();
     if (!l || l === "----") continue; // ausearch record separator
-    if (l.startsWith("time->")) continue; // ausearch -i header (epoch is in msg=audit)
+    if (l.startsWith("time->")) continue; // ausearch's default form; the epoch is in msg=audit
 
-    const parsed = parseAuditLine(l);
+    const parsed = parseAuditLine(l, dateOrder);
     if (!parsed) {
       const am = RE_AUREPORT.exec(l);
       if (am) aureport.push({ kind: "aureport", row: am, line: l });
@@ -608,23 +647,23 @@ function readAudit(text: string): ReadAudit {
       continue;
     }
 
-    // An audit event's identity is its whole `audit(<time>:<serial>)` stamp: serials restart at
-    // boot, so the same serial at a different time is a different event.
-    const identity = `${parsed.tsMs}:${parsed.serial}`;
+    // An audit event is named by its whole `audit(<time>:<serial>)` stamp: serials restart at boot, so
+    // the same serial at a different time is a different event.
     const node = (parsed.fields["node"] ?? "").trim();
-    let unit = findEventUnit(byStamp.get(identity), node);
+    let unit = findEventUnit(byStamp.get(parsed.stamp), node);
     if (unit && !unit.node && node) unit.node = node; // a later record names the host
     if (!unit) {
       const ev: AuditEvent = {
         serial: parsed.serial,
         tsMs: parsed.tsMs,
+        ...(parsed.printed ? { printed: parsed.printed } : {}),
         types: [],
         fields: {},
         argv: [],
         pathNames: [],
       };
       unit = { kind: "event", ev, node, lines: [] };
-      byStamp.set(identity, [...(byStamp.get(identity) ?? []), unit]);
+      byStamp.set(parsed.stamp, [...(byStamp.get(parsed.stamp) ?? []), unit]);
       eventUnits.push(unit);
     }
     unit.lines.push(l);
@@ -636,8 +675,11 @@ function readAudit(text: string): ReadAudit {
     for (const [k, v] of Object.entries(parsed.fields)) if (!(k in ev.fields)) ev.fields[k] = v;
 
     if (parsed.type === "EXECVE") ev.argv = execveArgv(parsed.fields);
-    if (parsed.type === "PATH" && parsed.fields["name"]) ev.pathNames.push(decodeHex(parsed.fields["name"]));
+    if (parsed.type === "PATH" && parsed.fields["name"])
+      ev.pathNames.push(decodeAuditHex(parsed.fields["name"]));
     if (parsed.type === "SOCKADDR" && parsed.fields["saddr"]) ev.saddr = parsed.fields["saddr"];
+    // The collector's own `saddr=` is the readable form, with the bytes of the port swapped (#4231).
+    if (parsed.type.startsWith("AUOMS_") && parsed.fields["saddr_r"]) ev.saddr = parsed.fields["saddr_r"];
 
     if (node) hostTally.set(node, (hostTally.get(node) ?? 0) + 1);
   }
@@ -649,22 +691,25 @@ function readAudit(text: string): ReadAudit {
     aureportRows: aureport.length,
     unparsed,
     hostname,
+    localClock: eventUnits.some(({ ev }) => ev.printed && ev.tsMs > 0),
+    untimed: eventUnits.filter(({ ev }) => ev.printed && !ev.tsMs).length,
   };
 }
 
-const mapUnit = (u: AuditUnit, iocSink: Map<string, SiemIoc>): MappedEvent =>
+const mapUnit = (u: AuditUnit, iocSink: Map<string, SiemIoc>): AuditRow =>
   u.kind === "event" ? mapAuditEvent(u.ev, iocSink) : mapAureportRow(u.row, iocSink);
 
 function finishAudit(
   text: string,
   read: ReadAudit,
-  mapped: MappedEvent[],
+  rows: MappedEvent[],
   iocSink: Map<string, SiemIoc>,
   opts: AuditdImportOptions,
   gate: { duplicates: number; provenance?: AggregateProvenance } = { duplicates: 0 },
 ): AuditdParseResult {
   const total = read.events + read.aureportRows;
   const format = read.events > 0 ? "auditd" : read.aureportRows > 0 ? "aureport" : "empty";
+  const mapped = opts.aggregate === false ? rows : splitByCallerAddress(foldPortTests(rows));
 
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
@@ -688,6 +733,8 @@ function finishAudit(
     groups,
     format,
     hostname: read.hostname,
+    localClock: read.localClock,
+    untimed: read.untimed,
   };
 }
 
@@ -702,7 +749,8 @@ export function parseAuditdLog(text: string, opts: AuditdImportOptions = {}): Au
  * The import path (#3361): every logical audit event (and aureport row) is classified against the
  * case's record ledger before it is aggregated, so an event an earlier, overlapping export already
  * brought in is not counted again. Identity is the event's node + `audit(<time>:<serial>)` stamp; an
- * aureport row is its line (siemRecordIdentity.ts). Without a ledger this is parseAuditdLog.
+ * aureport row, or an event with no readable time (#4237), is its lines. Without a ledger this is
+ * parseAuditdLog.
  */
 export async function parseAuditdLogGated(
   text: string,
@@ -716,10 +764,11 @@ export async function parseAuditdLogGated(
   const { rows, duplicates } = await gateMappedRecords(
     ledger,
     read.units,
-    (u) =>
-      u.kind === "event"
-        ? auditdEventIdentity(u.node, u.ev.tsMs, u.ev.serial, u.lines)
-        : identifyLine(u.line, mapAureportRow(u.row, new Map()).timestamp),
+    (u) => {
+      if (u.kind === "aureport") return identifyLine(u.line, mapAureportRow(u.row, new Map()).timestamp);
+      if (u.ev.printed && !u.ev.tsMs) return identifyLine(u.lines.join("\n"), "");
+      return auditdEventIdentity(u.node, u.ev.tsMs, u.ev.serial, u.lines);
+    },
     (u) => mapUnit(u, iocSink),
   );
   return finishAudit(text, read, rows, iocSink, opts, { duplicates, provenance: ledger.provenance });

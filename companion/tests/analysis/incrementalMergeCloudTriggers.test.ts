@@ -358,6 +358,19 @@ describe("cloud merge triggers — incremental equals full (#2539)", () => {
     expect(await fallbackReason(file("b3", 22))).toContain("storage key");
   });
 
+  it("a nearer listing of a later import takes the reads, and the empty row goes in both", async () => {
+    await run([
+      [listing("L1", at(20, 11))],
+      [keyRead("R1", at(20, 13)), keyRead("R2", at(20, 14))],
+      [listing("L2", at(20, 12))],
+      file("b1", 21),
+    ]);
+    const rows = (await store.load("full")).forensicTimeline.filter((e) =>
+      e.id.startsWith("storage-key-to-read|stacct|"),
+    );
+    expect(rows.map((e) => [Date.parse(e.timestamp), e.count])).toEqual([[Date.parse(at(20, 12)), 2]]);
+  });
+
   it("an AWS compute summary alone keeps every later import incremental", async () => {
     const fasts = await run([[compute("C1", at(20, 8))], ...later(5)]);
     expect(fasts.slice(1)).toEqual(fasts.slice(1).map(() => true));

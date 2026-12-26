@@ -542,6 +542,12 @@ function mapMalfind(
   return out;
 }
 
+// Both command checks decide, as for a service install in the event log (#4203): strong in either is High.
+const commandSeverity = (
+  susp: ReturnType<typeof isSuspiciousCmd>,
+  tc: ReturnType<typeof tradecraftSignal>,
+): Severity => (susp === "strong" || tc?.weight === "strong" ? "High" : susp || tc ? "Medium" : "Info");
+
 function mapCmdline(label: string, tool: string, rows: Row[], sink: Map<string, SiemIoc>): MappedEvent[] {
   const out: MappedEvent[] = [];
   for (const r of rows) {
@@ -553,9 +559,7 @@ function mapCmdline(label: string, tool: string, rows: Row[], sink: Map<string, 
     if (name) addIoc(sink, "process", name);
     const susp = isSuspiciousCmd(proc, args);
     const tc = tradecraftSignal(proc, args);
-    const strong = susp === "strong" || tc?.weight === "strong";
-    const flagged = Boolean(susp) || Boolean(tc);
-    const severity: Severity = strong ? "High" : flagged ? "Medium" : "Info";
+    const severity = commandSeverity(susp, tc);
     out.push({
       timestamp: "",
       description:
@@ -564,7 +568,7 @@ function mapCmdline(label: string, tool: string, rows: Row[], sink: Map<string, 
           600,
         ),
       severity,
-      mitre: [...new Set([...(flagged ? ["T1059"] : []), ...(tc?.mitre ?? [])])],
+      mitre: [...new Set([...(susp || tc ? ["T1059"] : []), ...(tc?.mitre ?? [])])],
       aggKey: `mem|cmd|${name.toLowerCase()}|${pid}`.slice(0, 400),
       sources: [tool],
       ...(name ? { processName: name } : {}),
@@ -583,8 +587,8 @@ function mapService(label: string, tool: string, rows: Row[], sink: Map<string, 
     if (!name && !binary) continue;
     const image = serviceImagePath(binary);
     addIoc(sink, "file", image); // the row text below still shows the full command line
-    const susp = isSuspiciousCmd(binary, "");
-    const severity: Severity = susp === "strong" ? "High" : susp === "weak" ? "Medium" : "Info";
+    const tc = tradecraftSignal("", binary);
+    const severity = commandSeverity(isSuspiciousCmd(binary, ""), tc);
     out.push({
       timestamp: "",
       description:
@@ -593,7 +597,7 @@ function mapService(label: string, tool: string, rows: Row[], sink: Map<string, 
           600,
         ),
       severity,
-      mitre: [],
+      mitre: tc?.mitre ?? [],
       aggKey: `mem|svc|${(name || binary).toLowerCase()}`.slice(0, 400),
       sources: [tool],
       ...(image ? { path: image } : {}),
@@ -1493,13 +1497,9 @@ function parseMemoryExport(text: string, opts: MemoryImportOptions): MemoryParse
     } else if (cat === "cmdline") {
       for (const r of t.rows) {
         const pid = pickPid(r);
-        if (
-          pid &&
-          isSuspiciousCmd(
-            pick(r, ["Process", "ImageFileName", "Name"]),
-            pick(r, ["Args", "CommandLine", "args", "cmd"]),
-          )
-        )
+        const proc = pick(r, ["Process", "ImageFileName", "Name"]);
+        const args = pick(r, ["Args", "CommandLine", "args", "cmd"]);
+        if (pid && (isSuspiciousCmd(proc, args) || tradecraftSignal(proc, args)))
           corroborating.suspiciousCmd.add(pid);
       }
     }

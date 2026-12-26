@@ -1,5 +1,6 @@
-// Deterministic importer for Linux/Unix shell history files — `.bash_history` (and the zsh /
-// ash / ksh equivalents). These are a high-signal IR artifact on a compromised *nix host: the
+// Deterministic importer for shell history files — `.bash_history` (and the zsh /
+// ash / ksh equivalents) and PowerShell's `ConsoleHost_history.txt`, whose lines are also graded like
+// a transcript command (psConsoleHistory.ts). These are a high-signal IR artifact on a host: the
 // exact commands an account ran, in order, and — when the shell was configured with
 // `HISTTIMEFORMAT` (bash writes a `#<epoch>` comment line before each command) or zsh extended
 // history (`: <epoch>:<elapsed>;<command>`) — WHEN. Like the other host-triage importers it is
@@ -9,6 +10,7 @@
 // download-and-execute, credential access, log/history tampering, lateral SSH). IPs / URLs /
 // domains in the command line become IOCs. Reuses siemImport's aggregation + IOC sink.
 
+import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import {
   addIoc,
   aggregateEvents,
@@ -27,11 +29,14 @@ import { reconTechniques } from "./reconTechniques.js";
 import { trimSentencePunctuation } from "../ingest/textUriTrim.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
 import { tradecraftSignal } from "./tradecraftRules.js";
+import { psHistoryGrade } from "./psConsoleHistory.js";
 
 export interface BashHistoryImportOptions extends SiemImportOptions {
   // The account the history belongs to (derived from the filename by the pipeline, e.g.
   // "nina.kapoor" from "nina.kapoor.bash_history"). Surfaced in each event's description.
   user?: string;
+  // The file is a PowerShell console history: grade its lines like transcript commands too (#4220).
+  powershell?: boolean;
 }
 
 // A parsed history line: the command + its own timestamp (ISO, "" when the shell stored none).
@@ -42,13 +47,18 @@ interface HistEntry {
 
 // Filename signatures: bash/zsh/sh/ash/ksh history, the generic `.history`, or PSReadLine's
 // `ConsoleHost_history.txt` (PowerShell). The username is the stem before the suffix.
-const HISTORY_FILE_RE =
-  /(?:^|[._-])(?:bash|zsh|sh|ash|ksh|fish)_history$|\.history$|consolehost_history\.txt$/i;
+const SHELL_HISTORY_FILE_RE = /(?:^|[._-])(?:bash|zsh|sh|ash|ksh|fish)_history$|\.history$/i;
+const HISTORY_FILE_RE = new RegExp(`${SHELL_HISTORY_FILE_RE.source}|consolehost_history\\.txt$`, "i");
 
 // bash HISTTIMEFORMAT line: a comment that is ONLY a 9–13 digit epoch (`#1715688014`).
 const BASH_TS_RE = /^#(\d{9,13})$/;
 // zsh extended-history line: `: 1715688014:0;the command`.
 const ZSH_LINE_RE = /^:\s*(\d{9,13}):\d+;(.*)$/s;
+
+/** True for the path of a Unix shell history file. Not PowerShell, nor another program's history (#4229). */
+export function isShellHistoryFile(path: string): boolean {
+  return SHELL_HISTORY_FILE_RE.test(path.trim().split(/[\\/]/).pop() ?? "");
+}
 
 export function looksLikeBashHistory(filename: string, text: string): boolean {
   if (HISTORY_FILE_RE.test((filename ?? "").trim())) return true;
@@ -68,7 +78,7 @@ export function looksLikeBashHistory(filename: string, text: string): boolean {
 }
 
 // Convert a bash/zsh epoch (seconds, or 13-digit milliseconds) to ISO "…Z"; "" if invalid.
-function epochToIso(epoch: string): string {
+export function epochToIso(epoch: string): string {
   const n = Number(epoch);
   if (!Number.isFinite(n) || n <= 0) return "";
   const ms = n >= 1e12 ? n : n * 1000;
@@ -201,7 +211,11 @@ const CMD_RULES: CmdRule[] = [
   // Ingress tool transfer — fetching files (not piped, so lower than download-and-exec above).
   { re: /\b(?:wget|curl|scp|sftp|tftp|ftp)\b/i, severity: "Low", mitre: ["T1105"] },
   // Lateral movement via SSH/SCP to another host.
-  { re: /\bssh\b\s+[^\n]*@|\bscp\b\s+[^\n]*@[^\n]*:/i, severity: "Low", mitre: ["T1021.004"] },
+  {
+    re: /\bssh(?:\.exe["']?)?\s+[^\n]*@|\bscp(?:\.exe["']?)?\s+[^\n]*@[^\n]*:/i,
+    severity: "Low",
+    mitre: ["T1021.004"],
+  },
   // Base64 decode (commonly used to stage payloads) — informative.
   { re: /\bbase64\s+(?:-d|--decode)\b|\bxxd\s+-r\b/i, severity: "Low", mitre: ["T1140"] },
 ];
@@ -234,6 +248,18 @@ function classify(command: string): { severity: Severity; mitre: string[] } {
   }
   if (spill || tc) return { severity: sharedSeverity, mitre: [...new Set([...sharedMitre, ...recon])] };
   return { severity: "Info", mitre: recon };
+}
+
+/** The grade this file's import gives one history line, with or without the zsh time before the command. */
+export function shellHistoryGrade(line: string): { severity: Severity; mitre: string[] } {
+  return classify((ZSH_LINE_RE.exec(line.trim())?.[2] ?? line).trim());
+}
+
+// The worse of the shell grade and the transcript grade, with the techniques of both.
+function classifyPowerShell(command: string): { severity: Severity; mitre: string[] } {
+  const shell = classify(command);
+  const ps = psHistoryGrade(command);
+  return { severity: worst(shell.severity, ps.severity), mitre: [...new Set([...shell.mitre, ...ps.mitre])] };
 }
 
 // ───────────────────────────── IOC extraction ─────────────────────────────
@@ -275,24 +301,33 @@ function extractIocs(command: string, sink: Map<string, SiemIoc>): void {
 
 // ───────────────────────────── top-level parse ─────────────────────────────
 
+// Longest row text stored whole. A longer one ends in `#` and a 16-character digest.
+const DESCRIPTION_MAX = 600;
+
 export function parseShellHistoryFile(text: string, opts: BashHistoryImportOptions = {}): SiemParseResult {
   const entries = parseShellHistory(text);
   const iocSink = new Map<string, SiemIoc>();
   const user = (opts.user ?? "").trim();
   const userTag = user ? ` [${user}]` : "";
 
+  const grade = opts.powershell ? classifyPowerShell : classify;
+
   const mapped: MappedEvent[] = entries.map((e) => {
     extractIocs(e.command, iocSink);
-    const { severity, mitre } = classify(e.command);
+    const { severity, mitre } = grade(e.command);
     const cmd = e.command.replace(/\s+/g, " ").trim();
+    const shown = `Shell command${userTag}: ${cmd}`;
     return {
       timestamp: e.timestamp,
-      description: `Shell command${userTag}: ${cmd}`.slice(0, 600),
+      // Correlation joins two rows of one time that read the same, so a cut text ends in its digest (#4221).
+      description: boundedTextTo(shown, DESCRIPTION_MAX),
+      // Only when the row cannot show it: a short row stays as it is in cases already stored.
+      ...(shown.length > DESCRIPTION_MAX ? { commandLine: cmd } : {}),
       severity,
       mitre,
       // Aggregate identical commands by the same user into one counted row (a history often
       // repeats `cat /etc/fstab`, `ls`, …). The text is the discriminator.
-      aggKey: `bash|${user}|${cmd}`.toLowerCase().slice(0, 400),
+      aggKey: boundedAggKey(`bash|${user}|${cmd}`.toLowerCase()),
     };
   });
 
@@ -304,7 +339,7 @@ export function parseShellHistoryFile(text: string, opts: BashHistoryImportOptio
 
   const maxIocs = opts.maxIocs ?? 5000;
   const represented = events.reduce((n, ev) => n + (ev.count ?? 1), 0);
-  // A plain bash history stores no time: the row is kept and mergeDelta dates it at import.
+  // A plain bash history stores no time: the row is kept and stays without one.
   opts.debug?.observed("no_timestamp", entries.filter((e) => !e.timestamp).length);
   recordMappedAggregation(opts.debug, mapped, opts.minSeverity, { groups, kept: events.length });
 

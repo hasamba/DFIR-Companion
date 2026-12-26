@@ -13,14 +13,23 @@ import { MAX_LITERAL, compileLong, nextLong, valuesCanOverlap } from "./anonChun
 // patterns, the guard list of ordinary words that must never be replaced globally, and the one
 // matcher that finds every known username as a whole word.
 
+// A user half never starts at a complete SID (#4253). `HKU\<SID>\Software` and `$Recycle.Bin\<SID>\…`
+// read as DOMAIN\user, and since `\` may not follow a user the match stepped back to the last `-`: the
+// SID pass never saw the SID, its last number went out in clear, and the saved piece (`HKU\S-1-5` of
+// `S-1-5-18`) cut whole SIDs apart on a later call. A user's SID is left to the SID pass, a well-known
+// one stays readable. A domain SID with a number missing is no SID to that pass, so it is still read here.
+export const NOT_A_SID = String.raw`(?![Ss]-1-(?:(?:5-21|12-1)(?:-\d{1,10}){3}-\d|5-(?!21(?!\d))\d))`;
+
 // DOMAIN\user — guarded so it doesn't match path segments (C:\Users\srv). Mirrors assetGraph.ts,
 // except that a match may not start after "-" either: in \\DC-QA-01\C$ it started at "QA-01" and
 // leaked the "DC-" prefix of the host name (#2073). The user half has no length cap and reads Unicode
 // letters (#3049): a cap of 20 left a longer user in clear whole or its tail in clear, and an `é` ended
 // the user. A qualifier may still start right after a non-ASCII letter, as before, but it is read back
 // to the start of its word (replaceNetbiosAccounts): `dave élan\x` read the bogus qualifier `lan`.
-export const NETBIOS_ACCT =
-  /(?<![\\/:.\w-])(\p{L}[\p{L}\p{N}.-]{1,14})\\([\p{L}\p{N}._$-]{2,})(?![\\/\p{L}\p{N}_])/gu;
+export const NETBIOS_ACCT = new RegExp(
+  String.raw`(?<![\\/:.\w-])(\p{L}[\p{L}\p{N}.-]{1,14})\\${NOT_A_SID}([\p{L}\p{N}._$-]{2,})(?![\\/\p{L}\p{N}_])`,
+  "gu",
+);
 // The qualifier the pattern read before #3049, when it took ASCII letters only (`lan` of `élan`).
 const ASCII_TAIL = /(?<![\w.-])[A-Za-z][A-Za-z0-9.-]{1,14}$/;
 const QUALIFIER_TAIL = /(?<![\\/:.\w-])\p{L}[\p{L}\p{N}.-]{1,14}$/u;
@@ -89,10 +98,10 @@ export function freshQualifier(before: string): { qualifier: string; cut: string
   const qualifier = m ? before.slice(wordStart(before, m.index, 0)) : "";
   return m ? { qualifier, cut: legacyReading(qualifier, "").qualifier } : null;
 }
-// A domain SID glued into a user half (`jdoe-S-1-5-21-…-1001`): the SID pass cannot read it once the
+// A user's SID glued into a user half (`jdoe-S-1-5-21-…-1001`): the SID pass cannot read it once the
 // user is a token, so the account pass gives it its own token (#3049). Text after the SID is left to
 // the later passes, as the 20-character pattern left it, unless the old pattern read it all (≤ 20).
-const GLUED_SID = /^(.+?)([.$-])(S-1-5-21(?:-\d{1,10}){4})(?!\d)(.*)$/is;
+const GLUED_SID = /^(.+?)([.$-])(S-1-(?:5-21|12-1)(?:-\d{1,10}){4})(?!\d)(.*)$/is;
 const OLD_USER_MAX = 20;
 
 /** Split a user half at a glued domain SID: the user, the separator, the SID and the text after it. */

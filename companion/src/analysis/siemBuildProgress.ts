@@ -25,6 +25,9 @@ import {
   type SiemConnCandidate,
 } from "./siemDnsConnJoin.js";
 import { createServerCommandBurst, withBursts, type ServerCommandBurst } from "./serverCommandBurst.js";
+import { createUploadFilterPassed, withUploadsPassed } from "./uploadFilterPassed.js";
+import { createUploadProbeHold, isUploadProbe } from "./uploadProbeBurst.js";
+import { createScriptPartsLedger, type HeldPart } from "./scriptSettingParts.js";
 import { createSiemDebugTally, type SiemDebugTally } from "./siemImportDebug.js";
 import { createClockDisputeTally } from "./siemFieldPick.js";
 
@@ -56,6 +59,13 @@ async function yieldToServer(signal?: AbortSignal): Promise<void> {
 // whole-upload steps) rewrite its aggKey, and the join needs every connection first. Its IOCs merge
 // at once, as buildSiemResult does, and both steps follow the rewrite through the IOC sink. A
 // connection row is aggregated at once; only its small join candidate is kept.
+//
+// So does a part of a cut PowerShell script that names a security setting (#4163): whether the script
+// changes it can stand in a part that comes later. Its key does not change, so its IOCs merge at once.
+//
+// In a SIEM file read from disk, a rejected script upload waits too (#4179): the burst it may belong to
+// is known only at the end. Its IOCs merge at once and link when its key is final (#4205), as in
+// buildSiemResult.
 export class WindowsEventBuilder {
   private readonly iocSink = new Map<string, SiemIoc>();
   private readonly hostTally = new Map<string, number>();
@@ -63,7 +73,7 @@ export class WindowsEventBuilder {
   private readonly os = new OsBehaviourLedger();
   private held: { m: MappedEvent; rowSink: Map<string, SiemIoc>; ordinal: number }[] = [];
   private dnsHeld: MappedEvent[] = [];
-  private readonly dnsIocs: HeldDnsIocs = new Map(); // #1642 — linked once each row's key is final
+  private readonly heldIocs: HeldDnsIocs = new Map(); // #1642, #4205 — linked once each row's key is final
   private dnsOrdinals: number[] = [];
   // The import's tagger rules on a variant about to fold, read with the aggregator's scope (#3765).
   private readonly dnsKeeper = createDnsVariantKeeper();
@@ -72,12 +82,16 @@ export class WindowsEventBuilder {
   private readonly tally: SiemDebugTally; // #1736 — per-attempt mapping decisions
   private readonly clock = createClockDisputeTally(); // #2089 — Sysmon rows re-dated by the record time
   private readonly burst: ServerCommandBurst;
+  private readonly uploads = createUploadFilterPassed(); // #4158
+  private readonly probes = createUploadProbeHold(); // #4179
+  private readonly scripts = createScriptPartsLedger(); // #4163
+  private scriptHeld: { m: MappedEvent; part: HeldPart; ordinal: number }[] = [];
   private undatedTimes = 0; // #3858 — records kept with an unreadable time
 
   /**
    * `osBehaviour: false` leaves out the cross-row OS-behaviour rules (#1621), which buildSiemResult
-   * does not run: a SIEM JSON Lines file streamed from disk (#2823) then builds exactly what the
-   * whole-text SIEM importer builds, one record at a time.
+   * does not run, and adds its upload-probing check (#4179): a SIEM JSON Lines file streamed from disk
+   * (#2823) then builds exactly what the whole-text SIEM importer builds, one record at a time.
    */
   constructor(
     private readonly format: string,
@@ -111,26 +125,36 @@ export class WindowsEventBuilder {
     if (os) this.os.note(record, [mapped]);
     collectWindowsConnCandidate(this.conns, mapped);
     this.burst.note(mapped, recordIndex);
+    this.uploads.note(record, mapped, recordIndex);
     if (os && isOsBehaviourCandidateRow(record)) {
       this.os.offer(record, [mapped]);
       this.held.push({ m: mapped, rowSink, ordinal: recordIndex });
       return;
     }
-    mergeRowIocsHoldingDns(this.iocSink, rowSink, mapped, this.dnsIocs);
-    if (mapped.canonical?.dns) {
+    const part = this.scripts.note(record, mapped);
+    const probe = !os && !part && isUploadProbe(record, mapped); // exactly the probes `offer` takes below
+    mergeRowIocsHoldingDns(this.iocSink, rowSink, mapped, this.heldIocs, probe);
+    if (part) this.scriptHeld.push({ m: mapped, part, ordinal: recordIndex });
+    else if (mapped.canonical?.dns) {
       this.dnsHeld.push(mapped);
       this.dnsOrdinals.push(recordIndex);
-    } else this.aggregator.add(mapped, recordIndex);
+    } else if (os || !this.probes.offer(record, mapped, recordIndex))
+      this.aggregator.add(mapped, recordIndex);
   }
 
   /** Judge the held rows, then add each to the aggregator, yielding the running count. Idempotent. */
   *drainHeld(): Generator<number> {
     if (this.rules.osBehaviour !== false) this.os.resolve();
-    const held = this.held;
+    const [held, scriptHeld] = [this.held, this.scriptHeld];
     this.held = [];
+    this.scriptHeld = [];
     for (const [i, { m, rowSink, ordinal }] of held.entries()) {
       mergeRowIocs(this.iocSink, rowSink, m.aggKey);
       this.aggregator.add(m, ordinal);
+      yield i + 1;
+    }
+    for (const [i, { m, part, ordinal }] of scriptHeld.entries()) {
+      this.aggregator.add(this.scripts.settle(m, part), ordinal);
       yield i + 1;
     }
   }
@@ -142,7 +166,7 @@ export class WindowsEventBuilder {
     this.dnsOrdinals = [];
     if (!dns.length) return;
     if (this.opts.aggregate !== false) boundDnsVariants(dns, this.iocSink, this.dnsKeeper); // #933 item 2, #3765
-    runWindowsDnsConnJoin(dns, this.iocSink, this.dnsIocs, this.conns); // #996 — always after boundDnsVariants
+    runWindowsDnsConnJoin(dns, this.iocSink, this.heldIocs, this.conns); // #996 — always after boundDnsVariants
     for (const [i, m] of dns.entries()) {
       this.aggregator.add(m, ordinals[i]);
       yield i + 1;
@@ -151,16 +175,19 @@ export class WindowsEventBuilder {
 
   finish(sourceText?: string): SiemParseResult {
     Array.from(this.drainHeld()); // a no-op once the progress builder has drained them
-    Array.from(this.drainDns()); // likewise
+    // Before the DNS rows, so an indicator that both carry gets its links in buildSiemResult's order.
+    const probes = this.probes.drain({ sink: this.iocSink, held: this.heldIocs });
+    Array.from(this.drainDns()); // a no-op likewise
+    for (const { row, ordinal } of probes) this.aggregator.add(row, ordinal);
     const { events, groups } = this.aggregator.finish();
-    const finalEvents = sourceText ? stampSourceArtifactHash(events, sourceText) : events;
-    const represented = finalEvents.reduce((count, event) => count + (event.count ?? 1), 0);
+    const all = withUploadsPassed(withBursts(events, this.burst, this.opts), this.uploads, this.opts);
+    const represented = events.reduce((count, event) => count + (event.count ?? 1), 0);
     const hostname = [...this.hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
     const dropped = Math.max(0, this.total - represented);
     this.tally.flush({ total: this.total, kept: events.length, groups, dropped });
     const clockDisputed = this.clock.summary();
     return {
-      events: withBursts(finalEvents, this.burst, this.opts),
+      events: sourceText ? stampSourceArtifactHash(all, sourceText) : all, // the summary rows too (#4205)
       iocs: [...this.iocSink.values()].slice(0, this.opts.maxIocs ?? 5000),
       total: this.total,
       kept: events.length,

@@ -173,6 +173,30 @@ describe("parseFortigateLog — traffic and threat rows", () => {
     expect(kept.asset).toBe("bastion-01");
   });
 
+  it("keeps another host's ssh lines from two addresses apart (#4204)", () => {
+    const ssh = (ip: string) =>
+      `<38>Nov 30 10:00:09 bastion-01 sshd[4242]: Failed password for dana from ${ip} port 41022 ssh2`;
+    const r = parseFortigateLog(
+      [trafficAccept(2), ssh("203.0.113.10"), ssh("198.51.100.20"), ssh("203.0.113.10")].join("\n"),
+    );
+    const rows = r.events.filter((e) => e.description.includes("sshd"));
+    expect(rows.map((e) => [e.labelAddresses?.[0].address, e.count ?? 1])).toEqual([
+      ["203.0.113.10", 2],
+      ["198.51.100.20", 1],
+    ]);
+  });
+
+  it("keeps another host's ssh lines for two numbered accounts apart (#4223)", () => {
+    const ssh = (account: string) =>
+      `<38>Nov 30 10:00:09 bastion-01 sshd[4242]: Failed password for ${account} from 203.0.113.10 port 41022 ssh2`;
+    const r = parseFortigateLog([trafficAccept(2), ssh("ops1"), ssh("ops2"), ssh("ops1")].join("\n"));
+    const rows = r.events.filter((e) => e.description.includes("sshd"));
+    expect(rows.map((e) => [/for (\S+) from/.exec(e.description)?.[1], e.count ?? 1])).toEqual([
+      ["ops1", 2],
+      ["ops2", 1],
+    ]);
+  });
+
   it("falls back to date/time/tz when eventtime is missing", () => {
     const line = `date=2026-11-30 time=12:00:00 ${DEV} tz="+0200" logid="0000000013" type="traffic" subtype="forward" srcip=10.0.0.1 srcport=1 dstip=203.0.113.1 dstport=80 proto=6 action="accept" sentbyte=1 rcvdbyte=2`;
     expect(parseFortigateLog(line).events[0].timestamp).toBe("2026-11-30T10:00:00.000Z");

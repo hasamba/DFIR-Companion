@@ -44,6 +44,7 @@ import * as extraction from "./ai/extraction.js";
 import { presidioGateAll, type MaskedText } from "./ai/providerCall.js";
 import { gateBindings } from "./ai/gateBindings.js";
 import { presidioPreviewText } from "./ai/aiPreviewCall.js";
+import { runPreflight } from "./ai/runPreflight.js";
 import type { KnownEntities } from "./anonymize.js";
 import type { AnonControl } from "./anonControl.js";
 import type { HuntContext } from "./ai/hunts.js";
@@ -215,14 +216,12 @@ export class AnalysisPipeline {
   }
 
   /** What that gate would do, with nothing saved or held — the AI preview's Jev answer (#2515). */
-  presidioPreviewMasked(
-    caseId: string,
-    maskedText: string,
-    known: KnownEntities,
-    control: AnonControl | null,
-  ) {
-    return presidioPreviewText(this.aiCtx, caseId, maskedText, known, control);
+  presidioPreviewMasked(...args: AiArgs<typeof presidioPreviewText>) {
+    return presidioPreviewText(this.aiCtx, ...args);
   }
+
+  /** #4168, #4189: can the run finish? For a route with work of its own (a backup) before synthesize(). */
+  readonly runPreflight = (...a: AiArgs<typeof runPreflight>) => runPreflight(this.aiCtx, ...a);
 
   // Text features resolve `synthesisProvider ?? provider`, so this preserves OCR-less installs. Do not gate them on hasAiProvider(), which reflects only screenshot/vision capability.
   hasSynthesisProvider(): boolean {

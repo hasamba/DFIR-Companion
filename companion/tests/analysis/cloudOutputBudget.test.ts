@@ -71,6 +71,30 @@ describe("createOutputBudget (#2303)", () => {
     expect(disclosure.mediumOverflow.ruleActorBudget).toBe(5);
   });
 
+  it("a row counted per rule and actor says that it shows its first row, when the rows differ (#4210)", () => {
+    const user = "admin@example.com";
+    const counted = (address: (i: number) => string) => {
+      const b = createOutputBudget({ budgets: small() });
+      for (let i = 0; i < 6; i++)
+        b.route(
+          { ...row("Medium", user, address(i)), aggKey: `row-${i}` },
+          { ...facts(user, address(i)), ip: "" },
+        );
+      return b.finish().aggregates;
+    };
+    const [differ] = counted((i) => `192.0.2.${i + 1}`);
+    expect(differ.count).toBe(4);
+    expect(differ.description).toMatch(
+      /^M365 AzureActiveDirectory: UserLoginFailed by admin@example\.com from/,
+    );
+    expect(differ.description).toMatch(
+      /Medium budget per rule and actor reached; the rows differ, the first one is shown\]$/,
+    );
+    const [alike] = counted(() => "192.0.2.1");
+    expect(alike.count).toBe(4);
+    expect(alike.description).toMatch(/Medium budget per rule and actor reached\]$/);
+  });
+
   it("writes Info to the super-timeline while room lasts, then aggregates, then falls back to coarse groups", () => {
     const b = createOutputBudget({
       budgets: small({ superRows: 4, aggregateGroupsMax: 2, coarseGroupsMax: 1 }),
@@ -409,5 +433,48 @@ describe("failed read-only calls per principal (#2481)", () => {
     const g = b.finish().aggregates[0];
     expect(members).toEqual(["rec-0", "rec-1", "rec-2", "rec-3"]);
     expect(g.sourceRecords?.count).toBe(4);
+  });
+});
+
+describe("web pages in the Medium budget (#4159)", () => {
+  const client = "203.0.113.9";
+  const request = (page: string, n: number): MappedEvent => ({
+    timestamp: "2026-10-01T00:00:00Z",
+    description: `GET ${page}?id=${n} -> 200`,
+    severity: "Medium",
+    mitre: [],
+    aggKey: `web|${page}|${n}`,
+  });
+  const about = (page?: string) => ({ rule: "web GET 200", actor: client, ip: client, page });
+
+  it("a page uses the budget per rule and actor once, and a further page still folds", () => {
+    const b = createOutputBudget({ budgets: small() }); // two per rule and actor
+    for (let i = 0; i < 4; i++) b.route(request("/a", i), about("/a"));
+    b.route(request("/b", 0), about("/b"));
+    b.route(request("/c", 0), about("/c"));
+    b.route(request("/c", 1), about("/c"));
+    b.route(request("/a", 4), about("/a")); // a page already kept stays kept
+    const { individual, aggregates, disclosure } = b.finish();
+    expect(individual).toHaveLength(6);
+    expect(aggregates).toHaveLength(1);
+    expect(aggregates[0].count).toBe(2);
+    expect(disclosure.mediumOverflow).toEqual({ ruleActorBudget: 2, importBudget: 0, failedReadBudget: 0 });
+  });
+
+  it("the budget for the whole import still holds", () => {
+    const b = createOutputBudget({ budgets: small({ mediumMax: 3 }) });
+    for (let i = 0; i < 5; i++) b.route(request("/a", i), about("/a"));
+    const { individual, aggregates, disclosure } = b.finish();
+    expect(individual).toHaveLength(3);
+    expect(disclosure.mediumOverflow).toEqual({ ruleActorBudget: 0, importBudget: 2, failedReadBudget: 0 });
+    expect(aggregates.every((e) => e.description.includes("Medium budget for this import reached"))).toBe(
+      true,
+    );
+  });
+
+  it("without a page every row uses the budget", () => {
+    const b = createOutputBudget({ budgets: small() });
+    for (let i = 0; i < 4; i++) b.route(request("/a", i), about());
+    expect(b.finish().individual).toHaveLength(2);
   });
 });

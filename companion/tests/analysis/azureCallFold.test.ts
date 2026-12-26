@@ -158,9 +158,9 @@ describe.each(PATHS)("one row per Azure command: %s", (_name, run) => {
   it("leaves a record with no correlation id, and other High operations, as they were", () => {
     const [a, b] = call("x", "10:00:00.1", "10:04:42.3", "Succeeded", { correlationId: undefined });
     for (const e of run([a, b])) expect(e.description).not.toContain("[Azure command:");
-    const role = { operationName: { value: "Microsoft.Authorization/roleAssignments/write" } };
+    const vault = { operationName: { value: "Microsoft.KeyVault/vaults/write" } };
     const rows = parseCloudActivity(
-      JSON.stringify(call("r", "10:00:00.1", "10:00:09.1", "Succeeded", role)),
+      JSON.stringify(call("r", "10:00:00.1", "10:00:09.1", "Succeeded", vault)),
     ).events;
     for (const e of rows) expect(e.description).not.toContain("[Azure command:");
   });

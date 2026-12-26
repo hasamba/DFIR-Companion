@@ -2,6 +2,16 @@ import { describe, it, expect } from "vitest";
 import { expectLinearScan } from "../helpers/growth.js";
 import { redactSecretText, SECRET_PLACEHOLDER as PH } from "../../src/analysis/anonSecrets.js";
 import { isSecretKey } from "../../src/analysis/anonSecretKeys.js";
+import {
+  fakeAppSecret,
+  fakeCertDer,
+  fakePemBase64,
+  fakePfxBer,
+  fakePfxDer,
+  fakeTicket,
+  ordinaryBase64,
+  wrap,
+} from "../helpers/printedSecretSamples.js";
 import { createAnonymizer, type AnonPolicy, type KnownEntities } from "../../src/analysis/anonymize.js";
 
 // Every fixture secret is assembled at runtime from a split vendor prefix and a word-like body, so
@@ -278,5 +288,211 @@ describe("redactSecretText — pretty-printed and nested values", () => {
     expect(redactSecretText("tokens: [abc\n2026-01-01 INFO started pid=5")).toBe(
       `tokens: [${PH}\n2026-01-01 INFO started pid=5`,
     );
+  });
+});
+
+// #4162: what an attacker prints to carry out: the AI must not get the value either.
+describe("redactSecretText — printed secrets", () => {
+  const files: [string, string][] = [
+    ["a PFX", fakePfxDer()],
+    ["a PFX of indefinite length", fakePfxBer()],
+    ["a Kerberos ticket", fakeTicket()],
+    ["a base64 private key", fakePemBase64("PRIVATE KEY")],
+    ["a base64 RSA private key", fakePemBase64("RSA PRIVATE KEY")],
+  ];
+
+  it.each([["an application secret", fakeAppSecret()], ...files])(
+    "hides %s, bare and labelled",
+    (_n, value) => {
+      expect(redactSecretText(value)).toBe(PH);
+      expect(redactSecretText(`Value : ${value} end`)).toBe(`Value : ${PH} end`);
+      expect(redactSecretText(`{"data":"${value}"}`)).toBe(`{"data":"${PH}"}`);
+    },
+  );
+
+  it.each(files)("hides every line of %s that is wrapped", (_n, value) => {
+    for (const newline of ["\n", "\r\n", "\n      "]) {
+      const out = redactSecretText(["before", ...wrap(value, 76), "after"].join(newline));
+      expect(out.startsWith(`before${newline}${PH}`)).toBe(true);
+      expect(out.endsWith(`${newline}after`)).toBe(true);
+      for (const line of wrap(value, 76).filter((l) => l.length >= 40)) expect(out).not.toContain(line);
+    }
+  });
+
+  it("keeps certificates, public keys, ordinary base64 and hashes readable", () => {
+    for (const text of [
+      fakeCertDer(),
+      fakePemBase64("CERTIFICATE"),
+      fakePemBase64("PUBLIC KEY"),
+      ordinaryBase64(),
+      `${SHA256} ${SHA1} ${MD5}`,
+    ])
+      expect(redactSecretText(text)).toBe(text);
+  });
+
+  it("stays linear on repeated file heads", () => {
+    const line = `${fakePfxBer().slice(0, 76)}\n`;
+    expectLinearScan("wrapped heads", (n) => redactSecretText(line.repeat(n)), 200);
+    expectLinearScan("bare heads", (n) => redactSecretText("MIACAQMwg.".repeat(n)), 2000);
+  });
+});
+
+// #4211: an importer stores a limited length of a description. A cut through a web address or a token
+// left a piece with no "@" and no signature, which nothing recognised.
+describe("redactSecretText — a value cut before its end (#4211)", () => {
+  const pw = join("Synth3tic!", "ValueQx7");
+  const url = (scheme: string, value: string): string => join(scheme, "://svc:", value);
+
+  it.each(["ftp", "https", "postgresql", "mongodb+srv", "rediss", "smb"])(
+    "hides the password of a cut %s address",
+    (scheme) => {
+      for (const after of ["", " | addr=192.0.2.7", "…", " …[clipped]", "\n2: next"])
+        expect(redactSecretText(`curl ${url(scheme, pw)}${after}`)).toBe(`curl ${url(scheme, PH)}${after}`);
+    },
+  );
+
+  it("hides it in an address glued to a flag", () => {
+    expect(redactSecretText(`curl -x${url("http", pw)}`)).toBe(`curl -x${url("http", PH)}`);
+  });
+
+  it("hides a password that starts with digits", () => {
+    expect(redactSecretText(url("ftp", "2026!Winter"))).toBe(url("ftp", PH));
+    expect(redactSecretText(url("ftp", "123456"))).toBe(url("ftp", PH));
+  });
+
+  it("gives the same text when it runs twice, and leaves a whole address to the older rule", () => {
+    const cut = redactSecretText(`curl ${url("ftp", pw)}`);
+    expect(redactSecretText(cut)).toBe(cut);
+    expect(redactSecretText(`curl ${url("ftp", pw)}@files.example.com/x`)).toBe(
+      `curl ${url("ftp", PH)}@files.example.com/x`,
+    );
+  });
+
+  it.each([
+    "GET http://srv01:4444",
+    "http://srv01:4444 next",
+    "see https://srv01:443; then",
+    "http://srv01:8080. Next",
+    "http://srv01:8080?x=1 done",
+    '"http://srv01:8080" done',
+    "http://srv01:8000-8010 open",
+    "mongodb://db1:27017,db2:27017",
+    "http://[fe80::1]:80",
+    "http://[2001:db8",
+    "file://C:\\Windows\\a.exe",
+    "docker://nginx:latest",
+    "http://$ip:$port up",
+    "http://${ip}:${port} up",
+    "http://srv01:${port} up",
+    "http://srv01:$LPORT",
+    "http://%s:%d",
+    "http://srv01:%PORT%",
+    "http://{host}:{port}",
+    "http://srv01:{0}",
+    "http://srv01:<port>",
+    "http://srv01:port",
+    "http://srv01:* allowed",
+    "http://+:80/ reserved",
+    "http://srv01: connection refused",
+    "ssh://git@srv01:repo",
+    "https://example.com 10:30",
+    '{"url":"https://example.com","name":"bob"}',
+    '{"url":"https://example.com","name":"bob"} next',
+    "https://example.com?state=a:b",
+    "https://example.com|status:ok",
+    "https://example.com,status:ok",
+    "https://example.com\\nstatus:ok",
+  ])("leaves %s as it is", (text) => {
+    expect(redactSecretText(text)).toBe(text);
+  });
+
+  const header = Buffer.from('{"alg":"HS256"}').toString("base64url");
+  const claims = Buffer.from('{"sub":"synthetic-user"}').toString("base64url");
+
+  it("hides a token cut before its signature", () => {
+    for (const token of [`${header}.${claims}`, `${header}.${claims}.`, `${header}.${claims}.q7R`])
+      for (const after of ["", " | addr=192.0.2.7", "…"])
+        expect(redactSecretText(`curl ${token}${after}`)).toBe(`curl ${PH}${after}`);
+    expect(redactSecretText(`curl ${header}.${claims.slice(0, 9)}`)).toBe(`curl ${PH}`);
+  });
+
+  // #4221: an importer's length limit ends a cut text in `#` and a 16-character digest.
+  it("hides a cut token before the mark of a length limit, and not before other text after #", () => {
+    const mark = "#0123456789abcdef";
+    for (const token of [`${header}.${claims}`, `${header}.${claims}.`, `${header}.${claims}.q7R`])
+      for (const after of ["", " @ web01", ", uid=1000"])
+        expect(redactSecretText(`curl ${token}${mark}${after}`)).toBe(`curl ${PH}${mark}${after}`);
+    for (const after of ["#top", "#0123456789abcdef0", "#0123456789"])
+      expect(redactSecretText(`see ${header}.${claims}${after}`)).toBe(`see ${header}.${claims}${after}`);
+  });
+
+  it("hides a whole token as before, and leaves other dotted base64", () => {
+    expect(redactSecretText(`curl ${header}.${claims}.${body(20)} x`)).toBe(`curl ${PH} x`);
+    expect(redactSecretText(`cookie ${claims} x`)).toBe(`cookie ${claims} x`);
+  });
+
+  it("scans in linear time", () => {
+    expectLinearScan("cut addresses", (n) => redactSecretText(url("http", "a").repeat(n)), 2000);
+    expectLinearScan("one long address", (n) => redactSecretText(`${url("http", "a".repeat(n))}:`), 20_000);
+    expectLinearScan("cut tokens", (n) => redactSecretText(`${header}.${claims}`.repeat(n)), 500);
+    const begin = `1: ${"-".repeat(5)}BEGIN RSA PRIVATE KEY${"-".repeat(5)}`;
+    const block = [begin, ...Array.from({ length: 40 }, (_, i) => `${i + 2}: ${body(64)}`), ""].join("\n");
+    expectLinearScan("numbered keys", (n) => redactSecretText(block.repeat(n)), 20);
+  });
+});
+
+// #4222: a Redis address has a password and no user name; the rules needed at least one character of it.
+describe("redactSecretText — an address with a password and no user name (#4222)", () => {
+  const pw = join("Synth3tic!", "ValueQx7");
+  const url = (scheme: string, value: string): string => join(scheme, "://:", value);
+
+  it("hides the password of a whole address", () => {
+    for (const scheme of ["redis", "rediss", "amqp"])
+      for (const [before, after] of [
+        ["redis-cli -u ", "@127.0.0.1:6379 ping"],
+        ["REDIS_URL=", "@cache:6379/0"],
+        ['{"broker":"', '@cache:6379/1"}'],
+      ])
+        expect(redactSecretText(`${before}${url(scheme, pw)}${after}`)).toBe(
+          `${before}${url(scheme, PH)}${after}`,
+        );
+    expect(redactSecretText(`${url("redis", "Synth3%2FValueQx7")}@cache`)).toBe(`${url("redis", PH)}@cache`);
+  });
+
+  it("hides the password of an address that was cut", () => {
+    for (const after of ["", " | addr=192.0.2.7", "…", " …[clipped]", "\n2: next"])
+      expect(redactSecretText(`redis-cli -u ${url("redis", pw)}${after}`)).toBe(
+        `redis-cli -u ${url("redis", PH)}${after}`,
+      );
+  });
+
+  it("gives the same text when it runs twice", () => {
+    for (const after of ["", "@cache:6379"]) {
+      const once = redactSecretText(`${url("redis", pw)}${after}`);
+      expect(redactSecretText(once)).toBe(once);
+    }
+  });
+
+  it.each([
+    "http://:8080",
+    "listening on http://:8080 now",
+    "https://:443;",
+    "redis://:6379/0",
+    "http://:$PORT up",
+    "http://:${PORT} up",
+    "http://: connection refused",
+    "ws://:8080,ws://:8081",
+    "http://::1",
+    "http://[::]:80",
+    "ldap:///",
+    "file:///etc/passwd",
+    "http://:8000-8010 open",
+  ])("leaves %s as it is", (text) => {
+    expect(redactSecretText(text)).toBe(text);
+  });
+
+  it("scans in linear time", () => {
+    expectLinearScan("no-user addresses", (n) => redactSecretText(url("redis", "a").repeat(n)), 2000);
+    expectLinearScan("bare openings", (n) => redactSecretText("redis://:".repeat(n)), 2000);
   });
 });

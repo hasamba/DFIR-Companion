@@ -6,6 +6,10 @@
 // see the "firewall join" describe block below for its own test matrix.
 import { describe, expect, it } from "vitest";
 import { gcpComputeLifecycles, GCP_COMPUTE_MAX } from "../../src/analysis/gcpCompute.js";
+import {
+  canonicalConformanceIssues,
+  canonicalEventEnvelopeSchema,
+} from "../../src/analysis/canonicalEvent.js";
 import { parseGcpInstanceResourceName } from "../../src/analysis/gcpComputeState.js";
 
 const PROJECT = "proj-1";
@@ -544,5 +548,239 @@ describe("gcpComputeLifecycles — firewall join (#1073)", () => {
     });
     const [row] = gcpComputeLifecycles([insert, rule], "u1");
     expect(row.canonical?.gcpCompute?.facts).not.toContain("any-address-firewall-rule");
+  });
+});
+
+describe("gcpComputeLifecycles — a caller without an e-mail (#4258)", () => {
+  const POOL =
+    "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/example-ci";
+  const REPO = "subject/repo:example-org/app-a:ref:refs/heads/main";
+  const LIFE: Array<[string, string]> = [
+    ["insert", "recorded insert"],
+    ["stop", "recorded: stopped"],
+    ["start", "recorded: started"],
+    ["delete", "recorded: deleted"],
+  ];
+  const life = (authenticationInfo: Record<string, unknown>) =>
+    gcpComputeLifecycles(
+      LIFE.map(([call], i) =>
+        gcp(`v1.compute.instances.${call}`, { timestamp: at(i * 10), authenticationInfo }),
+      ),
+      "u1",
+    )[0];
+
+  it("the row names the federated identity for the insert and for each operation", () => {
+    const row = life({ principalSubject: `${POOL}/${REPO}` });
+    expect(row.description).not.toContain("not recorded)");
+    expect(row.description).toContain(`by ${POOL}/${REPO} (record:0)`);
+    LIFE.slice(1).forEach(([, words], i) =>
+      expect(row.description).toContain(
+        `${words} at ${at((i + 1) * 10)} by principal://…/example-ci/${REPO} (record:${i + 1})`,
+      ),
+    );
+    const env = canonicalEventEnvelopeSchema.parse(row.canonical);
+    expect(canonicalConformanceIssues(env)).toEqual([]);
+    expect(env.actor).toEqual({ kind: "cloud_principal", id: `${POOL}/${REPO}` });
+    expect(env.gcpCompute?.launch?.by).toBe(`${POOL}/${REPO}`);
+    expect(env.gcpCompute?.operations.map((o) => o.by)).toEqual(Array(3).fill(`${POOL}/${REPO}`));
+    expect(JSON.stringify(row.canonical)).not.toContain("bySubject");
+  });
+
+  it("two long subjects that differ only at the end read differently", () => {
+    const long = (env: string) =>
+      life({ principalSubject: `${POOL}/subject/repo:example-org/${"infrastructure-".repeat(8)}${env}` });
+    const [a, b] = [long("staging"), long("release")];
+    expect(a.description).not.toBe(b.description);
+    expect(a.description).toMatch(/by principal:\/\/iam\.googleapis\.com\/\S+#[0-9a-f]{16} \(record:0\)/);
+    expect(a.description).toMatch(/by principal:\/\/…\/example-ci\/\S+#[0-9a-f]{16} \(record:1\)/);
+  });
+
+  it("a subject is neutralised", () => {
+    const row = life({ principalSubject: `${POOL}/subject/a] [note: b` });
+    expect(row.description).toContain("/subject/a) (note: b (record:1)");
+  });
+
+  it("an e-mail caller keeps its exact words, and a record with neither says so", () => {
+    const email = life({ principalEmail: "alice@example.com", principalSubject: `${POOL}/${REPO}` });
+    expect(email.description).toContain(
+      `[recorded insert ${at(0)} by alice@example.com (record:0) — no metadata recorded; recorded operations: v1.compute.instances.stop: recorded: stopped at ${at(10)} by alice@example.com (record:1); v1.compute.instances.start: recorded: started at ${at(20)} by alice@example.com (record:2); v1.compute.instances.delete: recorded: deleted at ${at(30)} by alice@example.com (record:3); recorded facts: none; `,
+    );
+    expect(email.canonical?.actor).toEqual({ kind: "account", name: "alice@example.com" });
+    const local = "very-long-automation-account-name".repeat(2);
+    const long = life({ principalEmail: `${local}@project.example.iam.gserviceaccount.com` });
+    expect(long.description).toContain(`by ${local}@project.exam… (record:0)`);
+    expect(long.description).toContain(`by ${local.slice(0, 59)}… (record:1)`);
+    const none = life({});
+    expect(none.description.match(/by \(principal not recorded\)/g)).toHaveLength(4);
+  });
+});
+
+describe("gcpComputeLifecycles — the identity behind a service account (#4266)", () => {
+  const LEAD = "delegation authority recorded as: ";
+  const SA = "deployer@ci-01.example.iam.gserviceaccount.com";
+  const POOL =
+    "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/example-ci";
+  const SHORT = "principal://…/example-ci";
+  const subject = (app: string) => ({
+    principalSubject: `${POOL}/subject/repo:example-org/${app}:ref:refs/heads/main`,
+  });
+  const person = (email: string) => ({ firstPartyPrincipal: { principalEmail: email } });
+  const auth = (...chain: Array<Record<string, unknown>>) => ({
+    principalEmail: SA,
+    ...(chain.length ? { serviceAccountDelegationInfo: chain } : {}),
+  });
+  const FULL_INSERT = {
+    machineType: "zones/us-central1-a/machineTypes/e2-standard-4",
+    disks: [
+      {
+        initializeParams: { sourceImage: "projects/debian-cloud/global/images/debian-12-bookworm-v20240415" },
+      },
+    ],
+    networkInterfaces: [
+      {
+        network: "projects/proj-1/global/networks/example-vpc",
+        subnetwork: "regions/us-central1/subnetworks/a",
+      },
+    ],
+    metadata: { items: [{ key: "startup-script", value: "x" }] },
+  };
+  const CALLS = ["insert", "stop", "start", "delete"];
+  const life = (auths: Array<Record<string, unknown>>, request: Record<string, unknown> = {}) =>
+    gcpComputeLifecycles(
+      auths.map((authenticationInfo, i) =>
+        gcp(`v1.compute.instances.${CALLS[i] ?? "start"}`, {
+          timestamp: at(i * 10),
+          authenticationInfo,
+          ...(i === 0 ? { request } : {}),
+        }),
+      ),
+      "u1",
+    )[0];
+  const LIMITS = "what ran on the instance and its network egress are not in this case's";
+  const END = "record retention and export filtering are not in this evidence]";
+
+  it("names each pool subject once, with the records it was read from", () => {
+    const [a, b] = [auth(subject("app-a")), auth(subject("app-b"))];
+    const { description } = life([a, b, b, a]);
+    expect(description).toContain(
+      `; ${LEAD}${SHORT}/subject/repo:example-org/app-a:ref:refs/heads/main (record:0, record:3), ${SHORT}/subject/repo:example-org/app-b:ref:refs/heads/main (record:1, record:2); recorded facts: none; `,
+    );
+    expect(
+      description.match(/by deployer@ci-01\.example\.iam\.gserviceaccount\.com \(record:\d\)/g),
+    ).toHaveLength(4);
+    expect(description).not.toContain("impersonated");
+  });
+
+  it("names each person who acts through the account", () => {
+    const [a, b] = [auth(person("alice@example.com")), auth(person("bob@example.com"))];
+    expect(life([a, b, a, b]).description).toContain(
+      `; ${LEAD}alice@example.com (record:0, record:2), bob@example.com (record:1, record:3); `,
+    );
+  });
+
+  it("one identity is named once, and past four records the rest are counted", () => {
+    const a = auth(person("alice@example.com"));
+    expect(life([a, a, a, a]).description).toContain(
+      `; ${LEAD}alice@example.com (record:0, record:1, record:2, record:3); `,
+    );
+    expect(life(Array(6).fill(a)).description).toContain(
+      `; ${LEAD}alice@example.com (record:0, record:1, record:2, record:3 and 2 more); `,
+    );
+  });
+
+  it("names three identities at most and counts the rest, inside the row's limit", () => {
+    const { description } = life(
+      ["app-a", "app-b", "app-c", "app-d"].map((app) => auth(subject(app))),
+      FULL_INSERT,
+    );
+    for (const [i, app] of ["app-a", "app-b", "app-c"].entries())
+      expect(description).toContain(`${app}:ref:refs/heads/main (record:${i}), `);
+    expect(description).toContain("(record:2), 1 further not named; recorded facts: ");
+    expect(description).not.toContain("app-d");
+    expect(description.length).toBeLessThanOrEqual(1400);
+    expect(description).toContain(LIMITS);
+    expect(description.endsWith(END)).toBe(true);
+  });
+
+  it("two long subjects that differ only at the end are two entries", () => {
+    const long = (env: string) => auth(subject(`${"infrastructure-".repeat(8)}${env}`));
+    const part = life([long("staging"), long("release")]).description.split(LEAD)[1];
+    const digests = [...part.matchAll(/#([0-9a-f]{16}) \(record:\d\)/g)].map((m) => m[1]);
+    expect(digests).toHaveLength(2);
+    expect(digests[0]).not.toBe(digests[1]);
+  });
+
+  it("a call without a chain is not listed as the identity's", () => {
+    expect(life([auth(person("alice@example.com")), auth()]).description).toContain(
+      `; ${LEAD}alice@example.com (record:0); recorded facts`,
+    );
+    expect(life([auth(), auth()]).description).not.toContain("delegation");
+  });
+
+  it("the stored block keeps its shape: the caller only", () => {
+    const row = life([auth(person("alice@example.com")), auth(person("bob@example.com"))]);
+    const env = canonicalEventEnvelopeSchema.parse(row.canonical);
+    expect(canonicalConformanceIssues(env)).toEqual([]);
+    expect(env.actor).toEqual({ kind: "account", name: SA });
+    expect(row.canonical?.gcpCompute?.launch).not.toHaveProperty("delegation");
+    expect(row.canonical?.gcpCompute?.operations[0]).not.toHaveProperty("delegation");
+    expect(env.gcpCompute?.operations[0].by).toBe(SA);
+  });
+
+  it("a chain is neutralised", () => {
+    const { description } = life([auth({ principalSubject: `${POOL}/subject/a] [note:\u0007 b` })]);
+    expect(description).toContain(`${LEAD}${SHORT}/subject/a) (note: b (record:0); `);
+  });
+
+  it("the attached account's own calls are still matched when they carry a chain", () => {
+    const { description } = gcpComputeLifecycles(
+      [
+        gcp("v1.compute.instances.insert", { request: { serviceAccounts: [{ email: SA }] } }),
+        gcp("storage.objects.get", {
+          serviceName: "storage.googleapis.com",
+          resourceName: "projects/_/buckets/example-bucket/objects/a",
+          timestamp: at(10),
+          authenticationInfo: auth(person("alice@example.com")),
+        }),
+      ],
+      "u1",
+    )[0];
+    expect(description).toContain(`calls recorded from ${SA} while it was`);
+    expect(description).not.toContain(LEAD);
+  });
+
+  it("with every fact recorded the row stays in its limit and keeps its facts and limit notes", () => {
+    const long = (n: number) => auth(subject(`${"infrastructure-".repeat(8)}${n}`));
+    const net = "projects/proj-1/global/networks/example-vpc";
+    const { description } = gcpComputeLifecycles(
+      [
+        gcp("v1.compute.instances.insert", {
+          authenticationInfo: long(0),
+          request: { ...FULL_INSERT, serviceAccounts: [{ email: SA }] },
+        }),
+        ...[1, 2, 3].map((n) =>
+          gcp("v1.compute.instances.setMetadata", { timestamp: at(n), authenticationInfo: long(n) }),
+        ),
+        gcp("google.iam.admin.v1.CreateServiceAccountKey", {
+          serviceName: "iam.googleapis.com",
+          resourceName: "projects/-/serviceAccounts/x",
+          timestamp: at(10),
+          authenticationInfo: auth(),
+        }),
+        gcp("v1.compute.firewalls.insert", {
+          resourceName: "projects/proj-1/global/firewalls/open",
+          timestamp: at(20),
+          request: { network: net, allowed: [{ IPProtocol: "tcp" }], sourceRanges: ["0.0.0.0/0"] },
+        }),
+      ],
+      "u1",
+    )[0];
+    expect(description.length).toBeLessThanOrEqual(1400);
+    expect(description).toContain(`[recorded insert ${at(0)}`);
+    expect(description).toContain(LEAD);
+    expect(description).toMatch(/\d further not named; recorded facts: /);
+    expect(description).toContain("(4 kinds); ");
+    expect(description).toContain(LIMITS);
+    expect(description.endsWith(END)).toBe(true);
   });
 });

@@ -9,7 +9,7 @@
 // the mailbox-audit date order) are learned by a preliminary pass over the whole file first.
 
 import type { MappedEvent, SiemEvent, SiemIoc } from "../siemImport.js";
-import { getCI, getPath, str } from "../siemFieldPick.js";
+import { getCI, getPath, isObject, str } from "../siemFieldPick.js";
 import type { CloudCoverageDraft } from "../cloudCoverage.js";
 import type { WeaknessFile } from "../awsAccountWeakness.js";
 import type { CloudRecordIdentity } from "../cloudRecordIdentity.js";
@@ -28,12 +28,28 @@ import {
   type UndatedRows,
 } from "../m365ExportAdapters.js";
 import { createApiResolverLearner, type Resolver } from "../entraAuditImport.js";
+import { createCountedChanges, type CountedChanges } from "../entraChangeIdentity.js";
+import { COUNTED_CHANGES_MAX } from "../cloudStreamLimits.js";
 import { cloudTrailSummaries, parseCloudTrail } from "../awsImport.js";
 import { cloudTrailConsoleRow } from "../cloudRecords.js";
 import { addAzureHistory, parseCloudActivity } from "../cloudActivityImport.js";
 import { createSpSignInHistory, type SpSignInHistory } from "../entraSpSignInNovelty.js";
-import { createAzureUploadHistory, type AzureUploadHistory } from "../azureUploadHistory.js";
-import { guardDutyRemoteIp, parseGuardDuty, GUARDDUTY_SOURCE } from "../guardDutyImport.js";
+import {
+  AZURE_OP_KEYS,
+  AZURE_RESOURCE_KEYS,
+  createAzureUploadHistory,
+  type AzureUploadHistory,
+} from "../azureUploadHistory.js";
+import { keyVaultFacts } from "../azureKeyVaultRead.js";
+import { adaptAzureDiagnosticActivity } from "../azureDiagnosticRecord.js";
+import { gcpCaller } from "../gcpIdentity.js";
+import { boundedAggKey } from "../aggKey.js";
+import {
+  guardDutyRemoteIp,
+  guardDutyResource,
+  parseGuardDuty,
+  GUARDDUTY_SOURCE,
+} from "../guardDutyImport.js";
 import { unwrapGuardDutyRecords } from "../guardDutyRecord.js";
 import {
   agwJoinOverflowRows,
@@ -43,6 +59,7 @@ import {
   AGW_TRANSFERS,
 } from "../appGatewayImport.js";
 import { createSecretRows, type SecretRows } from "../secretRowVariants.js";
+import { createAttackRows, type AttackRows } from "../webAttackVariants.js";
 import { createWebFileTransfers, transferEvents, type WebFileTransfers } from "../webFileTransfers.js";
 import { createAgwJoinLearner, type AgwJoin } from "../appGatewayJoin.js";
 import { createAgwFold, type AgwFold } from "../appGatewayFold.js";
@@ -113,6 +130,7 @@ export interface Preliminary {
   /** App Gateway: files named in requests to one page, fed batch by batch. */
   webTransfers?: WebFileTransfers;
   agwSecretRows?: SecretRows; // one count of different keys for all batches (#4146)
+  agwAttackRows?: AttackRows; // and one of different attack payloads (#4159)
   dateOrder?: ReturnType<ReturnType<typeof createMailboxDateOrderLearner>["finish"]>;
   /** Azure Storage (#3709): the import's caller + container read summaries, fed batch by batch. */
   storageReads?: StorageReadGroups;
@@ -120,6 +138,8 @@ export interface Preliminary {
   graphBulk?: GraphBulkReadCounter;
   /** Entra app sign-ins (#4008): where each application signed in from, over the whole file. */
   spHistory?: SpSignInHistory;
+  /** Entra changes counted on one row (#4180), to match the other log's counted row. */
+  countedChanges?: CountedChanges;
   /** Azure Activity / Key Vault (#3827): where each identity called from, over the whole file. */
   azureHistory?: AzureUploadHistory;
 }
@@ -200,9 +220,26 @@ const m365: StreamProvider = {
         resolver.add(records);
         spHistory.add(records);
       },
-      finish: () => ({ resolver: resolver.finish(), dateOrder: order.finish(), spHistory }),
+      finish: () => ({
+        resolver: resolver.finish(),
+        dateOrder: order.finish(),
+        spHistory,
+        countedChanges: createCountedChanges(COUNTED_CHANGES_MAX),
+      }),
     };
   },
+  routed(row, decision, pre) {
+    // The groups that hold repeats of one row: Medium in detail, and Low under its own key. A Medium
+    // row past its budget folds with different changes and is not noted.
+    if (decision === "forensic" && row.severity === "Medium")
+      pre.countedChanges?.note(row.aggKey, row.sourceRecordId);
+    else if ((decision === "aggregate" || decision === "super+aggregate") && row.severity === "Low")
+      pre.countedChanges?.note(lowInfoGroupKey("Low", row.aggKey), row.sourceRecordId);
+  },
+  finishEvents: async (events, pre) => ({
+    events: pre.countedChanges?.stamp(events) ?? events,
+    clauses: [],
+  }),
   prepare: (raw, pre) => raw.map((r) => normalizeRecord(adaptM365ExportRow(r, pre.dateOrder?.order ?? null))),
   identities: (records) => m365RecordIdentities(records),
   map(records, ctx, pre) {
@@ -317,15 +354,27 @@ const cloudActivity: StreamProvider = {
     });
     return { ...asMapping(r), signInObservations: [] };
   },
-  facts: (rec) => ({
-    rule: pick(rec, ["protoPayload.methodName", "operationName.value", "operationName"]),
-    actor: pick(rec, ["protoPayload.authenticationInfo.principalEmail", "caller", "identity.claims.name"]),
-    ip: pick(rec, [
-      "protoPayload.requestMetadata.callerIp",
-      "callerIpAddress",
-      "httpRequest.clientIpAddress",
-    ]),
-  }),
+  // The operation and the caller are read as the mapper reads them, so a limit counts by what the row
+  // text names (#4210): every operation column, and a diagnostic record's caller from its claims. A Key
+  // Vault record has no caller field, so it takes the identity its row shows (#4235).
+  facts(raw) {
+    const rec = adaptAzureDiagnosticActivity(raw);
+    const rule = pick(rec, ["protoPayload.methodName", ...AZURE_OP_KEYS]);
+    // A federated Google Cloud identity has a subject and no e-mail (#4241), and identities behind one
+    // service account differ in the delegation chain only (#4258). A key to count by, not a name to show.
+    const pp = getCI(rec, "protoPayload");
+    const gcp = isObject(pp) ? gcpCaller(pp).key : "";
+    const caller = gcp || pick(rec, ["caller", "identity.claims.name"]);
+    return {
+      rule,
+      actor: caller || (keyVaultFacts(rec, rule, pick(rec, AZURE_RESOURCE_KEYS))?.display ?? ""),
+      ip: pick(rec, [
+        "protoPayload.requestMetadata.callerIp",
+        "callerIpAddress",
+        "httpRequest.clientIpAddress",
+      ]),
+    };
+  },
   summaries(window) {
     const r = parseCloudActivity("", { records: window });
     return r.events.slice(r.kept);
@@ -336,6 +385,14 @@ const cloudActivity: StreamProvider = {
     return r.events.slice(r.kept);
   },
 };
+
+/** One finding type on one resource of one account and region: what a counted finding row holds (#4210). */
+const guardDutySubject = (rec: Row): string =>
+  boundedAggKey(
+    [pick(rec, ["Type"]), pick(rec, ["AccountId"]), pick(rec, ["Region"]), guardDutyResource(rec)]
+      .join("|")
+      .toLowerCase(),
+  );
 
 // GuardDuty findings (#2361): a large or gzipped export, and every page the live collector saved.
 // `prepare` unwraps a {"Findings":[...]} document the scanner handed over whole (JSON lines of CLI
@@ -359,6 +416,7 @@ const guardDuty: StreamProvider = {
     rule: pick(rec, ["Type"]),
     actor: pick(rec, ["Resource.AccessKeyDetails.UserName", "Resource.AccessKeyDetails.PrincipalId"]),
     ip: guardDutyRemoteIp(rec),
+    subject: guardDutySubject(rec),
   }),
   summaries: () => [],
 };
@@ -391,6 +449,7 @@ const appGateway: StreamProvider = {
         agwAttackKeys: new Set<string>(),
         webTransfers: createWebFileTransfers(AGW_TRANSFERS),
         agwSecretRows: createSecretRows(),
+        agwAttackRows: createAttackRows(),
       }),
     };
   },
@@ -435,6 +494,7 @@ const appGateway: StreamProvider = {
       join: pre.appGateway ?? { verdicts: new Map(), overflow: 0, bound: 0 },
       sigma: ctx.sigma,
       secretRows: pre.agwSecretRows,
+      attackRows: pre.agwAttackRows,
     });
     for (const row of r.mapped ?? []) pre.webTransfers?.note(row);
     return { ...asMapping(r), signInObservations: [] };

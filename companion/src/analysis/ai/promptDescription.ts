@@ -13,6 +13,7 @@
 // never sliced through its middle. Not a prompt constant: the eval change gate hashes only
 // prompts/*.ts, so a change here does not require a fresh attestation.
 
+import { cutKeepingMasks, type KeptText } from "../cutMasked.js";
 import { splitDerivedNotes } from "../derivedNote.js";
 import { shortenEntraGrant } from "./entraGrantPrompt.js";
 
@@ -48,19 +49,30 @@ function runAcross(text: string, at: number): [number, number] | null {
   return end - start > MAX_NAME_RUN ? null : [start, end];
 }
 
-/**
- * `head … tail` inside `max` characters; the text itself when it already fits. `tailLength` is the
- * tail's share (default PROMPT_DESCRIPTION_TAIL); the head never drops below its floor.
- */
-export function headAndTail(text: string, max: number, tailLength?: number): string {
-  if (text.length <= max) return text;
+type HeadAndTail = (text: string, max: number, tailLength?: number) => string;
+
+function keptHeadAndTail(text: string, max: number, tailLength?: number): KeptText {
+  if (text.length <= max) return { text, head: text, tail: "" };
   const tail = Math.min(tailLength ?? PROMPT_DESCRIPTION_TAIL, Math.max(0, max - HEAD_MIN - ELLIPSIS.length));
   const head = Math.max(HEAD_MIN, max - tail - ELLIPSIS.length);
   const headEnd = runAcross(text, head)?.[0] ?? head;
   const tailStart = runAcross(text, text.length - tail)?.[1] ?? text.length - tail;
   // A dropped name can empty the head or the tail; no space is left dangling at either end.
-  return `${text.slice(0, headEnd).trimEnd()}${ELLIPSIS}${text.slice(tailStart).trimStart()}`.trim();
+  const kept = { head: text.slice(0, headEnd).trimEnd(), tail: text.slice(tailStart).trimStart() };
+  return { ...kept, text: `${kept.head}${ELLIPSIS}${kept.tail}`.trim() };
 }
+
+/**
+ * `head … tail` inside `max` characters; the text itself when it already fits. `tailLength` is the
+ * tail's share (default PROMPT_DESCRIPTION_TAIL); the head never drops below its floor. Nothing is
+ * masked, so this is NOT for text the AI reads: use headAndTail there.
+ */
+export const plainHeadAndTail: HeadAndTail = (text, max, tailLength) =>
+  keptHeadAndTail(text, max, tailLength).text;
+
+/** The same cut for text the AI reads: it never leaves a piece of a password or encoded block (#4182). */
+export const headAndTail: HeadAndTail = (text, max, tailLength) =>
+  cutKeepingMasks(text, (t) => keptHeadAndTail(t, max, tailLength));
 
 /**
  * The description as the model reads it: untouched when it fits, otherwise head + " … " + tail in
@@ -70,21 +82,36 @@ export function promptDescription(
   description: string | undefined,
   max: number = PROMPT_DESCRIPTION_MAX,
 ): string {
-  const text = description ?? "";
+  return shorten(description ?? "", max, headAndTail);
+}
+
+/**
+ * promptDescription without its masking, ONLY to ask "does the row already show this?" (the command and
+ * request tags). Never sent: masking here would cost time on every row of the case and change the input
+ * hash that lets synthesis skip an unchanged one.
+ */
+export function plainPromptDescription(
+  description: string | undefined,
+  max: number = PROMPT_DESCRIPTION_MAX,
+): string {
+  return shorten(description ?? "", max, plainHeadAndTail);
+}
+
+function shorten(text: string, max: number, cut: HeadAndTail): string {
   if (text.length <= max) return text;
   const { base, notes } = splitDerivedNotes(text);
-  if (!notes) return shortenBase(text, max);
+  if (!notes) return shortenBase(text, max, cut);
   // The notes are the reason the event was raised; they get the budget first and the base takes
   // what is left. A run of notes longer than the whole budget is itself head-and-tailed.
-  const shownNotes = headAndTail(notes, max);
+  const shownNotes = cut(notes, max);
   const baseBudget = Math.max(
     HEAD_MIN + ELLIPSIS.length + PROMPT_DESCRIPTION_TAIL,
     max - shownNotes.length - 1,
   );
-  return `${shortenBase(base.trimEnd(), baseBudget)} ${shownNotes}`;
+  return `${shortenBase(base.trimEnd(), baseBudget, cut)} ${shownNotes}`;
 }
 
 /** The base text cut to `max`: an Entra grant row keeps its subject (#3706), any other row head + tail. */
-function shortenBase(text: string, max: number): string {
-  return shortenEntraGrant(text, max, headAndTail, HEAD_MIN, ELLIPSIS) ?? headAndTail(text, max);
+function shortenBase(text: string, max: number, cut: HeadAndTail): string {
+  return shortenEntraGrant(text, max, cut, HEAD_MIN, ELLIPSIS) ?? cut(text, max);
 }

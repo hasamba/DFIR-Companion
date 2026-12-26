@@ -47,6 +47,8 @@ import { throwIfImportAborted } from "./siemBuildProgress.js";
 import { parseSshAuth, markSshBruteForce, type SshAuthEvent } from "./sshBruteForce.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
 import { mergeRowIocs } from "./iocSink.js";
+import { HELD_SIGN_INS_MAX, callerFields, withCallerRows, type SignInRow } from "./signInCallerRows.js";
+import { signInNames } from "./signInNames.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { createLineGate, stampLineRow, type LineRecordLedger } from "./lineRecordGate.js";
 import type { CloudRecordIdentity } from "./cloudRecordIdentity.js";
@@ -170,7 +172,7 @@ export function looksLikeSyslog(text: string): boolean {
 }
 
 // Map one parsed syslog line to a forensic event (collecting IOCs).
-export function mapSyslogLine(line: string, year: number, sink: Map<string, SiemIoc>): MappedEvent | null {
+export function mapSyslogLine(line: string, year: number, sink: Map<string, SiemIoc>): SignInRow | null {
   const p = parseSyslogLine(line, year);
   if (!p) return null;
   return mapParsedSyslog(p, sink);
@@ -178,7 +180,7 @@ export function mapSyslogLine(line: string, year: number, sink: Map<string, Siem
 
 // Map an already-parsed syslog record to a forensic event (collecting IOCs). Split out so parseSyslog
 // can parse each line once and reuse the ParsedSyslog for both event mapping and sshd auth correlation.
-function mapParsedSyslog(p: ParsedSyslog, sink: Map<string, SiemIoc>): MappedEvent {
+function mapParsedSyslog(p: ParsedSyslog, sink: Map<string, SiemIoc>): SignInRow {
   // IOCs from the free-text message: public IPs + http(s) URLs (and each URL's host as a domain).
   for (const ip of p.message.match(IPV4_RE) ?? []) {
     const clean = cleanIp(ip);
@@ -202,7 +204,10 @@ function mapParsedSyslog(p: ParsedSyslog, sink: Map<string, SiemIoc>): MappedEve
   const description = oneLine(`syslog ${appTag}${p.message}`).slice(0, 600);
   // Collapse repetitive templated lines (rotating pids/session ids/counters) while keeping a
   // genuinely distinct message its own event: mask digit and hex runs in the aggregation key only.
-  const template = p.message
+  // The caller and the account of a sign-in, and the account of a line about local accounts, are kept
+  // apart later (#4204, #4223, #4239, signInCallerRows.ts).
+  const signIn = signInNames(p.app, p.message);
+  const template = (signIn?.keyText ?? p.message)
     .replace(/0x[0-9a-f]+/gi, "#")
     .replace(/\d+/g, "#")
     .slice(0, 300);
@@ -220,6 +225,7 @@ function mapParsedSyslog(p: ParsedSyslog, sink: Map<string, SiemIoc>): MappedEve
     sources: [SYSLOG_SOURCE],
     ...(p.host ? { asset: p.host } : {}),
     ...(p.yearInferred ? { yearInferred: true } : {}),
+    ...callerFields(signIn),
   };
 }
 
@@ -235,6 +241,10 @@ function mapParsedSyslog(p: ParsedSyslog, sink: Map<string, SiemIoc>): MappedEve
 // into the aggregator, and assembles the result. finish() re-sorts by severity/count/timestamp, so
 // relative to the pre-streaming line-order feed, ordering only shifts on exact three-way ties.
 //
+// A sign-in line with a caller or an account, or a line about a numbered local account, is held by
+// withCallerRows, at most HELD_SIGN_INS_MAX of each kind, to decide which of them get a row of their own
+// (#4204, #4223, #4239).
+//
 // With the case's record ledger (#3294) a line waits for its batch's verdict (lineRecordGate.ts): a
 // duplicate adds nothing to any group's count, times or IOCs, but its auth fact still feeds the
 // brute-force correlation, and a held success that is itself a duplicate is never emitted again.
@@ -248,13 +258,16 @@ function createSyslogAccumulator(opts: SyslogImportOptions): {
   const maxIocs = opts.maxIocs ?? 5000;
   const sink = new Map<string, SiemIoc>();
   const tally = createSiemDebugTally(opts.debug, opts.minSeverity);
-  const agg = tally.watch(
-    createEventAggregator({
-      aggregate: opts.aggregate,
-      minSeverity: opts.minSeverity,
-      maxEvents: opts.maxEvents ?? maxEventsDefault(),
-      ...(opts.recordLedger ? { provenance: opts.recordLedger.provenance } : {}),
-    }),
+  const agg = withCallerRows(
+    tally.watch(
+      createEventAggregator({
+        aggregate: opts.aggregate,
+        minSeverity: opts.minSeverity,
+        maxEvents: opts.maxEvents ?? maxEventsDefault(),
+        ...(opts.recordLedger ? { provenance: opts.recordLedger.provenance } : {}),
+      }),
+    ),
+    { aggregate: opts.aggregate, heldRowsMax: HELD_SIGN_INS_MAX },
   );
   const sshEvents: Array<{ event: MappedEvent; duplicate: boolean }> = []; // ONLY accepted sshd logins
   const sshAuth: SshAuthEvent<number>[] = []; // accepted keyed by index in `sshEvents`; failed carry key -1

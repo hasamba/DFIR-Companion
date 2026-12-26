@@ -51,6 +51,11 @@ const MASKED = /\*{3,}|x{6,}|•{3,}|\[?\bREDACTED\b\]?|<[A-Z_]{3,}>|\.{5,}/i;
 // column-padding both look like that, and neither is a secret.
 const DEGENERATE = /^(.)\1+$/;
 
+// A database address with a variable or a template name where the password goes (`$DB_PASSWORD`,
+// `${DB_PASSWORD}`, `%DB_PASSWORD%`, `{{password}}`) exposes nothing (#4236). Case-sensitive on purpose:
+// a mixed-case value after a bare `$` (`$ecretPass1`) is a password.
+const VARIABLE_NAME = /^(?:\$\{[^}]+\}|\$(?:[A-Z_][A-Z0-9_]*|[a-z_]+)|%\w+%|\{\{?\w+\}?\})$/;
+
 export const SECRET_SPILL_RULES: SecretSpillRule[] = [
   // ───────────── Cloud provider keys ─────────────
   // AWS access key id: AKIA/ASIA/AGPA/AIDA + 16 uppercase-alnum. The prefix is assigned by AWS and
@@ -98,11 +103,13 @@ export const SECRET_SPILL_RULES: SecretSpillRule[] = [
   // group is required, so an ordinary credential-free DSN (`postgres://db-01:5432/reports`) does not
   // match. `:` and `@` are excluded from the password class so a bare `host:port` cannot masquerade.
   // The password is the captured value, so masking is judged on it alone — a redacted USERNAME
-  // beside a real password is still a spill.
+  // beside a real password is still a spill. A Redis login has no user name, so that part can be empty
+  // (`redis://:password@host`, #4236); `rediss` is the same address over TLS. A driver name can follow the
+  // scheme, as Python writes it (`mysql+pymysql://`, #4254). LOGIN_SCHEMES in anonSecrets.ts masks them all.
   {
     family: "db_uri",
     changing: true,
-    re: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|mssql|jdbc:[a-z]+|ftp|sftp):\/\/[^\s:/@]+:([^\s:/@]{4,})@/i,
+    re: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb|rediss?|amqps?|mssql|sqlserver|jdbc:[a-z]+|ftps?|sftp)(?:\+[a-z0-9]{1,20})?:\/\/[^\s:/@]*:([^\s:/@]{4,})@/i,
   },
 
   // ───────────── Generic assigned secrets ─────────────
@@ -127,14 +134,14 @@ export const SECRET_SPILL_RULES: SecretSpillRule[] = [
 // message, a request line + Referer). The global regex is built per call from the rule's source: a
 // shared `/g` instance carries `lastIndex` between calls, and a leaked index skips the start of the
 // next line.
-function* realOccurrences(rule: SecretSpillRule, text: string): Generator<string> {
+export function* realOccurrences(rule: SecretSpillRule, text: string): Generator<string> {
   const re = new RegExp(rule.re.source, rule.re.flags.includes("g") ? rule.re.flags : `${rule.re.flags}g`);
   for (let m = re.exec(text); m; m = re.exec(text)) {
     // Masking is judged on the secret-bearing VALUE (the capture group where a rule has one), not
     // the whole match: a redacted username beside a real password is still a spill. The generic
     // rule's value must also clear the key-material gate.
     const material = m[1] ?? m[0];
-    if (rule.family === "password_generic" ? looksLikeKeyMaterial(material) : !MASKED.test(material)) {
+    if (exposes(rule.family, material)) {
       yield m[0];
       continue;
     }
@@ -148,6 +155,12 @@ function* realOccurrences(rule: SecretSpillRule, text: string): Generator<string
 const KEY_ID = 16;
 /** Tells one key from another without holding it. */
 const keyId = (value: string): string => createHash("sha256").update(value).digest("hex").slice(0, KEY_ID);
+
+/** Whether a matched value is a secret in clear, and not a masked one or a name in its place. */
+function exposes(family: string, value: string): boolean {
+  if (family === "password_generic") return looksLikeKeyMaterial(value);
+  return !MASKED.test(value) && !(family === "db_uri" && VARIABLE_NAME.test(value));
+}
 
 // Extra gate for the generic rule only: the captured value must look like key material rather than
 // like the next English word in a sentence.

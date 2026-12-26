@@ -177,6 +177,20 @@ describe("parseCloudActivity — GCP", () => {
 });
 
 describe("parseCloudActivity — Azure", () => {
+  it("grades the registration of the Key Vault provider as any other provider's (#4167)", () => {
+    const row = (op: string, over: object = {}) =>
+      parseCloudActivity(JSON.stringify([azure(op, over)])).events[0];
+    for (const op of ["Microsoft.KeyVault/register/action", "MICROSOFT.KEYVAULT/REGISTER/ACTION"]) {
+      expect(row(op).severity).toBe("Low");
+      expect(row(op).mitreTechniques).not.toContain("T1552");
+      expect(row(op, { status: { value: "Failed" } }).severity).toBe("Medium");
+    }
+    for (const op of ["Microsoft.KeyVault/vaults/write", "Microsoft.KeyVault/vaults/accessPolicies/write"]) {
+      expect(row(op).severity).toBe("High");
+      expect(row(op).mitreTechniques).toContain("T1552");
+    }
+  });
+
   it("derives High for a role assignment write (priv-esc)", () => {
     const r = parseCloudActivity(JSON.stringify([azure("Microsoft.Authorization/roleAssignments/write")]));
     expect(r.format).toBe("azure");
@@ -497,6 +511,36 @@ describe("parseCloudActivity — Azure lifecycle statuses fold into one entry (#
     const alice = r.events.find((e) => e.description.includes("alice@contoso.example"));
     expect(alice?.severity).toBe("Low");
     expect(alice?.description).toContain("from 203.0.113.5");
+  });
+});
+
+// #4175: the folded key-listing row stores when each listing was, for the storage key-use join.
+describe("parseCloudActivity — storage key listing times (#4175)", () => {
+  const KEYS = {
+    resourceId: "/subscriptions/abc/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/stsyn",
+  };
+  const at = (day: number, over: object = {}) => ({ eventTimestamp: `2023-07-0${day}T11:00:00Z`, ...over });
+  const listKeys = (day: number, over: object = {}) =>
+    azure("Microsoft.Storage/storageAccounts/listKeys/action", { ...KEYS, ...at(day, over) });
+  const ms = (day: number) => Date.parse(`2023-07-0${day}T11:00:00Z`);
+
+  it("keeps one row and stores the time of each listing, in time order", () => {
+    const r = parseCloudActivity(JSON.stringify([listKeys(7), listKeys(1), listKeys(4), listKeys(4)]));
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0].count).toBe(4);
+    expect(r.events[0].canonical?.storageKeyListings).toEqual({ times: [ms(1), ms(4), ms(7)] });
+  });
+
+  it("stores nothing on a single listing, a refused one, another operation or an unfolded parse", () => {
+    const failed = { status: { value: "Failed" } };
+    const other = (day: number) => azure("Microsoft.Compute/virtualMachines/start/action", at(day));
+    const rows = [listKeys(1), listKeys(2, failed), listKeys(3, failed), other(1), other(2)];
+    const none = (events: { canonical?: { storageKeyListings?: unknown } }[]) =>
+      events.every((e) => e.canonical?.storageKeyListings === undefined);
+    expect(none(parseCloudActivity(JSON.stringify(rows)).events)).toBe(true);
+    const unfolded = parseCloudActivity(JSON.stringify([listKeys(1), listKeys(2)]), { aggregate: false });
+    expect(unfolded.events).toHaveLength(2);
+    expect(none(unfolded.events)).toBe(true);
   });
 });
 

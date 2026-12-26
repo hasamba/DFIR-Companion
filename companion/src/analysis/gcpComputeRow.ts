@@ -8,7 +8,9 @@ import { createHash } from "node:crypto";
 import type { Severity } from "./stateTypes.js";
 import { boundedAggKey } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
-import type { GcpComputeBlock, GcpComputeFact, GcpComputeLaunch } from "./canonicalGcpCompute.js";
+import type { GcpComputeBlock, GcpComputeFact } from "./canonicalGcpCompute.js";
+import type { GcpDelegation } from "./canonicalGcp.js";
+import { chainKey, chainWords, DELEGATION_LEAD, shortSubject, subjectShown } from "./gcpIdentity.js";
 import { normalizeTime, type MappedEvent } from "./siemImport.js";
 import { scopeBasis, scopeNoun, UPLOAD_SCOPE, type SummaryScope } from "./summaryScope.js";
 import {
@@ -27,12 +29,22 @@ import {
   plural,
   show,
   type Instance,
+  type Launch,
   type Operation,
-  type Timed,
 } from "./gcpComputeState.js";
 
-const whoAt = (time: number, by: string, locator: string): string =>
-  `at ${new Date(time).toISOString()} by ${show(by, 60)} (${locator})`;
+const LAUNCH_SUBJECT_MAX = 160;
+const OPERATION_SUBJECT_MAX = 100;
+const CHAINS_NAMED_MAX = 3;
+const CHAIN_NAMED_MAX = 120;
+const CHAIN_RECORDS_MAX = 4;
+/** What a delegation part leaves the row's first words: the insert and its time. */
+const LEAD_MIN = 48;
+
+/** The insert names a subject whole; each later line names it without the pool's fixed path. */
+const launchedBy = (l: Launch): string => (l.bySubject ? subjectShown(l.by, LAUNCH_SUBJECT_MAX) : show(l.by));
+const operatedBy = (e: Operation): string =>
+  e.bySubject ? subjectShown(shortSubject(e.by), OPERATION_SUBJECT_MAX) : show(e.by, 60);
 
 const OPERATION_LABEL: Record<Operation["kind"], string> = {
   start: "recorded: started",
@@ -42,10 +54,41 @@ const OPERATION_LABEL: Record<Operation["kind"], string> = {
 };
 
 function operationWords(e: Operation): string {
-  return `${show(e.call, 60)}: ${OPERATION_LABEL[e.kind]} ${whoAt(e.time, e.by, e.locator)}`;
+  return `${show(e.call, 60)}: ${OPERATION_LABEL[e.kind]} at ${new Date(e.time).toISOString()} by ${operatedBy(e)} (${e.locator})`;
 }
 
-function launchWords(l: Omit<GcpComputeLaunch, "time"> & Timed): string {
+/**
+ * Who acted through the caller each line names (#4266): every different delegation chain once, with the
+ * records it was read from, "" when no call has one. Fewer chains are named when `max` has no room.
+ */
+function delegatedWords(inst: Instance, max: number): string {
+  const calls = [
+    ...(inst.launch ? [{ ...inst.launch, locator: inst.launch.locators[0] }] : []),
+    ...inst.operations.all(),
+  ].sort(byTime);
+  const chains = new Map<string, { chain: readonly GcpDelegation[]; locators: string[] }>();
+  for (const { delegation, locator } of calls) {
+    if (!delegation) continue;
+    const key = chainKey(delegation);
+    chains.set(key, { chain: delegation, locators: [...(chains.get(key)?.locators ?? []), locator] });
+  }
+  if (!chains.size) return "";
+  const named = [...chains.values()].slice(0, CHAINS_NAMED_MAX).map(({ chain, locators }) => {
+    const more = locators.length - CHAIN_RECORDS_MAX;
+    const records = `${locators.slice(0, CHAIN_RECORDS_MAX).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+    return `${chainWords(chain, true, CHAIN_NAMED_MAX)} (${records})`;
+  });
+  const wordsFor = (count: number): string => {
+    const beyond = chains.size - count;
+    const rest = beyond ? [`${beyond}${count ? " further" : ""} not named`] : [];
+    return `${DELEGATION_LEAD}${[...named.slice(0, count), ...rest].join(", ")}`;
+  };
+  let count = named.length;
+  while (count > 0 && wordsFor(count).length > max) count -= 1;
+  return wordsFor(count);
+}
+
+function launchWords(l: Launch): string {
   const facts = [
     l.machineType ? `machine type ${show(l.machineType, 60)}` : "",
     l.sourceImage ? `source image ${show(l.sourceImage, 120)}` : "",
@@ -55,7 +98,7 @@ function launchWords(l: Omit<GcpComputeLaunch, "time"> & Timed): string {
       ? `metadata keys ${l.metadataKeys.map((k) => show(k, 40)).join(", ")} (values not shown)`
       : "no metadata recorded",
   ].filter(Boolean);
-  return `recorded insert ${new Date(l.time).toISOString()} by ${show(l.by)} (${l.locators.join(", ")}) — ${facts.join(", ")}`;
+  return `recorded insert ${new Date(l.time).toISOString()} by ${launchedBy(l)} (${l.locators.join(", ")}) — ${facts.join(", ")}`;
 }
 
 function sessionWords(inst: Instance, noun: string): string[] {
@@ -116,14 +159,17 @@ export function summaryRow(
   const reserved = [...(inst.launch?.locators ?? []), ...[...inst.facts.values()].map((c) => c.locator)];
   const cited = [...new Set([...reserved, ...inst.locators])].slice(0, RAW_RECORDS_MAX);
   const notCited = Math.max(0, inst.contributing - cited.length);
-  const tail = [
+  const reservedTail = [
     factWords,
     ...(notCited ? [`${plural(notCited, "further record")} not individually cited`] : []),
     LIMIT_NOTE,
     COVERAGE_NOTE,
   ].join("; ");
   const head = `GCP compute lifecycle: ${show(inst.instanceName, 60)} (project ${show(inst.project, 40)}, zone ${show(inst.zone, 30)})`;
-  const room = DESCRIPTION_MAX - head.length - tail.length - 6;
+  const roomFor = (text: string): number => DESCRIPTION_MAX - head.length - text.length - 6;
+  const delegated = delegatedWords(inst, roomFor(reservedTail) - LEAD_MIN - 2);
+  const tail = delegated ? `${delegated}; ${reservedTail}` : reservedTail;
+  const room = roomFor(tail);
   const lead = parts.join("; ");
   const description = `${head} [${lead.length > room ? `${lead.slice(0, Math.max(0, room - 1))}…` : lead}; ${tail}]`;
   const identity = createHash("sha256")
@@ -137,9 +183,17 @@ export function summaryRow(
     project: inst.project,
     zone: inst.zone,
     ...(inst.launch
-      ? { launch: (({ time, ...rest }) => ({ ...rest, time: new Date(time).toISOString() }))(inst.launch) }
+      ? {
+          launch: (({ time, bySubject: _, delegation: _chain, ...rest }) => ({
+            ...rest,
+            time: new Date(time).toISOString(),
+          }))(inst.launch),
+        }
       : {}),
-    operations: operations.map(({ time, ...e }) => ({ ...e, time: new Date(time).toISOString() })),
+    operations: operations.map(({ time, bySubject: _, delegation: _chain, ...e }) => ({
+      ...e,
+      time: new Date(time).toISOString(),
+    })),
     operationsBeyond,
     attachments: inst.attachments.map((a) => ({
       email: a.email,
@@ -180,7 +234,9 @@ export function summaryRow(
     sources: ["GCP Cloud Audit Log"],
     canonical: createCanonicalEvent({
       event: { category: "cloud", type: "compute-lifecycle", action: "lifecycle", outcome: "success" },
-      actor: { kind: "account", name: inst.launch?.by ?? inst.instanceName },
+      actor: inst.launch?.bySubject
+        ? { kind: "cloud_principal", id: inst.launch.by }
+        : { kind: "account", name: inst.launch?.by ?? inst.instanceName },
       cloud: { provider: "gcp", accountId: inst.project, region: inst.zone, resource: inst.instanceName },
       time: { observed, normalized: normalizeTime(observed) },
       evidence: { rawRecords: cited.map((l) => ({ source: "gcp-cloud-audit-log", locator: l })) },

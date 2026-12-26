@@ -38,6 +38,7 @@
 // limitation is stated on the finding rather than left for the reader to know.
 
 import type { ForensicEvent, Severity } from "./stateTypes.js";
+import { withoutRecordedCommand } from "./correlateSpans.js";
 import { BROWSING_ATTRIBUTION_ID, COVERAGE_SOURCE, earliestEventTime } from "./coverageEventTime.js";
 
 /** The marker this pass appends. Stripped by correlate.ts before a duplicate key is taken. */
@@ -209,7 +210,8 @@ export interface BrowsingRecord {
 /** Read a browsing record out of a timeline event, or null. */
 export function readBrowsing(e: ForensicEvent): BrowsingRecord | null {
   const sources = (e.sources ?? []).map(norm);
-  const description = e.description ?? "";
+  // A command that only names a share path is no record of browsing it (#4161).
+  const description = withoutRecordedCommand(e.description ?? "");
   const time = Date.parse(e.timestamp ?? "");
 
   const isShellbag = sources.includes("shellbags") || /^shellbag:/i.test(description);

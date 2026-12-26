@@ -110,6 +110,126 @@ describe("parseSentinelLinux — AUOMS / auditd SyslogMessage", () => {
     expect(r.events.find((e) => e.description.includes("whoami"))?.asset).toBe("host-a");
     expect(r.events.find((e) => e.description.includes("uname -a"))?.asset).toBe("host-b");
   });
+
+  it("gives refused sign-ins from two addresses two rows (#4190)", () => {
+    const signIn = (serial: number, addr: string): string =>
+      `type=USER_AUTH msg=audit(1652292621.986:${serial}): pid=80 uid=0 auid=4294967295 ses=4294967295 msg='op=password acct="dana" exe="/usr/sbin/sshd" hostname=${addr} addr=${addr} terminal=ssh res=failed'`;
+    const r = parseSentinelLinux(
+      ndjson(["203.0.113.10", "198.51.100.20", "203.0.113.10"].map((a, i) => syslogRow(signIn(i + 1, a)))),
+    );
+    expect(r.events.map((e) => [e.srcIp, e.count ?? 1])).toEqual([
+      ["203.0.113.10", 2],
+      ["198.51.100.20", 1],
+    ]);
+  });
+
+  it("gives two new numbered accounts two rows (#4239)", () => {
+    const created = (name: string) =>
+      syslogRow(`new user: name=${name}, UID=1001, GID=1001, home=/home/${name}`, { ProcessName: "useradd" });
+    const r = parseSentinelLinux(ndjson(["ops1", "ops2", "ops1"].map(created)));
+    expect(r.events.map((e) => [/name=(\w+)/.exec(e.description)?.[1], e.count ?? 1])).toEqual([
+      ["ops1", 2],
+      ["ops2", 1],
+    ]);
+  });
+
+  it("gives connections to two addresses two rows (#4194)", () => {
+    const connection = (serial: number, address: string): string[] => [
+      `type=SYSCALL msg=audit(1652292621.986:${serial}): arch=c000003e syscall=42 success=yes pid=80 uid=1001 comm="agent" exe="/opt/agent" key="net"`,
+      `type=SOCKADDR msg=audit(1652292621.986:${serial}): saddr=020001BB${address}0000000000000000`,
+    ];
+    const lines = ["CB00710A", "C6336414", "CB00710A"].flatMap((a, i) => connection(i + 1, a));
+    const r = parseSentinelLinux(ndjson(lines.map((l) => syslogRow(l))));
+    expect(r.events.map((e) => [e.dstIp, e.count ?? 1])).toEqual([
+      ["203.0.113.10", 2],
+      ["198.51.100.20", 1],
+    ]);
+  });
+
+  it("gives a system call that was refused and then allowed two rows (#4177)", () => {
+    const open = (serial: number, success: string): string =>
+      `type=AUOMS_SYSCALL audit(1652292621.986:${serial}): SchemaVersion="1" syscall=openat success=${success} exit=${success === "no" ? -13 : 3} pid=${serial} user=tomcat uid=1001 comm="cat" exe="/usr/bin/cat" key="payroll" cmdline="cat /srv/payroll.csv" redactors= containerid=`;
+    const r = parseSentinelLinux(ndjson([syslogRow(open(1, "no")), syslogRow(open(2, "yes"))]));
+    expect(r.events.map((e) => e.description.includes("res=failed")).sort()).toEqual([false, true]);
+  });
+
+  it("gives one command against two addresses two rows (#4183)", () => {
+    const commands = ["ping -c 1 192.0.2.105", "ping -c 1 192.0.2.205"];
+    const r = parseSentinelLinux(ndjson(commands.map((c, i) => syslogRow(auoms(i + 1, c)))));
+    expect(r.events.map((e) => commands.findIndex((c) => e.description.includes(c))).sort()).toEqual([0, 1]);
+  });
+
+  it("grades cron housekeeping recorded with its shell quotes Low (#4197)", () => {
+    const command = '/bin/sh -c "cd / && run-parts --report /etc/cron.hourly"';
+    const record = `type=AUOMS_EXECVE audit(1652292621.986:1): SchemaVersion="1" syscall=execve success=yes exit=0 pid=1 user=root uid=0 comm="sh" exe="/usr/bin/dash" cmdline="${command}" redactors= containerid=`;
+    const [event] = parseSentinelLinux(ndjson([syslogRow(record)])).events;
+    expect(event.description).toContain(command);
+    expect(event.severity).toBe("Low");
+    expect(event.mitreTechniques).not.toContain("T1053.003");
+  });
+
+  it("reads the whole of a command with a quote before a name=value word (#4207)", () => {
+    const command = String.raw`sh -c "echo \"start\" mode=fast node=web02; cat /etc/shadow > /tmp/s"`;
+    const [event] = parseSentinelLinux(ndjson([syslogRow(auoms(1, command))])).events;
+    expect(event.description).toContain(command);
+    expect(event.canonical?.process?.commandLine).toBe(command);
+    expect(event.severity).toBe("Medium");
+    expect(event.mitreTechniques).toContain("T1003.008");
+    expect(event.asset).toBe("host-a"); // the row's Computer, not the node= of the command
+  });
+
+  it("reads the whole process title of a failed program start (#4219)", () => {
+    const title = "cat /etc/shadow node=web02";
+    const record = `type=AUOMS_EXECVE audit(1652292621.986:1): SchemaVersion="1" syscall=execve success=no exit=-2 pid=1 user=tomcat uid=1001 comm="cat" exe="/usr/bin/cat" proctitle=${title} redactors= containerid=`;
+    const [event] = parseSentinelLinux(ndjson([syslogRow(record)])).events;
+    expect(event.canonical?.process?.commandLine).toBe(title);
+    expect(event.description).toContain("Program failed to start another program (AUOMS_EXECVE)");
+    expect(event.severity).toBe("Medium");
+    expect(event.mitreTechniques).toContain("T1003.008");
+    expect(event.asset).toBe("host-a"); // the row's Computer, not the node= of the title
+  });
+
+  it("reads a sudo command, a failed start and a watched system call as raw audit logs do (#4238)", () => {
+    const command = 'sh -c echo "x" node=web02 ; cat /etc/shadow';
+    const head = 'SchemaVersion="1" pid=1 user=tomcat uid=1001';
+    const records = [
+      `type=USER_CMD audit(1652292621.986:1): ${head} acct=1001 cmd="${command}" redactors= terminal=pts/0 res=success containerid=`,
+      `type=AUOMS_EXECVE audit(1652292622.986:2): ${head} syscall=execve success=no exit=-2 comm="agent" exe="/opt/agent" name="/tmp/.x/updater" redactors= containerid=`,
+      `type=AUOMS_SYSCALL audit(1652292623.986:3): ${head} syscall=openat success=yes exit=3 comm="cat" exe="/usr/bin/cat" key="auoms,payroll" redactors= containerid=`,
+    ];
+    const { events } = parseSentinelLinux(ndjson(records.map((r) => syslogRow(r))));
+    const row = (type: string) => events.find((e) => e.description.includes(`(${type})`));
+    expect(row("USER_CMD")?.canonical?.process?.commandLine).toBe(command);
+    expect(row("AUOMS_EXECVE")?.description).toContain(" | target=/tmp/.x/updater | res=failed");
+    expect(["USER_CMD", "AUOMS_EXECVE", "AUOMS_SYSCALL"].map((t) => row(t)?.severity)).toEqual([
+      "Medium",
+      "Low",
+      "Low",
+    ]);
+    expect(events.map((e) => e.asset)).toEqual(["host-a", "host-a", "host-a"]);
+  });
+
+  // The collector writes the raw address after the readable one, whose port has its bytes swapped.
+  const socketCall = (syscall: string, i = 0): string => {
+    const address = Buffer.from([2, 0, 1, 187, 203, 0, 113, 10 + i, 0, 0, 0, 0, 0, 0, 0, 0]).toString("hex");
+    return `type=AUOMS_SYSCALL audit(1652292621.986:${i + 1}): SchemaVersion="1" syscall=${syscall} success=yes exit=0 pid=1 user=tomcat uid=1001 comm="agent" exe="/opt/agent" key="net" saddr={ fam=inet laddr=203.0.113.${10 + i} lport=47873 } saddr_r=${address.toUpperCase()} proctitle=agent redactors= containerid=`;
+  };
+
+  it("shows where a connection went (#4231)", () => {
+    const r = parseSentinelLinux(ndjson([syslogRow(socketCall("connect"))]));
+    const [event] = r.events;
+    expect([event.srcIp, event.dstIp, event.port]).toEqual([undefined, "203.0.113.10", 443]);
+    expect(event.canonical?.fieldProvenance["network.destination.address"]?.rawFields).toEqual(["saddr_r"]);
+    expect(r.iocs.map((i) => i.value)).toContain("203.0.113.10");
+  });
+
+  it("names the collector's field for the addresses of a counted row (#4231)", () => {
+    const calls = Array.from({ length: 11 }, (_, i) => syslogRow(socketCall("sendto", i)));
+    const [event, ...others] = parseSentinelLinux(ndjson(calls)).events;
+    expect(others).toEqual([]);
+    expect(event.canonical?.labelAddresses).toHaveLength(11);
+    expect(event.canonical?.fieldProvenance.labelAddresses?.rawFields).toEqual(["saddr_r"]);
+  });
 });
 
 describe("parseSentinelLinux — Linux-Sysmon XML SyslogMessage", () => {
@@ -142,6 +262,36 @@ describe("parseSentinelLinux — plain syslog SyslogMessage", () => {
     expect(e.description).toContain("Accepted password for alice");
     expect(e.timestamp).toBe("2022-05-11T18:10:21.997Z");
     expect(e.asset).toBe("host-a");
+  });
+
+  it("gives failed passwords from two addresses two rows (#4204)", () => {
+    const from = (ip: string, port: number) =>
+      syslogRow(`Failed password for dana from ${ip} port ${port} ssh2`, {
+        ProcessName: "sshd",
+        Facility: "auth",
+      });
+    const r = parseSentinelLinux(
+      ndjson([from("203.0.113.10", 4100), from("198.51.100.20", 4200), from("203.0.113.10", 4300)]),
+    );
+    expect(r.events.map((e) => [e.labelAddresses?.[0].address, e.count ?? 1])).toEqual([
+      ["203.0.113.10", 2],
+      ["198.51.100.20", 1],
+    ]);
+  });
+});
+
+describe("parseSentinelLinux — accounts of the Syslog table (#4223)", () => {
+  it("gives failed passwords for two numbered accounts two rows", () => {
+    const by = (account: string) =>
+      syslogRow(`Failed password for ${account} from 203.0.113.10 port 4100 ssh2`, {
+        ProcessName: "sshd",
+        Facility: "auth",
+      });
+    const r = parseSentinelLinux(ndjson([by("ops1"), by("ops2"), by("ops1")]));
+    expect(r.events.map((e) => [/for (\S+) from/.exec(e.description)?.[1], e.count ?? 1])).toEqual([
+      ["ops1", 2],
+      ["ops2", 1],
+    ]);
   });
 });
 

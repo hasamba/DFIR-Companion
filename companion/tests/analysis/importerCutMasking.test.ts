@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+import { promptDescription } from "../../src/analysis/ai/promptDescription.js";
+import { timelineRow } from "../../src/analysis/ai/watson/timelineLookup.js";
+import { parseAuditdLog } from "../../src/analysis/auditdImport.js";
+import { parseShellHistoryFile } from "../../src/analysis/bashHistoryImport.js";
+import { parseJournald } from "../../src/analysis/journaldImport.js";
+import { parseOsqueryLog } from "../../src/analysis/osqueryImport.js";
+import type { SiemEvent } from "../../src/analysis/siemImport.js";
+import {
+  FORMS,
+  JWT_CLAIMS,
+  KEY_HEADERS,
+  PASSWORD,
+  leak,
+  masked,
+  pemKey,
+  puttyKey,
+  shownKeyLines,
+  shownRows,
+  words,
+} from "./cutMaskingFixtures.js";
+
+// #4211: an importer stores a limited length of a description, and that is the evidence, so it stays as it
+// is. When the limit cuts a password in a web address or a token, the masker must know the piece.
+
+type Row = Parameters<typeof timelineRow>[0];
+const withId = (e: SiemEvent): Row => ({ ...e, id: "e1", sourceScreenshots: [], relatedFindingIds: [] });
+const AUDIT = "msg=audit(1717200000.000:7):";
+
+/** [importer, its row for one command, the characters of the command it stores]. */
+const IMPORTERS: readonly (readonly [string, (command: string) => Row, number])[] = [
+  ["shell history", (c) => withId(parseShellHistoryFile(`#1717200000\n${c}`).events[0]), 568],
+  [
+    "osquery",
+    (c) =>
+      withId(
+        parseOsqueryLog(
+          JSON.stringify({
+            name: "processes",
+            hostIdentifier: "web01",
+            unixTime: 1717200000,
+            action: "added",
+            columns: { cmdline: c, uid: "1000" },
+          }),
+        ).events[0],
+      ),
+    120,
+  ],
+  [
+    "auditd",
+    (c) =>
+      withId(
+        parseAuditdLog(
+          [
+            `type=SYSCALL ${AUDIT} arch=c000003e syscall=59 success=yes exit=0 pid=71 auid=1000 uid=0 comm="curl" exe="/usr/bin/curl" key="exec"`,
+            `type=PROCTITLE ${AUDIT} proctitle=${Buffer.from(c).toString("hex").toUpperCase()}`,
+          ].join("\n"),
+        ).events[0],
+      ),
+    200,
+  ],
+  [
+    "journald",
+    (c) =>
+      withId(
+        parseJournald(
+          JSON.stringify({
+            __REALTIME_TIMESTAMP: "1717200000000000",
+            PRIORITY: "4",
+            MESSAGE: c,
+            SYSLOG_IDENTIFIER: "backup",
+            _HOSTNAME: "web01",
+          }),
+        ).events[0],
+      ),
+    582,
+  ],
+];
+
+const form = (name: string): readonly [string, string, string] => {
+  const found = FORMS.find(([n]) => n === name);
+  if (!found) throw new Error(`no form ${name}`);
+  return found;
+};
+
+describe.each(IMPORTERS)("a value cut by the length limit of the %s import (#4211)", (_name, row, limit) => {
+  /** Slides `text` over the limit and gives each row to `check`; returns how many stored part of `value`. */
+  function sweep(text: string, value: string, check: (e: Row, before: number) => void): number {
+    let stored = 0;
+    for (let before = limit - text.length - 20; before <= limit + 5; before++) {
+      const e = row(`curl ${words(before - 5)}${text} ${words(80)}`);
+      if (leak(e.description, value) && !e.description.includes(value)) stored++;
+      check(e, before);
+    }
+    return stored;
+  }
+
+  it.each(["web address", "web address, no user"])("%s: the AI gets no part of the password", (name) => {
+    const [, text, value] = form(name);
+    const stored = sweep(text, value, (e, before) => {
+      const sent = [e.description, promptDescription(e.description), timelineRow(e)];
+      for (const s of sent) expect(leak(masked(s), value), `${before} characters before`).toBe("");
+    });
+    expect(stored).toBeGreaterThan(5);
+  });
+
+  it("token: the AI does not get the part that names a user", () => {
+    const [, text, value] = form("JWT");
+    const stored = sweep(text, value, (e, before) => {
+      const sent = [e.description, promptDescription(e.description)];
+      for (const s of sent) expect(leak(masked(s), JWT_CLAIMS), `${before} characters before`).toBe("");
+    });
+    expect(stored).toBeGreaterThan(5);
+  });
+});
+
+// #4222: the import puts a key on one line and stores its start, so there is never an END line.
+it.each(Object.entries(KEY_HEADERS))("a journald row with a %s that has header lines", (what, headers) => {
+  const key = pemKey(what, 25, headers);
+  const [, row] = IMPORTERS[3];
+  const { description } = row(key.join("\n"));
+  expect(shownKeyLines(description, key).length).toBeGreaterThan(4);
+  for (const sent of [description, promptDescription(description)])
+    expect(shownKeyLines(masked(sent), key)).toEqual([]);
+});
+
+// #4236: a PuTTY key file has no BEGIN line. The stored text is the evidence and stays as it is.
+it("a journald row with a PuTTY key: stored as before, no private row in what the AI gets", () => {
+  const { lines, privateRows } = puttyKey();
+  const [, row] = IMPORTERS[3];
+  const { description } = row(lines.slice(lines.indexOf(`Private-Lines: ${privateRows.length}`)).join("\n"));
+  expect(shownRows(description, privateRows).length).toBeGreaterThan(4);
+  for (const sent of [description, promptDescription(description)])
+    expect(shownRows(masked(sent), privateRows)).toEqual([]);
+});
+
+// #4254: these rows are Medium now, so the AI reads them.
+it.each(["amqps", "ftps", "mariadb", "sqlserver", "mysql+pymysql"])(
+  "a journald row with a cut %s address reaches the AI without its password",
+  (scheme) => {
+    const [, row, limit] = IMPORTERS[3];
+    const address = [scheme, "://svc:", PASSWORD, "@store.example.com/x"].join("");
+    let stored = 0;
+    for (let before = limit - address.length - 20; before <= limit + 5; before++) {
+      const e = row(`curl ${words(before - 6)} ${address} ${words(80)}`);
+      expect(e.severity).toBe("Medium");
+      if (leak(e.description, PASSWORD) && !e.description.includes(PASSWORD)) stored++;
+      for (const sent of [e.description, promptDescription(e.description), timelineRow(e)])
+        expect(leak(masked(sent), PASSWORD), `${before} characters before`).toBe("");
+    }
+    expect(stored).toBeGreaterThan(5);
+  },
+);

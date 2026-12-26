@@ -3,6 +3,7 @@
 
 export const DERIVED_NOTE_NAMES: readonly string[] = [
   "Azure command", // azureCallFold.ts (#4136): the name, result and duration of one Run Command
+  "Azure role grant", // azureCallFold.ts (#4167): the result of one role assignment write, and why it failed
   "host source", // kapeHost.ts (#3610): where an EZ Tools row's host came from
   "confirmed exfiltration",
   "initial access",
@@ -70,14 +71,15 @@ export const DERIVED_NOTE_NAMES: readonly string[] = [
   "attacker address", // attackerAddressRaise.ts (#4029): raised because the analyst labelled an address
   "later evidence", // patternRowSupport.ts (#4048): a derived sign-in row its evidence no longer supports
   "AI reading", // aiPartnerNote.ts (#4077): the other half of a match on this row is an AI reading
+  "also matched rule", // matchedRuleNote.ts (#4196): a Sigma rule of a joined row that the text does not name
 ];
 
 /**
  * The notes the super-timeline's content key ignores (#4086): every one a pass can write after a row
- * was stored. "host source" and "Azure command" are written at import: they stay part of the row's text.
+ * was stored. The three left out are written at import: they stay part of the row's text.
  */
 export const SUPER_KEYLESS_NOTE_NAMES: readonly string[] = DERIVED_NOTE_NAMES.filter(
-  (name) => name !== "host source" && name !== "Azure command",
+  (name) => !["host source", "Azure command", "Azure role grant"].includes(name),
 );
 
 /**
@@ -89,6 +91,19 @@ export const SUPER_KEYLESS_NOTE_NAMES: readonly string[] = DERIVED_NOTE_NAMES.fi
 export const SUPER_RESTATED_NOTE_NAMES: readonly string[] = SUPER_KEYLESS_NOTE_NAMES.filter(
   (name) => !["attacker address", "named location", "later evidence"].includes(name),
 );
+
+/**
+ * The notes on a row a Sigma re-grade can read that no merge pass writes (#4218). The merge brings back
+ * its own notes after a re-grade; these come from the import or its settle, so the re-grade puts them
+ * back itself (sigmaRegrade.ts).
+ */
+export const IMPORT_ONLY_NOTE_NAMES: readonly string[] = [
+  "Azure command",
+  "Azure role grant",
+  "look-alike account",
+  "named location",
+  "bidi masquerade",
+];
 
 /**
  * How the product's own bracketed suffixes with no registered name open. A rule's note may stand

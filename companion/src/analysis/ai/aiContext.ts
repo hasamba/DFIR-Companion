@@ -281,7 +281,7 @@ export async function loadScopedEvents(
  * it here, instead of growing its own copy, is what keeps a report, an answer and a hunt agreeing
  * with synthesis on which spellings are one machine.
  *
- * Deliberately NOT synthesis's `resolveHostsOrThrow` (synthesis.ts): that ALSO throws
+ * Deliberately NOT synthesis's `resolveHostsOrThrow` (runPreflight.ts): that ALSO throws
  * `HostMergeDecisionRequired` for an unresolved near-duplicate, which is right for synthesis (it can
  * wait for the analyst's decision) but wrong for every caller in this directory — a report is a
  * user-requested export, a question deserves an answer, and a hunt suggestion must not go dark,

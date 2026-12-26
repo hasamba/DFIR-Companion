@@ -22,7 +22,8 @@
 // (siemImport), the ECAR EDR feed and the memory-forensics importer. No AI.
 
 import { secretSpillSignal } from "./secretSpillRules.js";
-import { commandCandidates } from "./commandNormalize.js";
+import { commandCandidates, commandReadings, startedCommands } from "./commandNormalize.js";
+import { onePassRegex, type TextMatcher } from "./onePassRegex.js";
 import { reconTechniques } from "./reconTechniques.js";
 import { scriptCommandTechniques } from "./scriptBlockCommands.js";
 import { scriptPayloadSignal } from "./scriptPayloadRules.js";
@@ -31,11 +32,59 @@ export interface TradecraftRule {
   re: RegExp;
   weight: "strong" | "weak";
   ids: string[];
+  /** Matches the NAME of a security setting. In a logged script it needs a write too (#4163). */
+  setting?: boolean;
 }
 
+// What may stand between a program name and its action word: a space, or the rest of a `Start-Process`
+// command up to its argument list (#4213). It stops at a line end, `;`, `|` and `&`, so the action
+// belongs to the same command. The option name stays long: `-a` alone would take `wevtutil gl X -a 'cl'`.
+const TO_ACTION = String.raw`["']?(?:\s+["']?|[^\n;|&]{0,80}?\s-Arg(?:s|umentList)?\s+@?\(?\s*["'])`;
+// Between two action words: a space, or the quotes and comma of an argument list ('delete','backup').
+const NEXT_WORD = String.raw`[\s"',]+`;
+
+// Adding a Microsoft Defender exclusion.
+const DEFENDER_EXCLUSION_RULES: readonly TradecraftRule[] = [
+  {
+    re: /\badd-mppreference\b[^\n]*-exclusion(?:path|process|extension)/i,
+    weight: "strong",
+    ids: ["T1562.001"],
+  },
+  {
+    re: /\bset-mppreference\b[^\n]*-exclusion(?:path|process|extension)/i,
+    weight: "strong",
+    ids: ["T1562.001"],
+  },
+];
+
+// Deleting shadow copies.
+const SHADOW_COPY_DELETE_RULES: readonly TradecraftRule[] = [
+  // `vssadmin delete shadows` — matched here (not only STRONG_CMD's `vssadmin\s+delete`, which misses
+  // the `.exe` form `vssadmin.exe delete`) so it grades High with the CORRECT technique (T1490, not the
+  // T1003 STRONG_CMD hardcodes). The shadow-copy wipe is the ransomware-imminent tell.
+  {
+    re: new RegExp(String.raw`\bvssadmin(?:\.exe)?\b[^\n]*\bdelete${NEXT_WORD}shadows`, "i"),
+    weight: "strong",
+    ids: ["T1490"],
+  },
+  {
+    re: /\bwmic(?:\.exe)?\b[^\n]*shadowcopy\s+delete|win32_shadowcopy[^\n]*(?:remove-wmiobject|remove-ciminstance|delete)/i,
+    weight: "strong",
+    ids: ["T1490"],
+  },
+];
+
+// The rules a command a Defender PowerShellCommand record holds is graded by (#4161). That record is
+// written for every statement PowerShell runs, so only these two acts are graded there.
+export const RECORDED_COMMAND_RULES: readonly TradecraftRule[] = [
+  ...DEFENDER_EXCLUSION_RULES,
+  ...SHADOW_COPY_DELETE_RULES,
+];
+
 // Worst-first is irrelevant — a command may match several rules; their techniques are unioned and
-// the strongest weight wins. Every `re` is anchored on literal tokens with bounded `[^\n]*` runs (no
-// nested quantifiers) so there is no catastrophic backtracking.
+// the strongest weight wins. Every `re` is anchored on literal tokens. A `program[^\n]*action` pattern is
+// slow as written on a line that repeats the program name, so `matchingRules` tests the `onePassRegex`
+// form of each rule (#4227). Write a new rule the plain way; only runs outside a group are converted.
 export const TRADECRAFT_RULES: TradecraftRule[] = [
   // ───────────── Defense Evasion: impair Microsoft Defender / AV (T1562.001) ─────────────
   // Recurs in nearly every ransomware intrusion in the corpus.
@@ -49,16 +98,7 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     weight: "strong",
     ids: ["T1562.001"],
   },
-  {
-    re: /\badd-mppreference\b[^\n]*-exclusion(?:path|process|extension)/i,
-    weight: "strong",
-    ids: ["T1562.001"],
-  },
-  {
-    re: /\bset-mppreference\b[^\n]*-exclusion(?:path|process|extension)/i,
-    weight: "strong",
-    ids: ["T1562.001"],
-  },
+  ...DEFENDER_EXCLUSION_RULES,
   { re: /\buninstall-windowsfeature\b[^\n]*windows-defender/i, weight: "strong", ids: ["T1562.001"] },
   {
     re: /\b(?:net|net1|sc)(?:\.exe)?\b[^\n]*\b(?:stop|config|delete|disabled)\b[^\n]*\b(?:windefend|wdnissvc|wdfilter|wdboot|sense|securityhealthservice|wscsvc|mpssvc)\b/i,
@@ -69,6 +109,7 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     re: /\bdisableantispyware\b|\bdisableantivirus\b|\bdisablerealtimemonitoring\b|\btamperprotection\b[^\n]*\b0\b/i,
     weight: "strong",
     ids: ["T1562.001"],
+    setting: true,
   },
   {
     re: /\bdefender\s*control\b|\bdefendercontrol\b|\bdis_defender\b|\bdefendermalwar/i,
@@ -95,13 +136,14 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   { re: /\bprocess\s*hacker\b|\bprocesshacker\b/i, weight: "weak", ids: ["T1562.001"] },
 
   // ───────────── Defense Evasion: weaken auth / UAC policy via registry ─────────────
-  { re: /\brunasppl\b[^\n]*\b0\b/i, weight: "strong", ids: ["T1562.001"] }, // disable LSA Protection (PPL)
-  { re: /\buselogoncredential\b[^\n]*\b1\b/i, weight: "strong", ids: ["T1003.001"] }, // WDigest plaintext creds
-  { re: /\bdisablerestrictedadmin\b[^\n]*\b0\b/i, weight: "strong", ids: ["T1112"] }, // enable RDP pass-the-hash
+  { re: /\brunasppl\b[^\n]*\b0\b/i, weight: "strong", ids: ["T1562.001"], setting: true }, // disable LSA Protection (PPL)
+  { re: /\buselogoncredential\b[^\n]*\b1\b/i, weight: "strong", ids: ["T1003.001"], setting: true }, // WDigest plaintext creds
+  { re: /\bdisablerestrictedadmin\b[^\n]*\b0\b/i, weight: "strong", ids: ["T1112"], setting: true }, // enable RDP pass-the-hash
   {
     re: /\benablelua\b[^\n]*\b0\b|\bconsentpromptbehavioradmin\b[^\n]*\b0\b/i,
     weight: "strong",
     ids: ["T1548.002"],
+    setting: true,
   },
   { re: /ms-settings\\shell\\open\\command/i, weight: "strong", ids: ["T1548.002"] }, // fodhelper/computerdefaults hijack
   { re: /\b(?:fodhelper|computerdefaults|wsreset|slui)\.exe\b/i, weight: "weak", ids: ["T1548.002"] },
@@ -158,9 +200,9 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     weight: "strong",
     ids: ["T1003.003"],
   },
-  // SAM is already covered by isSuspiciousCmd; the SECURITY/SYSTEM hive companions are not.
+  // isSuspiciousCmd covers only `reg save …\SAM`, not `reg.exe save` or a quoted path (#4161).
   {
-    re: /\breg(?:\.exe)?\b[^\n]*\bsave\b[^\n]*hk(?:lm|ey_local_machine)\\?(?:security|system)\b/i,
+    re: /\breg(?:\.exe)?\b[^\n]*\bsave\b[^\n]*hk(?:lm|ey_local_machine)\\?(?:sam|security|system)\b/i,
     weight: "strong",
     ids: ["T1003.002"],
   },
@@ -176,8 +218,8 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   },
   { re: /\bnew-mailboxexportrequest\b/i, weight: "strong", ids: ["T1114.002"] },
   { re: /\bpsql(?:\.exe)?\b[^\n]*from\s+credentials|\bveeam-get-creds/i, weight: "strong", ids: ["T1555"] },
-  { re: /\bcmdkey\b\s+\/list\b/i, weight: "weak", ids: ["T1555"] },
-  { re: /\bsetspn(?:\.exe)?\b\s+-/i, weight: "weak", ids: ["T1558.003"] },
+  { re: /\bcmdkey(?:\.exe)?["']?\s+\/list\b/i, weight: "weak", ids: ["T1555"] },
+  { re: /\bsetspn(?:\.exe)?["']?\s+-/i, weight: "weak", ids: ["T1558.003"] },
   // NTDS.dit exfiltrated via a legitimate backup tool rather than ntdsutil/esentutl — `wbadmin start
   // backup` targeting the AD database is a stealthier copy mechanism seen used for credential theft.
   {
@@ -205,9 +247,10 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   { re: /specialaccounts\\userlist/i, weight: "strong", ids: ["T1564.002"] },
   // Adding an account to a privileged AD group — a distinct, high-confidence escalation signal not
   // covered by the bare `/add` (account creation) or `net group ... /domain` (enumeration) rules.
-  // Matches the forms Sysmon records: quoted "net", net.exe, net1, and a full-path prefix.
+  // Matches the forms Sysmon records: quoted "net", net.exe, net1, and a full-path prefix. A rule that
+  // puts its action word right after the program name accepts `.exe` and either quote there (#4203).
   {
-    re: /(?<![\w.-])net1?(?:\.exe)?"?\s+(?:group|localgroup)\b[^\n]*"?(?:domain admins|enterprise admins|schema admins|administrators)"?[^\n]*\/add\b/i,
+    re: /(?<![\w.-])net1?(?:\.exe)?["']?\s+(?:group|localgroup)\b[^\n]*"?(?:domain admins|enterprise admins|schema admins|administrators)"?[^\n]*\/add\b/i,
     weight: "strong",
     ids: ["T1098.007"],
   },
@@ -215,8 +258,17 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   // essentially never do this to an arbitrary file.
   { re: /\bchattr\s+\+i\b/i, weight: "strong", ids: ["T1222.002"] },
   // Bulk Windows Event Log wipe via the .NET EventLogSession API — broader than the literal
-  // `wevtutil cl` / `Clear-EventLog` cmdlet already covered, and evades detections keyed on those.
+  // `wevtutil cl` below / the `Clear-EventLog` cmdlet, and evades detections keyed on those.
   { re: /\beventlogsession\b/i, weight: "strong", ids: ["T1070.001"] },
+  // The three programs of #4193 (this one, `wbadmin delete backup` and `fsutil usn deletejournal`
+  // below): STRONG_CMD knows them only without `.exe` and stamps T1003. The action word stays next to
+  // the program name, or first in its argument list, so a script line that only TALKS about the act
+  // does not match.
+  {
+    re: new RegExp(String.raw`\bwevtutil(?:\.exe)?${TO_ACTION}(?:cl|clear-log)\b`, "i"),
+    weight: "strong",
+    ids: ["T1070.001"],
+  },
   // A QEMU instance launched purely to open a loopback SSH backdoor via port-forwarding — a
   // persistence + tunnel primitive distinct from a plain SSH/plink reverse tunnel.
   { re: /\bqemu-system-\w+(?:\.exe)?\b[^\n]*hostfwd=tcp/i, weight: "strong", ids: ["T1572"] },
@@ -239,17 +291,12 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     ids: ["T1222.002"],
   },
   // ───────────── Impact: inhibit system recovery (T1490) ─────────────
-  // `vssadmin delete shadows` — matched here (not only STRONG_CMD's `vssadmin\s+delete`, which misses
-  // the `.exe` form `vssadmin.exe delete`) so it grades High with the CORRECT technique (T1490, not the
-  // T1003 STRONG_CMD hardcodes). The shadow-copy wipe is the ransomware-imminent tell.
-  { re: /\bvssadmin(?:\.exe)?\b[^\n]*\bdelete\s+shadows/i, weight: "strong", ids: ["T1490"] },
+  ...SHADOW_COPY_DELETE_RULES,
   {
-    re: /\bwmic(?:\.exe)?\b[^\n]*shadowcopy\s+delete|win32_shadowcopy[^\n]*(?:remove-wmiobject|remove-ciminstance|delete)/i,
-    weight: "strong",
-    ids: ["T1490"],
-  },
-  {
-    re: /\bbcdedit(?:\.exe)?\b[^\n]*(?:recoveryenabled\s+no|bootstatuspolicy\s+ignoreallfailures)/i,
+    re: new RegExp(
+      String.raw`\bbcdedit(?:\.exe)?\b[^\n]*(?:recoveryenabled${NEXT_WORD}no|bootstatuspolicy\s+ignoreallfailures)`,
+      "i",
+    ),
     weight: "strong",
     ids: ["T1490"],
   },
@@ -257,6 +304,17 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     re: /\bwbadmin(?:\.exe)?\b[^\n]*delete\s+(?:catalog|systemstatebackup)|\bvssadmin\b[^\n]*resize\s+shadowstorage/i,
     weight: "strong",
     ids: ["T1490"],
+  },
+  {
+    re: new RegExp(String.raw`\bwbadmin(?:\.exe)?${TO_ACTION}delete${NEXT_WORD}backup\b`, "i"),
+    weight: "strong",
+    ids: ["T1490"],
+  },
+  // Deleting the NTFS change journal removes the record of which files were touched.
+  {
+    re: new RegExp(String.raw`\bfsutil(?:\.exe)?${TO_ACTION}usn${NEXT_WORD}deletejournal\b`, "i"),
+    weight: "strong",
+    ids: ["T1070"],
   },
   { re: /\bget-vm\b[^\n]*stop-vm|\bdisable-computerrestore\b/i, weight: "strong", ids: ["T1490"] },
   // Forced reboot to Safe Mode so EDR/AV is offline during encryption (REvil/Snatch et al.).
@@ -280,7 +338,7 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
 
   // ───────────── Impact: stop backup/DB services before encryption (T1489) — dual-use → weak ──────
   {
-    re: /\b(?:net|net1)\s+stop\b[^\n]*\b(?:veeam|sqlserveragent|mssql|msexchange|backupexec|acronis|sophos)/i,
+    re: /\b(?:net|net1)(?:\.exe)?["']?\s+stop\b[^\n]*\b(?:veeam|sqlserveragent|mssql|msexchange|backupexec|acronis|sophos)/i,
     weight: "weak",
     ids: ["T1489"],
   },
@@ -507,6 +565,11 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   { re: /\brm\b[^\n]*\.(?:tgz|tar\.gz|tar|zip|7z|rar|sql|dump)\b/i, weight: "weak", ids: ["T1070.004"] },
 ];
 
+// Built once, at load. RECORDED_COMMAND_RULES holds the same rule objects, so it is covered too.
+const ONE_PASS: ReadonlyMap<TradecraftRule, TextMatcher> = new Map(
+  TRADECRAFT_RULES.map((rule) => [rule, onePassRegex(rule.re)]),
+);
+
 // ───────────────────────────── Command-line pattern tables ─────────────────────────────
 // The two command-line markers, beside the rule table they belong with. They grade the same thing
 // TRADECRAFT_RULES grades — an executable payload — and living in the Windows-event importer put
@@ -515,34 +578,49 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
 // host looks like (LOLBINS, NOISY_LOLBINS, SUSP_PATH, the benign actors) lives in
 // winProcessBaseline.ts. siemImport imports both.
 
-// Command-line markers strongly associated with attacker tradecraft → stronger bump.
-export const STRONG_CMD =
+// Command-line markers strongly associated with attacker tradecraft → stronger bump. The patterns as
+// written; callers use STRONG_CMD and SUSP_CMD below, which match the same texts.
+export const STRONG_CMD_WRITTEN =
   /mimikatz|sekurlsa|lsadump|invoke-mimikatz|-dumpcr|comsvcs\.dll.*minidump|vssadmin\s+delete|wbadmin\s+delete|wevtutil\s+cl\b|fsutil\s+usn\s+deletejournal|lsass[^\n]{0,40}\.dmp|\.dmp[^\n]{0,40}lsass|(?:-p|--pid|--process)\s+lsass|nanodump|dumpert|handlekatz|procdump[^\n]*lsass|reg\s+save\s+[^\n]*\\sam\b|ntds\.dit|ntdsutil[^\n]*ifm/i;
-export const SUSP_CMD =
-  /-enc\b|-e\s+[A-Za-z0-9+/]{20,}|encodedcommand|frombase64string|-nop\b|-noni\b|-noprofile|-w\s*hidden|-windowstyle\s+hidden|iex\b|invoke-expression|downloadstring|downloadfile|net\.webclient|-bypass|certutil.*-urlcache|bitsadmin.*\/transfer|\/add\b|reg\s+add.*\\run|mysqldump|pg_dump|mongodump|(?:curl|wget)\b[^\n]*(?:--data-binary|--upload-file|\s-T\b|\s-F\b|--form|-d\s+@)/i;
+export const SUSP_CMD_WRITTEN =
+  /-enc\b|-e\s+[A-Za-z0-9+/]{20,}|encodedcommand|frombase64string|-nop\b|-noni\b|-noprofile|-w\s*hidden|-windowstyle\s+hidden|iex\b|invoke-expression|downloadstring|downloadfile|net\.webclient|-bypass|certutil.*-urlcache|bitsadmin.*\/transfer|\/add\b|reg(?:\.exe)?["']?\s+add.*\\run|mysqldump|pg_dump|mongodump|(?:curl|wget)\b[^\n]*(?:--data-binary|--upload-file|\s-T\b|\s-F\b|--form|-d\s+@)/i;
+
+export const STRONG_CMD: TextMatcher = onePassRegex(STRONG_CMD_WRITTEN);
+export const SUSP_CMD: TextMatcher = onePassRegex(SUSP_CMD_WRITTEN);
 
 // The weight + ATT&CK techniques a process command line indicates, or null. Strong wins over weak;
 // techniques across all matching rules are unioned. `image` and `cmd` are concatenated so a rule can
-// anchor on either the binary or its arguments.
+// anchor on either the binary or its arguments. `rules` narrows the table for a caller that grades
+// only some of these acts.
 export function tradecraftSignal(
   image: string,
   cmd: string,
+  rules: readonly TradecraftRule[] = TRADECRAFT_RULES,
 ): { weight: "strong" | "weak"; mitre: string[] } | null {
   // The original text and its de-escaped reading, as SEPARATE strings (#908 item 1). Each rule is
   // tested against each in turn, so a match must exist wholly inside one reading — joining them
   // let `vssadmin\s+delete` match across the join. See commandNormalize.ts.
-  const blobs = commandCandidates(image, cmd);
-  let strong = false;
-  let weak = false;
-  const mitre = new Set<string>();
-  for (const rule of TRADECRAFT_RULES) {
-    if (!blobs.some((b) => rule.re.test(b))) continue;
-    if (rule.weight === "strong") strong = true;
-    else weak = true;
-    for (const id of rule.ids) mitre.add(id);
-  }
-  if (!strong && !weak) return null;
-  return { weight: strong ? "strong" : "weak", mitre: [...mitre] };
+  return signalOf(matchingRules(commandCandidates(image, cmd), rules));
+}
+
+function matchingRules(blobs: readonly string[], rules: readonly TradecraftRule[]): TradecraftRule[] {
+  return rules.filter((rule) => {
+    const matcher = ONE_PASS.get(rule) ?? rule.re;
+    return blobs.some((b) => matcher.test(b));
+  });
+}
+
+function signalOf(matched: readonly TradecraftRule[]): { weight: "strong" | "weak"; mitre: string[] } | null {
+  if (!matched.length) return null;
+  return {
+    weight: matched.some((rule) => rule.weight === "strong") ? "strong" : "weak",
+    mitre: [...new Set(matched.flatMap((rule) => rule.ids))],
+  };
+}
+
+export interface ScriptSignal {
+  weight: "strong" | "weak" | null;
+  mitre: string[];
 }
 
 // Grade a logged PowerShell SCRIPT BLOCK (Windows PowerShell/Operational EID 4104) the way the
@@ -558,36 +636,48 @@ export function tradecraftSignal(
 //
 // Deliberately NOT given the LOLBIN or SUSP_PATH check: both test an IMAGE path, and a script block
 // has no image. Pure — no I/O, no mutation.
-export function scriptBlockSignal(
-  text: string,
-): { weight: "strong" | "weak" | null; mitre: string[] } | null {
+export function scriptBlockSignal(text: string): ScriptSignal | null {
+  return scriptBlockGrades(text).signal;
+}
+
+/**
+ * The same signal twice from one pass: with every rule, and without the rules that match the name of a
+ * security setting. Both are the SAME object when none of those matched. scriptSettingParts.ts decides
+ * which one a logged record gets (#4163).
+ */
+export function scriptBlockGrades(text: string): {
+  signal: ScriptSignal | null;
+  withoutSettings: ScriptSignal | null;
+} {
   const script = String(text ?? "").trim();
-  if (!script) return null;
+  if (!script) return { signal: null, withoutSettings: null };
   // reconTechniques plus the discovery/credential families it does not cover (#1531): the AD group
   // and GPO cmdlets, process enumeration, PowerShell remoting with an explicit target, the IFM dump,
   // and a named pipe or shadow copy WITH its corroborating context. Techniques only — a discovery
   // command is tagged, never promoted, exactly as the recon branch treats one.
-  const mitre = new Set<string>([...reconTechniques("", script), ...scriptCommandTechniques(script)]);
-  let weight: "strong" | "weak" | null = null;
-  if (STRONG_CMD.test(script)) {
-    weight = "strong";
-    mitre.add("T1003");
-  } else if (SUSP_CMD.test(script)) weight = "weak";
-  const tc = tradecraftSignal("", script);
-  if (tc) {
-    if (tc.weight === "strong" || !weight) weight = tc.weight;
-    for (const t of tc.mitre) mitre.add(t);
-  }
+  const discovery = [...reconTechniques("", script), ...scriptCommandTechniques(script)];
+  const readings = commandReadings("", script);
+  const started = startedCommands(readings);
+  const suspicious = [script, ...started].some((text) => SUSP_CMD.test(text));
+  const marker = STRONG_CMD.test(script) ? "strong" : suspicious ? "weak" : null;
   const payload = scriptPayloadSignal(script); // in-script-only tradecraft (#2025)
-  if (payload) {
-    if (payload.weight === "strong" || !weight) weight = payload.weight;
-    for (const t of payload.mitre) mitre.add(t);
-  }
   const spill = secretSpillSignal(script);
-  if (spill) {
-    weight ??= "weak";
-    for (const t of spill.mitre) mitre.add(t);
-  }
-  if (weight) mitre.add("T1059.001");
-  return weight === null && mitre.size === 0 ? null : { weight, mitre: [...mitre] };
+  const signalWith = (rules: readonly TradecraftRule[]): ScriptSignal | null => {
+    const tc = signalOf(rules);
+    const weights = [marker, tc?.weight, payload?.weight, spill ? "weak" : null];
+    const weight = weights.includes("strong") ? "strong" : weights.includes("weak") ? "weak" : null;
+    const mitre = new Set<string>([
+      ...discovery,
+      ...(marker === "strong" ? ["T1003"] : []),
+      ...(tc?.mitre ?? []),
+      ...(payload?.mitre ?? []),
+      ...(spill?.mitre ?? []),
+      ...(weight ? ["T1059.001"] : []),
+    ]);
+    return weight === null && mitre.size === 0 ? null : { weight, mitre: [...mitre] };
+  };
+  const matched = matchingRules([...readings, ...started], TRADECRAFT_RULES);
+  const others = matched.filter((rule) => !rule.setting);
+  const signal = signalWith(matched);
+  return { signal, withoutSettings: others.length === matched.length ? signal : signalWith(others) };
 }

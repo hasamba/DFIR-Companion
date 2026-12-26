@@ -187,7 +187,7 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
     severity,
     mitre,
     // Include the object name so distinct objects (a privileged vs a normal pod) stay separate rows;
-    // repeated identical requests against the SAME object still aggregate.
+    // repeated identical requests against the SAME object still aggregate, per caller (splitByCaller).
     aggKey: `k8s|${verb}|${resLabel}|${namespace}|${objName}|${username}|${code}`.toLowerCase().slice(0, 400),
     sources: ["Kubernetes Audit"],
     ...(callers.length
@@ -201,6 +201,37 @@ function mapOrSkip(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
   const m = mapRecord(rec, sink, debug);
   if (!m) debug?.skipped("missing_required_field");
   return m;
+}
+
+/** One request keeps a row per caller address up to this many; above it, one row counts them. */
+export const K8S_CALLER_ROWS_MAX = 10;
+
+/** The address the row's text shows. */
+const callerOf = (row: MappedEvent): string => row.labelAddresses?.[0]?.address ?? "";
+
+/**
+ * Key each request by its caller (#4149), so one machine's activity is never told under another's
+ * address and time. Above K8S_CALLER_ROWS_MAX callers the request is one row whose text counts them —
+ * on every member, since a more severe one replaces the shown text. Works on the row's own `aggKey`,
+ * after the ledger gate and past the key's length cut, so a conflicting record stays apart.
+ */
+function splitByCaller(rows: readonly MappedEvent[]): MappedEvent[] {
+  const callers = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const caller = callerOf(row);
+    if (caller) callers.set(row.aggKey, (callers.get(row.aggKey) ?? new Set<string>()).add(caller));
+  }
+  return rows.map((row) => {
+    const caller = callerOf(row);
+    if (!caller) return row;
+    const n = callers.get(row.aggKey)?.size ?? 0;
+    if (n <= K8S_CALLER_ROWS_MAX) return { ...row, aggKey: `${row.aggKey}|${caller}` };
+    return {
+      ...row,
+      description: row.description.replace(` from ${caller}`, ` from ${n} different addresses`),
+      aggKey: `${row.aggKey}|callers`,
+    };
+  });
 }
 
 function finishK8s(
@@ -222,7 +253,9 @@ function finishK8s(
       format: duplicates ? "k8s-audit" : "empty",
     };
   }
-  const { events, groups } = aggregateEvents(mapped, {
+  // With no aggregation every record is its own row and keeps its own caller.
+  const rows = opts.aggregate === false ? mapped : splitByCaller(mapped);
+  const { events, groups } = aggregateEvents(rows, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),

@@ -26,11 +26,12 @@
 // Pure + table-driven + unit-tested. No AI.
 
 import { createHash } from "node:crypto";
+import { cutStart } from "./cutMasked.js";
 
 /** The per-field inspection bound: a field at or under it is decoded and scanned IN FULL. */
 export const MAX_FIELD = 65_536;
 const MAX_PASSES = 3;
-const MATCH_MAX = 512; // the identity form of a match (feeds the aggregation digest)
+const MATCH_MAX = 512; // the identity form of a match (feeds the aggregation digest); a command is not cut
 const EXCERPT_MAX = 60; // the display form of a match
 
 export interface DecodedTarget {
@@ -44,7 +45,10 @@ export interface DecodedTarget {
 
 export interface AttackMatch {
   family: string;
-  /** The full regex match (≤ MATCH_MAX) — identity, never displayed raw. */
+  /**
+   * Identity, never displayed raw: the regex match (≤ MATCH_MAX) with the stacked statements beside it, or
+   * the whole command chain (see commandStart and COMMAND_REST).
+   */
   match: string;
   /** Bounded, control-escaped display form. */
   excerpt: string;
@@ -176,9 +180,20 @@ const FREE_TIER = String.raw`(?:whoami|ifconfig|ipconfig|netstat|tasklist|system
 const STRICT_TIER = String.raw`(?:hostname|uname|id|ls|dir|pwd|ps|env|set|net|reg)`;
 // Query parameters whose NAME says "run this". Their value fires without a separator, but only
 // with EXECUTION evidence — a tool with an argument, a recon name that is not a selector word, or
-// a command followed by a separator. `?run=php`, `?command=ls&format=json` are runtime and
-// listing selectors on ordinary APIs; `?cmd=whoami`, `?cmd=cat /etc/passwd` are web shells.
-const EXEC_PARAM = /^(?:cmd|exec|execute|command|shell|run|system)$/i;
+// a command followed by a separator — or when it adds a Windows account (see ACCOUNT_ADD) or changes
+// folder in front of a command (see FOLDER_THEN_COMMAND). `?run=php`, `?command=ls&format=json` are
+// runtime and listing selectors on ordinary APIs; `?cmd=whoami`, `?cmd=cat /etc/passwd` are web shells.
+const EXEC_NAMES = "(?:cmd|exec|execute|command|shell|run|system)";
+const EXEC_PARAM = new RegExp(`(?:^|&)${EXEC_NAMES}=`, "gi");
+const EXEC_NAME = new RegExp(`^${EXEC_NAMES}$`, "i");
+
+// A command chain, so two chains are two identities (#4232, #4247): from its first command (see
+// commandStart) to the next `&name=` (a cache-busting parameter is no new command), at most the longest
+// request line Apache takes. Any other `&` joins two commands and stays inside.
+const COMMAND_MAX = 8192;
+const PARAM_NAME = String.raw`[\w.[\]-]{1,40}`;
+const COMMAND_REST = new RegExp(`(?:[^&]|&(?!${PARAM_NAME}=)){0,${COMMAND_MAX}}`, "y");
+const PARAM = new RegExp(`(?:^|&)(${PARAM_NAME})=`, "g");
 
 // Sensitive targets a traversal must reach; searched with indexOf, never a regex over the whole
 // field (see traversalMatch).
@@ -197,9 +212,32 @@ const SENSITIVE_TARGETS = [
 const TRAVERSAL_WINDOW = 160; // how far before the target a `../` may sit
 const SEGMENT = /\.\.[\\/]/;
 
+// The rest of a stacked statement, so two statements are two identities (#4217): up to 200 characters,
+// ending at `&` (or a cache-busting parameter behind it would make every request its own row) or at a `--`
+// comment (tools put random text behind it). It runs over `;`: the statements behind the first one are part
+// of the same attack (#4232). Optional, so it never decides whether a rule fires.
+const STATEMENT_TAIL = String.raw`(?:[^&-]|-(?!-)){0,200}`;
+
+// A stacked statement that changes the database's structure or its accounts (#4159): a value that was
+// closed (a quote, a closing bracket or a digit), then `;`, then the statement with an object word AND a
+// name. CREATE TABLE / VIEW / INDEX stay out: too common in ordinary SQL text.
+const DDL_NAME = String.raw`["'\[` + BT + String.raw`]?\w`;
+const DDL_STATEMENT = [
+  String.raw`alter\s{1,8}(?:table|view|index|database|schema|role|user|login|function|procedure|extension|trigger|system)\s{1,8}${DDL_NAME}`,
+  String.raw`create\s{1,8}(?:or\s{1,8}replace\s{1,8})?(?:extension|function|procedure|role|user|login)\s{1,8}${DDL_NAME}`,
+  String.raw`truncate\s{1,8}table\s{1,8}${DDL_NAME}`,
+  String.raw`(?:grant|revoke)\s{1,8}(?:all|select|insert|update|delete|execute|usage|create|alter|control|connect|file|super|dba|\w{1,40}_\w{1,40})\b[^;&]{0,120}?\s(?:on|to|from)\s{1,8}(?:\*|${DDL_NAME})`,
+].join("|");
+const STACKED_DDL = new RegExp(
+  String.raw`["')\]\d]\s{0,8};\s{0,8}(?:${DDL_STATEMENT})${STATEMENT_TAIL}`,
+  "i",
+);
+
 interface AttackRule {
   family: string;
   re: RegExp;
+  /** The match holds the rest of a SQL statement, so it can end inside a quoted value (see excerptOf). */
+  statement?: boolean;
 }
 
 // Rules that run over the WHOLE decoded text (any field).
@@ -216,7 +254,16 @@ const TEXT_RULES: AttackRule[] = [
   { family: "sqli", re: /(?:'|\d)\s{0,8}(?:or|and)\s{1,8}(?:'?\w{1,64}'?\s{0,8}=\s{0,8}'?\w{1,64}'?)/i },
   { family: "sqli", re: /\b(?:or|and)\s{1,8}(?:sleep|benchmark|pg_sleep)\s{0,8}\(\s{0,8}\d/i },
   { family: "sqli", re: /;\s{0,8}waitfor\s{1,8}delay\s{1,8}'/i },
-  { family: "sqli", re: /;\s{0,8}(?:drop|insert|update|delete|exec|xp_cmdshell)\s{1,8}\w/i },
+  {
+    family: "sqli",
+    re: new RegExp(
+      String.raw`;\s{0,8}(?:drop|insert|update|delete|exec|xp_cmdshell)\s{1,8}\w${STATEMENT_TAIL}`,
+      "i",
+    ),
+    statement: true,
+  },
+  // Last of the family: an older rule names the request first, and this statement is joined to its match.
+  { family: "sqli", re: STACKED_DDL, statement: true },
 ];
 
 // Rules that run over the query string of a URL (or the whole User-Agent).
@@ -237,6 +284,24 @@ const EXEC_VALUE = new RegExp(
   String.raw`^\s*(?:${Q}${TOOL_PATH}${TOOLS}${Q}\s+${ARG}|${Q}${READERS}${Q}\s+${PATH_ARG}|${Q}${FREE_TIER}${Q}${TAIL}|${Q}${STRICT_TIER}${Q}\s+(?:-|\/)\S|${Q}(?:${TOOLS}|${READERS}|${STRICT_TIER})${Q}\s*${SEP})`,
   "i",
 );
+
+// An exec-named parameter that adds a Windows account or a group member (#4247). `net user`, `net use` and
+// `net user /domain` alone stay out: ordinary APIs take such values.
+const ACCOUNT_ADD = new RegExp(
+  String.raw`(?:^|[;&|\s])${Q}${TOOL_PATH}net1?(?:\.exe)?${Q}\s+(?:user|localgroup)\b[^;&|]{0,200}?\s\/add\b`,
+  "i",
+);
+
+// A change of folder and a command behind one `&`, the way the Windows shell joins them (#4257). Only in an
+// exec-named parameter and only behind `cd`: elsewhere one `&` is the separator between two parameters.
+const FOLDER_THEN_COMMAND = new RegExp(
+  String.raw`^(?:cd|chdir)[\s\\/.][^]*?&\s{0,8}(?:${Q}${TOOL_PATH}${TOOLS}${Q}\s+${ARG}|${Q}${READERS}${Q}\s+${PATH_ARG}|${Q}(?:${FREE_TIER}|${STRICT_TIER})${Q}${TAIL})`,
+  "i",
+);
+
+// A change of folder in front of another command (#4247). It is no attack rule: it only moves the start of a
+// command that a rule found.
+const FOLDER_CHANGE = new RegExp(String.raw`(?:^|${SEP})\s{0,8}(?:cd|chdir)\s[^;&|]{1,200}${SEP}`, "i");
 
 // Block comments removed by a scan, whatever they contain and however long: `UNION/*a*b*/SELECT`
 // is the oldest whitespace bypass there is, and a regex with a bounded body is a bypass with a
@@ -273,35 +338,153 @@ function traversalMatch(text: string): string | null {
   return null;
 }
 
-// The query of a decoded URL as (name, value) pairs; a URL with no query has none.
-function queryPairs(url: string): Array<{ name: string; value: string }> {
-  const q = url.indexOf("?");
-  if (q < 0) return [];
-  return url
-    .slice(q + 1)
-    .split("&")
-    .filter(Boolean)
-    .map((part) => {
-      const eq = part.indexOf("=");
-      return eq < 0 ? { name: part, value: "" } : { name: part.slice(0, eq), value: part.slice(eq + 1) };
-    });
+/** The command chain that starts at `at`, whole. Blanks in front of it do not use up the length bound. */
+function wholeCommand(scope: string, at: number): string {
+  COMMAND_REST.lastIndex = at + scope.slice(at).search(/\S|$/);
+  return (COMMAND_REST.exec(scope)?.[0] ?? "").trimEnd();
+}
+
+/** The command in an exec-named parameter of a query, with execution evidence, or null. */
+function execParamCommand(query: string): string | null {
+  for (const param of query.matchAll(EXEC_PARAM)) {
+    const at = param.index + param[0].length;
+    const next = query.indexOf("&", at);
+    const command = wholeCommand(query, at);
+    if (
+      EXEC_VALUE.test(query.slice(at, next < 0 ? undefined : next)) ||
+      ACCOUNT_ADD.test(command) ||
+      FOLDER_THEN_COMMAND.test(command)
+    ) {
+      return command;
+    }
+  }
+  return null;
+}
+
+/** The query parameter that holds position `index`: its name, and where its value starts. */
+function paramAt(query: string, index: number): { name: string; at: number } {
+  let found = { name: "", at: 0 };
+  for (const p of query.matchAll(PARAM)) {
+    const at = p.index + p[0].length;
+    if (at > index) break;
+    found = { name: p[1], at };
+  }
+  return found;
+}
+
+/**
+ * Where the chain that holds the command match `m` starts (#4247). An exec-named parameter is a command from
+ * its first character. In any other value the text before the first known command is padding, so the chain
+ * starts at the earliest command a rule knows, or at a change of folder. It never starts so far in front of
+ * the match that the length bound would cut the match off.
+ */
+function commandStart(scope: string, m: RegExpExecArray, isUrl: boolean): number {
+  const { name, at } = isUrl ? paramAt(scope, m.index) : { name: "", at: 0 };
+  const end = m.index + m[0].length;
+  const from = Math.max(at, end - COMMAND_MAX);
+  if (EXEC_NAME.test(name)) return from === at ? at : m.index;
+  const before = scope.slice(from, end);
+  return [...VALUE_RULES.map((r) => r.re), FOLDER_CHANGE].reduce(
+    (first, re) => Math.min(first, from + (re.exec(before)?.index ?? Infinity)),
+    m.index,
+  );
+}
+
+/** The command chain a query or a User-Agent carries, or null. */
+function commandMatch(scope: string, isUrl: boolean): string | null {
+  const named = isUrl ? execParamCommand(scope) : null;
+  if (named) return named;
+  for (const rule of VALUE_RULES) {
+    const m = rule.re.exec(scope);
+    if (m) return wholeCommand(scope, commandStart(scope, m, isUrl));
+  }
+  return null;
+}
+
+/** Matches in one text as one, in the order they stand. They can overlap, or one can hold another. */
+function joined(text: string, parts: readonly RegExpExecArray[]): string {
+  let out = "";
+  let end = -1;
+  for (const part of [...parts].sort((a, b) => a.index - b.index)) {
+    const partEnd = part.index + part[0].length;
+    if (end >= 0 && part.index > end) out += "…";
+    out += text.slice(Math.max(end, part.index), partEnd);
+    end = Math.max(end, partEnd);
+  }
+  return out;
+}
+
+/** The match of each stacked-statement rule in a text, without the rule that already matched. */
+function statementMatches(sql: string, matched: AttackRule): RegExpExecArray[] {
+  return TEXT_RULES.flatMap((rule) => {
+    const m = rule.statement && rule !== matched ? rule.re.exec(sql) : null;
+    return m ? [m] : [];
+  });
+}
+
+/** The quotes a command leaves open, in the order that closes them. */
+function openQuotes(command: string): string {
+  return ["'", '"']
+    .filter((q) => command.split(q).length % 2 === 0)
+    .sort((a, b) => command.lastIndexOf(b) - command.lastIndexOf(a))
+    .join("");
+}
+
+// A shown match that ends in `password=` or `password:` makes masking for the AI read the row's own text
+// behind it as the password, and hide the method and the page (#4247).
+const OPEN_VALUE = /[=:][=:\s]*$/;
+
+/**
+ * The shown start of a command. It is cut so that no part of an encoded block or a password is left where
+ * masking for the AI cannot know it, and each quote it leaves open is closed behind a `…` (see excerptOf).
+ */
+function commandExcerpt(command: string): string {
+  const text = escapeControlChars(command);
+  const shown = cutStart(text, EXCERPT_MAX);
+  // A whole command that ends in `:` is a drive letter (`dir C:`).
+  const openValue = OPEN_VALUE.test(shown) && (shown !== text || !shown.endsWith(":"));
+  if (!openQuotes(shown) && !openValue) return shown;
+  const kept = cutStart(text, EXCERPT_MAX - 3).replace(OPEN_VALUE, "");
+  return `${kept}…${openQuotes(kept)}`;
+}
+
+/** The quote a statement leaves open, or "". One in front of its `;` closed the value it was injected in. */
+function openQuote(statement: string): string {
+  let open = "";
+  for (const c of statement.slice(statement.indexOf(";") + 1)) {
+    if (open ? c === open : c === "'" || c === '"') open = open ? "" : c;
+  }
+  return open;
+}
+
+/**
+ * The shown start of a match. A quote that a statement leaves open is closed behind a `…`: masking for the
+ * AI reads a quoted password to its closing quote, and would hide the rest of the row with it. For the same
+ * reason the shown match never ends in `=` or `:` (see OPEN_VALUE).
+ */
+function excerptOf(match: string, statement: boolean): string {
+  const shown = escapeControlChars(match).slice(0, EXCERPT_MAX);
+  if (!statement || (!openQuote(shown) && !OPEN_VALUE.test(shown))) return shown;
+  const kept = shown.slice(0, EXCERPT_MAX - 2).replace(OPEN_VALUE, "");
+  return `${kept}…${openQuote(kept)}`;
 }
 
 /**
  * The attack families a decoded field carries, with each match's identity form and display form,
- * or null. One match per family (the first). `isUrl` says the field is a request target or a
- * Referer: the command rules run over its query string only (a `;` in the path is matrix syntax
- * and never scanned), and an exec-named parameter is judged on its own value. A User-Agent is
- * scanned whole.
+ * or null. One match per family (the first); every stacked statement beside it is part of that match,
+ * or two requests that drop or alter different tables would be one row (#4232, #4247). `isUrl` says the
+ * field is a request target or a Referer: the command rules run over its query string only (a `;` in
+ * the path is matrix syntax and never scanned), and an exec-named parameter is judged on its own
+ * value. A User-Agent is scanned whole.
  */
 export function webAttackSignal(text: string, isUrl = true): WebAttackSignal | null {
   if (!text) return null;
   const matches: AttackMatch[] = [];
   const seen = new Set<string>();
-  const push = (family: string, raw: string): void => {
+  const push = (family: string, raw: string, statement = false): void => {
     seen.add(family);
     const match = raw.slice(0, MATCH_MAX);
-    matches.push({ family, match, excerpt: escapeControlChars(match).slice(0, EXCERPT_MAX) });
+    matches.push({ family, match, excerpt: excerptOf(match, statement) });
   };
   const traversal = traversalMatch(text);
   if (traversal) push("traversal", traversal);
@@ -309,31 +492,20 @@ export function webAttackSignal(text: string, isUrl = true): WebAttackSignal | n
   for (const rule of TEXT_RULES) {
     if (seen.has(rule.family)) continue;
     const m = rule.re.exec(rule.family === "sqli" ? sql : text);
-    if (m) push(rule.family, m[0]);
+    if (!m) continue;
+    const statements = rule.family === "sqli" ? statementMatches(sql, rule) : [];
+    push(
+      rule.family,
+      joined(rule.family === "sqli" ? sql : text, [m, ...statements]),
+      rule.statement || statements.length > 0,
+    );
   }
   // The command rules run over the QUERY of a URL (the path's `;` is matrix syntax) as one string —
   // not per `&`-split value, because `&&` is itself a separator — and over the whole User-Agent.
   const q = text.indexOf("?");
   const scope = isUrl ? (q < 0 ? "" : text.slice(q + 1)) : text;
-  if (scope) {
-    for (const rule of VALUE_RULES) {
-      const m = rule.re.exec(scope);
-      if (m) {
-        push("cmd", m[0]);
-        break;
-      }
-    }
-  }
-  if (isUrl && !seen.has("cmd")) {
-    for (const { name, value } of queryPairs(text)) {
-      if (!EXEC_PARAM.test(name)) continue;
-      const m = EXEC_VALUE.exec(value);
-      if (m) {
-        push("cmd", m[0].trim());
-        break;
-      }
-    }
-  }
+  const command = commandMatch(scope, isUrl);
+  if (command) matches.push({ family: "cmd", match: command, excerpt: commandExcerpt(command) });
   if (!matches.length) return null;
   matches.sort((a, b) => (a.family < b.family ? -1 : a.family > b.family ? 1 : 0));
   return { families: matches.map((x) => x.family), matches };

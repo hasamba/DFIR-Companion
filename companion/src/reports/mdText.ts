@@ -1,6 +1,7 @@
 import type { Finding, ForensicEvent } from "../analysis/stateTypes.js";
 import { revisionSuffix } from "../analysis/eventRevision.js";
 import { mdControlPictures } from "./controlChars.js";
+import { findingCommands } from "./findingCommands.js";
 import { TYPE_SEED_PREFIX } from "../analysis/incidentTypes.js";
 import {
   breakAbsorbingAutolinksMd,
@@ -191,6 +192,23 @@ export function sessionCommandsMd(f: Finding, visible: ReadonlyMap<string, unkno
       return `  - ${oneLineMd(c.timestamp || "(undated)")} on ${codeSpanMd(c.host)}${who}: ${codeSpanMd(c.text)}`;
     }),
     ...(more ? [`  - … and ${more} more in the case timeline`] : []),
+  ];
+}
+
+/**
+ * The commands of the rows a finding cites (#4153) as Markdown list lines, one code span each like the
+ * note above. `visible` holds the report's projected timeline, so a hidden row's command is not listed.
+ */
+export function findingCommandsMd(
+  citedIds: readonly string[],
+  visible: ReadonlyMap<string, ForensicEvent>,
+): string[] {
+  const { shown, more } = findingCommands(citedIds, visible);
+  if (!shown.length) return [];
+  return [
+    "- Commands in this finding:",
+    ...shown.map((command) => `  - ${codeSpanMd(command)}`),
+    ...(more ? [`  - … and ${more} more`] : []),
   ];
 }
 

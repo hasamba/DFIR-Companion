@@ -8,6 +8,7 @@ import {
   MIN_CLASSES,
   DEFAULT_WINDOW_MS,
 } from "../../src/analysis/ransomwarePrecursor.js";
+import { parseSiemExport } from "../../src/analysis/siemImport.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 let seq = 0;
@@ -214,6 +215,34 @@ describe("markRansomwarePrecursors — the timeline pass", () => {
   it("returns the input untouched when there is no cluster", () => {
     const plain = [ev(["T1490"], { commandLine: "vssadmin delete shadows" })];
     expect(markRansomwarePrecursors(plain)).toBe(plain);
+  });
+});
+
+// The classes come from the techniques an importer stamps, so a command the importer does not
+// recognise is a missing class (#4193).
+describe("rows graded by the Windows log importer", () => {
+  it("warns when the three commands name their programs with .exe", () => {
+    const row = (min: number, exe: string, commandLine: string) => ({
+      "@timestamp": at(min),
+      log_name: "Microsoft-Windows-Sysmon/Operational",
+      computer_name: "ws01.example.test",
+      event_id: 1,
+      event_data: { Image: `C:\\Windows\\System32\\${exe}`, CommandLine: commandLine },
+    });
+    const { events } = parseSiemExport(
+      JSON.stringify([
+        row(
+          0,
+          "reg.exe",
+          'reg.exe add "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender" /v DisableAntiSpyware /t REG_DWORD /d 1 /f',
+        ),
+        row(2, "wevtutil.exe", "wevtutil.exe cl Security"),
+        row(4, "vssadmin.exe", "vssadmin.exe delete shadows /all /quiet"),
+      ]),
+    );
+    const groups = findPrecursorGroups(events.map((e) => ev(e.mitreTechniques ?? [], e)));
+    expect(groups).toHaveLength(1);
+    expect(groups[0].note).toContain("event logs cleared");
   });
 });
 

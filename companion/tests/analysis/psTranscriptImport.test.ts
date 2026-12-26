@@ -7,6 +7,19 @@ import {
   transcriptTime,
 } from "../../src/analysis/psTranscriptParse.js";
 import { isScriptRecord } from "../../src/analysis/scriptBlockCommands.js";
+import { correlateEvents } from "../../src/analysis/correlate.js";
+import { COLLECTOR_RUN_NOTE } from "../../src/analysis/collectionTimeRows.js";
+import { redactSecretText } from "../../src/analysis/anonSecrets.js";
+import {
+  fakeAppSecret,
+  fakePemBase64,
+  fakePfxBer,
+  fakePfxDer,
+  fakeTicket,
+  fakeToken,
+  ordinaryBase64,
+} from "../helpers/printedSecretSamples.js";
+import { pemKey, shownKeyLines } from "./cutMaskingFixtures.js";
 
 // #3694 — PowerShell transcripts, from a Log Analytics custom table (one row per transcript line) and
 // from the transcript file itself. Synthetic hosts, users and commands only; the shapes are the real
@@ -366,5 +379,234 @@ describe("#3694 Log Analytics rows (unordered)", () => {
     expect(cmd.count).toBe(2);
     expect(cmd.message).toContain("PowerShell_transcript.WS01.Early.");
     expect(cmd.message).toContain("Process ID: 8");
+  });
+});
+
+describe("#4162 secrets printed in transcript output", () => {
+  const NAME = "PowerShell_transcript.WS01.AbCdEf12.20990102030405.txt";
+  const parseFile = (lines: string[], opts = {}) => parsePsTranscript(lines.join("\r\n"), NAME, opts);
+  /** A transcript file: each entry is one command with what it printed, ten seconds apart. */
+  const session = (...outputs: string[][]) => [
+    ...header("powershell.exe", "4242"),
+    ...outputs.flatMap((out, i) => [
+      SEP,
+      `Command start time: 2099010203${String(10 + i)}00`,
+      SEP,
+      `PS>Get-Thing ${i}`,
+      ...out,
+    ]),
+  ];
+  const secretRows = (p: ReturnType<typeof parsePsTranscript>) =>
+    p.events.filter((e) => e.description.startsWith("PowerShell transcript shows "));
+  const text = (rows: { description: string; message?: string }[]) =>
+    rows.map((e) => `${e.description}\n${e.message}`).join("\n");
+
+  it("gives a printed token and a certificate file one Medium row each, without the values, in both input forms", () => {
+    const token = fakeToken();
+    const pfx = fakePfxBer();
+    const lines = session([token], [pfx, "done"]);
+    for (const p of [parseFile(lines), parsePsTranscript(jsonl(shuffled(rows(lines))), "x.jsonl")]) {
+      const found = secretRows(p);
+      expect(found.map((e) => e.severity)).toEqual(["Medium", "Medium"]);
+      expect(found.flatMap((e) => e.mitreTechniques).sort()).toEqual(["T1552.001", "T1552.004"]);
+      expect(text(found)).toContain("signed access token");
+      expect(text(found)).toContain("certificate file");
+      expect(text(found)).not.toContain(token.slice(0, 12));
+      expect(text(found)).not.toContain(pfx.slice(0, 12));
+      for (const e of found) {
+        expect(e.description).toMatch(/\[CONTOSO\\alice\]: .+ \(value not shown, id [0-9a-f]{6}\)$/);
+        expect(e.sources).toEqual(["PowerShell transcript"]);
+        expect(e.message).toMatch(/\nTranscript: .*PowerShell_transcript\.WS01\./);
+        expect(e.canonical?.producer.importer).toBe("pstranscript");
+      }
+    }
+  });
+
+  it("gives a Kerberos ticket a High row, and ordinary base64 none", () => {
+    const ticket = secretRows(parseFile(session([`      ${fakeTicket()}`])));
+    expect(ticket.map((e) => [e.severity, e.mitreTechniques])).toEqual([["High", ["T1558"]]]);
+    expect(secretRows(parseFile(session([ordinaryBase64(), fakePemBase64("CERTIFICATE")])))).toEqual([]);
+  });
+
+  it("leaves the output row at Info, with its text as printed", () => {
+    const token = fakeToken();
+    const out = parseFile(session([token])).events.filter((e) =>
+      e.description.startsWith("PowerShell transcript output"),
+    );
+    expect(out.map((e) => e.severity)).toEqual(["Info"]);
+    expect(out[0].message).toContain(token);
+  });
+
+  it("does not read a typed command here: those have their own grading", () => {
+    expect(secretRows(parseFile([...session(["ok"]), SEP, `PS>Use-Token ${fakeToken()}`]))).toEqual([]);
+  });
+
+  it("dates the row by the line that shows the secret, and names that session's user", () => {
+    const lines = [
+      ...session(["first"], ["second"], ["third"]),
+      SEP,
+      ...header("powershell.exe", "77", String.raw`CONTOSO\bob`),
+      SEP,
+      "Command start time: 20990102034000",
+      SEP,
+      "PS>Get-Token",
+      fakeToken(),
+    ];
+    const [row] = secretRows(parseFile(lines));
+    expect(row.timestamp).toBe("2099-01-02T03:40:00Z");
+    expect(row.canonical?.time.clockConfidence).toBe("inferred");
+    expect(row.description).toContain(String.raw`[CONTOSO\bob]`);
+    expect(row.message).toContain("Process ID: 77");
+  });
+
+  it("finds a secret past the kept lines, at the end of a very long line, and under a small event limit", () => {
+    const many = Array.from({ length: 2500 }, (_, i) => `printed line ${i}`);
+    const late = parseFile(session([...many, fakeToken()]));
+    expect(late.outputOmitted).toBeGreaterThan(0);
+    expect(secretRows(late)).toHaveLength(1);
+    expect(secretRows(parseFile(session([`${"word ".repeat(4000)}${fakeToken()}`])))).toHaveLength(1);
+    const small = parseFile(session(["a"], ["b"], ["c"], [fakeToken()]), { maxEvents: 2 });
+    expect(small.events).toHaveLength(2);
+    expect(secretRows(small)).toHaveLength(1);
+  });
+
+  it("counts the lines that show one value, with first and last time", () => {
+    const [row, ...rest] = secretRows(
+      parseFile(session([`token ${fakeToken()}`], ["x"], [`again ${fakeToken()}`])),
+    );
+    expect(rest).toEqual([]);
+    expect(row.count).toBe(2);
+    expect([row.timestamp, row.endTimestamp]).toEqual(["2099-01-02T03:10:00Z", "2099-01-02T03:12:00Z"]);
+  });
+
+  it("shows five different values of a kind per computer, then one row that counts the others", () => {
+    const tokens = Array.from({ length: 7 }, (_, i) => fakeToken(i));
+    const lines = session(...tokens.map((t) => [t]), [`once more ${tokens[6]}`], [fakePfxDer()]);
+    const other = String.raw`C:\T\PowerShell_transcript.WS02.Zz.20990102030405.txt`;
+    const all = [...rows(lines), ...rows(session([tokens[0]]), other, "ws02.contoso.example")];
+    const found = secretRows(parsePsTranscript(jsonl(all), "x.jsonl"));
+    const on = (host: string) => found.filter((e) => e.asset === host);
+    expect(on("ws02.contoso.example")).toHaveLength(1);
+    const ws01 = on("ws01.contoso.example");
+    expect(ws01.filter((e) => e.description.includes("certificate file"))).toHaveLength(1);
+    expect(ws01.filter((e) => e.description.includes("signed access token"))).toHaveLength(6);
+    const more = ws01.filter((e) => e.description.includes("2 further different printed values"));
+    expect(more).toHaveLength(1);
+    expect(more[0].severity).toBe("Medium");
+
+    const dated = secretRows(parseFile(lines)).find((e) => e.description.includes("further"));
+    expect(dated?.count).toBe(3); // two values on three lines
+    expect([dated?.timestamp, dated?.endTimestamp]).toEqual(["2099-01-02T03:15:00Z", "2099-01-02T03:17:00Z"]);
+  });
+
+  it("keeps two tokens of one second as two rows after the merge, and a re-import adds none", () => {
+    const parsed = secretRows(parseFile(session([fakeToken(1), fakeToken(2)])));
+    expect(new Set(parsed.map((e) => e.timestamp)).size).toBe(1);
+    const events = (prefix: string) =>
+      parsed.map((e, i) => ({
+        ...e,
+        id: `${prefix}${i}`,
+        relatedFindingIds: [],
+        sourceScreenshots: [],
+      }));
+    expect(correlateEvents(events("a"))).toHaveLength(2);
+    expect(correlateEvents([...events("a"), ...events("b")])).toHaveLength(2);
+  });
+
+  it("gives two database addresses one row and no id", () => {
+    const uri = (pw: string) => ["post", "gres://app:", pw, "@db.example.com/x"].join("");
+    const found = secretRows(parseFile(session([uri("Fake-pw-1")], [uri("Fake-pw-2")])));
+    expect(found).toHaveLength(1);
+    expect(found[0].count).toBe(2);
+    expect(found[0].description).toMatch(/: database address with a password \(value not shown\)$/);
+    expect(text(found)).not.toContain("Fake-pw");
+  });
+
+  it("still names the kind and the id after the secrets are hidden from the AI", () => {
+    const uri = ["post", "gres://app:", "Fake-pw-1", "@db.example.com/x"].join("");
+    const keyId = ["AK", "IA", "FAKEFAKEFAKEWXYZ"].join("");
+    const clientKey = `client-key-data: ${fakePemBase64("EC PRIVATE KEY")}`;
+    const other = [fakePfxDer(), fakeTicket(), fakePemBase64("PRIVATE KEY"), fakeAppSecret(), uri, keyId];
+    const one = [clientKey, ...other];
+    const tokens = Array.from({ length: 7 }, (_, i) => fakeToken(i));
+    const found = secretRows(parseFile(session([...one, ...tokens])));
+    expect(found).toHaveLength(one.length + 6);
+    for (const e of found) {
+      expect(redactSecretText(e.description)).toBe(e.description);
+      expect(redactSecretText(e.message!)).toBe(e.message);
+    }
+  });
+
+  it("names the kind behind the masking also when no user is known, for every kind", () => {
+    const body = (n: number) => "aB3dE5gH".repeat(Math.ceil(n / 8)).slice(0, n);
+    const values = [
+      ...[fakeToken(), fakeAppSecret(), fakePfxBer(), fakeTicket(), fakePemBase64("PRIVATE KEY")],
+      `client-key-data: ${fakePemBase64("EC PRIVATE KEY")}`,
+      ["AK", "IA", "FAKEFAKEFAKEWXYZ"].join(""),
+      ["AI", "za", body(35)].join(""),
+      ["github", "_pat_", body(60)].join(""),
+      ["gh", "p_", body(36)].join(""),
+      ["xo", "xb-", body(10), "-", body(24)].join(""),
+      ["sk", "_live_", body(24)].join(""),
+      ["sk", "-", body(20), "T3Blbk", "FJ", body(20)].join(""),
+      ["sk", "-ant-", "api03-", body(93), "AA"].join(""),
+      ["post", "gres://app:", "Fake-pw-1", "@db.example.com/x"].join(""),
+    ];
+    const found = secretRows(parsePsTranscript(jsonl(rows(["PS>Get-Thing", ...values])), "x.jsonl"));
+    expect(found).toHaveLength(values.length);
+    for (const e of found) {
+      expect(e.message).not.toContain("User:");
+      expect(redactSecretText(e.description)).toBe(e.description);
+      expect(redactSecretText(e.message!)).toBe(e.message);
+    }
+  });
+
+  // #4254
+  describe("a private key printed as text", () => {
+    const [a, b] = [pemKey("OPENSSH PRIVATE KEY", 25), pemKey("OPENSSH PRIVATE KEY", 25, [], 5)];
+
+    it("gives one Medium row per different key, with its count, and never the key", () => {
+      const found = secretRows(parseFile(session(["first"], [...a, "done"], b, a)));
+      expect(found.map((e) => [e.severity, e.mitreTechniques, e.count ?? 1])).toEqual([
+        ["Medium", ["T1552.004"], 2],
+        ["Medium", ["T1552.004"], 1],
+      ]);
+      // The time of the command that printed the first line: "first" is the command before it.
+      expect(found.map((e) => e.timestamp)).toEqual(["2099-01-02T03:11:00Z", "2099-01-02T03:12:00Z"]);
+      for (const e of found)
+        expect(e.description).toMatch(/\[CONTOSO\\alice\]: private key \(value not shown, id [0-9a-f]{6}\)$/);
+      expect(shownKeyLines(text(found), [...a, ...b])).toEqual([]);
+    });
+
+    it("finds it as the last output, and past the kept lines", () => {
+      expect(secretRows(parseFile(session(a.slice(0, 6))))).toHaveLength(1);
+      const many = Array.from({ length: 2100 }, (_, i) => `line ${i}`);
+      expect(secretRows(parseFile(session(many, a)))).toHaveLength(1);
+    });
+
+    it("does not take the output of the next command for key text", () => {
+      const base64 = ordinaryBase64().match(/.{1,64}/g) ?? [];
+      expect(secretRows(parseFile(session([a[0]], base64)))).toEqual([]);
+    });
+
+    it("finds it in Log Analytics rows that kept their order, also with equal times", () => {
+      const inOrder = rows(session(["first"], a));
+      const oneTime = inOrder.map((r) => ({ ...r, TimeGenerated: inOrder[0].TimeGenerated }));
+      for (const input of [inOrder, oneTime]) {
+        const found = secretRows(parsePsTranscript(jsonl(input), "x.jsonl"));
+        expect(found.map((e) => e.severity)).toEqual(["Medium"]);
+      }
+    });
+  });
+
+  it("keeps the collection-tool note last", () => {
+    const lines = [
+      ...header("powershell.exe", "1"),
+      "PS>Import-Module Microsoft-Extractor-Suite",
+      "PS>Get-UALAll",
+      fakeToken(),
+    ];
+    const [row] = secretRows(parseFile(lines));
+    expect(row.message?.endsWith(`\n${COLLECTOR_RUN_NOTE}`)).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import type { HostAliasIndex } from "../../hostAlias.js";
 import type { ForensicEvent, InvestigationState } from "../../stateTypes.js";
-import { renderGroupSuffix } from "../../synthGroup.js";
+import { renderFoldSuffix, renderGroupSuffix } from "../../synthGroup.js";
 import { createTimelineSelection, type TimelineSelection } from "../synthesisPromptEvents.js";
 import { timelineRow } from "./timelineLookup.js";
 
@@ -27,9 +27,9 @@ const CLIP_MARK = "…";
 const titleOf = (total: number): string =>
   `FORENSIC TIMELINE (${total} in-scope events; the most significant are kept when they do not all fit, listed in time order):\n`;
 
-function rowOf(t: TimelineSelection, e: ForensicEvent, withGroup = true): string {
-  const g = withGroup ? t.grouping.groupById.get(e.id) : undefined;
-  return timelineRow(e) + (g ? renderGroupSuffix(g) : "");
+function rowOf(t: TimelineSelection, e: ForensicEvent): string {
+  const g = t.grouping.groupById.get(e.id);
+  return timelineRow(e) + (g ? renderGroupSuffix(g) : renderFoldSuffix(e));
 }
 
 /** How many leading rows fit the budget, each followed by a newline. May be 0. */
@@ -64,15 +64,16 @@ function fitSelection(t: TimelineSelection, budget: number): Fitted {
 
 /**
  * The one remaining row, cut down to the budget. A burst keeps a short note of its size in place of
- * its member detail, so Watson still knows the row stands for more events than it shows.
+ * its member detail, and a folded row keeps its count (#4149), so Watson still knows the row stands for
+ * more than it shows.
  */
 function clipOne(t: TimelineSelection, budget: number): Fitted {
   const e = t.promptEvents[0];
   if (!e) return { rows: [], clipped: false };
   const g = t.grouping.groupById.get(e.id);
-  const tail = g ? ` ⟨grouped: ${g.count}× — member detail left out to fit⟩` : "";
+  const tail = g ? ` ⟨grouped: ${g.count}× — member detail left out to fit⟩` : renderFoldSuffix(e);
   const room = Math.max(0, budget - 1);
-  const head = rowOf(t, e, false);
+  const head = timelineRow(e);
   if (head.length + tail.length <= room) return { rows: [head + tail], clipped: true };
   const keep = Math.max(0, room - tail.length - CLIP_MARK.length);
   const row =

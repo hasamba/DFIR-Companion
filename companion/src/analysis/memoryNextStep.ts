@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { cutStart } from "./cutMasked.js";
+import { renderOutcomeTag } from "./outcomeTag.js";
 import { SEVERITY_RANK, type ForensicEvent, type InvestigationState } from "./stateTypes.js";
 
 // Memory-forensics "Next-Step" agent (issue #101). The Companion already INGESTS Volatility 3 /
@@ -96,7 +98,11 @@ export function renderMemoryEvidence(events: readonly ForensicEvent[], limit = 3
   );
   return ordered
     .slice(0, limit)
-    .map((e) => `[${e.severity}] ${(e.description ?? "").replace(/\s+/g, " ").trim().slice(0, 300)}`)
+    .map((e) => {
+      const outcome = renderOutcomeTag(e, 300); // #4150: the cut below can take the word that says it failed
+      const text = cutStart((e.description ?? "").replace(/\s+/g, " ").trim(), 300);
+      return `[${e.severity}] ${text}${outcome ? ` ${outcome}` : ""}`;
+    })
     .join("\n");
 }
 

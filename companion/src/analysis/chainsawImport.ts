@@ -60,6 +60,7 @@ import { mergeHostRenameRecords, type HostRenameRecord } from "./hostRenameRecor
 import { loadCollectorInfrastructure } from "./collectorDeployment.js";
 import { CollectorFootprintLedger } from "./collectorChildren.js";
 import { systemExecutionPid } from "./psSession.js";
+import { powerShellUserSid } from "./psAccount.js";
 import {
   createDecisionTally,
   tallyRowHost,
@@ -233,11 +234,13 @@ function toFlatRecord(event: Row): { rec: Row; host: string } {
   const rec: Row = {
     event_id: getCI(sys, "EventID"), // mapWindows unwraps a {#text} form
     channel,
+    Keywords: getCI(sys, "Keywords"), // the audit success / failure mark (#4152)
     // The record's own number, carried through so mapWindows can mint the cross-parser record
     // identity (#688) — without it, the same Security.evtx read by Chainsaw and by Hayabusa
     // produced two unrelatable timeline rows for one Windows record.
     EventRecordID: getCI(sys, "EventRecordID"),
     ExecutionProcessID: systemExecutionPid(sys), // the PowerShell session key (#2078)
+    SecurityUserID: powerShellUserSid(channel, event), // who ran the script (#4212)
     event_data: normalizeEventData(getCI(event, "EventData")),
     "@timestamp": systemTime(sys),
     message: str(getPath(event, "RenderingInfo.Message")),

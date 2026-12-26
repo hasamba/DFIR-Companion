@@ -56,6 +56,30 @@ describe("anonDiscovered pure helpers", () => {
     expect(s.discovered.map((e) => e.value)).toEqual(["WIN11"]);
     expect(s.suppressed).toEqual(["bad"]);
   });
+
+  // #4253: a piece of a SID saved before the fix cut whole SIDs apart on every later AI call.
+  it("sanitizeDiscovered drops a saved piece of a SID and keeps whole SIDs and names", () => {
+    const pieces = [
+      "HKU\\S-1-5",
+      "S-1-5",
+      "HKU\\S-1-5-18",
+      "S-1-5-21-1111111111-2222222222-3333333333",
+      "HKU\\S-1-5-21-1111111111-2222222222-3333333333",
+      "hku\\s-1-12-1-1444444444-1255555555-2666666666",
+      "S-1-12-1-1444444444-1255555555-2666666666",
+    ];
+    const kept = [
+      { value: "S-1-5-21-1111111111-2222222222-3333333333-1001", category: "REG" as const },
+      { value: "HKU\\S-1-12-1-1444444444-1255555555-2666666666-3777777777", category: "USER" as const },
+      { value: "demo-a", category: "USER" as const },
+      { value: "S-1-DEMO", category: "USER" as const },
+      { value: "S-1-5", category: "HOST" as const },
+    ];
+    const users = pieces.map((value) => ({ value, category: "USER" as const }));
+    // One list per category: the same value under two categories is deduplicated before the filter.
+    expect(sanitizeDiscovered({ discovered: users }).discovered).toEqual([]);
+    expect(sanitizeDiscovered({ discovered: kept }).discovered).toEqual(kept);
+  });
 });
 
 describe("DiscoveredEntitiesStore", () => {

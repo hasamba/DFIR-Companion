@@ -10,6 +10,7 @@
 // only). The actor is the record's own principal field, not a guess from the display text. The
 // source IP is edge-observed on the same basis the importers already document (#1184).
 
+import { KEY_VAULT_RESULT_KEYS } from "./azureKeyVaultRead.js";
 import { createCanonicalEvent, type CanonicalEventEnvelope } from "./canonicalEvent.js";
 
 /** What mapUal has already read from one plain UAL record. */
@@ -68,6 +69,8 @@ export interface AzureRowFacts {
   observed: string;
   normalized: string;
   failed: boolean;
+  /** A Key Vault data-plane record: its outcome is read from the HTTP result first (#4151). */
+  keyVault?: boolean;
   /** The record's place in the whole upload. */
   index: number;
   /** azureActivityRecordId(rec) — the key the Azure record dedup already uses. */
@@ -93,10 +96,21 @@ export function azureRowCanonical(f: AzureRowFacts): CanonicalEventEnvelope {
     cloud: { provider: "azure", ...(f.resource ? { resource: f.resource } : {}) },
     time: { observed: f.observed, normalized: f.normalized },
     evidence: { rawRecords: azureRawRecords(f.index, f.recordId) },
-    producer: { importer: "azure-activity", parserVersion: "1", mappingVersion: "azure-activity-v1" },
+    producer: {
+      importer: "azure-activity",
+      parserVersion: "1",
+      mappingVersion: f.keyVault ? "azure-activity-v2" : "azure-activity-v1",
+    },
     rawFieldMap: {
       "event.action": ["operationName.value", "operationName", "OperationNameValue", "OperationName"],
-      "event.outcome": ["status.value", "status", "ActivityStatusValue", "resultType", "ResultType"],
+      "event.outcome": [
+        ...(f.keyVault ? KEY_VAULT_RESULT_KEYS : []),
+        "status.value",
+        "status",
+        "ActivityStatusValue",
+        "resultType",
+        "ResultType",
+      ],
       "time.observed": ["eventTimestamp", "time", "TimeGenerated", "timeStamp"],
       ...(f.caller ? { "actor.name": ["caller", "Caller", "identity.claims.name"] } : {}),
       ...(f.ip

@@ -111,3 +111,88 @@ describe("reconTechniques — renamed archivers and scripted uploads (#2090)", (
     ).not.toContain("T1041");
   });
 });
+
+describe("reconTechniques — discovery commands in any spelling of the program name (#4213)", () => {
+  const SYS = "C:\\Windows\\System32\\";
+  const spellings = (prog: string, args: string): string[] => [
+    `${prog} ${args}`,
+    `${prog}.exe ${args}`,
+    `${SYS}${prog}.exe ${args}`,
+    `"${SYS}${prog}.exe" ${args}`,
+    `& '${SYS}${prog}.exe' ${args}`,
+  ];
+
+  it.each([
+    ["net", "view", ["T1018"]],
+    ["net", 'group "Domain Admins"', ["T1069.002"]],
+    ["net", "group /domain", ["T1069.002", "T1087.002"]],
+    ["net", "localgroup /domain", ["T1069.002"]],
+    ["net", "user /domain", ["T1087.002"]],
+    ["net", "accounts /domain", ["T1087.002"]],
+    ["net", "share", ["T1135"]],
+    ["arp", "-a", ["T1018"]],
+    ["route", "print", ["T1016"]],
+    ["query", "user", ["T1033"]],
+    ["where", "/r C:\\Users *.kdbx", ["T1083"]],
+    ["nltest", "/finduser:svc-example", ["T1482"]],
+  ])("labels `%s %s` with %j however the program is named", (prog, args, ids) => {
+    for (const cmd of spellings(prog, args)) expect(reconTechniques("", cmd).sort(), cmd).toEqual(ids);
+    if (prog !== "net") return;
+    for (const cmd of spellings("net1", args)) expect(reconTechniques("", cmd).sort(), cmd).toEqual(ids);
+  });
+
+  it("gives an ordinary use of the same programs no label", () => {
+    for (const [prog, args] of [
+      ["net", "use Z: \\\\fs01.example.test\\share"],
+      ["net", "start spooler"],
+      ["net", "user bob"],
+      ["net", "localgroup administrators"],
+      ["route", "add 192.0.2.0 mask 255.255.255.0 198.51.100.1"],
+      ["arp", "-d 192.0.2.7"],
+      ["query", "session"],
+      ["where", "git"],
+    ])
+      for (const cmd of spellings(prog, args)) expect(reconTechniques("", cmd), cmd).toEqual([]);
+  });
+});
+
+// The archive and remote-copy tools keep their label with `.exe` and by a quoted path (#4226).
+describe("reconTechniques — archive and remote-copy tools however they are written (#4226)", () => {
+  it.each([
+    ["7z", "a D:\\Temp\\out.7z D:\\Data", "T1560.001"],
+    ["rar", "a D:\\Temp\\out.rar D:\\Data", "T1560.001"],
+    ["zip", "-r D:\\Temp\\out.zip D:\\Data", "T1560.001"],
+    ["ssh", "bob@192.0.2.7", "T1021.004"],
+    ["scp", "D:\\Temp\\out.7z bob@192.0.2.7:/tmp/", "T1021.004"],
+  ])("labels `%s %s` with %s", (prog, args, id) => {
+    for (const cmd of [
+      `${prog} ${args}`,
+      `${prog}.exe ${args}`,
+      `C:\\Tools\\${prog}.exe ${args}`,
+      `"C:\\Program Files\\Tools\\${prog}.exe" ${args}`,
+      `& 'C:\\Program Files\\Tools\\${prog}.exe' ${args}`,
+      `Start-Process ${prog} -ArgumentList '${args}'`,
+      `Start-Process ${prog}.exe -ArgumentList ${args
+        .split(" ")
+        .map((a) => `'${a}'`)
+        .join(",")}`,
+    ])
+      expect(reconTechniques("", cmd), cmd).toContain(id);
+  });
+
+  it.each([
+    "7z.exe x D:\\Temp\\in.7z",
+    '"C:\\Program Files\\7-Zip\\7z.exe" l D:\\Temp\\in.7z',
+    "rar.exe x D:\\Temp\\in.rar",
+    "zip.exe -T D:\\Temp\\in.zip",
+    "ssh.exe -V",
+    "scp.exe D:\\a.txt D:\\b.txt",
+    '"D:\\old.7z" a',
+    'icacls "C:\\Users\\bob\\.ssh" /grant bob@corp.example.test',
+    "Start-Process 7z -ArgumentList 'x','D:\\Temp\\in.7z'",
+  ])("gives `%s` neither label", (cmd) => {
+    const ids = reconTechniques("", cmd);
+    expect(ids).not.toContain("T1560.001");
+    expect(ids).not.toContain("T1021.004");
+  });
+});

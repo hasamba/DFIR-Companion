@@ -22,6 +22,7 @@ import type { ScopeWindow } from "../scope.js";
 import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
 import { loadHuntOutcomes, type HuntContext } from "./hunts.js";
 import { renderStructuredTags } from "../synthEvidence.js";
+import { renderFoldSuffix } from "../synthGroup.js";
 import type { HostAliasIndex } from "../hostAlias.js";
 import { capDisclosure, newestHypothesesFirst } from "../synthCaps.js";
 
@@ -218,13 +219,14 @@ export function computeSynthHash(i: SynthHashInput): string {
         // The structured tags the prompt row shows (#3214) — host, process←parent, network tuple,
         // source count, sandbox (#932 item 5), … — are part of what the model reads, so a field
         // rewritten with the description unchanged must change the hash, or the run is skipped as
-        // identical and the model never sees it.
+        // identical and the model never sees it. So must a folded row's count or last time (#4149); the
+        // suffix is empty for a single record, so a case with no folded row keeps its hash.
         ev: i.scopedEvents.map((e) => [
           e.id,
           e.severity,
           e.timestamp,
           e.description,
-          renderStructuredTags(e, i.aliasIndex),
+          renderStructuredTags(e, i.aliasIndex) + renderFoldSuffix(e),
         ]),
         // Lineage rides in the prompt tag and the grounding gates (#933 item 18), so a forced re-check
         // that records a creator on an otherwise-unchanged verdict must change the hash too.

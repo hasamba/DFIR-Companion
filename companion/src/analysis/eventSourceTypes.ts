@@ -42,6 +42,23 @@ export interface RecordLineageFields {
   recordReadingKeys?: string[];
 }
 
+/** The drive letter and the NT volume number of one file's volume, as correlatePath.ts reads them. */
+export interface PathVolumes {
+  drive: string;
+  ntVolume: string;
+}
+
+/** Both names of the volume `path` is on, when merged rows recorded both; set only by correlate (#4248). */
+export interface PathVolumeFields {
+  pathVolumes?: PathVolumes;
+}
+
 /** Every optional field group above, as one ForensicEvent extends it. */
 export interface EventSourceFields
-  extends AiRowFields, EventTimeBasisFields, FileIdentityFields, RecordLineageFields, TransferVolumeFields {} // #3235 byte counters, importer-only
+  extends
+    AiRowFields,
+    EventTimeBasisFields,
+    FileIdentityFields,
+    PathVolumeFields,
+    RecordLineageFields,
+    TransferVolumeFields {} // #3235 byte counters, importer-only

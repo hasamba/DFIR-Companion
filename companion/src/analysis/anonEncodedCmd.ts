@@ -29,6 +29,11 @@ const NUMBER_READ = (run: string) =>
 // A blob run that swallowed a decoder cue (`<blob>FromBase64String(`) hid the cue in its token, so the
 // FROM_B64 pass never saw the quoted payload after it (review). The payload is read right here.
 const CUE_END = /FromBase64String$/i;
+// #4182: an importer clips a long text, and the clip can take the quote that closes a FromBase64String
+// block. The block is still one, so it is read to its end. A closed one is left alone here: the pass
+// before this one read it, and an analyst may have chosen to keep it readable.
+const UNCLOSED_B64_RE = /(FromBase64String\(\s*(?:''|""|\\"|["']))([A-Za-z0-9+/_-]{16,}={0,2})/gi;
+const CLOSING_QUOTE = /\\?["']/y;
 const QUOTED = new RegExp(FROM_B64_RE.source.replace("FromBase64String", ""), "iy");
 
 function valueAfter(t: string, at: number): boolean {
@@ -77,5 +82,9 @@ export function replaceEncodedCommands(t: string, deps: EncodedCmdDeps): string 
     re.lastIndex = end;
   }
   out += t.slice(last);
-  return out.replace(FROM_B64_RE, (_m, a: string, blob: string, c: string) => a + deps.cmd(blob) + c);
+  const closed = out.replace(FROM_B64_RE, (_m, a: string, blob: string, c: string) => a + deps.cmd(blob) + c);
+  return closed.replace(UNCLOSED_B64_RE, (whole, a: string, blob: string, at: number) => {
+    CLOSING_QUOTE.lastIndex = at + whole.length;
+    return CLOSING_QUOTE.test(closed) ? whole : a + deps.cmd(blob);
+  });
 }

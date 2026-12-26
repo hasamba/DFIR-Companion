@@ -9,6 +9,9 @@ import {
 } from "../../src/analysis/ai/promptDescription.js";
 import { boundedTextTo } from "../../src/analysis/aggKey.js";
 import { appendDerivedNote } from "../../src/analysis/derivedNote.js";
+import { parseShellHistoryFile } from "../../src/analysis/bashHistoryImport.js";
+import { parseChainsawReport } from "../../src/analysis/chainsawImport.js";
+import { BLOB, FORMS, leak, masked, PASSWORD, words } from "./cutMaskingFixtures.js";
 
 // The one description renderer every model-facing event row goes through (#959). Importers put
 // their discriminators at the END of a long description — the bounded-key digest tail (#955), the
@@ -157,5 +160,72 @@ describe("no model-facing renderer keeps a private slice (#959 AC1)", () => {
         );
       });
     expect(offenders).toEqual([]);
+  });
+});
+
+// #4182: rows as the real importers write them. A password or an encoded block that the cut parted from
+// the text that marks it went to the AI in clear.
+describe("a shortened row never sends part of a masked value (#4182)", () => {
+  const sweep = (row: (command: string) => string, text: string, value: string): void => {
+    for (let before = 0; before <= 210; before += 5) {
+      for (const after of [0, 9, 20, 33, 45, 120]) {
+        const sent = masked(promptDescription(row(`tool ${words(before)} ${text} ${words(after)}`)));
+        expect(leak(sent, value), `before ${before} after ${after}`).toBe("");
+      }
+    }
+  };
+  const shellRow = (command: string): string => parseShellHistoryFile(`${command}\n`).events[0].description;
+  const chainsawRow = (command: string): string =>
+    parseChainsawReport(
+      JSON.stringify([
+        {
+          group: "Sigma",
+          kind: "individual",
+          name: "Synthetic Rule",
+          level: "high",
+          timestamp: "2026-01-02T10:00:00.000Z",
+          document: {
+            kind: "evtx",
+            path: "Sysmon.evtx",
+            data: {
+              Event: {
+                System: {
+                  Provider: { "#attributes": { Name: "Microsoft-Windows-Sysmon" } },
+                  EventID: 1,
+                  Channel: "Microsoft-Windows-Sysmon/Operational",
+                  Computer: "ws01.example.com",
+                },
+                EventData: { Image: "C:\\lab\\tool.exe", CommandLine: command },
+              },
+            },
+          },
+        },
+      ]),
+    ).events[0].description;
+
+  // A key or token the importer's own 600-character limit cuts at its end cannot be recognised later.
+  const forms = FORMS.filter(([name]) => name !== "JWT" && name !== "AWS key");
+  for (const [name, text, value] of forms) {
+    it(`shell history: ${name}`, () => sweep(shellRow, text, value));
+    it(`Chainsaw: ${name}`, () => sweep(chainsawRow, text, value));
+  }
+
+  it("keeps a registered note whole after a base with a parted password", () => {
+    const base = `Shell command: ${words(300)} --password=${PASSWORD} ${words(10)}`;
+    const out = promptDescription(
+      appendDerivedNote(base, "[confirmed exfiltration:", "staged 2 files then uploaded"),
+    );
+    expect(out).toContain("[confirmed exfiltration: staged 2 files then uploaded]");
+    expect(leak(masked(out), PASSWORD)).toBe("");
+    expect(out.length).toBeLessThanOrEqual(PROMPT_DESCRIPTION_MAX);
+  });
+
+  it("keeps the subject of an Entra grant row whose start holds a parted block", () => {
+    const row =
+      `Sigma: ${words(20)} -enc ${BLOB} - Entra audit: Add member to role by admin@example.com from ` +
+      "192.0.2.7 assigns directory role Global Administrator to user target@example.com";
+    const out = promptDescription(row);
+    expect(out).toContain("to user target@example.com");
+    expect(leak(masked(out), BLOB)).toBe("");
   });
 });

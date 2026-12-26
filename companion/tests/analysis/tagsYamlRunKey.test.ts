@@ -5,6 +5,7 @@ import { compileText } from "../../src/analysis/taggerStore.js";
 import { runTagger, applyToForensicEvent } from "../../src/analysis/tagger.js";
 import { parseSiemExport } from "../../src/analysis/siemImport.js";
 import { parseVelociraptorJson } from "../../src/analysis/velociraptorImport.js";
+import { parseShellHistoryFile } from "../../src/analysis/bashHistoryImport.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 // #1666: `win_run_key` is for a Run key being WRITTEN. PersistenceSniper ENUMERATES every autostart
@@ -173,5 +174,67 @@ describe("bundled data/tags.yaml — Run keys: enumeration vs write (#1666)", ()
       );
       expect(r.ruleIds, k).not.toContain("win_run_key");
     }
+  });
+});
+
+// #4213: a Run key written with the KEY in quotes. Typed in a PowerShell console, the history file can
+// be the only record of it.
+describe("bundled data/tags.yaml — a quoted Run key in a typed command (#4213)", () => {
+  const KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+  const PS_KEY = KEY.replace("HKCU", "HKCU:");
+  const records: [name: string, read: (cmd: string) => Tagged][] = [
+    ["PowerShell console history", (cmd) => apply(parseShellHistoryFile(`${cmd}\n`).events[0])],
+    [
+      "Velociraptor PSReadline",
+      (cmd) => {
+        const row = {
+          Line: cmd,
+          LineNum: 1,
+          OSPath:
+            "C:\\Users\\alice\\AppData\\Roaming\\Microsoft\\Windows\\PowerShell\\PSReadLine\\ConsoleHost_history.txt",
+          Mtime: "2026-01-02T03:04:05Z",
+        };
+        const parsed = parseVelociraptorJson(JSON.stringify([row]), {
+          artifact: "Windows.System.Powershell.PSReadline",
+        });
+        return apply(parsed.events[0]);
+      },
+    ],
+    [
+      "script block 4104",
+      (cmd) =>
+        windows({
+          channel: "Microsoft-Windows-PowerShell/Operational",
+          computer_name: "ws01.example.test",
+          event_id: 4104,
+          event_data: { ScriptBlockText: cmd },
+        }),
+    ],
+  ];
+
+  it.each(records)("grades every write Medium: %s", (_name, read) => {
+    for (const cmd of [
+      `reg add "${KEY}" /v Updater /d C:\\Tools\\a.exe /f`,
+      `reg.exe add '${KEY}Once' /v Updater /d C:\\Tools\\a.exe /f`,
+      `& "C:\\Windows\\System32\\reg.exe" add "${KEY}" /v Updater /d C:\\Tools\\a.exe /f`,
+      `& 'C:\\Windows\\System32\\reg.exe' add '${KEY}' /v Updater /d C:\\Tools\\a.exe /f`,
+      `New-ItemProperty -Path "${PS_KEY}" -Name Updater -Value C:\\Tools\\a.exe`,
+      `Set-ItemProperty '${PS_KEY}' -Name Updater -Value C:\\Tools\\a.exe`,
+    ]) {
+      const e = read(cmd);
+      expect(e.ruleIds, cmd).toContain("win_run_key");
+      expect(e.severity, cmd).toBe("Medium");
+    }
+  });
+
+  it.each(records)("does not match a read, a delete or another key: %s", (_name, read) => {
+    for (const cmd of [
+      `reg query "${KEY}"`,
+      `reg.exe delete "${KEY}" /v Updater /f`,
+      `Get-ItemProperty -Path "${PS_KEY}"`,
+      'reg add "HKCU\\Software\\Example" /v Updater /d C:\\Tools\\a.exe /f',
+      `reg add "${KEY}Services" /v Updater /d C:\\Tools\\a.exe /f`,
+    ])
+      expect(read(cmd).ruleIds, cmd).not.toContain("win_run_key");
   });
 });

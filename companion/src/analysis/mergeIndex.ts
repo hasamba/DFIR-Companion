@@ -106,6 +106,7 @@ export function correlationKeys(event: ForensicEvent): string[] {
 // is a trigger until someone shows it is inert.
 const INERT_NOTES = new Set([
   "Azure command", // azureCallFold (#4136): written at import, no chain pass reads or strips it
+  "Azure role grant", // azureCallFold (#4167): written at import, like "Azure command"
   "unexpected parent", // processLifetime: per-row rule, marked rows are skipped
   "sacrificial process", // processLifetime: needs an injector, which is a trigger
   "initial access", // initialAccess: marked rows are skipped, never stripped
@@ -133,6 +134,7 @@ const INERT_NOTES = new Set([
   "look-alike account", // lookalikeCaseAccount: written by the import settle, no chain pass reads it
   "metadata credential access", // cloudMetadataAccess: per-row passes, the note is never stripped or re-read (#2539)
   "AI reading", // aiPartnerNote (#4077): re-judged only when the note it names changes, which the flags above cover
+  "also matched rule", // matchedRuleNote (#4196): written when rows join, no chain pass reads or strips it
 ]);
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const TRIGGER_NOTE = new RegExp(
@@ -194,8 +196,8 @@ export function mergeTrigger(e: ForensicEvent): string | null {
  * groups cloud object reads — checked before the asset test, because cloud rows often carry none —
  * and, once it has output, also reads role assumptions and S3 object records and replaces its own
  * rows by id, so those are LOAD rows too (#2544; incrementalMergeBulkTail.ts places what it re-emits).
- * The storage key → read join (azureStorageKeyToRead.ts, #2539) reads key listings and account-key
- * object ops — also checked before the asset test (Azure rows carry none); the merge falls back
+ * The storage key → read join (azureStorageKeyToRead.ts, #2539) reads key listings, account-key
+ * use rows and object ops — also checked before the asset test (Azure rows carry none); the merge falls back
  * whenever those rows form a join. The instance-metadata passes are per-row rewrites and need
  * nothing here; AWS compute summaries and flows are counted instead (MERGE_FLAG_AWS_LAUNCH/FLOW),
  * because flow rows are numerous and reading them all would hit the read limit.

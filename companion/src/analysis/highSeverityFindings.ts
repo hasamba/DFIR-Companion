@@ -1,10 +1,16 @@
+import { groupIntoEpisodes, type AutoGroup } from "./autoFindingEpisodes.js";
+import { ISO_TIMESTAMP } from "./autoFindingRows.js";
+import { autoFindingDescription, autoFindingTitles } from "./autoFindingText.js";
 import { AUTO_FINDING_REASON_LEAD, RULE_REASON_MARK, isAiWrittenEvent } from "./ruleFindingReasons.js";
 import { AUTO_FINDING_ID_PREFIX } from "./responseSchema.js";
 import { absorbedHighRowIds } from "./absorbedHighRows.js";
-import { capAtWord } from "./wordSafeCap.js";
 import { dismissedClusters, findDismissedCluster } from "./dismissedClusterFold.js";
 import { followOf } from "./autoFindingFollow.js";
+import { independentToolCount } from "./observationCount.js";
+import { recordedAccountNames } from "./recordedAccountNames.js";
 import type { InvestigationState, Finding, Severity, ForensicEvent } from "./stateTypes.js";
+
+export { shortTitle } from "./autoFindingRows.js";
 
 const HIGH_SEVERITY = new Set<Severity>(["Critical", "High"]);
 
@@ -84,13 +90,6 @@ function findDismissingFinding(
   return undefined;
 }
 
-// A concise finding title from an event description: first sentence, capped in length without
-// cutting inside a word (capAtWord), so the redacted export never meets a half-value it cannot match.
-export function shortTitle(description: string, max = 90): string {
-  const firstSentence = description.split(/(?<=[.!?])\s/)[0] ?? description;
-  return capAtWord(firstSentence, max);
-}
-
 // ── Twins of an event a finding already cites (#1556) ──────────────────────────────────────────
 //
 // Coverage used to be exact event-id only. Two real shapes slipped through it and each minted an
@@ -107,7 +106,6 @@ export function shortTitle(description: string, max = 90): string {
 const MIN_COMMAND_KEY_LENGTH = 16;
 // Chainsaw and THOR stamp the same logged record a few milliseconds apart (…35.254 vs …35.258).
 const TWIN_MOMENT_TOLERANCE_MS = 1000;
-const ISO_TIMESTAMP = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?/g;
 const HOST_SUFFIX = /\s+@\s+\S+\s*$/;
 
 type Twin = Pick<ForensicEvent, "description" | "commandLine" | "path" | "timestamp" | "asset">;
@@ -205,20 +203,15 @@ function findTwinFinding(
   return cited.find((c) => c.event.id !== event.id && isTwin(event, c.event))?.findingId;
 }
 
-// The grouping title: a per-row timestamp (THOR quotes the logged time in every row) would make
-// every row its own group, so it is cut before the first sentence is taken (#1556).
-function groupTitle(description: string): string {
-  return shortTitle(description.replace(ISO_TIMESTAMP, "").replace(/\s{2,}/g, " "));
-}
-
 // Deterministic safety net for the heuristic "a Critical/High artifact row is almost
 // always a finding". After synthesis, any eligible (in-scope, non-legitimate)
 // Critical/High forensic event that synthesis left WITHOUT a linked finding gets an
 // auto-generated finding, so a high-severity detection can never be silently missed.
 //
-// Events are GROUPED by their shortTitle (per-row timestamps cut first, #1556) before creating
-// findings, so a burst of near-identical detections (e.g. 30 Windows Defender hits from one Sigma
-// rule) becomes ONE finding + ONE playbook task rather than one per event.
+// Events are GROUPED into episodes before creating findings (autoFindingEpisodes.ts, #4169): same
+// host, same actor, close in time, and the same wording or the same specific technique. One attacker
+// action that leaves nine differently worded rows is ONE finding + ONE playbook task, and the same
+// action by another actor, on another host or hours later is its own.
 //
 // An event is NOT backfilled into a new open finding if it sits in the same directory as a file an
 // already-DISMISSED finding cited — it's linked onto that finding instead (INC-2026-018: a finding
@@ -236,14 +229,15 @@ function groupTitle(description: string): string {
 // without this the next run brought every dismissed auto finding back (#2092). A re-issued id is
 // already in `state` and the model's version stands.
 //
-// Pure: returns a new state (never mutates). Idempotent — the finding id is derived from
-// the lex-first event id in each title-group, and synthesis resets relatedFindingIds
-// before backfill runs, so re-running over the same events produces the same ids.
+// Pure: returns a new state (never mutates). Idempotent — a new finding's id is derived from the
+// lex-first event id in its group, and a row a prior auto finding holds stays in it, so re-running
+// over the same events, or over more events, keeps every id.
 export function backfillHighSeverityFindings(
   state: InvestigationState,
   eligibleIds: ReadonlySet<string>,
   timestamp: string,
   priorAutoFindings: ReadonlyMap<string, Finding> = new Map(),
+  markedIds: ReadonlySet<string> = new Set(), // prior auto findings marked false positive (#4169)
 ): InvestigationState {
   const { eligible, foldOnto } = partitionUncovered(state, eligibleIds);
   if (eligible.length === 0 && foldOnto.size === 0) return state;
@@ -254,13 +248,21 @@ export function backfillHighSeverityFindings(
   const existingIds = new Set(state.findings.map((f) => f.id));
   const newFindings: Finding[] = [];
   const linkByEvent = new Map(foldOnto);
-  for (const [title, events] of groupByTitle(eligible)) {
-    // Stable finding id: lex-first event id in the group.
-    const repId = [...events].sort((a, b) => a.id.localeCompare(b.id))[0].id;
-    const findingId = `${AUTO_FINDING_ID_PREFIX}${repId}`;
+  const eventById = new Map(state.forensicTimeline.map((e) => [e.id, e] as const));
+  const groups = groupIntoEpisodes(
+    eligible,
+    { findings: priorAutoFindings, markedIds },
+    (id) => eventById.get(id),
+    recordedAccountNames(state.forensicTimeline), // a SID and its name are one actor (#4234)
+  );
+  const titles = autoFindingTitles(groups, priorAutoFindings);
+  for (const group of groups) {
+    const { findingId } = group;
     if (!existingIds.has(findingId))
-      newFindings.push(carryDismissal(buildFinding(findingId, title, events, timestamp), priorAutoFindings));
-    for (const e of events) linkByEvent.set(e.id, findingId);
+      newFindings.push(
+        carryDismissal(buildFinding(group, titles.get(findingId)!, timestamp), priorAutoFindings),
+      );
+    for (const r of group.rows) linkByEvent.set(r.event.id, findingId);
   }
 
   return {
@@ -346,29 +348,16 @@ function carryDismissal(built: Finding, prior: ReadonlyMap<string, Finding>): Fi
   return status === "dismissed" ? { ...built, status: "dismissed" } : built;
 }
 
-function groupByTitle(events: ForensicEvent[]): Map<string, ForensicEvent[]> {
-  const groups = new Map<string, ForensicEvent[]>();
-  for (const e of events) {
-    const title = groupTitle(e.description);
-    groups.set(title, [...(groups.get(title) ?? []), e]);
-  }
-  return groups;
-}
-
-function buildFinding(findingId: string, title: string, events: ForensicEvent[], timestamp: string): Finding {
-  const repEvent = events.find((e) => findingId === `${AUTO_FINDING_ID_PREFIX}${e.id}`)!;
+function buildFinding(group: AutoGroup, title: string, timestamp: string): Finding {
+  const events = group.rows.map((r) => r.event);
   const severity: Severity = events.some((e) => e.severity === "Critical") ? "Critical" : "High";
   const firstSeen =
     events
       .map((e) => e.timestamp)
       .filter(Boolean)
       .sort()[0] || timestamp;
-  const count = events.length;
-  const suffix =
-    count > 1
-      ? ` (auto-flagged; ${count} similar ${severity}-severity events grouped under this title).`
-      : ` (auto-flagged from a ${severity}-severity artifact row that had no finding).`;
-  const sourceCount = new Set(events.flatMap((e) => e.sources ?? [])).size;
+  // Two logs of one change, or two parsers of one record, are one observation (#3203, #4166).
+  const sourceCount = independentToolCount(events).independent;
   const reason =
     sourceCount > 1
       ? `${AUTO_FINDING_REASON_LEAD} ${severity} event corroborated by ${sourceCount} distinct tools.`
@@ -377,12 +366,12 @@ function buildFinding(findingId: string, title: string, events: ForensicEvent[],
   // read or the MCP agent), the rule did not write the finding's prose, so it carries no rule mark.
   const confidenceReason = events.some(isAiWrittenEvent) ? reason.slice(RULE_REASON_MARK.length) : reason;
   return {
-    id: findingId,
+    id: group.findingId,
     severity,
     confidence: 100,
     confidenceReason,
     title,
-    description: `${repEvent.description}${suffix}`,
+    description: autoFindingDescription(group, severity),
     relatedIocs: [],
     mitreTechniques: [...new Set(events.flatMap((e) => e.mitreTechniques))],
     sourceScreenshots: [...new Set(events.flatMap((e) => e.sourceScreenshots))],

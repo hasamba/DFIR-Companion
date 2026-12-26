@@ -2,6 +2,7 @@ import { overCapNote } from "./overCapNote.js";
 import { sigmaImportNote } from "../sigmaImportGrade.js";
 import { parseAuditdLogGated, type AuditdImportOptions } from "../auditdImport.js";
 import { parseShellHistoryFile, userFromHistoryFilename } from "../bashHistoryImport.js";
+import { isPsHistoryFile } from "../psConsoleHistory.js";
 import { CISCO_ASA_SOURCE, parseCiscoAsaLogGated, type CiscoAsaImportOptions } from "../ciscoAsaImport.js";
 import {
   COMBINED_LOG_SOURCE,
@@ -9,6 +10,7 @@ import {
   type CombinedLogImportOptions,
 } from "../combinedLogImport.js";
 import { parseDiskImageLog } from "../diskImageAcquisitionLog.js";
+import { stampLabelAddresses } from "../labelAddressStamp.js";
 import { parseJournaldGated, type JournaldImportOptions } from "../journaldImport.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
@@ -47,8 +49,8 @@ import { commitAndSettle } from "./siemLedgerIngest.js";
  * The pipeline keeps a one-line delegation per importer, so callers are unchanged.
  */
 
-// Import a Linux/Unix shell history file (.bash_history / .zsh_history / …). Deterministic
-// host-triage: one forensic event per command at the artifact's own time (bash HISTTIMEFORMAT
+// Import a shell history file (.bash_history / .zsh_history / … / PowerShell ConsoleHost_history.txt,
+// whose lines are graded like transcript commands too, #4220). Deterministic host-triage: one forensic event per command at the artifact's own time (bash HISTTIMEFORMAT
 // `#<epoch>` / zsh extended history), Info by default with a conservative tradecraft bump. The
 // account is derived from the filename and shown in each event.
 export async function importBashHistory(
@@ -65,7 +67,11 @@ export async function importBashHistory(
   },
 ): Promise<InvestigationState> {
   const user = userFromHistoryFilename(opts.label);
-  const parsedRaw = parseShellHistoryFile(text, { user, debug: opts.debug });
+  const parsedRaw = parseShellHistoryFile(text, {
+    user,
+    powershell: isPsHistoryFile(opts.label),
+    debug: opts.debug,
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
@@ -321,16 +327,18 @@ export async function importSyslog(
     findings: [],
     iocs: parsed.iocs.map((c, i) => ({ id: `${opts.idPrefix}i${i + 1}`, type: c.type, value: c.value })),
     mitreTechniques: [],
-    forensicEvents: parsed.events.map((e, i) => ({
-      ...e,
-      id: `${opts.idPrefix}e${i + 1}`,
-      sources: e.sources?.length ? e.sources : [SYSLOG_SOURCE],
-      // Per PARSED LINE, carried up from syslogImport: RFC 3164 is year-less and its year came from
-      // `assumeYear` above, while RFC 5424 carries a full RFC 3339 stamp and is recorded evidence.
-      // One export mixes both framings, so marking the whole file would hand the merge's year-clamp
-      // permission to rewrite real timestamps — the #739 defect, in a second place.
-      ...(e.yearInferred ? { yearInferred: true } : {}),
-    })),
+    forensicEvents: parsed.events.map((e, i) =>
+      stampLabelAddresses({
+        ...e,
+        id: `${opts.idPrefix}e${i + 1}`,
+        sources: e.sources?.length ? e.sources : [SYSLOG_SOURCE],
+        // Per PARSED LINE, carried up from syslogImport: RFC 3164 is year-less and its year came from
+        // `assumeYear` above, while RFC 5424 carries a full RFC 3339 stamp and is recorded evidence.
+        // One export mixes both framings, so marking the whole file would hand the merge's year-clamp
+        // permission to rewrite real timestamps — the #739 defect, in a second place.
+        ...(e.yearInferred ? { yearInferred: true } : {}),
+      }),
+    ),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:
@@ -383,11 +391,13 @@ export async function importSentinelLinux(
     findings: [],
     iocs: parsed.iocs.map((c, i) => ({ id: `${opts.idPrefix}i${i + 1}`, type: c.type, value: c.value })),
     mitreTechniques: [],
-    forensicEvents: parsed.events.map((e, i) => ({
-      ...e,
-      id: `${opts.idPrefix}e${i + 1}`,
-      sources: e.sources?.length ? e.sources : [SENTINEL_SYSLOG_SOURCE],
-    })),
+    forensicEvents: parsed.events.map((e, i) =>
+      stampLabelAddresses({
+        ...e,
+        id: `${opts.idPrefix}e${i + 1}`,
+        sources: e.sources?.length ? e.sources : [SENTINEL_SYSLOG_SOURCE],
+      }),
+    ),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:
@@ -407,6 +417,19 @@ export async function importSentinelLinux(
     opts.onProgress?.(1, 1);
     return state;
   });
+}
+
+/** What the import note says about the times of `ausearch -i` records (#4237). */
+function auditClockNote({ localClock, untimed }: { localClock: boolean; untimed: number }): string {
+  return (
+    (localClock
+      ? "; record times are the local clock of the computer that printed the export, read as UTC"
+      : "") +
+    (untimed
+      ? `; ${untimed} record(s) have no time: the file's day/month order could not be determined. ` +
+        "Export with `ausearch --raw` for exact times"
+      : "")
+  );
 }
 
 // Import a Linux auditd log (raw audit.log / `ausearch` record format, or an `aureport` table).
@@ -445,11 +468,14 @@ export async function importAuditd(
     findings: [],
     iocs: parsed.iocs.map((c, i) => ({ id: `${opts.idPrefix}i${i + 1}`, type: c.type, value: c.value })),
     mitreTechniques: [],
-    forensicEvents: parsed.events.map((e, i) => ({
-      ...e,
-      id: `${opts.idPrefix}e${i + 1}`,
-      sources: e.sources?.length ? e.sources : ["auditd"],
-    })),
+    // A refused sign-in of an aureport table has its addresses on the row, with no envelope (#4194).
+    forensicEvents: parsed.events.map((e, i) =>
+      stampLabelAddresses({
+        ...e,
+        id: `${opts.idPrefix}e${i + 1}`,
+        sources: e.sources?.length ? e.sources : ["auditd"],
+      }),
+    ),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:
@@ -458,6 +484,7 @@ export async function importAuditd(
       overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
       (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      auditClockNote(parsed) +
       clauses,
     summary: "",
   };
@@ -500,11 +527,13 @@ export async function importJournald(
     findings: [],
     iocs: parsed.iocs.map((c, i) => ({ id: `${opts.idPrefix}i${i + 1}`, type: c.type, value: c.value })),
     mitreTechniques: [],
-    forensicEvents: parsed.events.map((e, i) => ({
-      ...e,
-      id: `${opts.idPrefix}e${i + 1}`,
-      sources: e.sources?.length ? e.sources : ["journald"],
-    })),
+    forensicEvents: parsed.events.map((e, i) =>
+      stampLabelAddresses({
+        ...e,
+        id: `${opts.idPrefix}e${i + 1}`,
+        sources: e.sources?.length ? e.sources : ["journald"],
+      }),
+    ),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:

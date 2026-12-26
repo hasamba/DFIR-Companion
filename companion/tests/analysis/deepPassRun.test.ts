@@ -115,6 +115,14 @@ describe("deepPass", () => {
     expect(result.aborted).toBe(false);
   });
 
+  it("says how many records a folded row holds and the last time (#4149)", async () => {
+    const [row] = seedEvents(1);
+    await seed([{ ...row, count: 30, endTimestamp: "2026-05-20T05:48:00Z" }]);
+    const provider = new ScriptedProvider(OBSERVATIONS, SYNTH_DELTA);
+    await makePipeline(provider).deepPass("c1", { minSeverity: "High" });
+    expect(provider.observeRequests[0].userPrompt).toContain("⟨30 times, last at 2026-05-20T05:48:00Z⟩");
+  });
+
   it("refuses before spending anything when the batch count exceeds the ceiling", async () => {
     await seed(seedEvents(250));
     const provider = new ScriptedProvider(OBSERVATIONS, SYNTH_DELTA);

@@ -24,3 +24,14 @@ export function stampSourceArtifactHash<T extends { canonical?: CanonicalEventEn
       : { ...event },
   );
 }
+
+/**
+ * A parse result with the hash of the text it was parsed from on every row that has an envelope
+ * (#4228). An empty `text` means the caller handed over records and held no text (the streamed
+ * imports): the result stays as it is, never stamped with the hash of the empty string.
+ */
+export function withSourceArtifactHash<
+  R extends { events: readonly { canonical?: CanonicalEventEnvelope }[] },
+>(result: R, text: string): R {
+  return text ? { ...result, events: stampSourceArtifactHash(result.events, text) } : result;
+}

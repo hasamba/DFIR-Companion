@@ -8,6 +8,8 @@ import { parseK8sAudit } from "../../src/analysis/k8sAuditImport.js";
 import { parseOsqueryLog } from "../../src/analysis/osqueryImport.js";
 import { parseMdeHunting } from "../../src/analysis/mdeHuntingImport.js";
 import { parseOktaSystemLog } from "../../src/analysis/oktaImport.js";
+import { groupDetections, renderGroupSuffix } from "../../src/analysis/synthGroup.js";
+import { parseSyslog } from "../../src/analysis/syslogImport.js";
 import type { SiemEvent } from "../../src/analysis/siemImport.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
@@ -97,7 +99,9 @@ describe("label addresses (#4029)", () => {
       responseStatus: { code: 200 },
     });
     const { events } = parseK8sAudit(
-      [get(["198.51.100.9"]), get(["198.51.100.7", BAD])].map((e) => JSON.stringify(e)).join("\n"),
+      [get(["198.51.100.9"]), get(["198.51.100.9", "198.51.100.7", BAD])]
+        .map((e) => JSON.stringify(e))
+        .join("\n"),
     );
     expect(events).toHaveLength(1);
     const e = stamped(events[0]);
@@ -118,5 +122,26 @@ describe("label addresses (#4029)", () => {
       stamped(parseOsqueryLog(line(columns)).events[0]).canonical?.labelAddresses;
     expect(of({ pid: "1", remote_address: BAD })).toEqual([{ address: BAD, role: "destination" }]);
     expect(of({ interface: "eth0", address: BAD })).toBeUndefined();
+  });
+
+  // protects=the addresses of ssh lines reach the AI line and the raise; fails_when=a row stores none, or a
+  // counted row only those its text names; no_claim=none beyond protects
+  it("syslog sign-ins: every address, also one that a counted row does not name (#4204)", () => {
+    const failed = (n: number) =>
+      Array.from(
+        { length: n },
+        (_, i) =>
+          `<38>1 2026-05-02T10:00:${String(i).padStart(2, "0")}Z web01 sshd 9 - - Failed password for dana from 203.0.113.${60 + i} port 4100 ssh2`,
+      ).join("\n");
+    const rows = parseSyslog(failed(5)).events.map(
+      (e, i) => stampLabelAddresses({ ...e, id: `i${i}` }) as unknown as ForensicEvent,
+    );
+    expect(rows).toHaveLength(5);
+    expect(renderGroupSuffix(groupDetections(rows)[0])).toContain("from 5 addresses (203.0.113.60, ");
+
+    const [counted, ...others] = parseSyslog(failed(12)).events.map(stamped);
+    expect(others).toEqual([]);
+    expect(counted.description).not.toContain(BAD);
+    expect(withAttackerRaise(counted, new Set([BAD])).severity).toBe("High");
   });
 });

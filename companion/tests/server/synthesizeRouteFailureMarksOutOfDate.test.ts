@@ -84,6 +84,9 @@ beforeEach(async () => {
     });
     return {};
   }) as unknown as AnalysisPipeline["synthesize"];
+  // The pre-run check (#4189) honours a cancel too, and would answer it before synthesize() is entered.
+  // It has its own tests; here it is skipped, so the cancel test below still reaches the window it names.
+  Object.defineProperty(pipeline, "runPreflight", { value: async () => {} });
 
   app = createApp(cases, {
     pipeline,

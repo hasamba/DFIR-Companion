@@ -36,6 +36,7 @@ import { addIoc, cleanIp, oneLine, type MappedEvent, type SiemIoc } from "./siem
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { inspectRequestFields } from "./webRequestDecode.js";
 import { readSize, readTarget, showToken, statusWords } from "./webRecordFields.js";
+import { createAttackRows, type AttackRows } from "./webAttackVariants.js";
 import { secretFamilyRow, type SecretRows } from "./secretRowVariants.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
@@ -58,7 +59,7 @@ const UA_PRODUCT = /^[A-Za-z][\w.-]*\/[\w.]/;
 const bounded = (text: string, max: number): string => boundedTextTo(oneLine(text), max);
 
 /** The target the client sent: the original URI with its arguments, else the URI plus its query. */
-function clientTarget(f: AgwFields): string {
+export function clientTarget(f: AgwFields): string {
   const original = field(f, "originalrequesturiwithargs");
   if (original) return original;
   const uri = field(f, "requesturi");
@@ -192,6 +193,7 @@ export function mapAgwAccess(
   join?: AgwJoin,
   sigma?: SigmaGradingSnapshot,
   secretRows: SecretRows = secretFamilyRow,
+  attackRows: AttackRows = createAttackRows(),
 ): MappedEvent {
   const rawClient = field(f, "clientip");
   const client = isIP(rawClient) ? rawClient : "";
@@ -241,12 +243,17 @@ export function mapAgwAccess(
   // Bounded discriminators first, the attacker-controlled path last and framed (aggKey.ts rule).
   const path = target.split("?")[0];
   const pathKey = `|p${path.length}:${path}`;
-  const requestKey =
-    `agw|${method}|${status}|${client}|${host}|waf:${words}${verdict?.seeded ? "|x" : ""}` +
-    `|attack:${attack?.families.join(",") ?? ""}`;
+  const requestKey = `agw|${method}|${status}|${client}|${host}|waf:${words}${verdict?.seeded ? "|x" : ""}`;
   // Two different keys in the query are two rows, up to a limit (#4146).
-  const secret = secretRows(requestKey.toLowerCase() + pathKey, spill);
-  const aggKey = boundedAggKey(`${requestKey}|spill:${secret.segment}`.toLowerCase() + pathKey);
+  const secret = secretRows(
+    `${requestKey}|attack:${attack?.families.join(",") ?? ""}`.toLowerCase() + pathKey,
+    spill,
+  );
+  // Two different payloads are two rows, up to a limit per page, whatever the WAF said (#4159).
+  const payload = attackRows(`${method}|${status}|${client}|${host}`.toLowerCase() + pathKey, attack);
+  const aggKey = boundedAggKey(
+    `${requestKey}|attack:${payload.segment}|spill:${secret.segment}`.toLowerCase() + pathKey,
+  );
 
   const sent = field(f, "sentbytes");
   const bytes = /^\d{1,19}$/.test(sent) ? sent : "";
@@ -254,6 +261,7 @@ export function mapAgwAccess(
     ownWords && `waf: ${ownWords}${ownLetThrough ? " — answered 2xx" : ""}`,
     secret.words,
     attack && `web-attack: ${attack.labels.join(",").slice(0, 120)}`,
+    payload.words,
     statusWords(status),
     method ? readSize(method, status, bytes) : "",
     reading.words,

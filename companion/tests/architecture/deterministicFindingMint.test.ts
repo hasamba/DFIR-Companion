@@ -37,7 +37,9 @@ import {
   AUTO_FINDING_ID_PREFIX,
   GAP_FINDING_ID_PREFIX,
   MODEL_FINDING_ID_PREFIX,
+  RESERVED_FINDING_ID_PREFIXES,
   WATSON_FINDING_ID_PREFIX,
+  WAVES_FINDING_ID,
   isDeterministicFindingId,
 } from "../../src/analysis/responseSchema.js";
 import { BACKFILLS } from "../helpers/deterministicBackfills.js";
@@ -187,6 +189,24 @@ describe("the dashboard's copy of the prefixes matches the register", () => {
         "responseSchema.ts mints. A lens matching an id the product does not mint hides nothing, " +
         "and says so nowhere",
     ).toEqual([AUTO_FINDING_ID_PREFIX, GAP_FINDING_ID_PREFIX].sort());
+  });
+
+  // #4170: the panel matches a false-positive mark to a rule's finding by exact title, so it needs the
+  // whole register: a prefix missing here hides that rule's other findings by partial title again.
+  it("knows every id a rule can mint when it matches a false-positive mark", async () => {
+    const source = await readFile(DASHBOARD_FILTERS, "utf8");
+    const sf = ts.createSourceFile("f.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    const fn = sf.statements.find(
+      (s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === "isRuleFindingId",
+    );
+    if (!fn) throw new Error("isRuleFindingId not found in dashboard-filters.js");
+    const ids: string[] = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isStringLiteral(node) && FINDING_ID_SHAPE.test(node.text)) ids.push(node.text);
+      ts.forEachChild(node, visit);
+    };
+    visit(fn);
+    expect(ids.sort()).toEqual([...RESERVED_FINDING_ID_PREFIXES, WAVES_FINDING_ID].sort());
   });
 });
 

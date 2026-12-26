@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cutStart } from "./cutMasked.js";
 import type { InvestigationState, Severity } from "./stateTypes.js";
 import type { PlaybookTask } from "./playbook.js";
 
@@ -215,7 +216,7 @@ export function renderPlaybookHuntTasks(
     .map((t) => {
       const eps = endpointsByTaskId.get(t.id) ?? [];
       const epText = eps.length ? ` [endpoints: ${eps.join(", ")}]` : " [endpoints: none derived]";
-      const desc = (t.description ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
+      const desc = cutStart((t.description ?? "").replace(/\s+/g, " ").trim(), 240);
       return `[${t.id}] [${t.priority}] ${t.title}${epText}${desc ? ` — ${desc}` : ""}`;
     })
     .join("\n");

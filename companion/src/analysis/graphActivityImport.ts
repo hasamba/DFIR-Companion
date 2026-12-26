@@ -27,6 +27,7 @@ import {
   type SiemIoc,
 } from "./siemImport.js";
 import { createCanonicalEvent, type CanonicalEventEnvelope } from "./canonicalEvent.js";
+import { withSourceArtifactHash } from "./canonicalArtifactHash.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { isUnreadableTime, normalizeTimeOrEmpty, undatedTimeClause } from "./undatedTime.js";
 import { gateRows, isDuplicateRecord, type CloudRecordParseOptions } from "./cloudRecordGate.js";
@@ -260,7 +261,7 @@ export function parseGraphActivity(
     provenance: opts.provenance,
   });
   const represented = aggregated.events.reduce((n, e) => n + (e.count ?? 1), 0);
-  return {
+  const result = {
     ...base,
     events: [...aggregated.events, ...summaries],
     kept: aggregated.events.length,
@@ -268,6 +269,7 @@ export function parseGraphActivity(
     groups: aggregated.groups,
     format,
   };
+  return withSourceArtifactHash(result, text); // the streamed import passes no text (#4228)
 }
 
 /** The import note's extra clauses: records that were not Graph requests, and undated ones (#3783). */

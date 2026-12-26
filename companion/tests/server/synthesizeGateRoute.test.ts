@@ -8,7 +8,7 @@
 //
 // The route's catch also has an `if (aborted)` branch that returns 499 BEFORE the status is emitted,
 // which is why the gate check has to come first; the last test here pins that ordering.
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +21,7 @@ import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { JobManager } from "../../src/analysis/jobManager.js";
 import { SecondOpinionStore } from "../../src/analysis/secondOpinionStore.js";
 import { createApp, type AiStatusEvent } from "../../src/server.js";
+import type { BackupManager } from "../../src/storage/backupManager.js";
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { enableCaseAi } from "../helpers/enableCaseAi.js";
 
@@ -41,13 +42,16 @@ function ev(id: string, asset: string): ForensicEvent {
 let app: ReturnType<typeof createApp>;
 let jobManager: JobManager;
 let statusEvents: AiStatusEvent[];
+let stateStore: StateStore;
+let backups: string[];
 
 beforeEach(async () => {
   const root = await mkdtemp(join(tmpdir(), "dfir-synthgate-"));
   const cases = new CaseStore(root);
   await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   await enableCaseAi(cases, "c1");
-  const stateStore = new StateStore(cases);
+  stateStore = new StateStore(cases);
+  backups = [];
   const s = emptyState("c1");
   // The two spellings of one machine — what the gate exists to catch.
   s.forensicTimeline.push(ev("a", "WIN11"), ev("b", "WIN11.windomain.local"));
@@ -89,6 +93,9 @@ beforeEach(async () => {
     assetOverridesStore,
     hostDuplicateDismissalStore,
     jobManager,
+    backupManager: {
+      createBackup: async (_caseId: string, trigger: string) => void backups.push(trigger),
+    } as unknown as BackupManager,
     // Without this the /second-opinion route answers 501 before reaching the gate, and its test
     // below would pass by asserting nothing at all.
     secondOpinionEnabled: true,
@@ -136,6 +143,30 @@ describe("POST /cases/:id/synthesize with an unresolved duplicate host", () => {
       .send({ canonical: "win11.windomain.local", other: "win11" });
     const res = await request(app).post("/cases/c1/synthesize").send({});
     expect(res.status).not.toBe(409);
+  });
+});
+
+// #4189: the hold used to be found only after the pre-run backup and two whole-case loads.
+describe("a held Re-synthesize says so before it spends anything (#4189)", () => {
+  it("makes no backup, loads no case, and reports the number of pairs", async () => {
+    const load = vi.spyOn(stateStore, "load");
+    const res = await request(app).post("/cases/c1/synthesize").send({});
+    expect(res.status).toBe(409);
+    expect(res.body.pairs).toHaveLength(1);
+    expect(backups).toEqual([]);
+    expect(load).not.toHaveBeenCalled();
+    const blocked = statusEvents.find((e) => e.status === "blocked");
+    expect(blocked?.detail).toContain("1 possible duplicate host awaiting a merge decision");
+    expect(synthesisJobs()[0].failure?.code).toBe("held_for_analyst");
+  });
+
+  it("backs up as before once the pair is merged", async () => {
+    const held = await request(app).post("/cases/c1/synthesize").send({});
+    const { canonical, other } = held.body.pairs[0];
+    await request(app).post("/cases/c1/host-duplicates/merge").send({ canonical, other });
+    expect(backups).toEqual([]);
+    await request(app).post("/cases/c1/synthesize").send({});
+    expect(backups).toContain("pre-synthesis");
   });
 });
 

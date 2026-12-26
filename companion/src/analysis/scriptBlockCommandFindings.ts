@@ -8,8 +8,8 @@
 //
 // So coverage here is asked of the FINDING'S CONTENT, not of the link: a row's commands are
 // accounted for when a finding the row is linked to carries the technique they map to. What is left
-// over is the gap, and it earns one Medium finding per host, per script signature, per day, naming
-// the literal commands.
+// over is the gap, and it earns one Medium finding per host, per script signature, per day, per account
+// (#4212), naming the literal commands.
 //
 // ORDER. Runs AFTER backfillHighSeverityFindings (ai/synthesisMerge.ts). Running before it would
 // let this Medium finding claim an uncovered High row and rob that row of the confidence-100 High
@@ -29,6 +29,8 @@
 import { SCRIPT_COMMAND_FINDING_REASON } from "./ruleFindingReasons.js";
 import { AUTO_FINDING_ID_PREFIX, SCRIPT_COMMAND_FINDING_ID_PREFIX } from "./responseSchema.js";
 import { scriptCommandFacts, type ScriptCommandMatch } from "./scriptBlockCommands.js";
+import { byAccount, perAccountKeys, scriptRow, type ScriptRow } from "./scriptFindingAccount.js";
+import { recordedAccountNames, type AccountNames } from "./recordedAccountNames.js";
 import type { Finding, ForensicEvent, InvestigationState } from "./stateTypes.js";
 
 /** A lead about content, not a confirmed action — the same moderate footing a coverage gap gets. */
@@ -83,8 +85,8 @@ interface Group {
 // One group per host, per set of commands, per UTC day: the five detector views of ONE script block
 // collapse into one finding, while two different scripts — or the same script months later — stay
 // apart. A host the record did not name groups under "(host not recorded)" with the commands still
-// separating it, never with every hostless row in the case.
-function groupKey(e: ForensicEvent, facts: readonly ScriptCommandMatch[]): string {
+// separating it, never with every hostless row in the case. perAccountKeys adds the account.
+function actKey(e: ForensicEvent, facts: readonly ScriptCommandMatch[]): string {
   const host = e.asset || "(host not recorded)";
   const day = (e.timestamp || "").slice(0, 10);
   const signature = facts
@@ -94,7 +96,8 @@ function groupKey(e: ForensicEvent, facts: readonly ScriptCommandMatch[]): strin
   return `${host}\n${day}\n${signature}`;
 }
 
-function describe(g: Group, repEvent: ForensicEvent): string {
+function describe(g: Group, repEvent: ForensicEvent, names: AccountNames): string {
+  const by = byAccount([repEvent, ...g.events], names);
   const named = g.facts.slice(0, COMMANDS_NAMED).map((f) => f.command);
   const more = g.facts.length > named.length ? `, +${g.facts.length - named.length} more` : "";
   const host = repEvent.asset ? ` on ${repEvent.asset}` : "";
@@ -105,7 +108,7 @@ function describe(g: Group, repEvent: ForensicEvent): string {
     ? ` The script's own text records: ${notes.join("; ")} — read those before treating any of this as an action that completed.`
     : "";
   return (
-    `A logged PowerShell script record${host} contains discovery and credential-access commands that no ` +
+    `A logged PowerShell script record${host}${by} contains discovery and credential-access commands that no ` +
     `other finding in this case accounts for: ${named.join("; ")}${more}. ` +
     `A script-block record is the COMPILED TEXT of a script — a function body, a string array, a branch ` +
     `that may never have run — so this is evidence the commands were present, not that they executed.` +
@@ -129,10 +132,16 @@ export function backfillScriptCommandFindings(
   // Techniques to fold into a finding the HIGH backfill just minted for the same row, instead of
   // minting a second one beside it.
   const enrich = new Map<string, Set<string>>();
-  for (const e of state.forensicTimeline) {
-    if (!eligibleIds.has(e.id)) continue;
-    const facts = scriptCommandFacts(e);
-    if (!facts.length) continue;
+  const rows: (ScriptRow & { facts: ScriptCommandMatch[] })[] = [];
+  const names = recordedAccountNames(state.forensicTimeline);
+  state.forensicTimeline.forEach((e, index) => {
+    const facts = eligibleIds.has(e.id) ? scriptCommandFacts(e) : [];
+    if (facts.length) rows.push({ ...scriptRow(e, index, actKey(e, facts), names), facts });
+  });
+  // Read over every row, the covered ones too: they still say how many accounts ran the script.
+  const keys = perAccountKeys(rows);
+  for (const [i, { row, facts }] of rows.entries()) {
+    const e = row.event;
     const covered = coveredTechniques(e, findingById);
     const uncovered = new Set(facts.flatMap((f) => f.techniques).filter((t) => !covered.has(t)));
     if (!worthAFinding(facts, uncovered)) continue;
@@ -148,7 +157,7 @@ export function backfillScriptCommandFindings(
       enrich.set(autoId, set);
       continue;
     }
-    const key = groupKey(e, facts);
+    const key = keys[i];
     const group = groups.get(key);
     if (!group) {
       groups.set(key, { events: [e], facts, uncovered });
@@ -179,7 +188,7 @@ export function backfillScriptCommandFindings(
       confidence: CONFIDENCE,
       confidenceReason: SCRIPT_COMMAND_FINDING_REASON,
       title: `Discovery and credential-access commands present in logged PowerShell script content${host}`,
-      description: describe(g, repEvent),
+      description: describe(g, repEvent, names),
       relatedIocs: [],
       mitreTechniques: [...g.uncovered],
       sourceScreenshots: [...new Set(g.events.flatMap((e) => e.sourceScreenshots ?? []))],

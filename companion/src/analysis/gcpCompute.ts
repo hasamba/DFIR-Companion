@@ -28,6 +28,7 @@
 
 import type { Severity } from "./stateTypes.js";
 import type { GcpComputeFact, GcpComputeLaunch } from "./canonicalGcpCompute.js";
+import { gcpCaller, readDelegation } from "./gcpIdentity.js";
 import { decodeGcpWorkloadAttachment } from "./gcpWorkloadAttachment.js";
 import { matchGcpRule } from "./gcpSeverityRules.js";
 import { getCI, getPath, isObject, normalizeTime, str, type MappedEvent } from "./siemImport.js";
@@ -48,6 +49,7 @@ import {
   parseGcpFirewallResourceName,
   parseGcpInstanceResourceName,
   tallySession,
+  type Caller,
   type Instance,
   type Operation,
   type Row,
@@ -205,12 +207,21 @@ function recordCompute(t: Tracked, s: Scanned): void {
   const inst = instanceFor(t, id.project, id.zone, id.instanceName);
   if (!inst) return;
   const request = isObject(getCI(s.pp, "request")) ? (getCI(s.pp, "request") as Row) : {};
-  const by = s.principal || "(principal not recorded)";
+  // The caller is named by its subject when the record has no e-mail (#4258). `s.principal` stays the
+  // e-mail: the attached service account's own calls are matched by it.
+  const caller = gcpCaller(s.pp);
+  const by = caller.id || "(principal not recorded)";
+  const delegation = readDelegation(s.pp);
+  const callerFacts: Caller = {
+    ...(caller.bySubject ? { bySubject: true } : {}),
+    ...(delegation.length ? { delegation } : {}),
+  };
   const success = gcpAttemptOutcome(s.pp) === "success";
 
   if (tail(INSERT_RE, s.method)) {
     if (success) {
-      if (!inst.launch) inst.launch = { ...launchFacts(request, s.locator, by), time: s.time };
+      if (!inst.launch)
+        inst.launch = { ...launchFacts(request, s.locator, by), ...callerFacts, time: s.time };
       cite(inst, s.locator);
     } else inst.notSucceeded += 1;
   } else if (tail(SET_METADATA_RE, s.method)) {
@@ -221,6 +232,7 @@ function recordCompute(t: Tracked, s: Scanned): void {
         time: s.time,
         locator: s.locator,
         by,
+        ...callerFacts,
       };
       inst.operations.push(op);
       noteFact(inst, "metadata-replaced", s.time, s.locator);
@@ -229,7 +241,7 @@ function recordCompute(t: Tracked, s: Scanned): void {
   } else if (tail(START_RE, s.method) || tail(STOP_RE, s.method) || tail(DELETE_RE, s.method)) {
     if (success) {
       const kind = tail(START_RE, s.method) ? "start" : tail(STOP_RE, s.method) ? "stop" : "delete";
-      const op: Operation = { kind, call: s.method, time: s.time, locator: s.locator, by };
+      const op: Operation = { kind, call: s.method, time: s.time, locator: s.locator, by, ...callerFacts };
       inst.operations.push(op);
       cite(inst, s.locator);
     } else inst.notSucceeded += 1;

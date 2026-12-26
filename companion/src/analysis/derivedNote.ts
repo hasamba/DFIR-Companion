@@ -41,6 +41,18 @@ export const DERIVED_NOTE_DOWNGRADES: readonly string[] = [
   "lab-setup",
 ];
 
+/**
+ * Notes that state a fact and move no grade (#4233). A Sigma re-grade compares a row that carries one
+ * with the same row without its notes, so eventRevision.ts must not read the note as the reason the
+ * stored grade is higher. Never list a note whose writer raises or lowers a grade ("look-alike
+ * account" and "bidi masquerade" raise): a plain re-import would then record a false drop.
+ */
+export const DERIVED_NOTE_GRADELESS: readonly string[] = [
+  "Azure command",
+  "Azure role grant",
+  "named location",
+];
+
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // The first registered note, and everything after it. Anchored to a registered NAME so an
 // importer's own bracket — "[risk: high]", "[DENIED: …]" — stays base text and is clipped with it.

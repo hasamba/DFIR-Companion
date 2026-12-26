@@ -143,6 +143,37 @@ describe("backfillScriptC2Findings", () => {
     );
   });
 
+  it("gives each account its own finding, and a view with no account joins only a single one (#4212)", () => {
+    const ranBy = (id: string, sid: string): ForensicEvent =>
+      ev({ id, canonical: { account: { id: sid } } as ForensicEvent["canonical"] });
+    const ADMIN = "S-1-5-21-1000000001-1000000002-1000000003-1104";
+    const INTRUDER = "S-1-5-21-1000000001-1000000002-1000000003-1105";
+    const ids = (events: ForensicEvent[]) => {
+      const s = state(events);
+      const next = backfillScriptC2Findings(s, all(s), ts);
+      expect(backfillScriptC2Findings(next, all(next), ts)).toBe(next);
+      return minted(next);
+    };
+    const two = ids([ranBy("a", ADMIN), ranBy("b", INTRUDER)]);
+    expect(two.map((f) => f.id)).toEqual(["f-c2cfg-a", "f-c2cfg-b"]);
+    expect(two[0].title).toBe(two[1].title);
+    expect(two[0].description).toContain(`by account ${ADMIN}`);
+    expect(two[1].description).toContain(`by account ${INTRUDER}`);
+    expect(ids([ev({ id: "x" }), ranBy("a", ADMIN)]).map((f) => f.id)).toEqual(["f-c2cfg-a"]);
+    expect(ids([ev({ id: "x" }), ranBy("a", ADMIN), ranBy("b", INTRUDER)])).toHaveLength(3);
+  });
+
+  it.each(["", "svc"])(
+    "never writes the password of an address into the finding (user name %j) (#4236)",
+    (user) => {
+      const server = ["https://", user, ":", "Fake-pw-1", "@x.example.com"].join("");
+      const s = state([ev({ message: ISSUE_BLOCK.replace("x.example.com", server) })]);
+      const [found] = minted(backfillScriptC2Findings(s, all(s), ts));
+      expect(JSON.stringify(found)).toContain("[redacted]@x.example.com");
+      expect(JSON.stringify(found)).not.toContain("Fake-pw-1");
+    },
+  );
+
   it("is idempotent: a second run mints nothing new", () => {
     const s = state([ev({})]);
     const once = backfillScriptC2Findings(s, all(s), ts);

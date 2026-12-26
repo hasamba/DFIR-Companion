@@ -65,6 +65,12 @@ export const SUPER_ROWS_PER_IMPORT_MAX = 50_000;
  */
 export const SUMMARY_RECORDS_MAX = 25_000;
 
+/**
+ * Repeated Entra changes one import remembers, so that its counted rows can merge with the same
+ * counted rows of the other Microsoft log (#4180). Past it a counted row stays separate, one per log.
+ */
+export const COUNTED_CHANGES_MAX = 100_000;
+
 /** IOCs one import keeps (the whole-file importers' own default). */
 export const STREAM_IOCS_MAX = 5_000;
 

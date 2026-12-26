@@ -127,3 +127,46 @@ describe("every collection counts as one upload (#2493)", () => {
     expect(cross[0].description).toContain("5 distinct accounts");
   });
 });
+
+describe("a collection's spray row cites each sign-in under its page (#4199)", () => {
+  const locatorsOf = (e: { canonical?: { evidence: { rawRecords: { locator: string }[] } } }) =>
+    e.canonical!.evidence.rawRecords.map((r) => r.locator);
+  const page = (collectionId: string, seq: number, index: number) =>
+    `${pageIdPrefix(collectionId, seq)}:record:${index}`;
+
+  it("one collection of two pages names both pages", async () => {
+    const t = await tempCase();
+    const id = "cc-first-aaa111";
+    const { state } = await summarize(
+      t,
+      id,
+      await importPages(t, id, [
+        accounts(["alice", "bob", "carol"], 0),
+        accounts(["dave", "erin", "frank"], 60),
+      ]),
+    );
+    const spray = state.forensicTimeline.filter(isSpray);
+    expect(spray).toHaveLength(1);
+    expect(locatorsOf(spray[0])).toEqual([1, 2].flatMap((seq) => [0, 1, 2].map((i) => page(id, seq, i))));
+  });
+
+  it("a row over two collections names the pages of each", async () => {
+    const t = await tempCase();
+    const [one, two] = ["cc-first-aaa111", "cc-second-bbb222"];
+    await summarize(t, one, await importPages(t, one, [accounts(["alice"], 0), accounts(["bob"], 20)]));
+    const { state } = await summarize(
+      t,
+      two,
+      await importPages(t, two, [accounts(["carol", "dave"], 40), accounts(["erin"], 80)]),
+    );
+    const spray = state.forensicTimeline.filter(isSpray);
+    expect(spray).toHaveLength(1);
+    expect(locatorsOf(spray[0])).toEqual([
+      page(one, 1, 0),
+      page(one, 2, 0),
+      page(two, 1, 0),
+      page(two, 1, 1),
+      page(two, 2, 0),
+    ]);
+  });
+});

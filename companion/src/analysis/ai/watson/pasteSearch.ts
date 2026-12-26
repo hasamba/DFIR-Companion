@@ -1,6 +1,9 @@
 // Bounded search over analyst-pasted text. Pure and streaming: one pass over the
 // string by line offsets, no array of all lines, no regex built from model input.
 
+import { KEY_BEGIN, PUTTY_KEY_BEGIN, SECRET_PLACEHOLDER } from "../../anonSecrets.js";
+import { cutMiddle, keyBeginAbove } from "../../cutMasked.js";
+
 export const WATSON_PASTE_MAX_BYTES = 50 * 1024 * 1024;
 
 const DEFAULT_MAX_LINES = 200;
@@ -9,6 +12,7 @@ const EXCERPT_MAX_CHARS = 24000;
 const LINE_MAX_CHARS = 2000;
 const CLIP_MARK = " …[clipped]";
 const CLIP_LEAD = "…[clipped] ";
+const HOLDS_KEY_BEGIN = new RegExp(`${KEY_BEGIN}|${PUTTY_KEY_BEGIN}`);
 
 export interface PasteSearchResult {
   excerpt: string;
@@ -43,6 +47,7 @@ export function searchPaste(
   let matchedLines = 0;
   const emittedMatchLines: number[] = [];
   let afterLeft = 0;
+  let keyBeginRow: Span | undefined; // the last written row that shows the BEGIN line of a key
   const before: Span[] = []; // sliding window of unemitted preceding lines
 
   /** Writes one row; false when a cap stopped it. */
@@ -52,6 +57,11 @@ export function searchPaste(
       return false;
     }
     let body = text.slice(s.start, s.end);
+    const keyBegin = keyBeginAbove(text, s.start, s.end);
+    // Masking hides the rows of a key only below its BEGIN line. Without that line, hide the row here
+    // (#4222), and keep its number: Watson cites rows by it.
+    const beginShown = keyBeginRow && keyBegin >= keyBeginRow.start && keyBegin < keyBeginRow.end;
+    if (keyBegin >= 0 && !beginShown) body = SECRET_PLACEHOLDER;
     if (body.length > LINE_MAX_CHARS) {
       body = clipAround(body, needles);
       truncated = true;
@@ -63,6 +73,7 @@ export function searchPaste(
       return false;
     }
     out.push(row);
+    if (HOLDS_KEY_BEGIN.test(body)) keyBeginRow = s;
     chars += row.length + 1;
     return true;
   };
@@ -98,14 +109,15 @@ export function searchPaste(
   return { excerpt: out.join("\n"), matchedLines, truncated, emittedMatchLines };
 }
 
-/** A LINE_MAX_CHARS window centred on the line's first match, marked on each side it cuts. */
+/**
+ * A LINE_MAX_CHARS window centred on the line's first match, marked on each side it cuts. Masking runs
+ * later, on the finished message, so the cut must not part a password from its key (#4211).
+ */
 function clipAround(body: string, needles: readonly string[]): string {
   const lower = body.toLowerCase();
   const hits = needles.map((t) => lower.indexOf(t)).filter((i) => i >= 0);
-  const at = hits.length ? Math.min(...hits) : 0;
-  const start = Math.max(0, Math.min(at - Math.floor(LINE_MAX_CHARS / 2), body.length - LINE_MAX_CHARS));
-  const end = start + LINE_MAX_CHARS;
-  return `${start > 0 ? CLIP_LEAD : ""}${body.slice(start, end)}${end < body.length ? CLIP_MARK : ""}`;
+  const cut = cutMiddle(body, hits.length ? Math.min(...hits) : 0, LINE_MAX_CHARS);
+  return `${cut.before ? CLIP_LEAD : ""}${cut.text}${cut.after ? CLIP_MARK : ""}`;
 }
 
 export function pasteHead(text: string, maxChars = 6000): string {

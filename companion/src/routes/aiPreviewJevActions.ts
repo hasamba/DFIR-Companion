@@ -100,7 +100,7 @@ async function previewReview(ctx: RouteContext, caseId: string, settings: JevSet
   if (!candidates.length) return; // the real review asks nothing either
   const masking = await jevMasking(ctx.store, caseId, state);
   const shape = settings.shape;
-  const caseContext = await reviewCaseContext(ctx.store, caseId, shape, masking.masker.mask);
+  const caseContext = await reviewCaseContext(ctx.store, caseId, state, shape, masking.masker.mask);
   // The REAL grader, stopped at its first request. Its `ask` hands over the batch, so the clear view
   // is the same rows under the same ids.
   await gradeEvents(
@@ -116,7 +116,7 @@ async function previewReview(ctx: RouteContext, caseId: string, settings: JevSet
               batch.ids,
               identity,
               shape,
-              await reviewCaseContext(ctx.store, caseId, shape, identity),
+              await reviewCaseContext(ctx.store, caseId, state, shape, identity),
             ),
             questions,
           }),

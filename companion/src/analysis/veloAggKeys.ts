@@ -82,6 +82,12 @@ export function genericVrAggKey(host: string, artifact: string, base: string): s
   return boundedAggKey(`vr|${host.toLowerCase()}|${foldVolatileIds(`${artifact}|${base}`.toLowerCase())}`);
 }
 
+// A graded line of a shell history file. Nothing folds: two commands that differ in an address or a port
+// are two events (#4229). `lead` is the text the row shows before the command (artifact, account).
+export function typedHistoryAggKey(host: string, lead: string, line: string): string {
+  return boundedAggKey(`vr-typed|${host.toLowerCase()}|${lead}|${line}`);
+}
+
 // A USN change-journal row: the operation (Reason) and the path it touched.
 export function usnAggKey(host: string, reason: string, path: string): string {
   return boundedAggKey(`vr|usn|${host.toLowerCase()}|${foldVolatileIds(`${reason}|${path}`.toLowerCase())}`);

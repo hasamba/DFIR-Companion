@@ -8,7 +8,13 @@ import type { Severity } from "./stateTypes.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import type { GcpBlock } from "./canonicalGcp.js";
-import { identityWords, readDelegation, readPrincipal, readProjects } from "./gcpIdentity.js";
+import {
+  delegationWords,
+  identityWords,
+  readDelegation,
+  readPrincipal,
+  readProjects,
+} from "./gcpIdentity.js";
 import { decodeGcpAction, type GcpActionReading } from "./gcpIamRecord.js";
 import { getCI, normalizeTime, str, type MappedEvent } from "./siemImport.js";
 
@@ -20,6 +26,9 @@ const BASIS =
 const HEAD_MAX = 300;
 const POSTURE_MAX = 220;
 const OBJECT_MAX = 330;
+/** Beside a delegation chain: the room that names the object's role or key, and the least it is cut to. */
+const OBJECT_NAMED = 80;
+const OBJECT_MIN = 40;
 const IDENTITY_MAX = 320;
 const QUALIFIERS_MAX = 200;
 const TOTAL_MAX = 600;
@@ -29,7 +38,6 @@ export interface GcpRowInput {
   pp: Row;
   method: string;
   service: string;
-  principal: string;
   // GCP's own Cloud Audit Log field (protoPayload.requestMetadata.callerIp), recorded by GCP's
   // own infrastructure at call time — edge-observed, not client-asserted (#1184 audit).
   ip: string;
@@ -61,6 +69,34 @@ export function gcpRows(input: GcpRowInput): MappedEvent[] {
   const base: GcpBlock = { principal, delegation, projects, basis: BASIS };
   if (readings.length === 0) return [row(input, null, identity, base)];
   return readings.map((r) => row(input, r, identity, base));
+}
+
+/**
+ * The object, the delegation chain and the identity facts share the room the reserved parts leave. A row
+ * without a chain keeps the text it always had (a Sigma re-grade pairs stored rows by it). With a chain,
+ * the chain names who acted (#4258): it is reserved before the identity facts, drops the pools' fixed
+ * paths when the object would lose its first words, and the object it shortens keeps a digest.
+ */
+function shareRoom(
+  room: number,
+  object: string,
+  delegation: GcpBlock["delegation"],
+  facts: string,
+): { objectWords: string; chain: string; identity: string } {
+  const spaceOf = (s: string): number => (s ? s.length + 3 : 0);
+  const limit = (max: number, left: number): number => Math.max(0, Math.min(max, left - 3));
+  if (!delegation.length) {
+    const objectWords = clip(object, limit(OBJECT_MAX, room));
+    const identity = clip(facts, limit(IDENTITY_MAX, room - spaceOf(objectWords)));
+    return { objectWords, chain: "", identity };
+  }
+  const whole = delegationWords(delegation);
+  const tight = room - spaceOf(whole) < Math.min(spaceOf(object), OBJECT_NAMED + 3);
+  const chain = tight ? delegationWords(delegation, true) : whole;
+  const left = room - spaceOf(chain);
+  const objectWords = boundedTextTo(object, Math.max(OBJECT_MIN, limit(OBJECT_MAX, left)));
+  const identityMax = limit(IDENTITY_MAX, left - spaceOf(objectWords));
+  return { objectWords, chain, identity: identityMax ? clip(facts, identityMax) : "" };
 }
 
 function row(
@@ -99,18 +135,17 @@ function row(
   const qualifiers = clip((reading?.qualifiers ?? []).filter(Boolean).join("; "), QUALIFIERS_MAX);
   const reserved =
     head.length + (posture ? posture.length + 3 : 0) + (qualifiers ? qualifiers.length + 3 : 0);
-  let room = TOTAL_MAX - reserved;
-  const objectWords = reading?.object
-    ? clip(reading.object, Math.max(0, Math.min(OBJECT_MAX, room - 3)))
-    : "";
-  room -= objectWords ? objectWords.length + 3 : 0;
-  const identity = identityFacts.length
-    ? clip(identityFacts.join("; "), Math.max(0, Math.min(IDENTITY_MAX, room - 3)))
-    : "";
+  const { objectWords, chain, identity } = shareRoom(
+    TOTAL_MAX - reserved,
+    reading?.object ?? "",
+    base.delegation,
+    identityFacts.join("; "),
+  );
   const parts = [
     head,
     posture,
     objectWords.length > 8 ? objectWords : "",
+    chain,
     identity.length > 8 ? identity : "",
   ].filter(Boolean);
   const description = boundedTextTo(`${parts.join(" — ")}${qualifiers ? ` [${qualifiers}]` : ""}`, TOTAL_MAX);

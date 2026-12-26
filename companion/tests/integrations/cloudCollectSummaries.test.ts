@@ -13,6 +13,7 @@ import {
   pathSignIn,
   spraySignIn,
 } from "../helpers/entraPathRecords.js";
+import { twinAction, twinCredential, twinGrant, twinSignIn } from "../helpers/entraTwinRecords.js";
 
 // #2493 — a live Microsoft or GCP collection builds its whole-export summaries (Entra privilege
 // paths, mailbox chains, password spray, GCP service-account joins, GCP / Azure compute lifecycles)
@@ -100,6 +101,29 @@ describe("Entra privilege path over a live collection (#2493)", () => {
     expect(row.description).not.toContain("log not in this");
     expect(row.sourceScreenshots).toEqual(["evidence/cloud/cc-test-abc123/summary-m365"]);
     expect(row.canonical?.entra?.basis).toMatch(/^records of this collection only \(4 pages;/);
+  });
+});
+
+describe("Entra privilege path when a collection holds both audit logs (#4180)", () => {
+  const twins = [twinCredential(), twinGrant(), twinAction()];
+  const audits = {
+    "entra-audits": [twins.map((x) => x.entra)],
+    "unified-log": [twins.map((x) => x.unified)],
+  };
+
+  it.each<[string, Record<string, Row[][]>, string, string]>([
+    ["with sign-ins", { ...audits, "entra-signins": [[twinSignIn()]] }, "High", "all four stages in order"],
+    ["without sign-ins", audits, "Medium", "three of four stages"],
+  ])("%s: one row, each step once, no second credential", async (_name, sources, severity, stages) => {
+    const t = await tempCase();
+    const { cp } = await collect(t, sources);
+    expect(cp.status).toBe("complete");
+    const rows = await forensic(t, "Entra privilege path:");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].severity).toBe(severity);
+    expect(rows[0].description).toContain(stages);
+    expect(rows[0].description.split("credential added by")).toHaveLength(2);
+    expect(rows[0].description).not.toContain("other episode");
   });
 });
 

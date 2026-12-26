@@ -45,6 +45,20 @@ describe("App Gateway whole-file import (#3692)", () => {
   });
 });
 
+describe("App Gateway payloads that differ past the shown text (#4159)", () => {
+  it("are two rows after the full import, also in the same second", async () => {
+    const t = await tempCase();
+    const long = (last: string) =>
+      accessRow(1, {
+        RequestUri: "/page",
+        RequestQuery: `pad=${"a".repeat(400)}&id=1';ALTER TABLE users RENAME COLUMN a TO ${last};--`,
+      });
+    const second = { ...long("c"), TransactionId: "f".repeat(32) };
+    const state = await t.pipeline.importAppGateway("c1", jsonl([long("b"), second]), base(1));
+    expect(state.forensicTimeline.filter((e) => e.severity === "Medium")).toHaveLength(2);
+  });
+});
+
 describe("App Gateway streaming import (#3692)", () => {
   it("is a stream kind", () => {
     expect(isStreamKind("azureappgateway")).toBe(true);
@@ -68,5 +82,28 @@ describe("App Gateway streaming import (#3692)", () => {
     expect(high[0].description).toMatch(/\[waf: matched, not blocked: SQLi — answered 2xx\]/);
     const sup = await t.superTimelineStore.query("c1", { limit: 50 });
     expect(JSON.stringify(sup)).toMatch(/GET \/index\.aspx -> 200/);
+  });
+
+  it("one attacked page does not use up the detail rows of the client (#4159)", async () => {
+    const t = await tempCase();
+    const path = join(t.root, "agw.jsonl.gz");
+    const page = (n: number, query: string, uri = "/page") =>
+      accessRow(n, { RequestUri: uri, RequestQuery: query });
+    const union = (n: number) => `id=1' UNION SELECT c${n} FROM users--`;
+    const sent = [
+      ...Array.from({ length: 60 }, (_, i) => page(i, union(i))),
+      page(60, "id=1';ALTER TABLE users RENAME COLUMN a TO b;--"),
+      page(61, union(61), "/other"),
+    ];
+    await writeFile(path, gzipSync(Buffer.from(jsonl(sent))));
+    const { state } = await t.pipeline.importCloudFile("c1", "azureappgateway", path, {
+      ...base(1),
+      batchRecords: 20,
+    });
+    const medium = state.forensicTimeline.filter((e) => e.severity === "Medium");
+    expect(medium).toHaveLength(62);
+    expect(medium.some((e) => e.description.includes("ALTER TABLE users"))).toBe(true);
+    expect(medium.some((e) => e.description.includes("/other"))).toBe(true);
+    expect(medium.some((e) => e.description.includes("[aggregated:"))).toBe(false);
   });
 });

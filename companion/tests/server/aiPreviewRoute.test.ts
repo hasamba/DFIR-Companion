@@ -11,6 +11,7 @@ import { SynthMetaStore } from "../../src/analysis/synthMeta.js";
 import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { CustomEntitiesStore } from "../../src/analysis/anonEntities.js";
 import { AnonControlStore } from "../../src/analysis/anonControl.js";
+import { HostDuplicateDismissalStore } from "../../src/analysis/hostDuplicateDismissals.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
 import { AiControlStore } from "../../src/analysis/aiControl.js";
 import { AiCostStore } from "../../src/analysis/aiCost.js";
@@ -38,7 +39,13 @@ class Recording implements AIProvider {
 
 async function harness(
   withProvider = true,
-  opts: { emptyTimeline?: boolean; noState?: boolean; runStore?: boolean; outOfDate?: boolean } = {},
+  opts: {
+    emptyTimeline?: boolean;
+    noState?: boolean;
+    runStore?: boolean;
+    outOfDate?: boolean;
+    hostGate?: boolean;
+  } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "dfir-ai-preview-route-"));
   const store = new CaseStore(root);
@@ -69,6 +76,7 @@ async function harness(
   const analysisRunStore = opts.runStore ? new AnalysisRunStore(store, { appVersion: "0.0.0" }) : undefined;
   const pipeline = new AnalysisPipeline({
     ...(analysisRunStore ? { analysisRunStore } : {}),
+    ...(opts.hostGate ? { hostDuplicateDismissalStore: new HostDuplicateDismissalStore(store) } : {}),
     provider: withProvider ? provider : undefined,
     synthesisProvider: withProvider ? provider : undefined,
     stateStore,
@@ -117,6 +125,16 @@ describe("POST /cases/:id/ai-preview", () => {
     const res = await request(app).post("/cases/c1/ai-preview").send({ action: "deep-pass" });
     expect(res.status).toBe(200);
     expect(res.body.multiRequest).toMatch(/first batch/);
+  });
+
+  // #4189: the real press reads the host names first; that read opens the super-timeline's storage,
+  // which a preview may not do, so the preview skips the check and still shows the first batch.
+  it("deep pass shows its first batch when the super-timeline was never opened", async () => {
+    const { app, provider } = await harness(true, { hostGate: true });
+    const res = await request(app).post("/cases/c1/ai-preview").send({ action: "deep-pass" });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ action: "deep-pass", outcome: "captured" });
+    expect(provider.sent).toHaveLength(0);
   });
 
   // #3789: a second look with nothing to promote never asks the model, so the preview says so — it

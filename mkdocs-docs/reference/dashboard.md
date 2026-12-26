@@ -87,6 +87,8 @@ The top of the dashboard shows:
 
 If a synthesis you start with **Re-synthesize**, **Generate hypotheses** or a replay from the Analysis runs panel fails, the AI status shows *conclusions out of date* until a synthesis succeeds. A cancelled run, or a run held for a duplicate-host decision, does not change it.
 
+When two spellings of one host (a short name and a full name) wait for a decision in **Duplicate Hosts**, **Re-synthesize** stops at once, before the backup, and the AI status gives the number of pairs that wait. Merge or dismiss each pair, then run again.
+
 A case that has events in its forensic timeline but has never finished a synthesis shows *evidence not yet synthesized — press Re-synthesize*, not *up to date*. This happens when the AI was off at import, or when the server stopped before the automatic synthesis began. While an automatic synthesis waits to start, the AI status shows *synthesis scheduled*. If the server stops before that synthesis runs, on a case that was synthesized before, the AI status shows *conclusions out of date — press Re-synthesize* after the restart. It does not show *up to date*. The same happens if you cancel an automatic synthesis that new evidence started.
 
 ---
@@ -140,6 +142,7 @@ Your primary conclusions. Each finding has:
 - **MITRE techniques** — linked to attack.mitre.org
 - **Supporting events** — click to jump to each event in the timeline
 - **Supporting IOCs** — the indicators that back this finding
+- **Commands in this finding** — the different commands of the events the finding cites, oldest first: the first 12, then `N more`. A long command is shortened to its start and end; the event's details hold all of it. When some cited events are not loaded (a large case, or an active search), the line says so. The Markdown and interactive reports carry the same list
 - **Confidence badges** — a finding also shows why it should (or shouldn't) be trusted: **KEV** if independently corroborated by a CISA-KEV actively-exploited CVE, **tool-confirmed** if a tool graded the underlying detection itself, or **unconfirmed lead** if it's supported only by raw Info telemetry with no verdict or threat-intel hit. These are confidence-lowering signals only — never a boost.
 - **Possible rabbit hole** — findings disconnected from the case's main corroborated evidence graph (a planted red herring, an unrelated benign event) are demoted and badged instead of ranking alongside real leads.
 - **Stale — re-synthesis queued** — marking a finding/IOC/event false positive immediately re-evaluates every key question, next step, and hypothesis that depended on it, badging the affected items instead of waiting for the next synthesis run. The mark also takes the event out of the Now panel's attack-chain story and out of Scope & Clearance: a host whose only High/Critical event or finding link was marked no longer shows as Suspected or Confirmed, and links to a finding marked false positive no longer confirm a host.
@@ -170,6 +173,16 @@ Both are lenses, not gates: nothing is deleted, a pinned finding stays in the �
 hidden from the list below, and each is a per-case choice remembered like the confidence floor.
 Whenever a filter — either of these included — is actually hiding something, the panel header switches
 from a plain count to **(N of M findings)**, so a hidden finding is never silently absent.
+
+**How auto-flagged rows are grouped.** Rows share one auto-flagged finding when they are on the same
+host, by the same account, with no quiet stretch longer than 30 minutes, and have the same wording or the
+same specific ATT&CK technique. So one credential dump that left nine different rows is one finding. Its
+title gives the technique, host, account and start time, and its description lists the different actions,
+accounts, targets and outcomes. Rows of two named accounts never share a new finding. The same act on another
+host, or hours later, is a separate finding. Rows with neither a host nor an account are grouped by
+wording only. Findings already in a case keep their rows, ID and title, except that an open one that
+mixed accounts is split. A dismissal covers its own rows and repeats of the same wording in the same
+episode. The same wording hours later, a new wording, or a Critical row opens a new finding.
 
 **Cited AI answers** — supporting events/findings referenced by a finding, a Watson answer, Explain Event,
 or an AI-suggested hunt appear as numbered, clickable citations — click a citation number to jump
@@ -415,6 +428,8 @@ A section (and toolbar button) between **Findings** and the **Forensic Timeline*
 
 A free pre-flight preview reports the events/rows/batches/tokens each severity floor would cost **on this case** before anything is spent. **Run** shows live batch progress with **Cancel**; **Re-synthesize**/**2nd opinion** are locked meanwhile, since a deep pass ends in its own synthesis call. The result card (**What did my last deep pass do?**) names the floor, events, batches and observations, flags **partial coverage** in red if any batch failed, survives a page reload, and says when a later synthesis has replaced its conclusions; refusals (over the batch ceiling, or a closed/archived case) render as guidance naming a floor that would fit.
 
+If a pair in **Duplicate Hosts** waits for a decision, **Run** stops before the first batch and says how many pairs wait, so no AI call is paid for. A pair that arrives from an import while the pass runs still holds its final synthesis.
+
 The preview also gives a verdict from what the **last synthesis** read. **Deep pass will not help** — synthesis already read every graded event, so a deep pass would read the same events or fewer; **Run** stays off unless you tick **Run anyway** (a legitimate re-read after changing the model). **Deep pass: benefit unknown** — the timeline changed since that synthesis; run synthesis again first. **Deep pass will help** — the size limit cut events from the synthesis prompt, and the panel names how many a deep pass at Low+ would recover. Gated on the **synthesis** provider, not vision — see [Advanced → Synthesis Grouping & Budget](advanced.md#synthesis-grouping--budget) and [Settings → AI](settings.md#ai) for the tunables (`DFIR_DEEP_PASS_MAX_BATCHES`, `DFIR_AI_OBSERVE_PROMPT_FILE`).
 
 ---
@@ -442,6 +457,8 @@ The dashboard loads the first 10,000 events of a large case. The heading then sh
 The Lead and Executive views show only High and above in the timeline. A decision-cockpit link can switch to one of them. When that floor hides rows, the heading names it, for example "10 of 23 events, 13 hidden by filters (Lead view: High+)". Switch to the Analyst view to see every severity.
 
 Each row shows a compact title line (timestamp, severity badge, description, source tool(s), asset, `NEW` badge if added in the last import); a **[details ▶]** toggle expands the full description, MITRE, related findings, decoded payloads, evidence link, and the raw tool message (shown only when it differs from the description) in one shared panel below the row. The evidence link opens the stored file; a source that is not stored as its own file, such as a member read straight out of an offline collection zip (`Collection-ws-01.zip:results/…`), shows as plain text instead.
+
+The panel also shows **Command**, the stored command line of a process row, when the row's own text does not hold it. This matters most when an endpoint product's record and a Windows 4688 record became one row: the row keeps the product's generic text, and the command says what was done. A web row of Medium or higher with an attack label shows **Decoded request**: the request with its URL encoding removed, at most 600 characters, start and end. Base64 and encoded PowerShell are not decoded there.
 
 **Evidence trail.** For a Windows logon or a Microsoft 365 / Azure event, the details panel also
 shows where the event came from, so a second examiner can find the source record without asking
@@ -803,7 +820,8 @@ an **attacker address** badge in the Forensic Timeline; hover over it to see the
   shows **+** when there may be more.
 
 - The address must be one the event stores: its source, its destination, or the address an Okta,
-  Defender hunting, Kubernetes audit, osquery or email event records. An event that stands for several
+  Defender hunting, Kubernetes audit, osquery or email event records, or the caller of an SSH or PAM sign-in
+  line from syslog, journald, the Azure `Syslog` table or a firewall log. An event that stands for several
   records is raised when any of them came from the address. An address that appears only in the description never counts.
   A sender's originating address from an email header can be forged, and the note says so.
 - A connection the attacker address tried to open and a firewall refused is not raised. A failed
@@ -818,7 +836,8 @@ an **attacker address** badge in the Forensic Timeline; hover over it to see the
   you have finished labelling.
 - If the grades cannot be updated, the label is still saved and the dashboard reports the error. To
   retry, choose another label and then the first one again; the next import also finishes the work.
-- Okta, Defender hunting, Kubernetes audit, osquery and email events imported by an older version do not store the address in a
+- Okta, Defender hunting, Kubernetes audit, osquery and email events, and syslog and journald sign-in lines,
+  imported by an older version do not store the address in a
   form the label can read. Import those files again to have them raised.
 
 **Trusted sources (ours / responder)** — labelling an IP, an AWS access key id (`AKIA…`/`ASIA…`)
@@ -1877,6 +1896,35 @@ Everything you have marked as a false positive or known-good. Shows findings, ev
 
 Marking an item asks for a **structured reason** (known-good tool / authorized test / detection misfire / duplicate / other) and offers ranked **"find similar items"** suggestions (shared MITRE technique, process, hash, asset, or IOCs) so the same recurring pattern can be dismissed in one pass — deterministic by default, or AI-assisted for less obvious matches. Marking a single IOC can also **one-click-promote** it to the global IOC whitelist so future imports auto-exclude it.
 
+**What a mark on a finding covers.** A finding that a rule wrote (an auto-flagged finding, for example)
+is hidden only by a mark with exactly its title. When another account, host or period has a rule finding
+with the same wording plus more text, that finding stays in view, in the panel and in the report. In an
+older case, a rule finding that was hidden only by part of its title comes back into view.
+
+Two rule findings can have exactly the same title: for example, scripts that two accounts ran on one
+server on two days. A mark covers only the finding you put it on, and the False Positives list shows
+that finding's id beside the title. The other finding stays in view, and the AI is told the host, the
+account and the time that the mark is about, and to assess the same wording elsewhere as usual. Three
+things follow from this:
+
+- If new evidence changes the marked finding (its id or its title), it comes back into view. Look at it
+  again, and mark it again if it is still a false positive.
+- A mark on a rule finding hides an AI finding only when the two titles are the same. A mark on a finding
+  that the AI wrote is matched more loosely: it also hides other AI findings when one title contains the
+  other.
+- A mark made before this version has no finding id. It still covers every rule finding with that title.
+  To narrow it, un-mark it and mark the finding again.
+
+A SID and a name count as one account when a row in the forensic timeline records both together. A person's
+process starts (by name) and scripts (by SID) can then be one finding, and a mark on it covers both. They stay
+two when no row links them, or when that computer records the name with another SID or another domain.
+
+The same script commands or C2 settings run by two accounts on one computer on one day are two findings,
+when the log records the account. A row that names no account joins the finding of the only account that
+ran the same script; with several accounts it gets its own finding. In the **similar items** list, a line
+under each finding shows its id, time, host and account, so you can tell two findings with one title
+apart before you tick them. If the finding's events are not loaded, the line shows the id and the day only.
+
 **Preview before the mark is saved.** When you press **Confirm**, a short preview shows what the mark
 will change before anything is saved:
 
@@ -1923,8 +1971,10 @@ inside the window. It reports these facts:
   its evidence stays under the short name as a host of its own. When the case also holds evidence
   under a full name, Duplicate Hosts lists the short name against each full name until you merge
   or dismiss the pair. With two or more pairs pending, the panel also shows **Different hosts —
-  all** and **Same host — merge all**; merge all skips every pair whose host name is in another
-  pair, such as that short name, and tells you how many pairs it left for you to decide.
+  all** and **Same host — merge all**. Merge all takes each short name that has exactly one full
+  name in the case, and the confirm box lists the pairs. It skips a short name with two or more
+  full names, also when you dismissed one of them. It never takes an address suggestion: decide
+  each of those on its own row. The panel tells you how many pairs it left for you, and why.
   The pairs that put analysis on hold show first, even while an import is still running. Until
   the network-identity matches are checked, the panel shows **Still checking for
   network-identity matches…** and keeps the two all-pair buttons out of view.
@@ -2104,7 +2154,8 @@ service install or a share access where the *exact* account acts is a use of the
 short name must match and the realm must be compatible on both sides (the DC's domain, from its
 FQDN, against the row's domain — `CORP` matches `corp.local`). A bare name is a *candidate* that
 advances nothing; a different realm is another account. The SID, when the row carries one, is
-shown.
+shown. A share access that Windows refused is still a use, because the account signed in and tried
+the share; its kind reads *share-access (refused)*.
 
 **Stages, per service account:** *ticket requested* → *account used after* (a use after the
 earliest RC4 request) → *first-seen-host use* (a use on a host the account was not seen on
@@ -2140,8 +2191,8 @@ by bit: `0x1` is *ReadData or ListDirectory* — the same bit for a file read an
 and the record cannot tell which. It becomes a **data read** only when the object is evidenced as
 a file at that time by the case's own file rows (a create / write, an MFT or listing row, with no
 delete between). Writes, deletes, metadata and attribute rights are read as what they are. A 4656
-is a *handle request*, never an access; a 5145 is a share object check; a Key object is not a
-document.
+is a *handle request*, never an access; a 5145 is a share object check, and it can be a denied one;
+a Key object is not a document.
 
 **Candidates, never established.** No object-access record carries a stable process or session
 id. The **process instance** is a candidate when exactly one process-start row on the host has
@@ -2215,8 +2266,8 @@ no bytes.
   databases are kept apart by the SRUM record id. For rclone, only the last cumulative `Transferred:`
   total of each run counts, and the summary does not say whether the run uploaded or downloaded.
 - **Staged archives and the upload that followed** — the pairing the
-  [exfiltration-correlation pass](advanced.md) made: the host's earliest archive staging, then an
-  upload in its window. This is a time association; it does not show that the archive was uploaded.
+  [exfiltration-correlation pass](advanced.md) made: an upload, and the host's earliest archive
+  staging in the window before it. This is a time association; it does not show that the archive was uploaded.
 - **Per host** — every host the case holds, with its bytes out or one of: *volume recorded with no
   destination*, *byte telemetry present; every destination it names is internal*, *volume unknown,
   its byte rows were imported before byte counting was added*, or **volume unknown, no byte telemetry

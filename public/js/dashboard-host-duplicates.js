@@ -20,6 +20,9 @@
   // shows only the first answer; `networkFailed` when the full list failed but the first answer stood.
   let networkLoading = false;
   let networkFailed = false;
+  // #4168: pairs dismissed here since `dismissed` was read. A dismiss answer carries only the pending
+  // list, and merge-all must still count the full name the analyst just ruled out.
+  let dismissedSinceLoad = [];
 
   // refreshAiState is published on window by public/js/dashboard-ai-status.js. This is a classic
   // script, so a bare-name call would resolve through the global scope at call time and throw a
@@ -65,46 +68,66 @@
     return `<details class="hd-dismissed"><summary>Previously dismissed (${dismissedList.length})</summary>${rows}</details>`;
   }
 
-  // #3341: a pair whose host name (either side, any case) appears in another pending pair is left
-  // out of merge-all. The merge store is keyed by the merged-away name, so merging `web` into two
-  // full names keeps only the last merge and folds one machine's evidence into the wrong host
-  // (#3141). Dismissing has no such risk — it changes no evidence and is undoable per pair.
-  function mergeAllPairs(list) {
-    const seen = new Map();
-    const key = (name) => String(name || "").toLowerCase();
-    for (const d of list)
-      for (const name of new Set([key(d.canonical), key(d.other)]))
-        seen.set(name, (seen.get(name) || 0) + 1);
-    return list.filter(
-      (d) => seen.get(key(d.canonical)) === 1 && seen.get(key(d.other)) === 1,
-    );
+  const isAddressPair = (d) => d.reason === "network-identity";
+  const nameKey = (name) => String(name || "").trim().toLowerCase();
+
+  // #4168: the pairs merge-all may take — a short name with exactly ONE full name in the case. The
+  // merge store is keyed by the merged-away name, so merging `web` into two full names keeps only the
+  // last merge and folds one machine's evidence into the wrong host (#3141). A full name the analyst
+  // already dismissed still counts: the short name was seen on two machines. An address suggestion is
+  // a weaker guess, so it is never taken and never blocks a name pair. Dismissing has no such risk —
+  // it changes no evidence and is undoable per pair.
+  function mergeAllPairs(list, dismissedList) {
+    const names = list.filter((d) => !isAddressPair(d));
+    const fullNames = new Map();
+    for (const d of [...names, ...(dismissedList || [])]) {
+      const short = nameKey(d.other);
+      fullNames.set(short, new Set([...(fullNames.get(short) || []), nameKey(d.canonical)]));
+    }
+    return names.filter((d) => fullNames.get(nameKey(d.other)).size === 1);
+  }
+
+  // Why merge-all leaves pairs behind, one sentence per reason, so an address suggestion is never
+  // said to share a name it does not share.
+  function bulkNotes(ambiguous, addresses) {
+    const notes = [];
+    if (ambiguous) {
+      const one = ambiguous === 1;
+      notes.push(
+        `${ambiguous} pair${one ? " is" : "s are"} left for you: the short name has more than one full ` +
+          `name in this case, so merge all skips ${one ? "it" : "them"}. Decide ${one ? "it" : "each one"} below.`,
+      );
+    }
+    if (addresses) {
+      const one = addresses === 1;
+      notes.push(
+        `${addresses} address suggestion${one ? " is" : "s are"} left for you: merge all never includes ` +
+          `${one ? "it" : "them"}. Decide ${one ? "it" : "each one"} below.`,
+      );
+    }
+    return notes.map((n) => `<div class="hd-bulk-note">${n}</div>`).join("");
   }
 
   // Same threshold as Second opinion's accept/reject all: two or more pairs.
-  // #3531: none while the list is partial — an unseen network pair changes which pairs merge-all may
-  // take, and dismiss-all promises every pending pair.
-  function bulkButtons(list, partial) {
-    if (partial || list.length < 2) return "";
-    const mergeable = mergeAllPairs(list).length;
-    const leftOut = list.length - mergeable;
+  // #3531: none while the list is partial — dismiss-all promises every pending pair, and the address
+  // suggestions are not in yet. `dismissedUnknown` (#4168): the dismissed list could not be read, so
+  // a short name's second full name may be missing — no merge-all.
+  function bulkButtons(list, dismissedList, opts) {
+    if (opts.networkLoading || opts.networkFailed || list.length < 2) return "";
+    const mergeable = mergeAllPairs(list, dismissedList).length;
+    const addresses = list.filter(isAddressPair).length;
     const mergeBtn =
-      mergeable >= 2
-        ? `<button data-hd-all="merge" title="Treat each pair as one host. Pairs that share a host name with another pair stay listed for you.">Same host — merge all (${mergeable})</button> `
+      mergeable >= 2 && !opts.dismissedUnknown
+        ? `<button data-hd-all="merge" title="Treat each pair as one host. Only short names with exactly one full name are merged; address suggestions never are.">Same host — merge all (${mergeable})</button> `
         : "";
     const dismissBtn = `<button data-hd-all="dismiss" title="Every pending pair is two different machines. You can undo each one under Previously dismissed.">Different hosts — all (${list.length})</button>`;
-    const one = leftOut === 1;
-    const note = leftOut
-      ? `<div class="hd-bulk-note">${leftOut} pair${one ? " is" : "s are"} left for you: ` +
-        `${one ? "its" : "each one's"} host name appears in more than one pair, so merge all skips ` +
-        `${one ? "it" : "them"}. Decide ${one ? "it" : "each one"} below.</div>`
-      : "";
-    return `<div class="so-bulk hd-bulk">${mergeBtn}${dismissBtn}</div>${note}`;
+    const notes = bulkNotes(list.length - addresses - mergeable, addresses);
+    return `<div class="so-bulk hd-bulk">${mergeBtn}${dismissBtn}</div>${notes}`;
   }
 
   // `opts` (#3531) is optional: { networkLoading, networkFailed } while the list holds only the
-  // blocking pairs. Without it the output is exactly what it always was.
+  // blocking pairs; { dismissedUnknown, dismissedSinceLoad } (#4168) feed the merge-all rule only.
   function renderHostDuplicates(list, dismissedList, opts) {
-    const partial = !!(opts && (opts.networkLoading || opts.networkFailed));
     if ((!list || !list.length) && (!dismissedList || !dismissedList.length))
       return "";
     if (!list) list = [];
@@ -150,7 +173,7 @@
         : "";
 
     return (
-      bulkButtons(list, partial) +
+      bulkButtons(list, [...(dismissedList || []), ...((opts && opts.dismissedSinceLoad) || [])], opts || {}) +
       blockingBlock +
       networkIdentityBlock +
       networkLoadingLine +
@@ -222,7 +245,12 @@
     const el = document.getElementById("hostDuplicatesBody");
     if (!el) return;
     el.innerHTML =
-      renderHostDuplicates(pending, dismissed, { networkLoading, networkFailed }) +
+      renderHostDuplicates(pending, dismissed, {
+        networkLoading,
+        networkFailed,
+        dismissedUnknown: loadFailed,
+        dismissedSinceLoad,
+      }) +
       (loadFailed ? loadFailureNotice() : networkFailed ? networkFailureNotice() : "");
     // One delegated listener, bound once: innerHTML is replaced on every repaint, so per-button
     // listeners would be lost each time.
@@ -270,6 +298,7 @@
     hdLoaded = false;
     pending = [];
     dismissed = [];
+    dismissedSinceLoad = [];
     loadFailed = false;
     networkLoading = false;
     networkFailed = false;
@@ -293,6 +322,7 @@
   // One paint of a load's answer. `nextDismissed` null means that read failed (#1284).
   function showLists(nextPending, nextDismissed, state) {
     dismissed = nextDismissed || [];
+    dismissedSinceLoad = [];
     pending = withoutDismissed(nextPending, dismissed);
     networkLoading = !!state.networkLoading;
     networkFailed = !!state.networkFailed;
@@ -348,6 +378,7 @@
         hdLoaded = false;
         pending = [];
         dismissed = [];
+        dismissedSinceLoad = [];
         loadFailed = false;
         networkLoading = false;
         networkFailed = false;
@@ -424,6 +455,7 @@
       const d = await r.json();
       if (!live()) return; // the analyst switched case, or cancelled and reopened it, meanwhile
       acceptActionAnswer();
+      if (action === "dismiss") dismissedSinceLoad = [...dismissedSinceLoad, { canonical, other }];
       pending = d.pending || [];
       paint();
       // Resolving the last pair lifts the gate and the server kicks the held run — but that kick
@@ -443,6 +475,7 @@
   async function resolveAll(caseId, action, pairs) {
     const live = hdActionLive(caseId);
     let last = null;
+    let done = [];
     for (const p of pairs) {
       try {
         const r = await fetch(
@@ -455,6 +488,7 @@
         );
         if (!r.ok) break;
         last = await r.json();
+        done = [...done, p];
       } catch {
         break;
       }
@@ -462,16 +496,31 @@
     }
     if (!last || !live()) return;
     acceptActionAnswer();
+    if (action === "dismiss") dismissedSinceLoad = [...dismissedSinceLoad, ...done];
     pending = last.pending || [];
     paint();
     kickAiState(caseId);
   }
 
+  // #4168: the analyst sees what one press merges. Capped, or a long list pushes the dialog's own
+  // buttons off the screen.
+  const CONFIRM_MAX_PAIRS = 30;
+  function mergeAllQuestion(pairs) {
+    const more = pairs.length - CONFIRM_MAX_PAIRS;
+    return [
+      `Treat each of these ${pairs.length} pairs as one host?`,
+      "",
+      ...pairs.slice(0, CONFIRM_MAX_PAIRS).map((p) => `${p.other} -> ${p.canonical}`),
+      ...(more > 0 ? [`and ${more} more, listed in the panel`] : []),
+    ].join("\n");
+  }
+
   function onBulkClick(caseId, which) {
     if (which === "merge") {
-      const pairs = mergeAllPairs(pending);
+      if (loadFailed) return;
+      const pairs = mergeAllPairs(pending, [...dismissed, ...dismissedSinceLoad]);
       if (pairs.length < 2) return;
-      if (!confirm(`Treat each of these ${pairs.length} pairs as one host?`)) return;
+      if (!confirm(mergeAllQuestion(pairs))) return;
       void resolveAll(caseId, "merge", pairs);
       return;
     }
@@ -499,6 +548,7 @@
       if (!live()) return;
       acceptActionAnswer();
       dismissed = d.dismissed || [];
+      dismissedSinceLoad = [];
       pending = d.pending || [];
       paint();
       // /cases/:id/ai-state live-derives its "blocked" readout from loadPendingHostDuplicates on

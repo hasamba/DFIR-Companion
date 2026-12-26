@@ -15,7 +15,7 @@ import { loadDashboardModule } from "../helpers/dashboardModule.js";
 interface FpApi {
   loadFalsePositives(caseId: string): void;
   commitFalsePositives(caseId: string, markers: unknown): void;
-  fpFindingTitleSet(): Set<string>;
+  fpFindingMarks(): Array<{ ref: string; findingId?: string }>;
   fpEventIdSet(): Set<string>;
   fpMarkers: unknown[];
   /** The page-level active-case identity dashboard-case-connect.js sets before the loaders run. */
@@ -90,7 +90,7 @@ describe("false-positive markers — case ownership (#937)", () => {
     pending[0].resolve(markersFor("case-a"));
     await drain();
 
-    expect([...p.fpFindingTitleSet()]).toEqual(["case-b finding title"]);
+    expect(p.fpFindingMarks().map((m) => m.ref)).toEqual(["case-b finding title"]);
     expect([...p.fpEventIdSet()]).toEqual(["case-b-event-1"]);
   });
 
@@ -100,12 +100,12 @@ describe("false-positive markers — case ownership (#937)", () => {
     switchTo(p, "case-a");
     pending[0].resolve(markersFor("case-a"));
     await drain();
-    expect(p.fpFindingTitleSet().size).toBe(1);
+    expect(p.fpFindingMarks().length).toBe(1);
 
     switchTo(p, "case-b");
     // Nothing has answered for B yet; A's markers must already be gone. Between here and B's
     // response the page renders B's state, and it must render it unfiltered rather than through A.
-    expect(p.fpFindingTitleSet().size).toBe(0);
+    expect(p.fpFindingMarks().length).toBe(0);
     expect(p.fpEventIdSet().size).toBe(0);
   });
 
@@ -117,7 +117,7 @@ describe("false-positive markers — case ownership (#937)", () => {
     await drain();
 
     p.loadFalsePositives("case-a"); // false_positive_changed → reload for the SAME case
-    expect(p.fpFindingTitleSet().size).toBe(1); // still A's until the refresh lands
+    expect(p.fpFindingMarks().length).toBe(1); // still A's until the refresh lands
   });
 
   it("on a same-case refresh the latest response wins, even when the earlier one lands last", async () => {
@@ -136,7 +136,7 @@ describe("false-positive markers — case ownership (#937)", () => {
     });
     await drain();
 
-    expect([...p.fpFindingTitleSet()]).toEqual(["newer"]);
+    expect(p.fpFindingMarks().map((m) => m.ref)).toEqual(["newer"]);
   });
 
   it("a failed load for a new case leaves it unfiltered rather than filtered through the old case", async () => {
@@ -150,7 +150,7 @@ describe("false-positive markers — case ownership (#937)", () => {
     pending[1].reject(new Error("companion restarting"));
     await drain();
 
-    expect(p.fpFindingTitleSet().size).toBe(0);
+    expect(p.fpFindingMarks().length).toBe(0);
   });
 });
 
@@ -175,7 +175,7 @@ describe("false-positive markers — the active case owns every commit", () => {
     pending[1].resolve(markersFor("case-b"));
     await drain();
 
-    expect([...p.fpFindingTitleSet()]).toEqual(["case-b finding title"]);
+    expect(p.fpFindingMarks().map((m) => m.ref)).toEqual(["case-b finding title"]);
   });
 
   it("commitFalsePositives installs markers for the active case only", async () => {
@@ -187,11 +187,11 @@ describe("false-positive markers — the active case owns every commit", () => {
 
     // A mark/un-mark/NSRL/whitelist response for case A, landing after the switch to B.
     p.commitFalsePositives("case-a", await markersFor("case-a").json());
-    expect([...p.fpFindingTitleSet()]).toEqual(["case-b finding title"]);
+    expect(p.fpFindingMarks().map((m) => m.ref)).toEqual(["case-b finding title"]);
 
     // The same call for the active case is applied.
     p.commitFalsePositives("case-b", [{ id: "x", kind: "finding", ref: "b-updated", markedAt: "" }]);
-    expect([...p.fpFindingTitleSet()]).toEqual(["b-updated"]);
+    expect(p.fpFindingMarks().map((m) => m.ref)).toEqual(["b-updated"]);
   });
 
   it("every marker writer outside the loader commits through the case-aware path", async () => {

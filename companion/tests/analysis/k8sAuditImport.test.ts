@@ -125,6 +125,78 @@ describe("parseK8sAudit — verdict-derived severity", () => {
   });
 });
 
+// #4149: one request from two machines is two rows; a request from very many machines is one row that
+// names none of them.
+describe("parseK8sAudit — rows from different callers", () => {
+  const at = (minute: number) =>
+    new Date(Date.UTC(2026, 2, 1, 15, minute)).toISOString().replace("Z", "000Z");
+  const list = (ip: string, minute: number, over: object = {}) =>
+    event({
+      verb: "list",
+      objectRef: { resource: "secrets", namespace: "shop" },
+      sourceIPs: [ip],
+      requestReceivedTimestamp: at(minute),
+      ...over,
+    });
+  const callers = (n: number) => Array.from({ length: n }, (_, i) => list(`192.0.2.${i + 1}`, i));
+
+  it("keeps two requests that differ only in caller address as two rows, each with its own time", () => {
+    const r = parseK8sAudit(ndjson(list("192.0.2.1", 0), list("203.0.113.9", 10), list("203.0.113.9", 348)));
+    expect(r.events).toHaveLength(2);
+    const [attacker, owner] = r.events; // the noisier row first
+    expect(attacker).toMatchObject({
+      count: 2,
+      timestamp: "2026-03-01T15:10:00.000Z",
+      endTimestamp: "2026-03-01T20:48:00.000Z",
+    });
+    expect(attacker.description).toContain("from 203.0.113.9");
+    expect(owner.timestamp).toBe("2026-03-01T15:00:00.000Z");
+    expect(owner.count).toBeUndefined();
+    expect(owner.description).toContain("from 192.0.2.1");
+  });
+
+  it("gives exactly 10 callers a row each", () => {
+    expect(parseK8sAudit(ndjson(...callers(10))).events).toHaveLength(10);
+  });
+
+  it("joins more than 10 callers into one row that counts them and names none", () => {
+    const denied = { responseStatus: { code: 403, reason: "Forbidden" } };
+    const r = parseK8sAudit(ndjson(...callers(12), list("192.0.2.1", 90), list("192.0.2.1", 95, denied)));
+    expect(r.events).toHaveLength(2); // the denied request is another request, with one caller
+    const [row, other] = r.events;
+    expect(row).toMatchObject({
+      count: 13,
+      timestamp: "2026-03-01T15:00:00.000Z",
+      endTimestamp: "2026-03-01T16:30:00.000Z",
+    });
+    expect(row.description).toContain("from 12 different addresses");
+    expect(row.description).not.toContain("192.0.2.");
+    expect(row.labelAddresses).toHaveLength(12);
+    expect(other.description).toContain("from 192.0.2.1 [403 Forbidden]");
+  });
+
+  it("names every caller when rows are not joined at all", () => {
+    const r = parseK8sAudit(ndjson(...callers(12)), { aggregate: false });
+    expect(r.events).toHaveLength(12);
+    for (const e of r.events) expect(e.description).toMatch(/from 192\.0\.2\.\d+$/);
+  });
+
+  it("splits callers of an object with a very long name", () => {
+    const long = { objectRef: { resource: "secrets", namespace: "n".repeat(63), name: "s".repeat(253) } };
+    const user = { user: { username: "u".repeat(120) } };
+    const r = parseK8sAudit(
+      ndjson(list("192.0.2.1", 0, { ...long, ...user }), list("192.0.2.2", 1, { ...long, ...user })),
+    );
+    expect(r.events).toHaveLength(2);
+  });
+
+  it("still folds requests with no recorded address", () => {
+    const none = { sourceIPs: undefined };
+    const r = parseK8sAudit(ndjson(list("", 0, none), list("", 1, none), list("192.0.2.1", 2)));
+    expect(r.events.map((e) => e.count ?? 1)).toEqual([2, 1]);
+  });
+});
+
 describe("detectImportKind — routes k8s audit logs", () => {
   it("detects an audit.k8s.io event (NDJSON) as k8s", () => {
     expect(detectImportKind("audit.log", ndjson(event({})))).toBe("k8s");

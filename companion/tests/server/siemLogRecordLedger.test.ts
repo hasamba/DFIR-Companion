@@ -11,6 +11,7 @@ import {
   wazuhApiExport,
   wazuhExport,
 } from "../helpers/siemLogFixtures.js";
+import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 // #3361 part B2: Wazuh, Security Onion, journald, auditd, Hayabusa and Chainsaw go through the case's
 // record ledger. An overlapping export B adds only its new records, so the grouped count is the union
@@ -149,5 +150,227 @@ describe("journald: undo (#3361)", () => {
     const again = await importLog(h, journaldExport(10, 30), "b2-journal.json");
     expect(again).toContain("10 duplicate record(s) skipped");
     expect(await forensicCountOf(h, "journald")).toBe(afterUndo + 10);
+  });
+});
+
+// #4196: two Chainsaw rules on one process start, and another tool's record of the same start. The
+// Falcon text is the one shown at equal grade, so the rule names must be on the row as notes.
+describe("Chainsaw: every rule name of one process stays in the timeline (#4196)", () => {
+  const COMMAND = "powershell.exe -nop -enc SQBFAFgAIAAoAE4AZQB3AA==";
+  const IMAGE = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+  const START = "2026-03-01T11:30:00.000Z";
+  const SYSMON = "Microsoft-Windows-Sysmon/Operational";
+  const data = { Image: IMAGE, CommandLine: COMMAND, ProcessId: 4321 };
+  const twoRules = JSON.stringify(
+    ["Invented Rule One", "Invented Rule Two"].map((name) => ({
+      group: "Sigma",
+      kind: "individual",
+      name,
+      level: "medium",
+      timestamp: START,
+      document: {
+        kind: "evtx",
+        data: {
+          Event: {
+            System: {
+              EventID: 1,
+              EventRecordID: 9100,
+              Channel: SYSMON,
+              Computer: "WS01",
+              TimeCreated: { "#attributes": { SystemTime: START } },
+            },
+            EventData: data,
+          },
+        },
+      },
+    })),
+  );
+  // The rows of a CQL table() that does not select ImageFileName.
+  const falcon = JSON.stringify({
+    "#event_simpleName": "ProcessRollup2",
+    aid: "0123456789abcdef0123456789abcdef",
+    ComputerName: "WS01",
+    ContextTimeStamp: String(Date.parse(START) / 1000),
+    CommandLine: COMMAND,
+    RawProcessId: "4321",
+  });
+  const sysmon = JSON.stringify([
+    {
+      event_id: 1,
+      log_name: SYSMON,
+      computer_name: "WS01",
+      "@timestamp": START,
+      event_data: data,
+    },
+  ]);
+  const processRows = async (h: LogLedgerApp) =>
+    (await h.stateStore.load("c1")).forensicTimeline.filter((e) => e.pid === 4321);
+  const named = (rows: ForensicEvent[], name: string) =>
+    rows.reduce((n, e) => n + e.description.split(name).length - 1, 0);
+
+  it("after a CrowdStrike import and then an unrelated one", async () => {
+    const h = await logLedgerApp();
+    await importLog(h, twoRules, "chainsaw-hunt.json");
+    await importLog(h, falcon, "falcon.ndjson");
+    await importLog(h, journaldExport(0, 2), "journal.json");
+    const rows = await processRows(h);
+    expect(
+      rows.some((e) => e.sources?.includes("CrowdStrike Falcon") && e.sources.includes("Chainsaw")),
+    ).toBe(true);
+    expect(rows.some((e) => e.description.startsWith("CrowdStrike Falcon: "))).toBe(true);
+    expect(named(rows, "Invented Rule One")).toBe(1);
+    expect(named(rows, "Invented Rule Two")).toBe(1);
+  });
+
+  it("beside a Sysmon row they stay two rows, with no note", async () => {
+    const h = await logLedgerApp();
+    await importLog(h, twoRules, "chainsaw-hunt.json");
+    await importLog(h, sysmon, "sysmon.json");
+    const rows = await processRows(h);
+    expect(rows).toHaveLength(2);
+    expect(named(rows, "Invented Rule One")).toBe(1);
+    expect(named(rows, "Invented Rule Two")).toBe(1);
+    expect(named(rows, "also matched rule")).toBe(0);
+  });
+});
+
+// #4248: a Falcon process record names its program on a disk volume (`\Device\HarddiskVolumeN\…`),
+// Sysmon and Chainsaw with a drive letter. One process start is one row with both tools.
+describe("CrowdStrike Falcon with a device path joins the other tools' process rows (#4248)", () => {
+  const REST = "Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+  const IMAGE = `C:\\${REST}`;
+  const COMMAND = "powershell.exe -nop -enc SQBFAFgAIAAoAE4AZQB3AA==";
+  const SYSMON = "Microsoft-Windows-Sysmon/Operational";
+  const FIRST = "2026-03-01T11:30:00.000Z";
+  const SECOND = "2026-03-01T11:30:10.000Z";
+  type Launch = { time: string; pid: number; volume?: number; command?: string };
+  const ONE: Launch[] = [{ time: FIRST, pid: 4321 }];
+  const TWO: Launch[] = [...ONE, { time: SECOND, pid: 5432 }];
+  const falcon = (launches: Launch[]) =>
+    launches
+      .map(({ time, pid, volume = 3, command = COMMAND }) =>
+        JSON.stringify({
+          "#event_simpleName": "ProcessRollup2",
+          aid: "0123456789abcdef0123456789abcdef",
+          ComputerName: "WS01",
+          ContextTimeStamp: String(Date.parse(time) / 1000),
+          ImageFileName: `\\Device\\HarddiskVolume${volume}\\${REST}`,
+          CommandLine: command,
+          RawProcessId: String(pid),
+          TargetProcessId: String(pid * 1000),
+        }),
+      )
+      .join("\n");
+  const eventData = ({ pid, command = COMMAND }: Launch) => ({
+    Image: IMAGE,
+    CommandLine: command,
+    ProcessId: pid,
+  });
+  const sysmon = (launches: Launch[]) =>
+    JSON.stringify(
+      launches.map((launch) => ({
+        event_id: 1,
+        log_name: SYSMON,
+        computer_name: "WS01",
+        "@timestamp": launch.time,
+        event_data: eventData(launch),
+      })),
+    );
+  const chainsaw = (launches: Launch[]) =>
+    JSON.stringify(
+      launches.map((launch) => ({
+        group: "Sigma",
+        kind: "individual",
+        name: "Invented Rule One",
+        level: "medium",
+        timestamp: launch.time,
+        document: {
+          kind: "evtx",
+          data: {
+            Event: {
+              System: {
+                EventID: 1,
+                EventRecordID: 9000 + launch.pid,
+                Channel: SYSMON,
+                Computer: "WS01",
+                TimeCreated: { "#attributes": { SystemTime: launch.time } },
+              },
+              EventData: eventData(launch),
+            },
+          },
+        },
+      })),
+    );
+  const processRows = async (h: LogLedgerApp) =>
+    (await h.stateStore.load("c1")).forensicTimeline.filter((e) => e.pid !== undefined);
+
+  const OTHERS = [
+    { tool: "Sysmon", file: "sysmon.json", build: sysmon },
+    { tool: "Chainsaw", file: "chainsaw-hunt.json", build: chainsaw },
+  ];
+
+  describe.each(OTHERS)("$tool", ({ file, build }) => {
+    it.each([true, false])("one start is one row with the drive letter (Falcon last: %s)", async (last) => {
+      const h = await logLedgerApp();
+      if (!last) await importLog(h, falcon(ONE), "falcon.ndjson");
+      await importLog(h, build(ONE), file);
+      if (last) await importLog(h, falcon(ONE), "falcon.ndjson");
+      const rows = await processRows(h);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].sources).toContain("CrowdStrike Falcon");
+      expect(rows[0].sources?.length).toBe(2);
+      expect(rows[0].path).toBe(IMAGE);
+    });
+
+    it("the same command started twice, 10 s apart, stays two rows", async () => {
+      const h = await logLedgerApp();
+      await importLog(h, build(TWO), file);
+      await importLog(h, falcon(TWO), "falcon.ndjson");
+      const rows = await processRows(h);
+      expect(rows.map((e) => e.pid).sort()).toEqual([4321, 5432]);
+      expect(rows.every((e) => e.sources?.length === 2)).toBe(true);
+    });
+
+    // The joined row shows the drive letter, so it carries the volume number for a later merge.
+    it.each([true, false])("a start on another volume stays its own row (Falcon last: %s)", async (last) => {
+      const h = await logLedgerApp();
+      const twoVolumes = falcon([...ONE, { time: SECOND, pid: 5432, volume: 5 }]);
+      if (!last) await importLog(h, twoVolumes, "falcon.ndjson");
+      await importLog(h, build(ONE), file);
+      if (last) await importLog(h, twoVolumes, "falcon.ndjson");
+      await importLog(h, journaldExport(0, 2), "a-journal.json");
+      await importLog(h, journaldExport(2, 4), "b-journal.json");
+      const rows = await processRows(h);
+      expect(rows.map((e) => e.pid).sort()).toEqual([4321, 5432]);
+    });
+
+    // The joined row is stored between the two Falcon files, so the volume number must be stored with it.
+    // A plain command: the other tool's row is then the shown one, and carries no Falcon import group.
+    it.each(["tool, Falcon", "Falcon, tool"])(
+      "a start on another volume in a LATER Falcon file stays its own row, as in one file (%s first)",
+      async (order) => {
+        const plain = "powershell.exe -File invented.ps1";
+        const first: Launch = { ...ONE[0], command: plain };
+        const other: Launch = { time: SECOND, pid: 5432, volume: 5, command: plain };
+        const run = async (falconFiles: Launch[][]) => {
+          const h = await logLedgerApp();
+          const [head, ...later] = falconFiles.map((launches, i) => ({
+            text: falcon(launches),
+            name: `falcon-${i}.ndjson`,
+          }));
+          const tool = { text: build([first]), name: file };
+          const steps = order === "tool, Falcon" ? [tool, head, ...later] : [head, tool, ...later];
+          for (const s of steps) await importLog(h, s.text, s.name);
+          return (await processRows(h)).map((e) => ({
+            pid: e.pid,
+            path: e.path,
+            sources: [...(e.sources ?? [])].sort(),
+          }));
+        };
+        const staged = await run([[first], [other]]);
+        expect(staged.map((r) => r.pid)).toEqual([4321, 5432]);
+        expect(staged).toEqual(await run([[first, other]]));
+      },
+    );
   });
 });

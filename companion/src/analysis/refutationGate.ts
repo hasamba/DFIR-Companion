@@ -1,6 +1,8 @@
 import type { ForensicEvent } from "./stateTypes.js";
 import type { HypothesisSeed, ResolvedSubjectScope } from "./hypothesis.js";
 import { resolveHost, type HostAliasIndex } from "./hostAlias.js";
+import { PSTRANSCRIPT_SOURCE } from "./collectionTimeRows.js";
+import { NUCLEI_SOURCE } from "./vendorGrade.js";
 
 // The refutation gate — you cannot disprove what you never looked for.
 //
@@ -93,8 +95,9 @@ export const EVIDENCE_CLASS_SOURCES: Record<EvidenceClass, readonly string[]> = 
   // silence, not the file system's.
   "file-activity": [
     "mft",
+    // The NTFS change journal is matched by "usn" and "ntfs". The bare word "journal" is not here: it
+    // also matched the Linux system log (journald, Linux.Forensics.Journal), which lists no files.
     "usn",
-    "journal",
     "ntfs",
     "filescan",
     "filefinder",
@@ -229,11 +232,27 @@ export function collectedEvidenceClasses(events: readonly ForensicEvent[]): Set<
   return found;
 }
 
+// Importers whose `artifactName` is not a kind of evidence (#4202): a transcript's is its file name,
+// which holds the computer name, and a Nuclei row's is the name of the scan template that hit.
+const NAME_IS_NOT_EVIDENCE: ReadonlySet<string> = new Set([PSTRANSCRIPT_SOURCE, NUCLEI_SOURCE]);
+
+// The companion's own one-host collection, "Collect <artifact> on <host>" as an artifact name: the
+// part from "_on_" up to the source name is the computer (and time window), not the artifact.
+const ONE_HOST_COLLECTION_RE = /^(Custom\.Collect\.Companion\.Collect_[^/]*?)_on_[^/]*/;
+
+// The names of a row that can say which evidence it is. ANY such label drops the artifact name: a
+// merged row keeps one row's name and every row's label, so the name cannot be attributed.
+function evidenceNames(e: ForensicEvent): string[] {
+  const sources = e.sources ?? [];
+  if (!e.artifactName || sources.some((s) => NAME_IS_NOT_EVIDENCE.has(s))) return [...sources];
+  return [...sources, e.artifactName.replace(ONE_HOST_COLLECTION_RE, "$1")];
+}
+
 /** The classes one row's source names, whether or not its read was complete. */
 export function eventEvidenceClasses(e: ForensicEvent): Set<EvidenceClass> {
   const found = new Set<EvidenceClass>();
   const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
-  for (const raw of [...(e.sources ?? []), e.artifactName ?? ""]) {
+  for (const raw of evidenceNames(e)) {
     if (!raw) continue;
     const s = norm(raw);
     // Neither a DETECTION feed nor a point-in-time SNAPSHOT is coverage.

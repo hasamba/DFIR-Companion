@@ -313,6 +313,8 @@
     }
     DfirState.setLastFt(ft);
     const ftIds = new Set(ft.map((e) => e.id)); // session-command notes show only for visible rows (#1594)
+    const ftById = new Map(ft.map((e) => [e.id, e])); // a finding's own commands (#4153)
+    const loadedIds = new Set((rawState.forensicTimeline || []).map((e) => e.id));
     renderTimelineEvents(ft);
     renderKillChain(ft);
     toggleMemNextSteps(ft); // show the Memory Next Steps panel only when Volatility/Rekall evidence exists (#101)
@@ -341,10 +343,10 @@
       : "";
     // Drop findings just confirmed false-positive immediately, client-side — don't wait for the
     // background AI re-synthesis (which can take many seconds) to actually remove them from state.
-    const fpFindingTitles = fpFindingTitleSet();
-    const notFp = fpFindingTitles.size
+    const fpMarks = fpFindingMarks();
+    const notFp = fpMarks.length
       ? (state.findings || []).filter(
-          (f) => !isFindingFalsePositive(f.title, fpFindingTitles),
+          (f) => !isFindingFalsePositive(f.title, fpMarks, f.id),
         )
       : state.findings || [];
     // Rabbit-hole grouping (investigation-guidance #13): leads (connected/undetermined) first, then
@@ -509,13 +511,14 @@
               `<span class="finding-title"><strong>${esc(f.title)}</strong>${auto}${relChip}${watsonMarkHtml("finding", f.id, f) || ""}</span>` +
               `<span class="finding-desc" title="${escAttr(f.description)}">${esc(f.description)}</span>` +
               identityRiskHtml(f) +
+              (typeof findingCommandsHtml === "function" ? findingCommandsHtml(citeIds, ftById, loadedIds) : "") +
               sessionCommandsLine(f, ftIds) +
               (tagPillsHtml
                 ? `<span class="finding-tagline">${tagPillsHtml}</span>`
                 : "") +
               `</span>` +
               `<span class="finding-conf-cell">${confMeter}</span>` +
-              `<span class="finding-actions-cell">${findingWorkflowControls(f.id)} ${findingOutcomeControls(f.id, f)} ${commentChip("finding", f.id)} ${tagAddBtn("finding", f.id)} ${pinBtn(f.id)} ${sigmaExportChip(f.id)} ${sigmaCompileChip(f.id)}${typeof containmentCheckChip === "function" ? " " + containmentCheckChip(f.id) : ""} ${ticketPushChips(f.id)} ${fpBtn("finding", f.title)}</span>` +
+              `<span class="finding-actions-cell">${findingWorkflowControls(f.id)} ${findingOutcomeControls(f.id, f)} ${commentChip("finding", f.id)} ${tagAddBtn("finding", f.id)} ${pinBtn(f.id)} ${sigmaExportChip(f.id)} ${sigmaCompileChip(f.id)}${typeof containmentCheckChip === "function" ? " " + containmentCheckChip(f.id) : ""} ${ticketPushChips(f.id)} ${fpBtn("finding", f.title, f.title, f.id)}</span>` +
               (typeof containmentCheckPanel === "function" ? containmentCheckPanel(f.id) : "") +
               (hasEvidence
                 ? `<div class="finding-evidence-body" id="fev-${escAttr(f.id)}">${evidenceBody}</div>`

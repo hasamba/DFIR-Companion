@@ -182,6 +182,119 @@ describe("one IIS request", () => {
     expect(e.description).toMatch(/^\[web-attack: /);
   });
 
+  it("gives a stacked command that changes the database structure a Medium row of its own (#4159)", () => {
+    const { events } = parse(
+      file(FULL_FIELDS, [
+        { "cs-uri-stem": "/page", "cs-uri-query": "id=1'%20OR%201=1--" },
+        { "cs-uri-stem": "/page", "cs-uri-query": "id=1';ALTER+TABLE+users+RENAME+COLUMN+a+TO+b;--" },
+      ]),
+    );
+    expect(events).toHaveLength(2);
+    const alter = events.find((e) => e.description.includes("ALTER"));
+    expect(alter?.severity).toBe("Medium");
+    expect(alter?.mitreTechniques).toContain("T1190");
+    expect(alter?.description).toMatch(/^\[web-attack: sqli\]/);
+  });
+
+  it("gives each dropped table its own Medium row (#4217)", () => {
+    const { events } = parse(
+      file(
+        FULL_FIELDS,
+        ["users", "orders"].map((t) => ({
+          "cs-uri-stem": "/page",
+          "cs-uri-query": `id=1;DROP+TABLE+${t}`,
+        })),
+      ),
+    );
+    expect(events).toHaveLength(2);
+    for (const table of ["users", "orders"]) {
+      const row = events.find((e) => e.description.includes(`";DROP TABLE ${table}"`));
+      expect(row?.severity).toBe("Medium");
+    }
+  });
+
+  it("gives each web-shell command on one page its own Medium row (#4232)", () => {
+    const { events } = parse(
+      file(
+        FULL_FIELDS,
+        ["whoami", "net+user"].map((c) => ({
+          "cs-uri-stem": "/up.aspx",
+          "cs-uri-query": `cmd=cmd+/c+${c}`,
+        })),
+      ),
+    );
+    expect(events).toHaveLength(2);
+    for (const command of ["whoami", "net user"]) {
+      const row = events.find((e) => e.description.includes(`"cmd /c ${command}"`));
+      expect(row?.severity).toBe("Medium");
+      expect(row?.mitreTechniques).toContain("T1190");
+    }
+  });
+
+  it("gives each folder a web-shell command lists its own Medium row (#4247)", () => {
+    const { events } = parse(
+      file(
+        FULL_FIELDS,
+        ["C:\\inetpub", "C:\\backup"].map((d) => ({
+          "cs-uri-stem": "/up.aspx",
+          "cs-uri-query": `cmd=cd+/d+${d}+%26%26+dir`,
+        })),
+      ),
+    );
+    expect(events).toHaveLength(2);
+    for (const folder of ["C:\\inetpub", "C:\\backup"]) {
+      const row = events.find((e) => e.description.includes(`"cd /d ${folder} && dir"`));
+      expect(row?.severity).toBe("Medium");
+      expect(row?.mitreTechniques).toContain("T1190");
+    }
+  });
+
+  it.each(["GET", "POST"])(
+    "gives each folder joined to a command with one & its own Medium row, sent by %s (#4257)",
+    (method) => {
+      const { events } = parse(
+        file(
+          FULL_FIELDS,
+          ["C:\\inetpub", "C:\\backup"].map((d) => ({
+            "cs-method": method,
+            "cs-uri-stem": "/up.aspx",
+            "cs-uri-query": `cmd=cd+/d+${d}+%26+dir`,
+          })),
+        ),
+      );
+      expect(events).toHaveLength(2);
+      for (const folder of ["C:\\inetpub", "C:\\backup"]) {
+        const row = events.find((e) => e.description.includes(`"cd /d ${folder} & dir"`));
+        expect(row?.severity).toBe("Medium");
+        expect(row?.mitreTechniques).toContain("T1190");
+      }
+    },
+  );
+
+  it.each([
+    ["POST", "Medium"],
+    ["GET", "High"],
+  ])("gives each Windows account added by %s its own %s row (#4247)", (method, severity) => {
+    const snapshot = createSigmaImportGrader(loadBundledSigmaRuleSet().set).snapshot();
+    const { events } = parse(
+      file(
+        FULL_FIELDS,
+        ["bob", "eve"].map((user) => ({
+          "cs-method": method,
+          "cs-uri-stem": "/up.aspx",
+          "cs-uri-query": `cmd=net+user+${user}+Zq7Zq7+/add`,
+        })),
+      ),
+      { sigma: snapshot },
+    );
+    expect(events).toHaveLength(2);
+    for (const user of ["bob", "eve"]) {
+      const row = events.find((e) => e.description.includes(`net user ${user} Zq7Zq7 /add`));
+      expect(row?.severity).toBe(severity);
+      expect(row?.mitreTechniques).toContain("T1190");
+    }
+  });
+
   it("keeps a path whose decoded name holds a question mark whole", () => {
     const e = one({ "cs-uri-stem": "/a?b.txt", "cs-uri-query": "x=1" });
     expect(e.canonical?.web?.target).toBe("/a%3Fb.txt?x=1");

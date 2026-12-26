@@ -12,6 +12,7 @@ import type { ReportMeta } from "./reportMeta.js";
 import { emptyReportMeta } from "./reportMeta.js";
 import { CSP_NONCE_PLACEHOLDER } from "../http/securityHeaders.js";
 import { escapeHtml } from "./escapeHtml.js";
+import { citedIdsOf, findingCommands } from "./findingCommands.js";
 import { escapeBidiControls } from "../analysis/bidiControl.js";
 import { detectionRulesHtml } from "./detectionRules.js";
 import { caseDomains, defangIndicators } from "./defang.js";
@@ -80,6 +81,8 @@ export interface FindingCard {
   status: FindingStatus;
   /** "Other commands in this session" (#1594), one defanged line each. */
   sessionCommands?: string[];
+  /** #4153: the commands of the rows the finding cites, one defanged line each. */
+  commands?: string[];
   /** #2682: Watson demoted or dismissed this synthesis finding (or a new run reopened it). */
   watsonNote?: string;
   /** #3227: who wrote the finding ("AI synthesis", "Rule-based", …); absent when the case cannot prove it. */
@@ -154,7 +157,12 @@ function toTimelineRow(e: ForensicEvent, domains: string[]): TimelineRow {
 
 // `relatedIocs` holds IOC IDS, not values (stateTypes.ts) — and this projection embeds no IOC
 // values at all, by design (see the header). So the prose fields are the whole exposure here.
-function toFindingCard(f: Finding, domains: string[], keptIds: ReadonlySet<string>): FindingCard {
+function toFindingCard(
+  f: Finding,
+  domains: string[],
+  keptIds: ReadonlySet<string>,
+  commands: readonly string[],
+): FindingCard {
   const notes = sessionCommandLines(f, domains, keptIds);
   const watsonNote = watsonReviewText(f); // #2682: rendered as a text node, never markup
   const origin = findingOriginLabel(f);
@@ -173,6 +181,7 @@ function toFindingCard(f: Finding, domains: string[], keptIds: ReadonlySet<strin
     identityRisk: f.identityRisk?.map((l) => defangIndicators(l, domains)),
     status: f.status,
     ...(notes.length ? { sessionCommands: notes } : {}),
+    ...(commands.length ? { commands: commands.map((c) => defangIndicators(c, domains)) } : {}),
     ...(origin ? { origin } : {}),
     ...(watsonNote ? { watsonNote: defangIndicators(watsonNote, domains) } : {}),
   };
@@ -191,6 +200,12 @@ function sessionCommandLines(f: Finding, domains: string[], keptIds: ReadonlySet
   // Plus the notes the synthesis itself capped (#1683).
   const more = shown.length - lines.length + Math.max(0, Math.floor(Number(f.sessionCommandsMore) || 0));
   return lines.length && more > 0 ? [...lines, `… and ${more} more in the case timeline`] : lines;
+}
+
+/** #4153: the finding's own commands, read only from the rows this report embeds. */
+function commandLines(citedIds: readonly string[], embedded: ReadonlyMap<string, ForensicEvent>): string[] {
+  const { shown, more } = findingCommands(citedIds, embedded);
+  return more ? [...shown, `… and ${more} more`] : shown;
 }
 
 function serializedBytes(value: unknown): number {
@@ -246,6 +261,8 @@ function buildData(
   const domains = caseDomains(state);
   const { rows, truncated } = selectTimeline(state.forensicTimeline, domains);
   const keptIds = new Set(rows.map((r) => r.id));
+  const embedded = new Map(state.forensicTimeline.filter((e) => keptIds.has(e.id)).map((e) => [e.id, e]));
+  const citedIds = citedIdsOf(state.forensicTimeline);
   return {
     caseId: state.caseId,
     caseName: caseMeta?.name ?? "",
@@ -254,7 +271,9 @@ function buildData(
     incidentId: reportMeta.incidentId,
     companyName: reportMeta.companyName,
     restrictions: reportMeta.restrictions,
-    findings: state.findings.map((f) => toFindingCard(f, domains, keptIds)),
+    findings: state.findings.map((f) =>
+      toFindingCard(f, domains, keptIds, commandLines(citedIds(f), embedded)),
+    ),
     timeline: rows,
     truncated,
     totalEvents: state.forensicTimeline.length,
@@ -431,6 +450,7 @@ const SCRIPT = `
         f.origin ? el("p", null, [el("b", { text: "Origin: " }), el("span", { text: f.origin })]) : null,
         f.watsonNote ? el("p", null, [el("b", { text: "Watson: " }), el("span", { text: f.watsonNote })]) : null,
         el("p", { text: f.description }),
+        f.commands && f.commands.length ? el("p", null, [el("b", { text: "Commands in this finding: " }), el("span", { text: f.commands.join(" | ") })]) : null,
         f.sessionCommands && f.sessionCommands.length ? el("p", null, [el("b", { text: "Other commands in this session: " }), el("span", { text: f.sessionCommands.join(" | ") })]) : null,
         f.confidenceReason ? el("p", null, [el("b", { text: "Confidence reason: " }), el("span", { text: f.confidenceReason })]) : null,
         f.identityRisk && f.identityRisk.length ? el("p", null, [el("b", { text: "Identity risk: " }), el("span", { text: f.identityRisk.join("; ") })]) : null,

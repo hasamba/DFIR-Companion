@@ -27,6 +27,7 @@ import { gzipSync } from "node:zlib";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { sigmaCveHits } from "../../src/analysis/kevEventCves.js";
 import { sourceArtifactHash } from "../../src/analysis/canonicalEvent.js";
+import { buildSigmaRuleSet } from "../../src/analysis/sigmaRuleSet.js";
 
 // Re-grade an imported case with the current Sigma rules (#2206): the pure diff. Records are
 // synthetic CloudTrail, parsed by the real importer under the bundled SigmaHQ rules.
@@ -591,5 +592,194 @@ describe("a lookalike line cannot block the backfill (#3613, Codex code review)"
     const after = sigmaRow(p.rows.map((r) => r.forensic!.after));
     expect(after.canonical!.producer.sigmaMatches).toBeDefined();
     expect(sigmaCveHits(after)).toEqual([]);
+  });
+});
+
+// #4218 — a merge pass writes its own note back after a re-grade; the notes only an import writes
+// have no such pass, so the re-grade must keep them itself. Synthetic records only.
+describe("notes that only an import writes stay on the row (#4218)", () => {
+  const SUB = "/subscriptions/00000000-0000-0000-0000-000000000001";
+  const VM = `${SUB}/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm1`;
+  const RUN = "Microsoft.Compute/virtualMachines/runCommand/action";
+  const GRANT = "Microsoft.Authorization/roleAssignments/write";
+  const REASON = "The example client may not write role assignments.";
+  const RUN_RULE = [
+    "title: Example Run Command",
+    "id: 11111111-1111-4111-8111-111111111111",
+    "status: test",
+    "logsource:",
+    "    product: azure",
+    "    service: activitylogs",
+    "detection:",
+    "    keywords:",
+    `        - ${RUN}`,
+    "    condition: keywords",
+    "level: high",
+  ].join("\n");
+  const RUN_PATH = "rules/cloud/azure/activity_logs/example_run_command.yml";
+  const META = { release: "r-test", commit: "abc" };
+  const snapOf = (set: typeof setOn) => createSigmaImportGrader(set).snapshot()!;
+  const runOn = snapOf(buildSigmaRuleSet([{ path: RUN_PATH, text: RUN_RULE }], META));
+  const runOff = snapOf(
+    buildSigmaRuleSet([{ path: RUN_PATH, text: RUN_RULE }], META, {
+      disabled: new Map([["11111111-1111-4111-8111-111111111111", "noisy here"]]),
+    }),
+  );
+
+  const azure = (op: string, resourceId: string, status: string, time: string, over = {}) => ({
+    operationName: { value: op },
+    caller: "admin@example.test",
+    resourceId,
+    correlationId: "call-1",
+    eventDataId: `ev-${time}`,
+    httpRequest: { clientIpAddress: "203.0.113.9" },
+    status: { value: status },
+    eventTimestamp: `2026-03-04T${time}Z`,
+    ...over,
+  });
+  const command = [
+    azure(RUN, VM, "Started", "10:00:00.1"),
+    azure(RUN, VM, "Accepted", "10:00:00.6"),
+    azure(RUN, VM, "Succeeded", "10:04:42.3"),
+  ];
+  const ASSIGNMENT = `${SUB}/providers/Microsoft.Authorization/roleAssignments/aaaaaaaa-0000-4000-8000-00000000000a`;
+  const ROLE_ID = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635";
+  const refused = [
+    azure(GRANT, ASSIGNMENT, "Started", "10:00:00.0", {
+      properties: {
+        requestbody: JSON.stringify({
+          Properties: {
+            PrincipalId: "principal-1",
+            RoleDefinitionId: `${SUB}/providers/Microsoft.Authorization/roleDefinitions/${ROLE_ID}`,
+            Scope: SUB,
+          },
+        }),
+      },
+    }),
+    azure(GRANT, ASSIGNMENT, "Failed", "10:00:02.0", {
+      properties: {
+        statusCode: "Forbidden",
+        statusMessage: JSON.stringify({ error: { code: "ExampleDenied", message: REASON } }),
+      },
+    }),
+  ];
+  const lookalike = [
+    {
+      id: "g-1",
+      activityDateTime: "2026-03-01T10:00:00Z",
+      activityDisplayName: "Add service principal",
+      category: "ApplicationManagement",
+      result: "success",
+      loggedByService: "Core Directory",
+      initiatedBy: { user: { id: "a-1", userPrincipalName: "admin@example.com", ipAddress: "203.0.113.5" } },
+      targetResources: [{ id: "sp-1", displayName: "rnicrosoft", type: "ServicePrincipal" }],
+    },
+  ];
+
+  const count = (text: string, part: string) => text.split(part).length - 1;
+  /** The rows the real import stores for these records (not a summary row, which no rule grades). */
+  const importRows = (importer: string, records: object[], s: SigmaGradingSnapshot): ForensicEvent[] => {
+    const text = JSON.stringify(records);
+    const { events } =
+      importer === "m365" ? parseM365Audit(text, { sigma: s }) : parseCloudActivity(text, { sigma: s });
+    const graded = events.filter((e) => sigmaTokensOf(e).length > 0);
+    return graded.map((e, i) => ({
+      ...e,
+      id: `n${i + 1}`,
+      relatedFindingIds: [],
+      sourceScreenshots: [FILE],
+    }));
+  };
+  const planOf = (importer: string, records: object[], rows: ForensicEvent[], s: SigmaGradingSnapshot) =>
+    planSigmaRegrade({
+      files: [
+        {
+          file: FILE,
+          importer,
+          rows: new Map<string, StoredRow>(rows.map((e) => [e.id, { forensic: e, super: e }])),
+          reparsed: reparseForRegrade(importer, JSON.stringify(records), s),
+        },
+      ],
+      token: s.token,
+      gate: "Low",
+      ruleMitre,
+    });
+  /** The rule ids that match these records, switched off in the bundled set. */
+  const without = (rows: ForensicEvent[]) => {
+    const ids = rows.flatMap((e) => (e.canonical?.producer.sigmaMatches ?? []).map((m) => m.id));
+    expect(ids.length).toBeGreaterThan(0);
+    return snapOf(loadBundledSigmaRuleSet({ disabled: new Map(ids.map((id) => [id, "noisy here"])) }).set);
+  };
+
+  const cases: [string, object[], string, () => [SigmaGradingSnapshot, SigmaGradingSnapshot]][] = [
+    ["Run Command", command, "[Azure command: Succeeded, took 4 min 42 s]", () => [runOff, runOn]],
+    [
+      "refused role grant",
+      refused,
+      `[Azure role grant: attempted, Failed, took 2 s — ${REASON}]`,
+      () => [snapOn, without(importRows("azure-activity", refused, snapOn))],
+    ],
+  ];
+  it.each(cases)("%s: the row keeps its note when its rule match changes", (_name, records, note, snaps) => {
+    const [before, after] = snaps();
+    const rows = importRows("azure-activity", records, before);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].description).toContain(note);
+    const [r] = planOf("azure-activity", records, rows, after).rows;
+    expect(r.kind).toBe("changed");
+    const planned = r.forensic!.after;
+    const out = finalizeRegradedRow(regradeMergeRow(r), planned);
+    expect(count(out.description, note)).toBe(1);
+    expect(out.description).toBe(planned.description);
+    expect(r.super!.after.description).toBe(planned.description);
+    expect(finalizeRegradedRow(out, planned)).toBe(out);
+  });
+
+  it("the three records of one Run Command count as kept", () => {
+    const p = planOf("azure-activity", command, importRows("azure-activity", command, runOn), runOn);
+    expect(p.rows.map((r) => r.kind)).toEqual(["unchanged"]);
+    expect(p.counts.notKept).toBe(0);
+  });
+
+  it("a matched record that no row holds is still counted", () => {
+    const later = azure(RUN, VM, "Started", "11:00:00.1", { correlationId: "call-2" });
+    const otherCaller = azure(RUN, VM, "Started", "10:01:00.1", {
+      correlationId: "call-3",
+      caller: "other@example.test",
+    });
+    const otherMachine = azure(RUN, VM.replace(/vm1$/, "vm2"), "Started", "10:02:00.1", {
+      correlationId: "call-4",
+    });
+    const rows = importRows("azure-activity", command, runOn);
+    const records = [...command, later, otherCaller, otherMachine];
+    expect(planOf("azure-activity", records, rows, runOn).counts.notKept).toBe(3);
+  });
+
+  it("a look-alike name: the same rules change nothing", () => {
+    const rows = importRows("m365", lookalike, snapOn);
+    expect(count(rows[0].description, "[look-alike account:")).toBe(1);
+    const p = planOf("m365", lookalike, rows, snapOn);
+    expect(p.rows.map((r) => r.kind)).toEqual(["unchanged"]);
+  });
+
+  it("a look-alike name: changed rules leave one note in both timelines", () => {
+    const rows = importRows("m365", lookalike, snapOn);
+    const [r] = planOf("m365", lookalike, rows, without(rows)).rows;
+    expect(r.kind).toBe("changed");
+    const out = finalizeRegradedRow(regradeMergeRow(r), r.forensic!.after);
+    expect(count(out.description, "[look-alike account:")).toBe(1);
+    expect(count(r.super!.after.description, "[look-alike account:")).toBe(1);
+  });
+
+  it("a note that a merge pass writes is left to that pass", () => {
+    const rows = importRows("azure-activity", refused, snapOn).map((e) => ({
+      ...e,
+      description: `${e.description} [new credential sign-in: an example reason]`,
+    }));
+    const [r] = planOf("azure-activity", refused, rows, without(rows)).rows;
+    expect(r.forensic!.after.description).toContain("[new credential sign-in:");
+    const out = finalizeRegradedRow(regradeMergeRow(r), r.forensic!.after);
+    expect(out.description).not.toContain("[new credential sign-in:");
+    expect(out.description).toContain("[Azure role grant:");
   });
 });

@@ -293,6 +293,52 @@ describe("detectImportKind — JSON formats", () => {
       ),
     ).toBe("gws");
   });
+  describe("gws: activities saved outside the API list (#4200)", () => {
+    const activity = (app: string, name: string) => ({
+      kind: "admin#reports#activity",
+      id: { time: "2026-05-02T10:00:00.000Z", uniqueQualifier: "7", applicationName: app },
+      actor: { email: "jdoe@example.com" },
+      events: [{ type: app, name, parameters: [{ name: "note", value: "x" }] }],
+    });
+    const rows = [
+      activity("login", "suspicious_login"),
+      activity("admin", "ASSIGN_ROLE"),
+      activity("drive", "download"),
+      activity("token", "authorize"),
+    ];
+    const pretty = (r: unknown) => JSON.stringify(r, null, 2);
+
+    // The detector reads the first record only.
+    it.each(rows.map((r, i) => [r.id.applicationName, [...rows.slice(i), ...rows.slice(0, i)]] as const))(
+      "one per line, one after another, and alone, with a %s record first",
+      (_app, ordered) => {
+        expect(detectImportKind("audit.json", ordered.map(j).join("\n"))).toBe("gws");
+        expect(detectImportKind("audit.json", ordered.map(pretty).join("\n"))).toBe("gws");
+        expect(detectImportKind("audit.json", j(ordered[0]))).toBe("gws");
+        expect(detectImportKind("audit.json", pretty(ordered[0]))).toBe("gws");
+      },
+    );
+    it("another product's object with an events list is still generic", () => {
+      const other = { id: "batch-1", events: [{ type: "login", name: "suspicious_login" }] };
+      expect(detectImportKind("audit.json", j(other))).toBe("siem");
+      expect(detectImportKind("audit.json", j({ ...other, id: { time: "2026-05-02T10:00:00Z" } }))).toBe(
+        "siem",
+      );
+    });
+    it("API pages one after another, whatever the first page holds (#4206)", () => {
+      const page = (...items: unknown[]) => ({ kind: "admin#reports#activities", etag: "e", items });
+      const noItems = { kind: "admin#reports#activities", etag: "e" };
+      const full = [page(rows[0], rows[1]), page(rows[2])];
+      for (const pages of [full, [noItems, ...full], [page(), ...full]]) {
+        expect(detectImportKind("audit.json", pages.map(j).join("\n"))).toBe("gws");
+        expect(detectImportKind("audit.json", pages.map(pretty).join("\n"))).toBe("gws");
+      }
+    });
+    it("another product's pages are still generic (#4206)", () => {
+      const pods = { kind: "PodList", items: [{ metadata: { name: "pod-1" } }] };
+      expect(detectImportKind("pods.json", [pods, pods].map(j).join("\n"))).toBe("siem");
+    });
+  });
   it("chainsaw: hunt output with document+rule", () => {
     expect(
       detectImportKind(
@@ -957,6 +1003,14 @@ describe("detectImportKind — Linux evidence sources (#62)", () => {
         }),
       ),
     ).toBe("sysdig");
+  });
+  it("auditd: the readable form of `ausearch -i`, also with node= (#4237)", () => {
+    const line = "type=USER_LOGIN msg=audit(03/21/26 08:15:30.250:7001) : pid=9 uid=root res=failed";
+    expect(detectImportKind("ausearch.txt", `----\n${line}`)).toBe("auditd");
+    expect(detectImportKind("ausearch.txt", `node=web01 ${line}`)).toBe("auditd");
+    expect(
+      detectImportKind("notes.txt", "The msg=audit(03/21/26 08:15:30.250:7001) stamp is local."),
+    ).not.toBe("auditd");
   });
   it("auditd: the first record sits past the old 8 KB sniff window", () => {
     // A real audit.log opens with a boot banner and a run of records the regex does not match; a

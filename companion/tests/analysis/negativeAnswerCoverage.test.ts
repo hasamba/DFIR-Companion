@@ -147,6 +147,26 @@ describe("applyNegativeAnswerCoverage — uncovered negative keyQuestion", () =>
     expect(out.nextSteps).toHaveLength(0);
   });
 
+  it("does not take a transcript from a computer called PROXY01 for network evidence (#4202)", () => {
+    const events = [
+      ev("t1", {
+        asset: "PROXY01",
+        severity: "High",
+        sources: ["PowerShell transcript"],
+        artifactName: "PowerShell_transcript.PROXY01.AbCdEf12.20990102030405.txt",
+      }),
+    ];
+    const q = impactQ({
+      id: "q_exfil",
+      question: "Was data exfiltrated from PROXY01?",
+      answer: "No data exfiltration was observed.",
+    });
+    const out = applyNegativeAnswerCoverage(stateWith(events, [q]), buildCollectionInventory({ events }));
+    expect(out.keyQuestions[0].status).toBe("partial");
+    expect(out.nextSteps).toHaveLength(1);
+    expect(out.nextSteps[0].collect?.host).toBe("PROXY01");
+  });
+
   it("judges the host the question names, not the host that has coverage", () => {
     const events = [mft("m1", "WS01"), chainsaw("c2", "WS02", "High")];
     const q = impactQ({ answer: "No file encryption was observed on ws02." });

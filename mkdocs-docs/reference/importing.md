@@ -125,13 +125,13 @@ import.
 | **Windows Event Log XML** | Event Viewer "Save As XML", `wevtutil qe /f:xml`, PowerShell `Get-WinEvent … ToXml()` (Security, Sysmon, System, any channel) — same per-EID Windows/Sysmon mapping as the SIEM/EVTX-JSON paths. An explicit-credential logon (4648) is recorded on the machine that used the credentials; its network address belongs to the target, so it is stored as the event's destination, never as its source. Its target server name (TargetServerName) is stored as the destination host and shown in the event description; a 4648 to `localhost` or to its own computer has no destination host. Cases imported before these changes keep the old reading until the logs are imported again |
 | **Windows crash reports** | Windows Error Reporting `Report.wer` — the faulting application, its loaded modules and the crash signature |
 | **Windows host triage** | KAPE/EZ Tools CSVs (Prefetch, Amcache, ShimCache, LNK, JumpLists, USN Journal, MFT, SRUM, Recycle Bin, Shellbags), Cyber Triage JSONL/JSON/CSV |
-| **EDR / SIEM** | Velociraptor native JSON/JSONL/artifact-map, Velociraptor **upload-only artifacts** (e.g. THOR) — paste the GUI's "Uploaded Files" tab URL to import just the uploaded report, skipping rows entirely; also reads `.csv`/`.txt`/`.log`/`.jsonl` uploads, not just `.json`, SIEM/EDR JSON (Elastic, Splunk, Kibana, winlogbeat, Microsoft Sentinel / Log Analytics exports — dated from `TimeGenerated` when the row has no native event time, never the collector's `TimeCollected`; a Sysmon row whose `UtcTime` is more than an hour from the record's own zoned time is dated by the record time instead, keeps `UtcTime` as its observed time, says so in its description, and the import summary counts it), Wazuh JSON, THOR Nextron JSONL (see [THOR file hits](#thor-file-hits-content-versus-name)), ECAR (EDR Common Activity Record) NDJSON, CrowdStrike Falcon sensor events (Event Search / LogScale / FDR / Next-Gen SIEM exports as JSON, NDJSON or CSV — dated by the event time, host from `ComputerName`, remote IPs, domains and hashes as IOCs, raw telemetry kept at Info for the tagger, detection rows keep Falcon's own severity), CrowdStrike Falcon API alerts and legacy detects (`composite_id` / `detection_id`, alone, as an array or in the API `resources` envelope — Falcon's severity, MITRE technique and action taken), and Next-Gen SIEM / LogScale exports of third-party data (the raw log in `@rawstring` or the parsed record under `Vendor` / `Vendor.…`) — each wrapped row goes to the importer for its real tool (Okta, Google Cloud, Microsoft 365, …) and keeps that tool's label; a row no importer reads goes to the SIEM importer, dated by `@timestamp`. The same importer reads the rows of a CrowdStrike Next-Gen SIEM search run from a CQL hunt card ([Run in Falcon](threat-hunting.md#run-crowdstrike-cql-hunts-on-next-gen-siem)) |
+| **EDR / SIEM** | Velociraptor native JSON/JSONL/artifact-map, Velociraptor **upload-only artifacts** (e.g. THOR) — paste the GUI's "Uploaded Files" tab URL to import just the uploaded report, skipping rows entirely; also reads `.csv`/`.txt`/`.log`/`.jsonl` uploads, not just `.json`, SIEM/EDR JSON (Elastic, Splunk, Kibana, winlogbeat, Microsoft Sentinel / Log Analytics exports — dated from `TimeGenerated` when the row has no native event time, never the collector's `TimeCollected`; a Sysmon row whose `UtcTime` is more than an hour from the record's own zoned time is dated by the record time instead, keeps `UtcTime` as its observed time, says so in its description, and the import summary counts it), Wazuh JSON, THOR Nextron JSONL (see [THOR file hits](#thor-file-hits-content-versus-name)), ECAR (EDR Common Activity Record) NDJSON, CrowdStrike Falcon sensor events (Event Search / LogScale / FDR / Next-Gen SIEM exports as JSON, NDJSON or CSV — dated by the event time, host from `ComputerName`, remote IPs, domains and hashes as IOCs, raw telemetry kept at Info for the tagger, detection rows keep Falcon's own severity), CrowdStrike Falcon API alerts and legacy detects (`composite_id` / `detection_id`, alone, as an array or in the API `resources` envelope — Falcon's severity, MITRE technique and action taken), and Next-Gen SIEM / LogScale exports of third-party data (the raw log in `@rawstring` or the parsed record under `Vendor` / `Vendor.…`) — each wrapped row goes to the importer for its real tool (Okta, Google Cloud, Microsoft 365, …) and keeps that tool's label; a row no importer reads goes to the SIEM importer, dated by `@timestamp`. Each of these rows gives its record's place in the uploaded export, and the hash of that export, not of the part one tool's importer read. Rows already in a case keep their old record number, and importing the same file again skips its records: undo that import first, or use a new case. The same importer reads the rows of a CrowdStrike Next-Gen SIEM search run from a CQL hunt card ([Run in Falcon](threat-hunting.md#run-crowdstrike-cql-hunts-on-next-gen-siem)) |
 | **Network** | Suricata eve.json, Zeek JSON (combined or per-stream conn/dns/http/ssl/x509/files), Zeek classic TSV logs (the default `#separator`/`#fields` writer, e.g. `conn.log`), Security Onion events |
 | **Firewall / IDS / web logs** | Cisco ASA syslog (Built/Teardown/Deny), FortiGate and PAN-OS / GlobalProtect firewall and VPN logs (see [FortiGate and PAN-OS firewall and VPN logs](#fortigate-and-pan-os-firewall-and-vpn-logs)), Snort/Suricata `alert_fast` IDS alerts, Apache/Nginx/Squid combined access logs, IIS W3C logs (see [IIS logs](#iis-logs)), plain syslog (RFC 5424 / RFC 3164, Linux/Unix hosts) |
 | **Memory forensics** | Volatility 3 JSON + default text output, Rekall JSON, MemProcFS timeline CSV, MemProcFS findevil, Intact (trimmed VolWeb) `memory_payload.json` + `yarascan_results.jsonl` |
 | **Cloud IR** | AWS CloudTrail JSON, M365 Unified Audit Log (including Sentinel `OfficeActivity` exports, dated from `TimeGenerated` when `CreationTime` is absent), Entra ID sign-in/audit logs, GCP Cloud Audit Logs, Azure Activity Log — which file each cloud tool writes, and where it goes, is in [Cloud tools](#cloud-tools); **cloud flow logs** — AWS VPC Flow Logs (default v2 text), Azure virtual network flow logs (`flowLogVersion` 4 JSON), GCP VPC Flow Logs (Cloud Logging export) — see [Cloud flow logs](#cloud-flow-logs-aws-vpc-azure-vnet-gcp-vpc); **Azure traffic analytics** (NTANetAnalytics, NTAIpDetails, NTATopologyDetails JSON Lines) — see [Azure traffic analytics](#azure-traffic-analytics-ntanetanalytics-ntaipdetails); **Azure DNS query logs** — Sentinel `ASimDnsActivityLogs` and `DNSQueryLogs` (Azure DNS Private Resolver / DNS security policy) — see [Azure DNS query logs](#azure-dns-query-logs) |
-| **Identity provider** | Okta System Log, Google Workspace admin/login audit — severity comes from the event type, not the vendor's own operational grade, so IdP account-takeover tradecraft (MFA/2SV disabled, admin role granted, API token minted, OAuth grant consented, session impersonated, Workspace mail monitor added) grades above Info |
-| **Microsoft Defender XDR** | Microsoft 365 Defender / Defender XDR advanced-hunting exports (JSON, NDJSON or the portal's CSV Export — a CSV needs its `Timestamp` in ISO UTC form, as the export writes it; a display-formatted time such as `Jan 5, 2026 10:00 AM` is kept as written and named in the import note; a time that is not a time at all (free text such as `yesterday-ish`, in any format) leaves the row **undated** and is counted in the import note; `DeviceEvents`, `IdentityDirectoryEvents` and `CloudAppEvents` rows may be mixed in one file, Log Analytics `_string`/`_long` column suffixes accepted) — rows default Low; directory replication requested from a device other than the destination (DCSync), LDAP reads of the AD FS DKM container, Domain Admins membership enumeration and delegated permission grants are graded up. A process creation (`ProcessCreated`, or `ProcessCreatedUsingWmiQuery` for a process started through WMI — shown with the WMI host as its parent) has its command line graded by the same command rules as Sysmon and CrowdStrike process rows: shadow-copy or backup deletion and other recovery inhibition grade High (T1490), encoded or hidden PowerShell grades Medium. A process started from a temp or other user-writable folder, or from an uncommon LOLBin such as `mshta.exe`, now grades Medium instead of Low, as it already does for Sysmon. File, registry and network rows are not graded by the command line of the process that made them. Tables without an `ActionType` column are read too, by table name or column set: the sign-in tables (`AADSignInEventsBeta` / `EntraIdSignInEvents`, `AADSpnSignInEventsBeta` / `EntraIdSpnSignInEvents`) read and grade like Entra sign-ins — a sign-in exported under both the old and the new table name counts once. User sign-ins also feed password-spray detection (within the upload and across uploads) and MFA-fatigue detection, together with Entra sign-in exports of the same tenant; a sign-in that is in both an Entra export and an advanced-hunting export counts once. An advanced-hunting sign-in row does not say whether an MFA prompt was denied or timed out, so an advanced-hunting export alone never produces an MFA-fatigue finding: its successful sign-ins can complete a sequence whose denied prompts came from an Entra sign-in export; `EmailEvents` rows name sender, recipient, subject, delivery and threat verdict (Phish/Malware delivered High, blocked Medium), with `EmailUrlInfo` URLs and `EmailAttachmentInfo` attachments folded into their message when it is in the same upload and kept as their own rows otherwise (URLs and attachment SHA256 become IOCs); the inventory tables (`DeviceInfo`, `DeviceNetworkInfo`, `DeviceFileCertificateInfo`, `DeviceTvm*`, `IdentityInfo`, `IdentityAccountInfo`) become Info rows — searchable in the super-timeline, never in the forensic timeline |
+| **Identity provider** | Okta System Log, Google Workspace admin/login audit — severity comes from the event type, not the vendor's own operational grade, so IdP account-takeover tradecraft (MFA/2SV disabled, admin role granted, API token minted, OAuth grant consented, session impersonated, Workspace mail monitor added) grades above Info. An Okta row stores the result of its record: `SUCCESS` and `ALLOW` as success, `FAILURE` as failed, `DENY` as denied, `UNKNOWN` as unknown. A skipped or challenged step stores no outcome, so a hunt for failed events does not find it, even when its text says `[FAILED]`. Okta rows already in a case do not change, and importing the same file again skips its records: undo that import first, or use a new case. Google Workspace activities are read as the API's list, as one record per line, or as a single record, and the same inside a CrowdStrike Next-Gen SIEM export. Older versions read the last two forms, and wrapped records, as generic SIEM rows: those rows do not change, and importing the file again adds the Workspace rows beside them, so undo the old import first, or use a new case. Several API result pages saved one after another in one file are read as one list, and a page with no activities is skipped. Older versions imported no events from such a file: import it again, there is nothing to undo. If its first page was empty, an older version read the file as generic SIEM rows: undo that import first, or use a new case |
+| **Microsoft Defender XDR** | Microsoft 365 Defender / Defender XDR advanced-hunting exports (JSON, NDJSON or the portal's CSV Export — a CSV needs its `Timestamp` in ISO UTC form, as the export writes it; a display-formatted time such as `Jan 5, 2026 10:00 AM` is kept as written and named in the import note; a time that is not a time at all (free text such as `yesterday-ish`, in any format) leaves the row **undated** and is counted in the import note; `DeviceEvents`, `IdentityDirectoryEvents` and `CloudAppEvents` rows may be mixed in one file, Log Analytics `_string`/`_long` column suffixes accepted) — rows default Low; directory replication requested from a device other than the destination (DCSync), LDAP reads of the AD FS DKM container, Domain Admins membership enumeration and delegated permission grants are graded up. A process creation (`ProcessCreated`, or `ProcessCreatedUsingWmiQuery` for a process started through WMI — shown with the WMI host as its parent) has its command line graded by the same command rules as Sysmon and CrowdStrike process rows: shadow-copy or backup deletion and other recovery inhibition grade High (T1490), encoded or hidden PowerShell grades Medium. A process started from a temp or other user-writable folder, or from an uncommon LOLBin such as `mshta.exe`, now grades Medium instead of Low, as it already does for Sysmon. File, registry and network rows are not graded by the command line of the process that made them. A `PowerShellCommand` row shows the command it recorded as `[ran: …]`, with the full command in its message; square brackets in the command show as round ones, and a long command is cut. Such a row grades High when the command adds a Defender exclusion (T1562.001) or deletes shadow copies (T1490); installers, deployment tools and backup products do both too, so check who ran it. Another command does not raise the row at import, but tag rules read the shown text. An export imported by an older version and imported again adds its PowerShell command rows a second time, because their text is new. The remote port of an outgoing connection is kept on its row, and many ports tested on one address become one [port scan row](advanced.md#detection-passes). Tables without an `ActionType` column are read too, by table name or column set: the sign-in tables (`AADSignInEventsBeta` / `EntraIdSignInEvents`, `AADSpnSignInEventsBeta` / `EntraIdSpnSignInEvents`) read and grade like Entra sign-ins — a sign-in exported under both the old and the new table name counts once. User sign-ins also feed password-spray detection (within the upload and across uploads) and MFA-fatigue detection, together with Entra sign-in exports of the same tenant; a sign-in that is in both an Entra export and an advanced-hunting export counts once. An advanced-hunting sign-in row does not say whether an MFA prompt was denied or timed out, so an advanced-hunting export alone never produces an MFA-fatigue finding: its successful sign-ins can complete a sequence whose denied prompts came from an Entra sign-in export; `EmailEvents` rows name sender, recipient, subject, delivery and threat verdict (Phish/Malware delivered High, blocked Medium), with `EmailUrlInfo` URLs and `EmailAttachmentInfo` attachments folded into their message when it is in the same upload and kept as their own rows otherwise (URLs and attachment SHA256 become IOCs); the inventory tables (`DeviceInfo`, `DeviceNetworkInfo`, `DeviceFileCertificateInfo`, `DeviceTvm*`, `IdentityInfo`, `IdentityAccountInfo`) become Info rows — searchable in the super-timeline, never in the forensic timeline |
 | **Browser artifacts** | Hindsight JSON or CSV — Chrome/Edge/Brave history, downloads and interpretations. Every row is Info: browser artifacts are evidence, not verdicts, so they land in the super-timeline |
 | **macOS** | Unified log (`log show --style json`), LSQuarantine download provenance — quarantine rows carry both the data URL and the referring origin URL; **persistence artifacts** — LaunchAgent/LaunchDaemon plists, cron and shell profiles (see [Collecting macOS persistence artifacts](#collecting-macos-persistence-artifacts)) |
 | **Mobile** | iLEAPP / ALEAPP TSV exports (iOS and Android extractions), one artifact per import. Generic by design: LEAPP artifacts share no schema, so the parser finds each row's time column and renders the rest. A table with no time column (installed apps, permissions, accounts) is imported **undated** — see below |
@@ -140,9 +140,9 @@ import.
 | **PowerShell transcripts** | Transcript `.txt` files (`PowerShell_transcript.<host>.<random>.<time>.txt`) and Log Analytics transcript tables (`PSTranscript_CL` or any custom table name; JSON or JSON Lines rows with `RawData` + `FilePath`) — one event per command, graded like a logged script block — see [PowerShell transcripts](#powershell-transcripts) |
 | **Vulnerability scans** | Nuclei results — JSON Lines (`-jsonl` / `-je`) or the JSON-array export; each finding is an exposure, not attacker activity — see [Nuclei scan results](#nuclei-scan-results) |
 | **Super-timeline** | Plaso/log2timeline psort CSV (dynamic and l2tcsv) — files over 200 MB are streamed line-by-line automatically; filter your `psort` output first to reduce size |
-| **Linux** | shell history (`.bash_history` / `.zsh_history`, with or without timestamps), auditd logs (raw/ausearch/aureport), journald JSON (`journalctl -o json`), **persistence artifacts** — SSH authorized keys, cron, systemd units, shell profiles, SUID listings and PATH (see [Collecting Linux persistence artifacts](#collecting-linux-persistence-artifacts)) |
+| **Linux** | shell history (`.bash_history` / `.zsh_history`, with or without timestamps; for rows from Velociraptor see [Linux shell history collected with Velociraptor](#linux-shell-history-collected-with-velociraptor); for PowerShell see [PowerShell console history](#powershell-console-history)), auditd logs (raw/ausearch/aureport, also the [readable form](#linux-audit-and-proxy-logs-shipped-through-elastic) of `ausearch -i`, or [shipped through Elastic](#linux-audit-and-proxy-logs-shipped-through-elastic)), journald JSON (`journalctl -o json`), **persistence artifacts** — SSH authorized keys, cron, systemd units, shell profiles, SUID listings and PATH (see [Collecting Linux persistence artifacts](#collecting-linux-persistence-artifacts)) |
 | **Windows logs via Azure Log Analytics** | Exports of the `Event` table (JSON or JSON Lines): Sysmon, PowerShell, System, Defender and other Windows logs are read as the Windows events they are, with the fields from `EventData`, the log name from `EventLog` and the time from the row. The Security log is in the `SecurityEvent` table and is read the same way. A row whose `EventData` is missing or damaged stays a generic Low line. A CSV export of this table is not decoded. If a case already holds this table from an older version, import it into a new case: the old generic lines are not replaced. The table can be very large, and routine agent activity fills much of it: raise `DFIR_MAX_EVENTS`, or export only the hours you need |
-| **Linux via Microsoft Sentinel** | Log Analytics `Syslog` table exports (JSON or NDJSON): Sysmon for Linux XML is unwrapped and read as Sysmon events, AUOMS (Azure Monitor auditd) records are read as auditd with their full command line, and any other message is read as syslog — each at the row's host and time. `VMConnection` (VM insights) rows become Low network-flow events naming the process, both endpoints and the bytes sent and received |
+| **Linux via Microsoft Sentinel** | Log Analytics `Syslog` table exports (JSON or NDJSON): Sysmon for Linux XML is unwrapped and read as Sysmon events, AUOMS (Azure Monitor auditd) records are read as auditd with their full command line (stored and graded whole, also when the command holds quotes and `name=value` words, which are never read as fields of the record), and any other message is read as syslog — each at the row's host and time. An AUOMS record with no command shows the whole process title in its place, graded like a command; when a program failed to start, that is the program that made the attempt, and the row says "Program failed to start another program". Linux itself keeps only the first 128 bytes of a title. A failed start also shows the program that could not be started (`target=/opt/a/tool`; only the name when the folder is a system program folder such as `/usr/bin`, so a search through those folders is one counted row); raw audit logs show it too. The command of a `sudo` record is stored and graded whole as well. A system call that hit a watch rule with a key is Low, as in a raw audit log; the collector's own key `auoms` does not count. `VMConnection` (VM insights) rows become Low network-flow events naming the process, both endpoints and the bytes sent and received |
 | **Container/syscall** | Falco alert JSON, sysdig JSON, Kubernetes API-server audit log (`audit.k8s.io` JSON-lines / EventList) |
 | **Host telemetry** | osquery scheduled-query result log (differential + snapshot) |
 | **Case management** | TheHive 5 case/alert/observable export |
@@ -240,6 +240,75 @@ import adds only the records the case does not already have, and its import resu
   Storage logs, CrowdStrike Falcon sensor events. A record is the provider's own id (Okta `uuid`, Workspace
   `id.uniqueQualifier`, Kubernetes `auditID` and stage, the Azure Storage request id, the Falcon event `id`); a
   record without one is its exact content. CrowdStrike alerts from the Falcon API are not checked.
+- **Kubernetes audit rows are kept apart by caller address.** The same request from two machines is two rows,
+  each with its own count and times. Above 10 addresses for one request, a single row says how many
+  (`from 12 different addresses`) and covers the whole time span. A case imported before this release keeps its
+  joined rows, and importing the file again into that case does not split them: use a new case.
+- **Security Onion Sigma alerts are kept apart by machine.** Each alert shows the machine and the addresses of
+  the event its rule matched, and alerts of one rule from different machines are separate rows. The row has the
+  time of that event, not the time the alert was written, and shows its process, command, user, file, DNS name
+  or web address. Different commands are separate rows, and the event's file hashes, DNS names and web addresses
+  become indicators. A case imported before this release keeps its joined rows, and importing the same alerts
+  again into that case does not split them: use a new case.
+- **Linux audit rows are kept apart by result.** When the same command, file access or sign-in fails and
+  later works, you see two rows, each with its own result, count and times. A sign-in that works after many
+  refused ones is therefore a row of its own. A record that states no result is counted with the ones that did
+  not fail. A case imported before this release keeps its joined rows: use a new case.
+- **Linux audit rows are kept apart by account, address, port and other numbers.** The same command against
+  two addresses or ports, or by two accounts with number ids, is two rows. Only numbers that change on each
+  run are ignored when repeated commands are counted on one row: process ids, temporary file numbers and
+  epoch times. In an `aureport` table only the event number is ignored. A raw audit log imported before this
+  release keeps its joined rows: use a new case.
+- **Linux audit rows are kept apart by caller address.** Sign-ins, and other audit records that state the
+  address of the caller, are one row for each address, with its own count and times. A good sign-in from an
+  unknown address is therefore not counted with the usual ones. Above 10 addresses for one account, machine,
+  program and result, one row says how many and lists the first five (`from 60 different addresses (…, +55
+  more)`), and shows no single source address. In a very large attack this starts at fewer addresses, so that
+  the refused sign-ins do not push other rows out of the import. A case imported before this release keeps
+  its joined rows: use a new case.
+- **SSH and PAM sign-in lines are kept apart by caller address** in syslog and journald imports, the Azure
+  `Syslog` table, and other hosts' lines in a firewall log. Refused and good sign-ins from two addresses are two
+  rows, each with its own count and times. Above 10 addresses, or fewer in a very large attack, one row says how
+  many and lists the first five (`from 60 different addresses (…, +55 more)`). Good sign-ins are counted apart
+  from refused ones, so an attack does not hide them. journald rows are also kept apart by machine. A case
+  imported before this release keeps its joined rows: use a new case.
+- **SSH and PAM sign-in lines are also kept apart by account and by caller host name**, in the same imports.
+  Sign-ins as `ops1` and `ops2`, or from `host-17.example.net` and `host-23.example.net`, are two rows, and so are
+  `su` attempts by two accounts. The limit is also 10. Above it, or at fewer in a very large attack, one row says
+  how many (`Failed password for invalid user 3000 different accounts (user0, …, +2995 more) from …`). A name
+  longer than 40 characters is counted but not listed.
+- **Lines about local accounts are also kept apart by account**, in the same imports: new accounts and groups,
+  group and password changes, `sudo` commands, sessions opened by an account, and `su`. Two new accounts `svc-01`
+  and `svc-02` are two rows. So are more refused SSH and PAM lines: a closed connection of an invalid user, a user
+  that is not allowed, and a refusal that PAM reports. Above the limit of 10, or fewer in a very large import, one
+  row says how many (`new user: name=12 different accounts (svc-0, …, +7 more), UID=1000, …`). The rest of that
+  row, such as the user number and the home folder, is of the first account only. A case imported before this
+  release keeps its joined rows: use a new case.
+- **Watched Linux connections are kept apart by address.** One program that connects to two addresses is two
+  rows. Above 10 addresses, one row says how many (`3000 different addresses (…)`), so a scan does not fill
+  the import. An outgoing connection or a UDP send shows the remote address as its destination, not as its
+  source. A program that opens a port shows `bound to <address>:<port>` and no remote address. Logs in the
+  enriched format, the usual one on current systems, get the same rows as raw logs: the remote address is shown,
+  and a system call with no audit key and no suspicious command is Info, so it is not in the forensic timeline.
+  Account and program names that the audit system wrote as hex are shown as text, such as `(invalid user)`. A failed
+  sign-in in an `aureport` table is **Medium** (T1110), like the same sign-in in the raw log, also for an
+  account that does not exist (`(invalid user)`), and follows the same rule for its caller addresses. Other
+  refused rows, such as a denied file open, have no password-guessing technique. For a raw audit log imported
+  before this release, use a new case.
+- **osquery rows are kept apart by machine, address, account and port.** Only process ids, temporary file
+  numbers and epoch times are ignored when repeated rows are counted on one row. Two long commands or paths
+  that differ only near the end are two rows. A row shows the first 120 characters of a long value and a short
+  mark, and the row's details show the full command. The command of the shell history, crontab and container
+  tables is shown, compared and graded like the command of the other tables. For a log imported before this
+  release, use a new case.
+- **osquery shell history rows stand at the time the command was typed**, when the shell kept that time. Rows
+  without it, and rows that say a line was removed from the history, stand at the time of the query. These rows
+  get the grade the same line gets from a shell history file, so a read of `/etc/shadow` is **High**. Commands in
+  process, crontab and container rows do not get this extra grading, because it would also raise the system's
+  own jobs. For a log imported before this release, use a new case.
+- **Two long shell history commands that differ only near the end are two rows**, each with its own grade. A row
+  longer than 600 characters ends in a short mark, and the row's details show the full command. If a history file
+  with such commands was imported before this release, use a new case.
 - **SIEM and host logs that skip records already imported:** Wazuh, Security Onion, Hayabusa, Chainsaw,
   journald, auditd. A record is its own id: the Wazuh alert id, the Security Onion document id, the journald
   cursor, the auditd `audit(time:serial)` stamp, or for Hayabusa and Chainsaw the rule and the Windows record
@@ -377,6 +446,25 @@ Hayabusa output does not include the process ID, so Hayabusa rows get no session
 do not have the session** — re-import the PowerShell logs to add it. Until you do, synthesis selects
 rows for those cases exactly as before.
 
+### PowerShell rows carry their account
+
+A script block (4104) or pipeline row (4103) from the same import paths also records the account that
+ran it. The same script run by two accounts stays two rows, not one row with a count of two. Most logs
+hold only the account's SID, so the recorded account is the SID. It is a name when the log collector
+wrote one, or when a pipeline row's own context names the user. The row's text and severity do not change.
+
+Pipeline rows (event 800) of the older **Windows PowerShell** log hold no SID, so their account is the name
+in the record's own context. A record whose context cannot be read with certainty, for example because the
+command has more than one line, names no account. The start and stop records of that log name no account.
+
+These event 800 rows also show their command line and the details of what it ran. Each different command
+is its own row, and it gets the severity, techniques and indicators that the same command gets in a script
+block. A Defender setting that such a row only read stays Info. A record that holds only the rendered
+message, and not its separate parts, shows only the start of the message.
+
+Hayabusa output does not include the SID, so its rows have no account. **Existing cases keep their joined
+rows** — re-import the PowerShell logs to split them.
+
 ### THOR file hits: content versus name
 
 If a THOR file hit's content does not match its name (for example, an executable named
@@ -457,6 +545,34 @@ on every imported row. Every report format shows the same markers, the interacti
 included, in host names, sources and finding titles as well as descriptions. Later activity of the disguised program, such as its DLL loads or
 connections, gets the marker but keeps its grade. A name where the character was already replaced
 by `?` before the log was written cannot be recognised.
+
+### Linux audit and proxy logs shipped through Elastic
+
+A SIEM export from Elastic (filebeat or Elastic Agent) can hold Linux audit records and proxy or firewall
+lines. Import the file as it is; each record is read by its own reader.
+
+- **Audit records** (the `auditd.log` layout): the records of one audit event are joined by machine, time
+  and sequence number into one row with the command, program, account and result. Wording and grades are
+  the same as for a raw `audit.log`. An argument the kernel wrote as hex is decoded only when the result
+  is readable text, so a port number or a hash stays as it is.
+  Sign-ins from different addresses are separate rows here too. A second import of the same file does not
+  remove the joined rows of an earlier release, so use a new case for that.
+- **Proxy and firewall records** (a record with both a source and a destination address): the row keeps the
+  client, the destination address, the port and the requested name, and rows that differ in one of them
+  stay apart. The row states the answer only when the log gives it.
+- **Ordinary system work is Low** in every audit source: cron running its own hourly or daily folders
+  (the Debian and the Red Hat form, with the small programs the Red Hat script starts for each job),
+  `systemctl start` without `enable`, a loaded AppArmor profile, and a container's own network interface.
+  Records of the Azure Linux collector, which keep the shell quotes around the command, get the same grade.
+- **The readable form (`ausearch -i`)** gets the same rows and grades as the raw log. Its times are the local
+  clock of the computer that printed it, with no zone: they are read as UTC, and the row and the import note
+  say so. A date such as `05/03/26` can be two days. The order comes from another date in the file that can
+  be only one day; when no date shows it, the rows are kept without a time and the import note counts them.
+  `audit.log` or `ausearch --raw` has exact times, so use it when you can. Import one form of a log, not both.
+
+Many port tests by one account become one row; see
+[Detection Passes](advanced.md#detection-passes). To correct a case that was imported before, import the
+file again.
 
 ### Collecting Linux persistence artifacts
 
@@ -773,6 +889,28 @@ What each finding becomes:
 - A line that is not a usable finding (bad JSON, no template, no time, no target) is skipped and counted in
   the import note; the rest of the file still imports.
 
+### PowerShell console history
+
+PowerShell keeps the commands typed at its prompt in `ConsoleHost_history.txt`. Import the file itself (its
+name must end in `ConsoleHost_history.txt`), or the rows of a Velociraptor PSReadline artifact such as
+`Windows.System.Powershell.PSReadline`. Each command gets the grade it gets in a
+[PowerShell transcript](#powershell-transcripts): credential dumping, log clearing and backup deletion are
+High; a download with `DownloadFile` or `certutil -urlcache`, and `net user <name> <password> /add`, are
+Medium. Some ordinary administrator lines are Medium too, for example `powershell -NoProfile -File build.ps1`.
+The file has no time per line, so a row does not show when its command was typed. To raise rows that an
+older version stored as Info, import the same history file again: the rows get the new grade and are not
+doubled.
+
+### Linux shell history collected with Velociraptor
+
+The rows of `Linux.Sys.BashHistory`, or of any artifact that returns the text of a shell history file in
+`Line` and its path in `OSPath`, get the same grade as the imported history file: a reverse shell, a download
+piped to a shell and a read of `/etc/shadow` are High. A row above Info names the account whose home folder
+holds the file, and two commands that differ only in an address are two rows. Lines of other files, such as
+`.python_history`, `.mysql_history` or `.bashrc`, are not graded this way. The artifact gives no time per
+line, so a row does not show when its command was typed. If a case already holds these rows from an older
+version, import them into a new case: the graded rows are added, and the old Info rows stay beside them.
+
 ### PowerShell transcripts
 
 A PowerShell transcript holds the commands typed at a PowerShell prompt and what they printed. Import it in
@@ -792,7 +930,9 @@ What you see:
 - **Commands are graded like a logged script block (event 4104).** A command is Info unless the
   PowerShell tables find something: credential dumping is High, and a download cradle, an encoded command or
   an execution-policy bypass is Medium. Discovery commands (`whoami`, `net group`) get their ATT&CK
-  technique but stay Info. The content tagger then runs as for every import, so an Info command is
+  technique but stay Info. One difference: a transcript command that names a security setting (WDigest, UAC,
+  a Defender off switch) keeps its High also when it only reads it, because the write can be in the next
+  command. The content tagger then runs as for every import, so an Info command is
   searchable in the super-timeline and the AI does not read it unless a rule grades it up.
 - **One event per PowerShell launch**: *"PowerShell transcript session started"* with the full
   `powershell.exe` command line from the transcript header. It is graded on its own, so an
@@ -800,7 +940,29 @@ What you see:
 - **Output events per transcript** with the lines the commands printed and PowerShell's error records.
   Long output is split over several events, whole lines each. Output is Info and is not graded by the
   command tables, but you can search it and the content tagger reads it.
-- **Commands and launches come first under the event limit** (`DFIR_MAX_EVENTS`, 2,000 by default).
+- **One event per secret that the output shows**: *"PowerShell transcript shows a secret in the output"*, with
+  the kind of secret and a short id, **never the value**. An attacker often prints a secret to carry it out
+  through a remote command, so check it and revoke it. A signed access token, an Entra application secret, a
+  vendor key (AWS, GitHub, Slack and others), a database address with a password, a private key
+  and a PFX certificate file in base64 are **Medium**. A Kerberos ticket in base64 and the client key of a
+  Kubernetes login file (kubeconfig) are **High**. Ordinary base64 and a certificate without its key give no
+  event. A private key counts as text, the way a key file is printed, and in base64. As text it needs some
+  lines of the key itself: a search that prints only the first line of key files gives no event. In a Log
+  Analytics export the lines can be mixed, which can hide such a key.
+  All output is read for this, also lines over the limits. Each computer gets up to **5** events per kind in one import, then one event that says how many
+  further different values there were. To see a value, open the output event or the transcript.
+- **One event per transcript that lists saved-password files**: *"PowerShell transcript lists saved-password
+  files"*, **Medium**. These are the files in `...\Microsoft\Credentials` where Windows keeps saved passwords,
+  so a listing of them can be a search for passwords. The details name the first 20 folders and the number of
+  files in each. All output is read for this, also lines over the limits. In a Log Analytics export the
+  lines can be mixed, so a table of file names can be missed or counted under another folder.
+- **One event per transcript that shows Group Policy passwords**: *"PowerShell transcript shows a Group Policy
+  password"*, **High**. Old Group Policy files on the domain share (SYSVOL) can hold a password that anyone can
+  decrypt, because the key is public. The details name the first 20 files and the number of different values,
+  **never a value**. If the output only lists such files, the event says *"lists Group Policy password files"*:
+  open them to see if they hold a password. All output is read for this, also lines over the limits.
+  A command that names such a file is **High** too, also when the output does not show the file.
+- **Commands, launches, printed secrets, saved-password listings and Group Policy passwords come first under the event limit** (`DFIR_MAX_EVENTS`, 2,000 by default).
   Output events use what is left, and the import note says how many groups were over the limit.
 - The same command, launch or output from one user on one host is **one row with a count**, with its first
   and last time. Automation runs the same commands thousands of times.
@@ -852,11 +1014,18 @@ decoded text and in the User-Agent:
   `.ssh/`, `id_rsa`, `.git/`); a lone `../` or a relative image path does not count.
 - **cmd** — a shell separator followed by an interpreter or transfer tool with an argument
   (`;cat /etc/passwd`, `&& curl http://…`), or by a recon command (`;id`, `|whoami`, `x|uname -a`).
-  A REST field list such as `fields=name|id` does not count.
+  A REST field list such as `fields=name|id` does not count. A request that adds a Windows account or a
+  group member through a parameter such as `cmd=` or `exec=` (`cmd=net user bob … /add`) counts too; plain
+  `net user` and `net use` do not. In such a parameter, a change of folder joined to a known command with
+  one `&`, as the Windows shell does it (`cmd=cd C:\inetpub & dir`), counts as well.
 - **expression** — `${jndi:…}`, a nested lookup, or a template expression with an operator or a
   call (`{{7*7}}`); a plain placeholder such as `${price}` does not count.
 - **sqli** — `union select`, `' or 1=1`, a timing call with an argument, a stacked statement; a
-  function name in a docs path or a search box does not count.
+  function name in a docs path or a search box does not count. A stacked statement is `DROP`,
+  `INSERT`, `UPDATE`, `DELETE` or `EXEC` after a semicolon, and also a command that changes the
+  database's structure or accounts after a closed value (`1';ALTER TABLE users …`): `ALTER`,
+  `CREATE EXTENSION / FUNCTION / PROCEDURE / ROLE / USER / LOGIN`, `TRUNCATE TABLE`, `GRANT` and
+  `REVOKE`. `CREATE TABLE`, `CREATE VIEW` and `CREATE INDEX` do not count.
 
 A row that carries one is graded **Medium** with T1190 and its description starts with the
 evidence: `[web-attack: cmd] [status: 200] [match: ";cat /etc/passwd"] GET /index.php?cmd=…`. The
@@ -865,7 +1034,20 @@ status sits in its own slot and is stated, not interpreted: **a 200 does not pro
 ran and a 500 does not prove it was stopped** — the prefix says "web-attack", never "compromise".
 Rows with no attack shape are unchanged.
 
+The match shows about 60 characters. To read what came after it, open the row's **[details ▶]**: it
+shows the decoded request, at most 600 characters, start and end. The AI gets the same text, masked.
+An access log holds no POST body, and the first 2,048 characters of a request are stored.
+
 Two different payloads on one path are two rows; the same payload with different padding is one.
+In a parameter such as `cmd=` or `exec=`, a command is compared from the start of the value. In any other
+parameter it is compared from the first command the importer knows, or from a change of folder (`cd`) in
+front of it; other text in front of it is padding. The comparison runs to the next parameter (`&name=`),
+at most 8,192 characters. So `cmd=cd /var/www && ls` and `cmd=cd /home && ls` are two rows, and each match
+starts with its first command. A stacked statement is compared together with the statements in front of it
+and behind it. Each is read up to 200 characters, or to the next `&` or `--`. So `DROP TABLE users` and
+`DROP TABLE orders` are two rows, also behind `' OR 1=1`, a `UNION SELECT` or an `ALTER TABLE`, and random
+text behind `--` makes no new row.
+A quoted value that is cut short in the match ends with `…` and its quote.
 A scanner run is bounded: after 64 distinct payloads on one path, the rest fold into one
 `[overflow: …]` row per path that names every family seen. A field longer than 64 KiB is not
 inspected at all — the row says `oversized@target (N chars, not inspected)` instead of silently
@@ -1854,10 +2036,26 @@ The name appears when Azure records one. Two commands are never joined. A comman
 result is not in the same file says so. Import the file into a new case to see this for a case
 imported with an older version.
 
+**One role grant is one row.** Azure logs one role assignment as a begin record, which names the role,
+the account and the scope, and an end record, which says how it ended. They share one **High** row, for
+example `[Azure role grant: Succeeded, took 2 s]`. A refused grant says so, with the reason that Azure
+gives: `[Azure role grant: attempted, Failed, took 2 s — <reason>]`. Two grants are never joined, also
+when they are in the same second. When the records overlap, or do not say which assignment they belong
+to, each record keeps its own row. This also applies to the Azure Activity table of Log Analytics.
+
+**Registering the Key Vault provider is Low.** It only turns the service on in a subscription. A failed
+registration is **Medium**. Writes to a vault and changes to its access policies stay **High**.
+
+**A failed Azure call says why.** Every failed Activity Log row shows the reason that its own record
+gives, before the outcome: `— reason: <Azure's message> [Failed]`. For a call that Azure Policy denied,
+the reason names the policy. Calls that failed for different reasons are different rows. When the record
+gives no reason, the row shows only `[Failed]`.
+
 **Microsoft Defender for Cloud alerts** inside an Activity Log export (category `Security`) import
 as their own events, naming the alert, the machine and the description. Credential theft, web
 shell, hack tool and pass-the-ticket alerts are **High**, other alerts **Medium**, and sample
-alerts **Low**.
+alerts **Low**. The status updates of one alert share its row. In a large file, alerts past the row
+limits are counted per alert name and machine (see *Large cloud exports*).
 
 ### IAM changes: what the record says
 
@@ -2100,7 +2298,8 @@ policies, principal access boundaries and inheritance are not evaluated by this 
   `google.iam.admin.v1.CreateServiceAccount` reads `CreateServiceAccount`, the same way `SetIamPolicy`
   and `storage.buckets.create` already read. A method without such a package is shown as logged. The
   full method stays on the event's record. Rows imported before this change keep the long form until
-  you run a Sigma re-grade or import the file again.
+  you run a Sigma re-grade. To correct a row that the re-grade counts as not matched, undo that import
+  and import the file again, or use a new case.
 - **Who acted, as the record says.** `principalEmail` is typed only by a documented
   service-account address shape — `name@<project-id>.iam.gserviceaccount.com` (home project, an
   id), `<number>-compute@developer…` (a number), `<id>@appspot…`, or a Google-managed service
@@ -2111,6 +2310,25 @@ policies, principal access boundaries and inheritance are not evaluated by this 
   this record does not identify the key holder`. The delegation chain is whole, in order and
   typed — `delegation authority recorded as: alice@… → mid@… → principal://…` — never
   "impersonated by", never one selected impersonator.
+- **A caller without an e-mail is named by its subject.** Workload identity federation (a CI pipeline,
+  or a workload in another cloud) is logged with a `principalSubject` and no `principalEmail`. The row
+  then reads `by principal://…`, and each subject has its own row and, in a large import, its own row
+  limit. A subject longer than 160 characters is cut and ends in a short code, so two long subjects
+  never read the same. The summary row of a virtual machine names the subject too, for the insert and
+  for each later operation.
+- **Each identity behind one service account has its own row.** When several pipelines or people act
+  through the same service account, the row reads `by <the service account>` and names the identity in
+  `delegation authority recorded as: …`. Calls with a different chain are different rows and, in a large
+  import, have their own row limit. When a long policy-change row has little room, the chain leaves out
+  the fixed part of a pool's address (`principal://…/<pool>/subject/<subject>`); the event's record keeps
+  it whole. The summary row of a virtual machine names the service account on each line and lists each
+  identity behind it once, with the records it was read from: `delegation authority recorded as:
+  alice@… (record:0, record:3), bob@… (record:1)`. It names at most three, fewer when the row has little
+  room, and counts the rest.
+- **Rows imported before these two changes keep their old text**, which can hold the calls of several
+  identities in one row. A Sigma re-grade counts such a row as not matched and leaves it as it is. This
+  applies to callers without an e-mail and to calls with a delegation chain. To separate the identities,
+  undo that import and import the file again, or use a new case.
 - **Projects are typed, never guessed.** The log's project (from `logName`, else
   `resource.labels.project_id`) and the resource's project (from `resourceName`, any `//service/`
   prefix skipped) carry their namespace (`projects`, `folders`, `organizations`,
@@ -2272,6 +2490,36 @@ seconds.
 Reads by OAuth or Kerberos name their principal and are not summed. The summary says the service
 answered the reads; it does not say where the data went.
 
+A caller that **guesses container names** gives one Medium row (T1619), `Possible storage container
+name guessing`: one caller with one credential asked one storage account for **10 or more different
+container names within 60 seconds**, and the service answered that the container does not exist or
+that the name is not valid. The row gives the caller, the credential type, the number of names and
+requests, and up to ten names. Repeated tries of one name, missing blobs, refused requests, anonymous
+requests and Azure's own calls do not count, and neither does a name that the same log shows to exist
+or to be created. A tool that checks many containers looks the same, so see who the caller is first.
+Slow guessing (about 7 seconds or more between names) is not found, and each import is counted alone.
+
+Every successful operation signed with the **account key** is also counted into one Low row per
+account and import: `Storage account-key use on <account>: 10 read(s), 90 write(s) and 0 delete(s)`.
+Each record is counted, before any row limit. When the Azure Activity log in the same case shows that
+someone listed the keys of that account, a Medium row `Storage key listed for <account>` (T1552.001)
+gives the reads, writes and deletes of the 24 hours after the listing, or up to the next listing. When
+one caller listed the keys more than once in one Activity log file, those listings share one row: it
+gives the first and the last time, and covers the 24 hours after each listing. Only a listing that
+worked counts. Azure writes a begin and an end record for one call: when the end record says that the
+listing failed, the row of the begin record ends with `[this call failed]`. Both records must be in one
+file. The two files can come in either order. When a later import brings a listing nearer to the
+operations, they move to the row of that listing, and a row left with none is removed, also when that
+row covers several listings. The row shows closeness in time only, never that the listed key
+was the one used. It also says when the numbers are incomplete: the log covers a part of that time,
+some records have no readable time, or the numbers come from rows of an import made before this
+count existed (import the log into a new case for exact numbers). For a very busy account a number
+can be a range, such as `2996–3001`.
+
+Operations signed with a **SAS** are not in these numbers, and the row says so. A person who listed the
+key can make a SAS from it, and a key listing followed by SAS use alone gives no `Storage key listed`
+row. SAS reads are in the read summaries, by caller address, so look there too.
+
 When synthesis answers an exfiltration question in a cloud case, it is told whether the case holds
 storage data-plane rows: none means "not collected"; rows it was not given means "not checked".
 
@@ -2386,7 +2634,9 @@ tagger rules may tag a WAF event but never change its severity or techniques.
 **Repeated requests fold into one event with a count**: requests by method, status, client, host,
 WAF verdict, attack shape and path (the query is not part of it); WAF matches by gateway, policy,
 rule set, rule, action, client and path. A scanner's thousands of identical requests and matches
-become a few rows.
+become a few rows. Two different attack payloads to one page are two rows. After 64 different
+payloads from one client on one page (per method and status), the rest share a row that says
+`[overflow: more than 64 different payloads on this page: …]`.
 
 **Joining requests to their WAF verdict.** Each WAF match names its request's transaction id. When
 the access and WAF records are in the **same upload** — the `AzureDiagnostics` table holds both, or
@@ -2436,7 +2686,8 @@ camelCase spelling an EventBridge rule delivers. The pages the live collector sa
 [Cloud collection](cloud-collection.md)) use the same shape. Drop or upload the file; it is
 detected by the finding type (`Purpose:ResourceType/Family…`) together with GuardDuty's own service
 name or ARN. A Security Hub (ASFF) export also wraps its findings in `Findings`, but it is not read
-as GuardDuty. A large or gzipped export is read in batches, like a large CloudTrail export.
+as GuardDuty. A large or gzipped export is read in batches, like a large CloudTrail export; its row
+limits are counted per finding type and resource (see *Large cloud exports*).
 
 Each finding becomes **one event**:
 `GuardDuty finding Recon:EC2/Portscan: Unusual outbound port scan — Instance i-0abc… (account
@@ -2753,7 +3004,7 @@ events unless the rule is critical (see
 - **A Google Workspace record with several events** is checked one event at a time: each event's row
   carries only the rules that event matched. A rule for one Workspace application (login, admin, Drive)
   runs only on that application's events. Workspace rows imported before this change cannot be re-graded;
-  import the file again to grade them.
+  to grade them, undo that import and import the file again, or use a new case.
 - **An Entra audit record or a GCP record that becomes several rows** (a GCP IAM policy change with
   several binding changes) carries its match on the first row, with a note that the rule matched the
   whole record.
@@ -2793,6 +3044,17 @@ tenant takeover. Each of those is an Entra directory-audit record, and each used
 permission itself never shown. Both export shapes (the Graph `directoryAudits` object and the
 Unified Audit Log's AzureActiveDirectory record) now read the same way, one row per change:
 
+- **One change in both logs is one row** (#4166). When a case holds the Entra audit log and the
+  Microsoft 365 unified audit log, a change that both logs recorded is one row with two sources,
+  `Entra ID` and `Microsoft 365`, and it is not counted as seen by two independent tools. The two
+  records must name the same request, operation, target and result, at most 2 seconds apart. If one
+  of these is missing or different, or if one log uses the same request for two different changes to
+  the target, the rows stay separate. A counted row (`×3`) merges only with a counted row for exactly
+  the same changes, also when a file was read in batches (32 MB or more, gzip, or a live collection;
+  #4180). In a live collection, a page of each log must then hold the same repeats. A directory change
+  from the unified audit log always has the source `Microsoft 365`, also when that log is the only
+  one; it no longer counts as an identity sign-in log in the collection plan. Cases imported before
+  this change keep their old rows; use a new case, or undo the imports and import the files again.
 - **Credentials** — `adds Password credential (2 now) 9c1d2e3f-… "deploy" for Sync`: the
   credential ADDED is the record's new list minus its old list, by key id. Two credentials in one
   record are two rows. No secret value exists in the record and none is stored; a removal reads
@@ -2898,6 +3160,14 @@ Info or Low and leave the forensic timeline at import; a chain across exports is
   and `ServicePrincipal.AppId`). A display name is never a join — two applications named `Sync`
   are two findings. A change whose id no record links is counted (`N changes named an
   application by an id no record of this export links to an app id — not joined`).
+- **Both Microsoft logs, one row** (#4180). When one file or one live collection holds the Entra audit
+  log and the unified audit log, each change is one step, not two. When the two logs are two imports,
+  the two summary rows become one row with two sources if both logs hold the same changes to the
+  application (credentials, grants, roles, and their removals and failed attempts). The row shows the
+  reading with the higher grade, else the longer text. The rows stay separate when one log holds a
+  change that the other lacks (for example a different date range), when a change names no request,
+  when the application has more than 1,024 steps, or when the credentials shown are more than 2
+  seconds apart. Steps of two imports are never added together.
 - **Four stages, in order, inside a 30-day window opened by the credential.** A credential added;
   a capability granted (an application permission or a directory role — a delegated scope needs a
   signed-in user and is not a step; an eligible role is not an activated one; a failed attempt is
@@ -3586,6 +3856,12 @@ shown to be prepared or downloaded`); failed or canceled with no download → Lo
 named "Takeout" or an uploaded archive is never a stage. 256 rows per export (the rest counted);
 the row's identity is (tenant, job id), so a re-import folds.
 
+**The stored outcome.** A failed or canceled job is stored as failed, on its record row and on its job
+row, so the hunt `event.outcome=failed` finds it. A job still in progress, a completion without a
+status, and a job only requested store no outcome. A job with a download is stored as a success. Rows
+already in a case keep the old value, and importing the same file again skips its records: undo that
+import first, or use a new case.
+
 ## Cloud tools
 
 This section answers one question: *"I ran tool X, version Y. Which file do I drop into the
@@ -3858,6 +4134,25 @@ address or failed, and when the completion itself failed. Repeated routine insta
 together: one row for the starts and one row for the completions. A failed completion is never
 replaced by a start row in the AI prompt.
 
+A call that failed never makes its address usual, so an extension write that follows a failed attempt
+from a new address is Medium. A call that failed and then succeeded still counts, and so does a call
+with no result in the file. Rows already imported keep their grade. To correct them, undo that import
+and import the file again, or use a new case.
+
+**Azure Key Vault: secret reads and refused calls.** A Key Vault record says *Success* even when
+the service refused the call; only its HTTP result shows the refusal. The row reads that result. A
+403 says *read attempt refused (403)* with the first line of the service's own reason, and another
+error says *not completed* with its code (for example 404). Both are stored as failed and are
+counted apart from allowed calls to the same secret. The refusal alone does not raise the grade: a
+secret read by an application or a managed identity is Medium only when its address or client
+program is not usual for that identity in the same upload, and Low otherwise. A refused call never
+makes an address or a client usual. Rows imported before this change keep their old text. To correct
+them, undo that import and import the file again, or use a new case.
+
+In a large import, Medium Key Vault reads are counted per operation and identity: the application, managed
+identity or person that the row names. Each identity has its own 25 detail rows per operation, so an
+application that reads many secrets does not hide another one (see *Large cloud exports*).
+
 **Azure Activity: caller names.** The Activity Log names a service principal (an application) by
 its id, a long GUID. When an Entra sign-in export or an Entra directory-audit export in the same
 case names that id, the Azure row shows the name in parentheses after the id:
@@ -3922,14 +4217,27 @@ disk in batches of 5,000 records and never holds it whole, so memory does not gr
 **What you get.**
 
 - **Critical and High rows: always kept, one event each.** Nothing graded High is ever folded into
-  a count.
+  a count, with three exceptions that stand for one thing each: the records of one Azure command, the
+  records of one Azure role grant, and the status updates of one Defender for Cloud alert, share a row.
 - **Medium rows: kept in detail, up to a budget** — 25 distinct rows per rule and actor (for
   example 25 `Set-Mailbox` by one admin), and 10,000 per import. Rows that a small-file import would
   merge (for example the same sign-in repeated by one user from one address) become one counted row with its first and
-  last time, and use the budget once. Past the first budget, that actor's other rows for that rule
-  become one counted event. Past the second, the rest are counted per rule and source
+  last time, and use the budget once. In an Application Gateway log, all the different attack payloads
+  sent to one web page use the budget once, so one attacked page does not hide the others.
+  Past the first budget, that actor's other rows for that rule
+  become one counted event. If those rows are not all alike, it shows the first one and says so. Past
+  the second, the rest are counted per rule and source
   address — a password spray against a million accounts becomes one counted event per attacking
   address, not a million events.
+- **Defender for Cloud alerts: counted per alert name and machine.** The budget of 25 applies to each
+  alert name on each machine, and a counted alert row holds one alert name on one machine, with its
+  count and its first and last time. If an import has too many different pairs even for that, the rest
+  share one row that says it holds several names or machines and names none of them.
+- **GuardDuty findings: counted per finding type and resource.** The same rule: the budget of 25 applies
+  to each finding type on each affected resource (in one account and region), so a counted finding row
+  never shows one instance for findings on several. The row keeps the remote address of its first finding,
+  and says *the remote addresses differ* when the others do not all have that address; each address is
+  still an indicator. The last shared row names no type, resource or address when it holds several.
 - **Failed read-only CloudTrail calls: 10 per principal, then one counted event.** A scanner or
   CSPM role that is denied on dozens of `Get`/`List`/`Describe` actions no longer fills the forensic
   timeline. The first 10 distinct failed reads by one principal (across all actions) are kept one by
@@ -3946,6 +4254,8 @@ disk in batches of 5,000 records and never holds it whole, so memory does not gr
   mailbox chains, service-account joins) are built over the first 25,000 records of a larger file. A live
   collection builds them once over its first 25,000 records per log type, not per page (see
   "Collection jobs and evidence manifest").
+- **Repeated Entra changes**: the import remembers up to 100,000 of them, to merge a counted row with
+  the same counted row of the other Microsoft log. Past that, each log keeps its own counted row.
 - **CloudTrail cross-account pairs** (the two records one cross-account action writes, one per
   account) become one row only when both records are in the same batch of 5,000 records. A pair
   split across two batches stays two rows; neither record is lost.
@@ -3960,7 +4270,9 @@ so every row can still be found.
 (a record repeated later in the same file counts once), graded by the import-time Sigma rules and
 the tagger's severity rules, and only then budgeted — so a row a tagger rule raises to High is kept
 on its own, never folded away. Password-spray and sign-in sequences are found across the whole file
-through the sign-in store, not from memory.
+through the sign-in store, not from memory. When a password-spray row also counts sign-ins of an
+earlier import, each of those is cited with the short name of its import before the record number; a
+record number alone is a record of this file.
 
 **What it tells you.** The import note in the case timeline, the *last import* banner and the
 **Cloud Coverage** panel all list what happened to the file: how many rows were kept on their own,
@@ -4079,8 +4391,9 @@ sign-in with that credential and the action reaches **High**. These rows say "th
 not "this export" or "this upload". **Password spray** is also read once over the whole run: a
 spray spread over several pages of one run is one row, not "across N uploads" — that wording stays
 for a spray across separate collections or uploads, and each collection counts as one upload there,
-however many pages it has. A record saved twice (a re-read page window) is read once. If the
-sign-in history of other uploads is too large to read whole, the rebuild keeps every earlier
+however many pages it has. The row cites each sign-in with the short name of its page (it ends in
+`p1`, `p2`, …) before the record number. A record saved twice (a re-read page window) is read once.
+If the sign-in history of other uploads is too large to read whole, the rebuild keeps every earlier
 summary row of the collection and the import note says so. **MFA fatigue** is still found page by
 page: each page replaces the same row, so it never repeats.
 

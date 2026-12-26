@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cutStart } from "./cutMasked.js";
 import type { Finding, IOC, InvestigationState } from "./stateTypes.js";
 
 // AI-generated Velociraptor VQL fleet-hunts from the case findings (issue #57). The Companion
@@ -105,7 +106,7 @@ export function renderHuntFindings(findings: readonly Finding[], limit = 60): st
   return kept
     .map((f) => {
       const mitre = f.mitreTechniques?.length ? ` ATT&CK: ${f.mitreTechniques.join(", ")}` : "";
-      const desc = (f.description ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
+      const desc = cutStart((f.description ?? "").replace(/\s+/g, " ").trim(), 240);
       return `[${f.id}] [${f.severity}] ${f.title}${mitre}${desc ? ` — ${desc}` : ""}`;
     })
     .join("\n");

@@ -37,6 +37,32 @@ describe("dashboard.html", () => {
     expect(panel.panel).toContain("Matched text: &lt;synthetic&gt;");
   });
 
+  it("shows the stored command of a merged process row in the event details panel (#4153)", async () => {
+    const helpers = await Promise.all(
+      ["dashboard-escape.js", "dashboard-text.js", "dashboard-action-text.js"].map((file) =>
+        readFile(new URL(`../../../public/js/${file}`, import.meta.url), "utf8"),
+      ),
+    );
+    const { source } = mainInlineScript();
+    const start = source.indexOf("    function eventDetailsBlock(");
+    const end = source.indexOf("\n    }", start);
+    const sandbox: Record<string, unknown> = {
+      DESC_TITLE_LIMIT: 200,
+      prevalenceChip: () => "",
+      lowSignalChip: () => "",
+      event: { commandLine: "cmd.exe /c copy <synthetic> D:\\out" },
+      desc: "A service started a command shell",
+    };
+    sandbox.window = sandbox;
+    const panel = runInNewContext(
+      `${helpers.join("\n")}\n${source.slice(start, end + "\n    }".length)}\neventDetailsBlock(event, "e1", desc, "")`,
+      sandbox,
+    ) as { title: string; toggle: string; panel: string };
+    expect(panel.title).toBe("A service started a command shell");
+    expect(panel.toggle).toContain("[details");
+    expect(panel.panel).toContain("Command: cmd.exe /c copy &lt;synthetic&gt; D:\\out");
+  });
+
   it("does not promise an inherited Jev key in static markup (#1547)", async () => {
     // The hint is server-told now, because only the server knows whether any AI role holds a key.
     // A static sentence here would be a promise the page cannot keep — which is the bug: a setup

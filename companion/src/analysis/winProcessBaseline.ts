@@ -333,3 +333,75 @@ export function isBenignThreadSource(image: string): boolean {
     ? trustedForName(image)
     : isBenignAgent(image);
 }
+
+// Defender for Endpoint's own collection starts (#4165). Its response process (SenseIR.exe) runs
+// PowerShell scripts from its data folder all day, and `-NoProfile` or the ProgramData folder alone
+// made each start Medium. The caller drops only that weak command grade; every other grade stays.
+// Every part must fit in full: the program, the whole command line, the parent's full path and the
+// SYSTEM account. A missing or bare parent name does not fit. `AllSigned` is typed text, not proof
+// that a script is signed, and SYSTEM can write to these folders, so the row goes to Low, never Info.
+const MDE_DATA = String.raw`[a-z]:\\programdata\\microsoft\\windows defender advanced threat protection`;
+const MDE_HOME = String.raw`(?:[a-z]:\\program files\\windows defender advanced threat protection|${MDE_DATA}\\platform\\versions\\[\d.]+-\d+)`;
+const MDE_COLLECTION = String.raw`${MDE_DATA}\\datacollection\\[\d.]+-[0-9a-f]{40}`;
+const SYSTEM_POWERSHELL = String.raw`[a-z]:\\windows\\system32\\windowspowershell\\v1\.0\\powershell\.exe`;
+const GUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+const whole = (source: string): RegExp => new RegExp(`^${source}$`, "i");
+const SCRIPT_START = whole(
+  String.raw`(?:powershell\.exe|${SYSTEM_POWERSHELL}) -ExecutionPolicy AllSigned -NoProfile -NonInteractive -Command "& \{if \(\$ExecutionContext\.SessionState\.LanguageMode -eq 'FullLanguage'\) \{\$OutputEncoding = \[Console\]::OutputEncoding =\[System\.Text\.Encoding\]::UTF8\}else \{chcp 65001\}; & {1,2}'${MDE_COLLECTION}\\${GUID}\.ps1' \}"`,
+);
+
+export interface ProcessStart {
+  image: string;
+  commandLine: string;
+  parentImage: string;
+  parentCommandLine: string;
+  /** The SID of the account the new process runs as. */
+  accountSid: string;
+}
+
+const DEFENDER_STARTS: readonly { image: RegExp; command: RegExp; parent: RegExp; parentCommand?: RegExp }[] =
+  [
+    {
+      image: whole(SYSTEM_POWERSHELL),
+      command: SCRIPT_START,
+      parent: whole(String.raw`${MDE_HOME}\\senseir\.exe`),
+    },
+    {
+      image: whole(String.raw`${MDE_HOME}\\senseir\.exe`),
+      command: whole(String.raw`"(?:${MDE_HOME}\\)?senseir\.exe" "OfflineSenseIR" "\d+" "[a-z0-9+/]+={0,2}"`),
+      parent: whole(String.raw`${MDE_HOME}\\mssense\.exe`),
+    },
+    {
+      // Any PowerShell can start a program from this folder, so the parent must be the script start itself.
+      image: whole(String.raw`${MDE_COLLECTION}\\openhandlecollector\.exe`),
+      command: whole(String.raw`"openhandlecollector\.exe"`),
+      parent: whole(SYSTEM_POWERSHELL),
+      parentCommand: SCRIPT_START,
+    },
+  ];
+
+const SYSTEM_SID = "S-1-5-18";
+
+export function isDefenderCollectionStart(p: ProcessStart): boolean {
+  if (p.accountSid.trim().toUpperCase() !== SYSTEM_SID) return false;
+  return DEFENDER_STARTS.some(
+    (s) =>
+      s.image.test(p.image.trim()) &&
+      s.command.test(p.commandLine.trim()) &&
+      s.parent.test(p.parentImage.trim()) &&
+      (!s.parentCommand || s.parentCommand.test(p.parentCommandLine.trim())),
+  );
+}
+
+/** The same question of a Sysmon 1 / Security 4688 record. A 4688 that names another target account is refused. */
+export function isDefenderCollectionRecord(field: (name: string) => string): boolean {
+  const target = field("TargetUserSid").trim();
+  if (target && target !== "-" && target !== "S-1-0-0" && target !== SYSTEM_SID) return false;
+  return isDefenderCollectionStart({
+    image: field("Image") || field("NewProcessName"),
+    commandLine: field("CommandLine"),
+    parentImage: field("ParentImage") || field("ParentProcessName"),
+    parentCommandLine: field("ParentCommandLine"),
+    accountSid: /^NT AUTHORITY\\SYSTEM$/i.test(field("User").trim()) ? SYSTEM_SID : field("SubjectUserSid"),
+  });
+}

@@ -41,24 +41,21 @@ function renderBody(script: DashboardScript) {
 // function-like nodes, callsWithin()/callsByName() see call NAMES, and nothing hands back one
 // call's `arguments` list — so per instruction this is answered locally, narrowed to exactly the
 // one call site render() has, rather than adding a new shared export for a single caller.
-function findingPassesOriginLensArgs(node: ts.Node): string[] {
+function argumentsOf(node: ts.Node, callee: string): string[] {
   let call: ts.CallExpression | undefined;
   const visit = (n: ts.Node): void => {
     if (call) return; // already found the one call site; nothing left to look for
-    if (
-      ts.isCallExpression(n) &&
-      ts.isIdentifier(n.expression) &&
-      n.expression.text === "findingPassesOriginLens"
-    ) {
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === callee) {
       call = n;
       return;
     }
     ts.forEachChild(n, visit);
   };
   visit(node);
-  if (!call) throw new Error("findingPassesOriginLens call not found in render()");
-  return call.arguments.map((a) => (ts.isIdentifier(a) ? a.text : `<non-identifier: ${a.getText()}>`));
+  if (!call) throw new Error(`${callee} call not found in render()`);
+  return call.arguments.map((a) => a.getText());
 }
+const findingPassesOriginLensArgs = (node: ts.Node): string[] => argumentsOf(node, "findingPassesOriginLens");
 
 // The span of the findingsFiltering declaration alone — from "const findingsFiltering =" to its
 // terminating ";". Scoped narrower than SOURCE on purpose: document.getElementById("hideAutoFindings")
@@ -135,5 +132,19 @@ describe("render() applies the finding-origin lens", () => {
     const decl = findingsFilteringDecl(SOURCE);
     expect(decl).toContain("hideAuto");
     expect(decl).toContain("hideGap");
+  });
+});
+
+// #4170: without the id the panel cannot tell a finding a rule wrote from one the model wrote, and it
+// hides another account's automatic finding by partial title.
+describe("render() hides false-positive findings", () => {
+  it("passes the finding's title, the finding marks and the finding's id", () => {
+    const script = scriptFromSource("dashboard-render.js", SOURCE);
+    expect(argumentsOf(renderBody(script), "isFindingFalsePositive")).toEqual(["f.title", "fpMarks", "f.id"]);
+  });
+
+  it("gives the card's button the finding's title and its id (#4192)", () => {
+    const script = scriptFromSource("dashboard-render.js", SOURCE);
+    expect(argumentsOf(renderBody(script), "fpBtn")).toEqual(['"finding"', "f.title", "f.title", "f.id"]);
   });
 });

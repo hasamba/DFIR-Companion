@@ -9,10 +9,13 @@
 // Mapping (verdict-first):
 //   • severity   ← `event.severity_label` (Suricata/SO label) → forensic severity; else the
 //                  numeric `event.severity` priority; else Medium (a named alert fired).
-//   • description← `rule.name` (the signature that fired) + module + src→dst + host.
+//   • description← `rule.name` (the signature that fired) + module + src→dst + host + the matched event's
+//                  process, command, user, file, DNS name and web address (a Sigma alert).
 //   • MITRE      ← ECS `threat.technique.id` / `rule.metadata.mitre_*` (any Txxxx ids).
-//   • IOCs       ← source/destination IPs, dns.query / url / *.domain, file hashes + name.
-//   • time       ← the event's own `@timestamp` (never the capture time).
+//   • host + src/dst ← the matched record under `event_data` (a Sigma alert), else the row itself.
+//   • IOCs       ← source/destination IPs, dns.query / url / *.domain, file hashes + name, and the same
+//                  from the matched record.
+//   • time       ← the matched record's `@timestamp`, else the row's own (never the capture time).
 // Events are tagged "Security Onion" for cross-source correlation.
 
 import type { Severity } from "./stateTypes.js";
@@ -22,6 +25,8 @@ import {
   cleanIp,
   addIoc,
   mergeRowIocs,
+  baseName,
+  oneLine,
   str,
   isObject,
   getCI,
@@ -32,12 +37,14 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { boundedAggKey, boundedTextTo, stripNoteBrackets } from "./aggKey.js";
 import { isUnreadableTime, normalizeTimeOrEmpty } from "./undatedTime.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { securityOnionRecordIdentity } from "./siemRecordIdentity.js";
+import { refusedShareLabel } from "./windowsShareAccess.js";
 
 type Row = Record<string, unknown>;
 
@@ -185,10 +192,165 @@ function firstOf(row: Row, keys: readonly string[], onKey?: (key: string) => voi
   return "";
 }
 
-const HOST_KEYS = ["observer.name", "host.name", "host.hostname", "agent.name", "agent.hostname"];
+// A Sigma alert is a wrapper: the record its rule matched is stored under `event_data`, and only that
+// record names the machine and the addresses (#4186). It is read before the row's own keys.
+const MATCHED = "event_data.";
+const DESCRIPTION_MAX = 600;
+const matchedFirst = (...keys: string[]): string[] => [...keys.map((k) => MATCHED + k), ...keys];
+
+const HOST_KEYS = matchedFirst("observer.name", "host.name", "host.hostname", "agent.name", "agent.hostname");
+const SRC_IP_KEYS = matchedFirst("source.ip", "src_ip");
+const DST_IP_KEYS = matchedFirst("destination.ip", "dest_ip");
+const SRC_PORT_KEYS = matchedFirst("source.port");
+const DST_PORT_KEYS = matchedFirst("destination.port");
 
 function pickHost(row: Row, onKey?: (key: string) => void): string {
   return firstOf(row, HOST_KEYS, onKey);
+}
+
+interface Endpoints {
+  host: string;
+  src: string;
+  dst: string;
+  sp: string;
+  dp: string;
+  /** The host that keeps rows of two machines apart, or "" when the address pair alone identifies the row. */
+  hostKey: string;
+}
+
+// A Suricata alert's host is the sensor, and one flow seen by two sensors is one row: a host the row
+// itself names splits rows only when an address is missing.
+function readEndpoints(row: Row, debug?: ImportDebugRecorder): Endpoints {
+  const src = cleanIp(firstOf(row, SRC_IP_KEYS, (k) => debug?.field("source_ip", k)));
+  const dst = cleanIp(firstOf(row, DST_IP_KEYS, (k) => debug?.field("dest_ip", k)));
+  let fromMatched = false;
+  const host = pickHost(row, (k) => {
+    fromMatched = k.startsWith(MATCHED);
+    debug?.field("host", k);
+  });
+  if (!host) debug?.observed("missing_host");
+  return {
+    host,
+    src,
+    dst,
+    sp: firstOf(row, SRC_PORT_KEYS),
+    dp: firstOf(row, DST_PORT_KEYS),
+    hostKey: fromMatched || !(src && dst) ? host.toLowerCase() : "",
+  };
+}
+
+// One known address is printed too: after the import, two rows of the same second and machine are told
+// apart by their text alone (correlate.ts, exact duplicates).
+function flowText({ src, dst, sp, dp }: Endpoints): string {
+  const to = `${dst}${dp ? `:${dp}` : ""}`;
+  if (src && dst) return ` - ${src}${sp ? `:${sp}` : ""} → ${to}`;
+  if (src) return ` - from ${src}`;
+  return dst ? ` - to ${to}` : "";
+}
+
+// The refusal a Windows share record states about itself (#4174). A Sigma alert holds the matched record
+// under `event_data`; a Hunt row is the record. Every field comes from the one record that has the id.
+function refusedShare(row: Row): string {
+  const prefix = fstr(row, "event_data.event.code") ? "event_data." : "";
+  return refusedShareLabel(fstr(row, `${prefix}winlog.channel`), Number(fstr(row, `${prefix}event.code`)), {
+    Keywords: field(row, `${prefix}winlog.keywords`),
+    event: { outcome: field(row, `${prefix}event.outcome`) },
+  });
+}
+
+// The row's time and the key it came from. A Sigma alert's own `@timestamp` is when the alert was written,
+// so the matched record's time is used when it is a real time (#4188). The record ledger does not read
+// this: it identifies an alert by the alert's own time (docTime), so a re-import still matches.
+function rowTime(row: Row): { timestamp: string; key: string } {
+  const matchedKey = `${MATCHED}@timestamp`;
+  const matched = soTime(field(row, matchedKey));
+  if (!Number.isNaN(Date.parse(matched))) return { timestamp: matched, key: matchedKey };
+  const raw = rawTimeOf(row);
+  const ownKey = field(row, "@timestamp") != null ? "@timestamp" : "timestamp";
+  return { timestamp: soTime(raw), key: raw != null ? ownKey : "" };
+}
+
+/** What a Sigma alert's matched record says about the activity; empty for a row without one (#4188). */
+interface MatchedDetails {
+  /** One line without brackets, uncut: shown on the row (bounded) and part of its aggregation key. */
+  text: string;
+  /** Set only for a record with a command line. Its pid and hashes are left out on purpose: correlation
+   *  merges on both, and two rules that fired on one process would become one row. */
+  process: Pick<MappedEvent, "commandLine" | "processName" | "parentName">;
+}
+
+const matchedValue = (row: Row, ...keys: string[]): string => {
+  const v = firstOf(
+    row,
+    keys.map((k) => MATCHED + k),
+  );
+  return v === "-" ? "" : v;
+};
+
+function matchedUser(row: Row): string {
+  const name = matchedValue(row, "user.name");
+  const domain = matchedValue(row, "user.domain");
+  return name && domain && !name.includes("\\") ? `${domain}\\${name}` : name;
+}
+
+// Zeek splits a web address into the host and the path; a request sent to a proxy has the whole address
+// in the path.
+function matchedUrl(row: Row): string {
+  const full = matchedValue(row, "url.full", "url.original");
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(full)) return full;
+  const host = matchedValue(row, "http.virtual_host");
+  const path = matchedValue(row, "http.uri") || full;
+  return path.includes("://") ? path : host + path;
+}
+
+const matchedFile = (row: Row): string => matchedValue(row, "file.path", "file.target", "file.name");
+const matchedQuery = (row: Row): string => matchedValue(row, "dns.query.name", "dns.question.name");
+
+function readMatched(row: Row): MatchedDetails {
+  const executable = matchedValue(row, "process.executable", "process.name");
+  const commandLine = matchedValue(row, "process.command_line");
+  const parts: [string, string][] = [
+    ["process", executable],
+    ["command", commandLine],
+    ["user", matchedUser(row)],
+    ["file", matchedFile(row)],
+    ["query", matchedQuery(row)],
+    ["url", matchedUrl(row)],
+  ];
+  const text = parts
+    .filter(([, value]) => value)
+    .map(([name, value]) => `${name} ${stripNoteBrackets(oneLine(value))}`)
+    .join(" - ");
+  if (!commandLine) return { text, process: {} };
+  const processName = matchedValue(row, "process.name") || baseName(executable);
+  const parentName = baseName(matchedValue(row, "process.parent.name", "process.parent.executable"));
+  return {
+    text,
+    process: { commandLine, ...(processName ? { processName } : {}), ...(parentName ? { parentName } : {}) },
+  };
+}
+
+function addMatchedIocs(row: Row, sink: Map<string, SiemIoc>): void {
+  addDomain(sink, matchedQuery(row));
+  for (const key of ["http.virtual_host", "ssl.server_name", "url.domain", "destination.domain"]) {
+    addDomain(sink, matchedValue(row, key));
+  }
+  addUrl(sink, matchedValue(row, "url.full", "url.original"));
+  for (const owner of ["file.hash", "process.hash", "dll.hash", "hash"]) {
+    addHash(sink, matchedValue(row, `${owner}.sha256`));
+    addHash(sink, matchedValue(row, `${owner}.md5`));
+  }
+  addFile(sink, matchedFile(row));
+}
+
+// The details stand in a `[matched: …]` label, which correlation never reads a path or a hash from
+// (correlateSpans.ts). The label always closes inside the bound, and a very long title leaves it room.
+const MATCHED_ROOM_MIN = 160;
+function withMatched(head: string, text: string): string {
+  if (!text) return head.slice(0, DESCRIPTION_MAX);
+  const room = DESCRIPTION_MAX - " [matched: ]".length;
+  const shownHead = head.slice(0, room - Math.min(text.length, MATCHED_ROOM_MIN));
+  return `${shownHead} [matched: ${boundedTextTo(text, room - shownHead.length)}]`;
 }
 
 function mapSecurityOnionRow(row: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorder): MappedEvent {
@@ -199,14 +361,8 @@ function mapSecurityOnionRow(row: Row, sink: Map<string, SiemIoc>, debug?: Impor
   const category = fstr(row, "rule.category");
   const severity = securityOnionSeverity(row);
 
-  const srcRaw = firstOf(row, ["source.ip", "src_ip"], (k) => debug?.field("source_ip", k));
-  const dstRaw = firstOf(row, ["destination.ip", "dest_ip"], (k) => debug?.field("dest_ip", k));
-  const src = cleanIp(srcRaw);
-  const dst = cleanIp(dstRaw);
-  const sp = fstr(row, "source.port");
-  const dp = fstr(row, "destination.port");
-  const host = pickHost(row, (k) => debug?.field("host", k));
-  if (!host) debug?.observed("missing_host");
+  const endpoints = readEndpoints(row, debug);
+  const { host, src, dst, dp, hostKey } = endpoints;
 
   // IOCs.
   addIp(sink, src);
@@ -222,27 +378,30 @@ function mapSecurityOnionRow(row: Row, sink: Map<string, SiemIoc>, debug?: Impor
   addHash(sink, sha256);
   addHash(sink, md5);
   addFile(sink, fstr(row, "file.name") || fstr(row, "file.path"));
+  addMatchedIocs(row, sink);
 
-  let description = `Security Onion alert: ${ruleName || "event"}`;
+  // Before the title: a Hunt row's title is the whole Windows message, and both cuts below would lose it.
+  const refused = refusedShare(row);
+  let description = `Security Onion alert: ${refused ? `[${refused}] ` : ""}${ruleName || "event"}`;
   if (moduleName) description += ` [${moduleName}]`;
   else if (category) description += ` [${category}]`;
-  if (src && dst) description += ` - ${src}${sp ? `:${sp}` : ""} → ${dst}${dp ? `:${dp}` : ""}`;
+  description += flowText(endpoints);
   if (host) description += ` @ ${host}`;
-  description = description.slice(0, 600);
+  const matched = readMatched(row);
 
-  const atTimestamp = field(row, "@timestamp");
-  const timeValue = atTimestamp ?? getCI(row, "timestamp");
-  if (timeValue != null) debug?.field("timestamp", atTimestamp != null ? "@timestamp" : "timestamp");
+  const time = rowTime(row);
+  if (time.key) debug?.field("timestamp", time.key);
   return {
-    timestamp: soTime(timeValue),
-    description,
+    timestamp: time.timestamp,
+    description: withMatched(description, matched.text),
     severity,
     mitre: soMitre(row),
-    aggKey: `securityonion|${(ruleName || moduleName || "event").toLowerCase()}|${src}|${dst}|${dp}`.slice(
-      0,
-      400,
+    // The host stands before the title, which for a Hunt row is a whole Windows message.
+    aggKey: boundedAggKey(
+      `securityonion|${hostKey ? `${hostKey}|` : ""}${refused ? "refused|" : ""}${(ruleName || moduleName || "event").toLowerCase()}|${src}|${dst}|${dp}${matched.text ? `|${matched.text}` : ""}`,
     ),
     sources: ["Security Onion"],
+    ...matched.process,
     ...(host ? { asset: host } : {}),
     ...(src ? { srcIp: src } : {}),
     ...(dst ? { dstIp: dst } : {}),
@@ -269,6 +428,7 @@ function soRun(opts: SecurityOnionImportOptions): SoRun {
       const rowSink = new Map<string, SiemIoc>();
       const m = mapSecurityOnionRow(row, rowSink, opts.debug);
       mergeRowIocs(iocSink, rowSink, m.aggKey);
+      // Empty only when neither time is readable: the matched record's is used only when it is.
       if (isUnreadableTime(str(rawTimeOf(row) ?? ""), m.timestamp)) undated++;
       return m;
     },

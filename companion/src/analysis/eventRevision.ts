@@ -21,6 +21,7 @@
 import {
   DERIVED_NOTE_BASE_CLIPS,
   DERIVED_NOTE_DOWNGRADES,
+  DERIVED_NOTE_GRADELESS,
   DERIVED_NOTE_NAMES,
   splitDerivedNotes,
 } from "./derivedNote.js";
@@ -101,14 +102,17 @@ function annotatedRestatement(existing: ForensicEvent, incoming: Incoming): Rest
   if (!held.notes || next.notes) return undefined;
   const named = DERIVED_NOTE_NAMES.filter((n) => held.notes.includes(`[${n}:`));
   const lowers = named.some((n) => DERIVED_NOTE_DOWNGRADES.includes(n));
-  const raises = named.some((n) => !DERIVED_NOTE_DOWNGRADES.includes(n));
+  const raises = named.some(
+    (n) => !DERIVED_NOTE_DOWNGRADES.includes(n) && !DERIVED_NOTE_GRADELESS.includes(n),
+  );
   return { sameText: restatesRawText(held.base.trim(), next.base.trim()), raises, lowers };
 }
 
 // Severity is judged on its own. The grade before the passes ran is not stored, so the baseline is
 // the stored grade (before a build-time or lab-setup cap), and a difference is set aside only in the
 // direction a note on the row explains: a raw grade BELOW the stored one under a raising note, or
-// ABOVE it under a lowering note. The pass re-applies after the merge. Any other move is recorded.
+// ABOVE it under a lowering note. The pass re-applies after the merge. Any other move is recorded,
+// also under a note that only states a fact (DERIVED_NOTE_GRADELESS, #4233): it explains no move.
 function severityMoved(baseline: Severity, to: Severity, why: Restatement | undefined): boolean {
   if (to === baseline) return false;
   if (!why) return true;

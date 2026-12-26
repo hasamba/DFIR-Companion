@@ -322,6 +322,16 @@ describe("Defender process command lines (#3744)", () => {
     expect(e.mitreTechniques ?? []).not.toContain("T1003");
   });
 
+  it("grades a backup deletion High with T1490 when the program is written with .exe (#4193)", () => {
+    const e = created(
+      "C:\\Windows\\System32\\wbadmin.exe",
+      "wbadmin.exe delete backup -keepVersions:0 -quiet",
+    );
+    expect(e.severity).toBe("High");
+    expect(e.mitreTechniques ?? []).toContain("T1490");
+    expect(e.mitreTechniques ?? []).not.toContain("T1003");
+  });
+
   it("grades an encoded PowerShell command Medium", () => {
     const e = created(
       "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",

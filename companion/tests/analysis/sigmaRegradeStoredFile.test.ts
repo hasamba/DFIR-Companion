@@ -5,13 +5,13 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { parseCloudActivity } from "../../src/analysis/cloudActivityImport.js";
 import { parseM365Audit } from "../../src/analysis/m365Import.js";
-import { sourceArtifactHash } from "../../src/analysis/canonicalEvent.js";
+import { sourceArtifactHash, stampSourceArtifactHash } from "../../src/analysis/canonicalEvent.js";
 import { openCloudRecordStream } from "../../src/analysis/cloudStreamReader.js";
 import { loadBundledSigmaRuleSet } from "../../src/analysis/sigmaBundledRules.js";
 import { createSigmaImportGrader } from "../../src/analysis/sigmaImportGrade.js";
 import { sigmaRuleMitreIndex } from "../../src/analysis/sigmaRegradeSources.js";
 import { GZIP_MAX_RATIO, GZIP_RATIO_SLACK_BYTES } from "../../src/analysis/cloudStreamLimits.js";
-import { loadRegradePlan, storedImportBytes } from "../../src/routes/sigmaRegradePlan.js";
+import { loadRegradePlan, regradeNotes, storedImportBytes } from "../../src/routes/sigmaRegradePlan.js";
 import { readStoredImportText } from "../../src/routes/storedImportText.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import type { SiemEvent } from "../../src/analysis/siemImport.js";
@@ -127,6 +127,32 @@ describe("readStoredImportText (#2353)", () => {
       const read = await readStoredImportText(path);
       expect("text" in read && sourceArtifactHash(read.text)).toBe(stream.stats().textHash);
     }
+  });
+});
+
+describe("a CrowdStrike export with other tools' logs wrapped in it (#4191)", () => {
+  // One vendor's parser cannot read the wrapped file: the re-grade must not call it "never graded".
+  it("is skipped, and no grade changes", async () => {
+    const file = "0001_nextgen.ndjson";
+    const inner = [
+      rec(1, "google.iam.admin.v1.DisableServiceAccount"),
+      rec(2, "google.iam.admin.v1.GetServiceAccount"),
+    ];
+    const text = inner
+      .map((r) =>
+        JSON.stringify({ "@timestamp": r.timestamp, "@rawstring": JSON.stringify(r), "#repo": "gcp" }),
+      )
+      .join("\n");
+    const group = inner.map((r) => JSON.stringify(r)).join("\n");
+    const stored = (hashed: string) =>
+      asStored(stampSourceArtifactHash(parseCloudActivity(group, { aggregate: false }).events, hashed), file);
+    const dir = await dirWith(file, Buffer.from(text));
+    const p = await planOf(dir, stored(text));
+    expect(p.files[0]).toMatchObject({ status: "skipped", reason: "file-unreadable" });
+    expect(p.rows).toEqual([]);
+    expect(regradeNotes(p).join(" ")).not.toContain("never graded");
+    // A row imported before #4191 carries the hash of the regrouped text, and keeps its reason.
+    expect((await planOf(dir, stored(group))).files[0]).toMatchObject({ reason: "file-changed" });
   });
 });
 

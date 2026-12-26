@@ -10,6 +10,7 @@ import { StateStore } from "../../src/analysis/stateStore.js";
 import { ImportMetaStore } from "../../src/analysis/importMeta.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { ForensicGateControlStore } from "../../src/analysis/forensicGateControl.js";
+import { fakeToken } from "../helpers/printedSecretSamples.js";
 import { pollFor, POLL_TIMEOUT_MS } from "../helpers/poll.js";
 
 // #3694 end to end through the real /import route with NO AI provider: a Log Analytics transcript
@@ -32,6 +33,7 @@ const LINES = [
   SEP,
   "PS>hostname",
   "WS01",
+  fakeToken(),
   SEP,
   "Command start time: 20990102030420",
   SEP,
@@ -112,6 +114,13 @@ describe("#3694 — PowerShell transcripts through the import route, no AI", () 
         expect(state.forensicTimeline.some((e) => e.description.endsWith(": hostname"))).toBe(false);
         const sup = await superTimelineStore.query("c1", { limit: 1000 });
         expect(sup.events.some((e) => e.description.endsWith(": hostname"))).toBe(true);
+        // #4162: the printed token is named in the forensic timeline; its value stays in the output row.
+        const secret = state.forensicTimeline.filter((e) =>
+          e.description.includes("shows a secret in the output"),
+        );
+        expect(secret.map((e) => e.severity)).toEqual(["Medium"]);
+        expect(JSON.stringify(state)).not.toContain(fakeToken());
+        expect(sup.events.some((e) => e.message?.includes(fakeToken()))).toBe(true);
         expect(state.iocs.map((i) => i.value)).toContain("198.51.100.7");
       },
       POLL_TIMEOUT_MS * 2,

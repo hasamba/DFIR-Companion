@@ -5,6 +5,7 @@ import {
   SCRIPT_COMMAND_FINDING_ID_PREFIX,
   isDeterministicFindingId,
 } from "../../src/analysis/responseSchema.js";
+import { applyFalsePositive, type FalsePositiveMarker } from "../../src/analysis/falsePositive.js";
 import type { Finding, ForensicEvent, InvestigationState } from "../../src/analysis/stateTypes.js";
 
 // The real INC-2026-001 Phase-2 script block, trimmed; hostnames are example.com-shaped and
@@ -31,6 +32,28 @@ function ev(p: Partial<ForensicEvent>): ForensicEvent {
     ...p,
   };
 }
+
+/** A row that records who ran the script: a SID, a name, or both. */
+const ranBy = (p: Partial<ForensicEvent>, who: { id?: string; name?: string }): ForensicEvent =>
+  ev({
+    ...p,
+    canonical: {
+      ...(who.name ? { actor: { kind: "account", name: who.name } } : {}),
+      account: who,
+    } as ForensicEvent["canonical"],
+  });
+
+const ALL_TECHNIQUES = [
+  "T1018",
+  "T1482",
+  "T1087.002",
+  "T1069.002",
+  "T1615",
+  "T1057",
+  "T1003.003",
+  "T1021.002",
+  "T1570",
+];
 
 function finding(p: Partial<Finding>): Finding {
   return {
@@ -95,17 +118,7 @@ describe("backfillScriptCommandFindings", () => {
   it("stays quiet when a linked finding already carries the techniques", () => {
     const covered = finding({
       id: "f9",
-      mitreTechniques: [
-        "T1018",
-        "T1482",
-        "T1087.002",
-        "T1069.002",
-        "T1615",
-        "T1057",
-        "T1003.003",
-        "T1021.002",
-        "T1570",
-      ],
+      mitreTechniques: ALL_TECHNIQUES,
     });
     const s = state([ev({ relatedFindingIds: ["f9"] })], [covered]);
     expect(backfillScriptCommandFindings(s, all(s), ts)).toBe(s);
@@ -164,6 +177,143 @@ describe("backfillScriptCommandFindings", () => {
     expect(next.findings).toHaveLength(1);
     expect(next.findings[0].id).toBe(`${SCRIPT_COMMAND_FINDING_ID_PREFIX}1e8`); // lex-first event id
     for (const e of next.forensicTimeline) expect(e.relatedFindingIds).toEqual([next.findings[0].id]);
+  });
+
+  // #4212: one false-positive mark covers one finding, so two accounts must not share one.
+  describe("the same commands run by two accounts", () => {
+    const ADMIN = "S-1-5-21-1000000001-1000000002-1000000003-1104";
+    const INTRUDER = "S-1-5-21-1000000001-1000000002-1000000003-1105";
+    const minted = (s: InvestigationState) =>
+      s.findings.filter((f) => f.id.startsWith(SCRIPT_COMMAND_FINDING_ID_PREFIX));
+
+    it("gives one finding per account, with one title and the account in the text", () => {
+      const s = state([ranBy({ id: "a1" }, { id: ADMIN }), ranBy({ id: "b1" }, { id: INTRUDER })]);
+      const next = backfillScriptCommandFindings(s, all(s), ts);
+      const [one, two] = minted(next);
+      expect(minted(next).map((f) => f.id)).toEqual(["f-cmd-a1", "f-cmd-b1"]);
+      expect(one.title).toBe(two.title);
+      expect(one.description).toContain(`by account ${ADMIN}`);
+      expect(one.description).not.toContain(INTRUDER);
+      expect(two.description).toContain(INTRUDER);
+      const again = backfillScriptCommandFindings(next, all(next), ts);
+      expect(again.findings).toHaveLength(2);
+    });
+
+    it("reads one account from its name, and prefers the SID when a row holds both", () => {
+      const s = state([
+        ranBy({ id: "a1" }, { name: "CORP\\demo-a" }),
+        ranBy({ id: "a2" }, { name: "corp\\DEMO-A" }),
+        ranBy({ id: "b1" }, { id: ADMIN, name: "CORP\\demo-b" }),
+        ranBy({ id: "b2" }, { id: ADMIN }),
+        ranBy({ id: "c1" }, { id: "S-1-5-18" }),
+        ranBy({ id: "c2" }, { name: "NT AUTHORITY\\SYSTEM" }),
+      ]);
+      const next = backfillScriptCommandFindings(s, all(s), ts);
+      expect(next.forensicTimeline.map((e) => e.relatedFindingIds[0])).toEqual([
+        "f-cmd-a1",
+        "f-cmd-a1",
+        "f-cmd-b1",
+        "f-cmd-b1",
+        "f-cmd-c1",
+        "f-cmd-c1",
+      ]);
+      expect(minted(next)[1].description).toContain("by account CORP\\demo-b");
+      expect(minted(next)[2].description).toContain("by account SYSTEM");
+    });
+
+    /** A row about something else that records an account's SID with its name. */
+    const linking = (name: string, domain?: string) =>
+      ev({
+        id: "z1",
+        description: "Process created: notepad.exe",
+        message: "",
+        canonical: { account: { id: ADMIN, name, domain } } as ForensicEvent["canonical"],
+      });
+
+    it("reads a SID and a name as one account when another row records both", () => {
+      const views = [ranBy({ id: "a1" }, { id: ADMIN }), ranBy({ id: "a2" }, { name: "CORP\\demo-a" })];
+      const apart = state(views);
+      expect(minted(backfillScriptCommandFindings(apart, all(apart), ts))).toHaveLength(2);
+      const s = state([...views, linking("CORP\\demo-a", "CORP")]);
+      const next = backfillScriptCommandFindings(s, all(s), ts);
+      expect(minted(next).map((f) => f.id)).toEqual(["f-cmd-a1"]);
+      expect(minted(next)[0].description).toContain("by account CORP\\demo-a");
+    });
+
+    it("writes the SID when the linked name could leave the case unmasked", () => {
+      const s = state([ranBy({ id: "a1" }, { id: ADMIN }), linking("zorbaq")]);
+      const [f] = minted(backfillScriptCommandFindings(s, all(s), ts));
+      expect(f.description).toContain(`by account ${ADMIN}`);
+      expect(f.description).not.toContain("zorbaq");
+    });
+
+    it("lets a mark cover the rows of the same account that a later import links to it", () => {
+      const views = [ranBy({ id: "a1" }, { id: ADMIN }), ranBy({ id: "a2" }, { name: "CORP\\demo-a" })];
+      const before = state(views);
+      const first = backfillScriptCommandFindings(before, all(before), ts);
+      const [marked] = minted(first);
+      const mark: FalsePositiveMarker = {
+        id: "m1",
+        kind: "finding",
+        ref: marked.title,
+        findingId: marked.id,
+        reason: "authorized-test",
+        note: "",
+        markedAt: ts,
+        markedBy: "anonymous",
+      };
+      expect(minted(applyFalsePositive(first, [mark])).map((f) => f.id)).toEqual(["f-cmd-a2"]);
+
+      const after = state([...views, linking("CORP\\demo-a", "CORP")]);
+      const second = backfillScriptCommandFindings(after, all(after), ts);
+      expect(minted(second).map((f) => f.id)).toEqual(["f-cmd-a1"]);
+      expect(minted(applyFalsePositive(second, [mark]))).toEqual([]);
+    });
+
+    it("joins a view with no account to the only account, and leaves it alone when there are two", () => {
+      const one = state([ev({ id: "x1" }), ranBy({ id: "a1" }, { id: ADMIN })]);
+      const joined = backfillScriptCommandFindings(one, all(one), ts);
+      expect(minted(joined).map((f) => f.id)).toEqual(["f-cmd-a1"]);
+      expect(joined.forensicTimeline[0].relatedFindingIds).toEqual(["f-cmd-a1"]);
+
+      const two = state([
+        ev({ id: "x1" }),
+        ranBy({ id: "a1" }, { id: ADMIN }),
+        ranBy({ id: "b1" }, { id: INTRUDER }),
+      ]);
+      const apart = backfillScriptCommandFindings(two, all(two), ts);
+      expect(minted(apart).map((f) => f.id)).toEqual(["f-cmd-x1", "f-cmd-a1", "f-cmd-b1"]);
+      expect(minted(apart)[0].description).not.toContain("by account");
+    });
+
+    it("counts an account whose row another finding accounts for already", () => {
+      const covering = finding({ id: "f9", mitreTechniques: ALL_TECHNIQUES });
+      const s = state(
+        [
+          ev({ id: "x1" }),
+          ranBy({ id: "a1", relatedFindingIds: ["f9"] }, { id: ADMIN }),
+          ranBy({ id: "b1" }, { id: INTRUDER }),
+        ],
+        [covering],
+      );
+      const next = backfillScriptCommandFindings(s, all(s), ts);
+      expect(minted(next).map((f) => f.id)).toEqual(["f-cmd-x1", "f-cmd-b1"]);
+    });
+
+    it("does not write an account that could leave the case unmasked", () => {
+      const service = "S-1-5-82-1000000001-1000000002-1000000003-1000000004-1000000005";
+      const s = state([ranBy({ id: "a1" }, { id: service }), ranBy({ id: "b1" }, { name: "zorbaq" })]);
+      const next = backfillScriptCommandFindings(s, all(s), ts);
+      expect(minted(next)).toHaveLength(2);
+      expect(JSON.stringify(minted(next))).not.toMatch(/zorbaq|S-1-5-82/);
+    });
+
+    it("writes the SID of a user on an Entra-joined computer, which the anonymiser masks", () => {
+      const entra = "S-1-12-1-1000000001-1000000002-1000000003-1000000004";
+      const s = state([ranBy({ id: "a1" }, { id: entra })]);
+      const [f] = minted(backfillScriptCommandFindings(s, all(s), ts));
+      expect(f.description).toContain(`by account ${entra}`);
+    });
   });
 
   it("keeps two different scripts, and the same script on another day, apart", () => {

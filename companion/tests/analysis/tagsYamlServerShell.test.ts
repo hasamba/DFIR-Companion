@@ -21,6 +21,7 @@ const RULES = compileText(
 const AT = "2026-03-01T08:00:00Z";
 const W3WP = "C:\\Windows\\System32\\inetsrv\\w3wp.exe";
 const CMD = "C:\\Windows\\System32\\cmd.exe";
+const ROBOCOPY = "C:\\Windows\\System32\\Robocopy.exe";
 
 type Graded = { severity: string; ruleIds: string[] };
 
@@ -148,6 +149,16 @@ describe("a web server writing its own page, in a Defender log", () => {
     expect(r.severity).toBe("High");
   });
 
+  // #4158: Medium, because a CMS or a deploy tool that runs inside the worker writes web.config too.
+  it.each(["web.config", "global.asa", "Global.asax", "a.ascx", "a.cshtml", "a.svc", "a.soap", "a.rem"])(
+    "grades %s w3wp.exe created under a web root Medium",
+    (file) => {
+      const r = tag(mde(defenderFile("FileCreated", `C:\\inetpub\\shop\\uploads\\42\\${file}`, W3WP))[0]);
+      expect(r.ruleIds).toContain("web_server_config_write_defender");
+      expect(r.severity).toBe("Medium");
+    },
+  );
+
   it("grades a page w3wp.exe created in SharePoint LAYOUTS High", () => {
     const r = tag(mde(defenderFile("FileCreated", `${LAYOUTS}x.aspx`, W3WP))[0]);
     expect(r.ruleIds).toContain("sharepoint_layouts_script_write_defender");
@@ -164,6 +175,9 @@ describe("a web server writing its own page, in a Defender log", () => {
     ["an uploaded picture", defenderFile("FileCreated", "C:\\inetpub\\shop\\uploads\\42\\x.png", W3WP)],
     ["a page a deploy tool wrote", defenderFile("FileCreated", PAGE, "C:\\deploy\\msdeploy.exe")],
     ["IIS's own scratch folder", defenderFile("FileCreated", "C:\\inetpub\\temp\\x\\a.aspx", W3WP)],
+    ["another .config file", defenderFile("FileCreated", "C:\\inetpub\\shop\\app.config", W3WP)],
+    ["a scratch web.config", defenderFile("FileCreated", "C:\\inetpub\\temp\\x\\web.config", W3WP)],
+    ["a copied web.config", defenderFile("FileCreated", "C:\\inetpub\\shop\\web.config", ROBOCOPY)],
     [
       "a file name that imitates the writer text",
       defenderFile("FileCreated", "C:\\inetpub\\shop\\a via w3wp.exe\\b.aspx", "C:\\deploy\\msdeploy.exe"),

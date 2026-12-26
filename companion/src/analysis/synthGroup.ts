@@ -28,6 +28,7 @@ import type { ForensicEvent, Severity } from "./stateTypes.js";
 import { patternKey, commandShape } from "./prevalence.js";
 import { detectionRuleHead } from "./detectionRuleHead.js";
 import { byEventTime } from "./forensicSort.js";
+import { compareTimes, latestTime } from "./timeOrder.js";
 import { resolveHost, type HostAliasIndex } from "./hostAlias.js";
 import { groupMemberLines, renderGroupMembers } from "./synthGroupMembers.js";
 
@@ -75,7 +76,7 @@ export function promptCandidates(
 
 export const DEFAULT_GROUP_GAP_SECONDS = 3600; // 1 hour between occurrences starts a new burst
 export const DEFAULT_GROUP_MIN_REPEATS = 4; // below this, collapsing costs detail and saves nothing
-export const DEFAULT_MAX_HOSTS_NAMED = 4; // how many host names the rendered line spells out
+export const DEFAULT_MAX_HOSTS_NAMED = 4; // how many host names (and addresses) the rendered line spells out
 
 export interface DetectionGroup {
   key: string; // "<severity>|<patternKey>" — the bucket this burst came from
@@ -83,9 +84,11 @@ export interface DetectionGroup {
   memberIds: string[]; // every event this group represents (incl. the representative)
   members: ForensicEvent[]; // the same events, chronological, representative first (#1501 — no copies)
   count: number; // memberIds.length
+  records: number; // records the members stand for: a member folded at import holds several (#4149)
   hosts: string[]; // distinct assets, first-seen order
+  addresses: string[]; // distinct caller addresses the members recorded, first-seen order (#4149)
   first: string; // earliest member timestamp (ISO)
-  last: string; // latest member timestamp (ISO)
+  last: string; // latest member END time (ISO)
   severity: Severity; // shared by every member (groups never span severities)
 }
 
@@ -121,6 +124,14 @@ function isDated(e: ForensicEvent): boolean {
   return !Number.isNaN(eventMs(e));
 }
 
+/** How many records a row stands for: more than one when the importer folded repeats into it. */
+const recordsOf = (e: ForensicEvent): number => Math.max(1, e.count ?? 1);
+
+function callerAddresses(run: readonly ForensicEvent[]): string[] {
+  const all = run.flatMap((e) => e.canonical?.labelAddresses ?? []);
+  return [...new Set(all.filter((a) => a.role === "source").map((a) => a.address))];
+}
+
 function toGroup(key: string, run: readonly ForensicEvent[], aliasIndex?: HostAliasIndex): DetectionGroup {
   const first = run[0];
   const last = run[run.length - 1];
@@ -140,9 +151,11 @@ function toGroup(key: string, run: readonly ForensicEvent[], aliasIndex?: HostAl
     memberIds: run.map((e) => e.id),
     members: [...run],
     count: run.length,
+    records: run.reduce((n, e) => n + recordsOf(e), 0),
     hosts,
+    addresses: callerAddresses(run),
     first: first.timestamp,
-    last: last.timestamp,
+    last: latestTime(run.flatMap((e) => [e.timestamp, e.endTimestamp])) ?? last.timestamp,
     severity: first.severity,
   };
 }
@@ -209,13 +222,30 @@ export function collapseForPrompt(
   for (const e of events) {
     const g = groupById.get(e.id);
     if (g) {
-      out.push({ ...e, count: g.count, endTimestamp: g.last });
+      out.push({ ...e, count: g.records, endTimestamp: g.last });
       continue;
     }
     if (claimed.has(e.id)) continue; // a non-representative member — covered by its group
     out.push(e);
   }
   return { events: out, groupById, memberIdsByRepresentative };
+}
+
+/** The first `cap` values, then how many more there are. */
+function nameSome(values: readonly string[], cap: number): string {
+  const more = values.length > cap ? `, +${values.length - cap} more` : "";
+  return `${values.slice(0, cap).join(", ")}${more}`;
+}
+
+/**
+ * The suffix of a row the IMPORTER folded, e.g. " ⟨30 times, last at 2026-03-01T20:48:00.000Z⟩" (#4149);
+ * "" for a row that stands for one record. The full time, because a fold can cross midnight.
+ */
+export function renderFoldSuffix(e: ForensicEvent): string {
+  const records = recordsOf(e);
+  if (records < 2) return "";
+  const later = e.endTimestamp && compareTimes(e.endTimestamp, e.timestamp) > 0;
+  return ` ⟨${records} times${later ? `, last at ${e.endTimestamp}` : ""}⟩`;
 }
 
 /**
@@ -226,15 +256,17 @@ export function collapseForPrompt(
  */
 export function renderGroupSuffix(g: DetectionGroup, maxHostsNamed = DEFAULT_MAX_HOSTS_NAMED): string {
   const cap = Math.max(1, maxHostsNamed);
-  const named = g.hosts.slice(0, cap).join(", ");
-  const more = g.hosts.length > cap ? `, +${g.hosts.length - cap} more` : "";
   const where = g.hosts.length
-    ? ` on ${g.hosts.length} host${g.hosts.length === 1 ? "" : "s"} (${named}${more})`
+    ? ` on ${g.hosts.length} host${g.hosts.length === 1 ? "" : "s"} (${nameSome(g.hosts, cap)})`
     : "";
+  // The row's own text names one caller, so a burst that joins several must say so (#4149).
+  const callers =
+    g.addresses.length > 1 ? ` from ${g.addresses.length} addresses (${nameSome(g.addresses, cap)})` : "";
+  const records = g.records > g.count ? ` (${g.records} records)` : "";
   const span = g.last && g.last !== g.first ? ` between ${g.first} and ${g.last}` : "";
   const members = renderGroupMembers(groupMemberLines(g.members));
   const sameness = members ? "same detection" : "identical detection";
-  return ` ⟨grouped: ${g.count}× ${sameness}${where}${span}${members}⟩`;
+  return ` ⟨grouped: ${g.count}× ${sameness}${records}${where}${callers}${span}${members}⟩`;
 }
 
 /** Grouping is ON unless explicitly disabled, so existing deployments get the fix without config. */

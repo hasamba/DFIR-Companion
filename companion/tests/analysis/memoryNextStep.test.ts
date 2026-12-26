@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { cutProbe } from "./cutMaskingFixtures.js";
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
 import {
   memoryNextStepResponseSchema,
@@ -148,5 +149,11 @@ describe("renderMemoryEvidence", () => {
 
   it("returns a placeholder when there is no memory evidence", () => {
     expect(renderMemoryEvidence([event({ sources: ["THOR"] })])).toBe("(no memory evidence)");
+  });
+});
+
+describe("a memory row is shortened without parting a masked value (#4182)", () => {
+  it("leaves no part of a password or block at the cut", () => {
+    cutProbe(300, (text) => renderMemoryEvidence([event({ description: `Volatility cmdline: ${text}` })]));
   });
 });

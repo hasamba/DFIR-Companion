@@ -66,6 +66,15 @@ describe("computeSynthHash — structured tags the prompt shows (#3214)", () => 
     );
   });
 
+  // #4149: the prompt row says how many records it stands for and until when.
+  it("changes when a folded row's count or last time changes, and not for a single record", () => {
+    const folded = { ...BASE, count: 2, endTimestamp: "2026-01-01T01:00:00.000Z" };
+    expect(hash(folded)).not.toBe(hash(BASE));
+    expect(hash({ ...folded, count: 30 })).not.toBe(hash(folded));
+    expect(hash({ ...folded, endTimestamp: "2026-01-01T05:00:00.000Z" })).not.toBe(hash(folded));
+    expect(hash({ ...BASE, count: 1 })).toBe(hash(BASE));
+  });
+
   it("grows linearly with the scoped timeline (no per-row blow-up from rendering the tags)", () => {
     // Rows with a command line: the command-line and destination renders are the costly tags.
     const rows = (n: number) =>

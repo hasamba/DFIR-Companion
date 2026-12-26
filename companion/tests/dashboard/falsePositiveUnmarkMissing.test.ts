@@ -21,6 +21,7 @@ const ESC = [
 function page() {
   const p = fakePage();
   const audits: string[] = [];
+  const opened: unknown[][] = [];
   const docClicks: ((e: unknown) => void)[] = [];
   const doc = {
     ...(p.globals.document as object),
@@ -34,14 +35,15 @@ function page() {
     fpReasonFilter: "",
     qaAudit: (_c: string, _k: string, _t: string, text: string) => audits.push(text),
     qaResolveIocId: (r: string) => r,
+    openFalsePositiveModal: (...args: unknown[]) => opened.push(args),
   });
   api.initExposureFp();
-  const clickUnmark = (id: string) => {
-    const unfp = { dataset: { id } };
-    const target = { closest: (sel: string) => (sel === ".unfp-btn" ? unfp : null) };
+  const click = (selector: string, dataset: Record<string, string>) => {
+    const target = { closest: (sel: string) => (sel === selector ? { dataset } : null) };
     docClicks.forEach((fn) => fn({ target }));
   };
-  return { p, api, audits, clickUnmark };
+  const clickUnmark = (id: string) => click(".unfp-btn", { id });
+  return { p, api, audits, opened, click, clickUnmark };
 }
 
 const STALE = { id: "event:e1", kind: "event", ref: "e1", markedAt: "2020-01-01T00:00:00Z" };
@@ -91,5 +93,44 @@ describe("un-mark of a marker that is already gone (#3882)", () => {
     await drainAll();
     expect(audits).toEqual([]);
     expect(p.el("status").textContent).toContain("un-mark failed");
+  });
+});
+
+// #4192: the key of a mark on a rule finding ends in the finding's id, which is not part of its title.
+describe("a mark on one of two findings with one title", () => {
+  const TITLE = "Script commands on SRV-DEMO: 2 found";
+  const MARK = {
+    id: `finding:${TITLE.toLowerCase()}#f-cmd-e6`,
+    kind: "finding",
+    ref: TITLE,
+    findingId: "f-cmd-e6",
+    markedAt: "2020-01-01T00:00:00Z",
+  };
+
+  async function open() {
+    const t = page();
+    t.api.loadFalsePositives("CASE-A");
+    t.p.requests[t.p.requests.length - 1].answer([MARK]);
+    await drainAll();
+    return t;
+  }
+
+  it("opens the mark dialog with the id the card's button carries", async () => {
+    const { click, opened } = await open();
+    click(".fp-btn", { kind: "finding", ref: TITLE, label: TITLE, findingId: "f-cmd-e6" });
+    expect(opened).toEqual([["finding", TITLE, TITLE, [], null, "f-cmd-e6"]]);
+  });
+
+  it("shows the finding's id beside the title", async () => {
+    const { p } = await open();
+    expect(p.el("false-positive").innerHTML).toContain(">f-cmd-e6<");
+  });
+
+  it("names the title alone in the un-mark audit comment", async () => {
+    const { p, audits, clickUnmark } = await open();
+    clickUnmark(MARK.id);
+    p.requests[p.requests.length - 1].answer([]);
+    await drainAll();
+    expect(audits).toEqual([`un-marked false positive: ${TITLE}`]);
   });
 });

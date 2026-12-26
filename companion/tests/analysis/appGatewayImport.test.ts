@@ -7,6 +7,8 @@ import { cloudRecordIdentity } from "../../src/analysis/cloudRecordIdentity.js";
 import { canonicalEventEnvelopeSchema } from "../../src/analysis/canonicalEvent.js";
 import { webBlockSchema } from "../../src/analysis/canonicalWeb.js";
 import { applyToForensicEvent, runTagger } from "../../src/analysis/tagger.js";
+import { createAttackRows } from "../../src/analysis/webAttackVariants.js";
+import { MAX_ATTACK_VARIANTS } from "../../src/analysis/webRequestDecode.js";
 import { compileText } from "../../src/analysis/taggerStore.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import {
@@ -270,5 +272,123 @@ describe("App Gateway negative HttpStatus (#3864)", () => {
     const [row] = rowsOf(jsonl([accessRow(1, { HttpMethod: "", RequestUri: "", HttpStatus: -1 })]));
     expect(row.description).not.toMatch(/status -1/);
     expect(row.aggKey).not.toMatch(/\|-1\|/);
+  });
+});
+
+describe("App Gateway attack payloads (#4159)", () => {
+  const ALTER = "id=1';ALTER TABLE users RENAME COLUMN a TO b;--";
+  const union = (n: number) => `id=1' UNION SELECT c${n} FROM users--`;
+  const page = (n: number, query: string, over = {}) =>
+    accessRow(n, { RequestUri: "/page", RequestQuery: query, ...over });
+  const requests = (rows: { count?: number }[]) => rows.reduce((n, r) => n + (r.count ?? 1), 0);
+  const isOverflow = (r: { description: string }) => r.description.includes("[overflow: more than 64 ");
+
+  it("a stacked command that changes the database structure is a Medium row of its own", () => {
+    const { events } = parseAppGateway(jsonl([page(1, "id=1' OR 1=1--"), page(2, ALTER), page(3, ALTER)]));
+    expect(events).toHaveLength(2);
+    const alter = events.find((e) => e.description.includes("ALTER"));
+    expect(alter).toMatchObject({ severity: "Medium", count: 2 });
+    expect(alter?.mitreTechniques).toContain("T1190");
+    expect(alter?.description).toMatch(/^\[web-attack: sqli\]/);
+  });
+
+  it("gives each dropped table its own Medium row (#4217)", () => {
+    const { events } = parseAppGateway(
+      jsonl(["users", "orders"].map((t, i) => page(i, `id=1;DROP TABLE ${t}`))),
+    );
+    expect(events).toHaveLength(2);
+    for (const table of ["users", "orders"]) {
+      const row = events.find((e) => e.description.includes(`DROP TABLE ${table}`));
+      expect(row?.severity).toBe("Medium");
+    }
+  });
+
+  it("gives each web-shell command on one page its own Medium row (#4232)", () => {
+    const { events } = parseAppGateway(
+      jsonl(["whoami", "net%20user"].map((c, i) => page(i, `cmd=cmd%20/c%20${c}`))),
+    );
+    expect(events).toHaveLength(2);
+    for (const command of ["whoami", "net%20user"]) {
+      const row = events.find((e) => e.description.includes(`cmd=cmd%20/c%20${command}`));
+      expect(row?.severity).toBe("Medium");
+      expect(row?.mitreTechniques).toContain("T1190");
+    }
+  });
+
+  it("gives each folder a web-shell command lists its own Medium row (#4247)", () => {
+    const { events } = parseAppGateway(
+      jsonl(["/var/www", "/home"].map((d, i) => page(i, `cmd=cd%20${d}%20%26%26%20ls%20-la`))),
+    );
+    expect(events).toHaveLength(2);
+    for (const folder of ["/var/www", "/home"]) {
+      const row = events.find((e) => e.description.includes(`cmd=cd%20${folder}%20`));
+      expect(row?.severity).toBe("Medium");
+      expect(row?.mitreTechniques).toContain("T1190");
+    }
+  });
+
+  it("gives each folder joined to a command with one & its own Medium row (#4257)", () => {
+    const { events } = parseAppGateway(
+      jsonl(["inetpub", "backup"].map((d, i) => page(i, `cmd=cd%20/d%20C:%5C${d}%20%26%20dir`))),
+    );
+    expect(events).toHaveLength(2);
+    for (const folder of ["inetpub", "backup"]) {
+      const row = events.find((e) => e.description.includes(`cmd=cd%20/d%20C:%5C${folder}%20%26%20dir`));
+      expect(row?.severity).toBe("Medium");
+      expect(row?.mitreTechniques).toContain("T1190");
+    }
+  });
+
+  it("the status and the WAF verdict stay beside the attack mark and do not change it", () => {
+    for (const status of [403, 404, 500]) {
+      const [row] = rowsOf(jsonl([page(1, ALTER, { HttpStatus: status })]));
+      expect(row.severity).toBe("Medium");
+    }
+    const rows = rowsOf(jsonl([page(1, ALTER, { HttpStatus: 403 }), wafRow(1, { Action: "Blocked" })]));
+    const row = rows.find((r) => r.description.includes("ALTER"));
+    expect(row?.severity).toBe("Medium");
+    expect(row?.description).toContain("[waf: blocked: SQLi]");
+    expect(row?.description).toContain("[web-attack: sqli]");
+  });
+
+  it("64 payloads on one page are rows of their own and the rest share one that says so", () => {
+    const sent = [...Array.from({ length: 200 }, (_, i) => page(i, union(i))), page(200, union(3))];
+    const { events } = parseAppGateway(jsonl(sent));
+    expect(events).toHaveLength(MAX_ATTACK_VARIANTS + 1);
+    expect(requests(events)).toBe(201);
+    const shared = events.filter(isOverflow);
+    expect(shared).toHaveLength(1);
+    expect(shared[0].count).toBe(200 - MAX_ATTACK_VARIANTS);
+    expect(events.find((e) => e.description.includes("SELECT c3 "))?.count).toBe(2);
+  });
+
+  it("the limit is for each page", () => {
+    const sent = ["/a", "/b"].flatMap((uri, p) =>
+      Array.from({ length: MAX_ATTACK_VARIANTS }, (_, i) => page(p * 100 + i, union(i), { RequestUri: uri })),
+    );
+    const { events } = parseAppGateway(jsonl(sent));
+    expect(events).toHaveLength(2 * MAX_ATTACK_VARIANTS);
+    expect(events.some(isOverflow)).toBe(false);
+  });
+
+  it("a request the WAF let through stays a High row past the limit", () => {
+    const sent = Array.from({ length: 80 }, (_, i) => page(i, union(i)));
+    const { events } = parseAppGateway(jsonl([...sent, page(500, union(500)), wafRow(500)]));
+    const high = events.filter((e) => e.severity === "High");
+    expect(high).toHaveLength(1);
+    expect(high[0].count ?? 1).toBe(1);
+    expect(high[0].description).toContain("SELECT c500 ");
+  });
+
+  it("has one limit for a file read in batches", () => {
+    const attackRows = createAttackRows();
+    const batch = (from: number) =>
+      parseAppGateway(jsonl(Array.from({ length: 50 }, (_, i) => page(from + i, union(from + i)))), {
+        attackRows,
+        rowsOnly: true,
+        aggregate: false,
+      }).mapped ?? [];
+    const keys = [...batch(0), ...batch(50)].map((r) => r.aggKey);
+    expect(new Set(keys).size).toBe(MAX_ATTACK_VARIANTS + 1);
   });
 });

@@ -330,3 +330,43 @@ describe("a record whose time column is blank (#3865)", () => {
     expect(parseMdeHunting(ndjson([noTime])).events).toHaveLength(0);
   });
 });
+
+describe("the remote port of a connection row (#4156)", () => {
+  const conn = (over: Record<string, unknown> = {}) => ({
+    Timestamp: "2026-01-02T13:01:00Z",
+    ActionType: "ConnectionSuccess",
+    DeviceName: "ws01.example.test",
+    RemoteIP: "192.0.2.5",
+    RemotePort: 445,
+    InitiatingProcessFileName: "agent.exe",
+    ReportId: "rc-1",
+    ...over,
+  });
+  const only = (row: Record<string, unknown>) => parseMdeHunting(ndjson([row])).events[0];
+
+  it.each(["ConnectionRequest", "ConnectionSuccess", "ConnectionFailed"])("is kept on %s", (ActionType) => {
+    const event = only(conn({ ActionType }));
+    expect(event.port).toBe(445);
+    // The address stays a labelled one, not the stated peer (#4029), and the text is as it was.
+    expect(event.dstIp).toBeUndefined();
+    expect(event.description).toBe(`${ActionType} on ws01.example.test via agent.exe from 192.0.2.5`);
+  });
+
+  it.each([
+    "InboundConnectionAccepted",
+    "ListeningConnectionCreated",
+    "ConnectionAttempt",
+    "DnsConnectionInspected",
+  ])("is not kept on %s", (ActionType) => {
+    expect(only(conn({ ActionType })).port).toBeUndefined();
+  });
+
+  it.each([0, 65536, -1, 1.5, "http", "", null])("is not kept when it reads %s", (RemotePort) => {
+    expect(only(conn({ RemotePort })).port).toBeUndefined();
+  });
+
+  it("is read from a column with a type suffix", () => {
+    const { RemotePort: _p, ...rest } = conn();
+    expect(only({ ...rest, RemotePort_long: 8443 }).port).toBe(8443);
+  });
+});

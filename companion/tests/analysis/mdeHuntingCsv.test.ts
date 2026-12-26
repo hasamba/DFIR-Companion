@@ -215,4 +215,24 @@ describe("advanced-hunting CSV import, AI off (#3714)", () => {
     const second = await pipeline.importMdeHunting("c1", csv(rows), opts("a2", "csv"));
     expect(second.forensicTimeline.length).toBe(before);
   });
+  it("a port scan in a CSV export is one Medium timeline row, also when the export is imported again (#4156)", async () => {
+    const { pipeline } = await harness();
+    const rows = Array.from({ length: 20 }, (_, i) => ({
+      Timestamp: `2026-01-05T10:0${Math.floor(i / 10)}:${10 + (i % 10)}.0000000Z`,
+      DeviceName: "db01.example.test",
+      ActionType: "ConnectionRequest",
+      RemoteIP: "192.0.2.5",
+      RemotePort: 100 + i,
+      InitiatingProcessFileName: "nc",
+      InitiatingProcessAccountName: "svc",
+      ReportId: String(i),
+    }));
+    const first = await pipeline.importMdeHunting("c1", csv(rows), opts("a1", "csv"));
+    const scans = first.forensicTimeline.filter((e) => e.description.startsWith("Port scan"));
+    expect(scans.map((e) => e.severity)).toEqual(["Medium"]);
+    expect(scans[0].description).toContain("at least 20 ports on 192.0.2.5: 100-119");
+    expect(first.forensicTimeline).toHaveLength(21);
+    const second = await pipeline.importMdeHunting("c1", csv(rows), opts("a2", "csv"));
+    expect(second.forensicTimeline).toHaveLength(21);
+  });
 });

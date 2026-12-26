@@ -676,3 +676,145 @@ describe("parseGoogleWorkspaceReport — OAuth token rows", () => {
     ]);
   });
 });
+
+describe("activities saved outside the API list (#4200)", () => {
+  const suspicious = act({ events: [{ type: "login", name: "suspicious_login" }] });
+  const twoEvents = act({
+    events: [
+      { type: "login", name: "suspicious_login" },
+      { type: "login", name: "login_failure" },
+    ],
+  });
+  // The file hash names the text, which differs by design.
+  const rowsOf = (text: string) =>
+    parseGoogleWorkspaceReport(text, { aggregate: false }).events.map((e) => ({
+      timestamp: e.timestamp,
+      severity: e.severity,
+      description: e.description,
+      sources: e.sources,
+      mitre: e.mitreTechniques,
+      locators: e.canonical?.evidence.rawRecords.map((r) => r.locator),
+    }));
+
+  it.each([
+    ["on one line", JSON.stringify(suspicious)],
+    ["pretty-printed", JSON.stringify(suspicious, null, 2)],
+  ])("one activity alone, %s, reads as a list of one", (_form, text) => {
+    const rows = rowsOf(text);
+    expect(rows).toEqual(rowsOf(JSON.stringify([suspicious])));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      severity: "High",
+      timestamp: "2026-05-02T10:00:00.000Z",
+      locators: ["record:0/event:0"],
+    });
+    const r = parseGoogleWorkspaceReport(text);
+    expect(r.total).toBe(1);
+    expect(r.iocs.map((i) => i.value)).toContain("203.0.113.10");
+  });
+
+  it("one activity alone with two events gives two rows", () => {
+    expect(rowsOf(JSON.stringify(twoEvents)).map((r) => r.locators)).toEqual([
+      ["record:0/event:0"],
+      ["record:0/event:1"],
+    ]);
+  });
+
+  it("one activity per line reads as the list", () => {
+    const all = [suspicious, twoEvents, act()];
+    const rows = rowsOf(all.map((a) => JSON.stringify(a)).join("\n"));
+    expect(rows).toHaveLength(4);
+    expect(rows).toEqual(rowsOf(JSON.stringify(all)));
+  });
+
+  it("an events list that is not an activity gives no row", () => {
+    const text = JSON.stringify({ id: "batch-1", events: [{ type: "login", name: "suspicious_login" }] });
+    expect(parseGoogleWorkspaceReport(text).events).toEqual([]);
+  });
+});
+
+describe("API pages saved one after another (#4206)", () => {
+  const page = (...items: unknown[]) => ({ kind: "admin#reports#activities", etag: "e", items });
+  const noItems = { kind: "admin#reports#activities", etag: "e" };
+  const login = (minute: number, name = "suspicious_login") =>
+    act({
+      id: { time: `2026-05-02T10:0${minute}:00.000Z`, uniqueQualifier: `${minute}` },
+      events: [{ type: "login", name }],
+    });
+  const token = (minute: number, name: string) =>
+    act({
+      id: {
+        time: `2026-05-02T10:0${minute}:00.000Z`,
+        uniqueQualifier: `${minute}`,
+        applicationName: "token",
+      },
+      actor: { email: "jdoe@example.invalid", profileId: "100000000000000000001" },
+      events: [
+        {
+          type: "auth",
+          name,
+          parameters: [
+            { name: "client_id", value: "client-123456789012" },
+            { name: "app_name", value: "Mail Helper" },
+            { name: "scope", multiValue: ["https://mail.google.com/"] },
+          ],
+        },
+      ],
+    });
+  const five = [
+    login(0),
+    login(1, "login_failure"),
+    login(2, "login_success"),
+    token(3, "authorize"),
+    token(4, "revoke"),
+  ];
+  const read = (text: string) => {
+    const r = parseGoogleWorkspaceReport(text);
+    return {
+      total: r.total,
+      summaries: r.summaries,
+      rows: r.events.map((e) => ({
+        timestamp: e.timestamp,
+        severity: e.severity,
+        description: e.description,
+        sources: e.sources,
+        mitre: e.mitreTechniques,
+        locators: e.canonical?.evidence.rawRecords.map((x) => x.locator),
+      })),
+    };
+  };
+  const lines = (...values: unknown[]) => values.map((v) => JSON.stringify(v)).join("\n");
+  const asList = read(JSON.stringify(page(...five)));
+  // The token pair is split over the two pages.
+  const pages = [page(...five.slice(0, 4)), page(...five.slice(4))];
+
+  it("the list itself gives a row per activity and one OAuth summary row", () => {
+    expect(asList).toMatchObject({ total: 5, summaries: 1 });
+    expect(asList.rows).toHaveLength(6);
+    expect(asList.rows.flatMap((r) => r.locators)).toContain("record:4/event:0");
+  });
+
+  it.each([
+    ["one per line", lines(...pages)],
+    ["pretty-printed", pages.map((p) => JSON.stringify(p, null, 2)).join("\n")],
+    ["run together on one line", pages.map((p) => JSON.stringify(p)).join("")],
+    ["without `kind`", lines(...pages.map(({ items }) => ({ items })))],
+    ["with an empty last page", lines(...pages, noItems)],
+    ["with an empty first page", lines(noItems, ...pages)],
+    ["with an empty `items` list first", lines(page(), ...pages)],
+    ["mixed with single activities", lines(page(...five.slice(0, 2)), ...five.slice(2))],
+  ])("pages %s read as one list", (_form, text) => {
+    expect(read(text)).toEqual(asList);
+  });
+
+  it("an activity with an `items` field of its own is one record", () => {
+    const odd = { ...login(0), items: [login(1)] };
+    const r = read(lines(odd, login(2, "login_failure")));
+    expect(r.total).toBe(2);
+    expect(r.rows.flatMap((x) => x.locators)).toEqual(["record:0/event:0", "record:1/event:0"]);
+  });
+
+  it("a record that is neither an activity nor a page is still counted", () => {
+    expect(read(lines({ note: "x" }, ...pages)).total).toBe(6);
+  });
+});

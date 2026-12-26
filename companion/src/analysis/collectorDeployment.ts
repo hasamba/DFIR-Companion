@@ -57,6 +57,11 @@
 //     field in every Hayabusa default profile for EID 1/2/3/10/11/22/4688/7045, so the cap does not
 //     reach it.
 //
+//   - The rendered text also holds COMMANDS, and a comment in one can imitate any field (#4260). So the
+//     event number is the first the text states, a record of logged command text is never read as a
+//     process row, and a row of the Windows mapper is judged by the image, account and parent the
+//     mapper took from the record's own fields.
+//
 //   - A process the client itself SPAWNED (rule 2c, #1477) needs both the collector exe as its parent
 //     — a path Sysmon recorded, not one the child chose — and a Tools-tree file on its command line.
 //     Children of that process are not covered here (collectorChildren.ts follows them by GUID).
@@ -92,8 +97,7 @@ const MSI_TIME_CHANGE_NOTE =
   " [MSI install artifact — creation-time change by msiexec.exe is not timestomping]";
 const TIMESTOMP_TECHNIQUE = "T1070.006";
 
-// The Windows mapper renders `(EID N)`; Hayabusa renders `(EID N <channel>)`. Both end the number.
-const CREATION_TIME_CHANGED_EID = /\(EID 2[\s)]/;
+const CREATION_TIME_CHANGED_EID = 2;
 // The system installer, under either bitness. Anchored to \Windows\ so a copy an intruder dropped
 // elsewhere and named msiexec.exe is not the installer.
 const SYSTEM_MSIEXEC = /^[a-z]:[\\/]windows[\\/](?:system32|syswow64)[\\/]msiexec\.exe$/i;
@@ -232,20 +236,50 @@ export function descriptionField(description: string, key: string): string {
   return HAYABUSA_PREFIX.test(description) ? hayabusaField(description, key) : mapperField(description, key);
 }
 
-// The process a row is about, by its two spellings (Sysmon Image, Security 4688 NewProcessName).
+// The event number a row states: the FIRST in its text. A later one is inside a value, such as a
+// command (#4260). The Windows mapper renders `(EID N)`, Hayabusa `(EID N <channel>)` or `(EID ? …)`.
+const STATED_EID = /\(EID (\d+|\?)/;
+function statedEid(m: MappedEvent): number {
+  return Number(STATED_EID.exec(m.description)?.[1] ?? NaN);
+}
+
+function isWindowsMapped(m: MappedEvent): boolean {
+  return m.canonical?.producer?.importer === "windows-event";
+}
+
+// PowerShell's own records of command text: pipeline details (800, 4103) and script blocks (4104).
+const COMMAND_TEXT_EIDS: ReadonlySet<number> = new Set([800, 4103, 4104]);
+
+// Can the text of this row hold the fields of a process or service (#4260)? A row of the Windows
+// mapper that names an image has it in a structured field too; a command record has none. That also
+// covers a record whose label, before the event number, is the first line of its message.
+function hasImageFields(m: MappedEvent): boolean {
+  if (COMMAND_TEXT_EIDS.has(statedEid(m))) return false;
+  if (!isWindowsMapped(m)) return true;
+  const { event, process } = m.canonical!;
+  return Boolean(m.path || m.processName || process?.executable || event.type === "start");
+}
+
+// The process a row is about, by its two spellings (Sysmon Image, Security 4688 NewProcessName). A
+// process start of the Windows mapper answers with its own field: 4688 renders the command line first,
+// and the command can imitate either spelling (#4260).
 function imagePath(m: MappedEvent): string {
-  return descriptionField(m.description, "Image") || descriptionField(m.description, "NewProcessName");
+  const rendered =
+    descriptionField(m.description, "Image") || descriptionField(m.description, "NewProcessName");
+  if (!isWindowsMapped(m) || m.canonical?.event?.type !== "start") return rendered;
+  return rendered && (m.canonical.process?.executable?.trim() ?? "");
 }
 
 // A process-creation row: the mapper sets commandLine / processName only for a process row; a row
 // from another importer shows the same fact by rendering a CommandLine field or the process EID
 // (Sysmon 1, Security 4688).
-const PROCESS_CREATE_EID = /\(EID (?:1|4688)[\s)]/;
+const PROCESS_CREATE_EIDS: ReadonlySet<number> = new Set([1, 4688]);
 export function isProcessRow(m: MappedEvent): boolean {
+  if (!hasImageFields(m)) return false;
   return (
     Boolean(m.commandLine || m.processName) ||
     /(?:^|\s-\s)CommandLine=/i.test(m.description) ||
-    PROCESS_CREATE_EID.test(m.description)
+    PROCESS_CREATE_EIDS.has(statedEid(m))
   );
 }
 
@@ -253,16 +287,19 @@ export function isProcessRow(m: MappedEvent): boolean {
 // network connection (3), process access (10), file create (11). The Image of a file or registry
 // event is still the acting process, but those are read by other overlays; this list is what the
 // real collection showed graded High.
-const PROCESS_SHAPED_EID = /\(EID (?:1|3|10|11|22|4688)[\s)]/;
+const PROCESS_ACCESS_EID = 10;
+const PROCESS_SHAPED_EIDS: ReadonlySet<number> = new Set([1, 3, PROCESS_ACCESS_EID, 11, 22, 4688]);
 function isProcessShapedRow(m: MappedEvent): boolean {
-  return isProcessRow(m) || PROCESS_SHAPED_EID.test(m.description);
+  return isProcessRow(m) || (hasImageFields(m) && PROCESS_SHAPED_EIDS.has(statedEid(m)));
 }
 
 // The ACTING process of a process-shaped row: Image (Sysmon 1/3/11/22), SourceImage (Sysmon 10) or
 // NewProcessName (4688). Never TargetImage — that is the process acted UPON, and an intruder's tool
 // opening lsass is not the collector because lsass is not under the collector's root either way.
 function actingImagePath(m: MappedEvent): string {
-  return imagePath(m) || descriptionField(m.description, "SourceImage");
+  const image = imagePath(m);
+  if (image || statedEid(m) !== PROCESS_ACCESS_EID) return image;
+  return descriptionField(m.description, "SourceImage");
 }
 
 // ───────────────────────────── rules ─────────────────────────────
@@ -360,9 +397,9 @@ export function isCollectorInstallBinary(m: MappedEvent): boolean {
 // The MSI registers the client as a service, which Windows logs as System 7045 (or Security 4697)
 // with the binary in ImagePath — quoted, as the installer writes it. The PATH is the test, never the
 // service name: "Velociraptor Service" is a string anyone can register.
-const SERVICE_INSTALL_EID = /\(EID (?:7045|4697)[\s)]/;
+const SERVICE_INSTALL_EIDS: ReadonlySet<number> = new Set([7045, 4697]);
 function isCollectorServiceInstall(m: MappedEvent): boolean {
-  if (!SERVICE_INSTALL_EID.test(m.description)) return false;
+  if (!hasImageFields(m) || !SERVICE_INSTALL_EIDS.has(statedEid(m))) return false;
   const raw =
     descriptionField(m.description, "ImagePath") || descriptionField(m.description, "ServiceFileName");
   const image = raw.replace(/^"([^"]*)".*$/, "$1").trim();
@@ -518,9 +555,10 @@ function commandLineOf(m: MappedEvent): string {
 // Rules 2c and 2d: a process row, run as SYSTEM, whose parent is the collector exe under its root.
 function isCollectorParentedSystemProcess(m: MappedEvent): boolean {
   if (!isProcessRow(m)) return false;
-  if (!SYSTEM_ACCOUNT.test(m.canonical?.actor?.name ?? descriptionField(m.description, "User"))) return false;
-  const parent =
-    m.canonical?.process?.parent?.executable?.trim() || descriptionField(m.description, "ParentImage");
+  // The Windows mapper puts both in structured fields, so its text is not asked (#4260).
+  const rendered = (key: string): string => (isWindowsMapped(m) ? "" : descriptionField(m.description, key));
+  if (!SYSTEM_ACCOUNT.test(m.canonical?.actor?.name ?? rendered("User"))) return false;
+  const parent = m.canonical?.process?.parent?.executable?.trim() || rendered("ParentImage");
   return !!parent && !PATH_TRAVERSAL.test(parent) && COLLECTOR_INSTALL_EXE.test(parent);
 }
 
@@ -533,7 +571,7 @@ function isCollectorParentedSystemProcess(m: MappedEvent): boolean {
  * event from powershell.exe, or from an msiexec.exe outside \Windows\System32\, is untouched.
  */
 export function isMsiexecCreationTimeChange(m: MappedEvent): boolean {
-  if (!CREATION_TIME_CHANGED_EID.test(m.description)) return false;
+  if (!hasImageFields(m) || statedEid(m) !== CREATION_TIME_CHANGED_EID) return false;
   return SYSTEM_MSIEXEC.test(imagePath(m));
 }
 

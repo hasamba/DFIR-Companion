@@ -11,16 +11,31 @@
 // so a short row costs zero extra tokens and renders as before. The leading image path is dropped
 // when it repeats the row's image — `<proc:…>` already names it.
 //
+// A value that is cut is masked first (#4153): see maskThenClip. Dropping the image is a cut too, also in
+// a short command: see argsKeepingMasks.
+//
 // PURE — no I/O. Not a prompt constant: the eval change gate hashes only prompts/*.ts.
 
 import type { ForensicEvent } from "./stateTypes.js";
-import { headAndTail, promptDescription } from "./ai/promptDescription.js";
+import { maskForCut } from "./cutMasked.js";
+import { plainHeadAndTail, plainPromptDescription } from "./ai/promptDescription.js";
 
 /** Cap for the tag value; head and tail are kept past it. */
 export const CMD_TAG_MAX = 300;
 
+/**
+ * `text` inside `max` characters, start and end kept (`tail` is the end's share). Masking runs later,
+ * on the finished prompt, and finds a password or an encoded block by the word in front of it; a cut
+ * that parts the two would send the rest in clear. So a text that must be cut loses its secrets and
+ * encoded blocks FIRST, one way, also when masking is off for the case (a row renderer does not know
+ * that setting). A text that fits is returned as it is: the normal pass reads it whole.
+ */
+export function maskThenClip(text: string, max: number, tail?: number): string {
+  return text.length <= max ? text : plainHeadAndTail(maskForCut(text), max, tail);
+}
+
 /** One line, no angle brackets (the tag delimiters), no control characters. */
-function clean(v: string): string {
+export function cleanTagText(v: string): string {
   return v
     .replace(/\s+/gu, " ")
     .replace(/[<>\u0000-\u001f\u007f]/gu, "")
@@ -65,14 +80,37 @@ function stripRepeatedImage(cmd: string, e: ForensicEvent): string {
   return cmd;
 }
 
+/** The arguments as the tag prints them: one line, without the image the row already names. */
+const tagArgs = (cmd: string, e: ForensicEvent): string =>
+  cleanTagText(stripRepeatedImage(cleanTagText(cmd), e));
+
+/**
+ * `args` (the tag form of `cmd`), or the tag form of the MASKED command when masking finds more in the
+ * whole command than in `args`: `-p<password>` says nothing without `mysql` in front of it. Any other
+ * command stays as it is, so the normal pass still gives its values their own tokens.
+ */
+function argsKeepingMasks(cmd: string, args: string, e: ForensicEvent): string {
+  const oneLine = cleanTagText(cmd);
+  // Read as stored and as one line: a bracket or a line break can hide a program name in either form.
+  const stored = cleanTagText(maskForCut(cmd));
+  const masked = oneLine === cmd ? stored : maskForCut(stored);
+  if (masked === oneLine) return args;
+  const maskedArgs = tagArgs(masked, e);
+  return maskForCut(args) === maskedArgs ? args : maskedArgs;
+}
+
 /**
  * `<cmd:ARGS>` for a row whose stored command line the 240-character description render hides;
  * "" when the row has no command line, only an image, or the render already shows the arguments.
+ * `shown` is the description text the caller prints, for a caller with a wider budget.
  */
-export function renderCommandLineTag(e: ForensicEvent): string {
+export function renderCommandLineTag(
+  e: ForensicEvent,
+  shown: string = plainPromptDescription(e.description),
+): string {
   if (!e.commandLine) return "";
-  const args = clean(stripRepeatedImage(clean(e.commandLine), e));
+  const args = tagArgs(e.commandLine, e);
   if (!args) return "";
-  if (clean(promptDescription(e.description)).includes(args)) return "";
-  return `<cmd:${headAndTail(args, CMD_TAG_MAX)}>`;
+  if (cleanTagText(shown).includes(args)) return "";
+  return `<cmd:${maskThenClip(argsKeepingMasks(e.commandLine, args, e), CMD_TAG_MAX)}>`;
 }

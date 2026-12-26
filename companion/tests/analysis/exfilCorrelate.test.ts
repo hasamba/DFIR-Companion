@@ -201,3 +201,52 @@ describe("linkArchiveToExfil — renamed 7-Zip + scripted FTP chain (#2090)", ()
     expect(out.find((e) => e.id === "d1")!.severity).toBe("Medium");
   });
 });
+
+// The archive is looked for in the window before EACH upload (#4226). Measuring from the host's first
+// archive of the whole case let one daily backup switch the check off for that host.
+describe("linkArchiveToExfil — the archive in the window before the upload", () => {
+  const archive = (id: string, ts: string, cmd: string): ForensicEvent => ({
+    ...stage(id, ts),
+    description: `Sysmon Process create (EID 1) - ${cmd}`,
+    commandLine: cmd,
+    mitreTechniques: reconTechniques("", cmd),
+  });
+  const PACK = "7z.exe a D:\\Backup\\daily.7z D:\\Data";
+  const COMPRESS = "powershell.exe -c Compress-Archive -Path D:\\ClientData -DestinationPath D:\\t.zip";
+  const severityOf = (events: ForensicEvent[]) =>
+    linkArchiveToExfil(events).find((e) => e.id === "u1")!.severity;
+
+  it("pairs an archive written with 7z.exe", () => {
+    expect(
+      severityOf([archive("s1", "2024-03-12T16:15:00Z", PACK), upload("u1", "2024-03-12T17:00:00Z")]),
+    ).toBe("High");
+  });
+
+  it.each([PACK, PACK.replace(".exe", "")])("is not switched off by an earlier backup: %s", (backup) => {
+    expect(
+      severityOf([
+        archive("b1", "2024-03-12T06:15:00Z", backup),
+        upload("u1", "2024-03-12T17:00:00Z"),
+        archive("s1", "2024-03-12T16:15:00Z", COMPRESS),
+      ]),
+    ).toBe("High");
+  });
+
+  it("does not pair a backup that ended long before the upload", () => {
+    expect(
+      severityOf([
+        archive("b1", "2024-03-12T07:00:00Z", PACK),
+        upload("u1", "2024-03-12T17:00:00Z"),
+        archive("s2", "2024-03-12T17:00:01Z", COMPRESS),
+      ]),
+    ).toBe("Medium");
+  });
+
+  it("counts an archive exactly at either end of the window", () => {
+    for (const at of ["2024-03-12T11:00:00Z", "2024-03-12T17:00:00Z"])
+      expect(severityOf([archive("s1", at, PACK), upload("u1", "2024-03-12T17:00:00Z")]), at).toBe("High");
+    expect(
+      severityOf([archive("s1", "2024-03-12T10:59:59Z", PACK), upload("u1", "2024-03-12T17:00:00Z")]),
+    ).toBe("Medium");
+  });
+});

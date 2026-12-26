@@ -133,6 +133,25 @@ describe("a record already in the case is not counted again (#3361)", () => {
   });
 });
 
+describe("a Kubernetes record that conflicts with an earlier import (#4149)", () => {
+  it("stays its own row when rows are keyed by caller, below and above the caller limit", async () => {
+    const conflicting = "00000000-0000-4000-9000-000000000001";
+    const from = (ip: string) => (i: number) => k8sGetSecret(i, { sourceIPs: [ip] });
+    const parse = (recs: object[]) =>
+      parseK8sAuditGated(ndjson(recs as never), {
+        recordLedger: fakeLedger(new Set(), (id) => (id.key.includes(conflicting) ? "conflict" : "new"))
+          .ledger,
+      });
+    const few = await parse(range(0, 4, from("192.0.2.10")));
+    expect(few.events.map((e) => e.count ?? 1)).toEqual([3, 1]);
+    expect(few.events[1].sourceRecords?.conflict).toBe(true);
+    const many = await parse(range(0, 12, (i) => from(`192.0.2.${i + 1}`)(i)));
+    expect(many.events.map((e) => e.count ?? 1)).toEqual([11, 1]);
+    expect(many.events[0].description).toContain("from 11 different addresses");
+    expect(many.events[1].description).toContain("from 192.0.2.2 [record id conflict");
+  });
+});
+
 describe("a record with no provider id falls back to its canonical line (#3361)", () => {
   it("two identical id-less records in one file stay two records", async () => {
     const twin = oktaFailure(3, { uuid: undefined });

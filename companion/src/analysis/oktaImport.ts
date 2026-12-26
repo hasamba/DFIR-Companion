@@ -1,4 +1,6 @@
 import type { Severity } from "./stateTypes.js";
+import { createCanonicalEvent, type CanonicalEventEnvelope } from "./canonicalEvent.js";
+import { withSourceArtifactHash } from "./canonicalArtifactHash.js";
 import {
   extractRecords,
   aggregateEvents,
@@ -170,7 +172,48 @@ function targetLabel(rec: Row): string {
   return text(getCI(pick, "displayName") || getCI(pick, "alternateId"));
 }
 
-function mapEvent(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorder): MappedEvent {
+/** An Okta record and its place in the upload, counted over every record of the file. */
+interface OktaRecord {
+  rec: Row;
+  index: number;
+}
+
+/**
+ * `outcome.result` -> the stored outcome (#4178). SKIPPED and CHALLENGE are left out: neither says that
+ * the action succeeded or failed. A Map: the value is free text from the file.
+ */
+const STORED_OUTCOME = new Map<string, string>([
+  ["SUCCESS", "success"],
+  ["ALLOW", "success"],
+  ["FAILURE", "failure"],
+  ["DENY", "denied"],
+  ["UNKNOWN", "unknown"],
+]);
+
+/**
+ * The outcome, the time and the record, and nothing else. The client address stays in `labelAddresses`
+ * (canonicalLabelAddresses.ts), and the actor and the action stay in the text: account pools, finding
+ * grouping and the cloud passes read those fields.
+ */
+function oktaEnvelope({ rec, index }: OktaRecord): CanonicalEventEnvelope {
+  const observed = text(getCI(rec, "published"));
+  const outcome = STORED_OUTCOME.get(text(getPath(rec, "outcome.result")).trim().toUpperCase());
+  const recordId = oktaRecordId(rec);
+  return createCanonicalEvent({
+    event: { category: "cloud", type: "identity-event", ...(outcome ? { outcome } : {}) },
+    time: { observed, normalized: normalizeTime(observed) },
+    evidence: {
+      rawRecords: [
+        { source: "okta-system-log", locator: `record:${index}`, ...(recordId ? { recordId } : {}) },
+      ],
+    },
+    producer: { importer: "okta", parserVersion: "1", mappingVersion: "okta-system-log-v1" },
+    rawFieldMap: { "time.observed": ["published"], "event.outcome": ["outcome.result"] },
+  });
+}
+
+function mapEvent(record: OktaRecord, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorder): MappedEvent {
+  const { rec } = record;
   const eventType = text(getCI(rec, "eventType"));
   const alternateId = getPath(rec, "actor.alternateId");
   const actor = text(alternateId || getPath(rec, "actor.displayName"));
@@ -213,6 +256,7 @@ function mapEvent(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecor
     ...(ip ? { labelAddresses: [{ address: ip, role: "source" as const }] } : {}),
     aggKey: `okta|${eventType}|${actor}|${ip}|${result}`.toLowerCase().slice(0, 400),
     sources: ["Okta"],
+    canonical: oktaEnvelope(record),
   };
 }
 
@@ -227,15 +271,15 @@ const EMPTY: OktaParseResult = {
 };
 
 /** The upload's Okta records (anything else is skipped, with its reason on the debug record). */
-function readOkta(input: string, debug?: ImportDebugRecorder): { total: number; records: Row[] } {
+function readOkta(input: string, debug?: ImportDebugRecorder): { total: number; records: OktaRecord[] } {
   const trimmed = input.trim();
   if (!trimmed) return { total: 0, records: [] };
   const all = extractRecords(trimmed).records;
-  const records: Row[] = [];
-  for (const raw of all) {
+  const records: OktaRecord[] = [];
+  for (const [index, raw] of all.entries()) {
     if (!isObject(raw)) debug?.skipped("not_an_object");
     else if (!isOktaEvent(raw)) debug?.skipped("unrecognized_record");
-    else records.push(raw);
+    else records.push({ rec: raw, index });
   }
   return { total: all.length, records };
 }
@@ -271,8 +315,8 @@ export function parseOktaSystemLog(input: string, opts: OktaImportOptions = {}):
   const { total, records } = readOkta(input, opts.debug);
   if (total === 0) return EMPTY;
   const iocSink = new Map<string, SiemIoc>();
-  const mapped = records.map((rec) => mapEvent(rec, iocSink, opts.debug));
-  return finishOkta(total, mapped, iocSink, opts);
+  const mapped = records.map((record) => mapEvent(record, iocSink, opts.debug));
+  return withSourceArtifactHash(finishOkta(total, mapped, iocSink, opts), input);
 }
 
 /**
@@ -292,8 +336,9 @@ export async function parseOktaSystemLogGated(
   const { rows, duplicates } = await gateMappedRecords(
     opts.recordLedger,
     records,
-    (rec) => identify(rec, oktaRecordId(rec), text(getCI(rec, "published"))),
-    (rec) => mapEvent(rec, iocSink, opts.debug),
+    ({ rec }) => identify(rec, oktaRecordId(rec), text(getCI(rec, "published"))),
+    (record) => mapEvent(record, iocSink, opts.debug),
   );
-  return finishOkta(total, rows, iocSink, opts, duplicates, opts.recordLedger.provenance);
+  const result = finishOkta(total, rows, iocSink, opts, duplicates, opts.recordLedger.provenance);
+  return withSourceArtifactHash(result, input);
 }

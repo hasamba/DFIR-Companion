@@ -6,6 +6,7 @@
 // number are never compared). Shared by every GCP row the importer emits.
 
 import type { GcpDelegation, GcpPrincipal, GcpProjectRef } from "./canonicalGcp.js";
+import { boundedTextTo } from "./aggKey.js";
 import { breakHashRuns, showToken } from "./recordIdentity.js";
 import { getCI, getPath, isObject, str } from "./siemImport.js";
 import { FORMAT_CHARS } from "./bidiControl.js";
@@ -107,6 +108,71 @@ export function readPrincipal(pp: Row): GcpPrincipal {
   };
 }
 
+const EMAIL_SHOWN_MAX = 80;
+const SUBJECT_SHOWN_MAX = 160;
+const CHAIN_SHOWN_MAX = 240;
+
+export interface GcpCaller {
+  /** The e-mail, or the subject when the record has no e-mail (a federated identity, #4241). */
+  id: string;
+  /** `id` is a subject, not an e-mail. */
+  bySubject: boolean;
+  /** Tells callers apart: `id`, and the delegation chain when the record has one (#4258). */
+  key: string;
+  /** The text for the row's first words. */
+  shown: string;
+}
+
+/**
+ * Who made the call. Several identities can act through one service account; the record then names the
+ * account as the caller and the identity in the delegation chain, so the key holds both. A long subject
+ * keeps a digest of what is cut, because two subjects often differ only at the end.
+ */
+export function gcpCaller(pp: Row): GcpCaller {
+  const email = str(getPath(pp, "authenticationInfo.principalEmail"));
+  const subject = field(pp, "authenticationInfo", "principalSubject");
+  const bySubject = !email.trim();
+  const named = bySubject ? subject : email;
+  const chain = chainKey(readDelegation(pp));
+  return {
+    id: named.trim(),
+    bySubject: bySubject && !!subject,
+    key: chain ? `${seg(named)}|delegation|${chain}` : named,
+    shown: bySubject ? subjectShown(subject, SUBJECT_SHOWN_MAX) : show(email, EMAIL_SHOWN_MAX),
+  };
+}
+
+/** Tells delegation chains apart: the kind and the whole value of each entry, "" when there is none. */
+export const chainKey = (delegation: readonly GcpDelegation[]): string =>
+  delegation.map((d) => `${seg(d.kind)}${seg(d.value ?? "")}`).join("");
+
+/** A subject for display: neutralised, and past `max` cut with a digest of the whole. */
+export const subjectShown = (subject: string, max: number): string =>
+  boundedTextTo(show(subject, Infinity), max);
+
+/** `principal://…/<pool>/subject/<subject>`: a pool identity without its fixed path; any other subject as it is. */
+export const shortSubject = (subject: string): string =>
+  subject.replace(
+    /^(principal(?:Set)?:\/\/)[^/]+\/(?:[^/]+\/)*?(?:workloadIdentityPools|workforcePools)\/(?=[^/]+\/)/,
+    "$1…/",
+  );
+
+export const DELEGATION_LEAD = "delegation authority recorded as: ";
+
+/** The identities of a chain in the record's order; past `max` cut with a digest of the whole. */
+export function chainWords(delegation: readonly GcpDelegation[], short: boolean, max: number): string {
+  const entries = delegation.map((d) => {
+    if (d.kind === "third-party") return "(third-party principal)";
+    const value = d.value ?? "";
+    return show(short ? shortSubject(value) : value, Infinity);
+  });
+  return boundedTextTo(entries.join(" → "), max);
+}
+
+/** The delegation chain with its lead words, "" when there is none; `short` leaves out the pools' fixed paths. */
+export const delegationWords = (delegation: readonly GcpDelegation[], short = false): string =>
+  delegation.length ? `${DELEGATION_LEAD}${chainWords(delegation, short, CHAIN_SHOWN_MAX)}` : "";
+
 export function readDelegation(pp: Row): GcpDelegation[] {
   const raw = getPath(pp, "authenticationInfo.serviceAccountDelegationInfo");
   if (!Array.isArray(raw)) return [];
@@ -161,7 +227,7 @@ export function readProjects(
 const refWords = (r: GcpProjectRef): string =>
   `${r.namespace === "projects" ? "project" : r.namespace.replace(/s$/, "")} ${show(r.value, 40)}${r.namespace === "projects" ? ` (${r.kind === "id" ? "an id" : "a number"})` : ""}`;
 
-/** The identity facts every GCP row appends, in fixed order — each bounded. */
+/** The identity facts every GCP row appends, in fixed order — each bounded; the chain is not among them. */
 export function identityWords(
   p: GcpPrincipal,
   delegation: readonly GcpDelegation[],
@@ -182,11 +248,8 @@ export function identityWords(
     out.push(
       `authenticated with credentials derived from key …/keys/${showId(p.keyName.slice(p.keyName.lastIndexOf("/") + 1), 60)}; this record does not identify the key holder`,
     );
-  if (delegation.length)
-    out.push(
-      `delegation authority recorded as: ${delegation.map((d) => (d.kind === "third-party" ? "(third-party principal)" : show(d.value ?? "", 120))).join(" → ")}`,
-    );
-  else if (p.kind === "service-account" || p.kind === "service-agent")
+  // A recorded chain has its own part of the row (delegationWords).
+  if (!delegation.length && (p.kind === "service-account" || p.kind === "service-agent"))
     out.push("no delegation chain in this record");
   const log = projects.log ? `log ${refWords(projects.log)}` : "";
   const res = projects.resource ? `resource ${refWords(projects.resource)}` : "";

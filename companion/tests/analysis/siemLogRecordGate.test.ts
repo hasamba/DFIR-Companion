@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { parseWazuhAlerts, parseWazuhAlertsGated } from "../../src/analysis/wazuhImport.js";
 import { parseSecurityOnion, parseSecurityOnionGated } from "../../src/analysis/securityOnionImport.js";
+import { createLineIdentifier } from "../../src/analysis/logRecordIdentity.js";
+import { securityOnionRecordIdentity } from "../../src/analysis/siemRecordIdentity.js";
 import { parseJournald, parseJournaldGated } from "../../src/analysis/journaldImport.js";
 import { parseAuditdLog, parseAuditdLogGated } from "../../src/analysis/auditdImport.js";
 import { parseHayabusaTimelineYielding } from "../../src/analysis/hayabusaImport.js";
@@ -61,6 +63,40 @@ describe.each(GATED)("$name: the gated parse (#3361)", ({ build, gated }) => {
   });
 });
 
+describe("journald sign-ins kept apart by address (#4204)", () => {
+  it("the same file again adds nothing, and an overlap adds only its new address", async () => {
+    const from = (k: number, ip: string) =>
+      JSON.stringify({ ...journaldEntry(k), MESSAGE: `Failed password for root from ${ip} port 4${k} ssh2` });
+    const file = [from(0, "203.0.113.10"), from(1, "198.51.100.20")];
+    const a = fakeLedger();
+    expect((await parseJournaldGated(file.join("\n"), { recordLedger: a.ledger })).events).toHaveLength(2);
+    const parseAgain = (lines: string[]) =>
+      parseJournaldGated(lines.join("\n"), { recordLedger: fakeLedger(a.keys()).ledger });
+    expect((await parseAgain(file)).events).toEqual([]);
+    const { events } = await parseAgain([...file, from(2, "203.0.113.30")]);
+    expect(events.map((e) => e.labelAddresses)).toEqual([[{ address: "203.0.113.30", role: "source" }]]);
+  });
+});
+
+describe("journald sign-ins kept apart by account (#4223)", () => {
+  it("the same file again adds nothing, and an overlap adds only its new account", async () => {
+    const by = (k: number, account: string) =>
+      JSON.stringify({
+        ...journaldEntry(k),
+        MESSAGE: `Failed password for ${account} from 203.0.113.10 port 4${k} ssh2`,
+      });
+    const file = [by(0, "svc-01"), by(1, "svc-02")];
+    const a = fakeLedger();
+    expect((await parseJournaldGated(file.join("\n"), { recordLedger: a.ledger })).events).toHaveLength(2);
+    const parseAgain = (lines: string[]) =>
+      parseJournaldGated(lines.join("\n"), { recordLedger: fakeLedger(a.keys()).ledger });
+    expect((await parseAgain(file)).events).toEqual([]);
+    const { events } = await parseAgain([...file, by(2, "svc-03")]);
+    expect(events).toHaveLength(1);
+    expect(events[0].description).toContain("svc-03");
+  });
+});
+
 describe("without a ledger the gated parse is the plain one (#3361)", () => {
   it("Wazuh", async () => {
     const text = [wazuhExport(0, 4), JSON.stringify({ ...wazuhAlert(9), rule: { level: 1 } })].join("\n");
@@ -107,6 +143,28 @@ describe("record identities (#3361)", () => {
     );
     expect(x.key).toBe("log:security-onion|so-ids-2026.03.01|soDoc0000");
     expect(y.payloadHash).toBe(x.payloadHash);
+  });
+
+  it("Security Onion: a Sigma alert is told apart by its own id or time, not the matched event's (#4188)", async () => {
+    const alert = (written: string) => ({
+      "@timestamp": written,
+      "event.module": "sigma",
+      "rule.name": "Invented Encoded Rule",
+      "event_data.@timestamp": "2026-03-01T11:03:10Z",
+      "event_data.host.name": "PC-ALFA",
+      "event_data.process.command_line": "invented.exe -run one",
+    });
+    const first = "2026-03-01T11:05:00Z";
+    const withId = { ...alert(first), _id: "soSigma0001", _index: "so-detection-2026.03.01" };
+    const text = [withId, alert(first)].map((d) => JSON.stringify(d)).join("\n");
+    const a = fakeLedger();
+    expect(counted((await parseSecurityOnionGated(text, { recordLedger: a.ledger })).events)).toBe(2);
+    const b = fakeLedger(a.keys());
+    expect((await parseSecurityOnionGated(text, { recordLedger: b.ledger })).events).toEqual([]);
+
+    const [id] = await keysOf(parseSecurityOnionGated, JSON.stringify(alert(first)));
+    const identify = createLineIdentifier("security-onion");
+    expect(id.key).toBe(securityOnionRecordIdentity(alert(first), "2026-03-01T11:05:00.000Z", identify).key);
   });
 
   it("journald: the entry's cursor", async () => {
@@ -186,6 +244,38 @@ describe("record identities (#3361)", () => {
       "log:auditd|web-01.example.test|1764928800123:4567",
       "log:auditd|db-02.example.test|1764928800123:4567",
     ]);
+  });
+
+  it("auditd: sign-ins from many addresses add nothing the second time, and a conflict stays apart (#4190)", async () => {
+    const signIn = (k: number, acct = "dana") =>
+      `node=web01 type=USER_AUTH msg=audit(${1772362800 + k}.000:${9000 + k}): pid=80 uid=0 msg='op=password ` +
+      `acct="${acct}" exe="/usr/sbin/sshd" hostname=203.0.113.${k + 1} addr=203.0.113.${k + 1} terminal=ssh res=failed'`;
+    const text = Array.from({ length: 12 }, (_, k) => signIn(k)).join("\n");
+    const a = fakeLedger();
+    const first = await parseAuditdLogGated(text, { recordLedger: a.ledger });
+    expect(first.events.map((e) => e.count)).toEqual([12]);
+    const b = fakeLedger(a.keys());
+    expect((await parseAuditdLogGated(text, { recordLedger: b.ledger })).events).toEqual([]);
+
+    const c = fakeLedger(new Set(), (id) => (id.key.endsWith(":9001") ? "conflict" : "new"));
+    const { events } = await parseAuditdLogGated(text, { recordLedger: c.ledger });
+    expect(events.map((e) => e.count ?? 1)).toEqual([11, 1]);
+    expect(events[0].description).toContain("from 11 different addresses");
+    expect(events[1].description).toContain("addr=203.0.113.2 (from 203.0.113.2)");
+    expect(events[1].sourceRecords?.conflict).toBe(true);
+  });
+
+  it("auditd: an enriched record adds nothing the second time (#4231)", async () => {
+    const stamp = "msg=audit(1772362800.123:500):";
+    const text = [
+      `node=web01 type=SYSCALL ${stamp} syscall=42 success=yes pid=80 uid=1001 exe="/opt/agent" key="net"\u001dUID="dana"`,
+      `node=web01 type=SOCKADDR ${stamp} saddr=020001BBCB00710A0000000000000000\u001dSADDR={ saddr_fam=inet laddr=203.0.113.10 lport=443 }`,
+    ].join("\n");
+    const a = fakeLedger();
+    const { events } = await parseAuditdLogGated(text, { recordLedger: a.ledger });
+    expect(events.map((e) => e.dstIp)).toEqual(["203.0.113.10"]);
+    const b = fakeLedger(a.keys());
+    expect((await parseAuditdLogGated(text, { recordLedger: b.ledger })).events).toEqual([]);
   });
 
   it("auditd: an aureport row falls back to its line", async () => {

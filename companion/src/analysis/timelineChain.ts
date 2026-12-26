@@ -189,7 +189,7 @@ export function timelinePasses(
     summarizeBulkReads,
     // A storage-account key listing joined to a later account-key-authenticated read on the same
     // account (#931 item 4). Here because the listing (Activity Log) and the read (Storage
-    // diagnostic log) arrive from two separate uploads. Only ever adds a bounded join row; never
+    // diagnostic log) arrive from two separate uploads. Only adds, replaces or removes its own rows; never
     // claims the same actor did both — SAS/key use leaves no reliable attribution trail.
     correlateStorageKeyToRead,
     // An AWS VPC flow's private-IP endpoint attributed to the EC2 instance that held it at the

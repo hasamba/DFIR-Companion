@@ -3,7 +3,7 @@
 // record and in the Cloud Coverage panel, never only in the server log. One shape, one wording.
 
 import { z } from "zod";
-import type { OutputDisclosure } from "./cloudOutputBudget.js";
+import { BUDGET_WORDS, type OutputDisclosure } from "./cloudOutputBudget.js";
 import { describeJsonRepairs, type JsonRepairs } from "./tolerantJson.js";
 
 export const cloudStreamDisclosureSchema = z.object({
@@ -26,8 +26,16 @@ export const cloudStreamDisclosureSchema = z.object({
   aggregatedRows: z.object({ medium: z.number(), low: z.number(), info: z.number() }),
   /** Optional: disclosures stored before #2502 lack it. */
   mediumMerged: z.number().int().nonnegative().optional(),
-  /** Only on an import that joined Azure command records (#4136). */
+  /** Only on an import that joined Azure command (#4136) or role grant (#4167) records. */
   callStagesJoined: z.number().int().nonnegative().optional(),
+  /** Only on an import that joined Defender for Cloud alert records (#4154). */
+  alertUpdatesJoined: z.number().int().nonnegative().optional(),
+  /**
+   * Only on an import that counted Defender alerts or GuardDuty findings past their own budget (#4210).
+   * Before that they were in ruleActorBudget, which holds every other row.
+   */
+  alertsPastBudget: z.number().int().nonnegative().optional(),
+  findingsPastBudget: z.number().int().nonnegative().optional(),
   /** failedReadBudget and failedReads are optional: disclosures stored before #2481 lack them. */
   mediumOverflow: z.object({
     ruleActorBudget: z.number(),
@@ -83,6 +91,15 @@ export interface DisclosureInputs {
 
 const stagesJoined = (count: number): Pick<CloudStreamDisclosure, "callStagesJoined"> =>
   count ? { callStagesJoined: count } : {};
+const updatesJoined = (count: number): Pick<CloudStreamDisclosure, "alertUpdatesJoined"> =>
+  count ? { alertUpdatesJoined: count } : {};
+const pastSubjectBudget = (
+  alerts: number,
+  findings: number,
+): Pick<CloudStreamDisclosure, "alertsPastBudget" | "findingsPastBudget"> => ({
+  ...(alerts ? { alertsPastBudget: alerts } : {}),
+  ...(findings ? { findingsPastBudget: findings } : {}),
+});
 
 export function buildCloudStreamDisclosure(i: DisclosureInputs): CloudStreamDisclosure {
   const o = i.output;
@@ -106,6 +123,8 @@ export function buildCloudStreamDisclosure(i: DisclosureInputs): CloudStreamDisc
     aggregatedRows: { ...o.aggregatedRows },
     mediumMerged: o.mediumMerged,
     ...stagesJoined(o.callStagesJoined),
+    ...updatesJoined(o.alertUpdatesJoined),
+    ...pastSubjectBudget(o.alertsPastBudget, o.findingsPastBudget),
     mediumOverflow: { ...o.mediumOverflow },
     failedReads: { ...o.failedReads },
     groups: { ...o.groups },
@@ -163,6 +182,11 @@ export function sumCloudStreamDisclosure(
     aggregatedRows: addCounts(a.aggregatedRows, b.aggregatedRows, ["medium", "low", "info"]),
     mediumMerged: (a.mediumMerged ?? 0) + (b.mediumMerged ?? 0),
     ...stagesJoined((a.callStagesJoined ?? 0) + (b.callStagesJoined ?? 0)),
+    ...updatesJoined((a.alertUpdatesJoined ?? 0) + (b.alertUpdatesJoined ?? 0)),
+    ...pastSubjectBudget(
+      (a.alertsPastBudget ?? 0) + (b.alertsPastBudget ?? 0),
+      (a.findingsPastBudget ?? 0) + (b.findingsPastBudget ?? 0),
+    ),
     mediumOverflow: {
       ruleActorBudget: a.mediumOverflow.ruleActorBudget + b.mediumOverflow.ruleActorBudget,
       importBudget: a.mediumOverflow.importBudget + b.mediumOverflow.importBudget,
@@ -208,6 +232,19 @@ export function signInCutClause(newest: readonly string[], spray: boolean): stri
   return `${head}: the newest sign-ins were not checked by ${andList(newest)} detection, and the oldest were not matched for password spray`;
 }
 
+/** The Medium rows past the budget of each kind, in the words the counted rows use (#4210). */
+function pastBudgetClauses(d: CloudStreamDisclosure): string[] {
+  const clause = (count: number | undefined, words: string): string =>
+    count
+      ? `${n(count)} Medium row(s) past the budget of ${n(d.budgets.mediumPerRuleActor)} per ${words}`
+      : "";
+  return [
+    clause(d.mediumOverflow.ruleActorBudget, BUDGET_WORDS.ruleActor),
+    clause(d.alertsPastBudget, BUDGET_WORDS.alert),
+    clause(d.findingsPastBudget, BUDGET_WORDS.finding),
+  ];
+}
+
 /** The disclosure as clauses, for the import note and the coverage panel. Only what happened. */
 export function describeCloudStreamDisclosure(d: CloudStreamDisclosure): string[] {
   const agg = d.aggregatedRows.medium + d.aggregatedRows.low + d.aggregatedRows.info;
@@ -226,7 +263,10 @@ export function describeCloudStreamDisclosure(d: CloudStreamDisclosure): string[
       ? `${n(d.mediumMerged)} of those Medium row(s) merged into a matching kept row (same grouping key as a small-file import)`
       : "",
     d.callStagesJoined
-      ? `${n(d.callStagesJoined)} of those Critical/High row(s) are further stages of an Azure command and share its row`
+      ? `${n(d.callStagesJoined)} of those Critical/High row(s) are further stages of an Azure command or role grant and share its row`
+      : "",
+    d.alertUpdatesJoined
+      ? `${n(d.alertUpdatesJoined)} of those Critical/High row(s) are further records of a Defender for Cloud alert and share its row`
       : "",
     d.superWritten
       ? `${n(d.superWritten)} ${superKinds} row(s) written to the super-timeline individually`
@@ -234,9 +274,7 @@ export function describeCloudStreamDisclosure(d: CloudStreamDisclosure): string[
     agg
       ? `${n(agg)} row(s) aggregated (${n(d.aggregatedRows.medium)} Medium, ${n(d.aggregatedRows.low)} Low, ${n(d.aggregatedRows.info)} Info) into ${n(d.groups.detailed + d.groups.coarse + d.groups.catchAll)} counted event(s)`
       : "",
-    d.mediumOverflow.ruleActorBudget
-      ? `${n(d.mediumOverflow.ruleActorBudget)} Medium row(s) past the budget of ${n(d.budgets.mediumPerRuleActor)} per rule and actor`
-      : "",
+    ...pastBudgetClauses(d),
     d.mediumOverflow.importBudget
       ? `${n(d.mediumOverflow.importBudget)} Medium row(s) past the budget of ${n(d.budgets.mediumMax)} individual Medium rows per import`
       : "",

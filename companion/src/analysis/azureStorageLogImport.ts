@@ -30,6 +30,7 @@
 
 import type { Severity } from "./stateTypes.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import { withSourceArtifactHash } from "./canonicalArtifactHash.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import {
   extractRecords,
@@ -63,6 +64,7 @@ import {
   normalizeStorageRecord,
   stripPort,
 } from "./azureStorageLogRecord.js";
+import { STORAGE_LOG_TALLIED_VERSION } from "./canonicalStorageKeyUse.js";
 import { createStorageReadGroups, type StorageReadGroups } from "./azureStorageReadGroups.js";
 
 type Row = Record<string, unknown>;
@@ -256,8 +258,8 @@ export function mapAzureStorageLogRecord(
       producer: {
         importer: "azure-storage-log",
         parserVersion: "1",
-        mappingVersion: "azure-storage-log-v1",
-        ruleVersions: ["azure-storage-log-v1"],
+        mappingVersion: STORAGE_LOG_TALLIED_VERSION,
+        ruleVersions: [STORAGE_LOG_TALLIED_VERSION],
       },
     }),
   };
@@ -280,10 +282,11 @@ export function parseAzureStorageLog(
   const sink = new Map<string, SiemIoc>();
   const groups = createStorageReadGroups();
   const mapped = records.flatMap((rec, index) => {
+    groups.observe(rec);
     groups.add(rec);
     return mapAzureStorageLogRecord(rec, sink, index, opts.debug) ?? [];
   });
-  return finishAzureStorageLog(records.length, mapped, sink, groups, opts);
+  return withSourceArtifactHash(finishAzureStorageLog(records.length, mapped, sink, groups, opts), text);
 }
 
 function finishAzureStorageLog(
@@ -334,6 +337,7 @@ export async function parseAzureStorageLogGated(
   const records = extractAzureStorageLog(text).map((rec, index) => ({ rec, index }));
   const sink = new Map<string, SiemIoc>();
   const groups = createStorageReadGroups();
+  for (const { rec } of records) groups.observe(rec); // also the records the case already holds
   const identify = storageRecordIdentifier();
   const { rows, duplicates } = await gateMappedRecords(
     opts.recordLedger,
@@ -344,7 +348,7 @@ export async function parseAzureStorageLogGated(
       return mapAzureStorageLogRecord(rec, sink, index, opts.debug);
     },
   );
-  return finishAzureStorageLog(
+  const result = finishAzureStorageLog(
     records.length,
     rows,
     sink,
@@ -353,6 +357,7 @@ export async function parseAzureStorageLogGated(
     duplicates,
     opts.recordLedger.provenance,
   );
+  return withSourceArtifactHash(result, text);
 }
 
 /** One import's record identifier (a normalized record → the ledger identity the whole-file path uses). */
@@ -376,6 +381,7 @@ export function mapAzureStorageBatch(
   const mapped: MappedEvent[] = [];
   const rowRecords: number[] = [];
   records.forEach((rec, i) => {
+    ctx.readGroups?.observe(rec);
     if (isDuplicateRecord(ctx.gate, i)) return;
     ctx.readGroups?.add(rec);
     const row = mapAzureStorageLogRecord(rec, sink, ctx.base + i, ctx.debug);

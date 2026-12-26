@@ -183,6 +183,23 @@ describe("parseSiemJsonLinesFile matches parseSiemExport", () => {
     expect(streamed).toEqual(whole);
   });
 
+  it("on a burst of rejected script uploads and an accepted one (#4179)", async () => {
+    const upload = (i: number, file: string, decision: string): object => ({
+      TimeGenerated: ts(i),
+      Computer: "web-syn-01.corp.example",
+      Xff: "203.0.113.9",
+      FileName: file,
+      Decision: decision,
+      Type: "AppUpload_CL",
+    });
+    const uploads = ["a.aspx", "b.asp", "c.ashx"].map((f, i) => upload(i, f, "rejected"));
+    const rows = [...mixedRows(20), ...uploads, upload(9, "web.config.", "accepted"), ...mixedRows(20)];
+    const { whole, streamed, wholeDebug, streamDebug } = await both(jsonl(rows));
+    expect(streamed?.events.filter((e) => e.description.includes("upload filter probing:"))).toHaveLength(3);
+    expect(streamed).toEqual(whole);
+    expect(streamDebug).toEqual(wholeDebug);
+  });
+
   it("without the OS-behaviour rules the whole-text SIEM importer does not run (#1621)", async () => {
     // A parent's handle to its own child at creation: the rules would lower the EID 10; SIEM keeps it.
     const child = create(T0, CMD, "cmd.exe /c whoami", G.cmd, G.pwsh, PWSH, `${HOST}\\vagrant`);

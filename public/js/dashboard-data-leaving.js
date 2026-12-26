@@ -135,7 +135,7 @@
       .map((l) => `<tr><td>${esc(l.host)}</td><td>${ref(l.archive)}</td><td>${ref(l.upload)}</td><td>${esc(String(l.minutesBetween))} min</td></tr>`)
       .join("");
     return `<h3 data-safe-style="font-size:13px;margin:12px 0 4px">Staged archives and the upload that followed</h3>
-      <div data-safe-style="font-size:12px;color:var(--text-muted);margin-bottom:4px">The pairing the exfiltration-correlation pass made: the host's earliest archive staging, then an upload within its window. A time association — it does not show that this archive's contents were the upload.</div>
+      <div data-safe-style="font-size:12px;color:var(--text-muted);margin-bottom:4px">The pairing the exfiltration-correlation pass made: an upload and the host's earliest archive staging in the window before it. A time association — it does not show that this archive's contents were the upload.</div>
       <table data-safe-style="font-size:12px;width:100%"><thead><tr><th>Host</th><th>Archive staged</th><th>Upload</th><th>Gap</th></tr></thead><tbody>${body}</tbody></table>`;
   }
 

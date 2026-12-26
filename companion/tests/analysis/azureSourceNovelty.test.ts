@@ -542,3 +542,161 @@ describe("VM extension write: what proves the completion's own call (#4014)", ()
     expect([grade("op-a"), grade("op-b")]).toEqual(["Low", "Medium"]);
   });
 });
+
+// #4173: a call that failed does not make its address usual for a later extension write. The outcome
+// is on another record of the call than the address is, so the call is judged as a whole.
+describe("VM extension write after a failed call (#4173)", () => {
+  type Rec = Record<string, unknown>;
+  const WRITE_AT = "2026-05-06T13:00:00Z";
+  const status = (value: string) => ({ status: { value } });
+  const noIp = { httpRequest: undefined };
+  const run = (at: string, ip: string, id: string, value: string, over: object = {}) =>
+    activity(RUN, at, ip, id, { ...status(value), ...over }) as Rec;
+  const ext = (at: string, ip: string, id: string, value: string, over: object = {}) =>
+    ({ ...extWrite(at, ip, id), ...status(value), ...over }) as Rec;
+  const write = ext(WRITE_AT, OTHER, "w-1", "Succeeded");
+  const usualFirst = run("2026-05-04T08:00:00Z", USUAL, "u-1", "Succeeded");
+  const hourBefore = "2026-05-06T12:00:00Z";
+  const dayBefore = "2026-05-05T12:00:00Z";
+
+  /** The write's row: whole file and streamed one record per batch, each in both record orders. */
+  function writeRows(records: Rec[], target: Rec = write) {
+    const all = [...records, target];
+    return [all, [...all].reverse()].flatMap((list) => {
+      const whole = parseCloudActivity(JSON.stringify(list), { aggregate: false }).events.find(
+        (e) => Date.parse(e.timestamp) === Date.parse(WRITE_AT),
+      )!;
+      const provider = streamProvider("cloud");
+      const learner = provider.preliminary!({});
+      for (const record of list) learner.add!([record]);
+      const [streamed] = provider.map([target], { base: 1 }, learner.finish()).mapped;
+      return [whole, streamed].map(({ severity, description }) => ({ severity, description }));
+    });
+  }
+  const grades = (records: Rec[], target?: Rec) => writeRows(records, target).map((r) => r.severity);
+  const all = (grade: string) => [grade, grade, grade, grade];
+
+  it.each<[string, Rec[]]>([
+    ["a lone Failed record", [run(hourBefore, OTHER, "f-1", "Failed")]],
+    [
+      "Started and Failed, both with the address",
+      [run(hourBefore, OTHER, "f-1", "Started"), run("2026-05-06T12:00:09Z", OTHER, "f-1", "Failed")],
+    ],
+    [
+      "Started, Accepted and Failed, the address on Started only",
+      [
+        run(hourBefore, OTHER, "f-1", "Started"),
+        run("2026-05-06T12:00:04Z", "", "f-1", "Accepted", noIp),
+        run("2026-05-06T12:00:09Z", "", "f-1", "Failed", noIp),
+      ],
+    ],
+    [
+      "Started and Failed with different operation ids",
+      [
+        run(hourBefore, OTHER, "f-1", "Started", { operationId: "op-a" }),
+        run("2026-05-06T12:00:09Z", OTHER, "f-1", "Failed", { operationId: "op-b" }),
+      ],
+    ],
+    [
+      "the usual address, then a failed call from the new one a day before",
+      [
+        usualFirst,
+        run(dayBefore, OTHER, "f-1", "Started"),
+        run("2026-05-05T12:00:09Z", OTHER, "f-1", "Failed"),
+      ],
+    ],
+    [
+      // The first address stays the first, so leaving out its failed call never lowers a grade.
+      "a failed call from the caller's first address, then a success from the new one",
+      [run(dayBefore, USUAL, "f-1", "Failed"), run(hourBefore, OTHER, "s-1", "Succeeded")],
+    ],
+    ["a Failed record with no call id", [run(hourBefore, OTHER, "", "Failed", { correlationId: undefined })]],
+  ])("is Medium after %s", (_name, records) => {
+    expect(grades(records)).toEqual(all("Medium"));
+  });
+
+  it("is Medium on the retry of a failed extension write, and says none succeeded before", () => {
+    const rows = writeRows([
+      usualFirst,
+      ext(hourBefore, OTHER, "f-1", "Started"),
+      ext("2026-05-06T12:00:09Z", "", "f-1", "Failed", noIp),
+    ]);
+    expect(rows.map((r) => r.severity)).toEqual(all("Medium"));
+    for (const { description } of rows) {
+      expect(description).toContain(
+        `${OTHER} is not this caller's usual address in this upload (no earlier extension write from it succeeded)`,
+      );
+      expect(description).not.toContain("first");
+    }
+  });
+
+  it.each<[string, Rec[]]>([
+    ["a call with no result in the upload", [run(hourBefore, OTHER, "s-1", "Started")]],
+    [
+      "a call that failed and then succeeded under one id",
+      [
+        run(hourBefore, OTHER, "s-1", "Started"),
+        run("2026-05-06T12:00:09Z", OTHER, "s-1", "Failed"),
+        run("2026-05-06T12:01:00Z", OTHER, "s-1", "Succeeded"),
+      ],
+    ],
+    [
+      "a success whose address is on the Started record only",
+      [run(hourBefore, OTHER, "s-1", "Started"), run("2026-05-06T12:00:09Z", "", "s-1", "Succeeded", noIp)],
+    ],
+    [
+      "a deployment where another step failed",
+      [
+        run(hourBefore, OTHER, "s-1", "Started"),
+        run("2026-05-06T12:00:09Z", OTHER, "s-1", "Failed", { resourceId: `${VM}-b` }),
+      ],
+    ],
+    [
+      "a success and a failure from the address",
+      [
+        run("2026-05-04T08:00:00Z", OTHER, "s-1", "Succeeded"),
+        run(hourBefore, OTHER, "f-1", "Started"),
+        run("2026-05-06T12:00:09Z", OTHER, "f-1", "Failed"),
+      ],
+    ],
+  ])("is Low after %s", (_name, records) => {
+    expect(grades(records)).toEqual(all("Low"));
+  });
+
+  it("keeps the earliest dated use of a call that has an undated record", () => {
+    const undated = run("", OTHER, "s-1", "Accepted", { eventTimestamp: undefined });
+    expect(grades([run(hourBefore, OTHER, "s-1", "Started"), undated])).toEqual(all("Low"));
+  });
+
+  it("reads the Log Analytics and the diagnostic-settings words", () => {
+    const table = (at: string, id: string, value: string, op = RUN): Rec => ({
+      TimeGenerated: at,
+      OperationNameValue: op.toUpperCase(),
+      ActivityStatusValue: value,
+      Caller: APP,
+      ResourceId: `${VM}/extensions/Agent`,
+      CorrelationId: id,
+      CallerIpAddress: OTHER,
+    });
+    const pt1h = (at: string, id: string, value: string, op = RUN): Rec => ({
+      time: at,
+      resourceId: `${VM}/extensions/Agent`.toUpperCase(),
+      operationName: op.toUpperCase(),
+      category: "Administrative",
+      resultType: value,
+      correlationId: id,
+      callerIpAddress: OTHER,
+      identity: { claims: { appid: APP } },
+    });
+    for (const shape of [table, pt1h]) {
+      const target = shape(WRITE_AT, "w-1", "Success", EXT);
+      const call = (result: string) => [
+        shape(hourBefore, "f-1", "Start"),
+        shape("2026-05-06T12:00:09Z", "f-1", result),
+      ];
+      expect(grades(call("Failure"), target)).toEqual(all("Medium"));
+      expect(grades(call("Success"), target)).toEqual(all("Low"));
+      expect(grades([...call("Failure"), ...call("Success")], target)).toEqual(all("Low"));
+    }
+  });
+});

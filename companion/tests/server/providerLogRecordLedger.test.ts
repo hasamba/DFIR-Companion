@@ -69,6 +69,42 @@ describe.each(CASES)("$name: overlapping exports (#3361)", ({ build, ext, marker
   });
 });
 
+describe("Google Workspace: the list form, then the same records one per line (#4200)", () => {
+  it("every record is a duplicate", async () => {
+    const h = await logLedgerApp();
+    const rows = range(0, 5, gwsLoginFailure);
+    await importLog(h, reportsPage(rows), "page.json");
+    const before = (await allEvents(h)).length;
+    expect(await importLog(h, ndjson(rows), "lines.json")).toContain("5 duplicate record(s) skipped");
+    expect(await allEvents(h)).toHaveLength(before);
+  });
+});
+
+describe("Google Workspace: API pages saved one after another (#4206)", () => {
+  const marker = "login_failure by bob@example.test";
+  const pagesOf = (...pages: Row[][]) => pages.map(reportsPage).join("\n");
+
+  it("the list form, then the same records as pages: every record is a duplicate", async () => {
+    const h = await logLedgerApp();
+    const rows = range(0, 5, gwsLoginFailure);
+    await importLog(h, reportsPage(rows), "page.json");
+    const before = (await allEvents(h)).length;
+    const note = await importLog(h, pagesOf(rows.slice(0, 3), rows.slice(3)), "pages.json");
+    expect(note).toContain("5 duplicate record(s) skipped");
+    expect(await allEvents(h)).toHaveLength(before);
+  });
+
+  it("a record that two pages share counts as it does in one list", async () => {
+    const [first, second] = [range(0, 3, gwsLoginFailure), range(2, 5, gwsLoginFailure)];
+    const [list, pages] = [await logLedgerApp(), await logLedgerApp()];
+    await importLog(list, reportsPage([...first, ...second]), "list.json");
+    await importLog(pages, pagesOf(first, second), "pages.json");
+    const inList = await countOf(list, marker);
+    expect(inList).toBeGreaterThan(0);
+    expect(await countOf(pages, marker)).toBe(inList);
+  });
+});
+
 describe("undo forgets an import's records (#3361)", () => {
   it("Okta: undo of B, then B again adds its new records back", async () => {
     const h = await logLedgerApp();

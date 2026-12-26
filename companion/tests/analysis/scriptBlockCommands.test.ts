@@ -185,6 +185,26 @@ describe("scriptCommandMatches", () => {
     }
   });
 
+  it.each([
+    ["user /domain", "T1087.002"],
+    ['group "Domain Admins" /domain', "T1069.002"],
+    ["localgroup /domain", "T1069.002"],
+  ])("reads `net %s` however net is named, and shows it without a stray quote (#4213)", (args, id) => {
+    const SYS = "C:\\Windows\\System32\\";
+    for (const prog of ["net", "net1"])
+      for (const [cmd, shown] of [
+        [`${prog} ${args}`, `${prog} ${args}`],
+        [`${prog}.exe ${args}`, `${prog}.exe ${args}`],
+        [`"${SYS}${prog}.exe" ${args}`, `${prog}.exe ${args}`],
+        [`& '${SYS}${prog}.exe' ${args}`, `${prog}.exe ${args}`],
+      ]) {
+        const [match, ...rest] = scriptCommandMatches(cmd);
+        expect(rest, cmd).toEqual([]);
+        expect(match, cmd).toEqual({ command: shown, techniques: [id], specificity: "low" });
+        expect(reconTechniques("", cmd), cmd).toContain(id);
+      }
+  });
+
   it("finds nothing in a routine administrative script", () => {
     expect(scriptCommandMatches("Copy-Item C:\\a\\b.txt D:\\backup ; Start-Service Spooler")).toEqual([]);
   });

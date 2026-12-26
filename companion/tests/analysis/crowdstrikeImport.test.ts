@@ -150,6 +150,16 @@ describe("process rows", () => {
     const ids = runTagger([asEvent(r.events[0])], rules).perEvent[0]?.ruleIds ?? [];
     expect(ids).toContain("win_powershell_encoded");
   });
+  it.each([
+    ["wbadmin.exe", "delete backup -keepVersions:0 -quiet", "T1490"],
+    ["fsutil.exe", "usn deletejournal /d C:", "T1070"],
+  ])("grades `%s %s` High instead of Info (#4193)", (exe, args, technique) => {
+    const image = `\\Device\\HarddiskVolume3\\Windows\\System32\\${exe}`;
+    const e = parse(ev("ProcessRollup2", { ...PROC, ImageFileName: image, CommandLine: `${exe} ${args}` }))
+      .events[0];
+    expect(e.severity).toBe("High");
+    expect(e.mitreTechniques).toContain(technique);
+  });
   it("a malicious row survives a file with more distinct benign groups than the cap", () => {
     const rows: Row[] = [];
     for (let i = 0; i < 2100; i++)

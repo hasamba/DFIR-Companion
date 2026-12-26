@@ -14,6 +14,7 @@
 
 import type { ForensicEvent } from "./stateTypes.js";
 import { eventCommandLine } from "./chainSignature.js";
+import { cutKeepingMasks, type KeptText } from "./cutMasked.js";
 import { stripImagePrefix, ARGS_MARKER, COMMAND_FIELD_CAP } from "./renderCommandLine.js";
 
 /** How many member lines one grouped row spells out; the rest are counted. */
@@ -38,11 +39,13 @@ export interface GroupMemberLines {
   hiddenIds: string[];
 }
 
+const oneLine = (command: string | undefined): string => (command ?? "").replace(/\s+/g, " ").trim();
+
 // The arguments of a member's command line as the analyst would read them: the structured field
 // first (its image dropped the way the description renders it, `… /c whoami`), else the command the
 // description carries. Empty when the member has no command line at all.
 function memberArgs(e: ForensicEvent): string {
-  const structured = (e.commandLine ?? "").replace(/\s+/g, " ").trim();
+  const structured = oneLine(e.commandLine);
   if (structured) {
     const stripped = stripImagePrefix(structured, e.path ?? "");
     if (stripped !== structured) return stripped;
@@ -53,11 +56,27 @@ function memberArgs(e: ForensicEvent): string {
   return eventCommandLine(e);
 }
 
-function capLine(text: string): string {
-  if (text.length <= MEMBER_LINE_CAP) return text;
-  const head = MEMBER_LINE_CAP - LINE_TAIL - ELLIPSIS.length;
-  return `${text.slice(0, head).trimEnd()}${ELLIPSIS}${text.slice(text.length - LINE_TAIL).trimStart()}`;
+// The arguments as the prompt shows them. Dropping the program name is a cut (#4256): `-u svc:<password>`
+// says nothing without `curl` in front of it, so such a password is replaced before the name goes.
+function shownArgs(e: ForensicEvent): string {
+  const structured = oneLine(e.commandLine);
+  if (!structured) return memberArgs(e);
+  return cutKeepingMasks(structured, (commandLine) => {
+    const text = memberArgs({ ...e, commandLine });
+    const tail = text.startsWith(ARGS_MARKER) ? text.slice(ARGS_MARKER.length).trim() : text;
+    return { text, head: "", tail };
+  });
 }
+
+function keptLine(text: string): KeptText {
+  if (text.length <= MEMBER_LINE_CAP) return { text, head: text, tail: "" };
+  const head = text.slice(0, MEMBER_LINE_CAP - LINE_TAIL - ELLIPSIS.length).trimEnd();
+  const tail = text.slice(text.length - LINE_TAIL).trimStart();
+  return { text: `${head}${ELLIPSIS}${tail}`, head, tail };
+}
+
+// A long line is shortened in the middle, and never inside a password or an encoded block (#4265).
+const capLine = (line: string): string => cutKeepingMasks(line, keptLine);
 
 // The asset as the row carries it. Not cut at the first dot: importers use IP literals as assets,
 // and `10.1.1.5` / `10.2.2.6` must not both read as `10` on a burst that crosses hosts.
@@ -92,7 +111,7 @@ export function groupMemberLines(
       hiddenIds.push(e.id);
       return;
     }
-    lines.push(`${memberTag(e)} ${capLine(memberArgs(e))}`);
+    lines.push(`${memberTag(e)} ${capLine(shownArgs(e))}`);
   });
   return { lines, distinct: seen.size, more: hiddenIds.length, hiddenIds };
 }

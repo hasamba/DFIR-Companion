@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { splitCrowdstrikeFile, innerRecord } from "../../src/analysis/crowdstrikeUnwrap.js";
+import { holdsWrappedRows, splitCrowdstrikeFile, innerRecord } from "../../src/analysis/crowdstrikeUnwrap.js";
 import { isCrowdstrikeWrapper } from "../../src/analysis/crowdstrikeImport.js";
 import { detectImportKind } from "../../src/analysis/importDetect.js";
 
@@ -53,6 +53,31 @@ describe("wrapper detection", () => {
     const csv = "@timestamp,#repo,Vendor.protoPayload.methodName\n1731398400000,gcp,io.k8s.get\n";
     expect(detectImportKind("export.csv", csv)).toBe("crowdstrike");
     expect(detectImportKind("audit.json", nd(gcpAudit))).not.toBe("crowdstrike");
+  });
+});
+
+describe("a routed record keeps its place in the upload (#4191)", () => {
+  const syslog = { "@timestamp": 1731398400000, "@rawstring": "<13>fw01 deny", "#repo": "3pi_syslog" };
+  it("per group, in JSON lines", () => {
+    const s = splitCrowdstrikeFile(nd(sensor(1), wrapOkta(1), syslog, wrapOkta(2)));
+    expect(s.falconIndexes).toEqual([0]);
+    expect(s.places.get("okta")).toEqual([1, 3]);
+    expect(s.places.get("siem")).toEqual([2]);
+  });
+  it("per group, in CSV", () => {
+    const cell = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
+    const line = (r: Record<string, unknown>) =>
+      ["@timestamp", "@rawstring", "#repo"].map((k) => cell(r[k])).join(",");
+    const csv = ["@timestamp,@rawstring,#repo", ...[syslog, wrapOkta(1), syslog, wrapOkta(2)].map(line)];
+    const s = splitCrowdstrikeFile(csv.join("\n"));
+    expect(s.places.get("okta")).toEqual([1, 3]);
+    expect(s.places.get("siem")).toEqual([0, 2]);
+  });
+  it("tells a file that holds wrapped rows from one that does not", () => {
+    expect(holdsWrappedRows(nd(sensor(1), wrapOkta(1)))).toBe(true);
+    expect(holdsWrappedRows(nd({ "@timestamp": 1, Vendor: gcpAudit }))).toBe(true);
+    expect(holdsWrappedRows(nd(sensor(1)))).toBe(false);
+    expect(holdsWrappedRows(nd(gcpAudit, { note: "Vendor @rawstring" }))).toBe(false);
   });
 });
 
@@ -115,6 +140,62 @@ describe("splitCrowdstrikeFile", () => {
       expect(kinds).toHaveLength(1);
       expect(["siem", "csv", "log", "unknown"]).not.toContain(kinds[0]);
     }
+  });
+  it("a Google Workspace activity goes to the Workspace importer, raw, nested and dotted (#4200)", () => {
+    const activity = {
+      kind: "admin#reports#activity",
+      id: { time: "2024-11-12T08:00:00.000Z", uniqueQualifier: "7", applicationName: "login" },
+      actor: { email: "jdoe@example.com" },
+      ipAddress: "198.51.100.20",
+      events: [{ type: "login", name: "suspicious_login" }],
+    };
+    const outer = { "@timestamp": 1731398400000, "#repo": "3pi_workspace" };
+    const dotted = {
+      ...outer,
+      "Vendor.kind": activity.kind,
+      "Vendor.id.time": activity.id.time,
+      "Vendor.id.uniqueQualifier": activity.id.uniqueQualifier,
+      "Vendor.id.applicationName": activity.id.applicationName,
+      "Vendor.actor.email": activity.actor.email,
+      "Vendor.ipAddress": activity.ipAddress,
+      "Vendor.events[0].type": "login",
+      "Vendor.events[0].name": "suspicious_login",
+    };
+    for (const row of [
+      { ...outer, "@rawstring": JSON.stringify(activity) },
+      { ...outer, Vendor: activity },
+      dotted,
+    ]) {
+      const s = splitCrowdstrikeFile(nd(row));
+      expect([...s.groups.entries()]).toEqual([["gws", [activity]]]);
+    }
+  });
+  it("a wrapped Google Workspace API page is split into its activities (#4206)", () => {
+    const activity = (n: number, over: object = {}) => ({
+      kind: "admin#reports#activity",
+      id: { time: "2024-11-12T08:00:00.000Z", uniqueQualifier: `${n}`, applicationName: "login" },
+      events: [{ type: "login", name: "suspicious_login" }],
+      ...over,
+    });
+    const page = (over: object) => ({ kind: "admin#reports#activities", etag: "e", ...over });
+    const wrap = (inner: object) => ({
+      "@timestamp": 1731398400000,
+      "#repo": "3pi_workspace",
+      "@rawstring": JSON.stringify(inner),
+    });
+    const own = activity(4, { items: [activity(9)] }); // an activity, not a page
+    const s = splitCrowdstrikeFile(
+      nd(
+        wrap(page({})),
+        wrap(page({ items: [activity(1), activity(2)] })),
+        wrap(page({ items: [] })),
+        wrap(page({ items: [activity(3)] })),
+        wrap(own),
+      ),
+    );
+    expect(s.wrapped).toBe(5);
+    expect([...s.groups.entries()]).toEqual([["gws", [activity(1), activity(2), activity(3), own]]]);
+    expect(s.places.get("gws")).toEqual([1, 1, 3, 4]);
   });
   it("drops prototype-polluting and oversized dotted paths", () => {
     const inner = innerRecord({

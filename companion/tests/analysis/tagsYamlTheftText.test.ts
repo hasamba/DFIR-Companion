@@ -6,10 +6,12 @@ import { applyToForensicEvent, runTagger } from "../../src/analysis/tagger.js";
 import { parseMdeHunting } from "../../src/analysis/mdeHuntingImport.js";
 import { parsePsTranscript } from "../../src/analysis/psTranscriptImport.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { fakePfxDer, fakeTicket, fakeToken } from "../helpers/printedSecretSamples.js";
 
 // Three signs of theft that an importer keeps but nothing graded: a domain password set with
 // `net user`, and two things a PowerShell transcript shows on screen: the files Windows keeps saved
 // passwords in, and a Kubernetes private key. Rows come from the real importers. Synthetic data only.
+// Where in a transcript they are found is psTranscriptKubeKey.test.ts and psTranscriptSavedPasswords.test.ts.
 
 const RULES = compileText(
   readFileSync(fileURLToPath(new URL("../../data/tags.yaml", import.meta.url)), "utf8"),
@@ -17,7 +19,9 @@ const RULES = compileText(
 const OURS = [
   "net_user_domain_password_set",
   "transcript_saved_password_files",
+  "transcript_saved_password_files_event",
   "transcript_kube_private_key",
+  "transcript_kube_client_key_event",
 ];
 
 function graded(events: object[]): Array<{ severity: string; ruleIds: string[]; mitre: string[] }> {
@@ -97,6 +101,15 @@ describe("net user sets a domain password", () => {
     'cmd.exe /c "net user bob N3w-Passw0rd /domain"',
     "cmd.exe /c cd C:\\Temp && net user bob N3w-Passw0rd /domain",
     '"C:\\Windows\\System32\\net.exe" user bob N3w-Passw0rd /domain',
+    // Single quotes, as PowerShell accepts them (#4213).
+    `powershell.exe -Command "& 'C:\\Windows\\System32\\net.exe' user bob N3w-Passw0rd /domain"`,
+    `powershell.exe -Command "& 'C:\\Windows\\System32\\net1.exe' user 'bob smith' 'N3w Passw0rd' /domain"`,
+    "net user 'bob' 'N3w-Passw0rd' /domain",
+    // Run by PowerShell directly after -Command (#4226).
+    "powershell.exe -NoProfile -Command net user bob N3w-Passw0rd /domain",
+    'powershell.exe -Command "net user bob N3w-Passw0rd /domain"',
+    "powershell.exe -c net.exe user bob N3w-Passw0rd /domain",
+    'powershell.exe -Command "& {net user bob N3w-Passw0rd /domain}"',
   ])("is Medium: %s", (line) => {
     const r = command(line);
     expect(r.ruleIds).toEqual(["net_user_domain_password_set"]);
@@ -109,6 +122,8 @@ describe("net user sets a domain password", () => {
     'net user "bob smith" /domain',
     "net user /domain",
     "net user /domain bob",
+    "net user 'bob smith' /domain", // one name in single quotes, not a name and a password (#4213)
+    `powershell.exe -Command "& 'C:\\Windows\\System32\\net.exe' user 'bob smith' /domain"`,
     "net user bob *******", // may be a hidden `/domain`: a lookup
     "net user bob N3w-Passw0rd", // a local account
     "net user bob N3w-Passw0rd /add /domain",
@@ -118,6 +133,11 @@ describe("net user sets a domain password", () => {
     "net user bob & net user carol /domain",
     "net group admins bob /domain",
     "cmd.exe /c echo net user bob N3w-Passw0rd /domain",
+    "powershell.exe -Command net user bob /domain",
+    'powershell.exe -Command "net user bob N3w-Passw0rd"',
+    "powershell.exe -Command \"net user 'bob smith' /domain\"",
+    "powershell.exe -c net user bob N3w-Passw0rd /add /domain",
+    'powershell.exe -Command "Write-Host net user bob N3w-Passw0rd /domain"',
   ])("is not: %s", (line) => {
     expect(command(line).ruleIds).toEqual([]);
   });
@@ -138,16 +158,42 @@ describe("a transcript shows saved passwords or keys", () => {
     );
     const hit = rows.filter((r) => r.ruleIds.length);
     expect(hit.map((r) => [r.ruleIds, r.severity])).toEqual([
-      [["transcript_saved_password_files"], "Medium"],
+      [["transcript_saved_password_files_event"], "Medium"],
     ]);
     expect(hit[0].mitre).toContain("T1555.004");
+  });
+
+  // An output row stored before #4185 has no event of its own for the listing, so the rule still raises it.
+  it("still raises an output row with a listing that an earlier version stored", () => {
+    const row = {
+      description: "PowerShell transcript output [EXAMPLE\\alice]: found: (+1 more line(s))",
+      message: `Output: found:\nC:\\Users\\alice\\AppData\\Local\\Microsoft\\Credentials\\${HEX}\nTranscript: a.txt`,
+      severity: "Info",
+      sources: ["PowerShell transcript"],
+    };
+    expect(graded([row])).toEqual([
+      { severity: "Medium", ruleIds: ["transcript_saved_password_files"], mitre: ["T1555.004"] },
+    ]);
   });
 
   it("is High when it shows the private key of a Kubernetes admin file", () => {
     const rows = transcript("$text", "users:", "- name: admin", `    client-key-data: ${KEY}`);
     const hit = rows.filter((r) => r.ruleIds.length);
-    expect(hit.map((r) => [r.ruleIds, r.severity])).toEqual([[["transcript_kube_private_key"], "High"]]);
+    expect(hit.map((r) => [r.ruleIds, r.severity])).toEqual([[["transcript_kube_client_key_event"], "High"]]);
     expect(hit[0].mitre).toContain("T1552.001");
+  });
+
+  // An output row stored before #4176 has no event of its own for the key, so the rule still raises it.
+  it("still raises an output row that an earlier version stored", () => {
+    const row = {
+      description: "PowerShell transcript output [EXAMPLE\\alice]: users: (+1 more line(s))",
+      message: `Output: users:\n    client-key-data: ${KEY}\nUser: EXAMPLE\\alice\nTranscript: a.txt`,
+      severity: "Info",
+      sources: ["PowerShell transcript"],
+    };
+    expect(graded([row])).toEqual([
+      { severity: "High", ruleIds: ["transcript_kube_private_key"], mitre: ["T1552.001"] },
+    ]);
   });
 
   it("reads the usual folder listing, where the folder stands above the file names", () => {
@@ -160,12 +206,28 @@ describe("a transcript shows saved passwords or keys", () => {
       "----                 -------------         ------ ----",
       `-a-hs-          3/1/2026   8:00 AM          11068 ${HEX}`,
     );
-    expect(rows.flatMap((r) => r.ruleIds)).toEqual(["transcript_saved_password_files"]);
+    expect(rows.flatMap((r) => r.ruleIds)).toEqual(["transcript_saved_password_files_event"]);
   });
 
   it("reads the key in JSON too", () => {
     const rows = transcript("$text", "{", `  "client-key-data": "${KEY}"`);
-    expect(rows.flatMap((r) => r.ruleIds)).toEqual(["transcript_kube_private_key"]);
+    expect(rows.flatMap((r) => r.ruleIds)).toEqual(["transcript_kube_client_key_event"]);
+  });
+
+  // #4162: `kubectl config set-credentials` style and .env style listings write `=`.
+  it("reads the key after an equals sign, and gives no second row for it", () => {
+    for (const line of [`client-key-data=${KEY}`, `client-key-data = "${KEY}"`]) {
+      const rows = transcript("$text", line);
+      expect(rows.filter((r) => r.severity !== "Info").map((r) => [r.ruleIds, r.severity])).toEqual([
+        [["transcript_kube_client_key_event"], "High"],
+      ]);
+    }
+  });
+
+  it("does not raise the row that names a printed secret (#4162)", () => {
+    const rows = transcript("$text", fakePfxDer(), fakeTicket(), fakeToken());
+    expect(rows.map((r) => r.severity).sort()).toEqual(["High", "Info", "Info", "Info", "Medium", "Medium"]);
+    expect(rows.flatMap((r) => r.ruleIds)).toEqual([]);
   });
 
   it("is quiet for a typed command that only names such a file or key", () => {
@@ -181,6 +243,7 @@ describe("a transcript shows saved passwords or keys", () => {
       "C:\\Users\\alice\\AppData\\Local\\Microsoft\\Credentials",
       "    client-key-data: DATA+OMITTED",
       "    client-key-data: REDACTED",
+      "    client-key-data=REDACTED",
       `    client-certificate-data: ${KEY}`,
       `    client-key-data: ${"QUJD".repeat(30)}`, // an example, not a key
       "example\\alice",

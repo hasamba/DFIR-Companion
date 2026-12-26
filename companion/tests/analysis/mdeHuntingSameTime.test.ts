@@ -158,6 +158,37 @@ describe("Defender rows at one recorded time (#4109)", () => {
     }
   });
 
+  it("keeps two ports tested at one recorded time as two events, in both timelines (#4156)", () => {
+    const conn = (port: number, over: Raw = {}): Raw => ({
+      Timestamp: T,
+      DeviceName: "db01.example.test",
+      ActionType: "ConnectionRequest",
+      RemoteIP: "192.0.2.5",
+      RemotePort: port,
+      InitiatingProcessFileName: "nc",
+      InitiatingProcessCommandLine: "nc -z 192.0.2.5",
+      InitiatingProcessAccountName: "svc",
+      ReportId: port,
+      ...over,
+    });
+    const portsOf = (events: ReadonlyArray<{ port?: number }>) => events.map((e) => e.port).sort();
+    const events = stored([conn(22), conn(80)]);
+    expect(portsOf(events)).toEqual([22, 80]);
+    expect(portsOf(correlateEvents(events))).toEqual([22, 80]);
+    expect(portsOf(dedupeAppend([], events))).toEqual([22, 80]);
+    expect(events.map((e) => e.description.slice(-10)).sort()).toEqual(["[port: 22]", "[port: 80]"]);
+    // One port alone keeps its text, and a repeat of it is still one event.
+    const [one, ...rest] = parse([conn(22), conn(22)]);
+    expect(rest).toEqual([]);
+    expect(one.count).toBe(2);
+    expect(one.description).not.toContain("[port:");
+    // The same export again adds nothing, also to a case that stored the row before ports were kept.
+    expect(dedupeAppend(events, stored([conn(22), conn(80)], "b"))).toHaveLength(2);
+    const [{ port: _port, ...before }] = stored([conn(22)]);
+    expect(correlateEvents([before, ...stored([conn(22)], "b")])).toHaveLength(1);
+    expect(dedupeAppend([before], stored([conn(22)], "b"))).toHaveLength(1);
+  });
+
   it("counts a burst of commands at one recorded time and keeps each command", () => {
     const programs = ["id", "whoami", "uname", "hostname"];
     const rows = Array.from({ length: 12 }, (_, i) => proc(`sh -c '${programs[i % 4]} ${i}'`));

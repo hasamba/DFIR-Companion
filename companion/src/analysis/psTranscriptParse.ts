@@ -28,6 +28,9 @@
 //    with the one before it. Each prompt line is a command at its own row's time, and a header field
 //    is used only when the whole file agrees on ONE value for it.
 
+import { GroupPolicyPasswordScan, type GroupPolicyPasswords } from "./groupPolicyPassword.js";
+import { PrivateKeyTextScan, printedSecrets, type PrintedSecret } from "./printedSecrets.js";
+import { SavedPasswordScan, type SavedPasswordFolder } from "./savedPasswordListing.js";
 import { getCI, isObject, str } from "./siemImport.js";
 
 type Row = Record<string, unknown>;
@@ -62,6 +65,26 @@ export interface TranscriptSession {
   header: TranscriptHeader;
 }
 
+/** Where one output line stands. */
+interface OutputPlace {
+  /** The line's own time, not the transcript's first output. */
+  timestamp: string;
+  observed: string;
+  /** The session it was printed in; absent for unordered rows. */
+  header?: TranscriptHeader;
+}
+
+/** A secret one output line shows (#4162), or several for a key printed as text: kind and id, never the value. */
+export interface TranscriptSecret extends PrintedSecret, OutputPlace {}
+
+/** The saved-password files the output lists (#4185), at the place of the first one. */
+export interface TranscriptSavedPasswords extends OutputPlace {
+  folders: SavedPasswordFolder[];
+}
+
+/** The Group Policy password files and values the output shows (#4187), at the place of the first one. */
+export interface TranscriptGroupPolicy extends OutputPlace, GroupPolicyPasswords {}
+
 /**
  * What the transcript recorded besides commands and headers: command output and the engine's error
  * records. In a Log Analytics export it cannot be tied to the command that printed it, so it is kept
@@ -71,6 +94,12 @@ export interface TranscriptOutput {
   lines: string[];
   /** Distinct lines past OUTPUT_LINES_CAP, not kept. */
   omitted: number;
+  /** The secrets on every distinct line, also on those not kept. */
+  secrets: TranscriptSecret[];
+  /** From every line too; null when none lists such a file. */
+  savedPasswords: TranscriptSavedPasswords | null;
+  /** From every line too; null when none shows such a file or value. */
+  groupPolicy: TranscriptGroupPolicy | null;
   timestamp: string;
   observed: string;
   localClock: boolean;
@@ -158,15 +187,33 @@ function promptLine(line: string): PromptLine | null {
 
 const OUTPUT_LINES_CAP = 2000;
 
-/** Collects distinct output lines, first-seen order, with the time of the first one. */
+/**
+ * Collects distinct output lines, first-seen order, with the time of the first one. Each distinct line is
+ * read for secrets and Group Policy passwords HERE, before any limit: past this point lines are dropped, cut and lose their own time.
+ * A listing of saved-password files is read here too, repeated lines included: a folder that is printed
+ * again is the heading of the names below it. So is a private key (#4254): every key of one type has the
+ * same first line.
+ */
 class OutputSink {
   private readonly seen = new Set<string>();
   private readonly over = new Set<string>();
+  private readonly secrets: TranscriptSecret[] = [];
+  private readonly privateKeys = new PrivateKeyTextScan<OutputPlace>();
+  private readonly savedPasswords = new SavedPasswordScan();
+  private firstListed: OutputPlace | null = null;
+  private readonly groupPolicy = new GroupPolicyPasswordScan();
+  private firstGroupPolicy: OutputPlace | null = null;
   private first: { time: string; observed: string } | null = null;
   constructor(private readonly localClock: boolean) {}
-  add(line: string, time: string, observed: string): void {
+  add(line: string, time: string, observed: string, header?: TranscriptHeader): void {
     const l = line.trimEnd();
-    if (!l.trim() || this.seen.has(l)) return;
+    if (!l.trim()) return;
+    const place = () => ({ timestamp: time, observed, ...(header ? { header: { ...header } } : {}) });
+    this.secrets.push(...this.privateKeys.read(l, place));
+    if (this.savedPasswords.read(l)) this.firstListed ??= place();
+    if (this.seen.has(l) || this.over.has(l)) return;
+    for (const secret of printedSecrets(l)) this.secrets.push({ ...secret, ...place() });
+    if (this.groupPolicy.read(l)) this.firstGroupPolicy ??= place();
     if (this.seen.size >= OUTPUT_LINES_CAP) {
       if (this.over.size < OUTPUT_LINES_CAP * 10) this.over.add(l); // counted, bounded
       return;
@@ -174,11 +221,21 @@ class OutputSink {
     this.seen.add(l);
     this.first ??= { time, observed };
   }
+  /** A new command or session: what it prints is not more of the key above it. */
+  endKey(): void {
+    this.secrets.push(...this.privateKeys.end());
+  }
   result(): TranscriptOutput | null {
     if (!this.first) return null;
+    this.endKey();
     return {
       lines: [...this.seen],
       omitted: this.over.size,
+      secrets: this.secrets,
+      savedPasswords: this.firstListed
+        ? { ...this.firstListed, folders: this.savedPasswords.folders() }
+        : null,
+      groupPolicy: this.firstGroupPolicy ? { ...this.firstGroupPolicy, ...this.groupPolicy.result() } : null,
       timestamp: this.first.time,
       observed: this.first.observed,
       localClock: this.localClock,
@@ -229,6 +286,7 @@ function closeHeader(t: Transcript, s: OrderedState): void {
 function orderedLine(t: Transcript, s: OrderedState, line: string): void {
   const trimmed = line.trim();
   if (START_LINE.test(trimmed)) {
+    s.output.endKey();
     s.header = {};
     s.inHeader = true;
     s.sessionStart = "";
@@ -263,10 +321,11 @@ function orderedLine(t: Transcript, s: OrderedState, line: string): void {
   if (p?.kind !== "command") {
     if (p) s.pendingTime = ""; // host noise or an error record used this command's start time
     if (p?.kind === "noise") s.muted = true;
-    else if (!s.muted || p) s.output.add(p?.text ?? line, transcriptTime(s.lastTime), s.lastTime);
+    else if (!s.muted || p) s.output.add(p?.text ?? line, transcriptTime(s.lastTime), s.lastTime, s.header);
     s.open = null; // output ends a command's continuation lines
     return;
   }
+  s.output.endKey();
   const observed = s.pendingTime || s.sessionStart;
   s.lastTime = observed;
   s.muted = false;

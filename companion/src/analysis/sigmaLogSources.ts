@@ -399,7 +399,7 @@ export const AZURE_M365: SigmaLogSourceDef = {
     },
   },
   indexFields: ["Operation"],
-  // Entra directory changes exported through the UAL are written as Entra ID rows (m365Import.ts).
+  // Entra directory changes exported through the UAL were written as Entra ID rows before #4166.
   origins: [SIGMA_ORIGIN_M365, SIGMA_ORIGIN_ENTRA],
 };
 

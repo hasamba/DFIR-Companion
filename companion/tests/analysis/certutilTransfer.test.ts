@@ -330,3 +330,17 @@ describe("regressions", () => {
     expect(second[0].description.match(/\[certutil transfer:/g)).toHaveLength(1);
   });
 });
+
+// The rules also read each command that Start-Process runs, alone (#4226). Certificate work in one of
+// them must not hide a download elsewhere on the same line.
+describe("a download beside certificate work started through Start-Process", () => {
+  it("still gets its explanation", () => {
+    const line =
+      "certutil -urlcache -f http://203.0.113.9/ca.cer ca.cer; " +
+      "Start-Process certutil -ArgumentList '-addstore','root','ca.cer'";
+    expect(isCertutilTransfer("powershell.exe", line)).toBe(true);
+    expect(isCertificateAdmin("powershell.exe", line)).toBe(false);
+    const [row] = explainCertutilTransfers([cmd({ processName: "powershell.exe", commandLine: line })]);
+    expect(row.description).toContain("[certutil transfer:");
+  });
+});

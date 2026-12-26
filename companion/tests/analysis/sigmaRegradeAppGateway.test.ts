@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { parseAppGateway } from "../../src/analysis/appGatewayImport.js";
+import { parseCombinedLog } from "../../src/analysis/combinedLogImport.js";
+import { sourceArtifactHash } from "../../src/analysis/canonicalEvent.js";
 import { openCloudRecordStream } from "../../src/analysis/cloudStreamReader.js";
 import { loadBundledSigmaRuleSet } from "../../src/analysis/sigmaBundledRules.js";
 import { createSigmaImportGrader, type SigmaGradingSnapshot } from "../../src/analysis/sigmaImportGrade.js";
@@ -122,6 +124,8 @@ describe("re-grade of an App Gateway import (#3719 AC 8, R3)", () => {
 // differently; fails_when=a row is paired with, and graded by, another record; no_claim=re-grading
 // such a file (it is reported, not re-graded).
 describe("record numbering of a streamed App Gateway import (#3719 R1)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   // Two POSTs whose shown text is the same (the target is shown to 300 characters) and whose Sigma
   // outcome differs past that point.
   const head = `/p?q=${"a".repeat(320)}`;
@@ -159,11 +163,14 @@ describe("record numbering of a streamed App Gateway import (#3719 R1)", () => {
 
   // #3719 review F2: a whole-file import numbered its records with the whole-file reader, which the
   // re-parse uses too, so the stream's different numbering does not matter there.
-  it("re-grades the same file imported whole-file (plain, no artifact hash), raising only the flagged request", async () => {
+  it("re-grades the same file imported whole-file (plain), raising only the flagged request", async () => {
     const file = "0006_agw.jsonl";
     const text = `{}\n${jsonl([benign, flagged])}`;
     const rows = asStored(parseAppGateway(text, { aggregate: false, sigma: snapOff }).events, file);
-    expect(rows.every((e) => !e.canonical?.evidence.sourceArtifactHash)).toBe(true);
+    // #4228: a whole-file import names its file too, so a hash no longer means "streamed".
+    expect(rows.every((e) => e.canonical?.evidence.sourceArtifactHash === sourceArtifactHash(text))).toBe(
+      true,
+    );
     expect(rows.map((e) => e.sourceRecordId).sort()).toEqual(["record:0", "record:1"]);
     const p = await plan(await stored(file, Buffer.from(text)), rows, snapOn);
     expect(p.counts.unmatched).toBe(0);
@@ -171,9 +178,25 @@ describe("record numbering of a streamed App Gateway import (#3719 R1)", () => {
     expect(raised.map((r) => r.id)).toEqual([rows.find((e) => e.sourceRecordId === "record:1")!.id]);
   });
 
-  it("keeps the comparison for a plain file whose rows carry the stream's artifact hash", async () => {
+  it("re-grades a whole-file import of pretty-printed records, which the stream reads differently", async () => {
+    const file = "0008_agw.json";
+    const text = [benign, flagged].map((r) => `${JSON.stringify(r, null, 2)}\n`).join("");
+    const rows = asStored(parseAppGateway(text, { aggregate: false, sigma: snapOff }).events, file);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((e) => e.canonical?.evidence.sourceArtifactHash === sourceArtifactHash(text))).toBe(
+      true,
+    );
+    const dir = await stored(file, Buffer.from(text));
+    expect(await sameRecordNumbering(join(dir, file), text)).toBe(false);
+    const p = await plan(dir, rows, snapOn);
+    expect(p.counts.unmatched).toBe(0);
+    expect(p.rows.filter((r) => r.after === "High")).toHaveLength(1);
+  });
+
+  it("keeps the comparison for a plain file the drop folder streamed (over its size cap)", async () => {
     const file = "0007_agw.jsonl";
     const text = `{}\n${jsonl([benign, flagged])}`;
+    vi.stubEnv("DFIR_DROP_MAX_BYTES", String(Buffer.byteLength(text) - 1));
     const dir = await stored(file, Buffer.from(text));
     const stream = await openCloudRecordStream(join(dir, file));
     const records: Record<string, unknown>[] = [];
@@ -188,6 +211,25 @@ describe("record numbering of a streamed App Gateway import (#3719 R1)", () => {
     }));
     const p = await plan(dir, rows, snapOn);
     expect(p.files[0]).toMatchObject({ status: "skipped", reason: "file-unreadable" });
+  });
+});
+
+// protects=rows are never graded against a file edited after the import (#4228); fails_when=an edited
+// web log or gateway file is re-graded; no_claim=rows imported before they carried the hash.
+describe("a stored file changed after a whole-file import (#4228)", () => {
+  const webLine = (path: string) =>
+    `203.0.113.10 - - [01/Dec/2026:10:00:00 +0000] "POST ${path} HTTP/1.1" 302 512 "-" "curl/8.0.1"\n`;
+  const cases = [
+    { name: "gateway", file: "0009_agw.jsonl", text: JOINED(), parse: parseAppGateway },
+    { name: "web access log", file: "0010_access.log", text: webLine(HAFNIUM_PATH), parse: parseCombinedLog },
+  ];
+  it.each(cases)("$name: re-graded as stored, reported once it was edited", async ({ file, text, parse }) => {
+    const rows = asStored(parse(text, { sigma: snapOff }).events, file);
+    const same = await plan(await stored(file, Buffer.from(text)), rows, snapOn);
+    expect(same.counts).toMatchObject({ unmatched: 0, raised: 1 });
+    const edited = await plan(await stored(file, Buffer.from(`${text}\n`)), rows, snapOn);
+    expect(edited.files[0]).toMatchObject({ status: "skipped", reason: "file-changed" });
+    expect(edited.rows).toEqual([]);
   });
 });
 

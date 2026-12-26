@@ -1,4 +1,4 @@
-import { eventPrevalence, buildPrevalenceIndex, prevalenceTag, rarityScore } from "../prevalence.js";
+import { eventPrevalence, buildPrevalenceIndex, isRare, prevalenceTag, rarityScore } from "../prevalence.js";
 import type { HonouredTrust } from "../trustedSourceMarks.js";
 import { trustedPromptTag, type TrustedRows } from "./synthesisTrust.js";
 import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
@@ -6,6 +6,7 @@ import { resolveHost, type HostAliasIndex } from "../hostAlias.js";
 import { renderStructuredTags } from "../synthEvidence.js";
 import {
   collapseForPrompt,
+  renderFoldSuffix,
   renderGroupSuffix,
   groupEnvOptions,
   groupingEnabled,
@@ -37,6 +38,7 @@ import {
   seatStartRows,
 } from "../synthExtensionCompletion.js";
 import { findBusyPeriod, findPriorityWindow, inBusyPeriod, type BusyPeriod } from "../synthBusyPeriod.js";
+import { hourSpread } from "../synthHourSpread.js";
 import { signInPairKeys } from "../synthSignInSeats.js";
 import {
   commandSeatCap,
@@ -170,6 +172,13 @@ export function createTimelineSelection(
   const sessionSeats = sessionSeatRows(scopedEvents, grouping, pinnedIds, aliasIndex);
   const sessionIds = new Set(sessionSeats.map((s) => s.event.id));
   const quietCommands = commandSeatList.filter((s) => !sessionIds.has(s.event.id));
+  // #4148: which hours and hosts each pool row shows, so no hour with a High row is left out.
+  const spread = hourSpread({
+    events: scopedEvents,
+    membersOf: grouping.memberIdsByRepresentative,
+    hostOf: (raw) => (aliasIndex ? resolveHost(aliasIndex, raw) : raw.trim()).toLowerCase(),
+    seatedAs: (id) => completions.get(id)?.id,
+  });
   const choose = (count: number) => {
     const pins = pinned.slice(0, count);
     const accounts = accountSeats.slice(0, accountSeatCap(count));
@@ -188,6 +197,7 @@ export function createTimelineSelection(
         shownOperations: operationKeys(pins),
         shownOutcomes: operationOutcomeKeys(pins), // #3824: a pinned row already shows its outcome
         busyPeriod, // #3708: measured once per run, not per re-selection
+        spread: { ...spread, shown: pins }, // #4148: an hour a pinned row shows needs no other line
         priorityWindow: periodSeats, // #4041
         shownSignIns: signInPairKeys(pins), // #3733: a pinned sign-in already shows its pair
       },
@@ -481,13 +491,15 @@ interface RenderContext {
  */
 function renderPromptEvent(e: ForensicEvent, ctx: RenderContext): string {
   // Grouped rows carry their own count/host-spread/span suffix, which supersedes the prevalence
-  // tag — showing both would state the same repetition twice in different words.
+  // tag — showing both would state the same repetition twice in different words. A row the importer
+  // folded says how many records it holds and until when (#4149).
   const group = ctx.grouping.groupById.get(e.id);
-  const groupTag = group ? renderGroupSuffix(group) : "";
+  const groupTag = group ? renderGroupSuffix(group) : renderFoldSuffix(e);
   // Prevalence baseline tag (#15): only the informative extremes (clearly common / clearly rare) are
   // tagged, so the model knows a 500× pattern is routine and a 1-off is anomalous.
+  // The index counts ROWS, so "rare: seen 1×" on a folded row would deny its own count (#4149).
   const p = group ? null : eventPrevalence(e, ctx.prevalenceIndex);
-  const prevTag = p ? prevalenceTag(p) : "";
+  const prevTag = p && !((e.count ?? 1) > 1 && isRare(p)) ? prevalenceTag(p) : "";
   // "~" prefix (investigation-guidance #4): this row is supporting CONTEXT (pulled in to explain an
   // anchor), not itself a primary verdict-bearing event — so the model weights it as background.
   const prefix = ctx.isContext(e.id) ? "~" : "";

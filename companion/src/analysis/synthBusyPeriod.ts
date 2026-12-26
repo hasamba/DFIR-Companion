@@ -2,6 +2,7 @@ import type { ForensicEvent } from "./stateTypes.js";
 import { byEventTime } from "./forensicSort.js";
 import { hasCloudProvenance } from "./cloudOnlyCase.js";
 import { withoutCollectionTimeRows } from "./collectionTimeRows.js";
+import { SPREAD_ANCHOR_SHARE, spreadRows, type HourSpread } from "./synthHourSpread.js";
 
 /**
  * The busiest period of suspicious activity, for the synthesis prompt budget (#3708).
@@ -253,6 +254,12 @@ export function busyMediumRows(
     );
 }
 
+/** The anchors kept in an overflow, and the ids a later seat swap must not take back. */
+export interface KeptAnchors {
+  anchors: ForensicEvent[];
+  reserved: ReadonlySet<string>;
+}
+
 const isCritical = (e: ForensicEvent): boolean => e.severity === "Critical";
 
 /**
@@ -260,23 +267,31 @@ const isCritical = (e: ForensicEvent): boolean => e.severity === "Critical";
  * Critical keeps its rank at the front. Of the seats left after them, BUSY_ANCHOR_SHARE go first to
  * the best-ranked anchors inside the period; the rest follow the rank, so a share the period cannot
  * use rolls back to the rest of the case. Returns the anchors and the ids of the reserved ones.
+ *
+ * With a `spread` (#4148), up to SPREAD_ANCHOR_SHARE of the seats after the Criticals then go to High
+ * rows of the hours nothing above shows, before the rank fills the rest. Those are reserved too. With
+ * no period (`p` null) only the spread rows are: a repeated Critical may still give way to a cloud
+ * operation, as it did before.
  */
 export function keepAnchorsWithBusyShare(
   ranked: readonly ForensicEvent[],
-  p: BusyPeriod,
+  p: BusyPeriod | null,
   budget: number,
-): { anchors: ForensicEvent[]; reserved: ReadonlySet<string> } {
+  spread?: HourSpread,
+): KeptAnchors {
   if (budget <= 0) return { anchors: [], reserved: new Set() };
   const critical = ranked.filter(isCritical).slice(0, budget);
   const left = budget - critical.length;
   const rest = ranked.filter((e) => !isCritical(e));
   const share = Math.floor(left * BUSY_ANCHOR_SHARE);
-  const first = rest.filter((e) => inBusyPeriod(e, p)).slice(0, share);
-  const firstIds = new Set(first.map((e) => e.id));
-  const fill = rest.filter((e) => !firstIds.has(e.id)).slice(0, left - first.length);
-  // `reserved` is what a later seat swap must not take back: the Criticals and the period's share.
+  const first = p ? rest.filter((e) => inBusyPeriod(e, p)).slice(0, share) : [];
+  const held = [...critical, ...first];
+  const spreadSeats = Math.floor(left * SPREAD_ANCHOR_SHARE);
+  const extra = spread ? spreadRows(rest, held, spreadSeats, spread) : [];
+  const taken = new Set([...first, ...extra].map((e) => e.id));
+  const fill = rest.filter((e) => !taken.has(e.id)).slice(0, left - taken.size);
   return {
-    anchors: [...critical, ...first, ...fill],
-    reserved: new Set([...critical, ...first].map((e) => e.id)),
+    anchors: [...held, ...extra, ...fill],
+    reserved: new Set([...(p ? held : []), ...extra].map((e) => e.id)),
   };
 }

@@ -1,7 +1,9 @@
 import type { Severity } from "./stateTypes.js";
 import { getCI, isSuspiciousCmd } from "./siemImport.js";
-import { tradecraftSignal } from "./tradecraftRules.js";
-import { readField } from "./mdeHuntingFields.js";
+import { boundedTextTo } from "./aggKey.js";
+import { RECORDED_COMMAND_RULES, tradecraftSignal } from "./tradecraftRules.js";
+import { readField, shown } from "./mdeHuntingFields.js";
+import { isDefenderCollectionStart, type ProcessStart } from "./winProcessBaseline.js";
 
 // The process and object a Defender XDR advanced-hunting row is about, and the grades that read
 // them (#3707): Defender antivirus detections, known offensive tools running, and esentutl copying
@@ -25,6 +27,10 @@ export interface MdeProcessView {
   processName: string;
   parentName: string;
   commandLine: string;
+  /** The parent's own command line, on a process creation only. */
+  parentCommandLine: string;
+  /** AccountSid: on a process creation, the account the new process runs as. */
+  accountSid: string;
   /** The object the row touched: a file / loaded image path, else a registry key. */
   path: string;
   /** The object's bare file name (FileName), for the description. */
@@ -33,6 +39,8 @@ export interface MdeProcessView {
   threat: string;
   /** The AdditionalFields Description text, kept whole for the row's message. */
   detail: string;
+  /** The command a PowerShellCommand row records (#4161); `commandLine` is the process that ran it. */
+  recordedCommand: string;
 }
 
 export interface Grade {
@@ -48,6 +56,7 @@ export function isProcessCreation(action: string): boolean {
   return PROCESS_CREATED_RE.test(action);
 }
 
+const POWERSHELL_COMMAND_RE = /^powershellcommand$/i;
 const ANTIVIRUS_DETECTION_RE = /^antivirusdetection/i;
 // Defender family prefixes. The potentially-unwanted families grade Medium, everything else High.
 const THREAT_RE =
@@ -100,6 +109,21 @@ function threatOf(row: Row, af: Row, detail: string): string {
   return THREAT_RE.exec(detail)?.[1] ?? "";
 }
 
+/** AdditionalFields.Command of a PowerShellCommand row; "" for every other row. */
+function recordedCommandOf(action: string, af: Row): string {
+  const command = POWERSHELL_COMMAND_RE.test(action) ? getCI(af, "Command") : undefined;
+  return typeof command === "string" ? command.trim() : "";
+}
+
+/**
+ * The recorded command as a span of the row's text. Its brackets are swapped, so it can neither close
+ * the span nor write a note, and a command that is cut keeps a digest of the whole. correlateSpans.ts
+ * lists the span: a URL folder or a path in a command is no artifact of the row.
+ */
+export function recordedCommandSpan(view: MdeProcessView, max: number): string {
+  return `[ran: ${boundedTextTo(shown(view.recordedCommand, Infinity), max)}]`;
+}
+
 export function processViewOf(row: Row, action: string, af: Row): MdeProcessView {
   const created = PROCESS_CREATED_RE.test(action);
   const fileName = str(row, "FileName");
@@ -110,10 +134,13 @@ export function processViewOf(row: Row, action: string, af: Row): MdeProcessView
     processName: created ? objectPath : initiating,
     parentName: created ? initiating : str(row, "InitiatingProcessParentFileName"),
     commandLine: created ? str(row, "ProcessCommandLine") : str(row, "InitiatingProcessCommandLine"),
+    parentCommandLine: created ? str(row, "InitiatingProcessCommandLine") : "",
+    accountSid: str(row, "AccountSid"),
     path: objectPath || str(row, "RegistryKey"),
     fileName,
     threat: threatOf(row, af, detail),
     detail,
+    recordedCommand: recordedCommandOf(action, af),
   };
 }
 
@@ -146,6 +173,16 @@ function esentutlGrade(view: MdeProcessView): Grade | null {
   return VSS_SWITCH_RE.test(view.commandLine) ? { severity: "Medium", mitre: ["T1006"] } : null;
 }
 
+function startOf(view: MdeProcessView): ProcessStart {
+  return {
+    image: view.processName,
+    commandLine: view.commandLine,
+    parentImage: view.parentName,
+    parentCommandLine: view.parentCommandLine,
+    accountSid: view.accountSid,
+  };
+}
+
 const WEIGHT_SEVERITY: Readonly<Record<"strong" | "weak", Severity>> = { strong: "High", weak: "Medium" };
 
 // The created process's command line through the shared tables Sysmon and CrowdStrike rows go
@@ -155,12 +192,22 @@ const WEIGHT_SEVERITY: Readonly<Record<"strong" | "weak", Severity>> = { strong:
 // process produced.
 // MITRE comes from tradecraftSignal alone: isSuspiciousCmd carries no technique, and siemImport's
 // T1003 default would call a `wbadmin delete backup` credential dumping.
+// Defender's own collection starts (#4165) lose only the weak isSuspiciousCmd grade.
 function commandLineGrade(action: string, view: MdeProcessView): Grade | null {
   if (!PROCESS_CREATED_RE.test(action)) return null;
   const tc = tradecraftSignal(view.processName, view.commandLine);
-  const susp = isSuspiciousCmd(view.processName, view.commandLine);
+  const graded = isSuspiciousCmd(view.processName, view.commandLine);
+  const susp = graded === "weak" && isDefenderCollectionStart(startOf(view)) ? null : graded;
   const weight = tc?.weight === "strong" || susp === "strong" ? "strong" : tc || susp ? "weak" : null;
   return weight ? { severity: WEIGHT_SEVERITY[weight], mitre: [...(tc?.mitre ?? [])] } : null;
+}
+
+// The recorded command through two rule lists alone (#4161): a Defender exclusion that was added, and
+// shadow copies that were deleted. The other command tables are not run on it.
+function recordedCommandGrade(view: MdeProcessView): Grade | null {
+  if (!view.recordedCommand) return null;
+  const tc = tradecraftSignal("powershell.exe", view.recordedCommand, RECORDED_COMMAND_RULES);
+  return tc ? { severity: WEIGHT_SEVERITY[tc.weight], mitre: tc.mitre } : null;
 }
 
 /** Every #3707 grade that matches this row; the caller keeps the most severe and unions MITRE. */
@@ -170,5 +217,6 @@ export function offensiveGrades(action: string, view: MdeProcessView): Grade[] {
     toolGrade(view),
     esentutlGrade(view),
     commandLineGrade(action, view),
+    recordedCommandGrade(view),
   ].filter((g): g is Grade => g !== null);
 }

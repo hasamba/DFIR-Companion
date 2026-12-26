@@ -1,8 +1,10 @@
 import { stateEventResolver } from "../../eventAliasLookup.js";
 import { canonicalHostName, resolveHost, type HostAliasIndex } from "../../hostAlias.js";
 import type { ForensicEvent, InvestigationState } from "../../stateTypes.js";
+import { renderFoldSuffix } from "../../synthGroup.js";
 import { loadCtxAliasIndex, loadScopedEvents, type AiCallContext } from "../aiContext.js";
-import { promptDescription } from "../promptDescription.js";
+import { promptRowText } from "../../outcomeTag.js";
+import { renderActionTags } from "../../webRequestTag.js";
 import { describeLookup } from "./lookupSchema.js";
 import type { WatsonLookedUp, WatsonLookup } from "./types.js";
 
@@ -15,9 +17,13 @@ export const WATSON_LOOKUP_MAX_EVENTS = 200;
 export const WATSON_LOOKUP_MAX_CHARS = 20_000;
 const NONE = "(no event matched the lookup)";
 
-/** One forensic-timeline row as Watson's prompt shows it: the case packet and the lookup share it. */
+/**
+ * One forensic-timeline row as Watson's prompt shows it: the case packet and the lookup share it. Each
+ * adds its own suffix: a burst's, or the count and last time of a row folded at import (#4149). The
+ * stored command line or decoded request follows the text when the text does not show it (#4153).
+ */
 export function timelineRow(e: ForensicEvent): string {
-  return `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptDescription(e.description)}`;
+  return `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptRowText(e)}${renderActionTags(e)}`;
 }
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
@@ -100,7 +106,7 @@ export function renderLookup(matches: readonly ForensicEvent[]): {
   const rows: string[] = [];
   let used = 0;
   for (const e of matches.slice(0, WATSON_LOOKUP_MAX_EVENTS)) {
-    const row = timelineRow(e);
+    const row = timelineRow(e) + renderFoldSuffix(e);
     if (used + row.length + 1 + reserve > WATSON_LOOKUP_MAX_CHARS) break;
     rows.push(row);
     used += row.length + 1;

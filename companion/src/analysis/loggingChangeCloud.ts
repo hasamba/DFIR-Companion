@@ -297,7 +297,7 @@ const HTTP_STATUS_WORDS: Record<string, number> = {
  * prefix text before a well-formed suffix). */
 const AZURE_HTTP_STATUS_RE = /^([a-z][a-z ]*[a-z]|[a-z])\s*\(http status code:\s*(\d{3})\)$/i;
 
-function azureHttpStatus(subStatus: string): number | null {
+export function azureHttpStatus(subStatus: string): number | null {
   const s = subStatus.trim();
   if (!s) return null;
   const structured = AZURE_HTTP_STATUS_RE.exec(s);

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,13 +17,16 @@ import { JobManager } from "../../src/analysis/jobManager.js";
 import { getServerLogger, setServerLogger } from "../../src/logging/serverLogger.js";
 import { DEEP_PASS_CHECKPOINT_UNREADABLE } from "../../src/routes/deepPass.js";
 import { enableCaseAi } from "../helpers/enableCaseAi.js";
+import { HostDuplicateDismissalStore } from "../../src/analysis/hostDuplicateDismissals.js";
 
 class ScriptedProvider implements AIProvider {
   readonly name = "scripted";
   readonly model = "mock-model";
+  calls = 0;
   // When true, every batch (observation) call fails — the partial-coverage path under test.
   constructor(private readonly failBatches = false) {}
   async analyze(req: AnalyzeRequest): Promise<AnalyzeResult> {
+    this.calls++;
     if (/ONE SLICE/i.test(req.systemPrompt)) {
       if (this.failBatches) throw new Error("Bad control character in string literal in JSON");
       return {
@@ -437,4 +440,68 @@ describe("resuming a deep pass from a damaged checkpoint (#2495)", () => {
     },
     POLL_TIMEOUT_MS * 2,
   );
+});
+
+// #4189: the duplicate-host hold used to be met only at the final synthesis, after every batch had
+// been read and paid for.
+describe("a deep pass on a case held for a duplicate host (#4189)", () => {
+  async function heldApp() {
+    const store = new CaseStore(await mkdtemp(join(tmpdir(), "dfir-deeppass-held-")));
+    await store.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: "mock" });
+    await enableCaseAi(store, "c1");
+    const stateStore = new StateStore(store);
+    const timeline = events().map((e, i) => ({ ...e, asset: i % 2 ? "srv-01" : "srv-01.example.test" }));
+    await stateStore.save({ ...emptyState("c1"), forensicTimeline: timeline });
+    const provider = new ScriptedProvider();
+    const jobManager = new JobManager({ ledger: new JobLedgerStore(store) });
+    const aiStatus: { status: string; detail?: string }[] = [];
+    const app = createApp(store, {
+      pipeline: buildRuntimePipeline({
+        provider,
+        synthesisProvider: provider,
+        stateStore,
+        store,
+        imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
+      }),
+      stateStore,
+      aiConfigured: true,
+      jobManager,
+      onAiStatus: (_caseId, evt) => void aiStatus.push(evt),
+    });
+    return { app, provider, jobManager, aiStatus, dismissals: new HostDuplicateDismissalStore(store) };
+  }
+
+  beforeEach(() => {
+    process.env.DFIR_AI_SYNTH_MAX_EVENTS = "100";
+    delete process.env.DFIR_DEEP_PASS_MAX_BATCHES;
+  });
+
+  it("reads no batch, and reports the hold with the number of pairs", async () => {
+    const h = await heldApp();
+    const checkpoint = vi.spyOn(h.jobManager, "checkpoint");
+    const res = await request(h.app).post("/cases/c1/deep-pass").send({ minSeverity: "Low" });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe("host_merge_decision_required");
+    expect(res.body.pairs).toHaveLength(1);
+    expect(h.provider.calls).toBe(0);
+    expect(h.aiStatus.at(-1)).toMatchObject({ status: "blocked" });
+    expect(h.aiStatus.at(-1)?.detail).toContain("1 possible duplicate host awaiting a merge decision");
+    const [job] = h.jobManager.list("c1").filter((j) => j.kind === "deep-pass");
+    expect(job.failure?.code).toBe("held_for_analyst");
+    expect(checkpoint).not.toHaveBeenCalled();
+  });
+
+  it("reads every batch once the analyst says they are two hosts", async () => {
+    const h = await heldApp();
+    await h.dismissals.append("c1", {
+      canonical: "srv-01.example.test",
+      other: "srv-01",
+      dismissedAt: "2026-05-21T00:00:00Z",
+      dismissedBy: "analyst",
+    });
+    const res = await request(h.app).post("/cases/c1/deep-pass").send({ minSeverity: "Low" });
+    expect(res.status).toBe(200);
+    expect(res.body.batches).toBeGreaterThan(1);
+    expect(h.provider.calls).toBe(res.body.batches + 1);
+  });
 });

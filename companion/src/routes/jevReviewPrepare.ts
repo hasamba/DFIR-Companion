@@ -5,6 +5,7 @@ import { buildAnalystContext } from "../analysis/ai/jev/jevDecomposed.js";
 import type { JevGradeShape } from "../analysis/ai/jev/jevGrader.js";
 import type { JevSettings } from "../analysis/ai/jev/jevConfig.js";
 import { FalsePositiveStore } from "../analysis/falsePositive.js";
+import { falsePositiveCover } from "../analysis/falsePositiveCover.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import { rowsInBuildWindow } from "./jevBuildWindow.js";
 import type { RouteContext } from "./context.js";
@@ -145,10 +146,11 @@ export async function selectReviewRows(
 export async function reviewCaseContext(
   store: CaseStore,
   caseId: string,
+  state: InvestigationState,
   shape: JevGradeShape,
   mask: (text: string) => string,
 ): Promise<string> {
-  return shape === "decomposed"
-    ? buildAnalystContext(await new FalsePositiveStore(store).load(caseId), mask)
-    : "";
+  if (shape !== "decomposed") return "";
+  const markers = await new FalsePositiveStore(store).load(caseId);
+  return buildAnalystContext(markers, mask, falsePositiveCover(state, markers));
 }

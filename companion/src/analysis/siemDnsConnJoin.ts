@@ -291,7 +291,10 @@ function applyWindowsDnsConnJoin(
   }
 }
 
-/** A DNS row's own IOCs, held until the row's key is final (#1642). Keyed by the row object. */
+/**
+ * A row's own IOCs, held until the row's key is final: a DNS row (#1642), or a rejected script upload
+ * (#4205). Keyed by the row object.
+ */
 export type HeldDnsIocs = Map<object, Map<string, SiemIoc>>;
 
 /**
@@ -300,15 +303,17 @@ export type HeldDnsIocs = Map<object, Map<string, SiemIoc>>;
  * split into rows with different connection outcomes (#1642) — so its IOCs merge now WITHOUT a
  * link (the sink keeps its insertion order and plain-wins provenance) and its row sink is held.
  * `runWindowsDnsConnJoin` links each held row to its final key, so an IOC links to exactly the
- * rows whose records carried it: a query's domain to every outcome row, a hash to one.
+ * rows whose records carried it: a query's domain to every outcome row, a hash to one. `hold` makes any
+ * other row wait too; its caller links it (uploadProbeBurst.ts, #4205).
  */
 export function mergeRowIocsHoldingDns(
   sink: Map<string, SiemIoc>,
   rowSink: Map<string, SiemIoc>,
   row: { aggKey: string; canonical?: { dns?: unknown } },
   held: HeldDnsIocs,
+  hold = false,
 ): void {
-  if (!row.canonical?.dns) return mergeRowIocs(sink, rowSink, row.aggKey);
+  if (!hold && !row.canonical?.dns) return mergeRowIocs(sink, rowSink, row.aggKey);
   mergeRowIocs(sink, rowSink);
   held.set(row, rowSink);
 }
