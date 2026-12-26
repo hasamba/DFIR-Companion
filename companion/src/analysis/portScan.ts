@@ -156,18 +156,27 @@ const OPTION_LIST_RES = [
 ];
 // `nc -zv 10.0.0.5 21 22 80`: every whole number behind the address.
 const PORTS_AFTER_RE = new RegExp(`${ADDRESS}["']?((?:[ \\t]+\\d{1,5}(?![\\w:.,/<>-])){2,})`, "g");
-// `TcpClient('10.0.0.5',80)`, `.Connect("10.0.0.5", 80)`. The call has to be named: `values('10.0.0.5',80)`
-// in a query is no port test.
+// `TcpClient('10.0.0.5',80)`, `TcpClient -ArgumentList '10.0.0.5',80`, `.Connect("10.0.0.5", 80)` and
+// Python's `.connect_ex(('10.0.0.5',80))`. The call has to be named: `values('10.0.0.5',80)` in a query is
+// no port test.
 const CLIENT_CALL =
-  String.raw`(?:\bTcpClient(?:\]::new)?|\.(?:Begin)?Connect(?:Async)?)["']?[\s(]*(?:\\?["'])?` +
+  String.raw`(?:\bTcpClient(?:\]::new|["']?\s+-Arg(?:s|umentList)?\b)?|\.(?:Begin)?Connect(?:Async|_ex)?)["']?` +
+  String.raw`[\s(@]*(?:\\?["'])?` +
   String.raw`${ADDRESS}(?:\\?["'])?\s*,\s*`;
 const CLIENT_RE = new RegExp(`${CLIENT_CALL}(\\d{1,5})(?![\\w.:-])`, "gi");
 // The same call, or Test-NetConnection, with a variable as its port: a loop over ports. Only then is a
 // bare list of numbers in that command line read as ports.
 const CLIENT_LOOP_RE = new RegExp(`${CLIENT_CALL}\\$\\w`, "gi");
+// The same loop in Python, `.connect_ex(('10.0.0.5',p))`. The double bracket has to be there: with one, it
+// is a database call, `connect('10.0.0.5',user)`.
+const PYTHON_LOOP_RE = new RegExp(
+  String.raw`\.connect(?:_ex)?\(\s*\(\s*\\?["']${ADDRESS}\\?["']\s*,\s*[a-z_]\w*\s*\)`,
+  "gi",
+);
 const NET_TEST_RE = /\b(?:Test-NetConnection|tnc)\b/i;
 const VARIABLE_PORT_RE = /\s-(?:Remote)?Port\s+\$\w/i;
-const LOOP_LIST_RE = /(?<![\w.,$-])(\d{1,5}(?:\s*,\s*\d{1,5}){2,})(?!\s*[,.]|[\w-])/g;
+// The numbers of Python's `range(20,1000,2)` are its ends and its step, not ports.
+const LOOP_LIST_RE = /(?<![\w.,$-]|\brange\(\s*)(\d{1,5}(?:\s*,\s*\d{1,5}){2,})(?!\s*[,.]|[\w-])/g;
 const BARE_ADDRESS_RE = new RegExp(`${ADDRESS}(?!\\w|\\.\\d|:\\d|/\\d)`, "g");
 const COMMAND_SPLIT_RE = /[;&|\n]+/;
 
@@ -192,10 +201,11 @@ function optionPairs(part: string): string[][] {
   return ports.length ? eachWithEach(firstGroups(BARE_ADDRESS_RE, part), ports) : [];
 }
 
-/** The addresses that a PowerShell loop tests, with each port of the lists in the same line. */
+/** The addresses that a PowerShell or Python loop tests, with each port of the lists in the same line. */
 function loopPairs(line: string, parts: readonly string[]): string[][] {
   const addresses = [
     ...firstGroups(CLIENT_LOOP_RE, line),
+    ...firstGroups(PYTHON_LOOP_RE, line),
     ...parts
       .filter((part) => NET_TEST_RE.test(part) && VARIABLE_PORT_RE.test(part))
       .flatMap((part) => firstGroups(BARE_ADDRESS_RE, part)),

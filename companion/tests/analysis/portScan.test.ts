@@ -259,6 +259,12 @@ describe("port scan row from command lines (#4156)", () => {
     [`powershell "1..1024 | % { (New-Object Net.Sockets.TcpClient).Connect('${A}',$_) }"`],
     [`powershell "foreach ($p in 1..1024) { Test-NetConnection ${A} -Port $p }"`],
     [`powershell "Get-Process -Id 101,102,103; ping ${A}"`],
+    [`python3 -c "[s.connect_ex(('${A}',p)) for p in range(1,1025)]"`],
+    [`python3 -c "[s.connect_ex(('${A}',p)) for p in range(20,1000,2)]"`],
+    [`python3 -c "[s.connect_ex(('${A}',p)) for p in range( 20, 1000, 2)]"`],
+    [`python3 -c "c=pymssql.connect('${A}',user,pw);q=[101,102,103]"`],
+    [`powershell "Start-Process app.exe -ArgumentList '${A}',445"`],
+    [`powershell "New-Object System.Net.IPEndPoint -ArgumentList '${A}',445"`],
   ])("reads no port from: %s", (command) => {
     expect(testedTargets(command)).toEqual([]);
   });
@@ -336,6 +342,73 @@ describe("port scan row from many ports in one command and from TCP clients (#42
     expect(portsOf(`21,22,80 | % { $c.Connect($name,$_) }; ping ${A}`)).toEqual([]);
   });
 
+  // #4209: the long form of the object call, and Python's connect_ex.
+  it.each([
+    [`New-Object System.Net.Sockets.TcpClient -ArgumentList '${A}',445`],
+    [`New-Object System.Net.Sockets.TcpClient -ArgumentList "${A}", 445`],
+    [`New-Object -TypeName System.Net.Sockets.TcpClient -ArgumentList ${A},445`],
+    [`New-Object Net.Sockets.TcpClient -ArgumentList @('${A}',445)`],
+    [`New-Object Net.Sockets.TcpClient -ArgumentList ('${A}',445)`],
+    [`New-Object 'Net.Sockets.TcpClient' -ArgumentList '${A}',445`],
+    [`New-Object Net.Sockets.TcpClient -Args '${A}',445`],
+    [`powershell -c "New-Object Net.Sockets.TcpClient -ArgumentList \\"${A}\\",445"`],
+    [`python3 -c "import socket;s=socket.socket();print(s.connect_ex(('${A}',445)))"`],
+  ])("reads the port of -ArgumentList and of connect_ex: %s", (command) => {
+    expect(portsOf(command)).toEqual([445]);
+  });
+
+  it.each([
+    [
+      "a % loop with -ArgumentList",
+      `powershell "21,22,80,443 | % { New-Object Net.Sockets.TcpClient -ArgumentList '${A}',$_ }"`,
+    ],
+    [
+      "a foreach loop with -ArgumentList @()",
+      `powershell "foreach ($p in 21,22,80,443) { New-Object Net.Sockets.TcpClient -ArgumentList @('${A}',$p) }"`,
+    ],
+    [
+      "a Python block",
+      `python3 -c "import socket\nfor p in [21, 22, 80, 443]:\n s=socket.socket()\n if s.connect_ex(('${A}', p))==0: print(p)"`,
+    ],
+    [
+      "a Python list expression",
+      `python3 -c "import socket;print([p for p in [21,22,80,443] if socket.socket().connect_ex(('${A}',p))==0])"`,
+    ],
+    [
+      "a Python list in round brackets",
+      `python3 -c 'import socket;[socket.socket().connect_ex(("${A}",port)) for port in (21,22,80,443)]'`,
+    ],
+    [
+      "a Python loop with connect",
+      `python3 -c 'import socket;[socket.socket().connect(("${A}",port)) for port in (21,22,80,443)]'`,
+    ],
+    [
+      "a Python loop in escaped quotes",
+      `python3 -c "import socket;[socket.socket().connect_ex((\\"${A}\\",p)) for p in [21,22,80,443]]"`,
+    ],
+  ])("reads every port of a loop: %s", (_name, command) => {
+    expect(portsOf(command)).toEqual([21, 22, 80, 443]);
+  });
+
+  it("reads no other list of numbers beside a Python call with one port", () => {
+    expect(portsOf(`python3 -c "x=[1,2,3];s.connect_ex(('${A}',445))"`)).toEqual([445]);
+    expect(portsOf(`python3 -c 's.connect(("${A}",4444));[os.dup2(s.fileno(),f) for f in (0,1,2)]'`)).toEqual(
+      [4444],
+    );
+  });
+
+  it("stays fast on a range( with a long run of spaces and numbers", () => {
+    const call = `s.connect_ex(('${A}',p));`;
+    const lines = [
+      `${call}range(${" ".repeat(1900)}`,
+      `${call}range(${"1 , ".repeat(475)}`,
+      `${call}${"range( 1,2 ".repeat(170)}`,
+    ];
+    const start = performance.now();
+    for (const line of lines) testedTargets(line);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   const list = (n: number, separator: string): string =>
     Array.from({ length: n }, (_, i) => 101 + i * 2).join(separator);
 
@@ -349,6 +422,16 @@ describe("port scan row from many ports in one command and from TCP clients (#42
       (n: number) =>
         `powershell -c "${list(n, ",")} | % { (New-Object Net.Sockets.TcpClient).Connect('${A}',$_) }"`,
     ],
+    [
+      "a PowerShell loop with -ArgumentList",
+      (n: number) =>
+        `powershell -c "${list(n, ",")} | % { New-Object Net.Sockets.TcpClient -ArgumentList '${A}',$_ }"`,
+    ],
+    [
+      "a Python loop",
+      (n: number) =>
+        `python3 -c "import socket;[socket.socket().connect_ex(('${A}',p)) for p in [${list(n, ",")}]]"`,
+    ],
   ])("gives one row for one command that names 17 ports, none for 14: %s", (_name, make) => {
     const [row, ...rest] = scans([created(0, make(17))]);
     expect(rest).toEqual([]);
@@ -358,9 +441,12 @@ describe("port scan row from many ports in one command and from TCP clients (#42
     expect(scans([created(0, make(14))])).toEqual([]);
   });
 
-  it("gives one row for 20 commands that test one port each with a TCP client", () => {
+  it.each([
+    ["in brackets", (p: number) => `('${A}',${p})`],
+    ["after -ArgumentList", (p: number) => ` -ArgumentList '${A}',${p}`],
+  ])("gives one row for 20 commands that test one port each with a TCP client: %s", (_name, make) => {
     const rows = Array.from({ length: 20 }, (_, i) =>
-      created(i * 5, `powershell -c "New-Object Net.Sockets.TcpClient('${A}',${100 + i})"`),
+      created(i * 5, `powershell -c "New-Object Net.Sockets.TcpClient${make(100 + i)}"`),
     );
     const [row, ...rest] = scans(rows);
     expect(rest).toEqual([]);
