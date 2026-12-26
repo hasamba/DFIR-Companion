@@ -230,3 +230,217 @@ describe("GuardDuty findings past the row limits hold one resource (#4210)", () 
     for (const e of [...individual, ...aggregates]) expect(e).not.toHaveProperty("subject");
   });
 });
+
+// #4235 — a Key Vault record names its caller in its token claims, not in a caller field.
+const KV_VAULT = `${SUB}/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv-example`;
+const APP_A = "00000000-0000-4000-8000-0000000000a1";
+const APP_B = "00000000-0000-4000-8000-0000000000b2";
+const USUAL_IP = "198.51.100.20";
+const UNUSUAL_IP = "203.0.113.77";
+
+interface KvCall {
+  i: number;
+  op?: string;
+  app?: string;
+  ip?: string;
+  refused?: boolean;
+  upn?: string;
+  vm?: string;
+}
+type KvShape = (call: KvCall) => Row;
+const kvUri = (i: number) => `https://kv-example.vault.azure.net/secrets/item-${i}/1`;
+const vmId = (vm: string) => `${SUB}/resourcegroups/rg/providers/Microsoft.Compute/virtualMachines/${vm}`;
+
+/** A vault call as Log Analytics exports it (table AzureDiagnostics, flattened claim columns). */
+const kvLogAnalytics: KvShape = ({
+  i,
+  op = "SecretGet",
+  app = APP_A,
+  ip = UNUSUAL_IP,
+  refused,
+  upn,
+  vm,
+}) => ({
+  TimeGenerated: at(i),
+  ResourceId: KV_VAULT,
+  Category: "AuditEvent",
+  ResourceProvider: "MICROSOFT.KEYVAULT",
+  OperationName: op,
+  ResultType: "Success",
+  ResultSignature: refused ? "Forbidden" : "OK",
+  httpStatusCode_d: refused ? 403 : 200,
+  CorrelationId: `kv-${i}`,
+  CallerIPAddress: ip,
+  id_s: op === "SecretGet" ? kvUri(i) : "",
+  identity_claim_appid_g: app,
+  identity_claim_idtyp_s: upn ? "user" : "app",
+  identity_claim_upn_s: upn ?? "",
+  identity_claim_xms_mirid_s: vm ? vmId(vm) : "",
+  Type: "AzureDiagnostics",
+});
+
+/** The same call as a diagnostic setting writes it (PT1H.json): `identity.claim`, `properties`. */
+const kvDiagnostic: KvShape = ({ i, op = "SecretGet", app = APP_A, ip = UNUSUAL_IP, refused, upn, vm }) => ({
+  time: at(i),
+  resourceId: KV_VAULT,
+  operationName: op,
+  category: "AuditEvent",
+  resultType: "Success",
+  resultSignature: refused ? "Forbidden" : "OK",
+  correlationId: `kv-${i}`,
+  callerIpAddress: ip,
+  identity: {
+    claim: {
+      appid: app,
+      idtyp: upn ? "user" : "app",
+      ...(upn ? { upn } : {}),
+      ...(vm ? { xms_mirid: vmId(vm) } : {}),
+    },
+  },
+  properties: { id: op === "SecretGet" ? kvUri(i) : "", httpStatusCode: refused ? 403 : 200 },
+});
+const KV_SHAPES: Array<[string, KvShape]> = [
+  ["Log Analytics", kvLogAnalytics],
+  ["PT1H.json", kvDiagnostic],
+];
+
+describe.each(KV_SHAPES)("Key Vault reads past the row limits hold one identity, %s (#4235)", (_name, kv) => {
+  /** Each application's one earlier call, from its usual address: a later new address is then unusual. */
+  const usual = [APP_A, APP_B].map((app, i) => kv({ i, op: "SecretList", app, ip: USUAL_IP }));
+  const reads = (rows: SiemEvent[]) => rows.filter((e) => /^Azure SecretGet /.test(e.description));
+  const CALLER_RE = / by (\S+) from /;
+
+  it.each([
+    ["allowed", false],
+    ["refused", true],
+  ])("many %s reads by two applications, one after the other's call", (_outcome, refused) => {
+    const raw = Array.from({ length: 20 }, (_, i) => kv({ i: i + 2, app: i % 2 ? APP_B : APP_A, refused }));
+    const { individual, aggregates } = route("cloud", [...usual, ...raw], small());
+    const rows = reads([...individual, ...aggregates]);
+    expect(rows.every((e) => e.severity === "Medium")).toBe(true);
+    expect(rows.every((e) => e.description.includes("refused (403)") === refused)).toBe(true);
+    expect(tally(rows, CALLER_RE)).toEqual({ [APP_A]: 10, [APP_B]: 10 });
+    expect(reads(aggregates).map((e) => e.count)).toEqual([8, 8]);
+  });
+
+  it("an application that starts after another used its limit has its own detail rows", () => {
+    const raw = Array.from({ length: 20 }, (_, i) => kv({ i: i + 2, app: i < 10 ? APP_A : APP_B }));
+    const { individual, aggregates } = route("cloud", [...usual, ...raw], small());
+    expect(tally(reads(individual), CALLER_RE)).toEqual({ [APP_A]: 2, [APP_B]: 2 });
+    expect(tally(reads(aggregates), CALLER_RE)).toEqual({ [APP_A]: 8, [APP_B]: 8 });
+  });
+
+  it("the limit counts by the caller the row text names", () => {
+    const { facts } = streamProvider("cloud");
+    const calls: KvCall[] = [
+      { i: 1 },
+      { i: 2, vm: "vm-example" },
+      { i: 3, upn: "one@example.com" },
+      { i: 4, upn: "two@example.com" },
+    ];
+    const actors = calls.map((call) => {
+      const { actor } = facts(kv(call));
+      const { individual, aggregates } = route("cloud", [kv(call)], small());
+      expect([...individual, ...aggregates][0].description).toContain(` by ${actor} from ${UNUSUAL_IP}`);
+      return actor;
+    });
+    expect(actors).toEqual([
+      APP_A,
+      `${APP_A} (managed identity of vm-example)`,
+      "one@example.com",
+      "two@example.com",
+    ]);
+  });
+});
+
+describe("other cloud records keep the caller they state (#4235)", () => {
+  it.each<[string, Row, string]>([
+    ["an Activity Log row", logAnalytics(1, OPS[0]), "ops@example.com"],
+    [
+      "a management call on a vault",
+      logAnalytics(1, "MICROSOFT.KEYVAULT/VAULTS/WRITE", { ResourceId: KV_VAULT }),
+      "ops@example.com",
+    ],
+    [
+      "a Google Cloud record",
+      {
+        protoPayload: {
+          methodName: "storage.buckets.update",
+          authenticationInfo: { principalEmail: "ops@example.com" },
+        },
+      },
+      "ops@example.com",
+    ],
+    ["a row that names no caller", logAnalytics(1, OPS[0], { Caller: "" }), ""],
+  ])("%s", (_name, rec, actor) => {
+    expect(streamProvider("cloud").facts(rec).actor).toBe(actor);
+  });
+});
+
+describe("a counted GuardDuty row says when its remote addresses differ (#4235)", () => {
+  const DIFFER = "; the remote addresses differ, this row keeps the first finding's]";
+  /** A finding on `host` whose remote address is `ip` ("" = the finding names none). */
+  const from = (ip: string, host = "i-0aaa", over: Row = {}): Row =>
+    gdFinding(
+      ++serial,
+      {
+        Resource: { ResourceType: "Instance", InstanceDetails: { InstanceId: host } },
+        Description: `EC2 instance ${host} is performing outbound port scans against remote hosts.`,
+        ...over,
+      },
+      {
+        Action: {
+          ActionType: "NETWORK_CONNECTION",
+          NetworkConnectionAction: { ...(ip ? { RemoteIpDetails: { IpAddressV4: ip } } : {}) },
+        },
+      },
+    );
+  const LOW = { Severity: 2 };
+  const LAST_ROW = { mediumMax: 0, aggregateGroupsMax: 0, coarseGroupsMax: 0 };
+  // Which limit sent the rows there, the findings' own fields, and how many rows stay in detail.
+  const STEPS: Array<[string, Partial<OutputBudgets>, Row, number]> = [
+    ["the limit per finding type and resource", {}, {}, 2],
+    ["the limit on detailed groups, Low findings", { aggregateGroupsMax: 0 }, LOW, 0],
+    ["the limit on every group, one resource", LAST_ROW, {}, 0],
+  ];
+
+  it.each(STEPS)("past %s", (_name, over, fields, kept) => {
+    const raw = Array.from({ length: 8 }, (_, i) => from(`203.0.113.${i + 1}`, "i-0aaa", fields));
+    const { aggregates } = route("guardduty", raw, small(over));
+    expect(aggregates).toHaveLength(1);
+    expect(aggregates[0].count).toBe(8 - kept);
+    expect(aggregates[0].srcIp).toBe(`203.0.113.${kept + 1}`);
+    expect(aggregates[0].description).toContain(DIFFER);
+  });
+
+  it.each(STEPS)("says nothing past %s when the address is the same", (_name, over, fields) => {
+    const raw = Array.from({ length: 8 }, () => from("203.0.113.9", "i-0aaa", fields));
+    const { aggregates } = route("guardduty", raw, small(over));
+    expect(aggregates).toHaveLength(1);
+    expect(aggregates[0].srcIp).toBe("203.0.113.9");
+    expect(aggregates[0].description).not.toContain("remote addresses differ");
+  });
+
+  it("says so when only the first finding, or only a later one, has no address", () => {
+    const counted = (ips: string[]) =>
+      route(
+        "guardduty",
+        ips.map((ip) => from(ip)),
+        small({ mediumPerRuleActor: 0 }),
+      ).aggregates[0];
+    const firstHasNone = counted(["", "203.0.113.9", "203.0.113.9"]);
+    expect(firstHasNone).not.toHaveProperty("srcIp");
+    expect(firstHasNone.description).toContain(DIFFER);
+    const laterHasNone = counted(["203.0.113.9", "", "203.0.113.9"]);
+    expect(laterHasNone.srcIp).toBe("203.0.113.9");
+    expect(laterHasNone.description).toContain(DIFFER);
+  });
+
+  it("a last row of several resources keeps no address, so it does not say it", () => {
+    const raw = Array.from({ length: 9 }, (_, i) => from(`203.0.113.${i + 1}`, HOSTS[i % HOSTS.length]));
+    const { aggregates } = route("guardduty", raw, small(LAST_ROW));
+    expect(aggregates).toHaveLength(1);
+    expect(aggregates[0]).not.toHaveProperty("srcIp");
+    expect(aggregates[0].description).not.toContain("remote addresses differ");
+  });
+});

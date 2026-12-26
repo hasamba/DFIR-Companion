@@ -23,7 +23,8 @@
 // actor" is the alert name and the machine, at every step: a counted alert row holds one name on one
 // machine. Only the last resort, one group per severity, can mix them, and then it names neither.
 // GuardDuty findings (#4210) are counted the same way, by finding type and affected resource. Any other
-// row counted per rule and actor keeps its first row's words, and says so when the rows differ.
+// row counted per rule and actor keeps its first row's words, and says so when the rows differ. A counted
+// finding row keeps its first finding's remote address, and says so when the addresses differ (#4235).
 //
 // Aggregation keeps a count, first/last time and the source-record relation (#2301, through the
 // aggregator's provenance hook). Detailed groups (the importer's own aggregation key, or rule and
@@ -146,6 +147,8 @@ interface Group {
   subject: string;
   /** Set for a group counted per rule and actor: its first row's text, and whether another row's differs. */
   first?: { text: string; differs: boolean };
+  /** Findings only: the first one's remote address ("" when it names none), and whether another's differs. */
+  remote?: { ip: string; differs: boolean };
 }
 
 /** A row's own subject and what kind it is; no subject means that rule and actor stand for it. */
@@ -245,7 +248,11 @@ export function createOutputBudget(opts: {
     firstText?: string,
   ) {
     const take = (key: string, tier: Tier): string => {
-      const group = tierOf.get(key);
+      let group = tierOf.get(key);
+      if (group?.remote && !group.remote.differs && group.remote.ip !== f.ip) {
+        group = { ...group, remote: { ...group.remote, differs: true } };
+        tierOf.set(key, group);
+      }
       if (group) {
         if (group.subject !== subject.key) tierOf.set(key, { ...group, subject: "" });
         else if (group.first && !group.first.differs && group.first.text !== firstText)
@@ -254,7 +261,9 @@ export function createOutputBudget(opts: {
         const ip = tier === "coarse" ? f.ip : "";
         const first =
           tier === "detailed" && firstText !== undefined ? { text: firstText, differs: false } : undefined;
-        tierOf.set(key, { tier, reason, rule: f.rule, ip, by: subject.by, subject: subject.key, first });
+        const { by, key: about } = subject;
+        const remote = by === "finding" ? { ip: f.ip, differs: false } : undefined;
+        tierOf.set(key, { tier, reason, rule: f.rule, ip, by, subject: about, first, remote });
         if (tier === "detailed") detailed++;
         else if (tier === "coarse") coarse++;
         else catchAll++;
@@ -437,7 +446,10 @@ function describeAggregate(e: SiemEvent, tier: Group | undefined): SiemEvent {
   if (alike && n <= 1) return e;
   const span = e.endTimestamp && e.endTimestamp !== e.timestamp ? `, ${e.timestamp} → ${e.endTimestamp}` : "";
   const shown = tier.first?.differs ? "; the rows differ, the first one is shown" : "";
-  const note = `[aggregated: ${n} row(s)${span} — ${tier.reason}${shown}]`;
+  // A row of several resources keeps no address, so it has none to explain.
+  const remote =
+    alike && tier.remote?.differs ? "; the remote addresses differ, this row keeps the first finding's" : "";
+  const note = `[aggregated: ${n} row(s)${span} — ${tier.reason}${shown}${remote}]`;
   if (alike) return { ...e, description: `${e.description} ${note}` };
   if (tier.by !== "ruleActor") return describeMixedSubjects(e, MIXED_WORDS[tier.by], note);
   const scope =

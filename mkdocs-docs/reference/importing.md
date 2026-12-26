@@ -4071,6 +4071,10 @@ program is not usual for that identity in the same upload, and Low otherwise. A 
 makes an address or a client usual. Rows imported before this change keep their old text. To correct
 them, undo that import and import the file again, or use a new case.
 
+In a large import, Medium Key Vault reads are counted per operation and identity: the application, managed
+identity or person that the row names. Each identity has its own 25 detail rows per operation, so an
+application that reads many secrets does not hide another one (see *Large cloud exports*).
+
 **Azure Activity: caller names.** The Activity Log names a service principal (an application) by
 its id, a long GUID. When an Entra sign-in export or an Entra directory-audit export in the same
 case names that id, the Azure row shows the name in parentheses after the id:
@@ -4153,7 +4157,9 @@ disk in batches of 5,000 records and never holds it whole, so memory does not gr
   share one row that says it holds several names or machines and names none of them.
 - **GuardDuty findings: counted per finding type and resource.** The same rule: the budget of 25 applies
   to each finding type on each affected resource (in one account and region), so a counted finding row
-  never shows one instance for findings on several. The last shared row names no type, resource or address.
+  never shows one instance for findings on several. The row keeps the remote address of its first finding,
+  and says *the remote addresses differ* when the others do not all have that address; each address is
+  still an indicator. The last shared row names no type, resource or address when it holds several.
 - **Failed read-only CloudTrail calls: 10 per principal, then one counted event.** A scanner or
   CSPM role that is denied on dozens of `Get`/`List`/`Describe` actions no longer fills the forensic
   timeline. The first 10 distinct failed reads by one principal (across all actions) are kept one by

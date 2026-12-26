@@ -34,7 +34,13 @@ import { cloudTrailSummaries, parseCloudTrail } from "../awsImport.js";
 import { cloudTrailConsoleRow } from "../cloudRecords.js";
 import { addAzureHistory, parseCloudActivity } from "../cloudActivityImport.js";
 import { createSpSignInHistory, type SpSignInHistory } from "../entraSpSignInNovelty.js";
-import { AZURE_OP_KEYS, createAzureUploadHistory, type AzureUploadHistory } from "../azureUploadHistory.js";
+import {
+  AZURE_OP_KEYS,
+  AZURE_RESOURCE_KEYS,
+  createAzureUploadHistory,
+  type AzureUploadHistory,
+} from "../azureUploadHistory.js";
+import { keyVaultFacts } from "../azureKeyVaultRead.js";
 import { adaptAzureDiagnosticActivity } from "../azureDiagnosticRecord.js";
 import { boundedAggKey } from "../aggKey.js";
 import {
@@ -348,12 +354,15 @@ const cloudActivity: StreamProvider = {
     return { ...asMapping(r), signInObservations: [] };
   },
   // The operation and the caller are read as the mapper reads them, so a limit counts by what the row
-  // text names (#4210): every operation column, and a diagnostic record's caller from its claims.
+  // text names (#4210): every operation column, and a diagnostic record's caller from its claims. A Key
+  // Vault record has no caller field, so it takes the identity its row shows (#4235).
   facts(raw) {
     const rec = adaptAzureDiagnosticActivity(raw);
+    const rule = pick(rec, ["protoPayload.methodName", ...AZURE_OP_KEYS]);
+    const caller = ["protoPayload.authenticationInfo.principalEmail", "caller", "identity.claims.name"];
     return {
-      rule: pick(rec, ["protoPayload.methodName", ...AZURE_OP_KEYS]),
-      actor: pick(rec, ["protoPayload.authenticationInfo.principalEmail", "caller", "identity.claims.name"]),
+      rule,
+      actor: pick(rec, caller) || (keyVaultFacts(rec, rule, pick(rec, AZURE_RESOURCE_KEYS))?.display ?? ""),
       ip: pick(rec, [
         "protoPayload.requestMetadata.callerIp",
         "callerIpAddress",
