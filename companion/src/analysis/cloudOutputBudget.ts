@@ -22,6 +22,8 @@
 // Defender for Cloud alerts (#4154) all have one operation and often no caller, so for them "rule and
 // actor" is the alert name and the machine, at every step: a counted alert row holds one name on one
 // machine. Only the last resort, one group per severity, can mix them, and then it names neither.
+// GuardDuty findings (#4210) are counted the same way, by finding type and affected resource. Any other
+// row counted per rule and actor keeps its first row's words, and says so when the rows differ.
 //
 // Aggregation keeps a count, first/last time and the source-record relation (#2301, through the
 // aggregator's provenance hook). Detailed groups (the importer's own aggregation key, or rule and
@@ -76,7 +78,21 @@ export interface RowFacts {
    * already bounds how many different rows one page may have (webAttackVariants.ts).
    */
   page?: string;
+  /**
+   * What a GuardDuty finding is about: its type and the affected resource (#4210). It takes the place of
+   * rule and actor in every limit, as a Defender alert's own `alertSubject` does. Never stored.
+   */
+  subject?: string;
 }
+
+/** What a row is counted by: a Defender alert, a GuardDuty finding, or else its rule and actor. */
+type CountedBy = "ruleActor" | "alert" | "finding";
+/** The words for it, in the counted row and in the import note alike (#4210). */
+export const BUDGET_WORDS: Readonly<Record<CountedBy, string>> = {
+  ruleActor: "rule and actor",
+  alert: "alert name and machine",
+  finding: "finding type and resource",
+};
 
 export type RouteDecision = "forensic" | "super" | "aggregate" | "super+aggregate" | "below-floor";
 
@@ -96,6 +112,10 @@ export interface OutputDisclosure {
   callStagesJoined: number;
   /** Critical/High rows that are a further record of a Defender for Cloud alert already kept (#4154). */
   alertUpdatesJoined: number;
+  /** Medium alert rows past the budget per alert name and machine; ruleActorBudget has the rest (#4210). */
+  alertsPastBudget: number;
+  /** Medium finding rows past the budget per finding type and resource (#4210). */
+  findingsPastBudget: number;
   /** Why Medium rows were not kept in detail; failedReadBudget = the per-actor failed-read cap (#2481). */
   mediumOverflow: { ruleActorBudget: number; importBudget: number; failedReadBudget: number };
   /** Failed read-only calls folded into their actor's group, and how many went to the super-timeline. */
@@ -120,18 +140,32 @@ interface Group {
   reason: string;
   rule: string;
   ip: string;
-  /** Holds Defender for Cloud alerts, and nothing else. */
-  alert: boolean;
-  /** The one alert name and machine all its rows share; "" once they differ. */
+  /** Alerts, findings and other rows never share a group. */
+  by: CountedBy;
+  /** The one alert name and machine (or finding type and resource) all its rows share; "" once they differ. */
   subject: string;
+  /** Set for a group counted per rule and actor: its first row's text, and whether another row's differs. */
+  first?: { text: string; differs: boolean };
 }
+
+/** A row's own subject and what kind it is; no subject means that rule and actor stand for it. */
+interface Subject {
+  by: CountedBy;
+  key: string;
+}
+const subjectOf = (row: MappedEvent, f: RowFacts): Subject =>
+  row.alertSubject
+    ? { by: "alert", key: row.alertSubject }
+    : f.subject
+      ? { by: "finding", key: f.subject }
+      : { by: "ruleActor", key: "" };
 
 const RULE_MAX = 160;
 const clip = (s: string): string => (s.length > RULE_MAX ? s.slice(0, RULE_MAX) : s);
 /** An actor's identity key is bounded far above any real principal, so distinct ARNs never collide. */
 const ACTOR_KEY_MAX = 2_048;
-/** One group per grade, alert name and machine, whichever limit sent the rows there (#4154). */
-const alertGroupKey = (sev: Severity, subject: string): string => `budget|${sev}|alert|${subject}`;
+/** One group per grade and subject, whichever limit sent the rows there (#4154, #4210). */
+const subjectGroupKey = (sev: Severity, s: Subject): string => `budget|${sev}|${s.by}|${s.key}`;
 const FAILED_READ_REASON = "failed read-only calls folded per actor";
 
 export function createOutputBudget(opts: {
@@ -191,6 +225,8 @@ export function createOutputBudget(opts: {
     mediumMerged: 0,
     callStagesJoined: 0,
     alertUpdatesJoined: 0,
+    alertsPastBudget: 0,
+    findingsPastBudget: 0,
     mediumOverflow: { ruleActorBudget: 0, importBudget: 0, failedReadBudget: 0 },
     failedReads: { folded: 0, toSuper: 0 },
     groups: { detailed: 0, coarse: 0, catchAll: 0 },
@@ -205,15 +241,20 @@ export function createOutputBudget(opts: {
     coarseKey: string,
     f: RowFacts,
     reason: string,
-    subject: string,
+    subject: Subject,
+    firstText?: string,
   ) {
     const take = (key: string, tier: Tier): string => {
       const group = tierOf.get(key);
       if (group) {
-        if (group.subject !== subject) tierOf.set(key, { ...group, subject: "" });
+        if (group.subject !== subject.key) tierOf.set(key, { ...group, subject: "" });
+        else if (group.first && !group.first.differs && group.first.text !== firstText)
+          tierOf.set(key, { ...group, first: { ...group.first, differs: true } });
       } else {
         const ip = tier === "coarse" ? f.ip : "";
-        tierOf.set(key, { tier, reason, rule: f.rule, ip, alert: !!subject, subject });
+        const first =
+          tier === "detailed" && firstText !== undefined ? { text: firstText, differs: false } : undefined;
+        tierOf.set(key, { tier, reason, rule: f.rule, ip, by: subject.by, subject: subject.key, first });
         if (tier === "detailed") detailed++;
         else if (tier === "coarse") coarse++;
         else catchAll++;
@@ -223,7 +264,7 @@ export function createOutputBudget(opts: {
     if (detailedKey && (tierOf.has(detailedKey) || detailed < b.aggregateGroupsMax))
       return take(detailedKey, "detailed");
     if (tierOf.has(coarseKey) || coarse < b.coarseGroupsMax) return take(coarseKey, "coarse");
-    return take(`budget|${sev}|${subject ? "alerts|" : ""}*`, "catchAll");
+    return take(`budget|${sev}|${subject.key ? `${subject.by}s|` : ""}*`, "catchAll");
   }
 
   function aggregate(
@@ -232,12 +273,13 @@ export function createOutputBudget(opts: {
     sev: Severity,
     detailedKey: string | null,
     reason: string,
+    firstText?: string,
   ) {
-    const subject = row.alertSubject ?? "";
-    const coarseKey = subject
-      ? alertGroupKey(sev, subject)
+    const subject = subjectOf(row, f);
+    const coarseKey = subject.key
+      ? subjectGroupKey(sev, subject)
       : `budget|${sev}|${clip(f.rule)}${sev === "Medium" ? `|${f.ip}` : ""}`;
-    const key = groupKey(sev, detailedKey, coarseKey, f, reason, subject);
+    const key = groupKey(sev, detailedKey, coarseKey, f, reason, subject, firstText);
     aggregateAgg.add({ ...row, aggKey: key });
     if (sev === "Medium") d.aggregatedRows.medium++;
     else if (sev === "Low") d.aggregatedRows.low++;
@@ -278,8 +320,8 @@ export function createOutputBudget(opts: {
       mediumAgg.add(row);
       return "forensic";
     }
-    const subject = row.alertSubject;
-    const pair = subject ? `alert|${subject}` : `${clip(f.rule)}|${clip(f.actor)}`;
+    const subject = subjectOf(row, f);
+    const pair = subject.key ? `${subject.by}|${subject.key}` : `${clip(f.rule)}|${clip(f.actor)}`;
     const used = perRuleActor.get(pair) ?? 0;
     const page = f.page ? `${pair}|${f.page}` : "";
     const pageKept = pagesKept.has(page);
@@ -305,12 +347,15 @@ export function createOutputBudget(opts: {
         failedActor,
         failedSpent ? "failedReadBudget" : actorSpent ? "ruleActorBudget" : "importBudget",
       );
-    if (actorSpent) d.mediumOverflow.ruleActorBudget++;
-    else d.mediumOverflow.importBudget++;
+    if (!actorSpent) d.mediumOverflow.importBudget++;
+    else if (subject.by === "alert") d.alertsPastBudget++;
+    else if (subject.by === "finding") d.findingsPastBudget++;
+    else d.mediumOverflow.ruleActorBudget++;
     const reason = actorSpent
-      ? `Medium budget per ${subject ? "alert name and machine" : "rule and actor"} reached`
+      ? `Medium budget per ${BUDGET_WORDS[subject.by]} reached`
       : "Medium budget for this import reached";
-    aggregate(row, f, "Medium", actorSpent || subject ? `budget|Medium|${pair}` : null, reason);
+    const detailedKey = actorSpent || subject.key ? `budget|Medium|${pair}` : null;
+    aggregate(row, f, "Medium", detailedKey, reason, subject.key ? undefined : row.description);
     return "aggregate";
   }
 
@@ -385,14 +430,16 @@ export function createOutputBudget(opts: {
 function describeAggregate(e: SiemEvent, tier: Group | undefined): SiemEvent {
   if (!tier) return e;
   const n = e.count ?? 1;
-  // A group whose rows are all alike keeps its first row's words. For alerts: one name, one machine (#4154).
-  const alike = tier.alert ? !!tier.subject : tier.tier === "detailed";
+  // A group whose rows are all alike keeps its first row's words. For alerts: one name, one machine
+  // (#4154); for findings: one type, one resource (#4210).
+  const alike = tier.by === "ruleActor" ? tier.tier === "detailed" : !!tier.subject;
   // A one-row detailed group folded nothing in: it IS the original row, so no note (#2475).
   if (alike && n <= 1) return e;
   const span = e.endTimestamp && e.endTimestamp !== e.timestamp ? `, ${e.timestamp} → ${e.endTimestamp}` : "";
-  const note = `[aggregated: ${n} row(s)${span} — ${tier.reason}]`;
+  const shown = tier.first?.differs ? "; the rows differ, the first one is shown" : "";
+  const note = `[aggregated: ${n} row(s)${span} — ${tier.reason}${shown}]`;
   if (alike) return { ...e, description: `${e.description} ${note}` };
-  if (tier.alert) return describeMixedAlerts(e, note);
+  if (tier.by !== "ruleActor") return describeMixedSubjects(e, MIXED_WORDS[tier.by], note);
   const scope =
     tier.tier === "coarse" ? `${tier.rule}${tier.ip ? ` from ${tier.ip}` : ""}` : "other operations";
   const { sourceRecordId: _drop, ...rest } = e;
@@ -402,10 +449,18 @@ function describeAggregate(e: SiemEvent, tier: Group | undefined): SiemEvent {
   };
 }
 
-/** A group that mixes alerts names no alert and no machine: one of them would stand for the rest (#4154). */
-function describeMixedAlerts(e: SiemEvent, note: string): SiemEvent {
-  const { asset: _a, message: _m, canonical: _c, sourceRecordId: _s, ...rest } = e;
-  return { ...rest, description: `Defender for Cloud alerts of several names or machines ${note}` };
+const MIXED_WORDS = {
+  alert: "Defender for Cloud alerts of several names or machines",
+  finding: "GuardDuty findings of several types or resources",
+} as const;
+
+/**
+ * A group that mixes alerts (#4154) or findings (#4210) names none of them, no machine and no address:
+ * one of them would stand for the rest.
+ */
+function describeMixedSubjects(e: SiemEvent, words: string, note: string): SiemEvent {
+  const { asset: _a, message: _m, srcIp: _i, canonical: _c, sourceRecordId: _s, ...rest } = e;
+  return { ...rest, description: `${words} ${note}` };
 }
 
 /** How many distinct actions one actor's failed-read group tracks by name; past it, calls are counted. */

@@ -71,6 +71,30 @@ describe("createOutputBudget (#2303)", () => {
     expect(disclosure.mediumOverflow.ruleActorBudget).toBe(5);
   });
 
+  it("a row counted per rule and actor says that it shows its first row, when the rows differ (#4210)", () => {
+    const user = "admin@example.com";
+    const counted = (address: (i: number) => string) => {
+      const b = createOutputBudget({ budgets: small() });
+      for (let i = 0; i < 6; i++)
+        b.route(
+          { ...row("Medium", user, address(i)), aggKey: `row-${i}` },
+          { ...facts(user, address(i)), ip: "" },
+        );
+      return b.finish().aggregates;
+    };
+    const [differ] = counted((i) => `192.0.2.${i + 1}`);
+    expect(differ.count).toBe(4);
+    expect(differ.description).toMatch(
+      /^M365 AzureActiveDirectory: UserLoginFailed by admin@example\.com from/,
+    );
+    expect(differ.description).toMatch(
+      /Medium budget per rule and actor reached; the rows differ, the first one is shown\]$/,
+    );
+    const [alike] = counted(() => "192.0.2.1");
+    expect(alike.count).toBe(4);
+    expect(alike.description).toMatch(/Medium budget per rule and actor reached\]$/);
+  });
+
   it("writes Info to the super-timeline while room lasts, then aggregates, then falls back to coarse groups", () => {
     const b = createOutputBudget({
       budgets: small({ superRows: 4, aggregateGroupsMax: 2, coarseGroupsMax: 1 }),

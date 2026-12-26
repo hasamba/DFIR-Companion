@@ -305,6 +305,9 @@ describe("streamed CloudTrail import parity (#2362)", () => {
 // five users' GetCallerIdentity calls on one address within 70 seconds (forensic 2347 -> 2348, graded
 // 299 -> 300; the note states the row count). With awsSweeps returning nothing, every previous count
 // and hash is reproduced.
+// Re-pinned for #4210: a row counted per rule and actor whose rows differ now says that the first one is
+// shown. Only the two forensic-timeline hashes moved; with those words left out they reproduce the
+// previous hashes (dfe57abee89faef2, 5e2059ea9ab1486f). No count, grade or other section changed.
 const PINNED = {
   counts: {
     compute: 30,
@@ -327,12 +330,12 @@ const PINNED = {
     "db:cloudRecord": "55eeaad28f712d39",
     "db:cloudRecordBatch": "d7a32e76dfef0950",
     "db:cloudRecordMember": "2260533dd0f4bdd7",
-    "db:forensicTimeline": "dfe57abee89faef2",
+    "db:forensicTimeline": "3877f3038ad2545c",
     "db:iocs": "f56293453ff4d063",
     "db:superTimeline": "e2e137a7e6d08f66",
     "db:timeline": "25aadabb4c60221f",
     disclosures: "9446777ef7052706",
-    forensicTimeline: "5e2059ea9ab1486f",
+    forensicTimeline: "ca7d9b85772e49c1",
     iocs: "d48c8887ce9a17b5",
     notes: "8658ba7bcfcc3f66",
   },

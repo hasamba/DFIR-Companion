@@ -2600,7 +2600,8 @@ camelCase spelling an EventBridge rule delivers. The pages the live collector sa
 [Cloud collection](cloud-collection.md)) use the same shape. Drop or upload the file; it is
 detected by the finding type (`Purpose:ResourceType/Family…`) together with GuardDuty's own service
 name or ARN. A Security Hub (ASFF) export also wraps its findings in `Findings`, but it is not read
-as GuardDuty. A large or gzipped export is read in batches, like a large CloudTrail export.
+as GuardDuty. A large or gzipped export is read in batches, like a large CloudTrail export; its row
+limits are counted per finding type and resource (see *Large cloud exports*).
 
 Each finding becomes **one event**:
 `GuardDuty finding Recon:EC2/Portscan: Unusual outbound port scan — Instance i-0abc… (account
@@ -4134,13 +4135,17 @@ disk in batches of 5,000 records and never holds it whole, so memory does not gr
   last time, and use the budget once. In an Application Gateway log, all the different attack payloads
   sent to one web page use the budget once, so one attacked page does not hide the others.
   Past the first budget, that actor's other rows for that rule
-  become one counted event. Past the second, the rest are counted per rule and source
+  become one counted event. If those rows are not all alike, it shows the first one and says so. Past
+  the second, the rest are counted per rule and source
   address — a password spray against a million accounts becomes one counted event per attacking
   address, not a million events.
 - **Defender for Cloud alerts: counted per alert name and machine.** The budget of 25 applies to each
   alert name on each machine, and a counted alert row holds one alert name on one machine, with its
   count and its first and last time. If an import has too many different pairs even for that, the rest
   share one row that says it holds several names or machines and names none of them.
+- **GuardDuty findings: counted per finding type and resource.** The same rule: the budget of 25 applies
+  to each finding type on each affected resource (in one account and region), so a counted finding row
+  never shows one instance for findings on several. The last shared row names no type, resource or address.
 - **Failed read-only CloudTrail calls: 10 per principal, then one counted event.** A scanner or
   CSPM role that is denied on dozens of `Get`/`List`/`Describe` actions no longer fills the forensic
   timeline. The first 10 distinct failed reads by one principal (across all actions) are kept one by

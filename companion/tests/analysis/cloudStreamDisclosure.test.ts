@@ -110,6 +110,37 @@ describe("sumCloudStreamDisclosure (#2546)", () => {
     );
   });
 
+  it("names what each budget counted by, with its own count (#4210)", () => {
+    const old = streamDisclosure({
+      mediumOverflow: { ruleActorBudget: 7, importBudget: 0, failedReadBudget: 0 },
+    });
+    const ruleAndActor = "7 Medium row(s) past the budget of 20 per rule and actor";
+    expect(cloudStreamDisclosureSchema.safeParse(old).success).toBe(true);
+    const oldClauses = describeCloudStreamDisclosure(old);
+    expect(oldClauses).toContain(ruleAndActor);
+    expect(oldClauses.filter((c) => c.includes("past the budget of"))).toHaveLength(1);
+    const plain = sumCloudStreamDisclosure(old, streamDisclosure());
+    for (const k of ["alertsPastBudget", "findingsPastBudget"]) expect(plain).not.toHaveProperty(k);
+
+    // One Azure file holds alerts and other calls: two clauses. Read back as the panel stores it.
+    const mixed = cloudStreamDisclosureSchema.parse(
+      sumCloudStreamDisclosure(old, streamDisclosure({ alertsPastBudget: 15 })),
+    );
+    expect(describeCloudStreamDisclosure(mixed).filter((c) => c.includes("past the budget of"))).toEqual([
+      ruleAndActor,
+      "15 Medium row(s) past the budget of 20 per alert name and machine",
+    ]);
+    const findings = cloudStreamDisclosureSchema.parse(
+      sumCloudStreamDisclosure(
+        streamDisclosure({ findingsPastBudget: 4 }),
+        streamDisclosure({ findingsPastBudget: 5 }),
+      ),
+    );
+    expect(describeCloudStreamDisclosure(findings).filter((c) => c.includes("past the budget of"))).toEqual([
+      "9 Medium row(s) past the budget of 20 per finding type and resource",
+    ]);
+  });
+
   it("never mutates its inputs", () => {
     const a = streamDisclosure({ records: 5 });
     const b = streamDisclosure({ records: 7, superEvicted: 3 });

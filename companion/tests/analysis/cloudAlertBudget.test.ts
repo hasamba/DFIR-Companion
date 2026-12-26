@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseCloudActivity } from "../../src/analysis/cloudActivityImport.js";
 import {
+  BUDGET_WORDS,
   createOutputBudget,
   defaultBudgets,
   type OutputBudgets,
@@ -83,6 +84,14 @@ describe("Defender for Cloud alerts past the row limits (#4154)", () => {
     const noisy = Array.from({ length: 10 }, () => alert("Odd process", "vm-one"));
     const { individual } = route([...noisy, alert("Odd process", "vm-two")], small());
     expect(perPair(individual)).toEqual({ "Odd process on vm-one": 2, "Odd process on vm-two": 1 });
+  });
+
+  it("the count of alerts past the limit is their own, not the one per rule and actor (#4210)", () => {
+    const { aggregates, disclosure } = route(spread(40), small());
+    expect(aggregates[0].description).toContain(`Medium budget per ${BUDGET_WORDS.alert} reached]`);
+    expect(BUDGET_WORDS.alert).toBe("alert name and machine");
+    expect(disclosure.alertsPastBudget).toBe(24);
+    expect(disclosure.mediumOverflow.ruleActorBudget).toBe(0);
   });
 
   it("with no group left, a mixed row names no alert and no machine", () => {

@@ -34,8 +34,15 @@ import { cloudTrailSummaries, parseCloudTrail } from "../awsImport.js";
 import { cloudTrailConsoleRow } from "../cloudRecords.js";
 import { addAzureHistory, parseCloudActivity } from "../cloudActivityImport.js";
 import { createSpSignInHistory, type SpSignInHistory } from "../entraSpSignInNovelty.js";
-import { createAzureUploadHistory, type AzureUploadHistory } from "../azureUploadHistory.js";
-import { guardDutyRemoteIp, parseGuardDuty, GUARDDUTY_SOURCE } from "../guardDutyImport.js";
+import { AZURE_OP_KEYS, createAzureUploadHistory, type AzureUploadHistory } from "../azureUploadHistory.js";
+import { adaptAzureDiagnosticActivity } from "../azureDiagnosticRecord.js";
+import { boundedAggKey } from "../aggKey.js";
+import {
+  guardDutyRemoteIp,
+  guardDutyResource,
+  parseGuardDuty,
+  GUARDDUTY_SOURCE,
+} from "../guardDutyImport.js";
 import { unwrapGuardDutyRecords } from "../guardDutyRecord.js";
 import {
   agwJoinOverflowRows,
@@ -340,15 +347,20 @@ const cloudActivity: StreamProvider = {
     });
     return { ...asMapping(r), signInObservations: [] };
   },
-  facts: (rec) => ({
-    rule: pick(rec, ["protoPayload.methodName", "operationName.value", "operationName"]),
-    actor: pick(rec, ["protoPayload.authenticationInfo.principalEmail", "caller", "identity.claims.name"]),
-    ip: pick(rec, [
-      "protoPayload.requestMetadata.callerIp",
-      "callerIpAddress",
-      "httpRequest.clientIpAddress",
-    ]),
-  }),
+  // The operation and the caller are read as the mapper reads them, so a limit counts by what the row
+  // text names (#4210): every operation column, and a diagnostic record's caller from its claims.
+  facts(raw) {
+    const rec = adaptAzureDiagnosticActivity(raw);
+    return {
+      rule: pick(rec, ["protoPayload.methodName", ...AZURE_OP_KEYS]),
+      actor: pick(rec, ["protoPayload.authenticationInfo.principalEmail", "caller", "identity.claims.name"]),
+      ip: pick(rec, [
+        "protoPayload.requestMetadata.callerIp",
+        "callerIpAddress",
+        "httpRequest.clientIpAddress",
+      ]),
+    };
+  },
   summaries(window) {
     const r = parseCloudActivity("", { records: window });
     return r.events.slice(r.kept);
@@ -359,6 +371,14 @@ const cloudActivity: StreamProvider = {
     return r.events.slice(r.kept);
   },
 };
+
+/** One finding type on one resource of one account and region: what a counted finding row holds (#4210). */
+const guardDutySubject = (rec: Row): string =>
+  boundedAggKey(
+    [pick(rec, ["Type"]), pick(rec, ["AccountId"]), pick(rec, ["Region"]), guardDutyResource(rec)]
+      .join("|")
+      .toLowerCase(),
+  );
 
 // GuardDuty findings (#2361): a large or gzipped export, and every page the live collector saved.
 // `prepare` unwraps a {"Findings":[...]} document the scanner handed over whole (JSON lines of CLI
@@ -382,6 +402,7 @@ const guardDuty: StreamProvider = {
     rule: pick(rec, ["Type"]),
     actor: pick(rec, ["Resource.AccessKeyDetails.UserName", "Resource.AccessKeyDetails.PrincipalId"]),
     ip: guardDutyRemoteIp(rec),
+    subject: guardDutySubject(rec),
   }),
   summaries: () => [],
 };
