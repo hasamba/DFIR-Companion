@@ -63,8 +63,6 @@ export const CLASS_COLLECTION: Record<EvidenceClass, { artifact: string; logSour
   },
 };
 
-const norm = (s: string): string => s.toLowerCase().replace(/[\s_-]+/g, "");
-
 export { sourceKind, type SourceKind };
 
 export interface SourceLine {

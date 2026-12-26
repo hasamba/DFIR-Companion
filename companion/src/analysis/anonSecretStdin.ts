@@ -154,7 +154,8 @@ function fedPasswords(text: string): Fed[] {
 function pipedPasswords(text: string): Fed[] {
   if (!text.includes("passwd")) return [];
   return Array.from(text.matchAll(PIPED)).flatMap((m): Fed[] => {
-    let [start, end] = insideQuotes(text, m.index, m.index + m[0].length);
+    const [first, end] = insideQuotes(text, m.index, m.index + m[0].length);
+    let start = first;
     const value = text.slice(start, end);
     if (m[1]) {
       const colon = value.indexOf(":");

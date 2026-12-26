@@ -149,7 +149,7 @@ describe("an 800 row is a script record without a record id", () => {
         CommandLine: "cmd /c echo Windows PowerShell x (EID 800) whoami",
       },
     ]);
-    expect(isScriptRecord(e as unknown as ForensicEvent)).toBe(false);
+    expect(isScriptRecord(e)).toBe(false);
   });
 
   it("is not another channel's record whose message starts with the 800 head", () => {
@@ -164,6 +164,6 @@ describe("an 800 row is a script record without a record id", () => {
         },
       ]),
     ).events;
-    expect(isScriptRecord(e as unknown as ForensicEvent)).toBe(false);
+    expect(isScriptRecord(e)).toBe(false);
   });
 });

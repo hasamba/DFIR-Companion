@@ -352,7 +352,7 @@ describe("CrowdStrike Falcon with a device path joins the other tools' process r
           F2: [falcon([TWO[1]]), "falcon-2.ndjson"],
         };
         for (const key of order.split(",")) await importLog(h, ...files[key]);
-        const rows = (await processRows(h)).sort((a, b) => Number(a.pid) - Number(b.pid));
+        const rows = [...(await processRows(h))].sort((a, b) => Number(a.pid) - Number(b.pid));
         expect(rows.map((e) => [e.pid, e.sources?.length])).toEqual([
           [4321, 2],
           [5432, 1],
@@ -373,7 +373,7 @@ describe("CrowdStrike Falcon with a device path joins the other tools' process r
         V5: [falcon([{ time: SECOND, pid: 5432, volume: 5, command: plain }]), "falcon-5.ndjson"],
       };
       for (const key of order.split(",")) await importLog(h, ...files[key]);
-      const rows = (await processRows(h)).sort((a, b) => Number(a.pid) - Number(b.pid));
+      const rows = [...(await processRows(h))].sort((a, b) => Number(a.pid) - Number(b.pid));
       expect(rows.map((e) => [e.pid, e.sources?.length])).toEqual([
         [4321, 2],
         [5432, 1],
