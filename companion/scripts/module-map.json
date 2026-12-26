@@ -1092,6 +1092,8 @@
     "nsrlDb.ts": "analysis/intel",
     "nsrlStore.ts": "analysis/intel",
     "ocrRedact.ts": "analysis/privacy",
+    "ocrRedactKeyBlock.ts": "analysis/privacy",
+    "ocrRedactLines.ts": "analysis/privacy",
     "ocrWorkerStartup.ts": "analysis/privacy",
     "ocrSearch.ts": "analysis/privacy",
     "mdeHuntingEmail.ts": "analysis/ingest",
