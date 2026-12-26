@@ -672,6 +672,7 @@
     "entraPrivilegePath.ts": "analysis/ingest",
     "entraSettingSignals.ts": "analysis/detect",
     "entraAuditRecord.ts": "analysis/detect",
+    "entraChangeIdentity.ts": "analysis/ingest",
     "entraCapabilities.ts": "analysis/detect",
     "eventAggregate.ts": "analysis/ingest",
     "eventAliasLookup.ts": "analysis/timeline",

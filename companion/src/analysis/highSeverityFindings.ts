@@ -6,6 +6,7 @@ import { AUTO_FINDING_ID_PREFIX } from "./responseSchema.js";
 import { absorbedHighRowIds } from "./absorbedHighRows.js";
 import { dismissedClusters, findDismissedCluster } from "./dismissedClusterFold.js";
 import { followOf } from "./autoFindingFollow.js";
+import { independentToolCount } from "./observationCount.js";
 import type { InvestigationState, Finding, Severity, ForensicEvent } from "./stateTypes.js";
 
 export { shortTitle } from "./autoFindingRows.js";
@@ -351,7 +352,8 @@ function buildFinding(group: AutoGroup, title: string, timestamp: string): Findi
       .map((e) => e.timestamp)
       .filter(Boolean)
       .sort()[0] || timestamp;
-  const sourceCount = new Set(events.flatMap((e) => e.sources ?? [])).size;
+  // Two logs of one change, or two parsers of one record, are one observation (#3203, #4166).
+  const sourceCount = independentToolCount(events).independent;
   const reason =
     sourceCount > 1
       ? `${AUTO_FINDING_REASON_LEAD} ${severity} event corroborated by ${sourceCount} distinct tools.`

@@ -2825,6 +2825,16 @@ tenant takeover. Each of those is an Entra directory-audit record, and each used
 permission itself never shown. Both export shapes (the Graph `directoryAudits` object and the
 Unified Audit Log's AzureActiveDirectory record) now read the same way, one row per change:
 
+- **One change in both logs is one row** (#4166). When a case holds the Entra audit log and the
+  Microsoft 365 unified audit log, a change that both logs recorded is one row with two sources,
+  `Entra ID` and `Microsoft 365`, and it is not counted as seen by two independent tools. The two
+  records must name the same request, operation, target and result, at most 2 seconds apart. If one
+  of these is missing or different, or if one log uses the same request for two different changes to
+  the target, the rows stay separate. A counted row (`×3`) merges only with a counted row for exactly
+  the same changes, and not when the file was read in batches (32 MB or more). A directory change
+  from the unified audit log always has the source `Microsoft 365`, also when that log is the only
+  one; it no longer counts as an identity sign-in log in the collection plan. Cases imported before
+  this change keep their old rows; use a new case, or undo the imports and import the files again.
 - **Credentials** — `adds Password credential (2 now) 9c1d2e3f-… "deploy" for Sync`: the
   credential ADDED is the record's new list minus its old list, by key id. Two credentials in one
   record are two rows. No secret value exists in the record and none is stored; a removal reads

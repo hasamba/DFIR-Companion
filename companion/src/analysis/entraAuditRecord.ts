@@ -67,6 +67,8 @@ export interface EntraAuditRecord {
   outcome: "success" | "failure" | "timeout" | "unknownFutureValue" | "unknown";
   tenant: string;
   recordId: string;
+  /** The request id both logs write for one change: `correlationId` (Graph), `InterSystemsId` (UAL). */
+  correlationId: string;
   time: string;
   initiator: EntraInitiator;
   targets: EntraTarget[];
@@ -294,6 +296,7 @@ function readGraph(rec: Row): EntraAuditRecord {
     outcome: outcomeOf(str(getCI(rec, "result"))),
     tenant: str(getCI(rec, "tenantId")),
     recordId: str(getCI(rec, "id")),
+    correlationId: str(getCI(rec, "correlationId")),
     time: str(getCI(rec, "activityDateTime")),
     initiator,
     targets,
@@ -382,6 +385,7 @@ function readUal(rec: Row): EntraAuditRecord {
     outcome: outcomeOf(str(getCI(rec, "ResultStatus"))),
     tenant: str(getCI(rec, "OrganizationId")) || str(getCI(rec, "TargetContextId")),
     recordId: str(getCI(rec, "Id")),
+    correlationId: str(getCI(rec, "InterSystemsId")),
     time: str(getCI(rec, "CreationTime")) || str(getCI(rec, "CreationDate")),
     initiator,
     targets: readIdentities(getCI(rec, "Target")),

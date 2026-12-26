@@ -26,6 +26,7 @@ import {
   type EntraProp,
 } from "./entraAuditRecord.js";
 import { KNOWN_APIS } from "./entraCapabilities.js";
+import { entraChangeId } from "./entraChangeIdentity.js";
 import type { SpNewAddress } from "./entraSpSignInNovelty.js";
 import type { EntraCredentialAddBlock } from "./canonicalEntra.js";
 import { isMicrosoftFirstPartyService, isSpProvisioningOperation } from "./microsoftFirstPartyApps.js";
@@ -342,6 +343,8 @@ export function mapEntraAuditRows(
   if (h.ip) addIoc(sink, "ip", h.ip);
   const timestamp = normalizeTime(r.time);
   const outcome = r.outcome;
+  // The log the record came from, so a change both logs hold names two sources (#4166).
+  const logName = r.shape === "ual" ? "Microsoft 365" : "Entra ID";
   const tail = r.outcome === "success" ? "" : `[${r.outcome}]`;
   // An app change the decoder narrates, else a setting change graded by its delta (#2604).
   const decoded = decodeEntraAppChanges(r, resolve);
@@ -370,6 +373,7 @@ export function mapEntraAuditRows(
       ),
     ].sort();
     const first = r.targets[0];
+    const plainId = entraChangeId(r);
     return [
       {
         timestamp,
@@ -383,7 +387,8 @@ export function mapEntraAuditRows(
         aggKey: boundedAggKey(
           `entra-audit|${r.operation}|${outcome}|${r.initiator.id || r.initiator.appId || h.who}|${targetIds.join(",")}`.toLowerCase(),
         ),
-        sources: ["Entra ID"],
+        sources: [logName],
+        ...(plainId ? { sourceRecordId: plainId } : {}),
         message: details,
         canonical: envelope(
           r,
@@ -409,6 +414,7 @@ export function mapEntraAuditRows(
   return changes.map((c) => {
     // #4008: a credential add the sign-in join can read without the description.
     const added = "credential" in c ? credentialAddBlock(rec, r, c) : undefined;
+    const rowId = entraChangeId(r, changes.length > 1 ? c.aggKey : "");
     return {
       timestamp,
       description: renderAwsDescription({
@@ -423,7 +429,8 @@ export function mapEntraAuditRows(
       severity: c.severity,
       mitre: [...c.mitre],
       aggKey: boundedAggKey(c.aggKey),
-      sources: ["Entra ID"],
+      sources: [logName],
+      ...(rowId ? { sourceRecordId: rowId } : {}),
       message: details,
       canonical: {
         ...(added ? { entraCredentialAdd: added } : {}),
