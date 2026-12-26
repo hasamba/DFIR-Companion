@@ -27,6 +27,7 @@ import { boundedAggKey } from "./aggKey.js";
 import { tellApart } from "./mdeHuntingDistinct.js";
 import { foldSteadyReplication, type ReplicationRequest } from "./mdeHuntingReplication.js";
 import { createServerCommandBurst, markRepeats, withBursts } from "./serverCommandBurst.js";
+import { createPortScan, outgoingPort, withPortScans } from "./portScan.js";
 import type { StoredAuthObservation } from "./authObservationStore.js";
 import { mapEmailTables, type EmailTableRow } from "./mdeHuntingEmail.js";
 import { mapInventoryRow } from "./mdeHuntingInventory.js";
@@ -457,6 +458,7 @@ function mapRow(
   if (actor) debug?.field("user", "actor");
   const ip = collectIocs(row, sink);
   const labelAddresses = labelAddressesOf(row);
+  const port = outgoingPort(view.action, str(row, "RemotePort"));
   const { severity, mitre } = grade(view, proc);
   const time = rowTime(row);
   const sha256 = str(row, "SHA256").toLowerCase() || undefined;
@@ -470,10 +472,12 @@ function mapRow(
   // too (#3707): two same-second rows about different files are two pieces of evidence. So is the
   // command line (#4109): last, as the unbounded part, and in its own case, which Linux tells apart.
   // A recorded command (#4161) stands before it: one process runs many at one recorded time.
+  // The port of an outgoing connection (#4156) is in it only when there is one: two ports are two tests.
   const commands = [proc.recordedCommand, proc.commandLine].filter(Boolean).join("|");
   const keyAt = (when: string): string =>
     boundedAggKey(
       `mde|${when}|${view.action}|${view.device}|${proc.processName}|${proc.path}|${proc.threat}|${view.destDevice}|${actor}|${who.target}|${view.dn}|${view.filter}|${ip}|`.toLowerCase() +
+        (port ? `port:${port}|` : "") +
         commands,
     );
   const message = proc.detail || proc.recordedCommand;
@@ -483,6 +487,8 @@ function mapRow(
     severity,
     mitre,
     ...(labelAddresses.length ? { labelAddresses } : {}),
+    // The port alone: the address stays a labelled one (#4029), never the row's stated peer.
+    ...(port ? { port } : {}),
     ...(view.device ? { asset: view.device } : {}),
     ...(proc.processName ? { processName: proc.processName } : {}),
     ...(proc.parentName ? { parentName: proc.parentName } : {}),
@@ -531,6 +537,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
   };
   let undatedTimes = 0;
   const burst = createServerCommandBurst({ source: MDE_HUNTING_SOURCE, importer: "mdehunting" });
+  const scan = createPortScan({ source: MDE_HUNTING_SOURCE, importer: "mdehunting" });
   records.forEach((raw, index) => {
     if (!isObject(raw)) {
       opts.debug?.skipped("not_an_object");
@@ -539,7 +546,13 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
     if (isActionRow(raw)) {
       const row = mapRow(raw, iocSink, replication, opts.debug);
       if (leftUndated(rowTime(raw), row.timestamp)) undatedTimes++;
-      if (isProcessCreation(str(raw, "ActionType"))) burst.note(row, index);
+      if (isProcessCreation(str(raw, "ActionType"))) {
+        burst.note(row, index);
+        scan.noteCommand(row, accountsOf(raw).actor, index);
+      } else if (row.port) {
+        const to = { account: accountsOf(raw).actor, address: str(raw, "RemoteIP") };
+        scan.noteConnection(row, to, index);
+      }
       mapped.push(row);
       return;
     }
@@ -597,7 +610,7 @@ export function parseMdeHunting(input: string, opts: MdeHuntingImportOptions = {
       ).events
     : [];
   return {
-    events: withBursts([...events, ...spray], burst, opts),
+    events: withPortScans(withBursts([...events, ...spray], burst, opts), scan, opts),
     iocs: [...iocSink.values()].slice(0, maxIocs),
     total,
     kept: events.length,

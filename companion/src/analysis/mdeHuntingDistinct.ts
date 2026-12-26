@@ -7,8 +7,8 @@ import { oneLine, type MappedEvent } from "./siemImport.js";
 //
 // A row's text names the file and the actor, not the command line or the folder. The super-timeline
 // knows a row by its time, text and host, so two commands one server started at one recorded time
-// became one row there even when the import kept them apart. Such rows, and only they, say what tells
-// them apart: a text changed on every row would double each one when a case imports its export again.
+// became one row there even when the import kept them apart. So did two ports of one address tested at
+// one recorded time (#4156). Such rows, and only they, say what tells them apart: a text changed on every row would double each one when a case imports its export again.
 //
 // EVERY row of such a group is marked, not all but the first, so the text does not depend on the
 // order an export lists its rows in.
@@ -29,6 +29,7 @@ function shown(value: string): string {
 interface Differs {
   command: boolean;
   path: boolean;
+  port: boolean;
 }
 
 function differencesIn(group: readonly MappedEvent[]): Differs {
@@ -36,6 +37,7 @@ function differencesIn(group: readonly MappedEvent[]): Differs {
   return {
     command: rest.some((r) => (r.commandLine ?? "") !== (first.commandLine ?? "")),
     path: rest.some((r) => (r.path ?? "") !== (first.path ?? "")),
+    port: rest.some((r) => r.port !== first.port),
   };
 }
 
@@ -43,13 +45,14 @@ function marked(row: MappedEvent, differs: Differs): MappedEvent {
   const marks = [
     differs.command && row.commandLine ? ` [command: ${shown(row.commandLine)}]` : "",
     differs.path && row.path ? ` [path: ${shown(row.path)}]` : "",
+    differs.port && row.port ? ` [port: ${row.port}]` : "",
   ].join("");
   if (!marks) return row;
   // Bounded where a later note clips its base text, so no note can cut the mark off.
   return { ...row, description: boundedTextTo(`${row.description}${marks}`, DESCRIPTION_BASE_MAX) };
 }
 
-/** The rows, with the command or path added to each one that would otherwise read like another. */
+/** The rows, with the command, path or port added to each one that would otherwise read like another. */
 export function tellApart(rows: readonly MappedEvent[]): MappedEvent[] {
   const groups = new Map<string, MappedEvent[]>();
   for (const r of rows) {
@@ -62,7 +65,7 @@ export function tellApart(rows: readonly MappedEvent[]): MappedEvent[] {
   for (const [key, group] of groups) {
     if (group.length < 2) continue;
     const d = differencesIn(group);
-    if (d.command || d.path) differs.set(key, d);
+    if (d.command || d.path || d.port) differs.set(key, d);
   }
   if (!differs.size) return [...rows];
   return rows.map((r) => {
