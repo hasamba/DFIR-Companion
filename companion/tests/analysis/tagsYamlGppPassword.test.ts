@@ -151,6 +151,23 @@ describe("GPP passwords in SYSVOL (#3827)", () => {
     expect(tag({ artifactName: "Windows.NTFS.MFT", description: `MFT entry ${GPP}` }).ruleIds).toEqual([]);
     expect(tag({ description: String.raw`copied C:\backup\Groups.xml` }).ruleIds).toEqual([]);
   });
+
+  it.each(["Windows.NTFS.MFT", "MFT", "Windows.Forensics.Usn", "Windows.Search.FileFinder"])(
+    "a row of the file-listing collection %s is not graded (#4195)",
+    (artifactName) => {
+      expect(tag({ artifactName, description: `Entry ${GPP}` }).ruleIds).toEqual([]);
+    },
+  );
+
+  it.each(["Windows.Mounted.Mass.Storage", "Custom.Windows.USBHistory", "windows.removablemedia"])(
+    "a row of the USB collection %s is still removable media (#4195)",
+    (artifactName) => {
+      expect(tag({ artifactName, severity: "Info" })).toEqual({
+        severity: "Low",
+        ruleIds: ["removable_media_mount"],
+      });
+    },
+  );
   it("a DC's Security log of a member's policy refresh (5145 share check, 4663 object access) stays Low", () => {
     const sec = (event_id: number, event_data: Record<string, string>) => ({
       _source: {

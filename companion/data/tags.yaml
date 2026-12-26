@@ -182,7 +182,9 @@ gpp_sysvol_password_file:
     - { field: commandLine, regex: '\\sysvol\\[^\n]*\\(?:groups|services|scheduledtasks|datasources|drives|printers)\.xml\b', flags: 'i' }
   none:
     - { field: processName, regex: '(?:^|[\\/])(?:svchost|dfsrs|ntfrs|gpupdate|msmpeng|mssense|searchindexer|searchprotocolhost)\.exe$|^system$', flags: 'i' }
-    - { field: artifactName, regex: 'mft|ntfs|usn|filefinder|glob|bodyfile|file ?listing', flags: 'i' }
+    # Not a source name that ends in .txt or .log: a transcript's is its file name, which holds the computer's
+    # name and random letters, so "usn" or "glob" in it says nothing (#4195).
+    - { field: artifactName, regex: '^(?!.*\.(?:txt|log)$).*(?:mft|ntfs|usn|filefinder|glob|bodyfile|file ?listing)', flags: 'i' }
     # A DC's object-access audit of a member's policy refresh: the reader is a computer account.
     - { field: description, regex: '\(EID (?:4656|4663|5140|5145)\) - [^\s@]+\$(?:\s|$)', flags: 'i' }
     - { field: message, regex: '\bAccount Name:[ \t]+\w[\w.-]*\$(?:\s|$)', flags: 'i' }
@@ -215,8 +217,8 @@ gpp_cpassword:
   view: 'Credential store theft'
 
 # The transcript importer's own event for policy files without a value. It is graded already, so this only
-# labels it. The file rule above can miss it: the transcript file name holds the computer's name, and a name
-# with "usn" or "glob" in it looks like a file listing there.
+# labels it. The file rule above matches it too, except when the transcript was saved under a name that does
+# not end in .txt or .log and has "usn" or "glob" in it, which looks like a file listing there.
 transcript_gpp_files_event:
   description: PowerShell transcript lists Group Policy files that can hold a password (one event per transcript)
   all:
@@ -935,7 +937,8 @@ clr_usagelog_lolbin_host:
 removable_media_mount:
   description: Removable mass-storage device mounted (USB device history)
   any:
-    - { field: artifactName, contains: ['Mounted.Mass.Storage', 'USB', 'RemovableMedia'] }
+    # Not a transcript's source name: that is its file name, with the computer's name in it (#4195).
+    - { field: artifactName, regex: '^(?!.*\.(?:txt|log)$).*(?:Mounted\.Mass\.Storage|USB|RemovableMedia)', flags: 'i' }
     - { field: message, contains: ['USBSTOR', 'MountedDevices', 'MountPoints2', 'setupapi.dev.log'] }
     - { field: path, contains: ['\Enum\USBSTOR\', '\MountPoints2\'] }
   tags: ['removable-media', 'usb']

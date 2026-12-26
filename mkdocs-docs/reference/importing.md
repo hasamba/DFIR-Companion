@@ -869,6 +869,7 @@ What you see:
   decrypt, because the key is public. The details name the first 20 files and the number of different values,
   **never a value**. If the output only lists such files, the event says *"lists Group Policy password files"*:
   open them to see if they hold a password. All output is read for this, also lines over the limits.
+  A command that names such a file is **High** too, also when the output does not show the file.
 - **Commands, launches, printed secrets, saved-password listings and Group Policy passwords come first under the event limit** (`DFIR_MAX_EVENTS`, 2,000 by default).
   Output events use what is left, and the import note says how many groups were over the limit.
 - The same command, launch or output from one user on one host is **one row with a count**, with its first

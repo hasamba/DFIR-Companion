@@ -48,7 +48,8 @@ const session = (printed: string[], typed = ["Get-Thing"], user = USER): string[
   ...typed.flatMap((command) => [SEP, "Command start time: 20990102031000", SEP, `PS>${command}`]),
   ...printed,
 ];
-const parseFile = (lines: string[], opts = {}) => parsePsTranscript(lines.join("\r\n"), NAME, opts).events;
+const parseFile = (lines: string[], opts = {}, name = NAME) =>
+  parsePsTranscript(lines.join("\r\n"), name, opts).events;
 const row = (RawData: string, name = NAME) =>
   JSON.stringify({
     TimeGenerated: "2099-01-02T03:10:00Z",
@@ -56,8 +57,8 @@ const row = (RawData: string, name = NAME) =>
     FilePath: `C:\\Transcripts\\${name}`,
     RawData,
   });
-const parseRows = (lines: string[]) =>
-  parsePsTranscript(lines.map((l) => row(l)).join("\n"), "x.jsonl").events;
+const parseRows = (lines: string[], name = NAME) =>
+  parsePsTranscript(lines.map((l) => row(l, name)).join("\n"), "x.jsonl").events;
 
 type Row = ReturnType<typeof parseFile>[number];
 const isOutput = (e: Row) => e.description.startsWith("PowerShell transcript output");
@@ -167,7 +168,7 @@ describe("#4187 a Group Policy password in transcript output", () => {
   });
 
   it("gets its tags on a computer whose name looks like a file-listing artifact", () => {
-    const name = NAME.replace("WS01", "USNYDC01"); // "usn" in a file name is a change-journal listing
+    const name = NAME.replace("WS01", "USNYDC01"); // "usn" in a collection's name is a change-journal listing
     const lines = session([GROUPS]);
     for (const [text, file] of [
       [lines.join("\r\n"), name],
@@ -291,5 +292,47 @@ describe("#4187 a Group Policy password in transcript output", () => {
     const start = Date.now();
     parseFile(session(near));
     expect(Date.now() - start).toBeLessThan(5000);
+  });
+});
+
+// #4195: a transcript's source name is its file name, which holds the computer's name and random letters.
+// Letters such as "usn" or "usb" in it say nothing about where the row came from.
+describe("#4195 a transcript file name is not the name of a collection", () => {
+  const named = (host: string) => NAME.replace("WS01", host);
+  const forms = (lines: string[], name: string) => [parseFile(lines, {}, name), parseRows(lines, name)];
+  const READ = session(["Access is denied"], [`Get-Content ${GROUPS}`]);
+  const expectCommandHigh = (events: Row[]) => {
+    const rows = graded(events);
+    expect(rows.map((r) => [r.event.severity, r.ruleIds])).toEqual([["High", ["gpp_sysvol_password_file"]]]);
+    expect(rows[0].event.description).toBe(`PowerShell transcript command [${USER}]: Get-Content ${GROUPS}`);
+    expect(rows[0].tags).toContain("gpp-password");
+  };
+
+  it.each([
+    ["an ordinary name", NAME],
+    ['a computer name with "usn"', named("AUSNSW01")],
+    ['a computer name with "glob"', named("GLOBEX-WS1")],
+    ['random letters with "usn"', NAME.replace("AbCdEf12", "aUsnEf12")],
+  ])("reports a typed read of a policy file that the output does not show: %s", (_name, file) => {
+    for (const events of forms(READ, file)) expectCommandHigh(events);
+  });
+
+  it("reports it for a transcript saved under a name of its own", () => {
+    expectCommandHigh(parseFile(READ, {}, "AUSNSW01_session.log"));
+  });
+
+  it('leaves ordinary commands ungraded on a computer whose name holds "usb"', () => {
+    for (const events of forms(session(["Monday"], ["Get-Date"]), named("AUSBNE-WS01"))) {
+      expect(events.length).toBeGreaterThan(1);
+      expect(graded(events)).toEqual([]);
+    }
+  });
+
+  it("still marks a transcript that prints a USB storage key", () => {
+    const printed = ["HKLM\\SYSTEM\\CurrentControlSet\\Enum\\USBSTOR\\Disk&Ven_Synth"];
+    for (const events of forms(session(printed), NAME))
+      expect(graded(events).map((r) => [r.event.severity, r.ruleIds])).toEqual([
+        ["Low", ["removable_media_mount"]],
+      ]);
   });
 });
