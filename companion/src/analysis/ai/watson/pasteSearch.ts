@@ -1,6 +1,8 @@
 // Bounded search over analyst-pasted text. Pure and streaming: one pass over the
 // string by line offsets, no array of all lines, no regex built from model input.
 
+import { cutMiddle } from "../../cutMasked.js";
+
 export const WATSON_PASTE_MAX_BYTES = 50 * 1024 * 1024;
 
 const DEFAULT_MAX_LINES = 200;
@@ -98,14 +100,15 @@ export function searchPaste(
   return { excerpt: out.join("\n"), matchedLines, truncated, emittedMatchLines };
 }
 
-/** A LINE_MAX_CHARS window centred on the line's first match, marked on each side it cuts. */
+/**
+ * A LINE_MAX_CHARS window centred on the line's first match, marked on each side it cuts. Masking runs
+ * later, on the finished message, so the cut must not part a password from its key (#4211).
+ */
 function clipAround(body: string, needles: readonly string[]): string {
   const lower = body.toLowerCase();
   const hits = needles.map((t) => lower.indexOf(t)).filter((i) => i >= 0);
-  const at = hits.length ? Math.min(...hits) : 0;
-  const start = Math.max(0, Math.min(at - Math.floor(LINE_MAX_CHARS / 2), body.length - LINE_MAX_CHARS));
-  const end = start + LINE_MAX_CHARS;
-  return `${start > 0 ? CLIP_LEAD : ""}${body.slice(start, end)}${end < body.length ? CLIP_MARK : ""}`;
+  const cut = cutMiddle(body, hits.length ? Math.min(...hits) : 0, LINE_MAX_CHARS);
+  return `${cut.before ? CLIP_LEAD : ""}${cut.text}${cut.after ? CLIP_MARK : ""}`;
 }
 
 export function pasteHead(text: string, maxChars = 6000): string {

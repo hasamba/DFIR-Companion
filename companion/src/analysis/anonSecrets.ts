@@ -25,20 +25,36 @@ export const SECRET_PLACEHOLDER = "[REDACTED_SECRET]";
 // the key material still goes. Both branches are length-bounded (a 4096-bit RSA PEM is ~3.2 KB):
 // that bounds the over-redaction a stray header can cause, and it keeps the scan linear, since an
 // unbounded lazy scan re-walks the rest of the input for EVERY begin marker.
-const PEM_PRIVATE_KEY =
-  /-{4,5} ?BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)? ?-{4,5}(?:[\s\S]{0,8192}?-{4,5} ?END [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)? ?-{4,5}|[A-Za-z0-9+/=\s]{0,8192})/g;
+//
+// #4211: Watson writes a row number in front of every pasted line ("12: "), and the fallback stopped at
+// its ":", so every line of the key went out in clear. A numbered row (after at most two empty ones) is
+// key text when it holds nothing but 16 or more base64 characters. Any other numbered row ends the block
+// BEFORE its line break, so the row after the key keeps its number: Watson cites pasted lines by it.
+const ROW_NUMBER = "\\d{1,9}:[ \\t]{0,17}";
+const ROW_START = `\\r?\\n[ \\t]{0,16}${ROW_NUMBER}`;
+const KEY_ROW = "[A-Za-z0-9+/]{16,}={0,2}[ \\t]*(?:$|[\\r\\n\"'`,;\\\\)}\\]<…])";
+const PEM_PRIVATE_KEY = new RegExp(
+  "-{4,5} ?BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)? ?-{4,5}" +
+    "(?:[\\s\\S]{0,8192}?-{4,5} ?END [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)? ?-{4,5}|" +
+    `(?:(?:${ROW_START}){1,3}(?=${KEY_ROW})|(?!${ROW_START})[A-Za-z0-9+/=\\s]){0,8192})`,
+  "g",
+);
 
 // A private key, a certificate file with its key (PFX) or a Kerberos ticket as base64 (#4162), known by the
 // fixed start of its file format, so ordinary base64, certificates and hashes stay readable. The shapes
 // are those of printedSecrets.ts, which says how each start is built. Wrapped output goes too: each
-// following line that starts with 40 or more base64 characters, indented as ticket tools print it.
+// following line that starts with 40 or more base64 characters, indented as ticket tools print it, or
+// after the row number Watson puts in front of a pasted line (#4211).
 const BASE64_KEY_FILES: readonly RegExp[] = [
   "LS0tLS1CRUdJTi(?:BQUklWQVRFIEtF|BSU0EgUFJJVkFURSBL|BFQyBQUklWQVRFIEtF|BPUEVOU1NIIFBSSVZBVEUg|BFTkNSWVBURUQgUFJJVkFURSBL)[A-Za-z0-9+/]{20,}",
   "(?:MIACAQMwg|MI[I-L][A-Za-z0-9+/]{2}[AQgw]IBAzC)[A-Za-z0-9+/]{30,}",
   "do[I-L][A-Za-z0-9+/]{2}[DTjz]CC[A-Za-z0-9+/]{2}[CGKOSWaeimquy26+]gAwIBBaEDAgEW[A-Za-z0-9+/]{20,}",
 ].map(
   (shape) =>
-    new RegExp(`(?<![A-Za-z0-9+/])${shape}={0,2}(?:\\r?\\n[ \\t]{0,16}[A-Za-z0-9+/]{40,}={0,2})*`, "g"),
+    new RegExp(
+      `(?<![A-Za-z0-9+/])${shape}={0,2}(?:\\r?\\n[ \\t]{0,16}(?:${ROW_NUMBER})?[A-Za-z0-9+/]{40,}={0,2})*`,
+      "g",
+    ),
 );
 
 // Top-level domains an e-mail address glued to a JWT is read under (#3034): common and internal ones.
@@ -208,6 +224,30 @@ const BARE_BEARER_RE = new RegExp(`\\b(Bearer[ \\t]{1,4})([A-Za-z0-9._~+/=-]{8,}
 // written back unchanged, so the output is what the unanchored form gave.
 const URL_USERINFO_RE = /(?<![a-z0-9+.-])([0-9+.-]*[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:)([^\s:@/]+)(@)/gi;
 
+// #4211: a web address cut before its "@", as an importer's length limit leaves it. After a host only a
+// port can stand, so any other value up to a space or the end is the start of a password. Only schemes
+// that carry a login, also glued to a flag (curl -xhttp://...). The user part holds no quote or separator, so the match cannot run from a bare
+// host into the next field ("https://example.com","name":"bob"). A password of 1-5 digits reads as a port.
+const LOGIN_SCHEMES =
+  "https?|ftps?|sftp|ssh|smb|wss?|ldaps?|socks\\d?[ah]?|mysql|mariadb|postgres(?:ql)?|mongodb|rediss?|amqps?|" +
+  "mssql|sqlserver|rtsps?|git|svn|mqtts?";
+const URL_PASSWORD_CUT_RE = new RegExp(
+  `(?<=(?:${LOGIN_SCHEMES})(?:\\+[a-z0-9]{1,20})?)(://[^\\s:@/"'\`<>\\\\,;|?#&(){}\\[\\]…]+:)` +
+    "([^\\s:@/…]+)(?=[\\s…]|$)",
+  "gi",
+);
+// A port (or a range of ports) that ends there or goes on with a separator, or a stand-in for one:
+// $port, ${port}, %d, %PORT%, {port}, <port>, *, port.
+const PORT_VALUE = new RegExp(
+  "^(?:\\d{1,5}(?:-\\d{1,5})?(?:[^A-Za-z0-9]*$|[\"'`?#&;,|()<>\\[\\]{}\\\\])|" +
+    "(?:\\$\\w{0,16}port\\w{0,16}|\\$\\w{1,2}|\\$?\\{\\w*\\}|\\{\\{|<\\w*>|%\\w+%|%[a-z]|\\*|port)(?![A-Za-z0-9]))",
+  "i",
+);
+
+// ... and a JWT cut before its signature: header and claims, then at most 3 more characters. The claims
+// can name a user. A bare header says nothing and stays.
+const JWT_CUT_RE = /eyJ[A-Za-z0-9_-]{6,256}\.eyJ[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]{0,3})?(?=[\s…]|$)/g;
+
 function redactPrefixed(text: string): string {
   let out = text.replace(SLACK_WEBHOOK_RE, (_m, host: string) => `${host}${SECRET_PLACEHOLDER}`);
   out = out.replace(QUERY_RE, (q) =>
@@ -219,10 +259,14 @@ function redactPrefixed(text: string): string {
   out = out.replace(BARE_BEARER_RE, (m, scheme: string, cred: string) =>
     /[0-9._~+/=-]/.test(cred) ? `${scheme}${SECRET_PLACEHOLDER}` : m,
   );
-  return out.replace(
+  out = out.replace(
     URL_USERINFO_RE,
     (_m, a: string, _pw: string, c: string) => `${a}${SECRET_PLACEHOLDER}${c}`,
   );
+  out = out.replace(URL_PASSWORD_CUT_RE, (m, a: string, value: string) =>
+    PORT_VALUE.test(value) ? m : `${a}${SECRET_PLACEHOLDER}`,
+  );
+  return out.replace(JWT_CUT_RE, SECRET_PLACEHOLDER);
 }
 
 /** One-way redact every credential in `text`. Pure; the result never contains a reversible token. */

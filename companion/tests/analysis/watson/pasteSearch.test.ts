@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { expectLinearScan } from "../../helpers/growth.js";
+import { fakePfxDer, wrap } from "../../helpers/printedSecretSamples.js";
+import { BLOB, FORMS, leak, masked, PASSWORD, pemKey, words } from "../cutMaskingFixtures.js";
 import {
   pasteHead,
   searchPaste,
@@ -113,5 +116,123 @@ describe("searchPaste: emittedMatchLines (honest counts)", () => {
     expect(r.emittedMatchLines).toEqual([1]);
     expect(searchPaste("nothing", ["hit"]).emittedMatchLines).toEqual([]);
     expect(searchPaste("", ["hit"]).emittedMatchLines).toEqual([]);
+  });
+});
+
+// #4211: the search cut a long line on both sides of the hit before masking ran, so a value whose key or
+// flag fell outside the kept part went to the AI in clear.
+describe("searchPaste: a cut never leaves part of a masked value (#4211)", () => {
+  const search = (line: string, term = "needle"): string => searchPaste(line, [term], { context: 0 }).excerpt;
+  const HALF = 1000;
+  const LONG_BLOB = BLOB.replace(/=/g, "").repeat(5);
+
+  for (const [name, text, value] of FORMS) {
+    it(`${name}, across the left and the right edge`, () => {
+      for (let gap = HALF - text.length - 40; gap <= HALF + 40; gap += 7) {
+        const between = words(Math.max(gap, 0));
+        for (const line of [
+          `${words(3000)} ${text} ${between} needle ${words(3000)}`,
+          `${words(3000)} needle ${between} ${text} ${words(3000)}`,
+        ]) {
+          const excerpt = search(line);
+          expect(leak(masked(excerpt), value), `gap ${gap}`).toBe("");
+          expect(excerpt).toContain("needle");
+          expect(excerpt.startsWith("1: …[clipped] ")).toBe(true);
+          expect(excerpt.endsWith(" …[clipped]")).toBe(true);
+        }
+      }
+    });
+  }
+
+  it("a window that parts nothing is the plain cut, a whole value included", () => {
+    const line = `${words(3000)} needle --password=${PASSWORD} ${words(3000)}`;
+    const at = line.indexOf("needle") - HALF;
+    expect(search(line)).toBe(`1: …[clipped] ${line.slice(at, at + 2 * HALF)} …[clipped]`);
+  });
+
+  it("shows the text around a search word that is inside the masked value", () => {
+    const line = `start ${words(3000)} left-side --password=${PASSWORD} right-side ${words(3000)}`;
+    // The value sits whole in the window here; a long block does not, so its cut is the masked one.
+    expect(masked(search(line, "valueqx7"))).toContain("left-side --password=[REDACTED_SECRET] right-side");
+    const long = `start ${words(3000)} left-side powershell -enc ${LONG_BLOB}ZmluaXNo right-side ${words(3000)}`;
+    const out = search(long, "ZmluaXNo");
+    expect(out).toContain("left-side powershell -enc [ENCODED_BLOCK] right-side");
+    expect(out).not.toContain("start ");
+  });
+
+  it("is not drawn to a marker that holds the search word", () => {
+    const line = `password=${PASSWORD} ${words(4000)} powershell -enc ${LONG_BLOB} the secret needle ${words(3000)}`;
+    expect(search(line, "secret")).toContain("-enc [ENCODED_BLOCK] the secret needle");
+  });
+
+  it("does not show the end of a block that the masked region starts inside", () => {
+    const blob = LONG_BLOB.repeat(10);
+    const item = (note: string): string => `{"cmd":"powershell -enc ${blob}","note":"${note}"}`;
+    const excerpt = search(`[${item("a")},${item("b")},${item("needle")},${item("c")}]`);
+    expect(excerpt).toContain("needle");
+    expect(leak(masked(excerpt), blob, 40)).toBe("");
+  });
+
+  it("marks only the sides that are still cut", () => {
+    const excerpt = search(`start powershell -enc ${LONG_BLOB} needle end`);
+    expect(excerpt).toBe("1: start powershell -enc [ENCODED_BLOCK] needle end");
+  });
+
+  it("stays linear on one very long line", () => {
+    const line = (n: number): string => `${words(n)} --password=${PASSWORD} ${words(985)} needle ${words(n)}`;
+    expectLinearScan("one long pasted line", (n) => search(line(n)), 300_000);
+  });
+});
+
+// #4211: the row numbers stopped the masker at the first ":", so every line of a key went out in clear.
+describe("a pasted key is hidden through its row numbers (#4211)", () => {
+  const shownKeyLines = (out: string, key: readonly string[]): string[] =>
+    key.filter((line) => line.length >= 40 && !line.startsWith("-") && out.includes(line));
+  const log = (n: number): string[] =>
+    Array.from({ length: n }, (_, i) => `2026-12-25 10:00:${i} user logged on`);
+
+  it.each(["RSA PRIVATE KEY", "OPENSSH PRIVATE KEY", "PRIVATE KEY"])(
+    "a %s whose END line is past the limit of the first lines",
+    (what) => {
+      const key = pemKey(what, 120);
+      for (const newline of ["\n", "\r\n"]) {
+        const head = pasteHead(["log start", ...key].join(newline));
+        expect(shownKeyLines(head, key).length).toBeGreaterThan(20);
+        expect(shownKeyLines(masked(head), key)).toEqual([]);
+        expect(masked(head)).toMatch(/^1: log start\n2: \[REDACTED_SECRET\]/);
+      }
+    },
+  );
+
+  it("a PGP key with its blank line", () => {
+    const [begin, ...body] = pemKey("PGP PRIVATE KEY BLOCK", 120);
+    expect(shownKeyLines(masked(pasteHead([begin, "", ...body].join("\n"))), body)).toEqual([]);
+  });
+
+  it("a key that was cut in the log itself keeps the next rows and their numbers", () => {
+    const key = pemKey().slice(0, 6);
+    for (const next of ["2026-12-25 10:00:00 user logged on", "authenticationfailure for user bob"]) {
+      const text = [...key, next, ...log(2)].join("\n");
+      expect(masked(pasteHead(text))).toMatch(
+        new RegExp(`^1: \\[REDACTED_SECRET\\]\\n7: ${next}\\n8: 2026-12-25`),
+      );
+      const found = masked(searchPaste(text, ["begin rsa", "logged"]).excerpt);
+      expect(shownKeyLines(found, key)).toEqual([]);
+      expect(found).toContain(`\n7: ${next}\n8: 2026-12-25`);
+    }
+  });
+
+  it("a search for the BEGIN line", () => {
+    const key = pemKey();
+    const { excerpt } = searchPaste([...log(3), ...key, ...log(3)].join("\n"), ["BEGIN RSA"]);
+    expect(shownKeyLines(excerpt, key)).toHaveLength(1);
+    expect(shownKeyLines(masked(excerpt), key)).toEqual([]);
+  });
+
+  it("a key file printed as wrapped base64", () => {
+    const lines = wrap(fakePfxDer(), 64);
+    const out = masked(pasteHead([...lines, ...log(2)].join("\n")));
+    expect(shownKeyLines(out, lines)).toEqual([]);
+    expect(out).toContain(`\n${lines.length + 1}: 2026-12-25 10:00:0 user logged on`);
   });
 });

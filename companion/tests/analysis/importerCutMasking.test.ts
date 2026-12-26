@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { promptDescription } from "../../src/analysis/ai/promptDescription.js";
+import { timelineRow } from "../../src/analysis/ai/watson/timelineLookup.js";
+import { parseAuditdLog } from "../../src/analysis/auditdImport.js";
+import { parseShellHistoryFile } from "../../src/analysis/bashHistoryImport.js";
+import { parseJournald } from "../../src/analysis/journaldImport.js";
+import type { SiemEvent } from "../../src/analysis/siemImport.js";
+import { FORMS, JWT_CLAIMS, leak, masked, words } from "./cutMaskingFixtures.js";
+
+// #4211: an importer stores a limited length of a description, and that is the evidence, so it stays as it
+// is. When the limit cuts a password in a web address or a token, the masker must know the piece.
+
+type Row = Parameters<typeof timelineRow>[0];
+const withId = (e: SiemEvent): Row => ({ ...e, id: "e1", sourceScreenshots: [], relatedFindingIds: [] });
+const AUDIT = "msg=audit(1717200000.000:7):";
+
+/** [importer, its row for one command, the characters of the command it stores]. */
+const IMPORTERS: readonly (readonly [string, (command: string) => Row, number])[] = [
+  ["shell history", (c) => withId(parseShellHistoryFile(`#1717200000\n${c}`).events[0]), 585],
+  [
+    "auditd",
+    (c) =>
+      withId(
+        parseAuditdLog(
+          [
+            `type=SYSCALL ${AUDIT} arch=c000003e syscall=59 success=yes exit=0 pid=71 auid=1000 uid=0 comm="curl" exe="/usr/bin/curl" key="exec"`,
+            `type=PROCTITLE ${AUDIT} proctitle=${Buffer.from(c).toString("hex").toUpperCase()}`,
+          ].join("\n"),
+        ).events[0],
+      ),
+    200,
+  ],
+  [
+    "journald",
+    (c) =>
+      withId(
+        parseJournald(
+          JSON.stringify({
+            __REALTIME_TIMESTAMP: "1717200000000000",
+            PRIORITY: "4",
+            MESSAGE: c,
+            SYSLOG_IDENTIFIER: "backup",
+            _HOSTNAME: "web01",
+          }),
+        ).events[0],
+      ),
+    582,
+  ],
+];
+
+const form = (name: string): readonly [string, string, string] => {
+  const found = FORMS.find(([n]) => n === name);
+  if (!found) throw new Error(`no form ${name}`);
+  return found;
+};
+
+describe.each(IMPORTERS)("a value cut by the length limit of the %s import (#4211)", (_name, row, limit) => {
+  /** Slides `text` over the limit and gives each row to `check`; returns how many stored part of `value`. */
+  function sweep(text: string, value: string, check: (e: Row, before: number) => void): number {
+    let stored = 0;
+    for (let before = limit - text.length - 20; before <= limit + 5; before++) {
+      const e = row(`curl ${words(before - 5)}${text} ${words(80)}`);
+      if (leak(e.description, value) && !e.description.includes(value)) stored++;
+      check(e, before);
+    }
+    return stored;
+  }
+
+  it("web address: the row keeps the evidence, and the AI gets no part of the password", () => {
+    const [, text, value] = form("web address");
+    const stored = sweep(text, value, (e, before) => {
+      const sent = [e.description, promptDescription(e.description), timelineRow(e)];
+      for (const s of sent) expect(leak(masked(s), value), `${before} characters before`).toBe("");
+    });
+    expect(stored).toBeGreaterThan(5);
+  });
+
+  it("token: the AI does not get the part that names a user", () => {
+    const [, text, value] = form("JWT");
+    const stored = sweep(text, value, (e, before) => {
+      const sent = [e.description, promptDescription(e.description)];
+      for (const s of sent) expect(leak(masked(s), JWT_CLAIMS), `${before} characters before`).toBe("");
+    });
+    expect(stored).toBeGreaterThan(5);
+  });
+});

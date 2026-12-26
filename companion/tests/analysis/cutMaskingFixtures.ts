@@ -23,6 +23,8 @@ export const PASSWORD = ["Synth3tic!", "ValueQx7+", "Zk9Lm"].join("");
 export const BLOB = Buffer.from("Write-Output synthetic-canary; ".repeat(8), "utf16le").toString("base64");
 const segment = (value: object): string => Buffer.from(JSON.stringify(value)).toString("base64url");
 const JWT = [segment({ alg: "HS256" }), segment({ sub: "synthetic" }), "q7RtY2uXw9Lk4Vb8Nn3P"].join(".");
+/** The part of the token that names a user; its header says nothing (#4211). */
+export const JWT_CLAIMS = JWT.split(".")[1];
 const AWS = ["AKIA", "Q7RTY2UXW6LK4VB5"].join("");
 
 /** [name, the text that carries the value, the value]. */
@@ -56,4 +58,12 @@ export function cutProbe(max: number, render: (text: string) => string): void {
       expect(leak(sent, value), `${name}, ${before} characters before`).toBe("");
     }
   }
+}
+
+const DASHES = "-".repeat(5);
+/** `lines` lines of a made-up PEM key: the BEGIN line, the body, the END line (#4211). */
+export function pemKey(what = "RSA PRIVATE KEY", lines = 49): string[] {
+  const bytes = Buffer.from(Array.from({ length: lines * 48 }, (_, i) => (i * 37 + (i >> 3)) & 0xff));
+  const body = bytes.toString("base64").match(/.{1,64}/g) ?? [];
+  return [`${DASHES}BEGIN ${what}${DASHES}`, ...body, `${DASHES}END ${what}${DASHES}`];
 }

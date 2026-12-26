@@ -336,3 +336,97 @@ describe("redactSecretText — printed secrets", () => {
     expectLinearScan("bare heads", (n) => redactSecretText("MIACAQMwg.".repeat(n)), 2000);
   });
 });
+
+// #4211: an importer stores a limited length of a description. A cut through a web address or a token
+// left a piece with no "@" and no signature, which nothing recognised.
+describe("redactSecretText — a value cut before its end (#4211)", () => {
+  const pw = join("Synth3tic!", "ValueQx7");
+  const url = (scheme: string, value: string): string => join(scheme, "://svc:", value);
+
+  it.each(["ftp", "https", "postgresql", "mongodb+srv", "rediss", "smb"])(
+    "hides the password of a cut %s address",
+    (scheme) => {
+      for (const after of ["", " | addr=192.0.2.7", "…", " …[clipped]", "\n2: next"])
+        expect(redactSecretText(`curl ${url(scheme, pw)}${after}`)).toBe(`curl ${url(scheme, PH)}${after}`);
+    },
+  );
+
+  it("hides it in an address glued to a flag", () => {
+    expect(redactSecretText(`curl -x${url("http", pw)}`)).toBe(`curl -x${url("http", PH)}`);
+  });
+
+  it("hides a password that starts with digits", () => {
+    expect(redactSecretText(url("ftp", "2026!Winter"))).toBe(url("ftp", PH));
+    expect(redactSecretText(url("ftp", "123456"))).toBe(url("ftp", PH));
+  });
+
+  it("gives the same text when it runs twice, and leaves a whole address to the older rule", () => {
+    const cut = redactSecretText(`curl ${url("ftp", pw)}`);
+    expect(redactSecretText(cut)).toBe(cut);
+    expect(redactSecretText(`curl ${url("ftp", pw)}@files.example.com/x`)).toBe(
+      `curl ${url("ftp", PH)}@files.example.com/x`,
+    );
+  });
+
+  it.each([
+    "GET http://srv01:4444",
+    "http://srv01:4444 next",
+    "see https://srv01:443; then",
+    "http://srv01:8080. Next",
+    "http://srv01:8080?x=1 done",
+    '"http://srv01:8080" done',
+    "http://srv01:8000-8010 open",
+    "mongodb://db1:27017,db2:27017",
+    "http://[fe80::1]:80",
+    "http://[2001:db8",
+    "file://C:\\Windows\\a.exe",
+    "docker://nginx:latest",
+    "http://$ip:$port up",
+    "http://${ip}:${port} up",
+    "http://srv01:${port} up",
+    "http://srv01:$LPORT",
+    "http://%s:%d",
+    "http://srv01:%PORT%",
+    "http://{host}:{port}",
+    "http://srv01:{0}",
+    "http://srv01:<port>",
+    "http://srv01:port",
+    "http://srv01:* allowed",
+    "http://+:80/ reserved",
+    "http://srv01: connection refused",
+    "ssh://git@srv01:repo",
+    "https://example.com 10:30",
+    '{"url":"https://example.com","name":"bob"}',
+    '{"url":"https://example.com","name":"bob"} next',
+    "https://example.com?state=a:b",
+    "https://example.com|status:ok",
+    "https://example.com,status:ok",
+    "https://example.com\\nstatus:ok",
+  ])("leaves %s as it is", (text) => {
+    expect(redactSecretText(text)).toBe(text);
+  });
+
+  const header = Buffer.from('{"alg":"HS256"}').toString("base64url");
+  const claims = Buffer.from('{"sub":"synthetic-user"}').toString("base64url");
+
+  it("hides a token cut before its signature", () => {
+    for (const token of [`${header}.${claims}`, `${header}.${claims}.`, `${header}.${claims}.q7R`])
+      for (const after of ["", " | addr=192.0.2.7", "…"])
+        expect(redactSecretText(`curl ${token}${after}`)).toBe(`curl ${PH}${after}`);
+    expect(redactSecretText(`curl ${header}.${claims.slice(0, 9)}`)).toBe(`curl ${PH}`);
+  });
+
+  it("hides a whole token as before, and leaves other dotted base64", () => {
+    expect(redactSecretText(`curl ${header}.${claims}.${body(20)} x`)).toBe(`curl ${PH} x`);
+    expect(redactSecretText(`cookie ${claims} x`)).toBe(`cookie ${claims} x`);
+  });
+
+  it("scans in linear time", () => {
+    expectLinearScan("cut addresses", (n) => redactSecretText(url("http", "a").repeat(n)), 2000);
+    expectLinearScan("one long address", (n) => redactSecretText(`${url("http", "a".repeat(n))}:`), 20_000);
+    expectLinearScan("cut tokens", (n) => redactSecretText(`${header}.${claims}`.repeat(n)), 500);
+    const begin = `1: ${"-".repeat(5)}BEGIN RSA PRIVATE KEY${"-".repeat(5)}`;
+    const block = [begin, ...Array.from({ length: 40 }, (_, i) => `${i + 2}: ${body(64)}`), ""].join("\n");
+    expectLinearScan("numbered keys", (n) => redactSecretText(block.repeat(n)), 20);
+  });
+});
