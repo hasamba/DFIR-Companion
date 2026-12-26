@@ -99,6 +99,13 @@ export function refusedTableSignIn(body: string):
   };
 }
 
+/** The addresses in the order of their first time, then by text: it must not depend on the line order. */
+export function byFirstSeen(firstSeen: ReadonlyMap<string, string>): string[] {
+  return [...firstSeen]
+    .sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]))
+    .map(([address]) => address);
+}
+
 function callersByKey(rows: readonly AuditRow[]): Map<string, KeyCallers> {
   const keys = new Map<string, { firstSeen: Map<string, string>; called: Set<string>; aboveInfo: boolean }>();
   for (const row of rows) {
@@ -116,19 +123,16 @@ function callersByKey(rows: readonly AuditRow[]): Map<string, KeyCallers> {
     key.aboveInfo ||= SEVERITY_RANK[row.severity] < SEVERITY_RANK.Info;
     keys.set(row.aggKey, key);
   }
-  // By time, then address: the text must not depend on the order of the lines.
-  const byFirstSeen = (a: [string, string], b: [string, string]): number =>
-    a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]);
   return new Map(
     [...keys].map(([key, { firstSeen, called, aboveInfo }]) => [
       key,
-      { callers: [...firstSeen].sort(byFirstSeen).map(([caller]) => caller), called, aboveInfo },
+      { callers: byFirstSeen(firstSeen), called, aboveInfo },
     ]),
   );
 }
 
 /** The most rows one key may keep, so that the split stays inside the budget. */
-function rowsPerKey(keys: Iterable<KeyCallers>): number {
+export function rowsPerKey(keys: Iterable<Pick<KeyCallers, "callers" | "aboveInfo">>): number {
   const counts = [...keys].filter((k) => k.aboveInfo).map((k) => k.callers.length);
   const made = (limit: number): number => counts.reduce((sum, n) => sum + (n <= limit ? n : 1), 0);
   let limit = CALLER_ROWS_MAX;
@@ -136,12 +140,17 @@ function rowsPerKey(keys: Iterable<KeyCallers>): number {
   return limit;
 }
 
+/** `12 different addresses (203.0.113.1, …, +7 more)`. */
+export function addressCount(addresses: readonly string[]): string {
+  const more = addresses.length - ADDRESSES_SHOWN;
+  const shown = [...addresses.slice(0, ADDRESSES_SHOWN), ...(more > 0 ? [`+${more} more`] : [])];
+  return `${addresses.length} different addresses (${shown.join(", ")})`;
+}
+
 function countedCallers({ callers, called }: KeyCallers): CountedCallers {
   const roleOf = (address: string): Role => (called.has(address) ? "destination" : "source");
-  const more = callers.length - ADDRESSES_SHOWN;
-  const shown = [...callers.slice(0, ADDRESSES_SHOWN), ...(more > 0 ? [`+${more} more`] : [])];
   return {
-    text: `${callers.length} different addresses (${shown.join(", ")})`,
+    text: addressCount(callers),
     labels: callers.slice(0, LABEL_ADDRESSES_MAX).map((address) => ({ address, role: roleOf(address) })),
   };
 }

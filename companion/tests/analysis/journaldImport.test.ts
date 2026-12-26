@@ -104,4 +104,46 @@ describe("parseJournald — journalctl -o json", () => {
     expect(r.events).toHaveLength(1);
     expect(r.events[0].count).toBe(2);
   });
+
+  // #4204
+  const entry = (ident: string, message: string, host: string, second = 0): unknown => ({
+    __REALTIME_TIMESTAMP: `${1717200000 + second}000000`,
+    PRIORITY: "6",
+    MESSAGE: message,
+    SYSLOG_IDENTIFIER: ident,
+    _HOSTNAME: host,
+  });
+
+  it.each([
+    ["web01", "db01"],
+    ["web-01", "web-02"],
+  ])("never joins the rows of two machines: %s and %s", (a, b) => {
+    const message = "new user: name=svc, UID=1001, GID=1001, home=/srv/svc, shell=/bin/bash";
+    const { events } = parseJournald(ndjson(entry("useradd", message, a), entry("useradd", message, b)));
+    expect(events.map((e) => [e.severity, e.asset]).sort()).toEqual(
+      [
+        ["High", a],
+        ["High", b],
+      ].sort(),
+    );
+  });
+
+  it("gives failed passwords from two addresses two rows, and many addresses one counted row", () => {
+    const failed = (ip: string, i: number) =>
+      entry("sshd", `Failed password for dana from ${ip} port ${41000 + i} ssh2`, "web01", i);
+    const two = parseJournald(ndjson(...["203.0.113.10", "198.51.100.20", "203.0.113.10"].map(failed)));
+    expect(two.events.map((e) => [e.labelAddresses?.[0].address, e.count ?? 1])).toEqual([
+      ["203.0.113.10", 2],
+      ["198.51.100.20", 1],
+    ]);
+    const many = parseJournald(
+      ndjson(...Array.from({ length: 60 }, (_, i) => failed(`203.0.113.${i + 1}`, i))),
+    );
+    expect(many.events).toHaveLength(1);
+    expect(many.events[0].count).toBe(60);
+    expect(many.events[0].description).toBe(
+      "journald [sshd]: Failed password for dana from 60 different addresses (203.0.113.1, 203.0.113.2, " +
+        "203.0.113.3, 203.0.113.4, 203.0.113.5, +55 more) ssh2 @ web01",
+    );
+  });
 });

@@ -196,6 +196,22 @@ describe("parseSyslog", () => {
     expect(success?.description).toMatch(/succeeded after \d+ failed attempts from 203\.0\.113\.9/);
   });
 
+  // #4204: a counted row stands for one action from one address.
+  it.each(["Failed", "Accepted"])("gives %s passwords from two addresses two rows", (result) => {
+    const line = (minute: number, ip: string, port: number) =>
+      `May 16 13:4${minute}:00 web01 sshd[90${minute}]: ${result} password for dana from ${ip} port ${port} ssh2`;
+    const lines = [
+      line(0, "203.0.113.10", 41000),
+      line(1, "203.0.113.10", 41999),
+      line(2, "198.51.100.20", 41000),
+    ];
+    const r = parseSyslog(lines.join("\n"), { assumeYear: 2026 });
+    expect(r.events.map((e) => [e.labelAddresses?.[0].address, e.count ?? 1, e.timestamp])).toEqual([
+      ["203.0.113.10", 2, "2026-05-16T13:40:00.000Z"],
+      ["198.51.100.20", 1, "2026-05-16T13:42:00.000Z"],
+    ]);
+  });
+
   it("does NOT flag an ordinary accepted login with no preceding failures", () => {
     const r = parseSyslog(ACCEPT, { assumeYear: 2024 });
     expect(r.events.every((e) => !e.mitreTechniques.includes("T1110.001"))).toBe(true);
@@ -217,6 +233,16 @@ describe("parseSyslogProgress", () => {
     expect(r).toEqual(parseSyslog(text, { assumeYear: 2024 }));
     expect(progress.at(-1)).toEqual([5, 5]);
     expect(progress.every(([done, total]) => done <= total)).toBe(true);
+  });
+
+  it("gives the sync result for sign-ins from many addresses (#4204)", async () => {
+    const text = Array.from({ length: 12 }, (_, i) =>
+      FAIL3164.replace("203.0.113.9", `203.0.113.${i + 1}`),
+    ).join("\n");
+    const r = await parseSyslogProgress(text, { assumeYear: 2024 });
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0].description).toContain("from 12 different addresses");
+    expect(r).toEqual(parseSyslog(text, { assumeYear: 2024 }));
   });
 
   it("stops parsing promptly when the analyst cancels", async () => {

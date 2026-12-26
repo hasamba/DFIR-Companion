@@ -820,7 +820,8 @@ an **attacker address** badge in the Forensic Timeline; hover over it to see the
   shows **+** when there may be more.
 
 - The address must be one the event stores: its source, its destination, or the address an Okta,
-  Defender hunting, Kubernetes audit, osquery or email event records. An event that stands for several
+  Defender hunting, Kubernetes audit, osquery or email event records, or the caller of an SSH or PAM sign-in
+  line from syslog, journald, the Azure `Syslog` table or a firewall log. An event that stands for several
   records is raised when any of them came from the address. An address that appears only in the description never counts.
   A sender's originating address from an email header can be forged, and the note says so.
 - A connection the attacker address tried to open and a firewall refused is not raised. A failed
@@ -835,7 +836,8 @@ an **attacker address** badge in the Forensic Timeline; hover over it to see the
   you have finished labelling.
 - If the grades cannot be updated, the label is still saved and the dashboard reports the error. To
   retry, choose another label and then the first one again; the next import also finishes the work.
-- Okta, Defender hunting, Kubernetes audit, osquery and email events imported by an older version do not store the address in a
+- Okta, Defender hunting, Kubernetes audit, osquery and email events, and syslog and journald sign-in lines,
+  imported by an older version do not store the address in a
   form the label can read. Import those files again to have them raised.
 
 **Trusted sources (ours / responder)** — labelling an IP, an AWS access key id (`AKIA…`/`ASIA…`)

@@ -59,6 +59,34 @@ describe("AC7: a record dropped by the floor or the cap is not marked seen (#329
   });
 });
 
+describe("the caller of an ssh line is stored on the case row (#4204)", () => {
+  const ssh = "Failed password for dana from 203.0.113.10 port 41000 ssh2";
+  const line = `<38>1 2026-03-01T10:00:00Z web01 sshd 9 - - ${ssh}`;
+  const journal = { __REALTIME_TIMESTAMP: "1772359200000000", MESSAGE: ssh, SYSLOG_IDENTIFIER: "sshd" };
+  const sentinel = {
+    TimeGenerated: "2026-03-01T10:00:00Z",
+    Computer: "web01",
+    Facility: "auth",
+    ProcessName: "sshd",
+    SyslogMessage: ssh,
+    Type: "Syslog",
+  };
+  type Pipeline = Awaited<ReturnType<typeof makePipeline>>["pipeline"];
+  const imports: Record<string, (p: Pipeline) => Promise<InvestigationState>> = {
+    syslog: (p) => p.importSyslog("c1", line, opts("s1")),
+    journald: (p) => p.importJournald("c1", JSON.stringify(journal), opts("j1")),
+    sentinel: (p) => p.importSentinelLinux("c1", JSON.stringify(sentinel), opts("l1")),
+    fortigate: (p) => p.importFirewall("c1", line, { ...opts("f1"), kind: "fortigate" }),
+  };
+  it.each(Object.entries(imports))("%s", async (_name, run) => {
+    const { pipeline } = await makePipeline();
+    const { forensicTimeline } = await run(pipeline);
+    expect(forensicTimeline.map((e) => e.canonical?.labelAddresses)).toEqual([
+      [{ address: "203.0.113.10", role: "source" }],
+    ]);
+  });
+});
+
 describe("#3361: an AWS VPC flow record the cap dropped is not marked seen", () => {
   // Two hourly groups of two records each; a cap of one event keeps only one group.
   const FILE = [awsFlowLine(5, 100), awsFlowLine(6, 100), awsFlowLine(65, 100), awsFlowLine(66, 100)].join(

@@ -322,16 +322,18 @@ export async function importSyslog(
     findings: [],
     iocs: parsed.iocs.map((c, i) => ({ id: `${opts.idPrefix}i${i + 1}`, type: c.type, value: c.value })),
     mitreTechniques: [],
-    forensicEvents: parsed.events.map((e, i) => ({
-      ...e,
-      id: `${opts.idPrefix}e${i + 1}`,
-      sources: e.sources?.length ? e.sources : [SYSLOG_SOURCE],
-      // Per PARSED LINE, carried up from syslogImport: RFC 3164 is year-less and its year came from
-      // `assumeYear` above, while RFC 5424 carries a full RFC 3339 stamp and is recorded evidence.
-      // One export mixes both framings, so marking the whole file would hand the merge's year-clamp
-      // permission to rewrite real timestamps — the #739 defect, in a second place.
-      ...(e.yearInferred ? { yearInferred: true } : {}),
-    })),
+    forensicEvents: parsed.events.map((e, i) =>
+      stampLabelAddresses({
+        ...e,
+        id: `${opts.idPrefix}e${i + 1}`,
+        sources: e.sources?.length ? e.sources : [SYSLOG_SOURCE],
+        // Per PARSED LINE, carried up from syslogImport: RFC 3164 is year-less and its year came from
+        // `assumeYear` above, while RFC 5424 carries a full RFC 3339 stamp and is recorded evidence.
+        // One export mixes both framings, so marking the whole file would hand the merge's year-clamp
+        // permission to rewrite real timestamps — the #739 defect, in a second place.
+        ...(e.yearInferred ? { yearInferred: true } : {}),
+      }),
+    ),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:
@@ -384,11 +386,13 @@ export async function importSentinelLinux(
     findings: [],
     iocs: parsed.iocs.map((c, i) => ({ id: `${opts.idPrefix}i${i + 1}`, type: c.type, value: c.value })),
     mitreTechniques: [],
-    forensicEvents: parsed.events.map((e, i) => ({
-      ...e,
-      id: `${opts.idPrefix}e${i + 1}`,
-      sources: e.sources?.length ? e.sources : [SENTINEL_SYSLOG_SOURCE],
-    })),
+    forensicEvents: parsed.events.map((e, i) =>
+      stampLabelAddresses({
+        ...e,
+        id: `${opts.idPrefix}e${i + 1}`,
+        sources: e.sources?.length ? e.sources : [SENTINEL_SYSLOG_SOURCE],
+      }),
+    ),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:
@@ -504,11 +508,13 @@ export async function importJournald(
     findings: [],
     iocs: parsed.iocs.map((c, i) => ({ id: `${opts.idPrefix}i${i + 1}`, type: c.type, value: c.value })),
     mitreTechniques: [],
-    forensicEvents: parsed.events.map((e, i) => ({
-      ...e,
-      id: `${opts.idPrefix}e${i + 1}`,
-      sources: e.sources?.length ? e.sources : ["journald"],
-    })),
+    forensicEvents: parsed.events.map((e, i) =>
+      stampLabelAddresses({
+        ...e,
+        id: `${opts.idPrefix}e${i + 1}`,
+        sources: e.sources?.length ? e.sources : ["journald"],
+      }),
+    ),
     threadsOpened: [],
     threadsClosed: [],
     timelineNote:

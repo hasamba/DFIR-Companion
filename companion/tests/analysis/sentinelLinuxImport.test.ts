@@ -200,6 +200,21 @@ describe("parseSentinelLinux — plain syslog SyslogMessage", () => {
     expect(e.timestamp).toBe("2022-05-11T18:10:21.997Z");
     expect(e.asset).toBe("host-a");
   });
+
+  it("gives failed passwords from two addresses two rows (#4204)", () => {
+    const from = (ip: string, port: number) =>
+      syslogRow(`Failed password for dana from ${ip} port ${port} ssh2`, {
+        ProcessName: "sshd",
+        Facility: "auth",
+      });
+    const r = parseSentinelLinux(
+      ndjson([from("203.0.113.10", 4100), from("198.51.100.20", 4200), from("203.0.113.10", 4300)]),
+    );
+    expect(r.events.map((e) => [e.labelAddresses?.[0].address, e.count ?? 1])).toEqual([
+      ["203.0.113.10", 2],
+      ["198.51.100.20", 1],
+    ]);
+  });
 });
 
 describe("parseSentinelLinux — VMConnection", () => {

@@ -20,7 +20,6 @@ import type { ImportDebugRecorder } from "./importDebug.js";
 import { recordMappedAggregation } from "./siemImportDebug.js";
 import {
   extractRecords,
-  aggregateEvents,
   cleanIp,
   addIoc,
   firstStr,
@@ -35,9 +34,10 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
-import type { AggregateProvenance } from "./eventAggregate.js";
+import { createEventAggregator, type AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
+import { callerFields, signInCaller, withCallerRows, type SignInRow } from "./signInCallerRows.js";
 import { journaldRecordIdentity } from "./siemRecordIdentity.js";
 
 type Row = Record<string, unknown>;
@@ -149,7 +149,7 @@ function scrapeIocs(message: string, sink: Map<string, SiemIoc>): void {
   for (const m of message.matchAll(DOMAIN_G)) addIoc(sink, "domain", m[0].toLowerCase());
 }
 
-function mapEntry(rec: Row, iocSink: Map<string, SiemIoc>): MappedEvent | null {
+function mapEntry(rec: Row, iocSink: Map<string, SiemIoc>): SignInRow | null {
   const message = oneLine(messageOf(rec));
   const ident = identifier(rec);
   const host = firstStr(rec, ["_HOSTNAME", "HOSTNAME"]);
@@ -179,21 +179,27 @@ function mapEntry(rec: Row, iocSink: Map<string, SiemIoc>): MappedEvent | null {
   if (host) description += ` @ ${host}`;
   description = description.slice(0, 600);
 
+  // Numbers change from line to line, but not the address of a sign-in's caller (#4204,
+  // signInCallerRows.ts) nor the machine: web-01 and web-02 are two machines.
+  const caller = signInCaller(ident, message);
+  const template = `${ident}|${caller?.keyText ?? message}`
+    .toLowerCase()
+    .replace(/\b\d+\b/g, "#")
+    .replace(/[0-9a-f]{2}(?::[0-9a-f]{2})+/gi, "<mac>")
+    .slice(0, 400);
+
   const procName = comm || baseName(exe) || undefined;
   return {
     timestamp: journalTime(rec),
     description,
     severity,
     mitre,
-    aggKey: `journald|${ident}|${message}`
-      .toLowerCase()
-      .replace(/\b\d+\b/g, "#")
-      .replace(/[0-9a-f]{2}(?::[0-9a-f]{2})+/gi, "<mac>")
-      .slice(0, 400),
+    aggKey: `journald|${host.toLowerCase()}|${template}`,
     sources: ["journald"],
     ...(host ? { asset: host } : {}),
     ...(exe && exe.includes("/") ? { path: exe } : {}),
     ...(procName ? { processName: procName } : {}),
+    ...callerFields(caller),
   };
 }
 
@@ -243,12 +249,17 @@ function finishJournal(
   opts: JournaldImportOptions,
   gate: { unmapped: number; duplicates: number; provenance?: AggregateProvenance },
 ): JournaldParseResult {
-  const { events, groups } = aggregateEvents(mapped, {
-    aggregate: opts.aggregate,
-    minSeverity: opts.minSeverity,
-    maxEvents: opts.maxEvents ?? maxEventsDefault(),
-    ...(gate.provenance ? { provenance: gate.provenance } : {}),
-  });
+  const agg = withCallerRows(
+    createEventAggregator({
+      aggregate: opts.aggregate,
+      minSeverity: opts.minSeverity,
+      maxEvents: opts.maxEvents ?? maxEventsDefault(),
+      ...(gate.provenance ? { provenance: gate.provenance } : {}),
+    }),
+    { aggregate: opts.aggregate },
+  );
+  for (const m of mapped) agg.add(m);
+  const { events, groups } = agg.finish();
 
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
   opts.debug?.skipped("unmapped_entry", gate.unmapped);

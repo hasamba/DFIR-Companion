@@ -19,6 +19,7 @@ import { createSiemDebugTally } from "./siemImportDebug.js";
 import { mergeRowIocs, oneLine, type MappedEvent, type SiemIoc, type SiemParseResult } from "./siemImport.js";
 import { markSshBruteForce, type SshAuthEvent } from "./sshBruteForce.js";
 import { throwIfImportAborted } from "./siemBuildProgress.js";
+import { HELD_SIGN_INS_MAX, withCallerRows } from "./signInCallerRows.js";
 import { mapSyslogLine } from "./syslogImport.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { createLineGate, stampLineRow } from "./lineRecordGate.js";
@@ -111,13 +112,17 @@ export function createFirewallAccumulator(
 ): FirewallAccumulator {
   const iocs = createRankedSink();
   const tally = createSiemDebugTally(opts.debug, opts.minSeverity);
-  const agg = tally.watch(
-    createEventAggregator({
-      aggregate: opts.aggregate,
-      minSeverity: opts.minSeverity,
-      maxEvents: opts.maxEvents ?? maxEventsDefault(),
-      ...(opts.recordLedger ? { provenance: opts.recordLedger.provenance } : {}),
-    }),
+  // Another host's ssh lines in the file follow the syslog importer's address rule (#4204).
+  const agg = withCallerRows(
+    tally.watch(
+      createEventAggregator({
+        aggregate: opts.aggregate,
+        minSeverity: opts.minSeverity,
+        maxEvents: opts.maxEvents ?? maxEventsDefault(),
+        ...(opts.recordLedger ? { provenance: opts.recordLedger.provenance } : {}),
+      }),
+    ),
+    { aggregate: opts.aggregate, heldRowsMax: HELD_SIGN_INS_MAX },
   );
   const held: HeldSuccess[] = [];
   const heldKeys: string[][] = [];

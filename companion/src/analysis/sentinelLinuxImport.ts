@@ -1,7 +1,6 @@
 import type { Severity } from "./stateTypes.js";
 import {
   extractRecords,
-  aggregateEvents,
   addIoc,
   oneLine,
   isObject,
@@ -15,10 +14,11 @@ import {
   type SiemIoc,
   type SiemParseResult,
 } from "./siemImport.js";
-import { capEvents } from "./eventAggregate.js";
+import { capEvents, createEventAggregator } from "./eventAggregate.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { parseEvtxXml } from "./evtxXmlImport.js";
 import { parseAuditdLog } from "./auditdImport.js";
+import { withCallerRows } from "./signInCallerRows.js";
 import { mapSyslogLine } from "./syslogImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { byteCounter, flowTransfer, type TransferVolume } from "./transferVolume.js";
@@ -325,11 +325,12 @@ export function parseSentinelLinux(input: string, opts: SentinelLinuxImportOptio
   }
   for (const row of b.vmRows) mapped.push(mapVmConnection(row, sink));
   const capN = opts.maxEvents ?? maxEventsDefault();
-  const agg = aggregateEvents(mapped, {
-    aggregate: opts.aggregate,
-    minSeverity: opts.minSeverity,
-    maxEvents: capN,
-  });
+  const rows = withCallerRows(
+    createEventAggregator({ aggregate: opts.aggregate, minSeverity: opts.minSeverity, maxEvents: capN }),
+    { aggregate: opts.aggregate },
+  );
+  for (const m of mapped) rows.add(m);
+  const agg = rows.finish();
 
   const host = dominantHost(b.hosts);
   // Each part was capped alone; re-cap the merged list so the result honours maxEvents (#2108).

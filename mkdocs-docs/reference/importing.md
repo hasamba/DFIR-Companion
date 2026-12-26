@@ -266,6 +266,12 @@ import adds only the records the case does not already have, and its import resu
   more)`), and shows no single source address. In a very large attack this starts at fewer addresses, so that
   the refused sign-ins do not push other rows out of the import. A case imported before this release keeps
   its joined rows: use a new case.
+- **SSH and PAM sign-in lines are kept apart by caller address** in syslog and journald imports, the Azure
+  `Syslog` table, and other hosts' lines in a firewall log. Refused and good sign-ins from two addresses are two
+  rows, each with its own count and times. Above 10 addresses, or fewer in a very large attack, one row says how
+  many and lists the first five (`from 60 different addresses (…, +55 more)`). Good sign-ins are counted apart
+  from refused ones, so an attack does not hide them. journald rows are also kept apart by machine. A case
+  imported before this release keeps its joined rows: use a new case.
 - **Watched Linux connections are kept apart by address.** One program that connects to two addresses is two
   rows. Above 10 addresses, one row says how many (`3000 different addresses (…)`), so a scan does not fill
   the import. A failed sign-in in an `aureport` table is **Medium** (T1110), like the same sign-in in the raw
