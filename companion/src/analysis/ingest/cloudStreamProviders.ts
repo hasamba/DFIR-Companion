@@ -57,6 +57,7 @@ import {
   parseAppGateway,
   AGW_ACCESS_SOURCE,
   AGW_TRANSFERS,
+  noteAgwTransfers,
 } from "../appGatewayImport.js";
 import { createSecretRows, type SecretRows } from "../secretRowVariants.js";
 import { createAttackRows, type AttackRows } from "../webAttackVariants.js";
@@ -496,7 +497,7 @@ const appGateway: StreamProvider = {
       secretRows: pre.agwSecretRows,
       attackRows: pre.agwAttackRows,
     });
-    for (const row of r.mapped ?? []) pre.webTransfers?.note(row);
+    if (pre.webTransfers) noteAgwTransfers(pre.webTransfers, r.mapped ?? [], r.rowRequests ?? []);
     return { ...asMapping(r), signInObservations: [] };
   },
   facts: (rec) => agwRowFacts(rec),

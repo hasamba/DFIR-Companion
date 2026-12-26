@@ -1138,6 +1138,12 @@ server rules. What is special to IIS:
 - **Behind a gateway or load balancer**, the address in the log is the gateway's. If the log has an
   `X-Forwarded-For` column, the row shows it and different clients stay on different rows. The client can
   write that header itself, so it is never used as the source address and never becomes an indicator.
+- **Behind an Azure Application Gateway, log the request ID** to get one file-transfer row for a request
+  that both logs hold. The gateway sends its ID in the `x-appgw-trace-id` header. In IIS, add a custom
+  logging field with the source type *Request Header* and the source name `x-appgw-trace-id`. The name of
+  the field is free: if it is not the name of the header, the one custom column that holds such an ID is
+  used, and if two columns fit, none is. Import the two logs in either order. An ID that two requests in
+  one log carry is not used.
 - **The server name** comes from the log when it has the `s-computername` column, which is the short name.
   If you declare the same server by its full name for the import, the full name is used.
 - **Repeated requests are one row with a count**, so many uploads to one page read as one row. The size

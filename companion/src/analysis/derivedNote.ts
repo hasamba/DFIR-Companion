@@ -51,6 +51,7 @@ export const DERIVED_NOTE_GRADELESS: readonly string[] = [
   "Azure command",
   "Azure role grant",
   "named location",
+  "also in the gateway log",
 ];
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

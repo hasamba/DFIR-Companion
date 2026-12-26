@@ -4,7 +4,7 @@ import type { ForensicEvent, InvestigationState, IOC } from "./stateTypes.js";
 import type { MergePlacedRow, MergeSnapshot, MergeStoredRow } from "./caseSqliteWorkerMerge.js";
 import { storedForm, type StateStore } from "./stateStore.js";
 import { relayRaises } from "./attackerAddressRaise.js";
-import { correlateEventsTracked } from "./correlate.js";
+import { correlateWithTransfers } from "./webTransferFold.js";
 import { clampToYear, dominantYear, yearOf } from "./timeYearClamp.js";
 import {
   assembleMerge,
@@ -107,7 +107,9 @@ import {
 // 15: a device-form path and a drive-letter path of one file join (#4248). A case saved under 14 can hold
 //    two such rows with "nothing left to fold" recorded, so they would stay two.
 // 16: two typed process starts with different process IDs are never one row (#4269).
-export const MERGE_INDEX_VERSION = 16;
+// 17: file-transfer rows with request IDs are LOAD rows (#4172), so a stored one is held when the other
+//    log arrives.
+export const MERGE_INDEX_VERSION = 17;
 
 export type IncrementalResult =
   { ok: true; state: InvestigationState; read: number; written: number } | { ok: false; reason: string };
@@ -436,14 +438,19 @@ async function correlateHeld(
   if (storedIds.some((id) => counts[id] !== 1)) return "an event id is stored more than once";
 
   await yieldIfDue(clock);
-  const { events: folded, absorbedInto } = correlateEventsTracked(
+  const {
+    events: folded,
+    absorbedInto,
+    correlated,
+  } = correlateWithTransfers(
     input.map((h) => h.event),
     distinctBareHosts?.size ? { distinctBareHosts } : {},
   );
   await yieldIfDue(clock);
   const preOf = new Map(input.map((h) => [h.event.id, h.pre]));
   const firstPre = new Map<string, number>();
-  for (const [from, to] of absorbedInto) {
+  // Only correlation moves a row to its earliest member's place; a gateway row keeps its own (#4172).
+  for (const [from, to] of correlated) {
     firstPre.set(to, Math.min(firstPre.get(to) ?? Infinity, preOf.get(from) ?? Infinity));
   }
   const outputs = folded

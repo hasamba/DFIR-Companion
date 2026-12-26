@@ -24,7 +24,8 @@
 // (AGWPerformanceLogs, another resource's diagnostics) are counted and not read.
 
 import type { Severity } from "./stateTypes.js";
-import { createWebFileTransfers, transferEvents } from "./webFileTransfers.js";
+import { createWebFileTransfers, transferEvents, type WebFileTransfers } from "./webFileTransfers.js";
+import { agwRequestRef, type WebRequestRef } from "./webRequestRef.js";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import {
   addIoc,
@@ -130,6 +131,8 @@ export interface AppGatewayParseResult {
   unrecognized: number;
   mapped?: MappedEvent[];
   rowRecords?: number[];
+  /** Per mapped row, the request it is in the log of the server behind the gateway (#4172). */
+  rowRequests?: (WebRequestRef | undefined)[];
   /** Rows a Sigma rule matched (#3719); present only when the import was graded. */
   sigmaRowsMatched?: number;
 }
@@ -265,7 +268,23 @@ function countRecord(
 }
 
 /** Web file transfers (webFileTransfers.ts), for a whole file and for a streamed one. */
-export const AGW_TRANSFERS = { source: AGW_ACCESS_SOURCE, importer: "azure-app-gateway" } as const;
+export const AGW_TRANSFERS = {
+  source: AGW_ACCESS_SOURCE,
+  importer: "azure-app-gateway",
+  joinSide: "gateway",
+} as const;
+
+/** Hand the mapped rows of one read, or of one batch of it, to the file-transfer check. */
+export function noteAgwTransfers(
+  transfers: WebFileTransfers,
+  mapped: readonly MappedEvent[],
+  requests: readonly (WebRequestRef | undefined)[],
+): void {
+  mapped.forEach((row, i) => {
+    transfers.seeId(requests[i]);
+    transfers.note(row, undefined, requests[i]);
+  });
+}
 
 /** Parse an App Gateway export (or the records the ingest layer pre-read). */
 export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}): AppGatewayParseResult {
@@ -280,6 +299,7 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
   const sink = new Map<string, SiemIoc>();
   const mapped: MappedEvent[] = [];
   const rowRecords: number[] = [];
+  const rowRequests: (WebRequestRef | undefined)[] = [];
   const counts = {
     accessRecords: 0,
     wafRecords: 0,
@@ -308,6 +328,7 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
     for (const r of gateRows(gate, i, [row])) {
       mapped.push(r);
       rowRecords.push(i);
+      rowRequests.push(kind === "access" ? agwRequestRef(f) : undefined);
       fold.add(r, r.aggKey);
       if (sigmaMatchRecordOf(r)?.length) sigmaRows++;
     }
@@ -327,10 +348,10 @@ export function parseAppGateway(text: string, opts: AppGatewayImportOptions = {}
   };
   const format = mapped.length ? "azure-app-gateway" : "empty";
   if (opts.rowsOnly)
-    return { ...common, events: [], kept: 0, dropped: 0, groups: 0, format, mapped, rowRecords };
+    return { ...common, events: [], kept: 0, dropped: 0, groups: 0, format, mapped, rowRecords, rowRequests };
   if (!mapped.length) return { ...common, events: [], kept: 0, dropped: total, groups: 0, format };
   const transfers = createWebFileTransfers(AGW_TRANSFERS);
-  for (const row of mapped) transfers.note(row);
+  noteAgwTransfers(transfers, mapped, rowRequests);
   const aggregated = aggregateEvents(mapped, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,

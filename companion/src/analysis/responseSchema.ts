@@ -705,18 +705,19 @@ export function stripAiExtractedFrom(delta: AnalysisDelta): AnalysisDelta {
 
 type ModelCanonical = {
   exporterFlow?: unknown;
+  webTransferJoin?: unknown;
   producer?: { ruleVersions?: string[]; sigmaMatches?: unknown };
 };
 
 // #3235: nfdump's exporter-flow block carries a byte counter the Data leaving rollup reads, and (#3613)
 // the `sigma:` token and matched-rule record are what KEV matching trusts as a deterministic match. A
-// model may assert neither through the envelope: only the import overlay and the re-grade write them.
+// model may assert neither, nor request IDs that could fold an evidence row away (#4172): importers do.
 function withoutModelCounters<T extends { canonical?: ModelCanonical }>(e: T): T {
   const p = e.canonical?.producer;
   const claimsSigma =
     !!p && (p.sigmaMatches !== undefined || !!p.ruleVersions?.some((v) => v.startsWith("sigma:")));
-  if (!e.canonical || (!e.canonical.exporterFlow && !claimsSigma)) return e;
-  const { exporterFlow: _dropped, ...canonical } = e.canonical;
+  if (!e.canonical || (!e.canonical.exporterFlow && !e.canonical.webTransferJoin && !claimsSigma)) return e;
+  const { exporterFlow: _dropped, webTransferJoin: _ids, ...canonical } = e.canonical;
   const producer = canonical.producer;
   if (!producer) return { ...e, canonical };
   const { sigmaMatches: _record, ruleVersions, ...rest } = producer;

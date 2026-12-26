@@ -506,6 +506,7 @@ and the floor, as in one upload. A flow already in the forensic timeline is rais
 Threat rows imported before #3724 carry no `azureThreatIntel` block and are not joined.
 `forensicBoundary.test.ts` enforces the bounds.
 The App Gateway access ↔ WAF join across uploads (#3718) uses the same two orders (`agwJoinSeed.ts`, `agwJoinMerge.ts`) and **no** super-timeline read: a WAF match on an Info request is only counted in the import note.
+The gateway ↔ web server fold of file-transfer rows (#4172, `webTransferFold.ts`) runs right after correlation and reads the forensic timeline only.
 
 ### One more automatic read: the Athar-matched IP promotion (#3169)
 

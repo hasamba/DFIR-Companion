@@ -22,6 +22,14 @@ import { createCanonicalEvent } from "./canonicalEvent.js";
 import { breakHashRuns, showToken } from "./recordIdentity.js";
 import type { MappedEvent, SiemEvent } from "./siemImport.js";
 import type { Severity } from "./stateTypes.js";
+import type { WebTransferJoinBlock } from "./canonicalWebTransferJoin.js";
+import type { WebRequestRef } from "./webRequestRef.js";
+import {
+  createRequestIds,
+  requestsByKept,
+  webTransferJoinBlock,
+  type HeldRequest,
+} from "./webTransferRequests.js";
 
 export const TRANSFER_FILES = 10;
 export const TRANSFER_WINDOW_MS = 10 * 60_000;
@@ -63,6 +71,7 @@ const METHODS: ReadonlySet<string> = new Set(["GET", "POST", "PUT"]);
 
 interface Transfer {
   time: number;
+  seq: number; // its place in the log
   file: string;
   key: string;
   record: { source: string; locator: string };
@@ -79,6 +88,8 @@ interface Repeats {
   first: Transfer;
   last: Transfer;
   largest: Transfer;
+  /** Requests past the number one import holds: counted here, never listed (#4172). */
+  uncounted?: number;
 }
 
 interface Page {
@@ -88,6 +99,8 @@ interface Page {
   host: string;
   asset: string;
   files: Map<string, Repeats>;
+  /** Every request, for the join with the other log (#4172); none when the import has no side in it. */
+  requests: HeldRequest[];
 }
 
 /** Requests to one page by one method and client, in time order. */
@@ -95,17 +108,22 @@ interface Run {
   key: string;
   page: Page;
   members: Transfer[];
+  join?: WebTransferJoinBlock;
 }
 
 export interface WebFileTransfersMeta {
   source?: string; // stamped on the row's `sources`; unset, the import names its own
   importer: string; // canonical.producer.importer
   heldMax?: number;
+  /** Which log of a gateway and the server behind it this is (#4172); unset, no row takes part. */
+  joinSide?: WebTransferJoinBlock["side"];
 }
 
 export interface WebFileTransfers {
   /** `size`: the answer's size, when the row's own `web.responseBodyLen` does not hold it. */
-  note(row: MappedEvent, size?: AnswerSize): void;
+  note(row: MappedEvent, size?: AnswerSize, request?: WebRequestRef): void;
+  /** Every request of the log, once, whether or not `note` gets it: an ID two of them carry is not used. */
+  seeId(request: WebRequestRef | undefined): void;
   /** The summary rows, earliest first, then the follow-ups and notes; at most TRANSFER_EVENTS_MAX. */
   rows(): MappedEvent[];
 }
@@ -252,7 +270,11 @@ function leadOf(p: Page, members: readonly Transfer[], files: number, followUp: 
 }
 
 /** One session's row, or, with the request that opened the page's first session, a follow-up's. */
-function transferRow({ page: p, members }: Run, meta: WebFileTransfersMeta, opened?: Transfer): MappedEvent {
+function transferRow(
+  { page: p, members, join }: Run,
+  meta: WebFileTransfersMeta,
+  opened?: Transfer,
+): MappedEvent {
   const files = distinctFiles(members);
   const start = iso(members[0].time);
   const kind = opened ? "web-file-transfer-followup" : "web-file-transfer";
@@ -270,25 +292,28 @@ function transferRow({ page: p, members }: Run, meta: WebFileTransfersMeta, open
     ...(p.asset ? { asset: p.asset } : {}),
     aggKey: boundedAggKey(`${kind}|${p.method}|${p.client}|${start}|${p.asset}|${p.host}|${p.page}`),
     ...(meta.source ? { sources: [meta.source] } : {}),
-    canonical: createCanonicalEvent({
-      event: { category: "network", type: kind, outcome: "pattern" },
-      ...(p.client ? { network: { source: { address: p.client, provenance: "edge-observed" } } } : {}),
-      time: { observed: start, normalized: start },
-      evidence: {
-        // A follow-up also points to the burst it rests on. With its own request alone it would carry
-        // the same record as that request's row, and the Sigma re-grade pairs rows by record.
-        rawRecords: [
-          ...files.slice(0, LOCATORS_MAX - (opened ? 1 : 0)).map((f) => f.record),
-          ...(opened ? [opened.record] : []),
-        ],
-      },
-      producer: {
-        importer: meta.importer,
-        parserVersion: "1",
-        mappingVersion: `${kind}-v1`,
-        ruleVersions: [`${kind}-v1`],
-      },
-    }),
+    canonical: {
+      ...createCanonicalEvent({
+        event: { category: "network", type: kind, outcome: "pattern" },
+        ...(p.client ? { network: { source: { address: p.client, provenance: "edge-observed" } } } : {}),
+        time: { observed: start, normalized: start },
+        evidence: {
+          // A follow-up also points to the burst it rests on. With its own request alone it would carry
+          // the same record as that request's row, and the Sigma re-grade pairs rows by record.
+          rawRecords: [
+            ...files.slice(0, LOCATORS_MAX - (opened ? 1 : 0)).map((f) => f.record),
+            ...(opened ? [opened.record] : []),
+          ],
+        },
+        producer: {
+          importer: meta.importer,
+          parserVersion: "1",
+          mappingVersion: `${kind}-v1`,
+          ruleVersions: [`${kind}-v1`],
+        },
+      }),
+      ...(join ? { webTransferJoin: join } : {}),
+    },
   };
 }
 
@@ -328,7 +353,8 @@ function followUpsLeft(p: Page, left: number, source?: string): MappedEvent {
 function followUpRows(
   reported: readonly Run[],
   rest: readonly Run[],
-  meta: WebFileTransfersMeta,
+  source: string | undefined,
+  rowOf: (run: Run, opened?: Transfer) => MappedEvent,
 ): MappedEvent[] {
   const opened = new Map<string, Transfer>();
   for (const { page, members } of reported) {
@@ -350,8 +376,8 @@ function followUpRows(
     return [
       ...inOrder(runs)
         .slice(0, TRANSFER_FOLLOWUPS_MAX)
-        .map((run) => transferRow(run, meta, opened.get(id))),
-      ...(left > 0 ? [followUpsLeft(runs[0].page, left, meta.source)] : []),
+        .map((run) => rowOf(run, opened.get(id))),
+      ...(left > 0 ? [followUpsLeft(runs[0].page, left, source)] : []),
     ];
   });
 }
@@ -361,9 +387,32 @@ export function createWebFileTransfers(meta: WebFileTransfersMeta): WebFileTrans
   const heldMax = meta.heldMax ?? TRANSFER_HELD_MAX;
   let held = 0;
   let unchecked = 0;
+  const ids = createRequestIds();
+  let seq = 0;
+  let requestsHeld = 0;
+  let whole = true;
+  /** The run with its join block: every request that belongs to one of its members. */
+  const joined = (run: Run, owned: ReadonlyMap<Transfer, HeldRequest[]> | undefined): Run => {
+    if (!meta.joinSide || !owned) return run;
+    const members = new Set(run.members);
+    const uncounted = whole
+      ? 0
+      : [...run.page.files.values()].reduce((n, r) => n + (members.has(r.first) ? (r.uncounted ?? 0) : 0), 0);
+    const join = webTransferJoinBlock({
+      side: meta.joinSide,
+      method: run.page.method,
+      requests: run.members.flatMap((m) => owned.get(m) ?? []),
+      uncounted,
+      whole,
+      ids,
+    });
+    return join ? { ...run, join } : run;
+  };
   return {
-    note(row, size) {
+    seeId: (request) => ids.see(request),
+    note(row, size, request) {
       const web = row.canonical?.web;
+      seq += 1;
       const status = web?.statusCode ?? 0;
       if (!web?.target?.includes("?") || status < 200 || status > 299) return;
       const method = web.method.toUpperCase();
@@ -376,18 +425,29 @@ export function createWebFileTransfers(meta: WebFileTransfersMeta): WebFileTrans
       const host = web.host ?? "";
       const asset = row.asset ?? "";
       const pageKey = JSON.stringify([method, client, host.toLowerCase(), asset.toLowerCase(), page]);
-      const p = pages.get(pageKey) ?? { method, page, client, host, asset, files: new Map() };
+      const p: Page = pages.get(pageKey) ?? {
+        method,
+        page,
+        client,
+        host,
+        asset,
+        files: new Map(),
+        requests: [],
+      };
       const raw = row.canonical?.evidence.rawRecords[0];
       const record = { source: raw?.source ?? meta.importer, locator: raw?.locator ?? "" };
       const answer = size ?? (web.responseBodyLen !== undefined ? { bytes: web.responseBodyLen } : undefined);
       let full = false;
+      const taken: Array<{ slot: string; key: string }> = [];
       for (const file of files) {
         const key = isWindowsPath(file) ? file.toLowerCase().replace(/\//g, "\\") : file;
         const slot = `${Math.floor(time / REPEAT_MS)}|${key}`;
         const same = p.files.get(slot);
-        const now: Transfer = { time, file, key, record, ...(answer ? { size: answer } : {}) };
+        const now: Transfer = { time, seq, file, key, record, ...(answer ? { size: answer } : {}) };
+        if (same || held < heldMax) taken.push({ slot, key });
         if (same) {
           p.files.set(slot, {
+            ...same,
             first: time < same.first.time ? now : same.first,
             last: time > same.last.time ? now : same.last,
             largest: larger(same.largest, now),
@@ -400,6 +460,18 @@ export function createWebFileTransfers(meta: WebFileTransfersMeta): WebFileTrans
         }
       }
       if (full) unchecked += 1;
+      const [one] = taken;
+      if (meta.joinSide && one) {
+        if (requestsHeld < heldMax) {
+          requestsHeld += 1;
+          const files = [...new Set(taken.map((t) => t.key))];
+          p.requests.push({ time, seq, files, ...(request ? { ref: request } : {}) });
+        } else {
+          whole = false;
+          const slot = p.files.get(one.slot)!;
+          p.files.set(one.slot, { ...slot, uncounted: (slot.uncounted ?? 0) + 1 });
+        }
+      }
       if (p.files.size) pages.set(pageKey, p);
     },
     rows() {
@@ -407,8 +479,11 @@ export function createWebFileTransfers(meta: WebFileTransfersMeta): WebFileTrans
         const sorted = [...page.files.values()]
           .flatMap((r) => [...new Set([r.first, r.largest, r.last])])
           .sort((a, b) => a.time - b.time || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-        return { key, page, ...sessions(sorted) };
+        return { key, page, ...sessions(sorted), owned: requestsByKept(page.requests, sorted) };
       });
+      const ownedBy = new Map(read.map(({ page, owned }) => [page, owned]));
+      const rowOf = (run: Run, opened?: Transfer): MappedEvent =>
+        transferRow(joined(run, ownedBy.get(run.page)), meta, opened);
       const found = inOrder(
         read.flatMap(({ key, page, found: runs }) => runs.map((members) => ({ key, page, members }))),
       );
@@ -416,8 +491,8 @@ export function createWebFileTransfers(meta: WebFileTransfersMeta): WebFileTrans
       const rest = read.map(({ key, page, rest: members }) => ({ key, page, members }));
       const more = found.length - TRANSFER_ROWS_MAX;
       return [
-        ...reported.map((run) => transferRow(run, meta)),
-        ...followUpRows(reported, rest, meta),
+        ...reported.map((run) => rowOf(run)),
+        ...followUpRows(reported, rest, meta.source, rowOf),
         ...(more > 0
           ? [
               noteRow(

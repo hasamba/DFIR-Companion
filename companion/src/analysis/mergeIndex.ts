@@ -134,6 +134,8 @@ const INERT_NOTES = new Set([
   "look-alike account", // lookalikeCaseAccount: written by the import settle, no chain pass reads it
   "metadata credential access", // cloudMetadataAccess: per-row passes, the note is never stripped or re-read (#2539)
   "AI reading", // aiPartnerNote (#4077): re-judged only when the note it names changes, which the flags above cover
+  "also in the web server log", // webTransferFold (#4172): rewritten after the chain, from LOAD rows
+  "also in the gateway log", // webTransferFold (#4172): likewise
   "also matched rule", // matchedRuleNote (#4196): written when rows join, no chain pass reads or strips it
 ]);
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -229,6 +231,8 @@ export function mergeLoadAlways(e: ForensicEvent): boolean {
   // The new-credential joins (#4008, entraAppCredentialRead.ts): every part, whichever log arrives second.
   if (e.canonical?.entraCredentialAdd || e.canonical?.entraAppSignIn || e.canonical?.entraAppRead)
     return true;
+  // The gateway log ↔ web server log fold (#4172): every file-transfer row with request IDs, both sides.
+  if (e.canonical?.webTransferJoin) return true;
   // The JNDI join (#3273): a stored JVM lookup and a shell child a later import adds — before the
   // asset test, since two rows with no host still pair on the empty host key.
   if (isJndiInput(e)) return true;
