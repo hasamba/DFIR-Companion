@@ -40,6 +40,7 @@ function pick(rec: Row, keys: string[]): string {
 export function azureSighting(rec: Row): AzureCallSighting {
   const correlationId = pick(rec, AZURE_CORRELATION_ID_KEYS);
   const operationId = pick(rec, AZURE_OPERATION_ID_KEYS);
+  const status = pick(rec, AZURE_STATUS_KEYS);
   return {
     caller: pick(rec, CALLER_KEYS),
     ip: cleanIp(pick(rec, AZURE_IP_KEYS)),
@@ -49,7 +50,8 @@ export function azureSighting(rec: Row): AzureCallSighting {
     operationId,
     op: pick(rec, AZURE_OP_KEYS),
     resource: pick(rec, AZURE_RESOURCE_KEYS),
-    failed: /fail/i.test(pick(rec, AZURE_STATUS_KEYS)),
+    failed: /fail/i.test(status),
+    succeeded: /^succe(?:ss|eded)$/i.test(status),
   };
 }
 

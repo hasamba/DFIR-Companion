@@ -3974,6 +3974,11 @@ address or failed, and when the completion itself failed. Repeated routine insta
 together: one row for the starts and one row for the completions. A failed completion is never
 replaced by a start row in the AI prompt.
 
+A call that failed never makes its address usual, so an extension write that follows a failed attempt
+from a new address is Medium. A call that failed and then succeeded still counts, and so does a call
+with no result in the file. Rows already imported keep their grade. To correct them, undo that import
+and import the file again, or use a new case.
+
 **Azure Key Vault: secret reads and refused calls.** A Key Vault record says *Success* even when
 the service refused the call; only its HTTP result shows the refusal. The row reads that result. A
 403 says *read attempt refused (403)* with the first line of the service's own reason, and another

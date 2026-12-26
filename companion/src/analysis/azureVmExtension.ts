@@ -10,6 +10,12 @@
 // of this upload" is the history available at import time: a case-wide history is not kept (user
 // decision, 2026-12-17). A call's own lifecycle records (same correlation id) never count as history.
 //
+// A call that failed never makes its address usual (#4173): an attacker with a stolen account often
+// fails on one operation before another succeeds. The address is usually on the call's Started record
+// and the failure on a later one, so the call is judged as a whole: same call id, operation, resource
+// and caller. A call with no result in the upload counts, and so does one that failed and then
+// succeeded. The caller's first address is still its first over every call, failed ones included.
+//
 // A completion record has no caller address (#4014). It takes the grade of its own call's start: a
 // record of this upload with an address and the same correlation id, operation, full resource id and
 // caller, 0 to COMPLETION_WINDOW_MS earlier. The correlation id alone is not enough — one template
@@ -18,7 +24,8 @@
 // Medium.
 
 import { addressNetwork, isFirstPartySecurityCaller } from "./azureCallerNetwork.js";
-import { createSourceHistory, type SourceSighting } from "./azureSourceHistory.js";
+import { createSourceHistory, type SourceHistory, type SourceSighting } from "./azureSourceHistory.js";
+import { keyDigest } from "./recordIdentity.js";
 
 /** The operation, on a VM or a scale set. Matched against the lowercased operation name. */
 export const AZURE_VM_EXTENSION_WRITE_RE = /virtualmachine(?:scaleset)?s\/extensions\/write$/i;
@@ -48,6 +55,8 @@ export interface AzureCallSighting {
   operationId?: string;
   /** The record states a failure. */
   failed?: boolean;
+  /** The record states a success. */
+  succeeded?: boolean;
 }
 
 const EXT_MARK = "extension-write";
@@ -115,17 +124,68 @@ function createStartIndex() {
   };
 }
 
-export function callerHistory(sightings: Iterable<AzureCallSighting> = []): CallerHistory {
+/** One call whose outcome may still be on a record not read yet. */
+interface OpenCall {
+  /** Its earliest dated use of each source. */
+  from: readonly SourceSighting[];
+  failed: boolean;
+  succeeded: boolean;
+}
+
+function withSource(from: readonly SourceSighting[], s: SourceSighting): readonly SourceSighting[] {
+  const time = Date.parse(s.time);
+  if (!s.source || !Number.isFinite(time)) return from;
+  if (from.some((x) => x.source === s.source && Date.parse(x.time) <= time)) return from;
+  return [...from.filter((x) => x.source !== s.source), s];
+}
+
+/**
+ * The calls that may make an address usual: all but those that failed and never succeeded (#4173).
+ * A file may be newest first, so a call waits until the first question, when the whole upload is read.
+ */
+function createUsualCalls(): { add(s: AzureCallSighting): void; settled(): SourceHistory } {
   const history = createSourceHistory();
+  const open = new Map<string, OpenCall>();
+  return {
+    add(s) {
+      if (!s.caller.trim()) return;
+      if (!s.callId) {
+        if (!s.failed) history.add(toSighting(s));
+        return;
+      }
+      // A digest, not the text: a large upload keeps one key per call.
+      const key = keyDigest([s.callId, s.op, s.resource, s.caller].join("\u0000").toLowerCase());
+      const call = open.get(key);
+      open.set(key, {
+        from: withSource(call?.from ?? [], toSighting(s)),
+        failed: !!call?.failed || !!s.failed,
+        succeeded: !!call?.succeeded || !!s.succeeded,
+      });
+    },
+    settled() {
+      for (const call of open.values()) {
+        if (call.succeeded || !call.failed) call.from.forEach(history.add);
+      }
+      open.clear();
+      return history;
+    },
+  };
+}
+
+export function callerHistory(sightings: Iterable<AzureCallSighting> = []): CallerHistory {
+  const seen = createSourceHistory(); // every call, failed ones too
+  const usual = createUsualCalls();
   const index = createStartIndex();
   const out: CallerHistory = {
     add: (s) => {
-      history.add(toSighting(s));
+      seen.add(toSighting(s));
+      usual.add(s);
       index.add(s);
     },
     startsOf: (s) => index.startsOf(s),
-    familiar: (s) => history.familiar(toSighting(s)),
-    seenBefore: (s) => history.seenBefore(toSighting(s)),
+    // Both: dropping a failed first call must not make the next address the caller's first one.
+    familiar: (s) => seen.familiar(toSighting(s)) && usual.settled().familiar(toSighting(s)),
+    seenBefore: (s) => seen.seenBefore(toSighting(s)),
   };
   for (const s of sightings) out.add(s);
   return out;
@@ -149,7 +209,7 @@ const verdict = (newSource: boolean, words: string, from = ""): ExtensionSource 
 
 function noveltyWords(ip: string, seenBefore: boolean): string {
   return seenBefore
-    ? ` — ${ip} is not this caller's usual address in this upload (first extension write from it)`
+    ? ` — ${ip} is not this caller's usual address in this upload (no earlier extension write from it succeeded)`
     : ` — first time this caller is seen from ${ip} in this upload`;
 }
 
