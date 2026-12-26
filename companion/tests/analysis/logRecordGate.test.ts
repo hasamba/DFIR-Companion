@@ -147,6 +147,20 @@ describe("syslog sign-ins kept apart by address (#4204)", () => {
     expect(more.events.map((e) => e.labelAddresses)).toEqual([[{ address: "203.0.113.30", role: "source" }]]);
   });
 
+  it("an overlap adds only its new account (#4223)", async () => {
+    const by = (account: string, minute: number) =>
+      syslogFail(10, minute, 0, "203.0.113.10").replace("alice", account);
+    const file = [by("ops1", 0), by("ops2", 1)];
+    const a = fakeLedger();
+    expect((await parseSyslogProgress(file.join("\n"), { recordLedger: a.ledger })).events).toHaveLength(2);
+    const parseAgain = (lines: string[]) =>
+      parseSyslogProgress(lines.join("\n"), { recordLedger: fakeLedger(a.keys()).ledger });
+    expect((await parseAgain(file)).events).toEqual([]);
+    const { events } = await parseAgain([...file, by("ops3", 2)]);
+    expect(events).toHaveLength(1);
+    expect(events[0].description).toContain("ops3");
+  });
+
   it("a conflicting record stays a row of its own", async () => {
     let n = 0;
     const { ledger } = fakeLedger(new Set(), () => (n++ === 0 ? "conflict" : "new"));

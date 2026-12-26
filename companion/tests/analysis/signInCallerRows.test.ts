@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { createEventAggregator } from "../../src/analysis/eventAggregate.js";
 import type { SiemIoc } from "../../src/analysis/siemImport.js";
-import { signInCaller, withCallerRows } from "../../src/analysis/signInCallerRows.js";
+import { withCallerRows } from "../../src/analysis/signInCallerRows.js";
+import { signInNames } from "../../src/analysis/signInNames.js";
 import { mapSyslogLine } from "../../src/analysis/syslogImport.js";
 
 const range = <T>(n: number, of: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => of(i));
@@ -19,7 +20,7 @@ function rowsOf(lines: readonly string[], heldRowsMax?: number, maxEvents?: numb
   return agg.finish().events;
 }
 
-describe("signInCaller", () => {
+describe("signInNames: the address", () => {
   const A = "203.0.113.10";
   it.each([
     ["sshd", `Failed password for invalid user admin from ${A} port 41022 ssh2`, A],
@@ -43,7 +44,7 @@ describe("signInCaller", () => {
       A,
     ],
   ])("%s: %s", (app, message, expected) => {
-    expect(signInCaller(app, message)?.address).toBe(expected);
+    expect(signInNames(app, message)?.address).toBe(expected);
   });
 
   it("does not take an address that the caller wrote", () => {
@@ -53,15 +54,15 @@ describe("signInCaller", () => {
       `Received disconnect from ${A} port 41022:11: login failed from 10.0.0.1 port 1`,
       `pam_sss(sshd:auth): authentication failure; tty=ssh ruser= rhost=${A} user=x rhost=10.0.0.1 port 1`,
     ])
-      expect(signInCaller("sshd", message)?.address, message).toBe(A);
+      expect(signInNames("sshd", message)?.address, message).toBe(A);
   });
 
   it("gives no caller for a line that is not a sign-in, or has no usable address", () => {
-    expect(signInCaller("kernel", `[UFW BLOCK] IN=eth0 SRC=${A} DST=192.0.2.1 SPT=4`)).toBeNull();
-    expect(signInCaller("sshd", `Connection closed by ${A} port 41022 [preauth]`)).toBeNull();
-    expect(signInCaller("sshd", "Failed password for dana from 127.0.0.1 port 41022 ssh2")).toBeNull();
-    expect(signInCaller("sshd", "Failed password for dana from UNKNOWN port 65535 ssh2")).toBeNull();
-    expect(signInCaller("backup", `copy failed: ${A} port 22`)).toBeNull();
+    expect(signInNames("kernel", `[UFW BLOCK] IN=eth0 SRC=${A} DST=192.0.2.1 SPT=4`)).toBeNull();
+    expect(signInNames("sshd", `Connection closed by ${A} port 41022 [preauth]`)).toBeNull();
+    expect(signInNames("sshd", "Failed password for dana from 127.0.0.1 port 41022 ssh2")?.address).toBe("");
+    expect(signInNames("sshd", "Failed password for dana from UNKNOWN port 65535 ssh2")?.address).toBe("");
+    expect(signInNames("backup", `copy failed: ${A} port 22`)).toBeNull();
   });
 });
 
@@ -146,5 +147,144 @@ describe("withCallerRows", () => {
     expect(rows[0].labelAddresses).toBeUndefined();
     const plain = createEventAggregator({ aggregate: false });
     expect(withCallerRows(plain, { aggregate: false })).toBe(plain);
+  });
+});
+
+describe("withCallerRows: accounts and host names (#4223)", () => {
+  const invalid = (account: string, from: string, second = 0) =>
+    signIn(`invalid user ${account}`, from, second);
+  const pam = (rhost: string, account: string, second = 0, ruser = "", app = "sshd") =>
+    `<86>1 ${at(second)} web01 ${app} 9 - - pam_unix(${app}:auth): authentication failure; logname= uid=0 euid=0 ` +
+    `tty=x ruser=${ruser} rhost=${rhost}  user=${account}`;
+  const letters = (i: number): string => String.fromCharCode(97 + i);
+
+  it.each([
+    ["failed", (a: string) => signIn(a, address(0))],
+    ["accepted", (a: string) => signIn(a, address(0), 0, "Accepted")],
+    ["from loopback", (a: string) => signIn(a, "127.0.0.1")],
+    ["PAM", (a: string) => pam(address(0), a)],
+    ["host names", (a: string) => pam(`${a}.example.net`, "dana")],
+  ])("gives two names that differ in a number two rows: %s", (_name, line) => {
+    const rows = rowsOf([line("ops1"), line("ops2"), line("OPS1")]);
+    expect(rows.map((r) => r.count ?? 1)).toEqual([2, 1]);
+    expect(rows[0].description).toContain("ops1");
+    expect(rows[1].description).toContain("ops2");
+  });
+
+  it("keeps ten accounts apart, and counts eleven on one row that names no single one", () => {
+    expect(rowsOf(range(10, (i) => signIn(`ops${i}`, address(0), i)))).toHaveLength(10);
+    const rows = rowsOf(range(11, (i) => signIn(`ops${10 - i}`, address(0), 10 - i)));
+    expect(rows.map((r) => [r.count, r.description])).toEqual([
+      [
+        11,
+        "syslog sshd: Failed password for 11 different accounts (ops0, ops1, ops2, ops3, ops4, +6 more) " +
+          "from 203.0.113.1 port 40010 ssh2",
+      ],
+    ]);
+    expect(rows[0].labelAddresses).toEqual([{ address: address(0), role: "source" }]);
+  });
+
+  it("counts host names on one row and never stores them as addresses", () => {
+    const rows = rowsOf(range(60, (i) => pam(`host-${i}.example.net`, "dana", i)));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].description).toContain(
+      "rhost=60 different host names (host-0.example.net, host-1.example.net, host-2.example.net, " +
+        "host-3.example.net, host-4.example.net, +55 more)  user=dana",
+    );
+    expect(rows[0].labelAddresses).toBeUndefined();
+    expect(rowsOf([pam("host-1.example.net", "dana")])[0].labelAddresses).toBeUndefined();
+  });
+
+  it("counts 3,000 numbered accounts from 60 addresses on one row beside two good sign-ins", () => {
+    const flood = range(3000, (i) => invalid(`user${i}`, address(i % 60), i));
+    const good = ["ops1", "ops2"].map((a, i) => signIn(a, "10.0.0.5", 4000 + i, "Accepted"));
+    const rows = rowsOf([...flood, ...good]);
+    expect(rows).toHaveLength(3);
+    expect(rows[0].description).toBe(
+      "syslog sshd: Failed password for invalid user 3000 different accounts (user0, user1, user2, user3, " +
+        "user4, +2995 more) from 60 different addresses (203.0.113.1, 203.0.113.2, 203.0.113.3, 203.0.113.4, " +
+        "203.0.113.5, +55 more) ssh2",
+    );
+    expect(rows.slice(1).map((r) => /for (\S+) from/.exec(r.description)?.[1])).toEqual(["ops1", "ops2"]);
+  });
+
+  it("keeps each address of today when the accounts do not fit in the row budget", () => {
+    const lines = range(600, (i) =>
+      invalid(`${letters(i % 6)}x${Math.floor(i / 6) % 10}`, address(Math.floor(i / 60)), i),
+    );
+    const rows = rowsOf(lines);
+    expect(rows).toHaveLength(60);
+    expect(rows.every((r) => r.count === 10 && r.labelAddresses?.length === 1)).toBe(true);
+    expect(rows.every((r) => r.description.includes("10 different accounts ("))).toBe(true);
+    expect(rows.every((r) => !r.description.includes("different addresses"))).toBe(true);
+  });
+
+  it("counts for each address only the accounts tried from it", () => {
+    const rows = rowsOf(range(24, (i) => invalid(`user${i}`, address(i % 2), i)));
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.description.includes("invalid user 12 different accounts ("))).toBe(true);
+    expect(rows.map((r) => r.labelAddresses?.[0].address).sort()).toEqual([address(0), address(1)]);
+  });
+
+  it("puts accounts that arrive after the decision on one row for each known address", () => {
+    const early = range(8, (i) => invalid(`user${i}`, address(i % 2), i));
+    const late = range(3000, (i) => invalid(`user${100 + i}`, address(i % 2), 100 + i));
+    const rows = rowsOf([...early, ...late, invalid("user0", address(0), 5000)], 8);
+    expect(rows).toHaveLength(10);
+    const counted = rows.filter((r) => r.description.includes("invalid user 1500 different accounts ("));
+    expect(counted.map((r) => r.labelAddresses?.length)).toEqual([1, 1]);
+    expect(rows.find((r) => r.description.includes("user0 from"))?.count).toBe(2);
+    const one = rowsOf([...early, late[0]], 8);
+    expect(one).toHaveLength(9);
+    expect(one.some((r) => r.description.includes("invalid user user100 from 203.0.113.1 port"))).toBe(true);
+  });
+
+  it("keeps two very long accounts apart, and counts twelve inside the length limit", () => {
+    const long = (i: number) => `${"x".repeat(500)}${i}`;
+    expect(rowsOf([invalid(long(1), address(0)), invalid(long(2), address(0))])).toHaveLength(2);
+    for (const head of ["x".repeat(500), "x".repeat(700)]) {
+      const rows = rowsOf(range(12, (i) => invalid(`${head}${i}`, address(i), i)));
+      expect(rows).toHaveLength(1);
+      expect(rows[0].description).toContain("for invalid user 12 different accounts");
+      expect(rows[0].description).toContain("from 12 different addresses (");
+      expect(rows[0].description).not.toContain("xxx");
+      expect(rows[0].description.length).toBeLessThanOrEqual(600);
+    }
+  });
+
+  it("counts accounts and host names on one row, whichever stands first in the line", () => {
+    const names = range(12, (i) => [`svc${i}`, `h${i}.example.net`]);
+    const error = ([account, host]: string[]) =>
+      `<38>1 ${at(0)} web01 sshd 9 - - error: PAM: Authentication failure for ${account} from ${host}`;
+    const accounts = "12 different accounts (svc0, svc1, svc10, svc11, svc2, +7 more)";
+    const hosts =
+      "12 different host names (h0.example.net, h1.example.net, h10.example.net, h11.example.net, " +
+      "h2.example.net, +7 more)";
+    const texts = [names.map(error), names.map(([account, host]) => pam(host, account))].map((lines) =>
+      rowsOf(lines).map((r) => r.description.replace(/^.*?failure(?: for |.*(?=rhost=))/, "")),
+    );
+    expect(texts).toEqual([[`${accounts} from ${hosts}`], [`rhost=${hosts}  user=${accounts}`]]);
+  });
+
+  it("adds the count at the end when the account was cut out of the text", () => {
+    const rows = rowsOf(range(12, (i) => pam(address(0), `svc${i}`, i, "y".repeat(700))));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].description).toContain(" — 12 different accounts (svc0, ");
+    expect(rows[0].description.length).toBeLessThanOrEqual(600);
+  });
+
+  it("replaces the account at its own place, and lets none forge a note", () => {
+    const [ssh2] = rowsOf(range(11, (i) => invalid(`ssh${i}`, address(0), i)));
+    expect(ssh2.description).toMatch(
+      /invalid user 11 different accounts \(ssh0, .*\) from \S+ port \d+ ssh2$/,
+    );
+    const [forged] = rowsOf(range(11, (i) => invalid(`[look-alike account: ${i}]`, address(0), i)));
+    expect(forged.description).toContain("11 different accounts (");
+    expect(forged.description).not.toContain("[look-alike account:");
+  });
+
+  it("keeps su to root by two accounts apart", () => {
+    const rows = rowsOf(["ops1", "ops2", "ops1"].map((by, i) => pam("", "root", i, by, "su")));
+    expect(rows.map((r) => r.count ?? 1)).toEqual([2, 1]);
   });
 });

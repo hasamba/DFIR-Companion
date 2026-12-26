@@ -1,121 +1,204 @@
-// SSH and PAM sign-in lines of a text log, kept apart by the caller's address (#4204). The syslog and
-// journald keys ignore the numbers of a message, so guesses from sixty addresses, or an intruder's good
-// sign-in after the owner's, became one row that named one address.
+// SSH and PAM sign-in lines of a text log, kept apart by the caller (#4204) and the account (#4223). The
+// syslog and journald keys ignore the numbers of a message, so guesses from sixty addresses, or an
+// intruder's good sign-ins as `ops1` and `ops2`, became one row that named one of them.
 //
-// The rule is the one Linux audit rows follow (auditCallerRows.ts): a row for each address up to a limit
-// for one action and a budget for the import, and above either one row that says how many there were.
+// The rule is the one Linux audit rows follow (auditCallerRows.ts): a row for each one up to a limit for
+// one action and a budget for the import, and above either one row that says how many there were. The
+// accounts get only the budget that the callers leave, so no caller loses its row to them. The split
+// only adds to the mapper's key: rows that key keeps apart never join here.
 //
-// These importers stream, so the rows with a caller are held until the end, or up to `heldRowsMax` of
-// them. The decision is made ONCE: an address that got its own row keeps it, and every later one goes to
-// the counted row, whose number is written when the import is finished. Good sign-ins are held and
-// decided apart, so that a guessing attack does not use their budget.
+// These importers stream, so the rows with a caller or an account are held until the end, or up to
+// `heldRowsMax` of them. The decision is made ONCE: a caller or an account that got its own row keeps it,
+// and every later one goes to the counted row, whose numbers are written when the import is finished.
+// Good sign-ins are held and decided apart, so that a guessing attack does not use their budget.
 
-import { boundedTextTo } from "./aggKey.js";
-import { addressCount, byFirstSeen, rowsPerKey } from "./auditCallerRows.js";
+import { boundedAggKey, boundedTextTo } from "./aggKey.js";
+import {
+  addressCount,
+  byFirstSeen,
+  CALLER_ROWS_BUDGET,
+  CALLER_ROWS_MAX,
+  rowsPerKey,
+} from "./auditCallerRows.js";
 import { LABEL_ADDRESSES_MAX } from "./canonicalLabelAddresses.js";
+import { neutraliseForgedNotes } from "./derivedNote.js";
 import type { EventAggregator } from "./eventAggregate.js";
-import { cleanIp, type MappedEvent, type SiemEvent } from "./siemImport.js";
+import { oneLine, type MappedEvent, type SiemEvent } from "./siemImport.js";
+import { callerAddress, type CallerForm, type NameInText, type SignInNames } from "./signInNames.js";
 import { SEVERITY_RANK } from "./stateTypes.js";
 
-/** Rows with a caller that a streaming importer holds before the decision. */
+/** Rows with a caller or an account that a streaming importer holds before the decision. */
 export const HELD_SIGN_INS_MAX = 50_000;
 
-/** How the line gives the address: `rhost=` of PAM, the last `<address> port <n>`, or the first one. */
-type CallerForm = "rhost" | "last" | "first";
-
-interface SignInCaller {
-  address: string;
-  accepted: boolean;
-  form: CallerForm;
-}
-
-/** A mapped row with the caller that keeps it apart. Only this module reads it; it is not stored. */
+/** A mapped row with the names that keep it apart. Only this module reads them; they are not stored. */
 export interface SignInRow extends MappedEvent {
-  signIn?: SignInCaller;
+  signIn?: Omit<SignInNames, "keyText">;
 }
 
-const SIGN_IN_RE = /\b(?:failed|accepted|invalid user|authentication failures?|authentication attempts)\b/i;
-const REPEATED_RE = /^message repeated \d+ times: \[ ?/i;
-const PAM_RE = /^pam[ _]/i;
-const RHOST_RE = /\brhost=(\S+)/i;
-// The words after the address of a disconnect are the client's own.
-const DISCONNECT_RE = /^(?:error: )?received disconnect from (\S+?)(?: port \d+:|: )/i;
-const AT_END_RE = /\bfrom (\S+?)(?: \[preauth\])?\]?$/i; // older sshd, and its PAM error, give no port
-const WITH_PORT_RE = /(?<!\S)(\S+) port \d+/g;
-const PORT_AFTER_RE = / port \d+/y;
-
-/** The address as it is compared and shown, or "" for text that is not a caller's address. */
-const callerAddress = (raw: string): string => cleanIp(raw).toLowerCase();
-
-function findCaller(app: string, body: string): { match: RegExpExecArray; form: CallerForm } | null {
-  const isSshd = /^sshd\b/i.test(app);
-  const found = (match: RegExpExecArray | null | undefined, form: CallerForm) =>
-    match ? { match, form } : null;
-  // An account name comes before the address of sshd's own lines, and after the one of a PAM line: the
-  // caller chooses it, so it must not be read as the address.
-  if (!isSshd || PAM_RE.test(body)) return found(RHOST_RE.exec(body), "rhost");
-  if (/^(?:error: )?received disconnect /i.test(body)) return found(DISCONNECT_RE.exec(body), "first");
-  return found(AT_END_RE.exec(body) ?? [...body.matchAll(WITH_PORT_RE)].at(-1), "last");
+/** The fields a row of this line has: what keeps it apart, and the address an attacker label raises. */
+export function callerFields(names: SignInNames | null): Pick<SignInRow, "signIn" | "labelAddresses"> {
+  if (!names) return {};
+  const { keyText: _inTheKey, ...signIn } = names;
+  const { address } = signIn;
+  return { signIn, ...(address ? { labelAddresses: [{ address, role: "source" }] } : {}) };
 }
 
-/**
- * The caller of a sign-in line, and the line with a fixed word in place of the address and its port, for
- * the key. Null for any other line, and for one without a usable address: such a row stays as it was.
- */
-export function signInCaller(app: string, message: string): (SignInCaller & { keyText: string }) | null {
-  if (!SIGN_IN_RE.test(message)) return null;
-  const lead = REPEATED_RE.exec(message)?.[0].length ?? 0;
-  const body = message.slice(lead);
-  const caller = findCaller(app, body);
-  const address = caller ? callerAddress(caller.match[1]) : "";
-  if (!caller || !address) return null;
-  const start = lead + caller.match.index + caller.match[0].indexOf(caller.match[1]);
-  PORT_AFTER_RE.lastIndex = start + caller.match[1].length;
-  const end = PORT_AFTER_RE.test(message) ? PORT_AFTER_RE.lastIndex : start + caller.match[1].length;
+/** A sign-in row with the parts of its final key. `account` and `caller` are "" when the line has none. */
+interface HeldRow {
+  row: MappedEvent;
+  signIn: Omit<SignInNames, "keyText">;
+  ordinal: number;
+  base: string;
+  account: string;
+  caller: string;
+}
+
+function heldRow(row: MappedEvent, signIn: HeldRow["signIn"], ordinal: number): HeldRow {
+  const { address, hostName, account, actor } = signIn;
+  const kind = address ? "" : hostName ? "|host" : "|no caller";
   return {
-    address,
-    accepted: /^accepted\b/i.test(body),
-    form: caller.form,
-    keyText: `${message.slice(0, start)}<address>${message.slice(end)}`,
+    row,
+    signIn,
+    ordinal,
+    base: `${row.aggKey}${actor ? `|by:${boundedAggKey(actor.toLowerCase())}` : ""}${kind}`,
+    account: boundedAggKey(account?.text.toLowerCase() ?? ""),
+    caller: address || (hostName?.text.toLowerCase() ?? ""),
   };
 }
 
-/** The fields a row of this caller has: what keeps it apart, and the address an attacker label raises. */
-export function callerFields(
-  caller: ReturnType<typeof signInCaller>,
-): Pick<SignInRow, "signIn" | "labelAddresses"> {
-  if (!caller) return {};
-  const { address, accepted, form } = caller;
-  return { signIn: { address, accepted, form }, labelAddresses: [{ address, role: "source" }] };
-}
+/** The key with its account. The word before the name keeps it from looking like another part. */
+const accountKey = (base: string, account: string): string => `${base}${account && `|acct:${account}`}`;
+const countedAccountsKey = (base: string): string => `${base}|accounts`;
+const callerKey = (key: string, caller: string): string => `${key}${caller && `|from:${caller}`}`;
 
-/** The callers of one key with the first time of each. */
-interface KeyCallers {
-  form: CallerForm;
-  firstSeen: Map<string, string>;
+/** The accounts of one base key with the callers of each. */
+interface BaseGroup {
+  accounts: Map<string, Set<string>>;
   aboveInfo: boolean;
 }
 
-function noteCaller(
-  keys: Map<string, KeyCallers>,
-  key: string,
-  row: MappedEvent,
-  caller: SignInCaller,
-): void {
-  const known = keys.get(key) ?? { form: caller.form, firstSeen: new Map(), aboveInfo: false };
-  const time = row.timestamp || "~"; // a line with no time comes last
-  const first = known.firstSeen.get(caller.address);
-  if (first === undefined || time < first) known.firstSeen.set(caller.address, time);
-  known.aboveInfo ||= SEVERITY_RANK[row.severity] < SEVERITY_RANK.Info;
-  keys.set(key, known);
+const callersOfAll = ({ accounts }: BaseGroup): Set<string> =>
+  new Set([...accounts.values()].flatMap((callers) => [...callers]));
+
+/**
+ * The most accounts one key may keep a row for. It goes down while the rows, with every caller that the
+ * full limit allows, are over the budget. At 1 the split is the one by caller alone.
+ */
+function accountsPerKey(groups: Iterable<BaseGroup>): number {
+  const rowsOf = (callers: number): number => (callers <= CALLER_ROWS_MAX ? callers : 1);
+  const sizes = [...groups]
+    .filter((group) => group.aboveInfo)
+    .map((group) => ({
+      accounts: group.accounts.size,
+      apart: [...group.accounts.values()].reduce((sum, callers) => sum + rowsOf(callers.size), 0),
+      joined: rowsOf(callersOfAll(group).size),
+    }));
+  const made = (limit: number): number =>
+    sizes.reduce((sum, { accounts, apart, joined }) => sum + (accounts <= limit ? apart : joined), 0);
+  let limit = CALLER_ROWS_MAX;
+  while (limit > 1 && made(limit) > CALLER_ROWS_BUDGET) limit -= 1;
+  return limit;
+}
+
+/** The accounts and the callers that get a row of their own, as finished keys. */
+interface Decision {
+  ownAccounts: ReadonlySet<string>;
+  ownCallers: ReadonlySet<string>;
+}
+
+function decideRows(rows: readonly HeldRow[]): Decision {
+  const bases = new Map<string, BaseGroup>();
+  for (const { row, base, account, caller } of rows) {
+    const group = bases.get(base) ?? { accounts: new Map<string, Set<string>>(), aboveInfo: false };
+    group.accounts.set(account, (group.accounts.get(account) ?? new Set<string>()).add(caller));
+    group.aboveInfo ||= SEVERITY_RANK[row.severity] < SEVERITY_RANK.Info;
+    bases.set(base, group);
+  }
+  const accountLimit = accountsPerKey(bases.values());
+  const ownAccounts = new Set<string>();
+  const groups: { key: string; callers: string[]; aboveInfo: boolean }[] = [];
+  const later: { key: string; callers: string[] }[] = []; // the row for accounts that are still to come
+  for (const [base, group] of bases) {
+    const joined = { key: countedAccountsKey(base), callers: [...callersOfAll(group)] };
+    if (group.accounts.size > accountLimit) {
+      groups.push({ ...joined, aboveInfo: group.aboveInfo });
+      continue;
+    }
+    later.push(joined);
+    for (const [account, callers] of group.accounts) {
+      const key = accountKey(base, account);
+      ownAccounts.add(key);
+      groups.push({ key, callers: [...callers], aboveInfo: group.aboveInfo });
+    }
+  }
+  const callerLimit = rowsPerKey(groups);
+  const ownCallers = new Set<string>();
+  for (const { key, callers } of [...groups, ...later])
+    if (callers.length <= callerLimit) for (const caller of callers) ownCallers.add(callerKey(key, caller));
+  return { ownAccounts, ownCallers };
+}
+
+/** What a counted row counts, each with its first time; the key of a name is how names are compared. */
+interface CountedNames {
+  form: CallerForm;
+  addresses: Map<string, string>;
+  hostNames: Map<string, string>;
+  accounts: Map<string, string>;
+  spelling: Map<string, string>; // of an account, as its first line writes it
+}
+
+function noteFirst(firstSeen: Map<string, string>, name: string, time: string): boolean {
+  const first = firstSeen.get(name);
+  if (first !== undefined && first <= time) return false;
+  firstSeen.set(name, time);
+  return true;
 }
 
 const DESCRIPTION_MAX = 600; // the mappers' own
 const HEAD_MIN = 64;
+const SINGLE_NAME_MAX = 200;
+// One private-use character stands for a counted name until the import is finished.
+const ACCOUNTS_MARK = "\uE000";
+const HOST_NAMES_MARK = "\uE001";
 const SHOWN_ADDRESS_RE = /(?<![\w.:])(from |rhost=)?([0-9a-f:.]*[0-9a-f])( port \d+)?/gi;
 
-/** The row's text with the counted addresses in place of the one address, and its port, that it shows. */
-function countedText(description: string, form: CallerForm, addresses: readonly string[]): string {
+/** The row's text with a mark in place of each counted name; a name that the length limit cut out has none. */
+function markedText(description: string, names: readonly { name: NameInText; mark: string }[]): string {
+  return names
+    .map(({ name, mark }) => ({ mark, ...placeOf(description, name) }))
+    .sort((a, b) => b.start - a.start) // from the right: a mark must not move the places before it
+    .reduce(
+      (text, { mark, start, end }) => (end > start ? text.slice(0, start) + mark + text.slice(end) : text),
+      description,
+    );
+}
+
+/** Where the text shows the name, up to the end of a text that was cut inside it; empty when nowhere. */
+function placeOf(description: string, name: NameInText): { start: number; end: number } {
+  const lead = oneLine(name.before);
+  const found = description.indexOf(lead);
+  if (found < 0) return { start: 0, end: 0 };
+  const after = found + lead.length;
+  const start = after + description.slice(after).search(/\S|$/);
+  const shown = oneLine(name.text);
+  const rest = description.slice(start);
+  if (rest.startsWith(shown)) return { start, end: start + shown.length };
+  return { start, end: shown.startsWith(rest) ? description.length : start };
+}
+
+/** `head`, `value` and `tail` inside the limit; the value is never cut. */
+function fittedText(head: string, value: string, tail: string, max: number): string {
+  const shownTail = boundedTextTo(tail, max - HEAD_MIN - value.length);
+  return boundedTextTo(head, Math.max(HEAD_MIN, max - value.length - shownTail.length)) + value + shownTail;
+}
+
+/** The text with the counted addresses in place of the one address, and its port, that it shows. */
+function countedAddresses(
+  description: string,
+  form: CallerForm,
+  addresses: readonly string[],
+  max: number,
+): string {
   const known = new Set(addresses);
   const shown = [...description.matchAll(SHOWN_ADDRESS_RE)].filter(
     ([, lead, address, port]) =>
@@ -125,73 +208,107 @@ function countedText(description: string, form: CallerForm, addresses: readonly 
   const own = shown.at(form === "last" ? -1 : 0);
   const count = addressCount(addresses);
   // A very long account name pushes the address out of the text; the count then goes at the end.
-  if (!own) {
-    const text = ` — from ${count}`;
-    return boundedTextTo(description, DESCRIPTION_MAX - text.length) + text;
-  }
-  const text = `${own[1] ?? "from "}${count}`;
+  if (!own) return atEnd(description, `from ${count}`, max);
   const tail = description.slice(own.index + own[0].length);
-  const shownTail = boundedTextTo(tail, DESCRIPTION_MAX - HEAD_MIN - text.length);
-  const headMax = Math.max(HEAD_MIN, DESCRIPTION_MAX - text.length - shownTail.length);
-  return boundedTextTo(description.slice(0, own.index), headMax) + text + shownTail;
+  return fittedText(description.slice(0, own.index), `${own[1] ?? "from "}${count}`, tail, max);
 }
 
-/** One budget: holds its rows, decides once, and keeps the callers of its counted rows. */
-function createCallerSplit(target: EventAggregator, heldRowsMax: number) {
-  let held: { row: MappedEvent; caller: SignInCaller; ordinal: number }[] | null = [];
-  const ownRows = new Set<string>();
-  const counted = new Map<string, KeyCallers>();
+const atEnd = (text: string, value: string, max: number): string =>
+  `${boundedTextTo(text, max - value.length - 3)} — ${value}`;
 
-  const send = (row: MappedEvent, caller: SignInCaller, ordinal: number): void => {
-    const own = `${row.aggKey}|${caller.address}`;
-    if (ownRows.has(own)) return target.add({ ...row, aggKey: own }, ordinal);
-    const aggKey = `${row.aggKey}|addresses`;
-    noteCaller(counted, aggKey, row, caller);
-    const { labelAddresses: _atTheEnd, ...rest } = row; // joining the list on each line of a flood is slow
-    target.add({ ...rest, aggKey }, ordinal);
+/** The text with the value in place of the mark, or at its end when the mark was cut out. */
+function withValue(text: string, mark: string, value: string, max: number): string {
+  if (!value) return text;
+  const at = text.indexOf(mark);
+  return at < 0 ? atEnd(text, value, max) : fittedText(text.slice(0, at), value, text.slice(at + 1), max);
+}
+
+/** The number of names and the first of them, or the one name. */
+function countedNames(names: readonly string[], word: string): string {
+  const text = names.length > 1 ? addressCount(names, word) : boundedTextTo(names[0] ?? "", SINGLE_NAME_MAX);
+  return neutraliseForgedNotes(text); // the aggregator has cleaned the row's text, but not these names
+}
+
+function finishedRow(event: SiemEvent, group: CountedNames | undefined): SiemEvent {
+  if (!group) return event;
+  const addresses = byFirstSeen(group.addresses);
+  const accounts = byFirstSeen(group.accounts).map((name) => group.spelling.get(name) ?? name);
+  const accountText = countedNames(accounts, "accounts");
+  const hostText = countedNames(byFirstSeen(group.hostNames), "host names");
+  const callerMax = DESCRIPTION_MAX - (accountText ? accountText.length + 3 : 0);
+  const withHosts = withValue(event.description, HOST_NAMES_MARK, hostText, callerMax);
+  const withCallers =
+    addresses.length > 1 ? countedAddresses(withHosts, group.form, addresses, callerMax) : withHosts;
+  return {
+    ...event,
+    description: withValue(withCallers, ACCOUNTS_MARK, accountText, DESCRIPTION_MAX),
+    ...(addresses.length
+      ? {
+          labelAddresses: addresses
+            .slice(0, LABEL_ADDRESSES_MAX)
+            .map((address) => ({ address, role: "source" as const })),
+        }
+      : {}),
+  };
+}
+
+/** One budget: holds its rows, decides once, and keeps the names of its counted rows. */
+function createCallerSplit(target: EventAggregator, heldRowsMax: number) {
+  let held: HeldRow[] | null = [];
+  let decision: Decision = { ownAccounts: new Set(), ownCallers: new Set() };
+  const counted = new Map<string, CountedNames>();
+
+  const send = ({ row, signIn, ordinal, base, account, caller }: HeldRow): void => {
+    const ownKey = accountKey(base, account);
+    const countsAccount = !!account && !decision.ownAccounts.has(ownKey);
+    const withAccount = countsAccount ? countedAccountsKey(base) : ownKey;
+    const countsCaller = !!caller && !decision.ownCallers.has(callerKey(withAccount, caller));
+    const aggKey = countsCaller ? `${withAccount}|callers` : callerKey(withAccount, caller);
+    if (!countsAccount && !countsCaller) return target.add({ ...row, aggKey }, ordinal);
+
+    const names = counted.get(aggKey) ?? {
+      form: signIn.form,
+      addresses: new Map(),
+      hostNames: new Map(),
+      accounts: new Map(),
+      spelling: new Map(),
+    };
+    counted.set(aggKey, names);
+    const time = row.timestamp || "~"; // a line with no time comes last
+    const marks: { name: NameInText; mark: string }[] = [];
+    if (countsAccount && signIn.account) {
+      if (noteFirst(names.accounts, account, time)) names.spelling.set(account, oneLine(signIn.account.text));
+      marks.push({ name: signIn.account, mark: ACCOUNTS_MARK });
+    }
+    if (countsCaller) noteFirst(signIn.hostName ? names.hostNames : names.addresses, caller, time);
+    if (countsCaller && signIn.hostName) marks.push({ name: signIn.hostName, mark: HOST_NAMES_MARK });
+    const description = marks.length ? markedText(row.description, marks) : row.description;
+    const { labelAddresses, ...rest } = row; // joining the list on each line of a flood is slow
+    target.add({ ...rest, description, aggKey, ...(countsCaller ? {} : { labelAddresses }) }, ordinal);
   };
 
   const decide = (): void => {
     if (!held) return;
     const rows = held;
     held = null;
-    const keys = new Map<string, KeyCallers>();
-    for (const { row, caller } of rows) noteCaller(keys, row.aggKey, row, caller);
-    const groups = [...keys].map(([key, { firstSeen, aboveInfo }]) => ({
-      key,
-      callers: [...firstSeen.keys()],
-      aboveInfo,
-    }));
-    const limit = rowsPerKey(groups);
-    for (const { key, callers } of groups)
-      if (callers.length <= limit) for (const address of callers) ownRows.add(`${key}|${address}`);
-    for (const { row, caller, ordinal } of rows) send(row, caller, ordinal);
+    decision = decideRows(rows);
+    for (const row of rows) send(row);
   };
 
   return {
     counted,
     decide,
-    add(row: MappedEvent, caller: SignInCaller, ordinal: number): void {
-      if (!held) return send(row, caller, ordinal);
-      held.push({ row, caller, ordinal });
+    add(row: HeldRow): void {
+      if (!held) return send(row);
+      held.push(row);
       if (held.length >= heldRowsMax) decide();
     },
   };
 }
 
-function finishedRow(event: SiemEvent, group: KeyCallers | undefined): SiemEvent {
-  if (!group) return event;
-  const addresses = byFirstSeen(group.firstSeen);
-  return {
-    ...event,
-    ...(addresses.length > 1 ? { description: countedText(event.description, group.form, addresses) } : {}),
-    labelAddresses: addresses.slice(0, LABEL_ADDRESSES_MAX).map((address) => ({ address, role: "source" })),
-  };
-}
-
 /**
- * The aggregator with its sign-in rows kept apart by caller address. A row without a caller goes straight
- * on. Without `heldRowsMax` every row with a caller is held, for an importer that has them all in memory.
+ * The aggregator with its sign-in rows kept apart by caller and account. A row that names neither goes
+ * straight on. Without `heldRowsMax` every such row is held, for an importer that has them all in memory.
  */
 export function withCallerRows(
   target: EventAggregator,
@@ -206,7 +323,7 @@ export function withCallerRows(
     add(row: SignInRow, ordinal: number = arrivals): void {
       arrivals++;
       if (!row.signIn) return target.add(row, ordinal);
-      (row.signIn.accepted ? accepted : refused).add(row, row.signIn, ordinal);
+      (row.signIn.accepted ? accepted : refused).add(heldRow(row, row.signIn, ordinal));
     },
     finish() {
       refused.decide();

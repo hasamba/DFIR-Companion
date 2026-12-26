@@ -146,4 +146,41 @@ describe("parseJournald — journalctl -o json", () => {
         "203.0.113.3, 203.0.113.4, 203.0.113.5, +55 more) ssh2 @ web01",
     );
   });
+
+  // #4223
+  it.each([
+    ["accounts", "svc-01", "svc-02", (a: string) => `Failed password for ${a} from 203.0.113.9 port 4 ssh2`],
+    ["number accounts", "1001", "1002", (a: string) => `Invalid user ${a} from 203.0.113.9 port 4`],
+    [
+      "caller host names",
+      "ec2-203-0-113-5.example.net",
+      "ec2-198-51-100-7.example.net",
+      (h: string) => `pam_unix(sshd:auth): authentication failure; tty=ssh ruser= rhost=${h}  user=dana`,
+    ],
+  ])("gives two %s that differ only in numbers two rows", (_name, a, b, message) => {
+    const { events } = parseJournald(
+      ndjson(...[a, b, a].map((name, i) => entry("sshd", message(name), "web01", i))),
+    );
+    expect(events.map((e) => [e.severity, e.count ?? 1])).toEqual([
+      ["Medium", 2],
+      ["Medium", 1],
+    ]);
+    expect(events[0].description).toContain(a);
+    expect(events[1].description).toContain(b);
+  });
+
+  it("puts the number of accounts in the text of whichever entry the row shows (#4223)", () => {
+    const failed = (i: number) =>
+      entry("sshd", `Failed password for svc-${i} from 203.0.113.9 port 4 ssh2`, "web01", i);
+    const urgent = { ...Object(failed(100)), PRIORITY: "2" };
+    const { events } = parseJournald(ndjson(...Array.from({ length: 100 }, (_, i) => failed(i)), urgent));
+    expect(events.map((e) => [e.severity, e.count, e.description])).toEqual([
+      [
+        "High",
+        101,
+        "journald [sshd]: Failed password for 101 different accounts (svc-0, svc-1, svc-2, svc-3, svc-4, " +
+          "+96 more) from 203.0.113.9 port 4 ssh2 @ web01",
+      ],
+    ]);
+  });
 });

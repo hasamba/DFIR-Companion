@@ -78,6 +78,25 @@ describe("journald sign-ins kept apart by address (#4204)", () => {
   });
 });
 
+describe("journald sign-ins kept apart by account (#4223)", () => {
+  it("the same file again adds nothing, and an overlap adds only its new account", async () => {
+    const by = (k: number, account: string) =>
+      JSON.stringify({
+        ...journaldEntry(k),
+        MESSAGE: `Failed password for ${account} from 203.0.113.10 port 4${k} ssh2`,
+      });
+    const file = [by(0, "svc-01"), by(1, "svc-02")];
+    const a = fakeLedger();
+    expect((await parseJournaldGated(file.join("\n"), { recordLedger: a.ledger })).events).toHaveLength(2);
+    const parseAgain = (lines: string[]) =>
+      parseJournaldGated(lines.join("\n"), { recordLedger: fakeLedger(a.keys()).ledger });
+    expect((await parseAgain(file)).events).toEqual([]);
+    const { events } = await parseAgain([...file, by(2, "svc-03")]);
+    expect(events).toHaveLength(1);
+    expect(events[0].description).toContain("svc-03");
+  });
+});
+
 describe("without a ledger the gated parse is the plain one (#3361)", () => {
   it("Wazuh", async () => {
     const text = [wazuhExport(0, 4), JSON.stringify({ ...wazuhAlert(9), rule: { level: 1 } })].join("\n");

@@ -228,6 +228,21 @@ describe("parseSentinelLinux — plain syslog SyslogMessage", () => {
   });
 });
 
+describe("parseSentinelLinux — accounts of the Syslog table (#4223)", () => {
+  it("gives failed passwords for two numbered accounts two rows", () => {
+    const by = (account: string) =>
+      syslogRow(`Failed password for ${account} from 203.0.113.10 port 4100 ssh2`, {
+        ProcessName: "sshd",
+        Facility: "auth",
+      });
+    const r = parseSentinelLinux(ndjson([by("ops1"), by("ops2"), by("ops1")]));
+    expect(r.events.map((e) => [/for (\S+) from/.exec(e.description)?.[1], e.count ?? 1])).toEqual([
+      ["ops1", 2],
+      ["ops2", 1],
+    ]);
+  });
+});
+
 describe("parseSentinelLinux — VMConnection", () => {
   it("maps a row to a Low network-flow event naming the process, remote endpoint and bytes", () => {
     const r = parseSentinelLinux(JSON.stringify([vmRow]));

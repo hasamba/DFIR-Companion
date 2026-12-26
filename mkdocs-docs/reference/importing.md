@@ -272,6 +272,11 @@ import adds only the records the case does not already have, and its import resu
   many and lists the first five (`from 60 different addresses (…, +55 more)`). Good sign-ins are counted apart
   from refused ones, so an attack does not hide them. journald rows are also kept apart by machine. A case
   imported before this release keeps its joined rows: use a new case.
+- **SSH and PAM sign-in lines are also kept apart by account and by caller host name**, in the same imports.
+  Sign-ins as `ops1` and `ops2`, or from `host-17.example.net` and `host-23.example.net`, are two rows, and so are
+  `su` attempts by two accounts. The limit is also 10. Above it, or at fewer in a very large attack, one row says
+  how many (`Failed password for invalid user 3000 different accounts (user0, …, +2995 more) from …`). A name
+  longer than 40 characters is counted but not listed.
 - **Watched Linux connections are kept apart by address.** One program that connects to two addresses is two
   rows. Above 10 addresses, one row says how many (`3000 different addresses (…)`), so a scan does not fill
   the import. An outgoing connection shows the remote address as its destination, not as its source. A failed

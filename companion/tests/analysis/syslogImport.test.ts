@@ -212,6 +212,37 @@ describe("parseSyslog", () => {
     ]);
   });
 
+  // #4223: and from one account, also when two names differ only in a number.
+  it.each(["Failed", "Accepted"])("gives %s passwords for two numbered accounts two rows", (result) => {
+    const line = (minute: number, account: string) =>
+      `May 16 13:4${minute}:00 web01 sshd[90${minute}]: ${result} password for ${account} from 203.0.113.10 port 4${minute}000 ssh2`;
+    const lines = [line(0, "ops1"), line(1, "ops1"), line(2, "ops2")];
+    const r = parseSyslog(lines.join("\n"), { assumeYear: 2026 });
+    const accountOf = (text: string) => /for (\S+) from/.exec(text)?.[1];
+    expect(r.events.map((e) => [accountOf(e.description), e.count ?? 1, e.timestamp])).toEqual([
+      ["ops1", 2, "2026-05-16T13:40:00.000Z"],
+      ["ops2", 1, "2026-05-16T13:42:00.000Z"],
+    ]);
+  });
+
+  it("names each account that signed in after a burst of failures (#4223)", () => {
+    const line = (second: number, text: string) =>
+      `May 16 13:40:${10 + second} web01 sshd[9000]: ${text} from 203.0.113.9 port 4100${second} ssh2`;
+    const lines = [
+      ...Array.from({ length: 8 }, (_, i) => line(i, "Failed password for invalid user admin")),
+      line(8, "Accepted password for ops1"),
+      line(9, "Accepted password for ops2"),
+    ];
+    const r = parseSyslog(lines.join("\n"), { assumeYear: 2026 });
+    const landed = r.events.filter((e) => e.mitreTechniques.includes("T1110.001"));
+    expect(landed.map((e) => [e.severity, e.count ?? 1])).toEqual([
+      ["Medium", 1],
+      ["Medium", 1],
+    ]);
+    expect(landed[0].description).toContain("Accepted password for ops1 from");
+    expect(landed[1].description).toContain("Accepted password for ops2 from");
+  });
+
   it("does NOT flag an ordinary accepted login with no preceding failures", () => {
     const r = parseSyslog(ACCEPT, { assumeYear: 2024 });
     expect(r.events.every((e) => !e.mitreTechniques.includes("T1110.001"))).toBe(true);

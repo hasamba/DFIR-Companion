@@ -27,11 +27,12 @@ export interface AuditRow extends MappedEvent {
 }
 
 /** One action keeps a row per address up to this many. */
-const CALLER_ROWS_MAX = 10;
+export const CALLER_ROWS_MAX = 10;
 /** Rows above Info the split may make in one import; past it the limit above goes down, to 1. */
-const CALLER_ROWS_BUDGET = 500;
+export const CALLER_ROWS_BUDGET = 500;
 
 const ADDRESSES_SHOWN = 5;
+const SHOWN_NAME_MAX = 40; // the longest IPv6 address has 39
 const DESCRIPTION_MAX = 600; // the mapper's own
 const HEAD_MIN = 64;
 const ADDR_MARK = " | addr=";
@@ -154,11 +155,12 @@ export function rowsPerKey(keys: Iterable<Pick<KeyCallers, "callers" | "aboveInf
   return limit;
 }
 
-/** `12 different addresses (203.0.113.1, …, +7 more)`. */
-export function addressCount(addresses: readonly string[]): string {
-  const more = addresses.length - ADDRESSES_SHOWN;
-  const shown = [...addresses.slice(0, ADDRESSES_SHOWN), ...(more > 0 ? [`+${more} more`] : [])];
-  return `${addresses.length} different addresses (${shown.join(", ")})`;
+/** `12 different addresses (203.0.113.1, …, +7 more)`. A very long name is only counted. */
+export function addressCount(names: readonly string[], word = "addresses"): string {
+  const shown = names.filter((name) => name.length <= SHOWN_NAME_MAX).slice(0, ADDRESSES_SHOWN);
+  const more = names.length - shown.length;
+  const list = [...shown, ...(more > 0 ? [`+${more} more`] : [])].join(", ");
+  return `${names.length} different ${word}${shown.length ? ` (${list})` : ""}`;
 }
 
 function countedCallers({ callers, called }: KeyCallers): CountedCallers {

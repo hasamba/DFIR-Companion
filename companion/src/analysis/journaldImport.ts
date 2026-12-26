@@ -37,7 +37,8 @@ import {
 import { createEventAggregator, type AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
-import { callerFields, signInCaller, withCallerRows, type SignInRow } from "./signInCallerRows.js";
+import { callerFields, withCallerRows, type SignInRow } from "./signInCallerRows.js";
+import { signInNames } from "./signInNames.js";
 import { journaldRecordIdentity } from "./siemRecordIdentity.js";
 
 type Row = Record<string, unknown>;
@@ -179,10 +180,10 @@ function mapEntry(rec: Row, iocSink: Map<string, SiemIoc>): SignInRow | null {
   if (host) description += ` @ ${host}`;
   description = description.slice(0, 600);
 
-  // Numbers change from line to line, but not the address of a sign-in's caller (#4204,
+  // Numbers change from line to line, but not the caller and the account of a sign-in (#4204, #4223,
   // signInCallerRows.ts) nor the machine: web-01 and web-02 are two machines.
-  const caller = signInCaller(ident, message);
-  const template = `${ident}|${caller?.keyText ?? message}`
+  const signIn = signInNames(ident, message);
+  const template = `${ident}|${signIn?.keyText ?? message}`
     .toLowerCase()
     .replace(/\b\d+\b/g, "#")
     .replace(/[0-9a-f]{2}(?::[0-9a-f]{2})+/gi, "<mac>")
@@ -199,7 +200,7 @@ function mapEntry(rec: Row, iocSink: Map<string, SiemIoc>): SignInRow | null {
     ...(host ? { asset: host } : {}),
     ...(exe && exe.includes("/") ? { path: exe } : {}),
     ...(procName ? { processName: procName } : {}),
-    ...callerFields(caller),
+    ...callerFields(signIn),
   };
 }
 
