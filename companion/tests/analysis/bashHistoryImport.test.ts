@@ -61,6 +61,9 @@ describe("parseShellHistoryFile — classification + IOCs", () => {
     const ssh = r.events.find((e) => /ssh /.test(e.description));
     expect(ssh?.severity).toBe("Low");
     expect(ssh?.mitreTechniques).toContain("T1021.004");
+    const [exe] = parseShellHistoryFile("ssh.exe nina.kapoor@192.0.2.10").events;
+    expect(exe.severity).toBe("Low"); // the same command typed with .exe (#4226)
+    expect(exe.mitreTechniques).toContain("T1021.004");
     const cat = r.events.find((e) => /cat \/etc\/fstab/.test(e.description));
     expect(cat?.severity).toBe("Info");
     expect(cat?.description).toContain("[nina.kapoor]");

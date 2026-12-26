@@ -802,3 +802,56 @@ describe("tradecraftRules — the converted rules match what the written ones ma
     }
   });
 });
+
+// The command that Start-Process runs is graded as the plain command is, however the script writes its
+// arguments (#4226).
+describe("tradecraftRules — any command started through Start-Process (#4226)", () => {
+  const forms = (prog: string, words: string[]): string[] => {
+    const quoted = words.map((w) => `'${w}'`);
+    return [
+      `Start-Process ${prog} -ArgumentList '${words.join(" ")}'`,
+      `Start-Process ${prog}.exe -ArgumentList ${quoted.join(",")}`,
+      `Start-Process ${prog} -Wait -ArgumentList ${words.join(",")}`,
+      `Start-Process ${prog}.exe -ArgumentList @(\n  ${quoted.join("\n  ")}\n)`,
+      `Start-Process ${prog}.exe \`\r\n  -ArgumentList '${words.join(" ")}'`,
+      `Start-Process -ArgumentList ${quoted.join(",")} -FilePath ${prog}.exe -Wait`,
+      `saps ${prog} '${words.join(" ")}'`,
+    ];
+  };
+
+  it.each([
+    ["wbadmin", ["delete", "catalog", "-quiet"], "strong", "T1490"],
+    ["wbadmin", ["delete", "systemstatebackup"], "strong", "T1490"],
+    ["bcdedit", ["/set", "bootstatuspolicy", "ignoreallfailures"], "strong", "T1490"],
+    ["wmic", ["shadowcopy", "delete"], "strong", "T1490"],
+    ["vssadmin", ["resize", "shadowstorage", "/maxsize=401MB"], "strong", "T1490"],
+    ["wevtutil", ["cl", "Security"], "strong", "T1070.001"],
+    ["fsutil", ["usn", "deletejournal", "/d", "C:"], "strong", "T1070"],
+    ["sc", ["stop", "WinDefend"], "strong", "T1562.001"],
+    ["net", ["localgroup", "administrators", "bob", "/add"], "strong", "T1098.007"],
+    ["net", ["stop", "MSSQLSERVER"], "weak", "T1489"],
+    ["cmdkey", ["/list"], "weak", "T1555"],
+  ])("grades %s %j %s with %s", (prog, words, weight, id) => {
+    for (const cmd of forms(prog, words)) expect(sig(cmd), cmd).toEqual({ weight, mitre: [id] });
+  });
+
+  it("gives an ordinary command in the same forms no grade", () => {
+    for (const [prog, words] of [
+      ["net", ["stop", "spooler"]],
+      ["net", ["start", "MSSQLSERVER"]],
+      ["wbadmin", ["get", "versions"]],
+      ["cmdkey", ["/delete:fs01.example.test"]],
+      ["msiexec", ["/i", "C:\\Temp\\app.msi", "/quiet"]],
+    ] as [string, string[]][])
+      for (const cmd of forms(prog, words)) expect(sig(cmd), cmd).toBeNull();
+  });
+
+  it("does not join two commands", () => {
+    for (const cmd of [
+      "Start-Process wbadmin -ArgumentList 'get','versions'; Write-Host 'delete','catalog'",
+      "Start-Process net -ArgumentList 'stop'\nGet-Service MSSQLSERVER",
+      "Start-Process cmdkey -Wait\nGet-ChildItem /list",
+    ])
+      expect(sig(cmd), cmd).toBeNull();
+  });
+});

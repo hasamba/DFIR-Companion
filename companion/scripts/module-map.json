@@ -1470,6 +1470,7 @@
     "yieldToEventLoop.ts": "shared",
     "guardedRegex.ts": "shared",
     "onePassRegex.ts": "shared",
+    "startProcessReading.ts": "shared",
     "zeekTsv.ts": "analysis/ingest",
     "zipArchive.ts": "analysis/ingest",
     "zipCrypto.ts": "analysis/ingest",

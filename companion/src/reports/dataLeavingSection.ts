@@ -61,7 +61,7 @@ function staging(s: DataLeavingSummary, lines: string[]): void {
   lines.push(
     "### Staged archives and the upload that followed",
     "",
-    "A time association made by the exfiltration-correlation pass (the host's earliest archive staging, then an upload in its window); it does not show that this archive was what was uploaded.",
+    "A time association made by the exfiltration-correlation pass (the host's earliest archive staging in the window before the upload); it does not show that this archive was what was uploaded.",
     "",
     "| Host | Archive staged | Upload | Gap |",
     "|---|---|---|---|",

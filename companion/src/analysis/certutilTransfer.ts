@@ -24,7 +24,7 @@
 // decode verbs are considered here, so a certificate estate does not fill the timeline.
 
 import type { ForensicEvent, Severity } from "./stateTypes.js";
-import { commandCandidates } from "./commandNormalize.js";
+import { commandReadings } from "./commandNormalize.js";
 import { sameMachine, shortHost } from "./correlateHost.js";
 import { appendDerivedNote } from "./derivedNote.js";
 
@@ -46,8 +46,9 @@ const RANK: Record<Severity, number> = { Info: 0, Low: 1, Medium: 2, High: 3, Cr
 
 /** True when this event is a certutil invocation that moves or decodes data. */
 export function isCertutilTransfer(image: string, cmd: string): boolean {
-  // The same candidates the detection rules use, so an escaped spelling reaches this too.
-  return commandCandidates(image, cmd).some((c) => {
+  // The same readings the detection rules use, so an escaped spelling reaches this too. Of the WHOLE
+  // line only: a certificate command started through Start-Process says nothing about the rest (#4226).
+  return commandReadings(image, cmd).some((c) => {
     if (!/\bcertutil(?:\.exe)?\b/i.test(c)) return false;
     if (!TRANSFER_VERB.test(c)) return false;
     // A transfer verb wins over an administration verb — `-urlcache` with `-store` is still a fetch.
@@ -57,7 +58,7 @@ export function isCertutilTransfer(image: string, cmd: string): boolean {
 
 /** True when this is certificate administration and nothing more. */
 export function isCertificateAdmin(image: string, cmd: string): boolean {
-  return commandCandidates(image, cmd).some(
+  return commandReadings(image, cmd).some(
     (c) => /\bcertutil(?:\.exe)?\b/i.test(c) && CERT_ADMIN_VERB.test(c) && !TRANSFER_VERB.test(c),
   );
 }

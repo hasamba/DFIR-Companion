@@ -2461,3 +2461,83 @@ describe("other ways to write a Windows command (#4213)", () => {
       expect(script(text).severity, text).toBe("Info");
   });
 });
+
+// A command started through Start-Process gets the grade and label of the plain command (#4226).
+describe("Start-Process in Windows records (#4226)", () => {
+  const record = (channel: string, event_id: number, event_data: Record<string, string>) =>
+    parseSiemExport(
+      elastic({
+        "@timestamp": "2026-06-01T12:00:00Z",
+        log_name: channel,
+        computer_name: "ws01.example.test",
+        event_id,
+        event_data,
+      }),
+    ).events[0];
+  const script = (text: string) =>
+    record("Microsoft-Windows-PowerShell/Operational", 4104, { ScriptBlockText: text });
+
+  it.each([
+    ["wbadmin", ["delete", "catalog", "-quiet"], "T1490"],
+    ["wbadmin", ["delete", "systemstatebackup"], "T1490"],
+    ["bcdedit", ["/set", "bootstatuspolicy", "ignoreallfailures"], "T1490"],
+    ["wmic", ["shadowcopy", "delete"], "T1490"],
+    ["vssadmin", ["resize", "shadowstorage", "/maxsize=401MB"], "T1490"],
+    ["wevtutil", ["cl", "Security"], "T1070.001"],
+    ["reg", ["save", "HKLM\\SAM", "C:\\Temp\\s.hiv"], "T1003.002"],
+  ])("grades %s %j High with %s in every argument form", (prog, words, id) => {
+    const quoted = words.map((w) => `'${w}'`);
+    for (const text of [
+      `Start-Process ${prog} -ArgumentList ${quoted.join(",")}`,
+      `Start-Process ${prog}.exe -ArgumentList ${words.join(",")}`,
+      `Start-Process ${prog} \`\r\n  -ArgumentList '${words.join(" ")}'`,
+      `Start-Process -ArgumentList '${words.join(" ")}' -FilePath ${prog}.exe`,
+    ]) {
+      const e = script(text);
+      expect(e.severity, text).toBe("High");
+      expect(e.mitreTechniques, text).toContain(id);
+      expect(e.mitreTechniques, text).not.toContain("T1003");
+    }
+  });
+
+  it.each([
+    "Start-Process net -ArgumentList 'stop','MSSQLSERVER'",
+    "Start-Process cmdkey -ArgumentList '/list'",
+    "Start-Process reg -ArgumentList 'add','HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run','/v','App'",
+  ])("grades `%s` Medium", (text) => {
+    expect(script(text).severity).toBe("Medium");
+  });
+
+  it("labels a discovery command and leaves it at Info", () => {
+    const e = script("Start-Process net -ArgumentList 'view' -NoNewWindow");
+    expect(e.severity).toBe("Info");
+    expect(e.mitreTechniques).toContain("T1018");
+  });
+
+  it.each([
+    "Start-Process net -ArgumentList 'stop','spooler'",
+    "Start-Process reg -ArgumentList 'query','HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'",
+    "Start-Process msiexec -ArgumentList '/i','C:\\Temp\\app.msi','/quiet' -Wait",
+    "Start-Process $setup -ArgumentList '/quiet'",
+  ])("leaves `%s` at Info", (text) => {
+    expect(script(text).severity).toBe("Info");
+  });
+
+  it("grades the PowerShell process that holds the command High", () => {
+    const image = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    for (const [inner, id] of [
+      ['Start-Process wevtutil -ArgumentList \\"cl Security\\"', "T1070.001"],
+      ['Start-Process wbadmin -ArgumentList \\"delete backup\\"', "T1490"],
+      ["Start-Process wbadmin -ArgumentList delete,catalog,-quiet", "T1490"],
+    ]) {
+      const e = record("Microsoft-Windows-Sysmon/Operational", 1, {
+        Image: image,
+        CommandLine: `powershell.exe -Command "${inner}"`,
+        ParentImage: "C:\\Windows\\explorer.exe",
+      });
+      expect(e.severity, inner).toBe("High");
+      expect(e.mitreTechniques, inner).toContain(id);
+      expect(e.mitreTechniques, inner).not.toContain("T1003");
+    }
+  });
+});

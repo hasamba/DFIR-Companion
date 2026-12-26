@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizeCommand, shellFromImage } from "../../src/analysis/commandNormalize.js";
+import { commandCandidates, normalizeCommand, shellFromImage } from "../../src/analysis/commandNormalize.js";
 import { tradecraftSignal } from "../../src/analysis/tradecraftRules.js";
 import { reconTechniques } from "../../src/analysis/reconTechniques.js";
 import { isSuspiciousCmd } from "../../src/analysis/siemImport.js";
@@ -228,5 +228,30 @@ describe("regressions — strings that must never grade as an attack", () => {
 
   it("does not apply cmd caret rules to a PowerShell command line", () => {
     expect(isSuspiciousCmd("powershell.exe", "Write-Output se^kurlsa")).toBeNull();
+  });
+});
+
+// The command that Start-Process runs is one more text for the rules (#4226).
+describe("commandCandidates — commands started through Start-Process", () => {
+  it("adds each command after the text as written", () => {
+    const text = "Start-Process wbadmin -ArgumentList 'delete','catalog'; Start-Process net 'view'";
+    expect(commandCandidates("", text)).toEqual([` ${text}`, "wbadmin.exe delete catalog", "net.exe view"]);
+  });
+
+  it("reads the de-escaped text too, and returns no command twice", () => {
+    const candidates = commandCandidates(
+      "powershell.exe",
+      "Start-Process wb`admin 'delete catalog'; Start-Process net 'view'",
+    );
+    expect([...candidates.slice(2)].sort()).toEqual(["net.exe view", "wbadmin.exe delete catalog"]);
+    expect(new Set(candidates).size).toBe(candidates.length);
+  });
+
+  it("returns what it returned before for a text without Start-Process", () => {
+    expect(commandCandidates("cmd.exe", "/c net view")).toEqual(["cmd.exe /c net view"]);
+    expect(commandCandidates("cmd.exe", "/c n^et view")).toEqual([
+      "cmd.exe /c n^et view",
+      "cmd.exe /c net view",
+    ]);
   });
 });

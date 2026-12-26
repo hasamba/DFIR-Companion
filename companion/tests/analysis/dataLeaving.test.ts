@@ -424,3 +424,39 @@ describe("buildDataLeaving — review regressions", () => {
     expect(s.hosts.find((h) => h.host === "web.lab.example")?.bytesOut).toBe(600);
   });
 });
+
+describe("buildDataLeaving — which archive is named beside a marked upload (#4226)", () => {
+  const archive = (id: string, timestamp: string) =>
+    ev(id, { timestamp, asset: "WS-07", mitreTechniques: ["T1560.001"], description: `archive ${id}` });
+  const marked = ev("up", {
+    timestamp: "2026-03-01T17:00:00Z",
+    asset: "WS-07",
+    severity: "High",
+    mitreTechniques: ["T1041"],
+    dstIp: EXT,
+    description: "upload [confirmed exfiltration: preceded by archive staging on WS-07]",
+  });
+  const staging = (forensic: ForensicEvent[]) =>
+    buildDataLeaving({ rows: [], legacy: [], hosts: ["WS-07"], forensic, resolveHost: () => undefined })
+      .staging;
+
+  it("names the earliest archive in the window before the upload, not an older backup", () => {
+    const [link] = staging([
+      archive("backup", "2026-03-01T06:00:00Z"),
+      archive("second", "2026-03-01T16:30:00Z"),
+      archive("first", "2026-03-01T16:15:00Z"),
+      marked,
+    ]);
+    expect(link.archive.id).toBe("first");
+    expect(link.minutesBetween).toBe(45);
+  });
+
+  it("keeps the host's earliest archive for a mark with none in the window", () => {
+    const [link] = staging([
+      archive("old", "2026-03-01T06:00:00Z"),
+      archive("later", "2026-03-01T07:00:00Z"),
+      marked,
+    ]);
+    expect(link.archive.id).toBe("old");
+  });
+});

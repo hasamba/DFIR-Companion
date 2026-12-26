@@ -206,7 +206,11 @@ const CMD_RULES: CmdRule[] = [
   // Ingress tool transfer — fetching files (not piped, so lower than download-and-exec above).
   { re: /\b(?:wget|curl|scp|sftp|tftp|ftp)\b/i, severity: "Low", mitre: ["T1105"] },
   // Lateral movement via SSH/SCP to another host.
-  { re: /\bssh\b\s+[^\n]*@|\bscp\b\s+[^\n]*@[^\n]*:/i, severity: "Low", mitre: ["T1021.004"] },
+  {
+    re: /\bssh(?:\.exe["']?)?\s+[^\n]*@|\bscp(?:\.exe["']?)?\s+[^\n]*@[^\n]*:/i,
+    severity: "Low",
+    mitre: ["T1021.004"],
+  },
   // Base64 decode (commonly used to stage payloads) — informative.
   { re: /\bbase64\s+(?:-d|--decode)\b|\bxxd\s+-r\b/i, severity: "Low", mitre: ["T1140"] },
 ];

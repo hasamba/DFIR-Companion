@@ -517,11 +517,12 @@ database_server_shell_burst_repeat:
 # password as `*******`, and can hide `/domain` the same way, so a hidden LAST word is not a password.
 # A help desk that works from the command line does this too. Checked on one simulated intrusion only,
 # where no ordinary user did it, so how often it fires on normal work is not known.
-# PowerShell also takes single quotes, around the program and around a name with a space in it.
+# PowerShell also takes single quotes, around the program and around a name with a space in it, and it
+# runs the command directly after `-Command` or inside `& {...}`.
 net_user_domain_password_set:
   description: Password of a domain account set from the command line with net user
   all:
-    - { field: commandLine, regex: '(?:^|[&|;(]|\s/[ck]\s)\s*["'']?(?:[^\s"&|]*[\\/])?net1?(?:\.exe)?["'']?\s+user\s+(?:"[^"\n]+"|''[^''\n]+''|(?!["''/&|<>]|\d>)[^\s"]+)\s+(?:"[^"\n]+"|''[^''\n]+''|(?!["''/&|<>]|\d>)[^\s"]+)\s+(?:/[^\n&|]{0,200}\s)?/do(?:main)?\b', flags: 'i' }
+    - { field: commandLine, regex: '(?:^|[&|;({]|\s/[ck]\s|\s-c(?:ommand)?\s)\s*["'']?(?:[^\s"&|]*[\\/])?net1?(?:\.exe)?["'']?\s+user\s+(?:"[^"\n]+"|''[^''\n]+''|(?!["''/&|<>]|\d>)[^\s"]+)\s+(?:"[^"\n]+"|''[^''\n]+''|(?!["''/&|<>]|\d>)[^\s"]+)\s+(?:/[^\n&|]{0,200}\s)?/do(?:main)?\b', flags: 'i' }
   none:
     - { field: commandLine, regex: '\s/(?:add|del(?:ete)?)\b', flags: 'i' }
   tags: ['password-reset', 'persistence']

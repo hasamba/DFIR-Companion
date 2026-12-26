@@ -2266,8 +2266,8 @@ no bytes.
   databases are kept apart by the SRUM record id. For rclone, only the last cumulative `Transferred:`
   total of each run counts, and the summary does not say whether the run uploaded or downloaded.
 - **Staged archives and the upload that followed** — the pairing the
-  [exfiltration-correlation pass](advanced.md) made: the host's earliest archive staging, then an
-  upload in its window. This is a time association; it does not show that the archive was uploaded.
+  [exfiltration-correlation pass](advanced.md) made: an upload, and the host's earliest archive
+  staging in the window before it. This is a time association; it does not show that the archive was uploaded.
 - **Per host** — every host the case holds, with its bytes out or one of: *volume recorded with no
   destination*, *byte telemetry present; every destination it names is internal*, *volume unknown,
   its byte rows were imported before byte counting was added*, or **volume unknown, no byte telemetry

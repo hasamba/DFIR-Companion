@@ -105,6 +105,11 @@ describe("net user sets a domain password", () => {
     `powershell.exe -Command "& 'C:\\Windows\\System32\\net.exe' user bob N3w-Passw0rd /domain"`,
     `powershell.exe -Command "& 'C:\\Windows\\System32\\net1.exe' user 'bob smith' 'N3w Passw0rd' /domain"`,
     "net user 'bob' 'N3w-Passw0rd' /domain",
+    // Run by PowerShell directly after -Command (#4226).
+    "powershell.exe -NoProfile -Command net user bob N3w-Passw0rd /domain",
+    'powershell.exe -Command "net user bob N3w-Passw0rd /domain"',
+    "powershell.exe -c net.exe user bob N3w-Passw0rd /domain",
+    'powershell.exe -Command "& {net user bob N3w-Passw0rd /domain}"',
   ])("is Medium: %s", (line) => {
     const r = command(line);
     expect(r.ruleIds).toEqual(["net_user_domain_password_set"]);
@@ -128,6 +133,11 @@ describe("net user sets a domain password", () => {
     "net user bob & net user carol /domain",
     "net group admins bob /domain",
     "cmd.exe /c echo net user bob N3w-Passw0rd /domain",
+    "powershell.exe -Command net user bob /domain",
+    'powershell.exe -Command "net user bob N3w-Passw0rd"',
+    "powershell.exe -Command \"net user 'bob smith' /domain\"",
+    "powershell.exe -c net user bob N3w-Passw0rd /add /domain",
+    'powershell.exe -Command "Write-Host net user bob N3w-Passw0rd /domain"',
   ])("is not: %s", (line) => {
     expect(command(line).ruleIds).toEqual([]);
   });

@@ -26,7 +26,7 @@ import type {
 import { EVIDENCE_TEXT_MAX, readFlow, rowFingerprint } from "./dataLeavingRows.js";
 import { hostVolumes } from "./dataLeavingHosts.js";
 import { earliestTime, latestTime } from "./timeOrder.js";
-import { CONFIRMED_EXFIL_MARKER, earliestStagingByHost } from "./exfilCorrelate.js";
+import { archiveInWindow, CONFIRMED_EXFIL_MARKER, stagingByHost } from "./exfilCorrelate.js";
 
 /** Events listed under one number; the count beside it is always the true one. */
 export const EVIDENCE_PER_ROW = 50;
@@ -326,12 +326,14 @@ function destinationTotals(pairs: ReadonlyMap<string, Pair>): DestinationTotal[]
 
 /** Uploads exfilCorrelate.ts marked, each with the archive that pass measured it against. */
 export function stagingLinks(forensic: readonly ForensicEvent[]): StagingLink[] {
-  const earliest = earliestStagingByHost(forensic);
+  const stagedOn = stagingByHost(forensic);
   const byId = new Map(forensic.map((e) => [e.id, e]));
   const out: StagingLink[] = [];
   for (const e of forensic) {
     if (!e.asset || !(e.description ?? "").includes(CONFIRMED_EXFIL_MARKER)) continue;
-    const staged = earliest.get(e.asset);
+    const archives = stagedOn.get(e.asset) ?? [];
+    // A mark from an older import can have no archive in the window; the host's earliest is shown then.
+    const staged = archiveInWindow(archives, Date.parse(e.timestamp)) ?? archives[0];
     const archive = staged ? byId.get(staged.id) : undefined;
     if (!staged || !archive) continue;
     const minutes = Math.round((Date.parse(e.timestamp) - staged.time) / 60_000);

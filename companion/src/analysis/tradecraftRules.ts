@@ -22,7 +22,7 @@
 // (siemImport), the ECAR EDR feed and the memory-forensics importer. No AI.
 
 import { secretSpillSignal } from "./secretSpillRules.js";
-import { commandCandidates } from "./commandNormalize.js";
+import { commandCandidates, commandReadings, startedCommands } from "./commandNormalize.js";
 import { onePassRegex, type TextMatcher } from "./onePassRegex.js";
 import { reconTechniques } from "./reconTechniques.js";
 import { scriptCommandTechniques } from "./scriptBlockCommands.js";
@@ -656,7 +656,10 @@ export function scriptBlockGrades(text: string): {
   // and a named pipe or shadow copy WITH its corroborating context. Techniques only — a discovery
   // command is tagged, never promoted, exactly as the recon branch treats one.
   const discovery = [...reconTechniques("", script), ...scriptCommandTechniques(script)];
-  const marker = STRONG_CMD.test(script) ? "strong" : SUSP_CMD.test(script) ? "weak" : null;
+  const readings = commandReadings("", script);
+  const started = startedCommands(readings);
+  const suspicious = [script, ...started].some((text) => SUSP_CMD.test(text));
+  const marker = STRONG_CMD.test(script) ? "strong" : suspicious ? "weak" : null;
   const payload = scriptPayloadSignal(script); // in-script-only tradecraft (#2025)
   const spill = secretSpillSignal(script);
   const signalWith = (rules: readonly TradecraftRule[]): ScriptSignal | null => {
@@ -673,7 +676,7 @@ export function scriptBlockGrades(text: string): {
     ]);
     return weight === null && mitre.size === 0 ? null : { weight, mitre: [...mitre] };
   };
-  const matched = matchingRules(commandCandidates("", script), TRADECRAFT_RULES);
+  const matched = matchingRules([...readings, ...started], TRADECRAFT_RULES);
   const others = matched.filter((rule) => !rule.setting);
   const signal = signalWith(matched);
   return { signal, withoutSettings: others.length === matched.length ? signal : signalWith(others) };

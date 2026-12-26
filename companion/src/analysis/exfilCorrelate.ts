@@ -41,34 +41,56 @@ export interface ExfilCorrelateOptions {
   windowMinutes?: number;
 }
 
-/**
- * The earliest archive-staging event per host — the one this pass measures every upload against.
- * Exported so a reader showing the pairing (the Data leaving panel, #3235) names the same archive the
- * pass used rather than reconstructing a different match.
- */
-export function earliestStagingByHost(
-  events: readonly ForensicEvent[],
-): Map<string, { time: number; id: string }> {
-  const out = new Map<string, { time: number; id: string }>();
+/** One archive-staging event of a host. */
+export interface StagedArchive {
+  time: number;
+  id: string;
+}
+
+/** Every archive-staging event per host, earliest first. */
+export function stagingByHost(events: readonly ForensicEvent[]): Map<string, StagedArchive[]> {
+  const out = new Map<string, StagedArchive[]>();
   for (const e of events) {
     if (!e.asset || !(e.mitreTechniques ?? []).includes("T1560.001")) continue;
-    const t = Date.parse(e.timestamp ?? "");
-    if (!Number.isFinite(t)) continue;
-    const cur = out.get(e.asset);
-    if (cur === undefined || t < cur.time) out.set(e.asset, { time: t, id: e.id });
+    const time = Date.parse(e.timestamp ?? "");
+    if (!Number.isFinite(time)) continue;
+    const archives = out.get(e.asset);
+    if (archives) archives.push({ time, id: e.id });
+    else out.set(e.asset, [{ time, id: e.id }]);
   }
+  for (const archives of out.values()) archives.sort((a, b) => a.time - b.time);
   return out;
+}
+
+/**
+ * The archive an upload is measured against: the host's earliest one inside the window BEFORE it, both
+ * ends included. Measuring from the host's first archive of the case instead let one daily backup hide
+ * every later pair (#4226). Exported so a reader showing the pairing (the Data leaving panel, #3235)
+ * names the same archive the pass used rather than reconstructing a different match.
+ */
+export function archiveInWindow(
+  archives: readonly StagedArchive[],
+  uploadTime: number,
+  windowMinutes: number = DEFAULT_WINDOW_MINUTES,
+): StagedArchive | undefined {
+  const opens = uploadTime - windowMinutes * 60_000;
+  let low = 0;
+  let high = archives.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (archives[middle].time < opens) low = middle + 1;
+    else high = middle;
+  }
+  const first = archives.at(low);
+  return first && first.time <= uploadTime ? first : undefined;
 }
 
 export function linkArchiveToExfil(
   events: ForensicEvent[],
   opts: ExfilCorrelateOptions = {},
 ): ForensicEvent[] {
-  const windowMs = (opts.windowMinutes ?? DEFAULT_WINDOW_MINUTES) * 60_000;
-
-  const staging = earliestStagingByHost(events);
+  const staging = stagingByHost(events);
   if (staging.size === 0) return events;
-  const stagedAt = new Map([...staging].map(([host, s]) => [host, s.time]));
 
   return events.map((e) => {
     // A SRUM outbound TOTAL counts as a transfer candidate (#909 item 9). SRUM is graded at import
@@ -82,10 +104,9 @@ export function linkArchiveToExfil(
     // mis-tagged neighbour in the staging window is not escalated to "confirmed exfiltration".
     // A SRUM total IS the attributable outbound send; the byte counter is the attribution.
     if (!isSrumTotal && !hasOutboundTransfer(e)) return e;
-    const staged = stagedAt.get(e.asset);
-    if (staged === undefined) return e;
+    const archives = staging.get(e.asset);
     const t = Date.parse(e.timestamp ?? "");
-    if (!Number.isFinite(t) || t < staged || t - staged > windowMs) return e;
+    if (!archives || !Number.isFinite(t) || !archiveInWindow(archives, t, opts.windowMinutes)) return e;
     return {
       ...e,
       severity: worstSeverity(e.severity, "High"),

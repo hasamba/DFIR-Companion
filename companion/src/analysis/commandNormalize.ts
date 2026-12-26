@@ -40,12 +40,14 @@
 //
 //  1. MATCHING ONLY. Callers build throwaway candidate strings and keep showing the original
 //     command. Nothing normalized is displayed, persisted, or written to evidence.
-//  2. SEPARATE CANDIDATES. `commandCandidates` returns the original AND the de-escaped copy as
-//     distinct strings. A caller tests each in turn, so a match must exist wholly inside one
+//  2. SEPARATE CANDIDATES. `commandCandidates` returns the original, the de-escaped copy and each
+//     command started through Start-Process (startProcessReading.ts) as distinct strings. A caller tests each in turn, so a match must exist wholly inside one
 //     reading. Normalization can only ADD a match, never remove one, and never fabricate one from
 //     two halves.
 //  3. BOUNDED. One left-to-right pass, a capped concat loop, an 8 KB ceiling. No recursion, no
 //     backtracking-prone patterns, no eval.
+
+import { startProcessCommands } from "./startProcessReading.js";
 
 export type ObfuscationTrick = "caret" | "backtick" | "continuation" | "concat" | "quote-split";
 
@@ -283,17 +285,32 @@ function rewriteUnquoted(run: string, found: Set<ObfuscationTrick>): string {
 }
 
 /**
- * The strings a matcher should test: the original, plus the de-escaped copy when it differs.
+ * The whole command line in each reading: the original, plus the de-escaped copy when it differs.
  *
  * Returned SEPARATELY and never joined. Concatenating them — under any separator — lets a rule
  * match the tail of one and the head of the other and report a hit that exists in neither. That
  * is not hypothetical: `\s` matches a newline, and `de^lete harmless vssadmin` graded "strong"
  * credential-dumping under the joined version of this function.
  */
-export function commandCandidates(image: string, cmd: string): string[] {
+export function commandReadings(image: string, cmd: string): string[] {
   const raw = `${image} ${cmd}`;
   const n = normalizeCommand(raw, shellFromImage(image));
   return n.changed ? [raw, n.text] : [raw];
+}
+
+/** The commands these readings start through `Start-Process`, each once (#4226). */
+export function startedCommands(readings: readonly string[]): string[] {
+  return [...new Set(readings.flatMap(startProcessCommands))];
+}
+
+/**
+ * The strings a matcher should test: each reading of the whole line, then each command it starts
+ * through `Start-Process`, written as the plain command. Also separate, for the same reason. A started
+ * command is only a PART of the line, so a rule that asks what a line does NOT hold needs the readings.
+ */
+export function commandCandidates(image: string, cmd: string): string[] {
+  const readings = commandReadings(image, cmd);
+  return [...readings, ...startedCommands(readings)];
 }
 
 /** True when `re` matches the original command or its de-escaped reading. */

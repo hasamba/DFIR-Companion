@@ -107,7 +107,7 @@ const RECON_RULES: ReconRule[] = [
   // (add) command with a `-t<format>` switch, keyed on the switches rather than the binary name so a
   // renamed 7-Zip (`svch.exe a -t7z out.7z …`) still tags (#2090). Extraction (`x`) does not match.
   {
-    re: /\btar\b[^\n]*\s-[a-z]*c[a-z]*f|\bzip\b\s+-r\b|\bgzip\b\s+\S|\b7z\b\s+a\b|compress-archive|\brar\b\s+a\b|\sa\s+(?:-\S+\s+)*-t(?:7z|zip|tar|gzip|bzip2|xz)\b/i,
+    re: /\btar\b[^\n]*\s-[a-z]*c[a-z]*f|\bzip(?:\.exe["']?)?\s+-r\b|\bgzip\b\s+\S|\b7z(?:\.exe["']?)?\s+a\b|compress-archive|\brar(?:\.exe["']?)?\s+a\b|\sa\s+(?:-\S+\s+)*-t(?:7z|zip|tar|gzip|bzip2|xz)\b/i,
     ids: ["T1560.001"],
   },
   // T1041 Exfiltration Over C2 Channel (file upload via web client)
@@ -122,8 +122,9 @@ const RECON_RULES: ReconRule[] = [
   },
   // T1070.001 Indicator Removal: Clear Windows Event Logs
   { re: /\bwevtutil\b\s+cl\b|clear-eventlog|remove-eventlog|wevtutil\b[^\n]*clear-log/i, ids: ["T1070.001"] },
-  // T1021.004 Remote Services: SSH
-  { re: /\bssh\b\s+[^\n]*@|\bscp\b\s+[^\n]*@[^\n]*:/i, ids: ["T1021.004"] },
+  // T1021.004 Remote Services: SSH. As for the archive tools, a quote counts only after `.exe`: a folder
+  // such as "C:\Users\bob\.ssh" is not the program (#4226).
+  { re: /\bssh(?:\.exe["']?)?\s+[^\n]*@|\bscp(?:\.exe["']?)?\s+[^\n]*@[^\n]*:/i, ids: ["T1021.004"] },
 ];
 
 // The ATT&CK technique ids a process command line indicates (deduped) — discovery / credential
