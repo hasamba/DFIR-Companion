@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { parseSiemExport } from "../siemImport.js";
+import { parseSiemUpload } from "../elasticLinuxImport.js";
 import { parseSiemJsonLinesFile } from "../siemJsonLinesFile.js";
 import { parseEvtxXmlFile } from "../evtxXmlFile.js";
 import { decodeImportedText } from "../../ingest/decodeText.js";
@@ -79,7 +79,7 @@ export async function importWindowsLogFile(
   if (kind === "siem") {
     const parsed =
       (await parseSiemJsonLinesFile(storedPath, siem, { signal: opts.signal })) ??
-      parseSiemExport(decodeImportedText(await readFile(storedPath)), siem);
+      parseSiemUpload(decodeImportedText(await readFile(storedPath)), siem);
     return commitSiemParsed(ctx, caseId, parsed, opts);
   }
   if ((opts.startBatch ?? 0) >= 1) {

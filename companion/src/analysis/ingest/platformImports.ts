@@ -1,5 +1,6 @@
 import { overCapNote } from "./overCapNote.js";
 import { type ExternalImporter } from "../declarativeImporter.js";
+import { parseSiemUpload } from "../elasticLinuxImport.js";
 import { parseEmail, type EmailImportOptions } from "../emailImport.js";
 import { parseEvtxXmlProgress } from "../evtxXmlImport.js";
 import { parseIrisCase, type IrisCaseData, type IrisImportOptions } from "../irisImport.js";
@@ -7,12 +8,7 @@ import { intactTruncationNote, parseMemoryOrIntact, type MemoryImportOptions } f
 import { deltaSchema } from "../responseSchema.js";
 import { parseSandboxReport, type SandboxImportOptions } from "../sandboxImport.js";
 import { applySeverityFloor } from "../severityFloor.js";
-import {
-  parseSiemExport,
-  resolveExtractedFrom,
-  type SiemImportOptions,
-  type SiemParseResult,
-} from "../siemImport.js";
+import { resolveExtractedFrom, type SiemImportOptions, type SiemParseResult } from "../siemImport.js";
 import { clockDisputeText } from "../siemFieldPick.js";
 import { parseSocrates, type SocratesImportOptions } from "../socratesImport.js";
 import { ungradedNote } from "../networkImportDecisions.js";
@@ -59,7 +55,7 @@ export async function importSiem(
     signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
   },
 ): Promise<InvestigationState> {
-  return commitSiemParsed(ctx, caseId, parseSiemExport(jsonText, { ...opts.siem, debug: opts.debug }), opts);
+  return commitSiemParsed(ctx, caseId, parseSiemUpload(jsonText, { ...opts.siem, debug: opts.debug }), opts);
 }
 
 /** importSiem's tail after the parse, shared with the JSON Lines file streamed from disk (#2823). */

@@ -109,6 +109,12 @@ const RESTAMP_FILE = "canonicalProvenanceRestamp.ts";
  * expression of each site in the file that carries the stamp by recorded decision (a mixed file);
  * a site not named there must not stamp, and a name that matches no site is stale. */
 const EXEMPT: Record<string, { occurrences: number; stamped?: string[]; why: string }> = {
+  "elasticLinuxImport.ts": {
+    occurrences: 1,
+    why:
+      "ECS `source.ip` of a proxy or firewall document (#4164). Elastic pipelines may fill it from a " +
+      "forwarded-for header and the document does not say so, so the address can be client-written",
+  },
   "canonicalEvent.ts": {
     occurrences: 2,
     stamped: ["logon.sourceIp"],

@@ -1,6 +1,7 @@
 import type { FileHandle } from "node:fs/promises";
 import { unwrapSource, type SiemImportOptions, type SiemParseResult } from "./siemImport.js";
 import { stampSourceArtifactHash } from "./canonicalEvent.js";
+import { createElasticLinuxReader, joinElasticLinux } from "./elasticLinuxImport.js";
 import { WindowsEventBuilder } from "./siemBuildProgress.js";
 import { hasUtf16Bom, readDecodedText, textLines, STREAMED_TEXT_CHUNK_BYTES } from "./streamedTextFile.js";
 
@@ -8,7 +9,7 @@ type Row = Record<string, unknown>;
 
 /**
  * A SIEM / EDR JSON Lines export (a winlogbeat or filebeat dump) parsed from disk one record at a
- * time (#2823), instead of as one string. The whole-text importer (`parseSiemExport`) held the
+ * time (#2823), instead of as one string. The whole-text importer (`parseSiemUpload`) held the
  * decoded text, its split lines, every parsed record and every mapped row at once — a 100 MB file
  * kept at 2,000 rows peaked about 0.9 GB above the idle server.
  *
@@ -102,12 +103,15 @@ export async function parseSiemJsonLinesFile(
 ): Promise<SiemParseResult | null> {
   const text = readDecodedText(path, io);
   const builder = new WindowsEventBuilder("ndjson", opts, { osBehaviour: false });
+  const linux = createElasticLinuxReader(opts);
   let index = 0;
   for await (const line of textLines(text.chunks)) {
     const rec = siemRecordFromLine(line);
-    if (rec) builder.add(rec, index++);
+    if (!rec) continue;
+    if (!linux.take(rec, index)) builder.add(rec, index); // #4164: audit and proxy documents
+    index++;
   }
   if (index === 0) return null;
-  const parsed = builder.finish();
+  const parsed = joinElasticLinux(builder.finish(), linux.finish(), opts);
   return { ...parsed, events: stampSourceArtifactHash(parsed.events, "", text.sourceArtifactHash()) };
 }

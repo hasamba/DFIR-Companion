@@ -41,6 +41,15 @@ import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { auditdEventIdentity } from "./siemRecordIdentity.js";
+import { boundedAggKey } from "./aggKey.js";
+import {
+  calmAuditType,
+  decodeAuditHex,
+  isCronHousekeeping,
+  PERSISTENCE_COMMAND_RE,
+  type AuditTypeDef,
+} from "./auditCommandRules.js";
+import { foldPortTests } from "./auditPortTests.js";
 
 type Fields = Record<string, string>;
 
@@ -67,12 +76,6 @@ const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const DOMAIN = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i;
 
 // ───────────────────────────── per-type mapping ─────────────────────────────
-
-interface AuditTypeDef {
-  label: string;
-  severity: Severity;
-  mitre?: string[];
-}
 
 // auditd record types worth surfacing. Anything else falls back to a generic Info event.
 const AUDIT_TYPES: Record<string, AuditTypeDef> = {
@@ -141,7 +144,7 @@ const AUDIT_TYPES: Record<string, AuditTypeDef> = {
 };
 
 // Record types that only add CONTEXT to a logical event (they are never the "primary" type).
-const CONTEXT_TYPES = new Set([
+export const CONTEXT_TYPES: ReadonlySet<string> = new Set([
   "SYSCALL",
   "PATH",
   "CWD",
@@ -168,7 +171,7 @@ const SUSP_CMD: { re: RegExp; mitre: string[] }[] = [
   { re: /\/etc\/(?:shadow|gshadow)\b/i, mitre: ["T1003.008"] },
   { re: /\bchmod\s+(?:[0-7]*[4-7][0-7]{3}|u?\+s)\b|\bchattr\s+[+]i\b/i, mitre: ["T1548.001"] },
   { re: /\b(?:insmod|modprobe|rmmod)\b/i, mitre: ["T1547.006"] },
-  { re: /\bcrontab\b|\/etc\/cron|systemctl\s+(?:enable|start)\b/i, mitre: ["T1053.003"] },
+  { re: PERSISTENCE_COMMAND_RE, mitre: ["T1053.003"] },
   {
     re: /\bhistory\s+-c\b|\bunset\s+HISTFILE\b|>\s*\/var\/log\/|\btruncate\b[^|]*\/var\/log/i,
     mitre: ["T1070.003"],
@@ -188,18 +191,6 @@ const RE_TYPE = /(?:^|\s)type=(\w+)/;
 const RE_LEADING_NODE = /^node=(\S+)\s+type=/;
 // One key=value pair: bareword, "double", or 'single' quoted.
 const RE_PAIR = /([A-Za-z0-9_-]+)=("(?:[^"\\]|\\.)*"|'[^']*'|\S+)/g;
-
-// Decode an even-length hex string (auditd hex-escapes PROCTITLE / EXECVE args / file names that
-// contain spaces or control chars). NUL separators (argv) become spaces. Non-hex → returned as-is.
-function decodeHex(v: string): string {
-  if (!/^[0-9A-Fa-f]+$/.test(v) || v.length < 2 || v.length % 2 !== 0) return v;
-  let out = "";
-  for (let i = 0; i < v.length; i += 2) {
-    const code = parseInt(v.slice(i, i + 2), 16);
-    out += code === 0 ? " " : String.fromCharCode(code);
-  }
-  return oneLine(out).trim();
-}
 
 function unquote(v: string): string {
   if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
@@ -285,7 +276,8 @@ function decodeSaddr(hex: string): { ip: string; port: number } | null {
 
 // ───────────────────────────── grouping + mapping ─────────────────────────────
 
-interface AuditEvent {
+/** One logical audit event. Exported for documents that hold the same records in another layout (#4164). */
+export interface AuditEvent {
   serial: string;
   tsMs: number;
   types: string[];
@@ -306,7 +298,7 @@ function execveArgv(f: Fields): string[] {
       if (i >= argc) break;
       else continue;
     }
-    argv.push(decodeHex(v));
+    argv.push(decodeAuditHex(v));
   }
   return argv;
 }
@@ -341,10 +333,11 @@ function account(f: Fields): string {
   return acct && acct !== "-" && acct !== "unset" && acct !== "4294967295" ? acct : "";
 }
 
-function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEvent {
+export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEvent {
   const f = ev.fields;
   const ptype = primaryType(ev.types);
-  const def = AUDIT_TYPES[ptype] ?? { label: ptype.replace(/_/g, " ").toLowerCase(), severity: "Info" };
+  const def = calmAuditType(ptype, f) ??
+    AUDIT_TYPES[ptype] ?? { label: ptype.replace(/_/g, " ").toLowerCase(), severity: "Info" };
 
   const exe = (f["exe"] ?? "").trim();
   const comm = (f["comm"] ?? "").trim();
@@ -354,7 +347,7 @@ function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEve
   const node = (f["node"] ?? "").trim();
   const cmdLine = ev.argv.length
     ? ev.argv.join(" ")
-    : decodeHex(f["cmdline"] ?? f["proctitle"] ?? f["cmd"] ?? "");
+    : decodeAuditHex(f["cmdline"] ?? f["proctitle"] ?? f["cmd"] ?? "");
   const key = (f["key"] ?? "").trim();
   const failed = isFailure(f);
 
@@ -378,7 +371,9 @@ function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEve
   }
   // Suspicious command line → bump + MITRE.
   const cmdBlob = `${exe} ${cmdLine}`;
+  const housekeeping = isCronHousekeeping(exe, cmdLine);
   for (const s of SUSP_CMD) {
+    if (housekeeping && s.re === PERSISTENCE_COMMAND_RE) continue;
     if (s.re.test(cmdBlob)) {
       severity = worst(severity, "Medium");
       for (const t of s.mitre) if (!mitre.includes(t)) mitre.push(t);
@@ -429,10 +424,9 @@ function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): MappedEve
   if (node) description += ` @ ${node}`;
   description = description.slice(0, 600);
 
-  const aggKey = `auditd|${ptype}|${acct}|${baseName(exe)}|${oneLine(cmdLine)}`
-    .toLowerCase()
-    .replace(/\b\d{3,}\b/g, "#")
-    .slice(0, 400);
+  // The machine stays whole: web-101 and web-102 are two machines (#4164).
+  const what = `${ptype}|${acct}|${baseName(exe)}|${oneLine(cmdLine)}`.toLowerCase();
+  const aggKey = boundedAggKey(`auditd|${node.toLowerCase()}|${what.replace(/\b\d{3,}\b/g, "#")}`);
 
   const procName = baseName(exe) || comm || undefined;
   const timestamp = ev.tsMs > 0 ? new Date(ev.tsMs).toISOString() : "";
@@ -637,7 +631,8 @@ function readAudit(text: string): ReadAudit {
     for (const [k, v] of Object.entries(parsed.fields)) if (!(k in ev.fields)) ev.fields[k] = v;
 
     if (parsed.type === "EXECVE") ev.argv = execveArgv(parsed.fields);
-    if (parsed.type === "PATH" && parsed.fields["name"]) ev.pathNames.push(decodeHex(parsed.fields["name"]));
+    if (parsed.type === "PATH" && parsed.fields["name"])
+      ev.pathNames.push(decodeAuditHex(parsed.fields["name"]));
     if (parsed.type === "SOCKADDR" && parsed.fields["saddr"]) ev.saddr = parsed.fields["saddr"];
 
     if (node) hostTally.set(node, (hostTally.get(node) ?? 0) + 1);
@@ -659,13 +654,14 @@ const mapUnit = (u: AuditUnit, iocSink: Map<string, SiemIoc>): MappedEvent =>
 function finishAudit(
   text: string,
   read: ReadAudit,
-  mapped: MappedEvent[],
+  rows: MappedEvent[],
   iocSink: Map<string, SiemIoc>,
   opts: AuditdImportOptions,
   gate: { duplicates: number; provenance?: AggregateProvenance } = { duplicates: 0 },
 ): AuditdParseResult {
   const total = read.events + read.aureportRows;
   const format = read.events > 0 ? "auditd" : read.aureportRows > 0 ? "aureport" : "empty";
+  const mapped = opts.aggregate === false ? rows : foldPortTests(rows);
 
   const { events, groups } = aggregateEvents(mapped, {
     aggregate: opts.aggregate,

@@ -140,7 +140,7 @@ import.
 | **PowerShell transcripts** | Transcript `.txt` files (`PowerShell_transcript.<host>.<random>.<time>.txt`) and Log Analytics transcript tables (`PSTranscript_CL` or any custom table name; JSON or JSON Lines rows with `RawData` + `FilePath`) — one event per command, graded like a logged script block — see [PowerShell transcripts](#powershell-transcripts) |
 | **Vulnerability scans** | Nuclei results — JSON Lines (`-jsonl` / `-je`) or the JSON-array export; each finding is an exposure, not attacker activity — see [Nuclei scan results](#nuclei-scan-results) |
 | **Super-timeline** | Plaso/log2timeline psort CSV (dynamic and l2tcsv) — files over 200 MB are streamed line-by-line automatically; filter your `psort` output first to reduce size |
-| **Linux** | shell history (`.bash_history` / `.zsh_history`, with or without timestamps), auditd logs (raw/ausearch/aureport), journald JSON (`journalctl -o json`), **persistence artifacts** — SSH authorized keys, cron, systemd units, shell profiles, SUID listings and PATH (see [Collecting Linux persistence artifacts](#collecting-linux-persistence-artifacts)) |
+| **Linux** | shell history (`.bash_history` / `.zsh_history`, with or without timestamps), auditd logs (raw/ausearch/aureport, or [shipped through Elastic](#linux-audit-and-proxy-logs-shipped-through-elastic)), journald JSON (`journalctl -o json`), **persistence artifacts** — SSH authorized keys, cron, systemd units, shell profiles, SUID listings and PATH (see [Collecting Linux persistence artifacts](#collecting-linux-persistence-artifacts)) |
 | **Windows logs via Azure Log Analytics** | Exports of the `Event` table (JSON or JSON Lines): Sysmon, PowerShell, System, Defender and other Windows logs are read as the Windows events they are, with the fields from `EventData`, the log name from `EventLog` and the time from the row. The Security log is in the `SecurityEvent` table and is read the same way. A row whose `EventData` is missing or damaged stays a generic Low line. A CSV export of this table is not decoded. If a case already holds this table from an older version, import it into a new case: the old generic lines are not replaced. The table can be very large, and routine agent activity fills much of it: raise `DFIR_MAX_EVENTS`, or export only the hours you need |
 | **Linux via Microsoft Sentinel** | Log Analytics `Syslog` table exports (JSON or NDJSON): Sysmon for Linux XML is unwrapped and read as Sysmon events, AUOMS (Azure Monitor auditd) records are read as auditd with their full command line, and any other message is read as syslog — each at the row's host and time. `VMConnection` (VM insights) rows become Low network-flow events naming the process, both endpoints and the bytes sent and received |
 | **Container/syscall** | Falco alert JSON, sysdig JSON, Kubernetes API-server audit log (`audit.k8s.io` JSON-lines / EventList) |
@@ -461,6 +461,25 @@ on every imported row. Every report format shows the same markers, the interacti
 included, in host names, sources and finding titles as well as descriptions. Later activity of the disguised program, such as its DLL loads or
 connections, gets the marker but keeps its grade. A name where the character was already replaced
 by `?` before the log was written cannot be recognised.
+
+### Linux audit and proxy logs shipped through Elastic
+
+A SIEM export from Elastic (filebeat or Elastic Agent) can hold Linux audit records and proxy or firewall
+lines. Import the file as it is; each record is read by its own reader.
+
+- **Audit records** (the `auditd.log` layout): the records of one audit event are joined by machine, time
+  and sequence number into one row with the command, program, account and result. Wording and grades are
+  the same as for a raw `audit.log`. An argument the kernel wrote as hex is decoded only when the result
+  is readable text, so a port number or a hash stays as it is.
+- **Proxy and firewall records** (a record with both a source and a destination address): the row keeps the
+  client, the destination address, the port and the requested name, and rows that differ in one of them
+  stay apart. The row states the answer only when the log gives it.
+- **Ordinary system work is Low** in every audit source: cron running its own hourly or daily folders,
+  `systemctl start` without `enable`, a loaded AppArmor profile, and a container's own network interface.
+
+Many port tests by one account become one row; see
+[Detection Passes](advanced.md#detection-passes). To correct a case that was imported before, import the
+file again.
 
 ### Collecting Linux persistence artifacts
 
