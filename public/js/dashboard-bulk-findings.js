@@ -48,8 +48,8 @@
       openBulkTagModal(DfirSelection.findings.ids(), "finding");
   }
   // Opens the mark-FP modal on the first selected finding as the anchor; the rest ride along as
-  // extraRefs. Findings are marked by TITLE (not id) — see fpBtn("finding", f.title) above and
-  // buildFalsePositiveMarker on the server, which uses `ref` as the marker key for this kind.
+  // extraRefs. A finding's `ref` is its TITLE; its id goes along so the server can tell two rule
+  // findings with one title apart (#4192) — see fpBtn("finding", …) and buildFalsePositiveMarker.
   function bulkMarkFindingsFalsePositive() {
     const caseId = document.getElementById("caseId").value.trim();
     if (!caseId || !DfirSelection.findings.count()) return;
@@ -63,11 +63,13 @@
       kind: "finding",
       ref: titleById.get(id) ?? id,
       label: titleById.get(id) ?? id,
+      findingId: id,
     }));
-    openFalsePositiveModal("finding", firstTitle, firstTitle, extraRefs, () => {
+    const onDone = () => {
       DfirSelection.findings.clear();
       if (DfirState.lastState()) render(DfirState.lastState());
-    });
+    };
+    openFalsePositiveModal("finding", firstTitle, firstTitle, extraRefs, onDone, firstId);
   }
   // #3219: bulk status and bulk assign. The work — one workflow PATCH per finding, in order,
   // failures named — is the workflow module's; these read the selection and say what is running.

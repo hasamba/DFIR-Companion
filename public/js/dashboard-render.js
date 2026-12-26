@@ -343,10 +343,10 @@
       : "";
     // Drop findings just confirmed false-positive immediately, client-side — don't wait for the
     // background AI re-synthesis (which can take many seconds) to actually remove them from state.
-    const fpFindingTitles = fpFindingTitleSet();
-    const notFp = fpFindingTitles.size
+    const fpMarks = fpFindingMarks();
+    const notFp = fpMarks.length
       ? (state.findings || []).filter(
-          (f) => !isFindingFalsePositive(f.title, fpFindingTitles, f.id),
+          (f) => !isFindingFalsePositive(f.title, fpMarks, f.id),
         )
       : state.findings || [];
     // Rabbit-hole grouping (investigation-guidance #13): leads (connected/undetermined) first, then
@@ -518,7 +518,7 @@
                 : "") +
               `</span>` +
               `<span class="finding-conf-cell">${confMeter}</span>` +
-              `<span class="finding-actions-cell">${findingWorkflowControls(f.id)} ${findingOutcomeControls(f.id, f)} ${commentChip("finding", f.id)} ${tagAddBtn("finding", f.id)} ${pinBtn(f.id)} ${sigmaExportChip(f.id)} ${sigmaCompileChip(f.id)}${typeof containmentCheckChip === "function" ? " " + containmentCheckChip(f.id) : ""} ${ticketPushChips(f.id)} ${fpBtn("finding", f.title)}</span>` +
+              `<span class="finding-actions-cell">${findingWorkflowControls(f.id)} ${findingOutcomeControls(f.id, f)} ${commentChip("finding", f.id)} ${tagAddBtn("finding", f.id)} ${pinBtn(f.id)} ${sigmaExportChip(f.id)} ${sigmaCompileChip(f.id)}${typeof containmentCheckChip === "function" ? " " + containmentCheckChip(f.id) : ""} ${ticketPushChips(f.id)} ${fpBtn("finding", f.title, f.title, f.id)}</span>` +
               (typeof containmentCheckPanel === "function" ? containmentCheckPanel(f.id) : "") +
               (hasEvidence
                 ? `<div class="finding-evidence-body" id="fev-${escAttr(f.id)}">${evidenceBody}</div>`

@@ -175,7 +175,7 @@ export function registerJevReviewRoutes(app: Express, ctx: RouteContext): void {
       // The analyst's own authorized/known-good records (#1924), masked like the rows. Read only when
       // the decomposed shape will ask about them, and inside the try: a damaged marker file must not
       // break a single-shape review that never reads it.
-      const caseContext = await reviewCaseContext(store, caseId, shape, mask);
+      const caseContext = await reviewCaseContext(store, caseId, state, shape, mask);
       // #2980: before ANY batch is sent or billed, so every new value is held in one stop.
       await presidio.preflight(
         reviewBatchStates(candidates, mask, { batchSize: settings.batchSize, shape, caseContext }),

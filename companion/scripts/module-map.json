@@ -716,6 +716,7 @@
     "exporterFlowImport.ts": "analysis/ingest",
     "extractJson.ts": "shared",
     "falsePositive.ts": "analysis/findings",
+    "falsePositiveCover.ts": "analysis/findings",
     "falsePositiveSimilarity.ts": "analysis/findings",
     "findingGrounding.ts": "analysis/findings",
     "findingImageNames.ts": "analysis/findings",

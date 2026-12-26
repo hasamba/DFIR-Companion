@@ -1689,7 +1689,7 @@ export const FEATURES: Feature[] = [
       "ceAutosaveTargets",
       "ceRemoveTarget",
       "fpEventIdSet",
-      "fpFindingTitleSet",
+      "fpFindingMarks",
       "fpIocValueSet",
       "loadCustomerExposure",
       "loadFalsePositives",

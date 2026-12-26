@@ -114,6 +114,7 @@ function _findingMatchesExclude(f, terms) { return terms.some(t => t && _finding
 function _fpMatchesSearch(m, q) {
   return (m.kind || "").toLowerCase().includes(q) ||
     (m.ref || "").toLowerCase().includes(q) ||
+    (m.findingId || "").toLowerCase().includes(q) ||
     (m.label || "").toLowerCase().includes(q) ||
     (m.reason || "").toLowerCase().includes(q) ||
     (m.note || "").toLowerCase().includes(q);
@@ -143,6 +144,10 @@ function isRuleFindingId(id) {
 // A finding a rule wrote (see isRuleFindingId) matches only on its exact title (#4170), so callers
 // must pass the finding's id. Every other finding matches by substring, in both directions.
 //
+// `fpMarks` holds { ref, findingId } per finding mark, the ref trimmed and in lower case. A mark that
+// carries a findingId (#4192) was put on one rule finding: it needs the exact title, and on a rule
+// finding the same id as well, because rules write one title for two acts.
+//
 // BOTH EMPTY-STRING GUARDS BELONG TO THAT MIRRORING (#457), and each covers a different direction
 // of the same hazard: the match is two-way substring, and "" is a substring of every string.
 //
@@ -150,20 +155,21 @@ function isRuleFindingId(id) {
 //     hidden here and, until #457, dropped from InvestigationState and the report too.
 //   - an empty REF would match every title -> the whole Findings panel empties.
 //
-// The server guards the second by `.filter(Boolean)` on findingRefs and, since #457, the first by
-// an early return. This function has to guard both, because it is handed the ref set already built
+// The server guards the second by dropping empty marks in findingMarks and, since #457, the first by
+// an early return. This function has to guard both, because it is handed the marks already built
 // and cannot assume it was filtered. The empty ref is not reachable through the API today —
 // POST /cases/:id/false-positive rejects a missing ref with a 400 — but the server defends against
 // it anyway for markers loaded from storage, and a mirror that only holds for reachable inputs is
 // not the claim the comment above makes.
-function isFindingFalsePositive(title, fpTitles, id) {
+function isFindingFalsePositive(title, fpMarks, id) {
   const t = String(title || "").trim().toLowerCase();
   if (!t) return false;
-  const exactOnly = isRuleFindingId(id);
-  for (const ref of fpTitles) {
-    if (ref && (t === ref || (!exactOnly && (t.includes(ref) || ref.includes(t))))) return true;
-  }
-  return false;
+  const byRule = isRuleFindingId(id);
+  return fpMarks.some(({ ref, findingId }) => {
+    if (!ref) return false;
+    if (t === ref) return !findingId || !byRule || findingId === id;
+    return !findingId && !byRule && (t.includes(ref) || ref.includes(t));
+  });
 }
 
 // The origin of a forensic event — the specific artifact when known, else the first tool in

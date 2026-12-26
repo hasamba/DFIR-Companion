@@ -306,18 +306,21 @@ describe("revisedChip", () => {
   });
 });
 
+/** Marks that carry no finding id: an older mark, or one on a finding the AI wrote. */
+const titles = (...refs: string[]) => refs.map((ref) => ({ ref }));
+
 // Substring matching in BOTH directions, which is much looser than it looks: a false-positive
 // entry for "powershell" suppresses "Encoded PowerShell", and an entry for "Encoded PowerShell
 // launched from Word" is also suppressed by a finding titled "Encoded PowerShell".
 describe("isFindingFalsePositive", () => {
   it("matches case-insensitively on either containing the other", () => {
-    expect(f.isFindingFalsePositive("Encoded PowerShell", ["powershell"])).toBe(true);
-    expect(f.isFindingFalsePositive("PowerShell", ["encoded powershell launched"])).toBe(true);
-    expect(f.isFindingFalsePositive("  PowerShell  ", ["powershell"])).toBe(true);
+    expect(f.isFindingFalsePositive("Encoded PowerShell", titles("powershell"))).toBe(true);
+    expect(f.isFindingFalsePositive("PowerShell", titles("encoded powershell launched"))).toBe(true);
+    expect(f.isFindingFalsePositive("  PowerShell  ", titles("powershell"))).toBe(true);
   });
 
   it("does not match an unrelated title", () => {
-    expect(f.isFindingFalsePositive("Persistence", ["powershell"])).toBe(false);
+    expect(f.isFindingFalsePositive("Persistence", titles("powershell"))).toBe(false);
     expect(f.isFindingFalsePositive("Persistence", [])).toBe(false);
   });
 
@@ -329,9 +332,9 @@ describe("isFindingFalsePositive", () => {
   // design — removed the finding from InvestigationState, i.e. from the exported report. That is
   // why this is guarded on both sides and why the priority went up once the second half surfaced.
   it("keeps an untitled finding rather than matching every entry", () => {
-    expect(f.isFindingFalsePositive(null, ["powershell"])).toBe(false);
-    expect(f.isFindingFalsePositive("", ["anything at all"])).toBe(false);
-    expect(f.isFindingFalsePositive("   ", ["anything at all"])).toBe(false);
+    expect(f.isFindingFalsePositive(null, titles("powershell"))).toBe(false);
+    expect(f.isFindingFalsePositive("", titles("anything at all"))).toBe(false);
+    expect(f.isFindingFalsePositive("   ", titles("anything at all"))).toBe(false);
   });
 
   // The mirror-image hazard, in the other direction: an empty REF matches every title, which would
@@ -341,8 +344,8 @@ describe("isFindingFalsePositive", () => {
   // server" is the contract this function states, and a mirror that holds only for reachable
   // inputs is not that.
   it("ignores an empty entry rather than suppressing everything", () => {
-    expect(f.isFindingFalsePositive("Encoded PowerShell", [""])).toBe(false);
-    expect(f.isFindingFalsePositive("Encoded PowerShell", ["", "powershell"])).toBe(true);
+    expect(f.isFindingFalsePositive("Encoded PowerShell", titles(""))).toBe(false);
+    expect(f.isFindingFalsePositive("Encoded PowerShell", titles("", "powershell"))).toBe(true);
   });
 });
 
@@ -379,7 +382,10 @@ describe("ftOriginOf / originFacets", () => {
 describe("agrees with the server's applyFalsePositive", () => {
   /** One id per kind of finding a rule writes. */
   const RULE_IDS = [...RESERVED_FINDING_ID_PREFIXES.map((p) => `${p}e1`), WAVES_FINDING_ID];
-  const CASES: Array<[label: string, title: string | null, refs: string[], id?: string]> = [
+  type Mark = string | { ref: string; findingId: string };
+  const asMarks = (marks: Mark[]) => marks.map((m) => (typeof m === "string" ? { ref: m } : m));
+  const TITLE = "Script commands on WS-1";
+  const CASES: Array<[label: string, title: string | null, marks: Mark[], id?: string]> = [
     ["an exact match", "SharpHound AD reconnaissance", ["sharphound ad reconnaissance"]],
     ["the marker inside the title", "Encoded PowerShell launched", ["powershell"]],
     ["the title inside the marker", "PowerShell", ["encoded powershell launched"]],
@@ -391,13 +397,47 @@ describe("agrees with the server's applyFalsePositive", () => {
     ["an empty marker beside a real one", "Encoded PowerShell", ["", "powershell"]],
     ["no markers at all", "Encoded PowerShell", []],
     // #4170: a finding a rule wrote is matched by its exact title, whichever rule wrote it.
-    ...RULE_IDS.flatMap((id): Array<[string, string, string[], string]> => [
+    ...RULE_IDS.flatMap((id): Array<[string, string, Mark[], string]> => [
       [`the marker inside the title of ${id}`, "Script commands on WS-10", ["script commands on ws-1"], id],
       [`the title inside the marker of ${id}`, "Script commands", ["script commands on ws-1"], id],
       [`the exact title of ${id}`, " Script commands on WS-1 ", ["script commands on ws-1"], id],
+      // #4192: a mark that carries an id covers that one rule finding.
+      [`the title and the id of ${id}`, TITLE, [{ ref: "script commands on ws-1", findingId: id }], id],
+      [
+        `the title of ${id}, the id of another`,
+        TITLE,
+        [{ ref: TITLE.toLowerCase(), findingId: "f-cmd-e9" }],
+        id,
+      ],
+      [
+        `the id of ${id}, another title`,
+        "Script commands",
+        [{ ref: TITLE.toLowerCase(), findingId: id }],
+        id,
+      ],
+    ]),
+    ...["f1", "f-watson-0a1b2c3d"].flatMap((id): Array<[string, string, Mark[], string]> => [
+      [
+        `a mark with an id, exact title of ${id}`,
+        TITLE,
+        [{ ref: TITLE.toLowerCase(), findingId: "f-cmd-e1" }],
+        id,
+      ],
+      [
+        `a mark with an id, inside ${id}`,
+        `${TITLE}0`,
+        [{ ref: TITLE.toLowerCase(), findingId: "f-cmd-e1" }],
+        id,
+      ],
+      [
+        `a mark with an id, around ${id}`,
+        "Commands",
+        [{ ref: TITLE.toLowerCase(), findingId: "f-cmd-e1" }],
+        id,
+      ],
     ]),
     ...["f-automation", "f-waves-2", "f-model-f-auto-e1", "f-watson-0a1b2c3d", "f1"].map(
-      (id): [string, string, string[], string] => [
+      (id): [string, string, Mark[], string] => [
         `the marker inside the title of ${id}`,
         "Script commands on WS-10",
         ["script commands on ws-1"],
@@ -407,7 +447,7 @@ describe("agrees with the server's applyFalsePositive", () => {
   ];
 
   /** Does the SERVER drop this finding? Answered by running the server, not by describing it. */
-  const serverDrops = (title: string | null, refs: string[], id = "probe"): boolean => {
+  const serverDrops = (title: string | null, marks: Mark[], id = "probe"): boolean => {
     const state = emptyState("parity");
     state.findings.push({
       id,
@@ -421,10 +461,10 @@ describe("agrees with the server's applyFalsePositive", () => {
       lastUpdated: "",
       status: "open",
     });
-    const markers = refs.map((ref, i) => ({
+    const markers = asMarks(marks).map((m, i) => ({
+      ...m,
       id: `m${i}`,
       kind: "finding" as const,
-      ref,
       reason: "other" as const,
       note: "",
       markedAt: "2026-05-28T10:00:00Z",
@@ -433,19 +473,29 @@ describe("agrees with the server's applyFalsePositive", () => {
     return !applyFalsePositive(state, markers).findings.some((f) => f.id === id);
   };
 
-  it.each(CASES)("matches the server on %s", (_label, title, refs, id) => {
-    expect(f.isFindingFalsePositive(title, refs, id)).toBe(serverDrops(title, refs, id));
+  it.each(CASES)("matches the server on %s", (_label, title, marks, id) => {
+    expect(f.isFindingFalsePositive(title, asMarks(marks), id)).toBe(serverDrops(title, marks, id));
   });
 
   it.each(RULE_IDS)("needs the exact title for %s", (id) => {
-    expect(f.isFindingFalsePositive("Script commands on WS-10", ["script commands on ws-1"], id)).toBe(false);
-    expect(f.isFindingFalsePositive("Script commands", ["script commands on ws-1"], id)).toBe(false);
-    expect(f.isFindingFalsePositive("Script commands on WS-1", ["script commands on ws-1"], id)).toBe(true);
+    expect(f.isFindingFalsePositive("Script commands on WS-10", titles("script commands on ws-1"), id)).toBe(
+      false,
+    );
+    expect(f.isFindingFalsePositive("Script commands", titles("script commands on ws-1"), id)).toBe(false);
+    expect(f.isFindingFalsePositive("Script commands on WS-1", titles("script commands on ws-1"), id)).toBe(
+      true,
+    );
+  });
+
+  it.each(RULE_IDS)("a mark with an id hides only %s of two findings with one title (#4192)", (id) => {
+    const marks = [{ ref: "script commands on ws-1", findingId: id }];
+    expect(f.isFindingFalsePositive(TITLE, marks, id)).toBe(true);
+    expect(f.isFindingFalsePositive(TITLE, marks, "f-cmd-e9")).toBe(false);
   });
 
   it("keeps the keyword match for an id that only looks like a rule's", () => {
     for (const id of ["f-automation", "f-waves-2", "f-model-f-auto-e1", null, undefined]) {
-      expect(f.isFindingFalsePositive("Script commands on WS-10", ["ws-1"], id)).toBe(true);
+      expect(f.isFindingFalsePositive("Script commands on WS-10", titles("ws-1"), id)).toBe(true);
     }
   });
 
@@ -454,7 +504,7 @@ describe("agrees with the server's applyFalsePositive", () => {
   it("includes cases where both sides do suppress", () => {
     const suppressing = CASES.filter(([, t, r, id]) => serverDrops(t, r, id));
     expect(suppressing.length).toBeGreaterThanOrEqual(3);
-    for (const [, t, r, id] of suppressing) expect(f.isFindingFalsePositive(t, r, id)).toBe(true);
+    for (const [, t, m, id] of suppressing) expect(f.isFindingFalsePositive(t, asMarks(m), id)).toBe(true);
   });
 });
 

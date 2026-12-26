@@ -1,5 +1,5 @@
 import type { Severity } from "../../stateTypes.js";
-import type { FalsePositiveMarker } from "../../falsePositive.js";
+import { markDetail, type FalsePositiveCover, type FalsePositiveMarker } from "../../falsePositive.js";
 import type { JevAnswer, JevQuestion } from "./jevClient.js";
 
 /**
@@ -87,6 +87,8 @@ export const CASE_CONTEXT_KEY = "caseContext";
 /** How many analyst records one review carries, and how long. The block is repeated in every batch. */
 const CONTEXT_MAX_RECORDS = 40;
 const CONTEXT_RECORD_MAX_CHARS = 240;
+/** A mark on a rule finding also says what it covers and what it does not (#4192), which must not be cut. */
+const CONTEXT_COVERED_RECORD_MAX_CHARS = 400;
 const CONTEXT_MAX_CHARS = 4000;
 
 /**
@@ -104,14 +106,15 @@ const AUTOMATIC_NOTE = /^(auto-whitelist:|NSRL known-good)/;
 export function buildAnalystContext(
   markers: readonly FalsePositiveMarker[],
   mask: (text: string) => string,
+  cover: FalsePositiveCover = new Map(),
 ): string {
   const lines: string[] = [];
   let used = 0;
   for (const m of markers) {
     if ((m.kind !== "finding" && m.kind !== "ioc") || AUTOMATIC_NOTE.test(m.note ?? "")) continue;
-    const line = mask(`- ${m.kind}: ${m.ref} [${m.reason}]${m.note ? ` — ${m.note}` : ""}`).slice(
+    const line = mask(`- ${m.kind}: ${m.ref} [${m.reason}]${markDetail(m, cover)}`).slice(
       0,
-      CONTEXT_RECORD_MAX_CHARS,
+      cover.has(m.id) ? CONTEXT_COVERED_RECORD_MAX_CHARS : CONTEXT_RECORD_MAX_CHARS,
     );
     if (lines.length >= CONTEXT_MAX_RECORDS || used + line.length + 1 > CONTEXT_MAX_CHARS) break;
     lines.push(line);

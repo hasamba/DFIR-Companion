@@ -1,4 +1,5 @@
 import { FALSE_POSITIVE_REASONS, markerId, type FalsePositiveMarker } from "../analysis/falsePositive.js";
+import { isDeterministicFindingId } from "../analysis/responseSchema.js";
 
 /**
  * Request body → false-positive markers, shared by the mark routes (routes/findings.ts) and the preview
@@ -11,9 +12,20 @@ export interface FalsePositiveItemInput {
   note?: unknown;
   label?: unknown;
   markedBy?: unknown;
+  /** The id of the finding the mark is put on; kept only for a finding a rule wrote (#4192). */
+  findingId?: unknown;
 }
 
-// Build a marker from one request item (kind/ref/reason/note/label/markedBy). Returns null when ref is
+const MAX_FINDING_ID_LENGTH = 500;
+
+/** The finding id a mark may carry. An AI finding gets a new id on each run, so its mark has none. */
+function ruleFindingId(kind: FalsePositiveMarker["kind"], raw: unknown): string | undefined {
+  if (kind !== "finding" || typeof raw !== "string") return undefined;
+  const id = raw.trim();
+  return id.length <= MAX_FINDING_ID_LENGTH && isDeterministicFindingId(id) ? id : undefined;
+}
+
+// Build a marker from one request item (kind/ref/reason/note/label/markedBy/findingId). Returns null when ref is
 // empty, or when reason is "other" with no note, so the caller can reject (single) or skip (batch).
 export function buildFalsePositiveMarker(item: FalsePositiveItemInput): FalsePositiveMarker | null {
   const rawKind = item?.kind;
@@ -33,10 +45,12 @@ export function buildFalsePositiveMarker(item: FalsePositiveItemInput): FalsePos
   // "False Positives" panel can show something meaningful for opaque ids.
   const label = item?.label != null ? String(item.label) : undefined;
   const markedBy = String(item?.markedBy ?? "").trim() || "anonymous";
+  const findingId = ruleFindingId(kind, item?.findingId);
   return {
-    id: markerId(kind, ref),
+    id: markerId(kind, ref, findingId),
     kind,
     ref,
+    ...(findingId ? { findingId } : {}),
     reason,
     note,
     markedAt: new Date().toISOString(),

@@ -13,7 +13,7 @@
   // Reason + note capture, deterministic (+ optional AI) "similar items" suggestions,
   // and — for the single-IOC case — an option to promote the value into the global
   // IOC whitelist. Same overlay/modal structural pattern as the tag modal above.
-  let fpTarget = null; // { kind, ref, label, extraRefs: [{kind, ref, label}], onDone? } while the modal is open
+  let fpTarget = null; // { kind, ref, label, findingId?, extraRefs: [{kind, ref, label, findingId?}], onDone? } while the modal is open
   // #2937: each open numbers the modal. An answer for an earlier modal (or from before another case
   // opened / a cancelled load) touches neither the modal open now nor its buttons.
   let fpOpenSeq = 0;
@@ -36,7 +36,11 @@
     closeFalsePositiveModal();
   }
 
-  function openFalsePositiveModal(kind, ref, label, extraRefs, onDone) {
+  // What "find similar items" is asked about: a finding by its id, because two can share a title (#4192).
+  const fpAnchor = (t) => ({ kind: t.kind, ref: t.findingId || t.ref });
+
+  // `findingId` goes with a finding: the server keeps it on the mark when a rule wrote that finding.
+  function openFalsePositiveModal(kind, ref, label, extraRefs, onDone, findingId) {
     fpOpenSeq++;
     document.getElementById("fpConfirmBtn").disabled = false; // #3233: an earlier modal's save no longer holds it
     fpModalCase = document.getElementById("caseId").value.trim();
@@ -48,6 +52,7 @@
       kind,
       ref,
       label,
+      findingId: kind === "finding" ? findingId : undefined,
       extraRefs: extraRefs || [],
       onDone: onDone || null,
     };
@@ -71,7 +76,7 @@
       fetch(`/cases/${caseId}/false-positive/suggest`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ kind, ref }),
+        body: JSON.stringify(fpAnchor(fpTarget)),
       })
         .then(async (r) => {
           const d = await r.json();
@@ -173,11 +178,7 @@
           const r = await fetch(`/cases/${caseId}/false-positive/suggest`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              kind: fpTarget.kind,
-              ref: fpTarget.ref,
-              ai: true,
-            }),
+            body: JSON.stringify({ ...fpAnchor(fpTarget), ai: true }),
           });
           const d = await r.json().catch(() => ({}));
           if (!still() || fpHeld(r.status, d)) return;
@@ -228,12 +229,13 @@
           ...document.querySelectorAll(".fp-candidate:checked"),
         ].map((cb) => ({
           kind: cb.dataset.kind,
-          // A finding's marker is matched by TITLE (applyFalsePositive), not id (#3032).
+          // A finding's marker is matched by TITLE (#3032); its id says which of two equal titles (#4192).
           ref: cb.dataset.kind === "finding" && cb.dataset.label ? cb.dataset.label : cb.value,
           label: cb.dataset.label,
+          findingId: cb.dataset.kind === "finding" ? cb.value : undefined,
         }));
         const items = [
-          { kind: fpTarget.kind, ref: fpTarget.ref, label: fpTarget.label },
+          { kind: fpTarget.kind, ref: fpTarget.ref, label: fpTarget.label, findingId: fpTarget.findingId },
           ...fpTarget.extraRefs,
           ...checked,
         ];

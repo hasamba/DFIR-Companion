@@ -205,6 +205,34 @@ async function parity(route: "single" | "batch", body: Record<string, unknown>) 
 }
 
 describe("POST /cases/:id/false-positive/preview (#3233)", () => {
+  it("one of two rule findings with one title: preview == save, the other's question stays (#4192)", async () => {
+    const title = "Script commands on SRV-DEMO";
+    const h = await harness();
+    const question = (id: string, findingId: string) => ({
+      id,
+      question: id,
+      status: "answered" as const,
+      answer: "yes",
+      pointer: "",
+      relatedFindingIds: [findingId],
+    });
+    await h.stateStore.save({
+      ...caseState(),
+      findings: [finding("f-cmd-e5", title), finding("f-cmd-e6", title)],
+      keyQuestions: [question("q5", "f-cmd-e5"), question("q6", "f-cmd-e6")],
+    });
+    const items = [{ kind: "finding", ref: title, reason: "authorized-test", findingId: "f-cmd-e6" }];
+    const preview = await request(h.app).post("/cases/c1/false-positive/preview").send({ items });
+    expect(preview.body.affected.questions.map((q: { id: string }) => q.id)).toEqual(["q6"]);
+    const saved = await request(h.app).post("/cases/c1/false-positive").send(items[0]);
+    expect(saved.body.at(-1)).toMatchObject({ ref: title, findingId: "f-cmd-e6" });
+    const after = await h.stateStore.loadOverview("c1");
+    expect(after.keyQuestions.map((q) => [q.id, q.status])).toEqual([
+      ["q5", "answered"],
+      ["q6", "unknown"],
+    ]);
+  });
+
   it("a finding mark: preview == save, and lists hypotheses that cite it separately", async () => {
     const body = await parity("single", {
       kind: "finding",

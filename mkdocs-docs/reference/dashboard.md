@@ -1896,9 +1896,22 @@ Marking an item asks for a **structured reason** (known-good tool / authorized t
 
 **What a mark on a finding covers.** A finding that a rule wrote (an auto-flagged finding, for example)
 is hidden only by a mark with exactly its title. When another account, host or period has a rule finding
-with the same wording plus more text, that finding stays in view, in the panel and in the report. A
-finding that the AI wrote is matched more loosely: a mark also hides it when one title contains the
-other. In an older case, a rule finding that was hidden only by part of its title comes back into view.
+with the same wording plus more text, that finding stays in view, in the panel and in the report. In an
+older case, a rule finding that was hidden only by part of its title comes back into view.
+
+Two rule findings can have exactly the same title: for example, scripts that two accounts ran on one
+server on two days. A mark covers only the finding you put it on, and the False Positives list shows
+that finding's id beside the title. The other finding stays in view, and the AI is told the host, the
+account and the time that the mark is about, and to assess the same wording elsewhere as usual. Three
+things follow from this:
+
+- If new evidence changes the marked finding (its id or its title), it comes back into view. Look at it
+  again, and mark it again if it is still a false positive.
+- A mark on a rule finding hides an AI finding only when the two titles are the same. A mark on a finding
+  that the AI wrote is matched more loosely: it also hides other AI findings when one title contains the
+  other.
+- A mark made before this version has no finding id. It still covers every rule finding with that title.
+  To narrow it, un-mark it and mark the finding again.
 
 **Preview before the mark is saved.** When you press **Confirm**, a short preview shows what the mark
 will change before anything is saved:

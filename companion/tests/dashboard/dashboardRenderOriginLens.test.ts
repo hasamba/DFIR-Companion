@@ -138,12 +138,13 @@ describe("render() applies the finding-origin lens", () => {
 // #4170: without the id the panel cannot tell a finding a rule wrote from one the model wrote, and it
 // hides another account's automatic finding by partial title.
 describe("render() hides false-positive findings", () => {
-  it("passes the finding's title, the marked titles and the finding's id", () => {
+  it("passes the finding's title, the finding marks and the finding's id", () => {
     const script = scriptFromSource("dashboard-render.js", SOURCE);
-    expect(argumentsOf(renderBody(script), "isFindingFalsePositive")).toEqual([
-      "f.title",
-      "fpFindingTitles",
-      "f.id",
-    ]);
+    expect(argumentsOf(renderBody(script), "isFindingFalsePositive")).toEqual(["f.title", "fpMarks", "f.id"]);
+  });
+
+  it("gives the card's button the finding's title and its id (#4192)", () => {
+    const script = scriptFromSource("dashboard-render.js", SOURCE);
+    expect(argumentsOf(renderBody(script), "fpBtn")).toEqual(['"finding"', "f.title", "f.title", "f.id"]);
   });
 });

@@ -278,7 +278,7 @@ describe("a finding confirmed false-positive withdraws the support it was giving
     const state = fixture();
     const server = withEventTechniques(applyFalsePositive(state, markers)).mitreTechniques;
     const notFp = state.findings.filter(
-      (f) => !filters().isFindingFalsePositive(f.title, ["beaconing"], f.id),
+      (f) => !filters().isFindingFalsePositive(f.title, [{ ref: "beaconing" }], f.id),
     );
     const client = filters().deriveMitreRows(
       notFp,
@@ -295,7 +295,7 @@ describe("a finding confirmed false-positive withdraws the support it was giving
   it("drops it on the client too, when the FILTERED findings are passed", () => {
     const state = fixture();
     const notFp = state.findings.filter(
-      (f) => !filters().isFindingFalsePositive(f.title, ["beaconing"], f.id),
+      (f) => !filters().isFindingFalsePositive(f.title, [{ ref: "beaconing" }], f.id),
     );
     const rows = filters().deriveMitreRows(
       notFp,

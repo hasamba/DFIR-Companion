@@ -5686,8 +5686,8 @@
     // Screenshot OCR full-text search lives in public/js/dashboard-ocr-search.js.
     if (typeof initOcrSearch === "function") initOcrSearch();
 
-    function fpBtn(kind, ref, label) {
-      const labelAttr = label != null ? ` data-label="${escAttr(label)}"` : "";
+    function fpBtn(kind, ref, label, findingId) {
+      const labelAttr = (label != null ? ` data-label="${escAttr(label)}"` : "") + (findingId ? ` data-finding-id="${escAttr(findingId)}"` : "");
       return `<button class="fp-btn" data-kind="${escAttr(kind)}" data-ref="${escAttr(ref)}"${labelAttr} ` +
         `title="Mark as a false positive — client confirmed this is benign; exclude it from analysis">${ICON_FLAG}</button>`;
     }

@@ -12,6 +12,7 @@ import {
   buildAuthorizedContextBlock,
   type FalsePositiveMarker,
 } from "../falsePositive.js";
+import { falsePositiveCover } from "../falsePositiveCover.js";
 import { buildEmulationAgentBlock } from "../emulationAgentContext.js";
 import { buildEntryCandidatesBlock } from "../initialAccessCandidates.js";
 import { corroborationLabel } from "../findingGrounding.js";
@@ -148,6 +149,7 @@ export async function buildSynthesisBlocks(
   const learnedPatternsBlock = await buildLearnedPatterns(ctx, caseId);
   const distinct = await loadDistinctBareHosts(ctx.opts.hostDuplicateDismissalStore, caseId);
   const satisfied = buildSatisfiedBlock(state, scopedEvents, distinct);
+  const cover = falsePositiveCover(state, markers); // #4192: the host, account and time each mark is about
   return {
     ...preloaded,
     scopeNote: buildScopeNote(scope),
@@ -190,10 +192,10 @@ export async function buildSynthesisBlocks(
     reanswerBlock: buildReanswerBlock(state, markers, satisfied.questionIds),
     existingFindings: buildFindingsEcho(state),
     openThreads: buildOpenThreads(state),
-    falsePositiveBlock: buildFalsePositiveContext(markers),
+    falsePositiveBlock: buildFalsePositiveContext(markers, cover),
     // Rabbit-hole detection (#13): authorized-test / known-good-tool markers are RETAINED as shaping
     // context (a sanctioned pentest during the window is signal, not just noise), not merely erased.
-    authorizedContextBlock: buildAuthorizedContextBlock(markers),
+    authorizedContextBlock: buildAuthorizedContextBlock(markers, cover),
     // #1957: a Caldera sandcat agent in the SCOPED forensic timeline, stated as a fact to weigh.
     emulationAgentBlock: buildEmulationAgentBlock(scopedEvents),
     // #1968: launches just before the first script write in the SCOPED forensic timeline, to weigh.

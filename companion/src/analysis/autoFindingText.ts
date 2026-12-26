@@ -33,7 +33,7 @@ function distinct(values: readonly (string | undefined)[]): string[] {
   return [...seen.values()];
 }
 
-function listed(values: readonly string[], max: number, separator = ", "): string {
+export function listed(values: readonly string[], max: number, separator = ", "): string {
   const shown = values.filter((v) => v.length <= MAX_VALUE_LENGTH).slice(0, max);
   const more = values.length - shown.length;
   return [...shown, ...(more > 0 ? [`${more} more`] : [])].join(separator);
@@ -50,14 +50,14 @@ function minuteOf(time: number): string | undefined {
   return Number.isNaN(time) ? undefined : new Date(time).toISOString().slice(0, 16).replace("T", " ");
 }
 
-interface Facts {
+export interface Facts {
   hosts: string[];
   actors: string[];
   first?: string;
   last?: string;
 }
 
-function factsOf(rows: readonly AutoRow[]): Facts {
+export function factsOf(rows: readonly AutoRow[]): Facts {
   const hosts = new Map<string, string>();
   const actors = new Map<string, string>();
   let first = NaN;

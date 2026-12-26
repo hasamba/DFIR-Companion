@@ -3,13 +3,14 @@ import { atomicWrite } from "../storage/atomicWrite.js";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
 import { isDeterministicFindingId } from "./responseSchema.js";
-import type { InvestigationState } from "./stateTypes.js";
+import type { Finding, InvestigationState } from "./stateTypes.js";
 import { StateLock } from "./stateLock.js";
 
 // A kind of thing the client has confirmed is NOT a real threat — either because it's
 // authorized/benign activity the client performed, or because a tool/rule mis-flagged it.
 // The AI must exclude these from analysis entirely.
-//   - "finding" : matched by the finding title/keyword; a finding a rule wrote needs its exact title (#4170)
+//   - "finding" : matched by the finding title/keyword; a finding a rule wrote needs its exact title
+//                 (#4170), and its id too when the mark carries one (#4192)
 //   - "ioc"     : matched by the exact IOC value
 //   - "event"   : matched by the forensic event id — the raw event is PRESERVED in
 //                 state (it's evidence) but hidden from the timeline view and
@@ -28,9 +29,13 @@ export const FALSE_POSITIVE_REASONS = [
 export type FalsePositiveReason = (typeof FALSE_POSITIVE_REASONS)[number];
 
 export interface FalsePositiveMarker {
-  id: string; // natural key: `${kind}:${ref}`
+  id: string; // natural key: `${kind}:${ref}`, plus `#${findingId}` when the mark carries one
   kind: FalsePositiveKind;
   ref: string; // IOC value | finding title/keyword | forensic event id
+  // #4192: the id of the rule finding the mark was put on. Rules write one title for two acts (the same
+  // host on two days, two accounts), so the title alone hid them all. Only a rule finding has a lasting
+  // id; a mark on an AI finding, and a mark an older version saved, has none and matches by title.
+  findingId?: string;
   reason: FalsePositiveReason;
   note: string; // free-text elaboration (required by callers when reason === "other")
   markedAt: string;
@@ -68,8 +73,8 @@ export function isSweepMarker(m: {
   );
 }
 
-export function markerId(kind: FalsePositiveKind, ref: string): string {
-  return `${kind}:${ref.trim().toLowerCase()}`;
+export function markerId(kind: FalsePositiveKind, ref: string, findingId?: string): string {
+  return `${kind}:${ref.trim().toLowerCase()}${findingId ? `#${findingId}` : ""}`;
 }
 
 // The set of forensic event ids the client confirmed false-positive (lowercased).
@@ -89,23 +94,45 @@ export function filterFalsePositiveEvents<T extends { id: string }>(
   return events.filter((e) => !ids.has(e.id.trim().toLowerCase()));
 }
 
-// Drop findings/IOCs the client confirmed false-positive. IOCs match by exact value; findings
-// match when the marker ref appears in (or equals) the finding title. A finding a rule wrote matches
-// only on its exact title (#4170): rules write one title that contains another (the same wording, then
-// the host, account and time; or WS-1 and WS-10), so a partial match hid another account's or host's
-// finding. public/js/dashboard-filters.js holds the same rule. Forensic events are handled
-// separately (filterFalsePositiveEvents) so the raw evidence is preserved rather than stripped
-// from saved state.
+type FindingMark = Pick<FalsePositiveMarker, "ref" | "findingId">;
+
+/** The finding marks with their title normalised. An empty one matches nothing, so it is dropped. */
+function findingMarks(markers: readonly FalsePositiveMarker[]): FindingMark[] {
+  return markers
+    .filter((m) => m.kind === "finding")
+    .map((m) => ({ ref: m.ref.trim().toLowerCase(), findingId: m.findingId }))
+    .filter((m) => m.ref);
+}
+
+// The match, on a normalised mark and a normalised, non-empty title. A finding a rule wrote needs its
+// exact title (#4170): rules write one title that contains another (the same wording, then the host,
+// account and time; or WS-1 and WS-10), so a partial match hid another account's or host's finding.
+// A mark that carries a finding id (#4192) needs that id on a rule finding AS WELL as the title: some
+// ids are reused for a later act (f-waves, an Entra account's lead), so the id alone would hide it.
+// On an AI finding such a mark needs the exact title: a rule title is long, and would contain the
+// model's short one. public/js/dashboard-filters.js holds the same rule.
+function markMatches(mark: FindingMark, title: string, id: string): boolean {
+  const byRule = isDeterministicFindingId(id);
+  if (title === mark.ref) return !mark.findingId || !byRule || mark.findingId === id;
+  return !mark.findingId && !byRule && (title.includes(mark.ref) || mark.ref.includes(title));
+}
+
+/** Whether this mark hides this finding. */
+export function markHidesFinding(mark: FalsePositiveMarker, finding: Pick<Finding, "id" | "title">): boolean {
+  const title = finding.title.trim().toLowerCase();
+  return title !== "" && findingMarks([mark]).some((m) => markMatches(m, title, finding.id));
+}
+
+// Drop findings/IOCs the client confirmed false-positive. IOCs match by exact value, findings by
+// markMatches above. Forensic events are handled separately (filterFalsePositiveEvents) so the raw
+// evidence is preserved rather than stripped from saved state.
 export function applyFalsePositive(
   state: InvestigationState,
   markers: FalsePositiveMarker[],
 ): InvestigationState {
   if (markers.length === 0) return state;
   const iocRefs = new Set(markers.filter((m) => m.kind === "ioc").map((m) => m.ref.trim().toLowerCase()));
-  const findingRefs = markers
-    .filter((m) => m.kind === "finding")
-    .map((m) => m.ref.trim().toLowerCase())
-    .filter(Boolean);
+  const marks = findingMarks(markers);
 
   const iocs = state.iocs.filter((i) => !iocRefs.has(i.value.trim().toLowerCase()));
   const findings = state.findings.filter((f) => {
@@ -114,29 +141,37 @@ export function applyFalsePositive(
     // of every ref — so without this guard a finding with no title is dropped by whichever marker
     // happens to be first in the list, whatever that marker says.
     //
-    // This is the half that mattered: `findingRefs` is already `.filter(Boolean)`-ed, so an empty
+    // This is the half that mattered: `findingMarks` already drops an empty one, so an empty
     // MARKER cannot match everything, but nothing guarded the empty TITLE. And this filter does not
     // merely hide a row — it removes the finding from InvestigationState, which is what the report
     // is generated from, so the finding is erased from the exported report rather than hidden in
     // the UI. Hiding evidence is the wrong direction for this function to fail in.
     if (!title) return true;
-    const exactOnly = isDeterministicFindingId(f.id);
-    return !findingRefs.some(
-      (ref) => title === ref || (!exactOnly && (title.includes(ref) || ref.includes(title))),
-    );
+    return !marks.some((m) => markMatches(m, title, f.id));
   });
   return { ...state, iocs, findings };
+}
+
+/** Mark id -> the host, account and time a mark on a rule finding covers (falsePositiveCover.ts). */
+export type FalsePositiveCover = ReadonlyMap<string, string>;
+const NO_COVER: FalsePositiveCover = new Map();
+
+/** What a mark covers and the analyst's note, as they follow the title in a list for the AI. */
+export function markDetail(m: FalsePositiveMarker, cover: FalsePositiveCover): string {
+  const covers = cover.get(m.id);
+  return `${covers ? ` (${covers})` : ""}${m.note ? ` — ${m.note}` : ""}`;
 }
 
 // A prompt block telling the model what to treat as benign/non-threat. Only finding/IOC markers
 // are listed — false-positive EVENTS are already removed from the timeline the model is given, so
 // naming their (opaque) ids here would add no signal.
-export function buildFalsePositiveContext(markers: FalsePositiveMarker[]): string {
+export function buildFalsePositiveContext(
+  markers: FalsePositiveMarker[],
+  cover: FalsePositiveCover = NO_COVER,
+): string {
   const relevant = markers.filter((m) => m.kind === "finding" || m.kind === "ioc");
   if (relevant.length === 0) return "";
-  const lines = relevant
-    .map((m) => `- ${m.kind}: ${m.ref} [${m.reason}]${m.note ? ` — ${m.note}` : ""}`)
-    .join("\n");
+  const lines = relevant.map((m) => `- ${m.kind}: ${m.ref} [${m.reason}]${markDetail(m, cover)}`).join("\n");
   return (
     "CONFIRMED NOT A REAL THREAT BY THE CLIENT (authorized activity or a detection error). Do NOT " +
     "report these as findings or IOCs, and EXCLUDE them from the attacker path, key questions, and severity:\n" +
@@ -150,16 +185,17 @@ export function buildFalsePositiveContext(markers: FalsePositiveMarker[]): strin
 // hides behind). Retain them as a one-line CONTEXT block fed to synthesis, distinct from the pure-
 // exclusion block above. Returns "" when no such markers exist. Finding/IOC markers only (event markers
 // are opaque ids already removed from the timeline).
-export function buildAuthorizedContextBlock(markers: FalsePositiveMarker[]): string {
+export function buildAuthorizedContextBlock(
+  markers: FalsePositiveMarker[],
+  cover: FalsePositiveCover = NO_COVER,
+): string {
   const relevant = markers.filter(
     (m) =>
       (m.reason === "authorized-test" || m.reason === "known-good-tool") &&
       (m.kind === "finding" || m.kind === "ioc"),
   );
   if (relevant.length === 0) return "";
-  const lines = relevant
-    .map((m) => `- [${m.reason}] ${m.kind}: ${m.ref}${m.note ? ` — ${m.note}` : ""}`)
-    .join("\n");
+  const lines = relevant.map((m) => `- [${m.reason}] ${m.kind}: ${m.ref}${markDetail(m, cover)}`).join("\n");
   return (
     "SANCTIONED ACTIVITY CONTEXT (authorized test / known-good tooling the client flagged — NOT the " +
     "incident, but it shapes it): treat matching activity as EXPECTED rather than malicious, yet REMEMBER " +
