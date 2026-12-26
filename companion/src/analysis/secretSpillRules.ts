@@ -132,12 +132,35 @@ export const SECRET_SPILL_RULES: SecretSpillRule[] = [
   // is what separates `shared secret EvidenceForgeFake-wPndDbHjZm!` (flagged) from
   // `password authentication failed` and `Starting Secret Service daemon` (not flagged) — ordinary
   // English words following the noun are single-case and carry no digits or symbols.
+  // The value class holds `&`, so that a password with one stays whole; `ownValue` below takes off
+  // the parameters behind a value in a web address or a form body before it is judged (#4272).
   {
     family: "password_generic",
     changing: true,
     re: /\b(?:pass(?:word|wd|phrase)?|pwd|secret|api[_-]?key|api[_-]?token|auth[_-]?token|access[_-]?token|bearer)\b["']?\s*[=:]?\s*["']?([A-Za-z0-9][A-Za-z0-9!@#$%^&*()_+=.,\/~-]{11,})/i,
   },
 ];
+
+/**
+ * Where the next parameter of a form body starts. The name must look like one, so that the `&` of a
+ * password is not read as a separator; `==` is padding at the end of a value, not an assignment.
+ */
+const NEXT_PARAMETER = /&(?=[A-Za-z_][A-Za-z0-9_.%-]{0,63}=(?!=))/;
+/** What stands before a parameter of a query string, where every `&` ends the value. */
+const QUERY_BEFORE = /(?:[?&]|&amp;)$/;
+
+/**
+ * The part of a generic match that is the secret itself. Without this the parameters behind it add
+ * length, case and symbols, and a password passes or fails by its position (#4272). A quoted value
+ * is whole. `at` is where the noun starts, `match` ends with `value`.
+ */
+function ownValue(text: string, at: number, match: string, value: string): string {
+  const quote = match.charAt(match.length - value.length - 1);
+  if (quote === '"' || quote === "'") return value;
+  const inQuery = QUERY_BEFORE.test(text.slice(Math.max(0, at - 5), at));
+  const end = inQuery ? value.indexOf("&") : value.search(NEXT_PARAMETER);
+  return end < 0 ? value : value.slice(0, end);
+}
 
 // The real occurrences, in order. Each is inspected, until the caller stops or the text ends. A
 // masked-shaped occurrence — `AKIAXXXX…` (a vendor's own masked example), `password=****…` — is
@@ -152,8 +175,9 @@ export function* realOccurrences(rule: SecretSpillRule, text: string): Generator
   for (let m = re.exec(text); m; m = re.exec(text)) {
     // Masking is judged on the secret-bearing VALUE (the capture group where a rule has one), not
     // the whole match: a redacted username beside a real password is still a spill. The generic
-    // rule's value must also clear the key-material gate.
-    const material = m[1] ?? m[0];
+    // rule's value, on its own, must also clear the key-material gate.
+    const material =
+      rule.family === "password_generic" ? ownValue(text, m.index, m[0], m[1]) : (m[1] ?? m[0]);
     if (exposes(rule.family, material)) {
       yield m[0];
       continue;

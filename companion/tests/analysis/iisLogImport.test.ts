@@ -578,3 +578,18 @@ describe("importing an IIS log into a case", () => {
     expect(await read("2026-03-01")).toBe(0);
   });
 });
+
+describe("a password parameter in either position (#4272)", () => {
+  const gradeOf = (query: string) => {
+    const e = one({ "cs-uri-stem": "/login", "cs-uri-query": query });
+    return [e.severity, e.mitreTechniques.includes("T1552.001")];
+  };
+
+  it.each([
+    ["short", ["Pass", "w0rd1"].join(""), ["Info", false]],
+    ["long", ["Summer", "2024Abc"].join(""), ["Medium", true]],
+  ])("grades a %s value the same in both orders", (_name, value, expected) => {
+    expect(gradeOf(`password=${value}&page=2`)).toEqual(expected);
+    expect(gradeOf(`page=2&password=${value}`)).toEqual(expected);
+  });
+});

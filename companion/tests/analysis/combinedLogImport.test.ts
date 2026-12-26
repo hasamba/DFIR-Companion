@@ -1173,3 +1173,19 @@ describe("parseCombinedLog — what one line establishes", () => {
     expect(e.mitreTechniques).toContain("T1190");
   });
 });
+
+describe("parseCombinedLog — a password parameter in either position (#4272)", () => {
+  const gradeOf = (query: string) => {
+    const line = `203.0.113.5 - - [13/May/2024:14:36:14 +0000] "GET /login?${query} HTTP/1.1" 200 12 "-" "curl/8"`;
+    const [e] = parseCombinedLog(line).events;
+    return [e.severity, e.mitreTechniques.includes("T1552.001")];
+  };
+
+  it.each([
+    ["short", ["Pass", "w0rd1"].join(""), ["Info", false]],
+    ["long", ["Summer", "2024Abc"].join(""), ["Medium", true]],
+  ])("grades a %s value the same in both orders", (_name, value, expected) => {
+    expect(gradeOf(`password=${value}&page=2`)).toEqual(expected);
+    expect(gradeOf(`page=2&password=${value}`)).toEqual(expected);
+  });
+});

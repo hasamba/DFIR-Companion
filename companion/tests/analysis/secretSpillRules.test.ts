@@ -411,3 +411,51 @@ describe("secretSpillRules — a SQL Server connection address with properties (
     expect(performance.now() - started).toBeLessThan(2_000);
   });
 });
+
+// #4272: in a web address or a form body the value ends where the next parameter starts.
+describe("secretSpillRules — a password parameter is judged without the parameters behind it (#4272)", () => {
+  const SHORT = ["Pass", "w0rd1"].join(""); // under the floor on its own
+  const LONG = ["Summer", "2024Abc"].join(""); // over it
+  const AMP = ["Tr0ub&", "dor3XyZabc"].join(""); // a password that holds an ampersand
+  const families = (text: string) => secretSpillSignal(text)?.families ?? null;
+  const orders = (value: string) => [
+    `GET /login?password=${value}&page=2 HTTP/1.1`,
+    `GET /login?page=2&password=${value} HTTP/1.1`,
+  ];
+
+  it("gives a short value the same answer in both orders", () => {
+    for (const text of orders(SHORT)) expect(families(text), text).toBeNull();
+  });
+
+  it("reports a long value in both orders", () => {
+    for (const text of orders(LONG)) expect(families(text), text).toEqual(["password_generic"]);
+  });
+
+  it.each([
+    `?password=${SHORT}&debug`,
+    `?password=${SHORT}&amp;page=2`,
+    `?user-password=${SHORT}&page=2`,
+    `curl -d 'password=${SHORT}&user=alice' https://app.example.test/login`,
+    ["?secret=Reset", "Request&page=2"].join(""),
+    ["?password=summer", "holiday&Page=a"].join(""),
+    ["?password=summer", "2024&Submit=Log+In"].join(""),
+  ])("does not let the next parameter lift %s", (text) => {
+    expect(families(text)).toBeNull();
+  });
+
+  it("finds a secret in a later parameter", () => {
+    expect(families(`?password=${SHORT}&secret=${LONG}`)).toEqual(["password_generic"]);
+  });
+
+  it.each([
+    ["an encoded ampersand in a web address", `?password=Ab1%26cdefghijk&page=2`],
+    ["a command line", `mysqladmin --password=${AMP} status`],
+    ["a command line with more options", `mount -o username=alice,password=${AMP},domain=CORP`],
+    ["a connection string", `Server=db01;Password=${["Xk9!&mQ2", "#vLp7"].join("")};x`],
+    ["a config line", `password = ${AMP}`],
+    ["a value that ends in equals signs", `password=${AMP}==`],
+    ["a quoted value", `password="${AMP}&x=1"`],
+  ])("keeps the whole value in %s", (_name, text) => {
+    expect(families(text)).toEqual(["password_generic"]);
+  });
+});
