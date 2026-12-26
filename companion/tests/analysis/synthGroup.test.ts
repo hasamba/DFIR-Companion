@@ -216,6 +216,18 @@ describe("detectionRuleHead", () => {
     expect(detectionRuleHead("A file was written [somewhere]")).toBeNull(); // bracket but no ": "
     expect(detectionRuleHead("")).toBeNull();
   });
+
+  // The note's own bracket and colon must not make a plain Sysmon row read as a detection: its head
+  // "Sysmon Process create (EID 1)" would put different commands into one burst.
+  it("does not read a joined row's rule note as a detection format (#4196)", () => {
+    const note = "[also matched rule: HackTool - Invented Dumper]";
+    expect(
+      detectionRuleHead(`Sysmon Process create (EID 1) - CommandLine=invented.exe -run one ${note}`),
+    ).toBeNull();
+    expect(detectionRuleHead(`Velociraptor [Windows.Sigma.Base] Sigma: Invented Rule ${note}`)).toBe(
+      "Velociraptor [Windows.Sigma.Base] Sigma: Invented Rule",
+    );
+  });
 });
 
 describe("rule-identity grouping", () => {

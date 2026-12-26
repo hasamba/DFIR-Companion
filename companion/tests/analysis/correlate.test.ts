@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { correlateEvents } from "../../src/analysis/correlate.js";
+import { correlateEvents, eventHashes, eventPath } from "../../src/analysis/correlate.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 function ev(over: Partial<ForensicEvent> & { id: string }): ForensicEvent {
@@ -850,5 +850,85 @@ describe("correlateEvents — promotedAt across a merge (#1586)", () => {
     ]);
     expect(out).toHaveLength(1);
     expect("promotedAt" in out[0]).toBe(false);
+  });
+});
+
+// #4196: rows of several tools on one process join into one row, which shows one text. The names of
+// the other Sigma rules that matched stay on the row as notes.
+describe("correlateEvents keeps the name of every rule that matched one process (#4196)", () => {
+  const COMMAND = "invented.exe -run one";
+  const start = (id: string, source: string, description: string, over: Partial<ForensicEvent> = {}) =>
+    ev({
+      id,
+      description,
+      sources: [source],
+      asset: "WS01",
+      pid: 4321,
+      processName: "invented.exe",
+      commandLine: COMMAND,
+      ...over,
+    });
+  const rule = (id: string, name: string, over: Partial<ForensicEvent> = {}) =>
+    start(
+      id,
+      "Chainsaw",
+      `Chainsaw/Sigma: ${name} - Sysmon Process created (EID 1) - CommandLine=${COMMAND} @ WS01`,
+      over,
+    );
+  const sysmon = start("s1", "Sysmon", `Sysmon Process created (EID 1) - CommandLine=${COMMAND} @ WS01`, {
+    severity: "Low",
+  });
+  const falcon = (severity: ForensicEvent["severity"]) =>
+    start("f1", "CrowdStrike Falcon", `CrowdStrike Falcon: Process started - ${COMMAND} @ WS01`, {
+      severity,
+    });
+  const count = (text: string, part: string) => text.split(part).length - 1;
+
+  it("two rules and another tool's row: one row, both names", () => {
+    const out = correlateEvents([rule("c1", "Invented Rule One"), sysmon, rule("c2", "Invented Rule Two")]);
+    expect(out).toHaveLength(1);
+    expect(count(out[0].description, "Invented Rule One")).toBe(1);
+    expect(count(out[0].description, "Invented Rule Two")).toBe(1);
+    expect(out[0].description).toMatch(/ \[also matched rule: Invented Rule (?:One|Two)\]$/);
+  });
+
+  it("one rule and a CrowdStrike row of the same grade: the Falcon text names the rule", () => {
+    const out = correlateEvents([rule("c1", "HackTool - Invented Dumper"), falcon("High")]);
+    expect(out).toHaveLength(1);
+    expect(out[0].description).toBe(
+      `CrowdStrike Falcon: Process started - ${COMMAND} @ WS01 [also matched rule: HackTool — Invented Dumper]`,
+    );
+  });
+
+  it("a second pass, a re-import and another pass's note change nothing", () => {
+    const rules = [rule("c1", "Invented Rule One"), falcon("High"), rule("c2", "Invented Rule Two")];
+    const [first, ...rest] = correlateEvents(rules);
+    expect(rest).toEqual([]);
+    expect(correlateEvents([first])).toEqual([first]);
+    const noted = {
+      ...first,
+      description: `${first.description} [unexpected parent: started by winword.exe]`,
+    };
+    const again = correlateEvents([noted, ...rules.map((e) => ({ ...e, id: `again-${e.id}` }))]);
+    expect(again).toHaveLength(1);
+    expect(again[0].description).toBe(noted.description);
+  });
+
+  it("the same rule from two tools gives no note", () => {
+    const hayabusa = start(
+      "h1",
+      "Hayabusa",
+      `Hayabusa: HackTool — Invented Dumper (EID 1 Sysmon) — Cmdline=${COMMAND} @ WS01`,
+    );
+    const out = correlateEvents([rule("c1", "HackTool - Invented Dumper"), hayabusa]);
+    expect(out).toHaveLength(1);
+    expect(out[0].description).not.toContain("also matched rule");
+  });
+
+  it("a path or a hash inside a rule name is not read as the row's own", () => {
+    const names = `Run of C:\\Tools\\other.exe ${"ab".repeat(32)}`;
+    const named = ev({ id: "f1", description: `CrowdStrike Falcon: started [also matched rule: ${names}]` });
+    expect(eventPath(named)).toBeUndefined();
+    expect(eventHashes(named)).toEqual([]);
   });
 });

@@ -134,6 +134,7 @@ const INERT_NOTES = new Set([
   "look-alike account", // lookalikeCaseAccount: written by the import settle, no chain pass reads it
   "metadata credential access", // cloudMetadataAccess: per-row passes, the note is never stripped or re-read (#2539)
   "AI reading", // aiPartnerNote (#4077): re-judged only when the note it names changes, which the flags above cover
+  "also matched rule", // matchedRuleNote (#4196): written when rows join, no chain pass reads or strips it
 ]);
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const TRIGGER_NOTE = new RegExp(

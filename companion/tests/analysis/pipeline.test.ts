@@ -1936,6 +1936,49 @@ describe("pipeline import — IOC extractedFrom", () => {
     expect(texts.filter((t) => t.includes("Invented Rule One"))).toHaveLength(1);
     expect(texts.filter((t) => t.includes("Invented Rule Two"))).toHaveLength(1);
   });
+
+  it("two Velociraptor Sigma rules on one process stay named beside its Sysmon row (#4196)", async () => {
+    const pipeline = new AnalysisPipeline({
+      stateStore,
+      imageLoader: async () => ({ base64: "", mimeType: "image/webp" }),
+    });
+    const event = {
+      Image: "C:\\Tools\\invented.exe",
+      CommandLine: "invented.exe -run one",
+      ProcessId: "4321",
+    };
+    const channel = "Microsoft-Windows-Sysmon/Operational";
+    const time = "2026-07-06T00:03:10Z";
+    const hit = (title: string) => ({
+      Rule: { Title: title, Level: "medium" },
+      System: {
+        EventID: { Value: 1 },
+        Channel: channel,
+        Computer: "PC-ALFA",
+        TimeCreated: { SystemTime: Date.parse(time) / 1000 },
+      },
+      EventData: event,
+      _Source: "Windows.Sigma.Base",
+    });
+    const sigma = JSON.stringify([hit("Invented Rule One"), hit("Invented Rule Two")]);
+    const sysmon = {
+      event_id: 1,
+      log_name: channel,
+      computer_name: "PC-ALFA",
+      "@timestamp": time,
+      event_data: event,
+    };
+    const meta = (label: string, idPrefix: string) => ({ label, idPrefix, importedAt: time });
+    await pipeline.importVelociraptor("c1", sigma, meta("sigma.json", "v1"));
+    const joined = await pipeline.importSiem("c1", JSON.stringify([sysmon]), meta("sysmon.json", "sy1"));
+    const again = await pipeline.importVelociraptor("c1", sigma, meta("sigma-2.json", "v2"));
+    for (const state of [joined, again]) {
+      expect(state.forensicTimeline).toHaveLength(1);
+      const text = state.forensicTimeline[0].description;
+      expect(text.split("Invented Rule One")).toHaveLength(2);
+      expect(text.split("Invented Rule Two")).toHaveLength(2);
+    }
+  });
 });
 
 // Captures every request so a test can assert on what actually reached the model. MockProvider

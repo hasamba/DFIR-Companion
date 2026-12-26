@@ -39,6 +39,8 @@ A path or hash match never merges two network connections to different destinati
 
 **Cross-tool command-line correlation** — process-creation events that describe the *same* creation but come from different tools (e.g. Sysmon and an EDR) with different pids and no shared file hash are merged into one timeline row when they share a normalized command line + parent process + host within a window (default 60s, `cmdlineWindowSeconds`). A same-tool corroboration guard keeps genuinely distinct commands from one tool separate, so kill-chain steps are never collapsed into each other. Deterministic, no AI.
 
+A merged row shows the text of one tool. When other Sigma rules matched the same process (from Chainsaw, Hayabusa, Velociraptor or Security Onion), the row names each of them in a note at the end: `[also matched rule: …]`. Importing the same file again does not repeat a name. A name that was lost in a case merged by an older version does not come back; import the files into a new case to see it.
+
 ---
 
 ## Content-Based Event Tagger
