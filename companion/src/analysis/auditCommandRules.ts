@@ -174,6 +174,36 @@ function withoutCollectorQuotes(commandLine: string): string {
   );
 }
 
+// A collector argument that holds a line break or a tab: $'…', with `\'` for a quote.
+const COLLECTOR_SCRIPT_RE = /(?<=^|\s)\$'((?:[^'\\]|\\[^])*)'(?=\s|$)/g;
+
+/**
+ * The command of a collector record as the command rules read it (#4289): each $'…' argument as the
+ * text it stands for, so that a command on a later line is read. Outside $'…' nothing changes, so a
+ * backslash before an `n` in a Windows path is no line break. A row shows the record, not this text.
+ */
+export function collectorScriptText(commandLine: string): string {
+  return commandLine.replace(COLLECTOR_SCRIPT_RE, (_whole, body: string) =>
+    body.replace(/\\([\\nt'])/g, (_escape, c: string) => (c === "n" ? "\n" : c === "t" ? " " : c)),
+  );
+}
+
+/**
+ * The same script on one line, its lines joined as a person would write them: `; ` between commands,
+ * a space after a line that ends with a pipe, `&&` or a backslash. A rule that reads across spaces
+ * then does not read across two commands.
+ */
+export function scriptOnOneLine(script: string): string {
+  const lines = script
+    .replace(/\\\r?\n/g, " ")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return lines
+    .map((line, i) => (i === lines.length - 1 ? line : `${line}${/(?:\||&&)$/.test(line) ? " " : "; "}`))
+    .join("");
+}
+
 /** True for cron running its own periodic folders: the whole command, by the system's own programs. */
 export function isCronHousekeeping(exe: string, commandLine: string): boolean {
   const command = withoutCollectorQuotes(commandLine).replace(/\s+/g, " ").trim();

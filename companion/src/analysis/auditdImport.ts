@@ -46,6 +46,7 @@ import { auditdEventIdentity } from "./siemRecordIdentity.js";
 import { boundedAggKey, boundedTextTo, cutFed } from "./aggKey.js";
 import {
   calmAuditType,
+  collectorScriptText,
   collectorCommand,
   decodeAuditHex,
   decodeAuditHexLines,
@@ -54,6 +55,7 @@ import {
   foldRunNumbers,
   hasWatchKey,
   isCronHousekeeping,
+  scriptOnOneLine,
   PERSISTENCE_COMMAND_RE,
 } from "./auditCommandRules.js";
 import {
@@ -336,11 +338,14 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
     severity = worst(severity, "Low");
   }
   // Suspicious command line → bump + MITRE.
-  const cmdBlob = `${exe} ${cmdLine}`;
+  // What the command rules read. A collector script is read as its lines; the row keeps `cmdLine`.
+  const collector = ptype.startsWith("AUOMS_");
+  const script = collector ? collectorScriptText(cmdLines) : cmdLines;
+  const cmdBlob = `${exe} ${collector && script !== cmdLines ? scriptOnOneLine(script) : cmdLine}`;
   const housekeeping = isCronHousekeeping(exe, cmdLine);
   for (const s of SUSP_CMD) {
     if (housekeeping && s.re === PERSISTENCE_COMMAND_RE) continue;
-    if (s.re.test(s.lineBound ? `${exe} ${cmdLines.replace(/\\\r?\n/g, " ")}` : cmdBlob)) {
+    if (s.re.test(s.lineBound ? `${exe} ${script.replace(/\\\r?\n/g, " ")}` : cmdBlob)) {
       severity = worst(severity, "Medium");
       for (const t of s.mitre) if (!mitre.includes(t)) mitre.push(t);
     }
