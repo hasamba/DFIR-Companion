@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { pathFacts, shownPath } from "../../src/analysis/correlatePath.js";
+import { mergedPathVolumes, pathFacts, rowPathFacts, shownPath } from "../../src/analysis/correlatePath.js";
 
 // #4248: Falcon writes a program path on its disk volume, other tools write it with a drive letter.
 const REST = "Windows\\System32\\cmd.exe";
@@ -37,6 +37,28 @@ describe("pathFacts", () => {
   it("gives no fact for an absent or blank path", () => {
     expect(pathFacts(undefined)).toEqual({});
     expect(pathFacts("  ")).toEqual({});
+  });
+});
+
+describe("rowPathFacts and mergedPathVolumes", () => {
+  const BOTH = { drive: "c", ntVolume: "3" };
+
+  it("keeps both volume names only when the members know both", () => {
+    expect(mergedPathVolumes([{ path: DRIVE }, {}, { path: DEVICE }])).toEqual({ pathVolumes: BOTH });
+    expect(mergedPathVolumes([{ path: DRIVE, pathVolumes: BOTH }, {}])).toEqual({ pathVolumes: BOTH });
+    expect(mergedPathVolumes([{ path: DRIVE }, { path: DRIVE }])).toEqual({});
+    expect(mergedPathVolumes([{ path: DEVICE }, {}])).toEqual({});
+  });
+
+  it("adds the kept volume to the shown path's own facts", () => {
+    expect(rowPathFacts({ path: DRIVE, pathVolumes: BOTH })).toEqual({ ...pathFacts(DRIVE), ntVolume: "3" });
+    expect(rowPathFacts({ path: DEVICE, pathVolumes: BOTH })).toEqual({ ...pathFacts(DEVICE), drive: "c" });
+    expect(rowPathFacts({ path: DRIVE })).toEqual(pathFacts(DRIVE));
+  });
+
+  it("the path's own volume wins, and a path with no volume takes none", () => {
+    expect(rowPathFacts({ path: `D:\\${REST}`, pathVolumes: BOTH }).drive).toBe("d");
+    expect(rowPathFacts({ path: "/usr/bin/bash", pathVolumes: BOTH })).toEqual({ path: "/usr/bin/bash" });
   });
 });
 

@@ -1002,6 +1002,52 @@ describe("correlateEvents reads a device path and a drive path as one file (#424
     expect(out.map((e) => e.path)).toEqual([DRIVE, `D:\\${REST}`]);
     expect(correlateEvents(out)).toEqual(out);
   });
+
+  // The joined row shows the drive letter, so it must remember the volume number for a later import.
+  describe("a joined row remembers its disk volume for the next merge", () => {
+    const FIVE = `\\Device\\HarddiskVolume5\\${REST}`;
+    const other = start("f2", "CrowdStrike Falcon", FIVE, { timestamp: at(2) });
+    const membersOf = (rows: ForensicEvent[]) =>
+      rows.map((e) => ({ path: e.path, sources: [...(e.sources ?? [])].sort() }));
+
+    it.each([
+      ["Sysmon first", [sysmon, falcon]],
+      ["Falcon first", [falcon, sysmon]],
+    ])("another volume imported later stays its own row, as in one import (%s)", (_name, rows) => {
+      const staged = correlateEvents([...correlateEvents(rows), other]);
+      expect(staged).toHaveLength(2);
+      expect(staged[1].path).toBe(FIVE);
+      expect(membersOf(staged)).toEqual(membersOf(correlateEvents([...rows, other])));
+      expect(correlateEvents(staged)).toEqual(staged);
+    });
+
+    it("the volume survives a second join and the stored form", () => {
+      const chainsaw = start("c1", "Chainsaw", DRIVE);
+      const twice = correlateEvents([...correlateEvents([sysmon, falcon]), chainsaw]);
+      expect(twice).toHaveLength(1);
+      const stored = JSON.parse(JSON.stringify(twice)) as ForensicEvent[];
+      expect(correlateEvents([...stored, other])).toHaveLength(2);
+    });
+
+    it("the same volume, and a re-import of either tool's row, still join", () => {
+      const [joined] = correlateEvents([sysmon, falcon]);
+      for (const again of [sysmon, falcon])
+        expect(correlateEvents([joined, { ...again, id: `again-${again.id}` }])).toHaveLength(1);
+    });
+
+    it("the drive letter is kept too when a re-read row shows the device form again", () => {
+      const [joined] = correlateEvents([sysmon, falcon]);
+      const reread = { ...joined, path: DEVICE };
+      expect(correlateEvents([reread, start("c1", "Chainsaw", `D:\\${REST}`)])).toHaveLength(2);
+      expect(correlateEvents([reread, start("c1", "Chainsaw", DRIVE)])).toHaveLength(1);
+    });
+
+    it("rows that know one volume spelling gain no field", () => {
+      const out = correlateEvents([sysmon, start("c1", "Chainsaw", DRIVE)]);
+      expect(out).toHaveLength(1);
+      expect(out[0]).not.toHaveProperty("pathVolumes");
+    });
+  });
 });
 
 // #4249: the hash step joins the rows of one scanner too, and two rules on one file are normal output.

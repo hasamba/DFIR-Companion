@@ -243,55 +243,59 @@ describe("CrowdStrike Falcon with a device path joins the other tools' process r
   const SYSMON = "Microsoft-Windows-Sysmon/Operational";
   const FIRST = "2026-03-01T11:30:00.000Z";
   const SECOND = "2026-03-01T11:30:10.000Z";
-  type Launch = { time: string; pid: number; volume?: number };
+  type Launch = { time: string; pid: number; volume?: number; command?: string };
   const ONE: Launch[] = [{ time: FIRST, pid: 4321 }];
   const TWO: Launch[] = [...ONE, { time: SECOND, pid: 5432 }];
   const falcon = (launches: Launch[]) =>
     launches
-      .map(({ time, pid, volume = 3 }) =>
+      .map(({ time, pid, volume = 3, command = COMMAND }) =>
         JSON.stringify({
           "#event_simpleName": "ProcessRollup2",
           aid: "0123456789abcdef0123456789abcdef",
           ComputerName: "WS01",
           ContextTimeStamp: String(Date.parse(time) / 1000),
           ImageFileName: `\\Device\\HarddiskVolume${volume}\\${REST}`,
-          CommandLine: COMMAND,
+          CommandLine: command,
           RawProcessId: String(pid),
           TargetProcessId: String(pid * 1000),
         }),
       )
       .join("\n");
-  const eventData = (pid: number) => ({ Image: IMAGE, CommandLine: COMMAND, ProcessId: pid });
+  const eventData = ({ pid, command = COMMAND }: Launch) => ({
+    Image: IMAGE,
+    CommandLine: command,
+    ProcessId: pid,
+  });
   const sysmon = (launches: Launch[]) =>
     JSON.stringify(
-      launches.map(({ time, pid }) => ({
+      launches.map((launch) => ({
         event_id: 1,
         log_name: SYSMON,
         computer_name: "WS01",
-        "@timestamp": time,
-        event_data: eventData(pid),
+        "@timestamp": launch.time,
+        event_data: eventData(launch),
       })),
     );
   const chainsaw = (launches: Launch[]) =>
     JSON.stringify(
-      launches.map(({ time, pid }) => ({
+      launches.map((launch) => ({
         group: "Sigma",
         kind: "individual",
         name: "Invented Rule One",
         level: "medium",
-        timestamp: time,
+        timestamp: launch.time,
         document: {
           kind: "evtx",
           data: {
             Event: {
               System: {
                 EventID: 1,
-                EventRecordID: 9000 + pid,
+                EventRecordID: 9000 + launch.pid,
                 Channel: SYSMON,
                 Computer: "WS01",
-                TimeCreated: { "#attributes": { SystemTime: time } },
+                TimeCreated: { "#attributes": { SystemTime: launch.time } },
               },
-              EventData: eventData(pid),
+              EventData: eventData(launch),
             },
           },
         },
@@ -327,7 +331,7 @@ describe("CrowdStrike Falcon with a device path joins the other tools' process r
       expect(rows.every((e) => e.sources?.length === 2)).toBe(true);
     });
 
-    // The joined row shows the drive letter, so the volume number is not on it for a later merge.
+    // The joined row shows the drive letter, so it carries the volume number for a later merge.
     it.each([true, false])("a start on another volume stays its own row (Falcon last: %s)", async (last) => {
       const h = await logLedgerApp();
       const twoVolumes = falcon([...ONE, { time: SECOND, pid: 5432, volume: 5 }]);
@@ -339,5 +343,34 @@ describe("CrowdStrike Falcon with a device path joins the other tools' process r
       const rows = await processRows(h);
       expect(rows.map((e) => e.pid).sort()).toEqual([4321, 5432]);
     });
+
+    // The joined row is stored between the two Falcon files, so the volume number must be stored with it.
+    // A plain command: the other tool's row is then the shown one, and carries no Falcon import group.
+    it.each(["tool, Falcon", "Falcon, tool"])(
+      "a start on another volume in a LATER Falcon file stays its own row, as in one file (%s first)",
+      async (order) => {
+        const plain = "powershell.exe -File invented.ps1";
+        const first: Launch = { ...ONE[0], command: plain };
+        const other: Launch = { time: SECOND, pid: 5432, volume: 5, command: plain };
+        const run = async (falconFiles: Launch[][]) => {
+          const h = await logLedgerApp();
+          const [head, ...later] = falconFiles.map((launches, i) => ({
+            text: falcon(launches),
+            name: `falcon-${i}.ndjson`,
+          }));
+          const tool = { text: build([first]), name: file };
+          const steps = order === "tool, Falcon" ? [tool, head, ...later] : [head, tool, ...later];
+          for (const s of steps) await importLog(h, s.text, s.name);
+          return (await processRows(h)).map((e) => ({
+            pid: e.pid,
+            path: e.path,
+            sources: [...(e.sources ?? [])].sort(),
+          }));
+        };
+        const staged = await run([[first], [other]]);
+        expect(staged.map((r) => r.pid)).toEqual([4321, 5432]);
+        expect(staged).toEqual(await run([[first, other]]));
+      },
+    );
   });
 });

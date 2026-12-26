@@ -9,6 +9,11 @@
 // path below the volume and the volume itself are separate facts instead, as a connection's address and
 // port are (#1922): `C:` agrees with volume 3, while `C:` against `D:` and volume 3 against volume 5
 // still refuse, also through a third row.
+//
+// A joined row shows one spelling, so it keeps the volume of both (`pathVolumes`) for the next merge.
+// Without it a joined `C:` + volume 3 row took in a volume 5 row that a later import brought.
+
+import type { PathVolumes } from "./eventSourceTypes.js";
 
 /** The union facts a structured path gives (see UnionFacts in correlateUnion.ts). */
 export interface PathFacts {
@@ -31,6 +36,26 @@ export function pathFacts(path: string | undefined): PathFacts {
   const nt = NT_VOLUME_PATH.exec(text);
   if (nt) return { path: VOLUME_MARK + nt[2], ntVolume: nt[1] };
   return { path: text };
+}
+
+interface PathRow {
+  path?: string;
+  pathVolumes?: PathVolumes;
+}
+
+/** A row's path facts, plus the volume an earlier merge kept for it; the path's own spelling wins. */
+export function rowPathFacts(row: PathRow): PathFacts {
+  const own = pathFacts(row.path);
+  if (!row.pathVolumes || (own.drive === undefined && own.ntVolume === undefined)) return own;
+  return { ...row.pathVolumes, ...own };
+}
+
+/** The `pathVolumes` a merged row keeps: only when its members know both spellings of the volume. */
+export function mergedPathVolumes(members: readonly PathRow[]): { pathVolumes?: PathVolumes } {
+  const facts = members.map(rowPathFacts);
+  const drive = facts.find((f) => f.drive !== undefined)?.drive;
+  const ntVolume = facts.find((f) => f.ntVolume !== undefined)?.ntVolume;
+  return drive !== undefined && ntVolume !== undefined ? { pathVolumes: { drive, ntVolume } } : {};
 }
 
 /**

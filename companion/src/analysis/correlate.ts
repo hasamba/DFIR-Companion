@@ -26,7 +26,7 @@ import { trustForSources, type SourceTrustMap } from "./sourceTrust.js";
 import { computeChainSignature, executionIdentity, legacyChainSignature } from "./chainSignature.js";
 import { isHostAddress, shortHostKey } from "./hostShortKey.js";
 import { DSU, networkPeerFacts, unionEligible, type UnionFacts } from "./correlateUnion.js";
-import { pathFacts, shownPath } from "./correlatePath.js";
+import { mergedPathVolumes, rowPathFacts, shownPath } from "./correlatePath.js";
 import { isLabProduced } from "./labIntel.js";
 import { mergeGroupCanonical } from "./canonicalMerge.js";
 import { DERIVED_NOTE_NAMES } from "./derivedNote.js";
@@ -117,7 +117,7 @@ function epoch(ts: string): number | undefined {
 function unionFactsOf(e: ForensicEvent, crossHost: boolean, distinct?: ReadonlySet<string>): UnionFacts {
   return {
     fqdn: crossHost ? undefined : machineFact(e.asset, distinct),
-    ...pathFacts(e.path), // the volume is its own fact (#4248)
+    ...rowPathFacts(e), // the volume is its own fact (#4248)
     exec: executionIdentity(e) || undefined,
     record: e.sourceRecordId?.trim() || undefined,
     ...logGroupFacts(e.sourceRecords?.group), // two imports' records stay two rows (#3294, #3361)
@@ -379,6 +379,7 @@ function mergeGroup(
     fileIdentity: primary.fileIdentity, // #2731: the hash, size and signer of the row that is shown
     transfer: primary.transfer, // #3235: the shown row's counters; byte rows carry no correlation key
     path: shownPath(primary, events), // a drive letter over a device form (#4248)
+    ...mergedPathVolumes(events), // ...and the volume it does not show, for the next merge
     asset: mostSpecificAsset(primary.asset, events, distinct) ?? events.find((e) => e.asset)?.asset, // #3202
     processName: primary.processName ?? donors.find((e) => e.processName)?.processName,
     parentName: primary.parentName ?? donors.find((e) => e.parentName)?.parentName,
