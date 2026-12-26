@@ -321,10 +321,14 @@ function primaryType(types: string[]): string {
   return types[0] ?? "UNKNOWN";
 }
 
+// Programs write the result as a word. The kernel writes its own records with a number, 0 for a
+// failure, and `ausearch -i` prints that 0 as "no" (#4177).
+const FAILED_RESULTS = new Set(["failed", "fail", "0", "no"]);
+
 function isFailure(f: Fields): boolean {
   const res = (f["res"] ?? "").toLowerCase();
   const success = (f["success"] ?? "").toLowerCase();
-  return res === "failed" || res === "fail" || success === "no";
+  return FAILED_RESULTS.has(res) || success === "no";
 }
 
 // Account reference for the description / asset graph (the acct username, else uid/auid).
@@ -426,7 +430,9 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Ma
 
   // The machine stays whole: web-101 and web-102 are two machines (#4164).
   const what = `${ptype}|${acct}|${baseName(exe)}|${oneLine(cmdLine)}`.toLowerCase();
-  const aggKey = boundedAggKey(`auditd|${node.toLowerCase()}|${what.replace(/\b\d{3,}\b/g, "#")}`);
+  // A sign-in that worked must not disappear into the refused ones before it (#4177).
+  const result = failed ? "failed" : "not-failed";
+  const aggKey = boundedAggKey(`auditd|${result}|${node.toLowerCase()}|${what.replace(/\b\d{3,}\b/g, "#")}`);
 
   const procName = baseName(exe) || comm || undefined;
   const timestamp = ev.tsMs > 0 ? new Date(ev.tsMs).toISOString() : "";

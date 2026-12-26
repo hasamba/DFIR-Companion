@@ -110,6 +110,13 @@ describe("parseSentinelLinux — AUOMS / auditd SyslogMessage", () => {
     expect(r.events.find((e) => e.description.includes("whoami"))?.asset).toBe("host-a");
     expect(r.events.find((e) => e.description.includes("uname -a"))?.asset).toBe("host-b");
   });
+
+  it("gives a system call that was refused and then allowed two rows (#4177)", () => {
+    const open = (serial: number, success: string): string =>
+      `type=AUOMS_SYSCALL audit(1652292621.986:${serial}): SchemaVersion="1" syscall=openat success=${success} exit=${success === "no" ? -13 : 3} pid=${serial} user=tomcat uid=1001 comm="cat" exe="/usr/bin/cat" key="payroll" cmdline="cat /srv/payroll.csv" redactors= containerid=`;
+    const r = parseSentinelLinux(ndjson([syslogRow(open(1, "no")), syslogRow(open(2, "yes"))]));
+    expect(r.events.map((e) => e.description.includes("res=failed")).sort()).toEqual([false, true]);
+  });
 });
 
 describe("parseSentinelLinux — Linux-Sysmon XML SyslogMessage", () => {

@@ -248,6 +248,10 @@ import adds only the records the case does not already have, and its import resu
   the event its rule matched, and alerts of one rule from different machines are separate rows. A case imported
   before this release keeps its joined rows, and importing the same alerts again into that case does not split
   them: use a new case.
+- **Linux audit rows are kept apart by result.** When the same command, file access or sign-in fails and
+  later works, you see two rows, each with its own result, count and times. A sign-in that works after many
+  refused ones is therefore a row of its own. A record that states no result is counted with the ones that did
+  not fail. A case imported before this release keeps its joined rows: use a new case.
 - **SIEM and host logs that skip records already imported:** Wazuh, Security Onion, Hayabusa, Chainsaw,
   journald, auditd. A record is its own id: the Wazuh alert id, the Security Onion document id, the journald
   cursor, the auditd `audit(time:serial)` stamp, or for Hayabusa and Chainsaw the rule and the Windows record

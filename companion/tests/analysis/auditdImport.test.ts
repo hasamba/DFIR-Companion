@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { parseAuditdLog } from "../../src/analysis/auditdImport.js";
+import { parseLoginEvent } from "../../src/analysis/loginGraph.js";
 
 describe("parseAuditdLog — execution (SYSCALL + EXECVE + PATH + PROCTITLE)", () => {
   // `cat /etc/shadow` — a single logical event spread across five records sharing serial 270.
@@ -351,5 +352,91 @@ describe("parseAuditdLog — hex values, the machine in the key and calm grades 
       ["veth1a2b", "/tmp/dockerd"],
     ])
       expect(one(promiscuous(dev, exe)).severity).toBe("High");
+  });
+});
+
+describe("parseAuditdLog — a failed and a successful record stay two rows (#4177)", () => {
+  const T0 = Date.UTC(2026, 2, 1, 10, 0, 0) / 1000;
+  const at = (seconds: number): string => new Date((T0 + seconds) * 1000).toISOString();
+  let serial = 5000;
+  const head = (type: string, seconds: number): string =>
+    `node=web01 type=${type} msg=audit(${T0 + seconds}.000:${serial++}):`;
+  const sudo = (seconds: number, res: string, cmd = "systemctl restart nginx"): string =>
+    `${head("USER_CMD", seconds)} pid=70 uid=1001 auid=1001 ses=4 msg='cwd="/srv" ` +
+    `cmd=${Buffer.from(cmd).toString("hex").toUpperCase()} exe="/usr/bin/sudo" terminal=pts/0 res=${res}'`;
+  const ssh = (seconds: number, res: string): string =>
+    `${head("USER_AUTH", seconds)} pid=80 uid=0 auid=4294967295 ses=4294967295 msg='op=password ` +
+    `acct="dana" exe="/usr/sbin/sshd" hostname=203.0.113.9 addr=203.0.113.9 terminal=ssh res=${res}'`;
+  const rows = (...lines: string[]) =>
+    [...parseAuditdLog(lines.join("\n")).events].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+
+  it.each([
+    ["failed", "success"],
+    ["success", "failed"],
+  ])("gives one sudo command that %s and then %s two rows", (first, second) => {
+    const events = rows(sudo(0, first), sudo(20, second));
+    expect(events.map((e) => e.timestamp)).toEqual([at(0), at(20)]);
+    expect(events.map((e) => e.description.includes("res=failed"))).toEqual([
+      first === "failed",
+      second === "failed",
+    ]);
+    // A command that is not a sign-in has a stored outcome only when it failed (#4150).
+    expect(events.map((e) => e.canonical?.event.outcome === "failed")).toEqual([
+      first === "failed",
+      second === "failed",
+    ]);
+    expect(events.map((e) => e.count ?? 1)).toEqual([1, 1]);
+  });
+
+  it.each(["success", "failed"])("still counts two sudo commands with the result %s on one row", (res) => {
+    const events = rows(sudo(0, res), sudo(20, res));
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ count: 2, timestamp: at(0), endTimestamp: at(20) });
+  });
+
+  it("shows the sign-in that worked after six refused ones", () => {
+    const events = rows(...[0, 5, 10, 15, 20, 25].map((s) => ssh(s, "failed")), ssh(30, "success"));
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({ severity: "Medium", count: 6, timestamp: at(0), endTimestamp: at(25) });
+    expect(events[1]).toMatchObject({ severity: "Low", timestamp: at(30), srcIp: "203.0.113.9" });
+    expect(events[1].description).not.toContain("res=failed");
+    const logons = events.map((e) => parseLoginEvent({ ...e, relatedFindingIds: [], sourceScreenshots: [] }));
+    expect(logons.map((l) => [l?.account, l?.host, l?.outcome])).toEqual([
+      ["dana", "web01", "failed"],
+      ["dana", "web01", "success"],
+    ]);
+  });
+
+  it("keeps the two results of a very long command apart", () => {
+    const long = `tar -cf /srv/backup.tar ${"x".repeat(500)}`;
+    expect(rows(sudo(0, "failed", long), sudo(20, "success", long))).toHaveLength(2);
+  });
+
+  it("gives a watched file that was refused and then read two rows", () => {
+    const open = (seconds: number, success: string): string =>
+      `${head("SYSCALL", seconds)} arch=c000003e syscall=257 success=${success} exit=${success === "no" ? -13 : 3} ` +
+      `pid=90 auid=1001 uid=1001 comm="cat" exe="/usr/bin/cat" key="payroll"`;
+    const events = rows(open(0, "no"), open(20, "yes"));
+    expect(events.map((e) => [e.timestamp, e.description.includes("res=failed")])).toEqual([
+      [at(0), true],
+      [at(20), false],
+    ]);
+  });
+
+  // The kernel writes its own records with a number, and `ausearch -i` prints that number as a word.
+  it.each([
+    ["0", "1"],
+    ["no", "yes"],
+  ])("reads the kernel's res=%s as a failure and res=%s as none", (bad, good) => {
+    const rule = (seconds: number, res: string): string =>
+      `${head("CONFIG_CHANGE", seconds)} auid=1001 ses=4 op=remove_rule key="payroll" list=4 res=${res}`;
+    const events = rows(rule(0, bad), rule(20, good));
+    expect(events.map((e) => [e.timestamp, e.description.includes("res=failed")])).toEqual([
+      [at(0), true],
+      [at(20), false],
+    ]);
+    expect(events[0].canonical?.event.outcome).toBe("failed");
+    expect(events[1].canonical?.event.outcome).toBeUndefined();
+    expect(events[0].severity).toBe(events[1].severity);
   });
 });
