@@ -179,3 +179,17 @@ describe("keyBeginAbove (#4222)", () => {
     expect(above(key, 399)).toBe(-1);
   });
 });
+
+describe("a cut inside a password in a list of arguments (#4261)", () => {
+  it.each([
+    ["JSON list", `["mysqldump","-uroot","-p${PASSWORD}","shop"]`],
+    ["repeated key", `process.args=mysqldump - process.args=-uroot - process.args=-p${PASSWORD}`],
+    ["comma list", `mysqldump,-uroot,-p${PASSWORD},shop`],
+  ])("%s, at every cut position", (_name, text) => {
+    for (let before = 0; before <= 260; before++) {
+      const row = `${words(before)} ${text} ${words(120)}`;
+      for (const out of [headAndTail(row, MAX), cutStart(row, MAX), cutMiddle(row, before + 20, 60).text])
+        expect(leak(masked(out), PASSWORD, 4), `before ${before}`).toBe("");
+    }
+  });
+});

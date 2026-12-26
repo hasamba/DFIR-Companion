@@ -1,3 +1,4 @@
+import { redactListedSecrets } from "./anonSecretArgLists.js";
 import { redactCommandPasswords } from "./anonSecretCommands.js";
 import { redactDbClientPasswords } from "./anonSecretDbClients.js";
 import { redactEncodedValues } from "./anonSecretEncoded.js";
@@ -348,5 +349,7 @@ function redactPlain(text: string): string {
 /** One-way redact every credential in `text`. Pure; the result never contains a reversible token. */
 export function redactSecretText(text: string): string {
   // Encoded request values last (#4256): read first, a value under a secret key kept its encoded rest.
-  return redactEncodedValues(redactPlain(text), redactPlain, SECRET_PLACEHOLDER);
+  // A command stored as a list (#4261) is read once more, as one command line.
+  const listed = redactListedSecrets(redactPlain(text), redactPlain, SECRET_PLACEHOLDER);
+  return redactEncodedValues(listed, redactPlain, SECRET_PLACEHOLDER);
 }
