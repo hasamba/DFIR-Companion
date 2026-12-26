@@ -471,6 +471,9 @@ describe("POST /cases/:id/sigma/regrade — the notes an import wrote (#4218)", 
     const { forensic } = await regradeWithRulesOff("import-m365", LOCATED, note);
     expect(forensic.description).not.toMatch(/^Sigma: /);
     expect(count(forensic.description, note)).toBe(1);
+    // #4233: the label moves no grade, so the history records that the row went down.
+    expect(forensic.severity).toBe("Medium");
+    expect(forensic.revisions?.at(-1)?.severity).toEqual({ from: "High", to: "Medium" });
   });
 });
 

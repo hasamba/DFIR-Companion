@@ -12,6 +12,9 @@ import { readBack } from "../../src/analysis/incrementalMergeRows.js";
 import {
   appendDerivedNote,
   DERIVED_NOTE_BASE_CLIPS,
+  DERIVED_NOTE_DOWNGRADES,
+  DERIVED_NOTE_GRADELESS,
+  DERIVED_NOTE_NAMES,
   DESCRIPTION_BASE_MAX,
   splitDerivedNotes,
   WIDE_DESCRIPTION_BASE_MAX,
@@ -237,6 +240,35 @@ describe("nextRevisions — annotated rows record everything but a raw restateme
         severity: { from: "Medium", to: "Low" },
       },
     ]);
+  });
+});
+
+// #4233: a note that only states a fact explains no grade move, so a lowered grade is recorded.
+describe("nextRevisions — a note that moves no grade", () => {
+  const raw = "Sign-in by user@example.com";
+
+  it.each(DERIVED_NOTE_GRADELESS)("records a lowered grade under a %s note", (name) => {
+    const held = ev({ description: `${raw} [${name}: x]`, severity: "High" });
+    const out = nextRevisions(held, ev({ description: raw, severity: "Low" }), CTX, "s");
+    expect(out?.revisions).toEqual([{ at: AT, source: "s", severity: { from: "High", to: "Low" } }]);
+  });
+
+  it.each(DERIVED_NOTE_GRADELESS)("records nothing under a %s note when the grade is the same", (name) => {
+    const held = ev({ description: `${raw} [${name}: x]`, severity: "High" });
+    expect(nextRevisions(held, ev({ description: raw, severity: "High" }), CTX, "s")).toBeUndefined();
+  });
+
+  it("still sets a lower raw grade aside when a raising note stands beside it", () => {
+    const held = ev({ description: `${raw} [named location: x] [initial access: y]`, severity: "High" });
+    expect(nextRevisions(held, ev({ description: raw, severity: "Low" }), CTX, "s")).toBeUndefined();
+  });
+
+  it("lists only registered notes, and none that lowers a grade", () => {
+    expect(DERIVED_NOTE_GRADELESS).toContain("named location");
+    for (const name of DERIVED_NOTE_GRADELESS) {
+      expect(DERIVED_NOTE_NAMES).toContain(name);
+      expect(DERIVED_NOTE_DOWNGRADES).not.toContain(name);
+    }
   });
 });
 

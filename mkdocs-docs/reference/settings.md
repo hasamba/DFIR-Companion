@@ -887,7 +887,8 @@ so two imports graded under different exclusions never look the same.
     - Only Sigma's part of a row changes: its severity, the `Sigma:` text, the `Sigma rule:` lines, the
       rule's ATT&CK techniques and the release stamp. The new severity is the highest of the importer's
       own grade, the new Sigma grade and the content tagger's grade, so it can go down. The row's
-      "changed after first recorded" history records the move.
+      "changed after first recorded" history records the move. Only a row in the forensic timeline has
+      this history: a row that leaves that timeline does not keep it.
       Notes that the import wrote on a row stay on it: the result of an Azure command or role grant,
       a look-alike name, a named location.
     - Both timelines change. A row raised above the forensic gate joins the forensic timeline as a
