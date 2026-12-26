@@ -48,14 +48,13 @@
 //     rewrites the creation time of every file it lays down, so an EID 2 whose Image is msiexec.exe
 //     is the installer's ordinary footprint, not T1070.006. The row is kept at its grade; only the
 //     timestomp claim goes, on any MSI, whether or not Velociraptor is configured.
-//   - The rendered fields are read in the shape each importer produces: the Windows mapper's
-//     ` - Key=value` and Hayabusa's `— Proc=value Cmdline=value … @ host` under Hayabusa's own key
-//     names (#1471). The command line and destination of a Hayabusa row come from the STRUCTURED
-//     fields its importer sets, so the 120-character cut on its rendered subject cannot hide the MSI
-//     name or the address. Accepted residual risk: the ACTING IMAGE still comes from the rendered
-//     subject, which keeps only the first six detail fields — Proc/SrcProc is the first or second
-//     field in every Hayabusa default profile for EID 1/2/3/10/11/22/4688/7045, so the cap does not
-//     reach it.
+//   - Fields are read in the shape each importer produces: the Windows mapper's rendered
+//     ` - Key=value`, and for Hayabusa the importer's own field map under Hayabusa's key names
+//     (#1471). A Hayabusa row's TEXT is never read for a field: it starts with the command line, which
+//     can imitate any of them (#4268). The command line and destination come from the STRUCTURED
+//     fields, so no cut hides the MSI name or the address. The map holds the six detail fields the
+//     text shows — Proc/SrcProc is the first or second in every Hayabusa default profile for EID
+//     1/2/3/10/11/22/4688/7045.
 //
 //   - The rendered text also holds COMMANDS, and a comment in one can imitate any field (#4260). So the
 //     event number is the first the text states, a record of logged command text is never read as a
@@ -218,22 +217,25 @@ function mapperField(description: string, key: string): string {
   return m ? m[1].trim() : "";
 }
 
-// The same field as Hayabusa renders it (#1471): `— Key=value Key=value … @ host`, joined by ONE
-// space under Hayabusa's own key names, so the value runs to the next ` Key=` token or the tail. A
-// `Key=` token inside a value does cut it, which is why rules 1 and 2 prefer the structured
-// commandLine / dstIp the Hayabusa importer sets; the acting image is a path and holds no such token.
-function hayabusaField(description: string, key: string): string {
+// The same field of a Hayabusa row (#1471), from the importer's map under Hayabusa's key names. A
+// row without the map answers nothing: there is no fallback to its text (#4268).
+function hayabusaField(fields: MappedEvent["hayabusaFields"], key: string): string {
   for (const alias of HAYABUSA_KEY[key] ?? [key]) {
-    const re = new RegExp(`(?:^|\\s)${alias}=(.*?)(?=\\s[A-Za-z]+=|\\s@\\s\\S+$|$)`, "i");
-    const m = re.exec(description);
-    if (m) return m[1].trim();
+    const value = fields?.[alias.toLowerCase()];
+    if (value !== undefined) return value.trim();
   }
   return "";
 }
 
-// A rendered field by its Windows-mapper key, read in the shape the row's importer produced.
-export function descriptionField(description: string, key: string): string {
-  return HAYABUSA_PREFIX.test(description) ? hayabusaField(description, key) : mapperField(description, key);
+// A field by its Windows-mapper key, read in the shape the row's importer produced.
+export function descriptionField(
+  description: string,
+  key: string,
+  hayabusaFields?: MappedEvent["hayabusaFields"],
+): string {
+  return HAYABUSA_PREFIX.test(description)
+    ? hayabusaField(hayabusaFields, key)
+    : mapperField(description, key);
 }
 
 // The event number a row states: the FIRST in its text. A later one is inside a value, such as a
@@ -265,7 +267,8 @@ function hasImageFields(m: MappedEvent): boolean {
 // and the command can imitate either spelling (#4260).
 function imagePath(m: MappedEvent): string {
   const rendered =
-    descriptionField(m.description, "Image") || descriptionField(m.description, "NewProcessName");
+    descriptionField(m.description, "Image", m.hayabusaFields) ||
+    descriptionField(m.description, "NewProcessName", m.hayabusaFields);
   if (!isWindowsMapped(m) || m.canonical?.event?.type !== "start") return rendered;
   return rendered && (m.canonical.process?.executable?.trim() ?? "");
 }
@@ -299,7 +302,7 @@ function isProcessShapedRow(m: MappedEvent): boolean {
 function actingImagePath(m: MappedEvent): string {
   const image = imagePath(m);
   if (image || statedEid(m) !== PROCESS_ACCESS_EID) return image;
-  return descriptionField(m.description, "SourceImage");
+  return descriptionField(m.description, "SourceImage", m.hayabusaFields);
 }
 
 // ───────────────────────────── rules ─────────────────────────────
@@ -310,8 +313,8 @@ function actingImagePath(m: MappedEvent): string {
 function endpointHosts(m: MappedEvent): string[] {
   return [
     m.dstIp ?? "",
-    descriptionField(m.description, "DestinationIp"),
-    descriptionField(m.description, "DestinationHostname"),
+    descriptionField(m.description, "DestinationIp", m.hayabusaFields),
+    descriptionField(m.description, "DestinationHostname", m.hayabusaFields),
   ]
     .map(canonicalHost)
     .filter((h) => h !== "");
@@ -390,7 +393,7 @@ export function isCollectorInstallBinary(m: MappedEvent): boolean {
   if (PATH_TRAVERSAL.test(image)) return false;
   if (COLLECTOR_INSTALL_EXE.test(image)) return true;
   if (!SYSTEM_MSIEXEC.test(image)) return false;
-  const cmd = m.commandLine || descriptionField(m.description, "CommandLine");
+  const cmd = m.commandLine || descriptionField(m.description, "CommandLine", m.hayabusaFields);
   return COLLECTOR_MSI.test(cmd);
 }
 
@@ -401,7 +404,8 @@ const SERVICE_INSTALL_EIDS: ReadonlySet<number> = new Set([7045, 4697]);
 function isCollectorServiceInstall(m: MappedEvent): boolean {
   if (!hasImageFields(m) || !SERVICE_INSTALL_EIDS.has(statedEid(m))) return false;
   const raw =
-    descriptionField(m.description, "ImagePath") || descriptionField(m.description, "ServiceFileName");
+    descriptionField(m.description, "ImagePath", m.hayabusaFields) ||
+    descriptionField(m.description, "ServiceFileName", m.hayabusaFields);
   const image = raw.replace(/^"([^"]*)".*$/, "$1").trim();
   return !PATH_TRAVERSAL.test(image) && COLLECTOR_INSTALL_EXE.test(image);
 }
@@ -549,14 +553,15 @@ function argsAfterExecutable(commandLine: string): string {
 }
 
 function commandLineOf(m: MappedEvent): string {
-  return m.commandLine || descriptionField(m.description, "CommandLine");
+  return m.commandLine || descriptionField(m.description, "CommandLine", m.hayabusaFields);
 }
 
 // Rules 2c and 2d: a process row, run as SYSTEM, whose parent is the collector exe under its root.
 function isCollectorParentedSystemProcess(m: MappedEvent): boolean {
   if (!isProcessRow(m)) return false;
   // The Windows mapper puts both in structured fields, so its text is not asked (#4260).
-  const rendered = (key: string): string => (isWindowsMapped(m) ? "" : descriptionField(m.description, key));
+  const rendered = (key: string): string =>
+    isWindowsMapped(m) ? "" : descriptionField(m.description, key, m.hayabusaFields);
   if (!SYSTEM_ACCOUNT.test(m.canonical?.actor?.name ?? rendered("User"))) return false;
   const parent = m.canonical?.process?.parent?.executable?.trim() || rendered("ParentImage");
   return !!parent && !PATH_TRAVERSAL.test(parent) && COLLECTOR_INSTALL_EXE.test(parent);

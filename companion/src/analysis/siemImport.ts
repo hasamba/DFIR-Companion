@@ -530,6 +530,7 @@ export interface MappedEvent
   parentName?: string;
   pid?: number;
   commandLine?: string; // full command line of a process-creation event (#68 cross-tool correlation)
+  hayabusaFields?: Readonly<Record<string, string>>; // the Details fields by name, never persisted (#4268)
   // Per-event tool source(s): unset by the SIEM mapping (the pipeline tags the import), set by chainsawImport.
   sources?: string[];
   srcIp?: string;
