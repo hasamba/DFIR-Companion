@@ -1,5 +1,6 @@
-// Deterministic importer for Linux/Unix shell history files — `.bash_history` (and the zsh /
-// ash / ksh equivalents). These are a high-signal IR artifact on a compromised *nix host: the
+// Deterministic importer for shell history files — `.bash_history` (and the zsh /
+// ash / ksh equivalents) and PowerShell's `ConsoleHost_history.txt`, whose lines are also graded like
+// a transcript command (psConsoleHistory.ts). These are a high-signal IR artifact on a host: the
 // exact commands an account ran, in order, and — when the shell was configured with
 // `HISTTIMEFORMAT` (bash writes a `#<epoch>` comment line before each command) or zsh extended
 // history (`: <epoch>:<elapsed>;<command>`) — WHEN. Like the other host-triage importers it is
@@ -27,11 +28,14 @@ import { reconTechniques } from "./reconTechniques.js";
 import { trimSentencePunctuation } from "../ingest/textUriTrim.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
 import { tradecraftSignal } from "./tradecraftRules.js";
+import { psHistoryGrade } from "./psConsoleHistory.js";
 
 export interface BashHistoryImportOptions extends SiemImportOptions {
   // The account the history belongs to (derived from the filename by the pipeline, e.g.
   // "nina.kapoor" from "nina.kapoor.bash_history"). Surfaced in each event's description.
   user?: string;
+  // The file is a PowerShell console history: grade its lines like transcript commands too (#4220).
+  powershell?: boolean;
 }
 
 // A parsed history line: the command + its own timestamp (ISO, "" when the shell stored none).
@@ -236,6 +240,13 @@ function classify(command: string): { severity: Severity; mitre: string[] } {
   return { severity: "Info", mitre: recon };
 }
 
+// The worse of the shell grade and the transcript grade, with the techniques of both.
+function classifyPowerShell(command: string): { severity: Severity; mitre: string[] } {
+  const shell = classify(command);
+  const ps = psHistoryGrade(command);
+  return { severity: worst(shell.severity, ps.severity), mitre: [...new Set([...shell.mitre, ...ps.mitre])] };
+}
+
 // ───────────────────────────── IOC extraction ─────────────────────────────
 
 const IPV4_RE = /\b\d{1,3}(?:\.\d{1,3}){3}\b/g;
@@ -281,9 +292,11 @@ export function parseShellHistoryFile(text: string, opts: BashHistoryImportOptio
   const user = (opts.user ?? "").trim();
   const userTag = user ? ` [${user}]` : "";
 
+  const grade = opts.powershell ? classifyPowerShell : classify;
+
   const mapped: MappedEvent[] = entries.map((e) => {
     extractIocs(e.command, iocSink);
-    const { severity, mitre } = classify(e.command);
+    const { severity, mitre } = grade(e.command);
     const cmd = e.command.replace(/\s+/g, " ").trim();
     return {
       timestamp: e.timestamp,

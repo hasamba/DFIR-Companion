@@ -2062,3 +2062,43 @@ describe("pipeline import — empty imports are recorded, not silently dropped",
     expect(state.timeline.at(-1)?.description).toMatch(/no events/i);
   });
 });
+
+// #4220: the file name says which shell the history is from, so it must reach the grading.
+describe("pipeline shell-history import — PowerShell console history", () => {
+  const LINES = "Invoke-Mimikatz -DumpCreds\nnet user helper1 Example-Word-1 /add\niex -S mix\ngit add .\n";
+  const importAs = (label: string, idPrefix: string) =>
+    new AnalysisPipeline({
+      stateStore,
+      imageLoader: async () => ({ base64: "", mimeType: "image/webp" }),
+    }).importBashHistory("c1", LINES, { label, idPrefix, importedAt: "2026-05-28T10:00:00.000Z" });
+  const grades = (state: Awaited<ReturnType<typeof importAs>>) =>
+    Object.fromEntries(
+      state.forensicTimeline.map((e) => [e.description.replace(/^Shell command[^:]*: /, ""), e.severity]),
+    );
+
+  it.each(["0001_ConsoleHost_history.txt", "0001_jdoe_ConsoleHost_history.txt"])(
+    "grades the commands of %s like a transcript",
+    async (label) => {
+      expect(grades(await importAs(label, "b1"))).toEqual({
+        "Invoke-Mimikatz -DumpCreds": "High",
+        "net user helper1 Example-Word-1 /add": "Medium",
+        "iex -S mix": "Medium",
+        "git add .": "Info",
+      });
+    },
+  );
+
+  it("does not use that check for a bash history", async () => {
+    const got = grades(await importAs("0001_jdoe.bash_history", "b1"));
+    expect(got["iex -S mix"]).toBe("Info");
+  });
+
+  it("raises rows an earlier import stored at Info, and adds none", async () => {
+    // Same empty user, no PowerShell grade: what a version without the check stored.
+    const before = await importAs("0001_.history", "b1");
+    expect(grades(before)["Invoke-Mimikatz -DumpCreds"]).toBe("Info");
+    const after = await importAs("0002_ConsoleHost_history.txt", "b2");
+    expect(after.forensicTimeline).toHaveLength(before.forensicTimeline.length);
+    expect(grades(after)["Invoke-Mimikatz -DumpCreds"]).toBe("High");
+  });
+});

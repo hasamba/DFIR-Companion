@@ -1041,6 +1041,7 @@
     "motwDownload.ts": "analysis/ingest",
     "networkImport.ts": "analysis/ingest",
     "nucleiImport.ts": "analysis/ingest",
+    "psConsoleHistory.ts": "analysis/ingest",
     "psTranscriptImport.ts": "analysis/ingest",
     "psTranscriptParse.ts": "analysis/ingest",
     "savedPasswordListing.ts": "analysis/ingest",

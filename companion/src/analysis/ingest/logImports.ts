@@ -2,6 +2,7 @@ import { overCapNote } from "./overCapNote.js";
 import { sigmaImportNote } from "../sigmaImportGrade.js";
 import { parseAuditdLogGated, type AuditdImportOptions } from "../auditdImport.js";
 import { parseShellHistoryFile, userFromHistoryFilename } from "../bashHistoryImport.js";
+import { isPsHistoryFile } from "../psConsoleHistory.js";
 import { CISCO_ASA_SOURCE, parseCiscoAsaLogGated, type CiscoAsaImportOptions } from "../ciscoAsaImport.js";
 import {
   COMBINED_LOG_SOURCE,
@@ -48,8 +49,8 @@ import { commitAndSettle } from "./siemLedgerIngest.js";
  * The pipeline keeps a one-line delegation per importer, so callers are unchanged.
  */
 
-// Import a Linux/Unix shell history file (.bash_history / .zsh_history / …). Deterministic
-// host-triage: one forensic event per command at the artifact's own time (bash HISTTIMEFORMAT
+// Import a shell history file (.bash_history / .zsh_history / … / PowerShell ConsoleHost_history.txt,
+// whose lines are graded like transcript commands too, #4220). Deterministic host-triage: one forensic event per command at the artifact's own time (bash HISTTIMEFORMAT
 // `#<epoch>` / zsh extended history), Info by default with a conservative tradecraft bump. The
 // account is derived from the filename and shown in each event.
 export async function importBashHistory(
@@ -66,7 +67,11 @@ export async function importBashHistory(
   },
 ): Promise<InvestigationState> {
   const user = userFromHistoryFilename(opts.label);
-  const parsedRaw = parseShellHistoryFile(text, { user, debug: opts.debug });
+  const parsedRaw = parseShellHistoryFile(text, {
+    user,
+    powershell: isPsHistoryFile(opts.label),
+    debug: opts.debug,
+  });
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   noteParsed(opts.debug, parsed.total, parsedRaw.events, parsed.events);
   if (parsed.events.length === 0 && parsed.iocs.length === 0)
