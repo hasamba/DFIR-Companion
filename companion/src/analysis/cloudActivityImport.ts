@@ -24,7 +24,7 @@ import {
   REFUSED_LISTING_STATUS,
 } from "./azureStorageKeyListing.js";
 import { gcpRows } from "./gcpRow.js";
-import { show as neutral } from "./gcpIdentity.js";
+import { gcpCaller, show as neutral } from "./gcpIdentity.js";
 import { matchGcpRule } from "./gcpSeverityRules.js";
 import { gcpServiceAccountJoins, GCP_SA_JOIN_MAX } from "./gcpServiceAccountJoin.js";
 import { azureComputeLifecycles, AZURE_COMPUTE_MAX } from "./azureCompute.js";
@@ -197,7 +197,7 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
   const service = pp ? str(getCI(pp, "serviceName")) : "";
   if (!method || !pp) return [];
 
-  const principal = str(getPath(pp, "authenticationInfo.principalEmail"));
+  const caller = gcpCaller(pp);
   // GCP's own Cloud Audit Log field, recorded by GCP's own infrastructure at call time —
   // edge-observed, not client-asserted (#1184 audit).
   const ip = cleanIp(str(getPath(pp, "requestMetadata.callerIp")));
@@ -222,7 +222,7 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
   // Every imported string in the head is neutralised (brackets, controls, bidi) and bounded.
   // The title shows the method without its versioned package (#2486); the record keeps it whole.
   let head = `GCP ${neutral(shortGcpMethod(method), 120)}${shortSvc ? ` (${neutral(shortSvc, 40)})` : ""}`;
-  if (principal) head += ` by ${neutral(principal, 80)}`;
+  if (caller.shown) head += ` by ${caller.shown}`;
   if (ip) head += ` from ${ip}`;
   // The object name is kept whole here: the row's digest-preserving clip (#940) is what bounds it.
   if (shortRes) head += ` on ${neutral(shortRes, 800)}`;
@@ -242,7 +242,6 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
     pp,
     method,
     service,
-    principal,
     ip,
     resource,
     statusCode,
@@ -250,7 +249,7 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
     statusBracket,
     severity,
     mitre,
-    baseKey: `gcp|${method}|${principal}|${ip}|${statusCode}${isObjectRead(method) && shortRes ? `|${shortRes}` : ""}`,
+    baseKey: `gcp|${method}|${caller.key}|${ip}|${statusCode}${isObjectRead(method) && shortRes ? `|${shortRes}` : ""}`,
     locator,
   });
 }

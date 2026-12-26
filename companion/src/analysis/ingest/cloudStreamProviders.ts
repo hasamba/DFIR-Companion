@@ -359,7 +359,13 @@ const cloudActivity: StreamProvider = {
   facts(raw) {
     const rec = adaptAzureDiagnosticActivity(raw);
     const rule = pick(rec, ["protoPayload.methodName", ...AZURE_OP_KEYS]);
-    const caller = ["protoPayload.authenticationInfo.principalEmail", "caller", "identity.claims.name"];
+    // A federated Google Cloud identity has a subject and no e-mail (#4241).
+    const caller = [
+      "protoPayload.authenticationInfo.principalEmail",
+      "protoPayload.authenticationInfo.principalSubject",
+      "caller",
+      "identity.claims.name",
+    ];
     return {
       rule,
       actor: pick(rec, caller) || (keyVaultFacts(rec, rule, pick(rec, AZURE_RESOURCE_KEYS))?.display ?? ""),

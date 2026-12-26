@@ -2280,6 +2280,12 @@ policies, principal access boundaries and inheritance are not evaluated by this 
   this record does not identify the key holder`. The delegation chain is whole, in order and
   typed — `delegation authority recorded as: alice@… → mid@… → principal://…` — never
   "impersonated by", never one selected impersonator.
+- **A caller without an e-mail is named by its subject.** Workload identity federation (a CI pipeline,
+  or a workload in another cloud) is logged with a `principalSubject` and no `principalEmail`. The row
+  then reads `by principal://…`, and each subject has its own row and, in a large import, its own row
+  limit. A subject longer than 160 characters is cut and ends in a short code, so two long subjects
+  never read the same. Rows imported before this change keep their old text, which can hold several
+  subjects in one row; import the file again to separate them.
 - **Projects are typed, never guessed.** The log's project (from `logName`, else
   `resource.labels.project_id`) and the resource's project (from `resourceName`, any `//service/`
   prefix skipped) carry their namespace (`projects`, `folders`, `organizations`,

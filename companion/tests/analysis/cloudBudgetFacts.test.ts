@@ -444,3 +444,74 @@ describe("a counted GuardDuty row says when its remote addresses differ (#4235)"
     expect(aggregates[0].description).not.toContain("remote addresses differ");
   });
 });
+
+// #4241 — workload identity federation: the record names its caller in principalSubject only.
+describe("rows of federated identities past the row limits hold one caller (#4241)", () => {
+  const POOL =
+    "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/example-ci";
+  const SHORT = [`${POOL}/subject/repo:example-org/app-a`, `${POOL}/subject/repo:example-org/app-b`];
+  const LONG = ["staging", "release"].map(
+    (env) =>
+      `${POOL}/subject/repo:example-org/${"infrastructure-deployment-".repeat(3)}tools:environment:${env}`,
+  );
+  /** A refused call, each from its own address, so that only the row limits can fold it. */
+  const refused = (i: number, authenticationInfo: Row): Row => ({
+    logName: "projects/example-project/logs/cloudaudit.googleapis.com%2Factivity",
+    timestamp: at(i),
+    insertId: `gcp-${i}`,
+    protoPayload: {
+      serviceName: "storage.googleapis.com",
+      methodName: "storage.buckets.list",
+      authenticationInfo,
+      requestMetadata: { callerIp: `203.0.113.${i + 1}` },
+      resourceName: "projects/example-project",
+      status: { code: 7, message: "PERMISSION_DENIED" },
+    },
+  });
+  const callerOf = (e: SiemEvent) => e.canonical?.actor?.id ?? "none";
+
+  it("the limit counts by the subject, and by the e-mail when the record has both", () => {
+    const { facts } = streamProvider("cloud");
+    expect(facts(refused(1, { principalSubject: SHORT[0] })).actor).toBe(SHORT[0]);
+    const both = { principalEmail: "ops@example.com", principalSubject: SHORT[0] };
+    expect(facts(refused(1, both)).actor).toBe("ops@example.com");
+  });
+
+  it.each([
+    ["short subjects, mixed", SHORT, (i: number) => i % 2],
+    ["short subjects, one after the other", SHORT, (i: number) => (i < 40 ? 0 : 1)],
+    ["long subjects, mixed", LONG, (i: number) => i % 2],
+    ["long subjects, one after the other", LONG, (i: number) => (i < 40 ? 0 : 1)],
+  ])("%s", (_name, subjects, which) => {
+    const raw = Array.from({ length: 80 }, (_, i) => refused(i, { principalSubject: subjects[which(i)] }));
+    const { individual, aggregates } = route("cloud", raw, small({ mediumPerRuleActor: 25 }));
+    expect(individual).toHaveLength(50);
+    expect(aggregates.map((e) => e.count)).toEqual([15, 15]);
+    expect(new Set(aggregates.map(callerOf))).toEqual(new Set(subjects));
+    expect(new Set(aggregates.map((e) => / by (\S+) from /.exec(e.description)?.[1])).size).toBe(2);
+  });
+});
+
+describe("AWS sessions with long names have their own row limit (#4241)", () => {
+  it("two session ARNs that differ after 160 characters are never one counted row", () => {
+    const arn = (end: string) =>
+      `arn:aws:sts::111122223333:assumed-role/${"example-platform-".repeat(3)}deploy/${"pipeline-run-".repeat(4)}${"x".repeat(30)}${end}`;
+    expect(arn("a").length).toBeGreaterThan(160);
+    const call = (i: number): Row => ({
+      eventVersion: "1.08",
+      eventTime: at(i),
+      eventID: `aws-${i}`,
+      eventSource: "s3.amazonaws.com",
+      eventName: "PutBucketTagging",
+      awsRegion: "us-east-1",
+      sourceIPAddress: `203.0.113.${i + 1}`,
+      errorCode: "AccessDenied",
+      readOnly: false,
+      userIdentity: { type: "AssumedRole", arn: arn(i % 2 ? "b" : "a"), accountId: "111122223333" },
+    });
+    const raw = Array.from({ length: 20 }, (_, i) => call(i));
+    const { individual, aggregates } = route("aws", raw, small());
+    expect(individual).toHaveLength(4);
+    expect(aggregates.map((e) => e.count)).toEqual([8, 8]);
+  });
+});

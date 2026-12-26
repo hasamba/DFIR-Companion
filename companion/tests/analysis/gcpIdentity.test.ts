@@ -9,6 +9,9 @@ import {
   canonicalConformanceIssues,
   canonicalEventEnvelopeSchema,
 } from "../../src/analysis/canonicalEvent.js";
+import { correlateEvents } from "../../src/analysis/correlate.js";
+import type { SiemEvent } from "../../src/analysis/siemImport.js";
+import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 const SA = "svc@acme.iam.gserviceaccount.com";
 const SA_RES = `projects/acme/serviceAccounts/${SA}`;
@@ -581,5 +584,94 @@ describe("GCP identity — neutralisation, bounds, the unchanged rows", () => {
     const key = one("google.iam.admin.v1.CreateServiceAccountKey");
     expect(key.severity).toBe("High");
     expect(key.description).toContain("by alice@corp.example from 203.0.113.11");
+  });
+});
+
+// #4241 — workload identity federation: the record names its caller in principalSubject only.
+const POOL =
+  "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/example-ci";
+const REPO_A = `${POOL}/subject/repo:example-org/app-a:ref:refs/heads/main`;
+const REPO_B = `${POOL}/subject/repo:example-org/app-b:ref:refs/heads/main`;
+const LONG = `${POOL}/subject/repo:example-org/${"infrastructure-deployment-".repeat(3)}tools:environment:`;
+const bySubject = (principalSubject: string): Row => ({ authenticationInfo: { principalSubject } });
+
+describe("GCP identity — a caller with only a principal subject is a caller (#4241)", () => {
+  /** An ordinary import's call rows (not its summaries): calls that share the key are one counted row. */
+  const folded = (records: Row[]) =>
+    rows(records, { aggregate: true }).filter((e) => e.description.includes(" from 203.0.113.11 on "));
+  const CALLS: Array<[string, string, Row]> = [
+    ["an allowed call", "google.identity.sts.v1.SecurityTokenService.ExchangeToken", {}],
+    ["a refused call", "x.Get", { status: { code: 7, message: "PERMISSION_DENIED" } }],
+    [
+      "an object read",
+      "storage.objects.get",
+      { serviceName: "storage.googleapis.com", resourceName: "projects/_/buckets/b/objects/o" },
+    ],
+    ["a new key", "google.iam.admin.v1.CreateServiceAccountKey", {}],
+    ["a policy change", "google.iam.admin.v1.SetIAMPolicy", {}],
+    ["a token for an account", "GenerateAccessToken", { serviceName: "iamcredentials.googleapis.com" }],
+  ];
+
+  it.each(CALLS)("%s by two subjects is two rows, by one subject it is one", (_name, method, over) => {
+    const call = (subject: string) => gcp(method, { ...over, ...bySubject(subject) });
+    const two = folded([call(REPO_A), call(REPO_B)]);
+    expect(two).toHaveLength(2);
+    for (const subject of [REPO_A, REPO_B])
+      expect(two.filter((e) => e.description.includes(` by ${subject} from 203.0.113.11`))).toHaveLength(1);
+
+    const same = folded([call(REPO_A), call(REPO_A)]);
+    expect(same).toHaveLength(1);
+    expect(same[0].count).toBe(2);
+  });
+
+  it("two long subjects that differ only at the end keep two texts, also after correlation", () => {
+    const call = (env: string) => gcp("GenerateAccessToken", bySubject(`${LONG}${env}`));
+    const events = folded([call("staging"), call("release")]);
+    expect(`${LONG}release`.length).toBeGreaterThan(160);
+    expect(new Set(events.map((e) => e.description)).size).toBe(2);
+    const asForensic = (e: SiemEvent, i: number): ForensicEvent => ({
+      id: `e${i}`,
+      timestamp: e.timestamp,
+      description: e.description,
+      severity: e.severity,
+      mitreTechniques: e.mitreTechniques,
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+      sources: e.sources,
+      canonical: e.canonical,
+    });
+    expect(correlateEvents(events.map(asForensic))).toHaveLength(2);
+  });
+
+  it("a policy-change row names the federated caller in its first words", () => {
+    const e = rows([
+      setPolicy([delta("ADD", "roles/iam.serviceAccountTokenCreator", "user:bob@corp.example")], {
+        ...bySubject(REPO_A),
+      }),
+    ])[0];
+    expect(e.description).toContain(`GCP SetIAMPolicy (iam) by ${REPO_A} from 203.0.113.11 on `);
+    expect(e.description).toContain("added a binding for roles/iam.serviceAccountTokenCreator");
+    expect(e.description.length).toBeLessThanOrEqual(600);
+  });
+
+  it("an e-mail stays the caller when the record has both; a record with neither names none", () => {
+    const both = (subject: string) =>
+      gcp("x.Get", { authenticationInfo: { principalEmail: USER, principalSubject: subject } });
+    const byEmail = folded([both(REPO_A), both(REPO_B)]);
+    expect(byEmail).toHaveLength(1);
+    expect(byEmail[0].description).toContain(`GCP x.Get (iam) by ${USER} from 203.0.113.11 on `);
+
+    const neither = folded([
+      gcp("x.Get", { authenticationInfo: {} }),
+      gcp("x.Get", { authenticationInfo: {} }),
+    ]);
+    expect(neither).toHaveLength(1);
+    expect(neither[0].description).toContain("GCP x.Get (iam) from 203.0.113.11 on ");
+  });
+
+  it("the subject is neutralised in the first words", () => {
+    const e = one("x.Get", bySubject(`${POOL}/subject/a] [note:\r\nb\u202e`));
+    expect(e.description).toContain(`GCP x.Get (iam) by ${POOL}/subject/a) (note: b from 203.0.113.11`);
+    expect(e.description).not.toMatch(/[[\]\r\n\u202e]/);
   });
 });

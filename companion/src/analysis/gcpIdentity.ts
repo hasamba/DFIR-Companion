@@ -6,6 +6,7 @@
 // number are never compared). Shared by every GCP row the importer emits.
 
 import type { GcpDelegation, GcpPrincipal, GcpProjectRef } from "./canonicalGcp.js";
+import { boundedTextTo } from "./aggKey.js";
 import { breakHashRuns, showToken } from "./recordIdentity.js";
 import { getCI, getPath, isObject, str } from "./siemImport.js";
 import { FORMAT_CHARS } from "./bidiControl.js";
@@ -105,6 +106,21 @@ export function readPrincipal(pp: Row): GcpPrincipal {
     ...(keyName ? { keyName } : {}),
     ...(userAgent ? { userAgent } : {}),
   };
+}
+
+const EMAIL_SHOWN_MAX = 80;
+const SUBJECT_SHOWN_MAX = 160;
+
+/**
+ * Who made the call (#4241): the e-mail, or the subject when the record has no e-mail (a federated
+ * identity). `key` tells callers apart; `shown` is the text for the row's first words. A long subject
+ * keeps a digest of what is cut, because two subjects often differ only at the end.
+ */
+export function gcpCaller(pp: Row): { key: string; shown: string } {
+  const email = str(getPath(pp, "authenticationInfo.principalEmail"));
+  if (email.trim()) return { key: email, shown: show(email, EMAIL_SHOWN_MAX) };
+  const subject = field(pp, "authenticationInfo", "principalSubject");
+  return { key: subject, shown: boundedTextTo(show(subject, Infinity), SUBJECT_SHOWN_MAX) };
 }
 
 export function readDelegation(pp: Row): GcpDelegation[] {

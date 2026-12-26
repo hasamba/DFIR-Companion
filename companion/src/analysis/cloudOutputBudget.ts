@@ -35,6 +35,7 @@
 
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import type { MappedEvent, SiemEvent } from "./siemImport.js";
+import { boundedTextTo } from "./aggKey.js";
 import { isCallStage, planAzureCalls } from "./azureCallFold.js";
 import { createEventAggregator, type AggregateProvenance, type EventAggregator } from "./eventAggregate.js";
 import {
@@ -330,7 +331,10 @@ export function createOutputBudget(opts: {
       return "forensic";
     }
     const subject = subjectOf(row, f);
-    const pair = subject.key ? `${subject.by}|${subject.key}` : `${clip(f.rule)}|${clip(f.actor)}`;
+    // A long caller keeps a digest of what is cut: two callers can differ only at the end (#4241).
+    const pair = subject.key
+      ? `${subject.by}|${subject.key}`
+      : `${clip(f.rule)}|${boundedTextTo(f.actor, RULE_MAX)}`;
     const used = perRuleActor.get(pair) ?? 0;
     const page = f.page ? `${pair}|${f.page}` : "";
     const pageKept = pagesKept.has(page);
