@@ -111,3 +111,47 @@ describe("reconTechniques — renamed archivers and scripted uploads (#2090)", (
     ).not.toContain("T1041");
   });
 });
+
+describe("reconTechniques — discovery commands in any spelling of the program name (#4213)", () => {
+  const SYS = "C:\\Windows\\System32\\";
+  const spellings = (prog: string, args: string): string[] => [
+    `${prog} ${args}`,
+    `${prog}.exe ${args}`,
+    `${SYS}${prog}.exe ${args}`,
+    `"${SYS}${prog}.exe" ${args}`,
+    `& '${SYS}${prog}.exe' ${args}`,
+  ];
+
+  it.each([
+    ["net", "view", ["T1018"]],
+    ["net", 'group "Domain Admins"', ["T1069.002"]],
+    ["net", "group /domain", ["T1069.002", "T1087.002"]],
+    ["net", "localgroup /domain", ["T1069.002"]],
+    ["net", "user /domain", ["T1087.002"]],
+    ["net", "accounts /domain", ["T1087.002"]],
+    ["net", "share", ["T1135"]],
+    ["arp", "-a", ["T1018"]],
+    ["route", "print", ["T1016"]],
+    ["query", "user", ["T1033"]],
+    ["where", "/r C:\\Users *.kdbx", ["T1083"]],
+    ["nltest", "/finduser:svc-example", ["T1482"]],
+  ])("labels `%s %s` with %j however the program is named", (prog, args, ids) => {
+    for (const cmd of spellings(prog, args)) expect(reconTechniques("", cmd).sort(), cmd).toEqual(ids);
+    if (prog !== "net") return;
+    for (const cmd of spellings("net1", args)) expect(reconTechniques("", cmd).sort(), cmd).toEqual(ids);
+  });
+
+  it("gives an ordinary use of the same programs no label", () => {
+    for (const [prog, args] of [
+      ["net", "use Z: \\\\fs01.example.test\\share"],
+      ["net", "start spooler"],
+      ["net", "user bob"],
+      ["net", "localgroup administrators"],
+      ["route", "add 192.0.2.0 mask 255.255.255.0 198.51.100.1"],
+      ["arp", "-d 192.0.2.7"],
+      ["query", "session"],
+      ["where", "git"],
+    ])
+      for (const cmd of spellings(prog, args)) expect(reconTechniques("", cmd), cmd).toEqual([]);
+  });
+});

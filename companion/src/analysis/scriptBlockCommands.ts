@@ -129,14 +129,14 @@ const COMMAND_RULES: CommandRule[] = [
   },
   // T1087.002 Account Discovery: Domain Account.
   {
-    re: /\bget-aduser\b(?:\s+-\w+(?:\s+[^\s;|)'"]+)?){0,2}|\bnet\s+user\b[^\n]{0,40}\/domain|\bdsquery\s+user\b(?:\s+[^\s;|)'"]+){0,3}|\[adsisearcher\]/i,
+    re: /\bget-aduser\b(?:\s+-\w+(?:\s+[^\s;|)'"]+)?){0,2}|\bnet1?(?:\.exe)?["']?\s+user\b[^\n]{0,40}\/domain|\bdsquery\s+user\b(?:\s+[^\s;|)'"]+){0,3}|\[adsisearcher\]/i,
     ids: ["T1087.002"],
     specificity: "low",
   },
   // T1069.002 Permission Groups Discovery: Domain Groups. `Get-ADGroupMember` is the one the old
   // rule missed: `\bget-adgroup\b` needs a word boundary after "adgroup", and "Member" follows.
   {
-    re: /\bget-adgroupmember\b(?:\s+"[^"\n]{0,40}"|\s+'[^'\n]{0,40}'|\s+[^\s;|)'"]{1,40})?|\bget-adgroup\b(?![a-z])|\bnet\s+(?:local)?group\b[^\n]{0,40}\/domain/i,
+    re: /\bget-adgroupmember\b(?:\s+"[^"\n]{0,40}"|\s+'[^'\n]{0,40}'|\s+[^\s;|)'"]{1,40})?|\bget-adgroup\b(?![a-z])|\bnet1?(?:\.exe)?["']?\s+(?:local)?group\b[^\n]{0,40}\/domain/i,
     ids: ["T1069.002"],
     specificity: "low",
   },
@@ -197,6 +197,9 @@ const clean = (v: string): string =>
     .replace(/\s+/gu, " ")
     .trim();
 
+/** `net.exe" user /domain`: the match starts at the name, so the path's closing quote is left over. */
+const dropPathQuote = (v: string): string => v.replace(/^(net1?(?:\.exe)?)["'](?=\s)/i, "$1");
+
 const clip = (v: string): string => (v.length > COMMAND_MAX ? v.slice(0, COMMAND_MAX - 1) + "…" : v);
 
 /** Up to CONTEXT_WINDOW characters each side of the match, cut at the line — the next line is not this one's. */
@@ -224,7 +227,7 @@ export function scriptCommandMatches(text: string): ScriptCommandMatch[] {
     // Global copy per rule so one text can report several distinct invocations of one family.
     const re = new RegExp(rule.re.source, rule.re.flags.includes("g") ? rule.re.flags : rule.re.flags + "g");
     for (const m of body.matchAll(re)) {
-      const command = clip(clean(m[0]));
+      const command = clip(dropPathQuote(clean(m[0])));
       if (!command) continue;
       // The context window includes the MATCHED SPAN: `vssadmin create shadow … ntds.dit` states its
       // own context inside the match, and reading only around it would miss exactly that shape.

@@ -18,15 +18,17 @@ export interface ReconRule {
 
 // Worst-first is irrelevant here — every matching rule's techniques are unioned. Patterns cover both
 // Windows (whoami/ipconfig/net/systeminfo/arp/dir/findstr) and *nix (id/uname/find/grep/cat .env).
+// A rule that reads the word right after the program name accepts `.exe` and either quote there, and
+// `net1` for `net`, so a command keeps its label however the program is written (#4213).
 const RECON_RULES: ReconRule[] = [
   // T1033 System Owner/User Discovery
   {
-    re: /\bwhoami\b|\bquser\b|\bquery\s+user\b|(?:^|[\\/\s"'])id(?:\s|$|\.exe)|\bwho\s|\bgetent\s+passwd\b/i,
+    re: /\bwhoami\b|\bquser\b|\bquery(?:\.exe)?["']?\s+user\b|(?:^|[\\/\s"'])id(?:\s|$|\.exe)|\bwho\s|\bgetent\s+passwd\b/i,
     ids: ["T1033"],
   },
   // T1016 System Network Configuration Discovery
   {
-    re: /\bipconfig\b|\bifconfig\b|\bip\s+(?:addr|a|route|link)\b|\broute\s+print\b|\bnetsh\b|\bnetstat\b|\bip\s+neigh\b/i,
+    re: /\bipconfig\b|\bifconfig\b|\bip\s+(?:addr|a|route|link)\b|\broute(?:\.exe)?["']?\s+print\b|\bnetsh\b|\bnetstat\b|\bip\s+neigh\b/i,
     ids: ["T1016"],
   },
   // T1082 System Information Discovery
@@ -36,22 +38,22 @@ const RECON_RULES: ReconRule[] = [
   },
   // T1069.002 Permission Groups Discovery: Domain Groups
   {
-    re: /\bnet\s+group\b[^\n]*\/domain|\bnet\s+group\s+"?domain admins"?|\bget-adgroup\b|\bnet\s+localgroup\b[^\n]*\/domain/i,
+    re: /\bnet1?(?:\.exe)?["']?\s+group\b[^\n]*\/domain|\bnet1?(?:\.exe)?["']?\s+group\s+"?domain admins"?|\bget-adgroup\b|\bnet1?(?:\.exe)?["']?\s+localgroup\b[^\n]*\/domain/i,
     ids: ["T1069.002"],
   },
   // T1087.002 Account Discovery: Domain Account
   {
-    re: /\bnet\s+user\b[^\n]*\/domain|\bnet\s+accounts\b[^\n]*\/domain|\bget-aduser\b|\bdsquery\b|\bnet\s+group\b[^\n]*\/domain/i,
+    re: /\bnet1?(?:\.exe)?["']?\s+user\b[^\n]*\/domain|\bnet1?(?:\.exe)?["']?\s+accounts\b[^\n]*\/domain|\bget-aduser\b|\bdsquery\b|\bnet1?(?:\.exe)?["']?\s+group\b[^\n]*\/domain/i,
     ids: ["T1087.002"],
   },
   // T1018 Remote System Discovery
   {
-    re: /\barp\s+-a\b|\bnet\s+view\b|\bnltest\b[^\n]*(?:dclist|dsgetdc)|\bping\b[^\n]*-n\s|for\s+\/l[^\n]*ping/i,
+    re: /\barp(?:\.exe)?["']?\s+-a\b|\bnet1?(?:\.exe)?["']?\s+view\b|\bnltest\b[^\n]*(?:dclist|dsgetdc)|\bping\b[^\n]*-n\s|for\s+\/l[^\n]*ping/i,
     ids: ["T1018"],
   },
   // T1482 Domain Trust Discovery (nltest trust enum, AdFind trust dump — incl. renamed AdFind)
   {
-    re: /\bnltest\b[^\n]*(?:domain_trusts|trusted_domains)|-sc\s+trustdmp\b|\bnltest\b\s+\/finduser/i,
+    re: /\bnltest\b[^\n]*(?:domain_trusts|trusted_domains)|-sc\s+trustdmp\b|\bnltest(?:\.exe)?["']?\s+\/finduser/i,
     ids: ["T1482"],
   },
   // T1087.002 Account Discovery via AD-recon tooling (AdFind / BloodHound / PingCastle / ADRecon)
@@ -74,12 +76,12 @@ const RECON_RULES: ReconRule[] = [
   },
   // T1135 Network Share Discovery (share enumeration tooling)
   {
-    re: /\binvoke-sharefinder\b|\bsharpshares\b|\bfinduncommonshares\b|\bnet\s+share\b|find-domainshare|get-netshare/i,
+    re: /\binvoke-sharefinder\b|\bsharpshares\b|\bfinduncommonshares\b|\bnet1?(?:\.exe)?["']?\s+share\b|find-domainshare|get-netshare/i,
     ids: ["T1135"],
   },
   // T1083 File and Directory Discovery
   {
-    re: /\bdir\b\s+[^\n]*\/s\b|\bwhere\b\s+\/r\b|\bfind\b\s+[\\/][^\n]*-name|\bfind\b\s+\/[a-z]\b|get-childitem[^\n]*-recurse|\bls\s+-r\b|\btree\b|\blocate\b/i,
+    re: /\bdir\b\s+[^\n]*\/s\b|\bwhere(?:\.exe)?["']?\s+\/r\b|\bfind\b\s+[\\/][^\n]*-name|\bfind\b\s+\/[a-z]\b|get-childitem[^\n]*-recurse|\bls\s+-r\b|\btree\b|\blocate\b/i,
     ids: ["T1083"],
   },
   // T1552.004 Unsecured Credentials: Private Keys

@@ -94,12 +94,16 @@ win_wmi_persistence:
 # Tools, OneDrive and Edge WebView entries Medium. Such a row is known by its artifact name (the test
 # the Velociraptor dispatcher uses) or, when the upload carried no artifact name, by the fixed prefix
 # persistenceSniperImport.ts writes at the start of its description.
+# The last two conditions read a typed command with the key in quotes (`reg add "HKCU\...\Run"`). They
+# need the command that writes, so `reg query "HKCU\...\Run"` is not taken for a write.
 win_run_key:
   description: Registry Run / RunOnce autorun key written
   any:
     - { field: path, regex: '\\currentversion\\run(?:once)?(?:\\|\s|$)', flags: 'i' }
     - { field: message, regex: '\\currentversion\\run(?:once)?(?:\\|\s|$)', flags: 'i' }
     - { field: description, regex: '\\currentversion\\run(?:once)?(?:\\|\s|$)', flags: 'i' }
+    - { field: message, regex: '\b(?:reg(?:\.exe)?["'']?\s+add|(?:new|set)-itemproperty)\b[^\n"'']{0,60}["''][^"''\n]{0,120}\\currentversion\\run(?:once)?["'']', flags: 'i' }
+    - { field: description, regex: '\b(?:reg(?:\.exe)?["'']?\s+add|(?:new|set)-itemproperty)\b[^\n"'']{0,60}["''][^"''\n]{0,120}\\currentversion\\run(?:once)?["'']', flags: 'i' }
   none:
     - { field: artifactName, contains: 'persistencesniper' }
     - { field: description, regex: '^Velociraptor(?: \[[^\]]*\])?: Persistence \[' }
@@ -513,10 +517,11 @@ database_server_shell_burst_repeat:
 # password as `*******`, and can hide `/domain` the same way, so a hidden LAST word is not a password.
 # A help desk that works from the command line does this too. Checked on one simulated intrusion only,
 # where no ordinary user did it, so how often it fires on normal work is not known.
+# PowerShell also takes single quotes, around the program and around a name with a space in it.
 net_user_domain_password_set:
   description: Password of a domain account set from the command line with net user
   all:
-    - { field: commandLine, regex: '(?:^|[&|;(]|\s/[ck]\s)\s*"?(?:[^\s"&|]*[\\/])?net1?(?:\.exe)?"?\s+user\s+(?:"[^"\n]+"|(?!["/&|<>]|\d>)[^\s"]+)\s+(?:"[^"\n]+"|(?!["/&|<>]|\d>)[^\s"]+)\s+(?:/[^\n&|]{0,200}\s)?/do(?:main)?\b', flags: 'i' }
+    - { field: commandLine, regex: '(?:^|[&|;(]|\s/[ck]\s)\s*["'']?(?:[^\s"&|]*[\\/])?net1?(?:\.exe)?["'']?\s+user\s+(?:"[^"\n]+"|''[^''\n]+''|(?!["''/&|<>]|\d>)[^\s"]+)\s+(?:"[^"\n]+"|''[^''\n]+''|(?!["''/&|<>]|\d>)[^\s"]+)\s+(?:/[^\n&|]{0,200}\s)?/do(?:main)?\b', flags: 'i' }
   none:
     - { field: commandLine, regex: '\s/(?:add|del(?:ete)?)\b', flags: 'i' }
   tags: ['password-reset', 'persistence']

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { SUSP_CMD, tradecraftSignal } from "../../src/analysis/tradecraftRules.js";
+import { expectLinearScan } from "../helpers/growth.js";
+import { SUSP_CMD, TRADECRAFT_RULES, tradecraftSignal } from "../../src/analysis/tradecraftRules.js";
 import { reconTechniques } from "../../src/analysis/reconTechniques.js";
 
 // Each case is a real (or representative) command line drawn from the DFIR Report corpus.
@@ -591,5 +592,61 @@ describe("tradecraftRules — dual-use commands in any spelling of the program n
       ["cmdkey", "/delete:fs01.example.test"],
     ])
       for (const cmd of spellings(prog, args)) expect(sig(cmd), cmd).toBeNull();
+  });
+});
+
+// Log clearing, backup, journal and shadow-copy deletion started through Start-Process, where the
+// program name and the action are two separate arguments (#4213).
+describe("tradecraftRules — recovery and log destruction through Start-Process (#4213)", () => {
+  const SYS = "C:\\Windows\\System32\\";
+  const ACTS: [program: string, words: string[], technique: string][] = [
+    ["wevtutil", ["cl", "Security"], "T1070.001"],
+    ["wbadmin", ["delete", "backup", "-quiet"], "T1490"],
+    ["fsutil", ["usn", "deletejournal", "/d", "C:"], "T1070"],
+    ["vssadmin", ["delete", "shadows", "/all"], "T1490"],
+    ["bcdedit", ["/set", "{default}", "recoveryenabled", "no"], "T1490"],
+  ];
+
+  it.each(ACTS)("grades %s %j strong with %s alone", (prog, words, id) => {
+    const args = words.join(" ");
+    const list = words.map((w) => `'${w}'`);
+    for (const cmd of [
+      `Start-Process ${prog} -ArgumentList '${args}'`,
+      `Start-Process ${prog}.exe -ArgumentList "${args}"`,
+      `Start-Process -FilePath '${SYS}${prog}.exe' -WindowStyle Hidden -Wait -ArgumentList '${args}'`,
+      `Start-Process ${prog}.exe -Verb RunAs -Args '${args}'`,
+      `Start-Process ${prog}.exe -ArgumentList ${list.join(",")}`,
+      `Start-Process ${prog}.exe -ArgumentList @(${list.join(", ")})`,
+      `Start-Process ${prog}.exe '${args}'`,
+    ])
+      expect(sig(cmd), cmd).toEqual({ weight: "strong", mitre: [id] });
+  });
+
+  it("needs the action to belong to the same command", () => {
+    for (const cmd of [
+      "Start-Process wevtutil.exe -ArgumentList 'qe Security /c:5'",
+      "Start-Process wevtutil.exe -ArgumentList 'epl','Security','C:\\Logs\\s.evtx'",
+      "Start-Process wbadmin.exe -ArgumentList 'start','backup'",
+      "Start-Process fsutil.exe -ArgumentList 'usn','queryjournal','C:'",
+      "Start-Process vssadmin.exe -ArgumentList 'list','shadows'",
+      "Start-Process bcdedit.exe -ArgumentList '/enum'",
+      "wevtutil gl Security -a 'cl'",
+      "Start-Process wevtutil.exe -Wait; Start-Example -ArgumentList 'cl'",
+      "Start-Process wevtutil.exe -Wait | Start-Example -ArgumentList 'cl'",
+      "Start-Process wevtutil.exe -Wait\nStart-Example -ArgumentList 'cl'",
+      "Write-Host 'wevtutil can clear logs'",
+    ])
+      expect(sig(cmd), cmd).toBeNull();
+  });
+
+  it.each([
+    ["wevtutil", "cl Security"],
+    ["wbadmin", "delete backup"],
+    ["fsutil", "usn deletejournal"],
+  ])("reads a long line that repeats %s in linear time", (prog, args) => {
+    const rules = TRADECRAFT_RULES.filter((rule) => rule.re.test(`${prog} ${args}`));
+    expect(rules).toHaveLength(1);
+    const run = (n: number) => rules[0].re.test(`${prog} -Arg `.repeat(n));
+    expect(expectLinearScan(`${prog} rule`, run, 1000)).toBe(false);
   });
 });

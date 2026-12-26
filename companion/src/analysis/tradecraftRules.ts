@@ -35,6 +35,13 @@ export interface TradecraftRule {
   setting?: boolean;
 }
 
+// What may stand between a program name and its action word: a space, or the rest of a `Start-Process`
+// command up to its argument list (#4213). It stops at a line end, `;`, `|` and `&`, so the action
+// belongs to the same command. The option name stays long: `-a` alone would take `wevtutil gl X -a 'cl'`.
+const TO_ACTION = String.raw`["']?(?:\s+["']?|[^\n;|&]{0,80}?\s-Arg(?:s|umentList)?\s+@?\(?\s*["'])`;
+// Between two action words: a space, or the quotes and comma of an argument list ('delete','backup').
+const NEXT_WORD = String.raw`[\s"',]+`;
+
 // Adding a Microsoft Defender exclusion.
 const DEFENDER_EXCLUSION_RULES: readonly TradecraftRule[] = [
   {
@@ -54,7 +61,11 @@ const SHADOW_COPY_DELETE_RULES: readonly TradecraftRule[] = [
   // `vssadmin delete shadows` — matched here (not only STRONG_CMD's `vssadmin\s+delete`, which misses
   // the `.exe` form `vssadmin.exe delete`) so it grades High with the CORRECT technique (T1490, not the
   // T1003 STRONG_CMD hardcodes). The shadow-copy wipe is the ransomware-imminent tell.
-  { re: /\bvssadmin(?:\.exe)?\b[^\n]*\bdelete\s+shadows/i, weight: "strong", ids: ["T1490"] },
+  {
+    re: new RegExp(String.raw`\bvssadmin(?:\.exe)?\b[^\n]*\bdelete${NEXT_WORD}shadows`, "i"),
+    weight: "strong",
+    ids: ["T1490"],
+  },
   {
     re: /\bwmic(?:\.exe)?\b[^\n]*shadowcopy\s+delete|win32_shadowcopy[^\n]*(?:remove-wmiobject|remove-ciminstance|delete)/i,
     weight: "strong",
@@ -249,8 +260,13 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   { re: /\beventlogsession\b/i, weight: "strong", ids: ["T1070.001"] },
   // The three programs of #4193 (this one, `wbadmin delete backup` and `fsutil usn deletejournal`
   // below): STRONG_CMD knows them only without `.exe` and stamps T1003. The action word stays next to
-  // the program name, so a script line that only TALKS about the act does not match.
-  { re: /\bwevtutil(?:\.exe)?["']?\s+(?:cl|clear-log)\b/i, weight: "strong", ids: ["T1070.001"] },
+  // the program name, or first in its argument list, so a script line that only TALKS about the act
+  // does not match.
+  {
+    re: new RegExp(String.raw`\bwevtutil(?:\.exe)?${TO_ACTION}(?:cl|clear-log)\b`, "i"),
+    weight: "strong",
+    ids: ["T1070.001"],
+  },
   // A QEMU instance launched purely to open a loopback SSH backdoor via port-forwarding — a
   // persistence + tunnel primitive distinct from a plain SSH/plink reverse tunnel.
   { re: /\bqemu-system-\w+(?:\.exe)?\b[^\n]*hostfwd=tcp/i, weight: "strong", ids: ["T1572"] },
@@ -275,7 +291,10 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   // ───────────── Impact: inhibit system recovery (T1490) ─────────────
   ...SHADOW_COPY_DELETE_RULES,
   {
-    re: /\bbcdedit(?:\.exe)?\b[^\n]*(?:recoveryenabled\s+no|bootstatuspolicy\s+ignoreallfailures)/i,
+    re: new RegExp(
+      String.raw`\bbcdedit(?:\.exe)?\b[^\n]*(?:recoveryenabled${NEXT_WORD}no|bootstatuspolicy\s+ignoreallfailures)`,
+      "i",
+    ),
     weight: "strong",
     ids: ["T1490"],
   },
@@ -284,9 +303,17 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
     weight: "strong",
     ids: ["T1490"],
   },
-  { re: /\bwbadmin(?:\.exe)?["']?\s+delete\s+backup\b/i, weight: "strong", ids: ["T1490"] },
+  {
+    re: new RegExp(String.raw`\bwbadmin(?:\.exe)?${TO_ACTION}delete${NEXT_WORD}backup\b`, "i"),
+    weight: "strong",
+    ids: ["T1490"],
+  },
   // Deleting the NTFS change journal removes the record of which files were touched.
-  { re: /\bfsutil(?:\.exe)?["']?\s+usn\s+deletejournal\b/i, weight: "strong", ids: ["T1070"] },
+  {
+    re: new RegExp(String.raw`\bfsutil(?:\.exe)?${TO_ACTION}usn${NEXT_WORD}deletejournal\b`, "i"),
+    weight: "strong",
+    ids: ["T1070"],
+  },
   { re: /\bget-vm\b[^\n]*stop-vm|\bdisable-computerrestore\b/i, weight: "strong", ids: ["T1490"] },
   // Forced reboot to Safe Mode so EDR/AV is offline during encryption (REvil/Snatch et al.).
   {

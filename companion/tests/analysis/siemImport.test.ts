@@ -2390,3 +2390,59 @@ describe("log clearing, backup deletion and journal deletion with the .exe name 
     expect(e.mitreTechniques).not.toContain("T1003");
   });
 });
+
+describe("other ways to write a Windows command (#4213)", () => {
+  const SYS = "C:\\Windows\\System32\\";
+  const script = (text: string) =>
+    parseSiemExport(
+      elastic({
+        "@timestamp": "2026-06-01T12:00:00Z",
+        log_name: "Microsoft-Windows-PowerShell/Operational",
+        computer_name: "ws01.example.test",
+        event_id: 4104,
+        event_data: { ScriptBlockText: text },
+      }),
+    ).events[0];
+
+  it("labels a discovery command started by its quoted path, and keeps it Low", () => {
+    for (const cmd of ["net view", "net.exe view", `"${SYS}net.exe" view`, `${SYS}net1 view`]) {
+      const e = parseSiemExport(
+        elastic({
+          "@timestamp": "2026-06-01T12:00:00Z",
+          log_name: "Microsoft-Windows-Sysmon/Operational",
+          computer_name: "ws01.example.test",
+          event_id: 1,
+          event_data: { Image: `${SYS}net.exe`, CommandLine: cmd, ParentImage: `${SYS}cmd.exe` },
+        }),
+      ).events[0];
+      expect(e.severity, cmd).toBe("Low");
+      expect(e.mitreTechniques, cmd).toContain("T1018");
+    }
+  });
+
+  it.each([
+    ["wevtutil.exe", ["cl", "Security"], "T1070.001"],
+    ["wbadmin.exe", ["delete", "backup"], "T1490"],
+    ["fsutil.exe", ["usn", "deletejournal", "/d", "C:"], "T1070"],
+    ["vssadmin.exe", ["delete", "shadows", "/all"], "T1490"],
+    ["bcdedit.exe", ["/set", "{default}", "recoveryenabled", "no"], "T1490"],
+  ])("grades %s %j through Start-Process in a script block High with %s", (exe, words, id) => {
+    for (const list of [`'${words.join(" ")}'`, words.map((w) => `'${w}'`).join(",")]) {
+      const e = script(`Start-Process ${exe} -Wait -ArgumentList ${list}`);
+      expect(e.severity, list).toBe("High");
+      expect(e.mitreTechniques, list).toContain(id);
+      expect(e.mitreTechniques, list).not.toContain("T1003");
+    }
+  });
+
+  it("leaves the ordinary uses in a script block at Info", () => {
+    for (const text of [
+      "Start-Process wevtutil.exe -ArgumentList 'qe Security'",
+      "Start-Process wbadmin.exe -ArgumentList 'start','backup'",
+      "Start-Process fsutil.exe -ArgumentList 'usn','queryjournal','C:'",
+      "Start-Process vssadmin.exe -ArgumentList 'list','shadows'",
+      "wevtutil gl Security -a 'cl'",
+    ])
+      expect(script(text).severity, text).toBe("Info");
+  });
+});

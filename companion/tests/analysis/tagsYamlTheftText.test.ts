@@ -101,6 +101,10 @@ describe("net user sets a domain password", () => {
     'cmd.exe /c "net user bob N3w-Passw0rd /domain"',
     "cmd.exe /c cd C:\\Temp && net user bob N3w-Passw0rd /domain",
     '"C:\\Windows\\System32\\net.exe" user bob N3w-Passw0rd /domain',
+    // Single quotes, as PowerShell accepts them (#4213).
+    `powershell.exe -Command "& 'C:\\Windows\\System32\\net.exe' user bob N3w-Passw0rd /domain"`,
+    `powershell.exe -Command "& 'C:\\Windows\\System32\\net1.exe' user 'bob smith' 'N3w Passw0rd' /domain"`,
+    "net user 'bob' 'N3w-Passw0rd' /domain",
   ])("is Medium: %s", (line) => {
     const r = command(line);
     expect(r.ruleIds).toEqual(["net_user_domain_password_set"]);
@@ -113,6 +117,8 @@ describe("net user sets a domain password", () => {
     'net user "bob smith" /domain',
     "net user /domain",
     "net user /domain bob",
+    "net user 'bob smith' /domain", // one name in single quotes, not a name and a password (#4213)
+    `powershell.exe -Command "& 'C:\\Windows\\System32\\net.exe' user 'bob smith' /domain"`,
     "net user bob *******", // may be a hidden `/domain`: a lookup
     "net user bob N3w-Passw0rd", // a local account
     "net user bob N3w-Passw0rd /add /domain",
