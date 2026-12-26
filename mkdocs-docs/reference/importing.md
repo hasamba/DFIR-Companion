@@ -274,9 +274,11 @@ import adds only the records the case does not already have, and its import resu
   imported before this release keeps its joined rows: use a new case.
 - **Watched Linux connections are kept apart by address.** One program that connects to two addresses is two
   rows. Above 10 addresses, one row says how many (`3000 different addresses (…)`), so a scan does not fill
-  the import. A failed sign-in in an `aureport` table is **Medium** (T1110), like the same sign-in in the raw
-  log, and follows the same rule for its caller addresses. For a raw audit log imported before this release,
-  use a new case.
+  the import. An outgoing connection shows the remote address as its destination, not as its source. A failed
+  sign-in in an `aureport` table is **Medium** (T1110), like the same sign-in in the raw log, also for an
+  account that does not exist (`(invalid user)`), and follows the same rule for its caller addresses. Other
+  refused rows, such as a denied file open, have no password-guessing technique. For a raw audit log imported
+  before this release, use a new case.
 - **osquery rows are kept apart by machine, address, account and port.** Only process ids, temporary file
   numbers and epoch times are ignored when repeated rows are counted on one row. Two long commands or paths
   that differ only near the end are two rows. A row shows the first 120 characters of a long value and a short

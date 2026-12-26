@@ -337,7 +337,7 @@ describe("Elastic auditd documents", () => {
 
   it("keeps connections to different addresses apart, and counts more than ten on one row (#4194)", () => {
     const two = parseSiemUpload(ndjson([10, 20, 10].flatMap((host, i) => connectDocs(i, host))));
-    expect(two.events.map((e) => [e.srcIp, e.count ?? 1])).toEqual([
+    expect(two.events.map((e) => [e.dstIp, e.count ?? 1])).toEqual([
       ["203.0.113.10", 2],
       ["203.0.113.20", 1],
     ]);

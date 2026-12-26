@@ -130,7 +130,7 @@ describe("parseSentinelLinux — AUOMS / auditd SyslogMessage", () => {
     ];
     const lines = ["CB00710A", "C6336414", "CB00710A"].flatMap((a, i) => connection(i + 1, a));
     const r = parseSentinelLinux(ndjson(lines.map((l) => syslogRow(l))));
-    expect(r.events.map((e) => [e.srcIp, e.count ?? 1])).toEqual([
+    expect(r.events.map((e) => [e.dstIp, e.count ?? 1])).toEqual([
       ["203.0.113.10", 2],
       ["198.51.100.20", 1],
     ]);

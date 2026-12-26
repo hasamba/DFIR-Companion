@@ -35,8 +35,9 @@ const ADDRESSES_SHOWN = 5;
 const DESCRIPTION_MAX = 600; // the mapper's own
 const HEAD_MIN = 64;
 const ADDR_MARK = " | addr=";
-// A table row up to its host column. The account has no space, so its text cannot move the column.
-const TABLE_ADDRESS_RE = /^(aureport: \S+ )(\S+)(?= )/;
+// A refused table row up to its host column, read from the end of the row: the account can hold spaces, so
+// only the columns after it have a fixed place.
+const TABLE_ADDRESS_RE = /^(aureport: .+ )(\S+)(?= \S+ (?:\/\S+|\?) no(?: \d+)? \| res=failed$)/;
 const COUNT_LEAD: Record<AddressKind, string> = { caller: " | from ", table: " | from ", connection: " | " };
 // `<address> (from <host name>)`, up to the next part the mapper or the record check writes.
 const ADDR_VALUE_RE = /^\S+(?: \(from .*?(?:\)(?= term=| key=| @ | \[|$)|$))?/;
@@ -63,18 +64,31 @@ export const hasSplitAddress = (row: AuditRow): boolean => callerOf(row) !== "";
 
 const CONNECT_CALLS = new Set(["connect", "42", "203"]); // by name, on x86-64 and on ARM64
 
-/** The far end of a watched connection. Only `connect` says that this machine was the one that called. */
+/** Only `connect` says that this machine was the one that called. */
+export const isConnectCall = (syscall: string): boolean => CONNECT_CALLS.has(syscall.trim().toLowerCase());
+
+/** The far end of a watched connection. */
 export function connectionAddress(address: string, syscall: string): AuditRow["splitAddress"] {
-  const role = CONNECT_CALLS.has(syscall.trim().toLowerCase()) ? "destination" : "source";
+  const role = isConnectCall(syscall) ? "destination" : "source";
   return address ? { address, kind: "connection", role } : undefined;
 }
 
 // A refused sign-in of an `aureport` table (#4194), with the event's number last if the report has one:
 // account, host, terminal and program in the authentication and login reports, and the record type in the
-// event report. Other reports have other columns: a refused account change has one more.
-const TABLE_SIGN_IN_RE = /^(?:\S+ ){3}(?:\/\S+|\?) no(?: \d+)?$/;
+// event report. The account is a phrase when it does not exist, such as `(invalid user)` (#4215), so the
+// columns are read from the end.
+const TABLE_SIGN_IN_RE = /^(.+) (\S+) (\S+ (\/\S+|\?) no(?: \d+)?)$/;
 const TABLE_SIGN_IN_EVENT_RE = /^\d+ USER_(?:LOGIN|AUTH|ACCT) \S+ no$/;
 const FAILED_MARK = " | res=failed";
+
+/** The columns of a refused sign-in in the authentication and login reports. */
+function tableSignIn(body: string): { account: string; host: string; rest: string } | undefined {
+  const [, account, host, rest, program] = TABLE_SIGN_IN_RE.exec(body) ?? [];
+  // A refused account change has one column more. With no account name it ends like a sign-in whose
+  // program is unknown, so an account with a space needs a program path.
+  if (!account || (account.includes(" ") && program === "?")) return undefined;
+  return { account, host, rest };
+}
 
 /** A refused sign-in of an `aureport` table, graded like the raw record, or undefined for another row. */
 export function refusedTableSignIn(body: string):
@@ -82,14 +96,14 @@ export function refusedTableSignIn(body: string):
       key: string;
     })
   | undefined {
-  const hasHost = TABLE_SIGN_IN_RE.test(body);
-  if (!hasHost && !TABLE_SIGN_IN_EVENT_RE.test(body)) return undefined;
-  const address = hasHost ? cleanIp(body.split(" ")[1]) : "";
+  const columns = tableSignIn(body);
+  if (!columns && !TABLE_SIGN_IN_EVENT_RE.test(body)) return undefined;
+  const address = columns ? cleanIp(columns.host) : "";
   return {
     description: `${`aureport: ${body}`.slice(0, DESCRIPTION_MAX - FAILED_MARK.length)}${FAILED_MARK}`,
     severity: "Medium",
     mitre: ["T1110"],
-    key: address ? body.replace(/^(\S+) \S+/, "$1 <address>") : body,
+    key: columns && address ? `${columns.account} <address> ${columns.rest}` : body,
     ...(address
       ? {
           splitAddress: { address, kind: "table", role: "source" },
@@ -178,12 +192,12 @@ function countedText(description: string, caller: string, kind: AddressKind, cou
   return boundedTextTo(head, Math.max(HEAD_MIN, DESCRIPTION_MAX - text.length - tail.length)) + text + tail;
 }
 
-/** The envelope with every address as a label, and without the one network source and its provenance. */
+/** The envelope with every address as a label, and without the one network peer and its provenance. */
 function countedEnvelope(canonical: CanonicalEventEnvelope, labels: LabelAddress[]): CanonicalEventEnvelope {
   const { network, ...rest } = canonical;
-  const { source: _oneCaller, ...others } = network ?? {};
+  const { source: _oneCaller, destination: _oneCalled, ...others } = network ?? {};
   const kept = Object.entries(canonical.fieldProvenance).filter(
-    ([path]) => !path.startsWith("network.source."),
+    ([path]) => !/^network\.(?:source|destination)\./.test(path),
   );
   const fieldProvenance = {
     ...Object.fromEntries(kept),
@@ -222,7 +236,7 @@ function splitRows(rows: readonly AuditRow[], suffix: string, isOwn: (row: Audit
     const { address, kind } = row.splitAddress;
     const group = counted.get(row.aggKey);
     if (!group) return { ...row, aggKey: `${row.aggKey}|${address}` };
-    const { srcIp: _oneAddress, port: _itsPort, labelAddresses: _own, ...rest } = row;
+    const { srcIp: _oneSource, dstIp: _oneTarget, port: _itsPort, labelAddresses: _own, ...rest } = row;
     // A table row has no envelope, and the aggregation joins the lists of all members: one member has it.
     const isFirst = !labelled.has(row.aggKey);
     labelled.add(row.aggKey);

@@ -13,6 +13,9 @@ import { parseLoginEvent } from "../../src/analysis/loginGraph.js";
 import { withAttackerRaise } from "../../src/analysis/attackerAddressRaise.js";
 import { canonicalConformanceIssues } from "../../src/analysis/canonicalEvent.js";
 import { groupDetections, renderGroupSuffix } from "../../src/analysis/synthGroup.js";
+import { buildEvidenceGraph } from "../../src/analysis/evidenceGraph.js";
+import { emptyState } from "../../src/analysis/stateTypes.js";
+import { renderStructuredTags } from "../../src/analysis/synthEvidence.js";
 
 describe("parseAuditdLog — execution (SYSCALL + EXECVE + PATH + PROCTITLE)", () => {
   // `cat /etc/shadow` — a single logical event spread across five records sharing serial 270.
@@ -86,16 +89,16 @@ describe("parseAuditdLog — USER_* records with a nested msg='…' blob", () =>
 
 describe("parseAuditdLog — SOCKADDR hex decode", () => {
   it("decodes an AF_INET saddr into the remote IP + port", () => {
-    // family=AF_INET(0200) port=80(0050) addr=1.2.3.4(01020304) + padding
+    // family=AF_INET(0200) port=80(0050) addr=192.0.2.4(C0000204) + padding
     const log = [
       'type=SYSCALL msg=audit(1490451500.0:500): arch=c000003e syscall=42 success=yes comm="curl" exe="/usr/bin/curl"',
-      "type=SOCKADDR msg=audit(1490451500.0:500): saddr=02000050010203040000000000000000",
+      "type=SOCKADDR msg=audit(1490451500.0:500): saddr=02000050C00002040000000000000000",
     ].join("\n");
     const r = parseAuditdLog(log);
     const e = r.events[0];
-    expect(e.srcIp).toBe("1.2.3.4");
+    expect([e.srcIp, e.dstIp]).toEqual([undefined, "192.0.2.4"]); // connect: the remote end (#4215)
     expect(e.port).toBe(80);
-    expect(r.iocs.find((i) => i.type === "ip")?.value).toBe("1.2.3.4");
+    expect(r.iocs.find((i) => i.type === "ip")?.value).toBe("192.0.2.4");
   });
 });
 
@@ -919,6 +922,11 @@ describe("parseAuditdLog — failed sign-ins of an aureport table (#4194)", () =
     "1001 203.0.113.10 /dev/pts/1 /usr/sbin/sshd no 234",
     "234 USER_LOGIN 1001 no",
     "234 USER_AUTH dana no",
+    // An account that does not exist: OpenSSH writes a phrase in its place (#4215).
+    "(invalid user) 203.0.113.10 ssh /usr/sbin/sshd no 234",
+    "(invalid user) ? ssh /usr/sbin/sshd no 234",
+    "(unknown user) 203.0.113.10 ssh /usr/sbin/sshd no",
+    "(unknown user) ? ssh /usr/sbin/sshd no 234",
   ])("grades %j like any refused sign-in", (columns) => {
     const [event] = rows(columns);
     expect(event).toMatchObject({ severity: "Medium", mitreTechniques: ["T1110"] });
@@ -927,7 +935,10 @@ describe("parseAuditdLog — failed sign-ins of an aureport table (#4194)", () =
 
   it.each([
     "dana 203.0.113.10 ssh /usr/sbin/sshd yes 234",
+    "(invalid user) 203.0.113.10 ssh /usr/sbin/sshd yes 234",
     "1001 ? pts/0 /usr/sbin/useradd newacct no 234", // a failed account change has one column more
+    "1001 ? pts/0 /usr/sbin/useradd ? no 234", // the same with no account name
+    "1001 ? ? ? ? no 234",
     "CONFIG_CHANGE 1001 no 234",
     "payroll no /usr/bin/cat 1001 234", // use of an audit key
     "/srv/payroll.csv openat no /usr/bin/cat 1001 234", // access to a file
@@ -948,13 +959,45 @@ describe("parseAuditdLog — failed sign-ins of an aureport table (#4194)", () =
     );
   });
 
+  it("keeps the callers of an account that does not exist apart, and counts more than ten (#4215)", () => {
+    const acct = "(invalid user)";
+    const two = rows(refused("203.0.113.10", 234, acct), refused("198.51.100.20", 235, acct));
+    expect(two.map((e) => e.canonical?.labelAddresses ?? e.labelAddresses)).toEqual([
+      [{ address: "203.0.113.10", role: "source" }],
+      [{ address: "198.51.100.20", role: "source" }],
+    ]);
+    const [event, ...others] = rows(...callers(11, acct));
+    expect(others).toEqual([]);
+    expect(event.count).toBe(11);
+    expect(event.description).toBe(
+      "aureport: (invalid user) from 11 different addresses (198.18.0.1, 198.18.0.2, 198.18.0.3, 198.18.0.4," +
+        " 198.18.0.5, +6 more) ssh /usr/sbin/sshd no 1000 | res=failed",
+    );
+  });
+
+  it.each([
+    "234 SYSCALL dana no",
+    "234 CRED_ACQ dana no",
+    "234 USER_CMD dana no",
+    "/opt/failed/agent pts/0 ? 1001 234", // a program in a folder with that name
+  ])("does not call %j password guessing (#4215)", (columns) => {
+    expect(rows(columns)[0]).toMatchObject({ severity: "Low", mitreTechniques: [] });
+  });
+
+  it.each(["234 USER_ERR dana no", "234 ANOM_LOGIN_FAILURES dana no"])(
+    "keeps the technique of %j (#4215)",
+    (columns) => {
+      expect(rows(columns)[0]).toMatchObject({ severity: "Low", mitreTechniques: ["T1110"] });
+    },
+  );
+
   it("keeps an account name that looks like an address", () => {
     const [event] = rows(...callers(11, "198.18.0.1"));
     expect(event.description).toContain("aureport: 198.18.0.1 from 11 different addresses (");
   });
 
-  it("keeps a good sign-in beside 3,000 refused ones", () => {
-    const events = rows(...callers(3000), "erin 198.51.100.20 ssh /usr/sbin/sshd yes 9000");
+  it.each(["dana", "(invalid user)"])("keeps a good sign-in beside 3,000 refused ones for %s", (acct) => {
+    const events = rows(...callers(3000, acct), "erin 198.51.100.20 ssh /usr/sbin/sshd yes 9000");
     expect(events).toHaveLength(2);
     expect(events[0].description).toContain("from 3000 different addresses");
     expect(events[1].description).toContain("erin 198.51.100.20");
@@ -1029,7 +1072,7 @@ describe("parseAuditdLog — connections to different addresses stay separate ro
       { address: TWO, title },
       { address: ONE, title, port: 8443 },
     ]);
-    expect(events.map((e) => [e.srcIp, e.count ?? 1])).toEqual([
+    expect(events.map((e) => [e.dstIp, e.count ?? 1])).toEqual([
       [ONE, 2],
       [TWO, 1],
     ]);
@@ -1046,9 +1089,39 @@ describe("parseAuditdLog — connections to different addresses stay separate ro
         " | 11 different addresses (198.18.0.1, 198.18.0.2, 198.18.0.3, 198.18.0.4, 198.18.0.5, +6 more)" +
         " key=net @ web01",
     );
-    expect([event.srcIp, event.port, event.canonical?.network]).toEqual([undefined, undefined, undefined]);
+    expect([event.srcIp, event.dstIp, event.port]).toEqual([undefined, undefined, undefined]);
+    expect(event.canonical?.network).toBeUndefined();
     expect(event.canonical?.labelAddresses?.[0]).toEqual({ address: "198.18.0.1", role: "destination" });
     expect(canonicalConformanceIssues(event.canonical)).toEqual([]);
+  });
+
+  it.each([ONE, "10.0.0.8", "127.0.0.1"])(
+    "stores %s as where an outgoing connection went (#4215)",
+    (address) => {
+      const [event] = rows([{ address, port: 8443 }]);
+      expect([event.srcIp, event.dstIp, event.port]).toEqual([undefined, address, 8443]);
+      expect(event.canonical?.network).toEqual({ destination: { address, port: 8443 } });
+      expect(event.canonical?.fieldProvenance["network.destination.address"]).toMatchObject({
+        rawFields: ["SOCKADDR.saddr"],
+      });
+      expect(canonicalConformanceIssues(event.canonical)).toEqual([]);
+    },
+  );
+
+  it("keeps the caller of an accepted connection as the source (#4215)", () => {
+    const [event] = parseAuditdLog(connect({ address: ONE }, 0).replace("syscall=42", "syscall=43")).events;
+    expect([event.srcIp, event.dstIp, event.port]).toEqual([ONE, undefined, 443]);
+    expect(event.canonical?.network?.source?.address).toBe(ONE);
+  });
+
+  it("shows the direction to the AI and draws the connection in the evidence graph (#4215)", () => {
+    const [event] = rows([{ address: ONE }]);
+    const stored = { ...event, id: "e1", relatedFindingIds: [], sourceScreenshots: [] };
+    expect(renderStructuredTags(stored)).toContain(`<net:?→${ONE}:443>`);
+    const graph = buildEvidenceGraph({ ...emptyState("c1"), forensicTimeline: [stored] });
+    const flow = graph.edges.find((e) => e.type === "network_flow");
+    const label = (id?: string) => graph.nodes.find((n) => n.id === id)?.label;
+    expect([label(flow?.source), label(flow?.target)]).toEqual(["web01", `${ONE}:443`]);
   });
 
   it("keeps a sudo command beside a scan of 3,000 addresses", () => {

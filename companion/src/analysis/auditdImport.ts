@@ -53,6 +53,7 @@ import {
 } from "./auditCommandRules.js";
 import {
   connectionAddress,
+  isConnectCall,
   refusedTableSignIn,
   splitByCallerAddress,
   type AuditRow,
@@ -446,7 +447,10 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
   const pid = Number.isInteger(pidRaw) && pidRaw > 0 ? pidRaw : undefined;
   const authEvent = ptype === "USER_LOGIN" || ptype === "USER_AUTH" || ptype === "USER_ACCT";
   const caller = cleanIp(addr);
-  const sourceAddress = caller || saddrInfo?.ip;
+  // The socket address of a `connect` is where the connection went, not who called (#4215).
+  const isOutgoing = !caller && !authEvent && isConnectCall(f["syscall"] ?? "");
+  const destinationAddress = isOutgoing ? saddrInfo?.ip : undefined;
+  const sourceAddress = isOutgoing ? undefined : caller || saddrInfo?.ip;
   const splitAddress: AuditRow["splitAddress"] = caller
     ? { address: caller, kind: "caller", role: "source" }
     : authEvent
@@ -485,6 +489,16 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
             source: {
               address: sourceAddress,
               provenance: "edge-observed",
+              ...(saddrInfo?.port ? { port: saddrInfo.port } : {}),
+            },
+          },
+        }
+      : {}),
+    ...(destinationAddress
+      ? {
+          network: {
+            destination: {
+              address: destinationAddress,
               ...(saddrInfo?.port ? { port: saddrInfo.port } : {}),
             },
           },
@@ -530,6 +544,7 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
       ...(exe ? { "process.executable": ["exe"] } : {}),
       ...(cmdLine ? { "process.commandLine": ["EXECVE.a0..aN", "cmdline", "proctitle", "cmd"] } : {}),
       ...(sourceAddress ? { "network.source.address": ["addr", "hostname", "SOCKADDR.saddr"] } : {}),
+      ...(destinationAddress ? { "network.destination.address": ["SOCKADDR.saddr"] } : {}),
       ...(caller ? { labelAddresses: ["addr"] } : {}),
     },
   });
@@ -545,6 +560,7 @@ export function mapAuditEvent(ev: AuditEvent, iocSink: Map<string, SiemIoc>): Au
     ...(exe && exe.includes("/") ? { path: exe } : {}),
     ...(procName ? { processName: procName } : {}),
     ...(sourceAddress ? { srcIp: sourceAddress } : {}),
+    ...(destinationAddress ? { dstIp: destinationAddress } : {}),
     ...(saddrInfo?.port ? { port: saddrInfo.port } : {}),
     ...(splitAddress ? { splitAddress } : {}),
   };
@@ -560,6 +576,8 @@ const RE_AUREPORT = /^\s*\d+\.\s+(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}:\d{2}:\d{2})
 // The audit event's own number, different on every row: the last column, or the first one of the
 // event report (`<number> <TYPE> <account> <yes|no>`). Every other number is evidence (#4183).
 const RE_AUREPORT_EVENT = /(?<=\s)\d+$|^\d+(?=\s+[A-Z][A-Z0-9_]*\s+\S+\s+(?:yes|no)$)/;
+// A refused row of the event report, whose first column after the number is the record type.
+const RE_AUREPORT_REFUSED_TYPE = /^\d+ (\w+) \S+ no$/;
 const RE_IPV4_G = /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
 
 function mapAureportRow(m: RegExpMatchArray, iocSink: Map<string, SiemIoc>): AuditRow {
@@ -572,12 +590,15 @@ function mapAureportRow(m: RegExpMatchArray, iocSink: Map<string, SiemIoc>): Aud
     if (c) addIoc(iocSink, "ip", c);
   }
   const failed = /\bno\b\s*$|\bfailed\b/i.test(body);
+  // Only a record type that means it is password guessing: a refused file open is not (#4215).
+  const refusedType = RE_AUREPORT_REFUSED_TYPE.exec(body)?.[1] ?? "";
+  const isGuessing = AUDIT_TYPES[refusedType]?.mitre?.includes("T1110") ?? false;
   const { key = body, ...signIn } = refusedTableSignIn(body) ?? {};
   return {
     timestamp: Number.isNaN(d.getTime()) ? "" : d.toISOString(),
     description: `aureport: ${body}`.slice(0, 600),
     severity: failed ? "Low" : "Info",
-    mitre: failed ? ["T1110"] : [],
+    mitre: isGuessing ? ["T1110"] : [],
     aggKey: boundedAggKey(`aureport|${key.replace(RE_AUREPORT_EVENT, "#")}`.toLowerCase()),
     sources: ["auditd"],
     ...signIn,

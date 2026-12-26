@@ -219,6 +219,11 @@ describe("connections have a budget of their own (#4194)", () => {
   ])("a counted row of system call %s keeps its addresses as %s", (syscall, role) => {
     const [counted] = splitByCallerAddress(range(11, (i) => call(1, i, syscall)));
     expect(counted.canonical?.labelAddresses?.map((a) => a.role)).toEqual(range(11, () => role));
+    // One address of eleven is neither the source nor the destination of the row (#4215).
+    expect([counted.srcIp, counted.dstIp, counted.port]).toEqual([undefined, undefined, undefined]);
+    expect(counted.canonical?.network).toBeUndefined();
+    const paths = Object.keys(counted.canonical?.fieldProvenance ?? {});
+    expect(paths.filter((p) => p.startsWith("network"))).toEqual([]);
     expect(canonicalConformanceIssues(counted.canonical)).toEqual([]);
   });
 });
