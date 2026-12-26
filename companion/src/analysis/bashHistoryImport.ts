@@ -10,6 +10,7 @@
 // download-and-execute, credential access, log/history tampering, lateral SSH). IPs / URLs /
 // domains in the command line become IOCs. Reuses siemImport's aggregation + IOC sink.
 
+import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import {
   addIoc,
   aggregateEvents,
@@ -286,6 +287,9 @@ function extractIocs(command: string, sink: Map<string, SiemIoc>): void {
 
 // ───────────────────────────── top-level parse ─────────────────────────────
 
+// Longest row text stored whole. A longer one ends in `#` and a 16-character digest.
+const DESCRIPTION_MAX = 600;
+
 export function parseShellHistoryFile(text: string, opts: BashHistoryImportOptions = {}): SiemParseResult {
   const entries = parseShellHistory(text);
   const iocSink = new Map<string, SiemIoc>();
@@ -298,14 +302,18 @@ export function parseShellHistoryFile(text: string, opts: BashHistoryImportOptio
     extractIocs(e.command, iocSink);
     const { severity, mitre } = grade(e.command);
     const cmd = e.command.replace(/\s+/g, " ").trim();
+    const shown = `Shell command${userTag}: ${cmd}`;
     return {
       timestamp: e.timestamp,
-      description: `Shell command${userTag}: ${cmd}`.slice(0, 600),
+      // Correlation joins two rows of one time that read the same, so a cut text ends in its digest (#4221).
+      description: boundedTextTo(shown, DESCRIPTION_MAX),
+      // Only when the row cannot show it: a short row stays as it is in cases already stored.
+      ...(shown.length > DESCRIPTION_MAX ? { commandLine: cmd } : {}),
       severity,
       mitre,
       // Aggregate identical commands by the same user into one counted row (a history often
       // repeats `cat /etc/fstab`, `ls`, …). The text is the discriminator.
-      aggKey: `bash|${user}|${cmd}`.toLowerCase().slice(0, 400),
+      aggKey: boundedAggKey(`bash|${user}|${cmd}`.toLowerCase()),
     };
   });
 

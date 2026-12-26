@@ -287,7 +287,12 @@ import adds only the records the case does not already have, and its import resu
 - **osquery rows are kept apart by machine, address, account and port.** Only process ids, temporary file
   numbers and epoch times are ignored when repeated rows are counted on one row. Two long commands or paths
   that differ only near the end are two rows. A row shows the first 120 characters of a long value and a short
-  mark, and the row's details show the full command. For a log imported before this release, use a new case.
+  mark, and the row's details show the full command. The command of the shell history, crontab and container
+  tables is shown, compared and graded like the command of the other tables. For a log imported before this
+  release, use a new case.
+- **Two long shell history commands that differ only near the end are two rows**, each with its own grade. A row
+  longer than 600 characters ends in a short mark, and the row's details show the full command. If a history file
+  with such commands was imported before this release, use a new case.
 - **SIEM and host logs that skip records already imported:** Wazuh, Security Onion, Hayabusa, Chainsaw,
   journald, auditd. A record is its own id: the Wazuh alert id, the Security Onion document id, the journald
   cursor, the auditd `audit(time:serial)` stamp, or for Hayabusa and Chainsaw the rule and the Windows record

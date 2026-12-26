@@ -263,8 +263,9 @@ const PORT_VALUE = new RegExp(
 );
 
 // ... and a JWT cut before its signature: header and claims, then at most 3 more characters. The claims
-// can name a user. A bare header says nothing and stays.
-const JWT_CUT_RE = /eyJ[A-Za-z0-9_-]{6,256}\.eyJ[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]{0,3})?(?=[\s…]|$)/g;
+// can name a user. A bare header says nothing and stays. The mark boundedTextTo puts at a cut ends it too (#4221).
+const JWT_CUT_RE =
+  /eyJ[A-Za-z0-9_-]{6,256}\.eyJ[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]{0,3})?(?=[\s…]|#[0-9a-f]{16}\b|$)/g;
 
 function redactPrefixed(text: string): string {
   let out = text.replace(SLACK_WEBHOOK_RE, (_m, host: string) => `${host}${SECRET_PLACEHOLDER}`);

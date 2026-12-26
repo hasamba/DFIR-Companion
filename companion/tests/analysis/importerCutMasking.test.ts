@@ -4,6 +4,7 @@ import { timelineRow } from "../../src/analysis/ai/watson/timelineLookup.js";
 import { parseAuditdLog } from "../../src/analysis/auditdImport.js";
 import { parseShellHistoryFile } from "../../src/analysis/bashHistoryImport.js";
 import { parseJournald } from "../../src/analysis/journaldImport.js";
+import { parseOsqueryLog } from "../../src/analysis/osqueryImport.js";
 import type { SiemEvent } from "../../src/analysis/siemImport.js";
 import {
   FORMS,
@@ -25,7 +26,23 @@ const AUDIT = "msg=audit(1717200000.000:7):";
 
 /** [importer, its row for one command, the characters of the command it stores]. */
 const IMPORTERS: readonly (readonly [string, (command: string) => Row, number])[] = [
-  ["shell history", (c) => withId(parseShellHistoryFile(`#1717200000\n${c}`).events[0]), 585],
+  ["shell history", (c) => withId(parseShellHistoryFile(`#1717200000\n${c}`).events[0]), 568],
+  [
+    "osquery",
+    (c) =>
+      withId(
+        parseOsqueryLog(
+          JSON.stringify({
+            name: "processes",
+            hostIdentifier: "web01",
+            unixTime: 1717200000,
+            action: "added",
+            columns: { cmdline: c, uid: "1000" },
+          }),
+        ).events[0],
+      ),
+    120,
+  ],
   [
     "auditd",
     (c) =>
@@ -97,7 +114,7 @@ describe.each(IMPORTERS)("a value cut by the length limit of the %s import (#421
 // #4222: the import puts a key on one line and stores its start, so there is never an END line.
 it.each(Object.entries(KEY_HEADERS))("a journald row with a %s that has header lines", (what, headers) => {
   const key = pemKey(what, 25, headers);
-  const [, row] = IMPORTERS[2];
+  const [, row] = IMPORTERS[3];
   const { description } = row(key.join("\n"));
   expect(shownKeyLines(description, key).length).toBeGreaterThan(4);
   for (const sent of [description, promptDescription(description)])

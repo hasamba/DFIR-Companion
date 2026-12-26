@@ -416,6 +416,16 @@ describe("redactSecretText — a value cut before its end (#4211)", () => {
     expect(redactSecretText(`curl ${header}.${claims.slice(0, 9)}`)).toBe(`curl ${PH}`);
   });
 
+  // #4221: an importer's length limit ends a cut text in `#` and a 16-character digest.
+  it("hides a cut token before the mark of a length limit, and not before other text after #", () => {
+    const mark = "#0123456789abcdef";
+    for (const token of [`${header}.${claims}`, `${header}.${claims}.`, `${header}.${claims}.q7R`])
+      for (const after of ["", " @ web01", ", uid=1000"])
+        expect(redactSecretText(`curl ${token}${mark}${after}`)).toBe(`curl ${PH}${mark}${after}`);
+    for (const after of ["#top", "#0123456789abcdef0", "#0123456789"])
+      expect(redactSecretText(`see ${header}.${claims}${after}`)).toBe(`see ${header}.${claims}${after}`);
+  });
+
   it("hides a whole token as before, and leaves other dotted base64", () => {
     expect(redactSecretText(`curl ${header}.${claims}.${body(20)} x`)).toBe(`curl ${PH} x`);
     expect(redactSecretText(`cookie ${claims} x`)).toBe(`cookie ${claims} x`);

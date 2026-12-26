@@ -80,6 +80,7 @@ const SUMMARY_KEYS = [
   "path",
   "cmdline",
   "command_line",
+  "command",
   "remote_address",
   "address",
   "username",
@@ -121,7 +122,7 @@ function firstCol(cols: Row, keys: string[]): string {
 // Longest column value a row shows whole. A longer one shows 120 characters, `#` and a 16-character digest.
 const SHOWN_MAX = 137;
 
-const RUN_NUMBER_KEYS = new Set(["path", "cmdline", "command_line"]);
+const RUN_NUMBER_KEYS = new Set(["path", "cmdline", "command_line", "command"]);
 
 /** A shown column's value without the numbers that change on each run. Call it before lower-casing. */
 function foldColumn(key: string, value: string): string {
@@ -139,8 +140,11 @@ function mapRow(
   sink: Map<string, SiemIoc>,
 ): MappedEvent {
   const path = firstCol(cols, PATH_KEYS);
-  const cmd = firstCol(cols, CMD_KEYS);
-  const image = path || baseName(cmd.split(/\s+/)[0] || "");
+  const recorded = firstCol(cols, CMD_KEYS);
+  // Shell history, crontab and container tables name the column `command` (#4221). It is a typed line, so
+  // its first word (`cd`, `NAME=value`) is not a program.
+  const cmd = recorded || firstCol(cols, ["command"]);
+  const image = path || baseName(recorded.split(/\s+/)[0] || "");
 
   let severity: Severity = "Info";
   const mitre: string[] = [];
