@@ -182,34 +182,20 @@ function resultSuffix(code: number, reason: string): string {
   return isRefused(code) ? ` [DENIED: ${shown}]` : ` [${shown}]`;
 }
 
-/** auditID → the refusal the API server recorded for that request at any stage. */
-type Refusals = ReadonlyMap<string, { code: number; reason: string }>;
+const codeOf = (rec: Row): number => Number(getPath(rec, "responseStatus.code")) || 0;
+const auditIdOf = (rec: Row): string => str(getCI(rec, "auditID"));
+const isMappable = (rec: Row): boolean => !!str(getCI(rec, "verb")) && isObject(getCI(rec, "objectRef"));
 
-function resultOf(rec: Row): { code: number; reason: string } {
-  return {
-    code: Number(getPath(rec, "responseStatus.code")) || 0,
-    reason: str(getPath(rec, "responseStatus.reason")),
-  };
-}
-
-// One request can be logged at several stages, and the first has no result yet. Without this, a refused
-// request would also stand as a successful one. Stages split over two files are not joined.
-function refusalsByRequest(records: readonly Row[]): Refusals {
-  return new Map(
-    records.flatMap((rec) => {
-      const id = str(getCI(rec, "auditID"));
-      const result = resultOf(rec);
-      return id && isRefused(result.code) ? [[id, result] as const] : [];
-    }),
+// One request can be logged at several stages, and the first has no result yet. When the file also holds
+// the refusal, that record stands for the request and the first adds no row: it would read as a call that
+// worked, and would hide the count of repeated refusals. Stages split over two files are not joined.
+function refusedRequests(records: readonly Row[]): ReadonlySet<string> {
+  return new Set(
+    records.filter((r) => isRefused(codeOf(r)) && isMappable(r)).flatMap((r) => auditIdOf(r) || []),
   );
 }
 
-function mapRecord(
-  rec: Row,
-  sink: Map<string, SiemIoc>,
-  refusals: Refusals,
-  debug?: ImportDebugRecorder,
-): MappedEvent | null {
+function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorder): MappedEvent | null {
   const verb = str(getCI(rec, "verb"));
   const objectRef = getCI(rec, "objectRef");
   if (!verb || !isObject(objectRef)) return null;
@@ -219,8 +205,8 @@ function mapRecord(
   const namespace = str(getCI(objectRef, "namespace"));
   const objName = str(getCI(objectRef, "name"));
   const username = str(getPath(rec, "user.username"));
-  const own = resultOf(rec);
-  const { code, reason } = own.code ? own : (refusals.get(str(getCI(rec, "auditID"))) ?? own);
+  const code = codeOf(rec);
+  const reason = str(getPath(rec, "responseStatus.reason"));
   const reqObj = getCI(rec, "requestObject");
 
   const ips = getCI(rec, "sourceIPs");
@@ -259,9 +245,8 @@ function mapRecord(
     mitre,
     // Include the object name so distinct objects (a privileged vs a normal pod) stay separate rows;
     // repeated identical requests against the SAME object still aggregate, per caller (splitByCaller).
-    // Keyed by the record's OWN code: a request logged at two stages is not counted as two refusals.
     aggKey: boundedAggKey(
-      `k8s|${verb}|${resLabel}|${namespace}|${objName}|${username}|${own.code}|${code}${refusedGrant ? "|cluster-admin" : ""}`.toLowerCase(),
+      `k8s|${verb}|${resLabel}|${namespace}|${objName}|${username}|${code}${refusedGrant ? "|cluster-admin" : ""}`.toLowerCase(),
     ),
     sources: ["Kubernetes Audit"],
     ...(callers.length
@@ -274,10 +259,14 @@ function mapRecord(
 function mapOrSkip(
   rec: Row,
   sink: Map<string, SiemIoc>,
-  refusals: Refusals,
+  refused: ReadonlySet<string>,
   debug?: ImportDebugRecorder,
 ): MappedEvent | null {
-  const m = mapRecord(rec, sink, refusals, debug);
+  if (codeOf(rec) === 0 && refused.has(auditIdOf(rec))) {
+    debug?.skipped("earlier_stage_of_refused_request");
+    return null;
+  }
+  const m = mapRecord(rec, sink, debug);
   if (!m) debug?.skipped("missing_required_field");
   return m;
 }
@@ -367,8 +356,8 @@ export function parseK8sAudit(text: string, opts: K8sAuditImportOptions = {}): K
   const { records } = extractRecords(text);
   if (records.length === 0) return EMPTY;
   const iocSink = new Map<string, SiemIoc>();
-  const refusals = refusalsByRequest(records);
-  const mapped = records.flatMap((rec) => mapOrSkip(rec, iocSink, refusals, opts.debug) ?? []);
+  const refused = refusedRequests(records);
+  const mapped = records.flatMap((rec) => mapOrSkip(rec, iocSink, refused, opts.debug) ?? []);
   return finishK8s(records.length, mapped, iocSink, opts);
 }
 
@@ -385,7 +374,7 @@ export async function parseK8sAuditGated(
   const { records } = extractRecords(text);
   if (records.length === 0) return EMPTY;
   const iocSink = new Map<string, SiemIoc>();
-  const refusals = refusalsByRequest(records);
+  const refused = refusedRequests(records);
   const identify = createProviderIdentifier("k8s-audit");
   const time = (rec: Row): string =>
     str(getCI(rec, "requestReceivedTimestamp")) || str(getCI(rec, "stageTimestamp"));
@@ -393,7 +382,7 @@ export async function parseK8sAuditGated(
     opts.recordLedger,
     records,
     (rec) => identify(rec, k8sRecordId(rec), time(rec)),
-    (rec) => mapOrSkip(rec, iocSink, refusals, opts.debug),
+    (rec) => mapOrSkip(rec, iocSink, refused, opts.debug),
   );
   return finishK8s(records.length, rows, iocSink, opts, duplicates, opts.recordLedger.provenance);
 }

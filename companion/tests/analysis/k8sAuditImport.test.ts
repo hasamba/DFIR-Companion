@@ -293,28 +293,38 @@ describe("parseK8sAudit — refused calls", () => {
     expect(e.description).toMatch(/ \[404 NotFound\]$/);
   });
 
-  it("applies a refusal to the earlier record of the same request, in either order", () => {
+  it("counts each refused request once when its earlier record has no result", () => {
     const early = event({
       ...CALLS[0][1],
       auditID: "a1",
       stage: "RequestReceived",
       responseStatus: undefined,
     });
-    const done = event({ ...CALLS[0][1], auditID: "a1", responseStatus: { code: 403 } });
-    const other = event({ ...CALLS[2][1], auditID: "a2", responseStatus: undefined });
+    const done = (id: string, minute = 0) =>
+      event({
+        ...CALLS[0][1],
+        auditID: id,
+        responseStatus: { code: 403 },
+        requestReceivedTimestamp: `2024-08-01T12:0${minute}:00.000000Z`,
+      });
+    const other = event({ ...CALLS[2][1], auditID: "a9", responseStatus: undefined });
     for (const evs of [
-      [early, done, other],
-      [other, done, early],
+      [early, done("a1"), done("a2", 1), done("a3", 2), other],
+      [other, done("a3", 2), done("a2", 1), done("a1"), early],
     ]) {
       const { events } = parseK8sAudit(ndjson(...evs));
-      const exec = events.filter((e) => e.description.includes("pods/exec"));
-      expect(exec.length).toBeGreaterThan(0);
-      for (const e of exec) {
-        expect(e.severity).toBe("Low");
-        expect(e.description).toContain("[DENIED: 403]");
-      }
+      expect(events).toHaveLength(2);
+      const exec = events.find((e) => e.description.includes("pods/exec"))!;
+      expect(exec).toMatchObject({ severity: "Low", count: 3 });
+      expect(exec.description).toContain("[DENIED: 403]");
       expect(events.find((e) => e.description.includes("secrets"))?.severity).toBe("High");
     }
+  });
+
+  it("keeps the earlier record when the refusal itself cannot be read", () => {
+    const early = event({ ...CALLS[0][1], auditID: "a1", responseStatus: undefined });
+    const broken = event({ auditID: "a1", objectRef: undefined, responseStatus: { code: 403 } });
+    expect(parseK8sAudit(ndjson(early, broken)).events).toHaveLength(1);
   });
 
   it("keeps a refused and a successful call apart, with the result shown, when names are very long", () => {
