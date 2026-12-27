@@ -10,7 +10,7 @@ import { holdsOtherGcpLogs } from "../../src/analysis/gcpLogEntry.js";
 import { detectImportKind } from "../../src/analysis/importDetect.js";
 import { streamProvider } from "../../src/analysis/ingest/cloudStreamProviders.js";
 import { openCloudRecordStream } from "../../src/analysis/cloudStreamReader.js";
-import { gzipKind, streamsCloudImport } from "../../src/routes/importCloudStream.js";
+import { diskKind, streamsCloudImport } from "../../src/routes/importCloudStream.js";
 import { applyToForensicEvent, runTagger } from "../../src/analysis/tagger.js";
 import { compileText } from "../../src/analysis/taggerStore.js";
 import { hasCloudProvenance } from "../../src/analysis/cloudOnlyCase.js";
@@ -308,9 +308,12 @@ describe("mixed files", () => {
   it("sends a flow-first file with other logs, and any compressed flow log, to the cloud importer", () => {
     expect(holdsOtherGcpLogs(lines([flow(), flow()]))).toBe(false);
     expect(holdsOtherGcpLogs(lines([flow(), sql("a")]))).toBe(true);
-    expect(gzipKind("gcpflowlog", true)).toBe("cloud");
-    expect(gzipKind("gcpflowlog", false)).toBe("gcpflowlog");
-    expect(streamsCloudImport(gzipKind("gcpflowlog", true), 10, true)).toBe(true);
+    const escaped = (r: Row) => JSON.stringify(r).replace(/\//g, "\\/");
+    expect(holdsOtherGcpLogs([flow(), sql("a")].map(escaped).join("\n"))).toBe(true);
+    expect(holdsOtherGcpLogs([flow(), flow()].map(escaped).join("\n"))).toBe(false);
+    expect(diskKind("gcpflowlog", true)).toBe("cloud");
+    expect(diskKind("gcpflowlog", false)).toBe("gcpflowlog");
+    expect(streamsCloudImport(diskKind("gcpflowlog", true), 10, true)).toBe(true);
   });
 
   it("does not read another service's payload as an audit record, even with a methodName", () => {
@@ -411,12 +414,31 @@ describe("repeated failed logins", () => {
     ).toEqual([]);
   });
 
+  const inLog = (log: string, line: string) =>
+    [0, 1, 2, 3, 4].map((m) =>
+      fail(m, "", "", {
+        textPayload: line,
+        logName: `projects/proj-syn/logs/cloudsql.googleapis.com%2F${log}`,
+      }),
+    );
   it.each([
-    "Access denied for user 'user-syn'@'203.0.113.9' (using password: YES)",
-    "Login failed for user 'user-syn'. Reason: Password did not match. [CLIENT: 203.0.113.9]",
-    'FATAL: no pg_hba.conf entry for host "203.0.113.9", user "user-syn", database "db-syn"',
-  ])("reads %s", (line) => {
-    expect(bursts([0, 1, 2, 3, 4].map((m) => fail(m, "", "", { textPayload: line })))).toHaveLength(1);
+    ["mysql.err", "Access denied for user 'user-syn'@'203.0.113.9' (using password: YES)"],
+    ["sqlserver.err", "Login failed for user 'user-syn'. Reason: wrong password. [CLIENT: 203.0.113.9]"],
+    [
+      "postgres.log",
+      'FATAL:  no pg_hba.conf entry for host "203.0.113.9", user "user-syn", database "db-syn"',
+    ],
+  ])("reads the failure line of %s", (log, line) => {
+    expect(bursts(inLog(log, line))).toHaveLength(1);
+  });
+
+  it.each([
+    ["postgres.log", `STATEMENT:  SELECT 'FATAL: password authentication failed for user "user-syn"'`],
+    ["postgres.log", `LOG:  statement: SELECT 'FATAL: password authentication failed for user "user-syn"'`],
+    ["postgres.log", 'NOTICE: password authentication failed for user "user-syn"'],
+    ["mysql-general.log", "SELECT \"Access denied for user 'user-syn'@'203.0.113.9'\""],
+  ])("does not count a statement in %s that quotes one: %s", (log, line) => {
+    expect(bursts(inLog(log, line))).toEqual([]);
   });
 });
 

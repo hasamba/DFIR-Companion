@@ -5,7 +5,7 @@
 import { boundedAggKey } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { aggregateEvents } from "./eventAggregate.js";
-import { gcpLogMessage, GCP_LOG_SOURCE } from "./gcpLogEntry.js";
+import { gcpLogMessage, gcpLogType, GCP_LOG_SOURCE } from "./gcpLogEntry.js";
 import { gcpResourceType, isGcpLogEntry } from "./gcpLogShape.js";
 import { show } from "./gcpIdentity.js";
 import { cleanIp, getCI, getPath, str, type MappedEvent, type SiemEvent } from "./siemImport.js";
@@ -23,26 +23,39 @@ export const SQL_BURSTS_MAX = 50;
 
 const DATABASE = /^(?:cloudsql|alloydb)/i;
 const ADDRESS_FIELD = /\b(?:host|client)=([0-9a-f.:]+)/i;
-/** `[user, address]` of each engine's own failure line. */
-const FAILURES: readonly ((line: string) => [string, string] | null)[] = [
-  (l) => {
-    const m = /\bpassword authentication failed for user "([^"]+)"/i.exec(l);
-    return m && [m[1], ADDRESS_FIELD.exec(l)?.[1] ?? ""];
+/** A logged SQL statement can quote any words, a failure line included: it is never one itself. */
+const STATEMENT = /\b(?:statement|query|audit|execute [^:]{0,80}):/i;
+
+interface Engine {
+  /** The engine's own server log: a query log holds statements. */
+  log: RegExp;
+  /** `[user, address]` of a failed login, or null. */
+  read(line: string): [string, string] | null;
+}
+
+const ENGINES: readonly Engine[] = [
+  {
+    log: /^postgres\.log$/i,
+    read(line) {
+      const user = /\bFATAL:\s+password authentication failed for user "([^"]+)"/.exec(line);
+      if (user) return [user[1], ADDRESS_FIELD.exec(line)?.[1] ?? ""];
+      const host = /\bFATAL:\s+no pg_hba\.conf entry for host "([^"]+)", user "([^"]+)"/.exec(line);
+      return host && [host[2], host[1]];
+    },
   },
-  (l) => {
-    const m =
-      /\bno pg_hba\.conf entry for (?:host|replication connection from host) "([^"]+)", user "([^"]+)"/i.exec(
-        l,
-      );
-    return m && [m[2], m[1]];
+  {
+    log: /^mysql\.err$/i,
+    read(line) {
+      const m = /\bAccess denied for user '([^']*)'@'([^']*)'/.exec(line);
+      return m && [m[1], m[2]];
+    },
   },
-  (l) => {
-    const m = /\bAccess denied for user '([^']*)'@'([^']*)'/i.exec(l);
-    return m && [m[1], m[2]];
-  },
-  (l) => {
-    const m = /\bLogin failed for user '([^']*)'/i.exec(l);
-    return m && [m[1], /\[CLIENT: ([^\]]+)\]/i.exec(l)?.[1] ?? ""];
+  {
+    log: /^sqlserver\.err$/i,
+    read(line) {
+      const m = /\bLogin failed for user '([^']*)'/.exec(line);
+      return m && [m[1], /\[CLIENT: ([^\]]+)\]/.exec(line)?.[1] ?? ""];
+    },
   },
 ];
 
@@ -62,7 +75,8 @@ export interface SqlLogins {
 function failureOf(rec: Row, index: number): Failure | null {
   if (!DATABASE.test(gcpResourceType(rec)) || !isGcpLogEntry(rec)) return null;
   const line = gcpLogMessage(rec);
-  const found = FAILURES.map((read) => read(line)).find(Boolean);
+  const engine = ENGINES.find((e) => e.log.test(gcpLogType(rec)));
+  const found = engine && !STATEMENT.test(line) ? engine.read(line) : null;
   const at = Date.parse(str(getCI(rec, "timestamp")) || str(getCI(rec, "receiveTimestamp")));
   if (!found || !Number.isFinite(at)) return null; // no time, no rate
   const label = (key: string): string => str(getPath(rec, `resource.labels.${key}`));

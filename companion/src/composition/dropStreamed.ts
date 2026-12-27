@@ -19,7 +19,7 @@ import { isStreamKind } from "../analysis/ingest/cloudStreamProviders.js";
 import { assetHostFromDropRelpath } from "../analysis/assetHost.js";
 import { openNoFollow } from "../storage/noFollowRead.js";
 import { sniffImportFileHeadDetail } from "../routes/importFileHead.js";
-import { GZIP_ONLY_CLOUD, gzipKind, readsFromDisk } from "../routes/importCloudStream.js";
+import { GZIP_ONLY_CLOUD, diskKind, readsFromDisk } from "../routes/importCloudStream.js";
 import { decideVeloDiskStream, veloDiskStreamThreshold } from "../routes/importVeloStream.js";
 import { decideHayabusaDiskStream, decideWindowsLogDiskStream } from "../routes/importWindowsLogStream.js";
 import { CLOUD_STREAM_MIN_BYTES } from "../analysis/cloudStreamLimits.js";
@@ -158,12 +158,12 @@ export function createDropStreamer(deps: DropStreamerDeps): StreamDropFile {
     try {
       const { sample, gzip } = await sniffImportFileHeadDetail(handle);
       const bare = name.replace(/\.gz$/i, "");
-      // An under-cap file only asks whether it streams: the whole read detects it again if not.
-      const kind = gzipKind(
-        resolveImportKind(bare, sample, windowsLogOnly ? createImportDebugRecorder() : debug),
-        gzip,
-      );
       const { size } = await handle.stat();
+      // An under-cap file only asks whether it streams: the whole read detects it again if not.
+      const kind = diskKind(
+        resolveImportKind(bare, sample, windowsLogOnly ? createImportDebugRecorder() : debug),
+        gzip || size > dropMaxBytes,
+      );
       // A large SIEM JSON Lines / Windows Event XML export reads in parts, not whole (#2823).
       const winlog = await decideWindowsLogDiskStream({ kind, handle, size, gzip }, winlogThreshold);
       if (windowsLogOnly) {
