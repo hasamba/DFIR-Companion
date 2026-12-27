@@ -249,6 +249,15 @@ import adds only the records the case does not already have, and its import resu
   `cluster-admin` is **Medium**, when the log records which role was asked for. A call that worked, or whose
   result the log does not hold, keeps its grade. Rows imported before this release keep their old grade: import
   the file into a new case.
+- **Host access counts in a workload too.** A pod that can reach its host (privileged, a host namespace, a `hostPath`
+  volume or a strong capability) is **High**. So is a DaemonSet, Deployment, StatefulSet, ReplicaSet,
+  ReplicationController, Job or CronJob whose pods can. The row says what gives the access, for example
+  `with host access: hostPID, privileged container`. A change is read from the object it results in when the log
+  holds it, so a new image on a workload that already had host access is High as well. A change outside the pod
+  definition, such as labels, a schedule or the number of copies, is not. A log without request bodies cannot show host access.
+  Changes the cluster's own controllers and add-on manager make in a system namespace stay **Info**. This applies
+  to Kubernetes audit logs and to GKE calls in Google Cloud audit logs. Rows imported before this change keep
+  their old grade: import the file into a new case.
 - **Security Onion Sigma alerts are kept apart by machine.** Each alert shows the machine and the addresses of
   the event its rule matched, and alerts of one rule from different machines are separate rows. The row has the
   time of that event, not the time the alert was written, and shows its process, command, user, file, DNS name
@@ -2362,7 +2371,7 @@ policies, principal access boundaries and inheritance are not evaluated by this 
   and import the file again, or use a new case.
 - **GKE calls are graded by the Kubernetes rules.** GKE writes Kubernetes API calls to the audit log
   (`serviceName` `k8s.io`). A command run in a container, a read of secrets, a role or role binding change and a
-  pod with host access get the same grade as in a Kubernetes audit log. The row names the cluster, the namespace
+  pod or workload with host access get the same grade as in a Kubernetes audit log. The row names the cluster, the namespace
   and the object, and for a role binding the role and who receives it. A refused call is an attempt: it is
   **Low** and ends with `[DENIED: …]`. Any other failure ends with `[FAILED: …]`. Routine calls of the cluster's
   own accounts are **Info**, so they stay in the super-timeline. The same accounts are still graded when they run

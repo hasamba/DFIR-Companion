@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Kubernetes workloads with host access** — a DaemonSet, Deployment, Job or CronJob whose pods can reach the host is High like the pod, and the row says why (closes #4308)
 - **Google Cloud logs other than audit logs** — Cloud SQL, GKE, VM and request logs keep their message, host and own row, start at Info, and raise clear security lines (closes #4305)
 - **GKE calls in GCP audit logs** — graded by the same rules as a Kubernetes audit log, with the cluster, namespace, object and role in the row (closes #4304)
 - **Refused Kubernetes calls** — a call the API server refused is Low and marked as denied, and an anonymous command run in a pod that worked is High (closes #4303)
