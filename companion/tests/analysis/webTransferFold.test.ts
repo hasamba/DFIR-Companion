@@ -89,6 +89,12 @@ describe("a web server row whose requests are all in the gateway log (#4172)", (
     expect(e.canonical?.webTransferJoin?.keys).toEqual(g.canonical?.webTransferJoin?.keys);
   });
 
+  // #4300: only a name the fold itself gave is replaced; a gateway row's own computer stays.
+  it("keeps a computer name the gateway row has of its own", () => {
+    const [e] = foldWebTransfers([gw("g1", range(1, 3), { asset: "GW01" }), iis("s1", range(1, 3))]).events;
+    expect(e.asset).toBe("GW01");
+  });
+
   it("adds up several folded rows and computers in one note", () => {
     const rows = ["WEB04", "WEB02", "WEB03", "WEB01"].map((asset, i) =>
       iis(`s${i}`, range(1 + i * 3, 3), { asset }),

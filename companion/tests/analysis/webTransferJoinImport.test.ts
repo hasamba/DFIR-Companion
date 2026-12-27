@@ -149,6 +149,31 @@ describe("a gateway log and the IIS log behind it (#4172)", () => {
   });
 });
 
+// protects=the computer of a row two web servers fold into (#4300); fails_when=it follows the order in which
+// their logs were imported; no_claim=which of the two computers is the better one to show.
+describe("two web servers behind one gateway (#4300)", () => {
+  const first = burst(30, 1, { server: "10.0.1.4" });
+  const second = burst(30, 100, { server: "10.0.1.5" }).map((r, i) => ({ ...r, at: 30 + i }));
+  const web01 = () => importIis(iisLog(first), "web01.log");
+  const web02 = () => importIis(iisLog(second, { computer: "WEB02" }), "web02.log");
+  const gateway = () => importGateway([...first, ...second]);
+
+  it("the computer is the same whichever web server log comes first", async () => {
+    for (const step of [gateway, web01, web02]) await step();
+    const inNameOrder = await rows();
+    expect(inNameOrder.map((e) => e.asset)).toEqual(["WEB01"]);
+
+    await rm(t.root, { recursive: true, force: true });
+    t = await tempCase();
+    n = 0;
+    for (const step of [gateway, web02, web01]) await step();
+    expect((await rows()).map((e) => e.asset)).toEqual(["WEB01"]);
+    expect(shown(await rows())).toEqual(shown(inNameOrder));
+    await web02();
+    expect(shown(await rows())).toEqual(shown(inNameOrder));
+  });
+});
+
 // protects=imports repeated or overlapping, with the record ledger and without it; fails_when=a row comes
 // back, a count changes or a request of an earlier import makes a later row look whole; no_claim=a log
 // whose rows a different version of the importer wrote.

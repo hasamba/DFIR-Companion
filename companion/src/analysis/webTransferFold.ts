@@ -225,7 +225,13 @@ function foldOne(
 function finished({ row, seen, confirmedBy, taken }: GatewayRow): ForensicEvent {
   const seenBy = webJoinSeenBy(joinOf(row)!.keys, seen);
   if (!confirmedBy.length) return withSeen(row, seenBy);
-  const base = taken.length ? absorb(row, taken) : row;
+  const folded = taken.length ? absorb(row, taken) : row;
+  // A computer name the fold gave the row follows the logs, not their import order (#4300).
+  const first = Object.keys(seenBy ?? {})
+    .filter(Boolean)
+    .sort()[0];
+  const fromFold = !!folded.asset && Object.hasOwn(seenBy ?? {}, folded.asset);
+  const base = fromFold && first !== folded.asset ? { ...folded, asset: first } : folded;
   // Every row the note is written on names the log it speaks of, also when the folded row went elsewhere.
   const all = [base, ...confirmedBy];
   return withSeen(
