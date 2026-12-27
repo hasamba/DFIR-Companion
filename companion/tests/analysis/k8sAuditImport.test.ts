@@ -101,7 +101,9 @@ describe("parseK8sAudit — verdict-derived severity", () => {
         }),
       ),
     );
-    const byCode = Object.fromEntries(r.events.map((e) => [/\[40/.test(e.description) ? "denied" : "ok", e]));
+    const byCode = Object.fromEntries(
+      r.events.map((e) => [/\[DENIED: 40/.test(e.description) ? "denied" : "ok", e]),
+    );
     expect(byCode["ok"].severity).toBe("High");
     expect(byCode["ok"].mitreTechniques).toContain("T1078");
     expect(byCode["denied"].severity).toBe("Low");
@@ -172,7 +174,7 @@ describe("parseK8sAudit — rows from different callers", () => {
     expect(row.description).toContain("from 12 different addresses");
     expect(row.description).not.toContain("192.0.2.");
     expect(row.labelAddresses).toHaveLength(12);
-    expect(other.description).toContain("from 192.0.2.1 [403 Forbidden]");
+    expect(other.description).toContain("from 192.0.2.1 [DENIED: 403 Forbidden]");
   });
 
   it("names every caller when rows are not joined at all", () => {
@@ -194,6 +196,149 @@ describe("parseK8sAudit — rows from different callers", () => {
     const none = { sourceIPs: undefined };
     const r = parseK8sAudit(ndjson(list("", 0, none), list("", 1, none), list("192.0.2.1", 2)));
     expect(r.events.map((e) => e.count ?? 1)).toEqual([2, 1]);
+  });
+});
+
+// #4303: the result decides whether an attack step happened or was only tried.
+describe("parseK8sAudit — refused calls", () => {
+  const REFUSED = [401, 403];
+  const WORKED = [101, 200, 201];
+  const privileged = { spec: { containers: [{ name: "c", securityContext: { privileged: true } }] } };
+  const bind = (name: string, kind = "ClusterRole") => ({
+    verb: "create",
+    objectRef: { resource: "clusterrolebindings", name: "crb-syn" },
+    requestObject: { roleRef: { kind, name }, subjects: [{ kind: "User", name: "user-syn" }] },
+  });
+  const pod = { resource: "pods", namespace: "ns-syn", name: "pod-syn" };
+  const CALLS: [string, object, string, string][] = [
+    ["exec", { verb: "create", objectRef: { ...pod, subresource: "exec" } }, "High", "T1609"],
+    ["attach with get", { verb: "get", objectRef: { ...pod, subresource: "attach" } }, "High", "T1609"],
+    ["secret list", { verb: "list", objectRef: { resource: "secrets" } }, "High", "T1552.007"],
+    ["secret get", { verb: "get", objectRef: { resource: "secrets", name: "s" } }, "Medium", "T1552.007"],
+    ["cluster role binding", bind("view"), "Critical", "T1098.003"],
+    ["role binding", { verb: "create", objectRef: { resource: "rolebindings" } }, "High", "T1098.003"],
+    ["privileged pod", { verb: "create", objectRef: pod, requestObject: privileged }, "High", "T1610"],
+  ];
+  const one = (over: object) => {
+    const r = parseK8sAudit(ndjson(event(over)));
+    expect(r.events).toHaveLength(1);
+    return r.events[0];
+  };
+
+  it.each(CALLS)("grades a refused %s Low and says it was denied", (_name, call, _grade, technique) => {
+    for (const code of REFUSED) {
+      const e = one({ ...call, responseStatus: { code } });
+      expect(e.severity).toBe("Low");
+      expect(e.description).toMatch(new RegExp(`\\[DENIED: ${code}\\]$`));
+      expect(e.mitreTechniques).toContain(technique);
+    }
+  });
+
+  it.each(CALLS)("keeps the grade of a %s that worked or has no result", (_name, call, grade) => {
+    for (const responseStatus of [...WORKED.map((code) => ({ code })), undefined]) {
+      const e = one({ ...call, responseStatus });
+      expect(e.severity).toBe(grade);
+      expect(e.description).not.toContain("DENIED");
+    }
+  });
+
+  it("grades a refused attempt to grant cluster-admin Medium and names the role", () => {
+    const e = one({ ...bind("cluster-admin"), responseStatus: { code: 403, reason: "Forbidden" } });
+    expect(e.severity).toBe("Medium");
+    expect(e.description).toMatch(/ granting cluster-admin \[DENIED: 403 Forbidden\]$/);
+    const anon = { user: { username: "system:anonymous" }, responseStatus: { code: 403 } };
+    expect(one({ ...bind("cluster-admin"), ...anon }).severity).toBe("Medium");
+  });
+
+  it("does not guess cluster-admin from another role, a namespaced Role, a patch list or no body", () => {
+    const responseStatus = { code: 403 };
+    const patch = [{ op: "add", path: "/subjects/-", value: { kind: "User", name: "cluster-admin" } }];
+    for (const over of [
+      bind("view"),
+      bind("cluster-admin", "Role"),
+      { ...bind("view"), verb: "patch", requestObject: patch },
+      { ...bind("view"), requestObject: undefined },
+      { ...bind("cluster-admin"), verb: "delete" },
+    ]) {
+      const e = one({ ...over, responseStatus });
+      expect(e.severity).toBe("Low");
+      expect(e.description).not.toContain("granting");
+    }
+  });
+
+  it("keeps a cluster-admin attempt apart from other refused bindings", () => {
+    const responseStatus = { code: 403 };
+    const r = parseK8sAudit(
+      ndjson(
+        event({ ...bind("cluster-admin"), responseStatus }),
+        event({ ...bind("view"), responseStatus }),
+        event({ ...bind("view"), responseStatus }),
+      ),
+    );
+    expect(r.events.map((e) => [e.severity, e.count ?? 1]).sort()).toEqual([
+      ["Low", 2],
+      ["Medium", 1],
+    ]);
+  });
+
+  it("reads HTTP 101 as a successful anonymous exec", () => {
+    const anon = { user: { username: "system:anonymous" }, objectRef: { ...pod, subresource: "exec" } };
+    expect(one({ ...anon, responseStatus: { code: 101 } }).severity).toBe("High");
+    expect(one({ ...anon, responseStatus: { code: 403 } }).severity).toBe("Low");
+  });
+
+  it("leaves a failure that is not a refusal as it was", () => {
+    const e = one({ ...CALLS[0][1], responseStatus: { code: 404, reason: "NotFound" } });
+    expect(e.severity).toBe("High");
+    expect(e.description).toMatch(/ \[404 NotFound\]$/);
+  });
+
+  it("counts each refused request once when its earlier record has no result", () => {
+    const early = event({
+      ...CALLS[0][1],
+      auditID: "a1",
+      stage: "RequestReceived",
+      responseStatus: undefined,
+    });
+    const done = (id: string, minute = 0) =>
+      event({
+        ...CALLS[0][1],
+        auditID: id,
+        responseStatus: { code: 403 },
+        requestReceivedTimestamp: `2024-08-01T12:0${minute}:00.000000Z`,
+      });
+    const other = event({ ...CALLS[2][1], auditID: "a9", responseStatus: undefined });
+    for (const evs of [
+      [early, done("a1"), done("a2", 1), done("a3", 2), other],
+      [other, done("a3", 2), done("a2", 1), done("a1"), early],
+    ]) {
+      const { events } = parseK8sAudit(ndjson(...evs));
+      expect(events).toHaveLength(2);
+      const exec = events.find((e) => e.description.includes("pods/exec"))!;
+      expect(exec).toMatchObject({ severity: "Low", count: 3 });
+      expect(exec.description).toContain("[DENIED: 403]");
+      expect(events.find((e) => e.description.includes("secrets"))?.severity).toBe("High");
+    }
+  });
+
+  it("keeps the earlier record when the refusal itself cannot be read", () => {
+    const early = event({ ...CALLS[0][1], auditID: "a1", responseStatus: undefined });
+    const broken = event({ auditID: "a1", objectRef: undefined, responseStatus: { code: 403 } });
+    expect(parseK8sAudit(ndjson(early, broken)).events).toHaveLength(1);
+  });
+
+  it("keeps a refused and a successful call apart, with the result shown, when names are very long", () => {
+    const call = {
+      verb: "create",
+      objectRef: { ...pod, subresource: "exec", namespace: "n".repeat(63), name: "p".repeat(400) },
+      user: { username: "u".repeat(120) },
+    };
+    const refused = { responseStatus: { code: 403, reason: "Forbidden" } };
+    const r = parseK8sAudit(ndjson(event(call), event({ ...call, ...refused })));
+    expect(r.events.map((e) => e.severity).sort()).toEqual(["High", "Low"]);
+    const denied = r.events.find((e) => e.severity === "Low")!;
+    expect(denied.description).toMatch(/\[DENIED: 403 Forbidden\]$/);
+    for (const e of r.events) expect(e.description.length).toBeLessThanOrEqual(600);
   });
 });
 

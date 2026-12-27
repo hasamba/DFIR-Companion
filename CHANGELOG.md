@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Refused Kubernetes calls** — a call the API server refused is Low and marked as denied, and an anonymous command run in a pod that worked is High (closes #4303)
 - **Single rows in the AI prompt** — a Medium or High row that shows something no other sent row shows gets a line in the synthesis prompt (closes #4294)
 - **Matched part of a long web request** — a shortened match keeps its start, the part that each attack label matched and its end (closes #4295)
 - **Record pointers of combined gateway rows** — a gateway row keeps every record pointer of the web server rows it takes in (closes #4296)

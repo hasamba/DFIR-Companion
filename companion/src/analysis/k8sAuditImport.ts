@@ -28,6 +28,7 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { boundedAggKey, boundedTextTo, stripNoteBrackets } from "./aggKey.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
@@ -101,24 +102,55 @@ function isPrivilegedPodSpec(reqObj: unknown): boolean {
   return false;
 }
 
-// Curated (verb, resource, subresource) → severity + MITRE. Everything not matched is Info evidence.
-function classify(
-  verb: string,
-  resource: string,
-  subresource: string,
-  username: string,
-  code: number,
-  reqObj: unknown,
-): { severity: Severity; mitre: string[] } {
-  const v = verb.toLowerCase();
-  const r = resource.toLowerCase();
-  const sub = subresource.toLowerCase();
-  const succeeded = code === 0 || (code >= 200 && code < 300);
+// 101 is how an exec, attach or port-forward that worked answers (protocol upgrade); 0 is no recorded result.
+const succeeded = (code: number): boolean => code === 0 || code === 101 || (code >= 200 && code < 300);
+const isRefused = (code: number): boolean => code === 401 || code === 403;
 
-  // Anonymous / unauthenticated API access that SUCCEEDED — a serious exposure (T1078).
-  if (ANON_USERS.has(username.toLowerCase())) {
-    return succeeded ? { severity: "High", mitre: ["T1078"] } : { severity: "Low", mitre: ["T1078"] };
+// The request itself names ClusterRole cluster-admin. A record without a body, or with a JSON Patch list
+// (roleRef cannot be patched), does not say which role it is, so it is never guessed.
+function grantsClusterAdmin(verb: string, resource: string, reqObj: unknown): boolean {
+  if (!/^(?:create|update|patch)$/i.test(verb) || !/^(?:cluster)?rolebindings$/i.test(resource)) return false;
+  const roleRef = isObject(reqObj) ? getCI(reqObj, "roleRef") : undefined;
+  return (
+    isObject(roleRef) &&
+    str(getCI(roleRef, "kind")) === "ClusterRole" &&
+    str(getCI(roleRef, "name")) === "cluster-admin"
+  );
+}
+
+interface K8sGrade {
+  severity: Severity;
+  mitre: string[];
+}
+
+// The grade of a call, by its result (#4303). A refused call is an attempt: Low, with the techniques of the
+// action it tried, so repeated attempts stay visible. A refused cluster-admin grant is Medium.
+function classify(call: K8sCall, code: number): K8sGrade {
+  const anonymous = ANON_USERS.has(call.username.toLowerCase());
+  if (isRefused(code)) {
+    const mitre = anonymous ? ["T1078"] : classifyAction(call).mitre;
+    return { severity: call.clusterAdminGrant ? "Medium" : "Low", mitre };
   }
+  // Anonymous / unauthenticated API access that SUCCEEDED — a serious exposure (T1078).
+  if (anonymous) return { severity: succeeded(code) ? "High" : "Low", mitre: ["T1078"] };
+  return classifyAction(call);
+}
+
+interface K8sCall {
+  verb: string;
+  resource: string;
+  subresource: string;
+  username: string;
+  reqObj: unknown;
+  clusterAdminGrant: boolean;
+}
+
+// Curated (verb, resource, subresource) → severity + MITRE. Everything not matched is Info evidence.
+function classifyAction(call: K8sCall): K8sGrade {
+  const v = call.verb.toLowerCase();
+  const r = call.resource.toLowerCase();
+  const sub = call.subresource.toLowerCase();
+
   // Shell into a running container (kubectl exec/attach) — T1609 Container Administration Command.
   if (sub === "exec" || sub === "attach") return { severity: "High", mitre: ["T1609"] };
   // Cluster secret access — T1552.007. Bulk (list) / destructive (delete) rank above a single read.
@@ -134,12 +166,33 @@ function classify(
       : { severity: "High", mitre: ["T1098.003"] };
   }
   // Privileged-pod creation (privileged container / host namespace / hostPath) — container escape.
-  if (r === "pods" && (v === "create" || v === "update") && isPrivilegedPodSpec(reqObj)) {
+  if (r === "pods" && (v === "create" || v === "update") && isPrivilegedPodSpec(call.reqObj)) {
     return { severity: "High", mitre: ["T1610", "T1611"] };
   }
-  // A forbidden/denied request (403/401) — reconnaissance / access probing.
-  if (code === 403 || code === 401) return { severity: "Low", mitre: [] };
   return { severity: "Info", mitre: [] };
+}
+
+const DESCRIPTION_MAX = 600;
+const REASON_MAX = 80;
+
+// The result a row ends with. Only a refusal says DENIED; any other failure keeps its code.
+function resultSuffix(code: number, reason: string): string {
+  if (code < 400) return "";
+  const shown = `${code}${reason ? ` ${stripNoteBrackets(oneLine(reason)).slice(0, REASON_MAX)}` : ""}`;
+  return isRefused(code) ? ` [DENIED: ${shown}]` : ` [${shown}]`;
+}
+
+const codeOf = (rec: Row): number => Number(getPath(rec, "responseStatus.code")) || 0;
+const auditIdOf = (rec: Row): string => str(getCI(rec, "auditID"));
+const isMappable = (rec: Row): boolean => !!str(getCI(rec, "verb")) && isObject(getCI(rec, "objectRef"));
+
+// One request can be logged at several stages, and the first has no result yet. When the file also holds
+// the refusal, that record stands for the request and the first adds no row: it would read as a call that
+// worked, and would hide the count of repeated refusals. Stages split over two files are not joined.
+function refusedRequests(records: readonly Row[]): ReadonlySet<string> {
+  return new Set(
+    records.filter((r) => isRefused(codeOf(r)) && isMappable(r)).flatMap((r) => auditIdOf(r) || []),
+  );
 }
 
 function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorder): MappedEvent | null {
@@ -152,7 +205,7 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
   const namespace = str(getCI(objectRef, "namespace"));
   const objName = str(getCI(objectRef, "name"));
   const username = str(getPath(rec, "user.username"));
-  const code = Number(getPath(rec, "responseStatus.code")) || 0;
+  const code = codeOf(rec);
   const reason = str(getPath(rec, "responseStatus.reason"));
   const reqObj = getCI(rec, "requestObject");
 
@@ -165,7 +218,10 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
     ...new Set((Array.isArray(ips) ? ips : [ips]).map((v) => cleanIp(str(v))).filter(Boolean)),
   ];
 
-  const { severity, mitre } = classify(verb, resource, subresource, username, code, reqObj);
+  const clusterAdminGrant = grantsClusterAdmin(verb, resource, reqObj);
+  const call: K8sCall = { verb, resource, subresource, username, reqObj, clusterAdminGrant };
+  const { severity, mitre } = classify(call, code);
+  const refusedGrant = clusterAdminGrant && isRefused(code);
 
   if (ip) addIoc(sink, "ip", ip);
 
@@ -175,8 +231,9 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
   if (namespace) description += ` in ${namespace}`;
   if (username) description += ` by ${oneLine(username).slice(0, 120)}`;
   if (ip) description += ` from ${ip}`;
-  if (code >= 400) description += ` [${code}${reason ? ` ${reason}` : ""}]`;
-  description = description.slice(0, 600);
+  // The result is identity downstream too, so a long name is shortened before it, never the result.
+  const suffix = `${refusedGrant ? " granting cluster-admin" : ""}${resultSuffix(code, reason)}`;
+  description = `${boundedTextTo(description, DESCRIPTION_MAX - suffix.length)}${suffix}`;
 
   const received = str(getCI(rec, "requestReceivedTimestamp"));
   const stage = received ? "" : str(getCI(rec, "stageTimestamp"));
@@ -188,7 +245,9 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
     mitre,
     // Include the object name so distinct objects (a privileged vs a normal pod) stay separate rows;
     // repeated identical requests against the SAME object still aggregate, per caller (splitByCaller).
-    aggKey: `k8s|${verb}|${resLabel}|${namespace}|${objName}|${username}|${code}`.toLowerCase().slice(0, 400),
+    aggKey: boundedAggKey(
+      `k8s|${verb}|${resLabel}|${namespace}|${objName}|${username}|${code}${refusedGrant ? "|cluster-admin" : ""}`.toLowerCase(),
+    ),
     sources: ["Kubernetes Audit"],
     ...(callers.length
       ? { labelAddresses: callers.map((address) => ({ address, role: "source" as const })) }
@@ -197,7 +256,16 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
 }
 
 // No verb or no objectRef: the record is never mapped (#1736).
-function mapOrSkip(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorder): MappedEvent | null {
+function mapOrSkip(
+  rec: Row,
+  sink: Map<string, SiemIoc>,
+  refused: ReadonlySet<string>,
+  debug?: ImportDebugRecorder,
+): MappedEvent | null {
+  if (codeOf(rec) === 0 && refused.has(auditIdOf(rec))) {
+    debug?.skipped("earlier_stage_of_refused_request");
+    return null;
+  }
   const m = mapRecord(rec, sink, debug);
   if (!m) debug?.skipped("missing_required_field");
   return m;
@@ -288,7 +356,8 @@ export function parseK8sAudit(text: string, opts: K8sAuditImportOptions = {}): K
   const { records } = extractRecords(text);
   if (records.length === 0) return EMPTY;
   const iocSink = new Map<string, SiemIoc>();
-  const mapped = records.flatMap((rec) => mapOrSkip(rec, iocSink, opts.debug) ?? []);
+  const refused = refusedRequests(records);
+  const mapped = records.flatMap((rec) => mapOrSkip(rec, iocSink, refused, opts.debug) ?? []);
   return finishK8s(records.length, mapped, iocSink, opts);
 }
 
@@ -305,6 +374,7 @@ export async function parseK8sAuditGated(
   const { records } = extractRecords(text);
   if (records.length === 0) return EMPTY;
   const iocSink = new Map<string, SiemIoc>();
+  const refused = refusedRequests(records);
   const identify = createProviderIdentifier("k8s-audit");
   const time = (rec: Row): string =>
     str(getCI(rec, "requestReceivedTimestamp")) || str(getCI(rec, "stageTimestamp"));
@@ -312,7 +382,7 @@ export async function parseK8sAuditGated(
     opts.recordLedger,
     records,
     (rec) => identify(rec, k8sRecordId(rec), time(rec)),
-    (rec) => mapOrSkip(rec, iocSink, opts.debug),
+    (rec) => mapOrSkip(rec, iocSink, refused, opts.debug),
   );
   return finishK8s(records.length, rows, iocSink, opts, duplicates, opts.recordLedger.provenance);
 }
