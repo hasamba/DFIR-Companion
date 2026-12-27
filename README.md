@@ -290,7 +290,7 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 | **iLEAPP / ALEAPP** | iOS + Android extraction artifacts from LEAPP TSV exports | - (Info events; generic parser keyed on the timestamp column) |
 | **AWS CloudTrail** | Records JSON, NDJSON, Athena, console CSV; millions of rows streamed from disk | API action table (IAM/logging/S3/secrets); SigmaHQ + Suzaku CloudTrail rules; TrailDiscover-ported rules |
 | **AWS GuardDuty** | Exported findings, or collected live per region | GuardDuty's own severity (archived → Info); MITRE from the finding type |
-| **GCP / Azure** | Cloud Audit Logs, Azure Activity Log | Action table (IAM/logging/secrets); SigmaHQ GCP + Azure Activity rules, Suzaku Azure rules |
+| **GCP / Azure** | Cloud Audit Logs and other Cloud Logging exports (Cloud SQL, GKE, VM), Azure Activity Log | Action table (IAM/logging/secrets); SigmaHQ GCP + Azure Activity rules, Suzaku Azure rules |
 | **Azure data-plane logs** | Application Gateway access + WAF, storage reads (StorageBlobLogs), DNS queries, traffic analytics, Microsoft Graph activity (Log Analytics exports) | WAF and web-server Sigma rules; SAS read bursts, threat verdicts, large outbound volume, app credential and consent changes |
 | **PowerShell transcripts** | Transcript `.txt` files and Log Analytics `PSTranscript_CL` rows, one event per command | Graded like 4104 script blocks |
 | **Nuclei** | Scan results as JSONL or JSON | Nuclei's own severity; an exposure at scan time, not attacker activity |

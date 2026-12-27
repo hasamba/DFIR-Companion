@@ -10,6 +10,7 @@ export * from "./cloudAuditImports.js";
 export * from "./cloudStreamImport.js";
 export * from "./cloudCollectionSummary.js";
 export * from "./cloudFlowImports.js";
+export { holdsOtherGcpLogs } from "../gcpLogEntry.js"; // which of two importers a flow-log file needs (#4305)
 export * from "./cloudSnapshotImports.js";
 export * from "./crowdstrikeImports.js";
 export * from "./ecarImports.js";

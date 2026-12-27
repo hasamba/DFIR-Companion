@@ -12,6 +12,7 @@ import { isAppGatewayRecord } from "./appGatewayRecord.js";
 import { isAzureFlowLogUpload } from "./azureFlowLogImport.js";
 import { isAzureTrafficAnalytics } from "./azureTrafficDetect.js";
 import { isGcpFlowLogEntry } from "./gcpFlowLogImport.js";
+import { isGcpLogEntry } from "./gcpLogShape.js";
 import { isLogAnalyticsEntra } from "./cloudExportDetect.js";
 import { isAzureDiagnosticEntra } from "./azureDiagnosticRecord.js";
 import { isGuardDutyUpload } from "./guardDutyRecord.js";
@@ -38,7 +39,7 @@ export function isAws(s: Row): boolean {
   return !!getCI(s, "eventName") && !!getCI(s, "eventSource");
 }
 export function isGcp(s: Row): boolean {
-  return !!getCI(s, "protoPayload") || /cloudaudit/i.test(str(getCI(s, "logName")));
+  return !!getCI(s, "protoPayload") || /cloudaudit/i.test(str(getCI(s, "logName"))) || isGcpLogEntry(s);
 }
 export function isAzure(s: Row): boolean {
   return (

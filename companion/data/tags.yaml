@@ -2053,6 +2053,35 @@ td_aws_resource_development:
   tags: ['traildiscover', 'resource_development']
   view: 'TrailDiscover (AWS in the wild)'
 
+# ── Google Cloud Logging entries (#4305): Cloud SQL, GKE container output and the like. Written for this
+# project; no outside source. The importer grades none of these lines (rows start at Info), so a rule here
+# is what puts a line into the forensic timeline. Each reads one log type only. Repeated failed database
+# logins are counted by the importer (gcpSqlLogins.ts): a rule sees one line at a time.
+cloudlog_postgres_superuser:
+  description: PostgreSQL statement that gives a role superuser rights
+  all:
+    - { field: sources, equals: 'GCP Cloud Logging' }
+    - { field: description, regex: '^Google Cloud log postgres\.log ' }
+    - { field: message, regex: '\b(?:(?:alter|create)\s+(?:role|user)\s[^;\n]{0,300}?\bsuperuser\b|grant\s+"?cloudsqlsuperuser"?\s+to\b)', flags: 'i' }
+  none:
+    # The statement PostgreSQL repeats under an error did not run; cloudsqladmin is Google's own account.
+    - { field: message, regex: '\b(?:STATEMENT|ERROR|FATAL):|\buser=cloudsqladmin\b' }
+  tags: ['database', 'superuser_granted', 'persistence']
+  mitre: ['T1098']
+  severity: High
+  view: 'Database access'
+
+cloudlog_download_to_shell:
+  description: Container output shows a download piped to a shell
+  all:
+    - { field: sources, equals: 'GCP Cloud Logging' }
+    - { field: description, regex: '^Google Cloud log (?:stdout|stderr) ' }
+    - { field: message, regex: '\b(?:curl|wget)\s[^|\n]{0,400}\bhttps?://[^|\n]{0,400}\|\s*(?:sudo\s+)?(?:/\S{0,40}/)?(?:ba|da|z|k|a)?sh\b', flags: 'i' }
+  tags: ['container', 'download_to_shell', 'execution']
+  mitre: ['T1059.004', 'T1105']
+  severity: Medium
+  view: 'Container activity'
+
 # ─────────────────────────── GCP audit — Panther / Sentinel / Chronicle gaps (#2346) ───────────────────────────
 # Ported with the #2306 judgment from three permissive GCP rule sets; the logic is re-expressed over
 # the rendered row, nothing is copied verbatim. Licences and credit: see NOTICE.

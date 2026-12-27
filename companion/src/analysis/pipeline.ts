@@ -444,7 +444,8 @@ export class AnalysisPipeline {
     return ingest.importAzureTraffic(this.importCtx, ...args); // #3693
   }
   importGcpFlowLog(...args: ImporterArgs<typeof ingest.importGcpFlowLog>): Promise<InvestigationState> {
-    return ingest.importGcpFlowLog(this.importCtx, ...args);
+    const mixed = ingest.holdsOtherGcpLogs(args[1]); // #4305
+    return mixed ? this.importCloudActivity(...args) : ingest.importGcpFlowLog(this.importCtx, ...args);
   }
   importDiskImageLog(...args: ImporterArgs<typeof ingest.importDiskImageLog>): Promise<InvestigationState> {
     return ingest.importDiskImageLog(this.importCtx, ...args);

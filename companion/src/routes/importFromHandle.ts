@@ -119,6 +119,7 @@ export async function importFromHandle(
   // Plaso, large/gzip cloud exports (#2303) and large Velociraptor JSON Lines (#2705) stream; else one
   // string, capped by DFIR_MAX_IMPORT_FILE_MB (#921).
   const size = (await handle.stat()).size;
+  kind = cloudStream.diskKind(kind, gzip || size > maxImportFileBytes());
   let velo: VeloDiskDecision;
   let winlog: boolean; // a large SIEM JSON Lines / Windows Event XML export reads in parts (#2823)
   try {

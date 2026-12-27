@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Google Cloud logs other than audit logs** — Cloud SQL, GKE, VM and request logs keep their message, host and own row, start at Info, and raise clear security lines (closes #4305)
 - **GKE calls in GCP audit logs** — graded by the same rules as a Kubernetes audit log, with the cluster, namespace, object and role in the row (closes #4304)
 - **Refused Kubernetes calls** — a call the API server refused is Low and marked as denied, and an anonymous command run in a pod that worked is High (closes #4303)
 - **Single rows in the AI prompt** — a Medium or High row that shows something no other sent row shows gets a line in the synthesis prompt (closes #4294)
