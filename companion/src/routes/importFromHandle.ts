@@ -103,7 +103,8 @@ export async function importFromHandle(
   if (!sample.trim()) return res.status(400).json({ error: "file is empty" });
 
   const debug = createImportDebugRecorder(); // this attempt's, detection first (#1736)
-  const resolveKind = (t: string) => ctx.resolveImportKind()(originalName.replace(/\.gz$/i, ""), t, debug);
+  const resolveKind = (t: string) =>
+    cloudStream.gzipKind(ctx.resolveImportKind()(originalName.replace(/\.gz$/i, ""), t, debug), gzip);
   let kind = resolveKind(sample);
   try {
     // A head that reads as an Azure configuration snapshot is confirmed on the whole file (#3731).

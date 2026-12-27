@@ -24,6 +24,9 @@ import {
   REFUSED_LISTING_STATUS,
 } from "./azureStorageKeyListing.js";
 import { gcpRows } from "./gcpRow.js";
+import { aggregateActivityRows, gcpRecordRows } from "./gcpLogEntry.js";
+import { isGcpAuditRecord, isGcpLogEntry } from "./gcpLogShape.js";
+import { sqlLoginBursts, SQL_BURSTS_MAX } from "./gcpSqlLogins.js";
 import { isRefusedGkeCall, readGkeCall, REFUSED_GKE_VETO } from "./gcpK8s.js";
 import { gcpCaller, show as neutral } from "./gcpIdentity.js";
 import { matchGcpRule } from "./gcpSeverityRules.js";
@@ -66,7 +69,6 @@ import {
   type MappedEvent,
   type SiemEvent,
   type SiemIoc,
-  maxEventsDefault,
 } from "./siemImport.js";
 import { normalizeTimeOrEmpty, recordLeftUndated } from "./undatedTime.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
@@ -81,6 +83,7 @@ import { UPLOAD_SCOPE, type SummaryScope } from "./summaryScope.js";
 type Row = Record<string, unknown>;
 
 export interface CloudActivityImportOptions extends CloudRecordParseOptions {
+  sqlLogins?: false; // the stream builds the repeated-login rows itself (#4305)
   aggregate?: boolean;
   minSeverity?: Severity;
   maxEvents?: number;
@@ -580,9 +583,7 @@ function gradeRows(
 
 // ───────────────────────────── classification ─────────────────────────────
 
-function isGcp(rec: Row): boolean {
-  return !!getCI(rec, "protoPayload") || /cloudaudit/i.test(str(getCI(rec, "logName")));
-}
+const isGcp = (rec: Row): boolean => isGcpAuditRecord(rec) || isGcpLogEntry(rec);
 function isAzure(rec: Row): boolean {
   const hasOp = !!(
     getCI(rec, "operationName") ||
@@ -655,11 +656,11 @@ function parseActivityRecords(
   all.forEach((rec, recordIndex) => {
     const duplicate = isDuplicateRecord(gate, recordIndex);
     if (isGcp(rec)) {
-      gcpRecords.push(rec);
+      if (isGcpAuditRecord(rec)) gcpRecords.push(rec); // coverage describes audit logs
       if (duplicate) return;
       const rows = gradeRows(
         GCP_AUDIT.id,
-        gateRows(gate, recordIndex, mapGcp(rec, iocSink, `record:${indexBase + recordIndex}`)),
+        gateRows(gate, recordIndex, gcpRecordRows(rec, iocSink, indexBase + recordIndex, mapGcp)),
         rec,
         opts,
         () => sigmaRows++,
@@ -715,12 +716,15 @@ function parseActivityRecords(
 
   // One row per Run Command call (#4136) or role grant (#4167), as the streamed import's output budget does.
   const calls = planAzureCalls(opts.aggregate === false ? [] : mapped);
-  const aggregated = aggregateEvents(opts.aggregate === false ? describeGrantRecords(mapped) : calls.rows, {
-    aggregate: opts.aggregate,
-    minSeverity: opts.minSeverity,
-    maxEvents: opts.maxEvents ?? maxEventsDefault(),
-    provenance: opts.provenance,
-  });
+  const aggregated = aggregateActivityRows(
+    opts.aggregate === false ? describeGrantRecords(mapped) : calls.rows,
+    {
+      aggregate: opts.aggregate,
+      minSeverity: opts.minSeverity,
+      maxEvents: opts.maxEvents,
+      provenance: opts.provenance,
+    },
+  );
   // The per-service-account join (#1065): built over every GCP record of this export, appended
   // AFTER the source-row cap under its own bound — `maxEvents` bounds source rows, a summary
   // never evicts one, and `kept`/`dropped`/`groups` count source rows alone.
@@ -728,10 +732,10 @@ function parseActivityRecords(
   const scope = opts.scope ?? UPLOAD_SCOPE;
   const summaryUpload = scope.kind === "collection" ? scope.uploadId : uploadId;
   const summaries = sawGcp
-    ? aggregateEvents(gcpServiceAccountJoins(records, scope), {
+    ? aggregateEvents([...gcpServiceAccountJoins(records, scope), ...sqlLoginBursts(records, opts)], {
         aggregate: opts.aggregate,
         minSeverity: opts.minSeverity,
-        maxEvents: GCP_SA_JOIN_MAX + 1,
+        maxEvents: GCP_SA_JOIN_MAX + SQL_BURSTS_MAX + 2,
       }).events
     : [];
   // The Azure VM / GCP instance compute-lifecycle joins (#931 item 8 second half, #1066): the

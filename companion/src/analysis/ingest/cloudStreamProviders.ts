@@ -32,6 +32,10 @@ import { createCountedChanges, type CountedChanges } from "../entraChangeIdentit
 import { COUNTED_CHANGES_MAX } from "../cloudStreamLimits.js";
 import { cloudTrailSummaries, parseCloudTrail } from "../awsImport.js";
 import { cloudTrailConsoleRow } from "../cloudRecords.js";
+import { gcpLogHost, gcpLogType } from "../gcpLogEntry.js";
+import { isGcpAuditRecord, isGcpLogEntry } from "../gcpLogShape.js";
+import { createSqlLogins, sqlLoginEvents, type SqlLogins } from "../gcpSqlLogins.js";
+import { gateRecords } from "../cloudRecordGate.js";
 import { addAzureHistory, parseCloudActivity } from "../cloudActivityImport.js";
 import { createSpSignInHistory, type SpSignInHistory } from "../entraSpSignInNovelty.js";
 import {
@@ -143,6 +147,8 @@ export interface Preliminary {
   countedChanges?: CountedChanges;
   /** Azure Activity / Key Vault (#3827): where each identity called from, over the whole file. */
   azureHistory?: AzureUploadHistory;
+  /** Cloud SQL (#4305): the failed logins of every batch, for the repeated-login rows. */
+  sqlLogins?: SqlLogins;
 }
 
 export interface StreamProvider {
@@ -340,9 +346,11 @@ const cloudActivity: StreamProvider = {
   // The extension-write and Key Vault checks read the whole file's history, not one batch's (#3827).
   preliminary() {
     const azureHistory = createAzureUploadHistory();
-    return { add: (raw) => addAzureHistory(azureHistory, raw), finish: () => ({ azureHistory }) };
+    const sqlLogins = createSqlLogins();
+    return { add: (raw) => addAzureHistory(azureHistory, raw), finish: () => ({ azureHistory, sqlLogins }) };
   },
   map(records, ctx, pre) {
+    pre.sqlLogins?.add(gateRecords(ctx.gate, records), ctx.base);
     const r = parseCloudActivity("", {
       records,
       recordGate: ctx.gate,
@@ -359,6 +367,8 @@ const cloudActivity: StreamProvider = {
   // text names (#4210): every operation column, and a diagnostic record's caller from its claims. A Key
   // Vault record has no caller field, so it takes the identity its row shows (#4235).
   facts(raw) {
+    if (isGcpLogEntry(raw) && !isGcpAuditRecord(raw))
+      return { rule: gcpLogType(raw), actor: gcpLogHost(raw), ip: pick(raw, ["httpRequest.remoteIp"]) };
     const rec = adaptAzureDiagnosticActivity(raw);
     const rule = pick(rec, ["protoPayload.methodName", ...AZURE_OP_KEYS]);
     // A federated Google Cloud identity has a subject and no e-mail (#4241), and identities behind one
@@ -376,9 +386,10 @@ const cloudActivity: StreamProvider = {
       ]),
     };
   },
-  summaries(window) {
-    const r = parseCloudActivity("", { records: window });
-    return r.events.slice(r.kept);
+  summaries(window, pre) {
+    // The failed logins were read from every batch, not from this window, so the parse leaves them out.
+    const r = parseCloudActivity("", { records: window, sqlLogins: false });
+    return [...r.events.slice(r.kept), ...sqlLoginEvents(pre.sqlLogins)];
   },
   // A collection's service-account joins and compute lifecycles: one per collection run (#2493).
   collectionSummaries(window, scope) {

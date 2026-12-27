@@ -23,6 +23,7 @@
 
 import { createHash } from "node:crypto";
 import { getCI, getPath, isObject, str } from "./siemFieldPick.js";
+import { gcpLogName, isGcpAuditRecord, isGcpLogEntry } from "./gcpLogShape.js";
 import { agwFields, agwGateway, agwKindOf, field } from "./appGatewayRecord.js";
 import { graphActivityRecordId, graphRequestPayload, readGraphRequest } from "./graphActivityRecord.js";
 
@@ -106,10 +107,13 @@ function gcpProject(rec: Row): string {
   return fromLog?.[1] ?? first(rec, ["resource.labels.project_id"]);
 }
 
-/** GCP Cloud Audit Log: project + timestamp + insertId. */
+/** GCP log entry: project + timestamp + insertId. */
 export function gcpRecordId(rec: Row): string | null {
   const insertId = text(rec, "insertId");
-  return insertId ? `${gcpProject(rec)}|${text(rec, "timestamp")}|${insertId}` : null;
+  if (!insertId) return null;
+  const id = `${gcpProject(rec)}|${text(rec, "timestamp")}|${insertId}`;
+  // An ordinary entry (#4305) names its log too: two logs of one project may use the same insertId.
+  return isGcpLogEntry(rec) && !isGcpAuditRecord(rec) ? `${id}|${gcpLogName(rec)}` : id;
 }
 
 function azureSubscription(rec: Row): string {
@@ -215,6 +219,9 @@ export function m365RecordProvider(kind: string, rec: Row): CloudRecordProvider 
 /** The provider of a GCP-audit / Azure-Activity record, by the same shape cloudActivityImport.ts routes on. */
 export function cloudActivityRecordProvider(rec: Row): CloudRecordProvider {
   const gcp =
-    !!getCI(rec, "protoPayload") || !!getCI(rec, "insertId") || /cloudaudit/i.test(text(rec, "logName"));
+    !!getCI(rec, "protoPayload") ||
+    !!getCI(rec, "insertId") ||
+    /cloudaudit/i.test(text(rec, "logName")) ||
+    isGcpLogEntry(rec);
   return gcp ? "gcp" : "azure-activity";
 }

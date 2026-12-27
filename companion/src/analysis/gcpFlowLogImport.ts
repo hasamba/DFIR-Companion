@@ -369,6 +369,16 @@ function mapFlow(f: Flow, entry: Row, index: number, sink: Map<string, SiemIoc>)
   };
 }
 
+/** One flow entry of a file that also holds other logs (#4305); null when it is malformed. */
+export function mapGcpFlowEntry(entry: Row, index: number, sink: Map<string, SiemIoc>): MappedEvent | null {
+  try {
+    const flow = parseEntry(entry);
+    return flow && mapFlow(flow, entry, index, sink);
+  } catch {
+    return null; // the caller keeps the entry as an ordinary log row
+  }
+}
+
 export function parseGcpFlowLog(text: string, opts: GcpFlowLogImportOptions = {}): GcpFlowLogParseResult {
   const { records } = extractRecords(text);
   const sink = new Map<string, SiemIoc>();

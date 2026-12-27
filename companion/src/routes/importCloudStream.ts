@@ -32,7 +32,14 @@ import { createStreamInFlight } from "./cloudStreamInFlight.js";
 
 /** The refusal for a gzip upload of a kind that does not stream. */
 export const GZIP_ONLY_CLOUD =
-  "gzip uploads are read only for cloud audit exports (M365 / Entra, AWS CloudTrail, GCP / Azure Activity, AWS GuardDuty findings, Microsoft Graph activity logs, Azure Storage logs) — decompress the file and import it again";
+  "gzip uploads are read only for cloud audit exports (M365 / Entra, AWS CloudTrail, Google Cloud logs, Azure Activity, AWS GuardDuty findings, Microsoft Graph activity logs, Azure Storage logs) — decompress the file and import it again";
+
+/**
+ * The kind a gzip upload streams as: flow logs have no stream of their own, and the cloud stream maps each
+ * entry by what it is, so a compressed flow-log export (or a mixed one that starts with a flow) reads there (#4305).
+ */
+export const gzipKind = <K extends string>(kind: K, gzip: boolean): K | "cloud" =>
+  gzip && kind === "gcpflowlog" ? "cloud" : kind;
 
 /** Whether a stored upload of `kind` takes the streaming path. */
 export function streamsCloudImport(kind: string, bytes: number, gzip: boolean): kind is StreamKind {
@@ -220,6 +227,7 @@ function runStoredFile(
 /** One import name for routes/import.ts, which sits at its file-size ledger. */
 export const cloudStream = {
   GZIP_ONLY_CLOUD,
+  gzipKind,
   streams: streamsCloudImport,
   readsFromDisk,
   runStored,
