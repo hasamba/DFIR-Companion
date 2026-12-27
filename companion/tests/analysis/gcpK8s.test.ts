@@ -355,7 +355,7 @@ describe("the other GCP paths", () => {
   });
 
   it("gives the large-file and live reader the same rows", () => {
-    const records = PAIRS.map((p) => gke(...(p.gcp as [string, string, Row?])));
+    const records = PAIRS.map((p) => gke(...p.gcp));
     const rows = parseCloudActivity("", { records, rowsOnly: true }).mapped!;
     const events = parse(records, { aggregate: false });
     const shown = (list: { severity: string; description: string }[]) =>
