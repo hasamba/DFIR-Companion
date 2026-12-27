@@ -172,6 +172,14 @@ describe("two web servers behind one gateway (#4300)", () => {
     await web02();
     expect(shown(await rows())).toEqual(shown(inNameOrder));
   });
+
+  it("cites every web server record, also when both logs have the same line numbers (#4298)", async () => {
+    for (const step of [web01, gateway, web02, web01, web02, gateway]) await step();
+    const [row, ...more] = await rows();
+    expect(more).toEqual([]);
+    const cited = row.canonical!.evidence.rawRecords.filter((p) => p.source === "iis-w3c-log");
+    expect(cited).toHaveLength(60);
+  });
 });
 
 // protects=imports repeated or overlapping, with the record ledger and without it; fails_when=a row comes

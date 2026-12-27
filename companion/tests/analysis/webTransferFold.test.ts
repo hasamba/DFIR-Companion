@@ -381,3 +381,44 @@ describe("record pointers of folded rows (#4296)", () => {
     expect(again.events).toEqual(once);
   });
 });
+
+// protects=the same line number in the logs of two web servers is two records on the folded row (#4298);
+// fails_when=one of them is dropped, or one record is listed twice; no_claim=two files of ONE server, which
+// a pointer cannot tell apart.
+describe("record pointers of two web servers (#4298)", () => {
+  const S2 = "10.0.1.5:80";
+  const line4 = (id: string, keys: WebTransferJoinBlock["keys"]): ForensicEvent => {
+    const e = iis(id, [], {}, { keys, total: Object.values(keys).flat().length });
+    const rawRecords = [{ source: "iis-w3c-log", locator: "line:4" }];
+    return { ...e, canonical: { ...e.canonical!, evidence: { ...e.canonical!.evidence, rawRecords } } };
+  };
+  const a = (): ForensicEvent => line4("s1", { [S1]: range(1, 6) });
+  const b = (): ForensicEvent => line4("s2", { [S2]: range(7, 6) });
+  const g = (): ForensicEvent =>
+    gw("g1", [], {}, { keys: { [S1]: range(1, 6), [S2]: range(7, 6) }, total: 12 });
+  const servers = (events: ForensicEvent[]): (string | undefined)[] =>
+    events[0]
+      .canonical!.evidence.rawRecords.filter((p) => p.source === "iis-w3c-log")
+      .map((p) => p.server)
+      .sort();
+  const fold = (...rows: ForensicEvent[]): ForensicEvent[] => foldWebTransfers(rows).events;
+
+  it("keeps both and names each server, in any order", () => {
+    for (const out of [fold(g(), a(), b()), fold(...fold(g(), a()), b()), fold(...fold(g(), b()), a())]) {
+      expect(out).toHaveLength(1);
+      expect(servers(out)).toEqual([S1, S2]);
+    }
+  });
+
+  it("counts a record folded again once, and two rows of one server once", () => {
+    const once = fold(...fold(g(), a()), b());
+    expect(fold(...once, { ...b(), id: "s2-again" })).toEqual(once);
+    const sameServer = line4("s3", { [S1]: range(1, 6) });
+    expect(servers(fold(g(), a(), sameServer))).toEqual([S1]);
+  });
+
+  it("names no server for a row of two addresses", () => {
+    const both = line4("s1", { [S1]: range(1, 6), [S2]: range(7, 6) });
+    expect(servers(fold(g(), both))).toEqual([undefined]);
+  });
+});

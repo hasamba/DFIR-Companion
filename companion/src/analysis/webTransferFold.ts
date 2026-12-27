@@ -13,6 +13,7 @@
 
 import { cleanDescription, correlateEventsTracked, type CorrelateOptions } from "./correlate.js";
 import {
+  sameRecordPointer,
   unionWebTransferJoin,
   WEB_JOIN_IDS_MAX,
   WEB_JOIN_SERVERS_MAX,
@@ -108,17 +109,33 @@ function unionMarks(row: ForensicEvent, taken: readonly ForensicEvent[]): Partia
   };
 }
 
+/** A row's record pointers; a web server row of ONE address names it on them. A row of two cannot say which. */
+function pointersOf(e: ForensicEvent): NonNullable<ForensicEvent["canonical"]>["evidence"]["rawRecords"] {
+  const { side, keys } = joinOf(e)!;
+  const records = e.canonical!.evidence.rawRecords;
+  const servers = side === "server" ? Object.keys(keys) : [];
+  if (servers.length !== 1) return records;
+  return records.map((p) => (p.server ? p : { ...p, server: servers[0] }));
+}
+
 /** The gateway row with the rows folded into it, all but its block's `seenBy` and the note. */
 function absorb(row: ForensicEvent, taken: readonly ForensicEvent[]): ForensicEvent {
   const severity = taken.reduce((acc, e) => worstSeverity(acc, e.severity), row.severity);
   const raised = SEVERITY_RANK[severity] < SEVERITY_RANK[row.severity];
   const asset = row.asset || uniq(taken.flatMap((e) => e.asset || [])).sort()[0];
   const own = row.canonical!.evidence.rawRecords;
-  const at = (p: { source: string; locator: string }): string => JSON.stringify([p.source, p.locator]);
-  const held = new Set(own.map(at));
-  const more = taken
-    .flatMap((e) => e.canonical!.evidence.rawRecords)
-    .filter((p) => !held.has(at(p)) && !!held.add(at(p)));
+  // Grouped by source and locator: a row can take in thousands of pointers.
+  const held = new Map<string, (typeof own)[number][]>();
+  const isNew = (p: (typeof own)[number]): boolean => {
+    const at = JSON.stringify([p.source, p.locator]);
+    const there = held.get(at);
+    if (!there) held.set(at, [p]);
+    else if (there.some((q) => sameRecordPointer(q, p))) return false;
+    else there.push(p);
+    return true;
+  };
+  own.forEach(isNew);
+  const more = taken.flatMap(pointersOf).filter(isNew);
   return {
     ...row,
     ...unionMarks(row, taken),

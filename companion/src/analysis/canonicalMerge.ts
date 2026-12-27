@@ -12,7 +12,7 @@ import {
 import type { ForensicEvent } from "./stateTypes.js";
 import { unionLabelAddresses } from "./canonicalLabelAddresses.js";
 import { unionAgwAccess, unionAgwWaf } from "./canonicalAgwJoin.js";
-import { mergedWebTransferJoin } from "./canonicalWebTransferJoin.js";
+import { mergedWebTransferJoin, sameRecordPointer } from "./canonicalWebTransferJoin.js";
 import { boundedListingTimes } from "./canonicalStorageKeyUse.js";
 
 // Merging two canonical envelopes that describe one row (#965). Two paths bring a second envelope
@@ -132,7 +132,7 @@ export function fillCanonicalGaps(
   // whichever side carried it — a partial re-import must not erase the id the stored row had.
   const pointers = [...evidence.rawRecords];
   for (const pointer of fillerEvidence.rawRecords) {
-    const at = pointers.findIndex((p) => p.source === pointer.source && p.locator === pointer.locator);
+    const at = pointers.findIndex((p) => sameRecordPointer(p, pointer));
     if (at === -1) pointers.push(pointer);
     else if (pointers[at].recordId === undefined && pointer.recordId !== undefined)
       pointers[at] = { ...pointers[at], recordId: pointer.recordId };
