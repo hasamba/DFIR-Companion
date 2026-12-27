@@ -63,4 +63,8 @@ describe("evidence mix labels (#1586)", () => {
       "24 anchors · 4 sign-ins outside busiest period",
     );
   });
+
+  it("names the seats for evidence no other row shows (#4294)", async () => {
+    expect(mix(await labels(), { anchor: 24, kind: 12 })).toBe("24 anchors · 12 not otherwise shown");
+  });
 });

@@ -50,6 +50,7 @@ import {
   signInSeatCap,
 } from "./synthSignInSeats.js";
 import { seatPeriodMedium, type PriorityWindow } from "./synthPeriodMedium.js";
+import { seatKinds, type KindSeats } from "./synthSeatKinds.js";
 import {
   capDisclosure,
   rankCompromisedAssets,
@@ -304,6 +305,7 @@ export function selectSynthesisEventsAnnotated(
       kept.set(e.id, "earliest");
     }
     seatPeriodMedium(events, kept, seatOptions, commandSeats, rarityOf); // #4041
+    seatKinds(events, kept, max, seatOptions, rarityOf); // #4294
 
     const trimmed = byTime.filter((e) => kept.has(e.id));
     const counts = emptyCounts();
@@ -481,6 +483,7 @@ export function selectSynthesisEventsAnnotated(
   }
 
   seatPeriodMedium(events, classOf, seatOptions, commandSeats, rarityOf); // #4041
+  seatKinds(events, classOf, max, seatOptions, rarityOf); // #4294
 
   const selected = byTime.filter((e) => classOf.has(e.id));
   const counts = emptyCounts();
@@ -503,6 +506,8 @@ export interface CommandSeatOptions {
   spread?: HourSpread;
   /** The period whose Medium rows outrank out-of-period Low rows (#4041). */
   priorityWindow?: PriorityWindow | null;
+  /** Evidence no seated row shows gets a seat (#4294). */
+  kinds?: KindSeats;
   /** Cloud sign-in account + address pairs the caller already shows (pinned rows, #3733). */
   shownSignIns?: ReadonlySet<string>;
 }

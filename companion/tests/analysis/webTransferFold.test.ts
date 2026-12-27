@@ -89,6 +89,12 @@ describe("a web server row whose requests are all in the gateway log (#4172)", (
     expect(e.canonical?.webTransferJoin?.keys).toEqual(g.canonical?.webTransferJoin?.keys);
   });
 
+  // #4300: only a name the fold itself gave is replaced; a gateway row's own computer stays.
+  it("keeps a computer name the gateway row has of its own", () => {
+    const [e] = foldWebTransfers([gw("g1", range(1, 3), { asset: "GW01" }), iis("s1", range(1, 3))]).events;
+    expect(e.asset).toBe("GW01");
+  });
+
   it("adds up several folded rows and computers in one note", () => {
     const rows = ["WEB04", "WEB02", "WEB03", "WEB01"].map((asset, i) =>
       iis(`s${i}`, range(1 + i * 3, 3), { asset }),
@@ -333,5 +339,86 @@ describe("the block outside the fold (#4172)", () => {
       expect(cleaned.forensicEvents?.[0].canonical).toBeDefined();
       expect(cleaned.forensicEvents?.[0].canonical?.webTransferJoin).toBeUndefined();
     }
+  });
+});
+
+// protects=every record pointer of a folded row stays on the gateway row, whatever the fold order (#4296);
+// fails_when=the fold drops pointers past a count, or which ones it keeps depends on the order;
+// no_claim=the importer's own per-row cap, or two records with one source and locator counting once.
+describe("record pointers of folded rows (#4296)", () => {
+  const cited = (id: string, from: number): ForensicEvent => {
+    const e = iis(id, range(from, 6));
+    const rawRecords = Array.from({ length: 40 }, (_, i) => ({
+      source: "iis-w3c-log",
+      locator: `line:${id}-${i}`,
+    }));
+    return { ...e, canonical: { ...e.canonical!, evidence: { ...e.canonical!.evidence, rawRecords } } };
+  };
+  const a = (): ForensicEvent => cited("s1", 1);
+  const b = (): ForensicEvent => cited("s2", 7);
+  const g = (): ForensicEvent => gw("g1", range(1, 12));
+  const pointers = (events: ForensicEvent[]): string[] =>
+    events[0].canonical!.evidence.rawRecords.map((p) => `${p.source}|${p.locator}`).sort();
+  const inSteps = (first: ForensicEvent, then: ForensicEvent): ForensicEvent[] =>
+    foldWebTransfers([...foldWebTransfers([g(), first]).events, then]).events;
+
+  it("keeps all of them from several rows folded at once", () => {
+    const { events } = foldWebTransfers([g(), a(), b()]);
+    expect(events).toHaveLength(1);
+    expect(pointers(events)).toHaveLength(81);
+  });
+
+  it("keeps the same set whichever row folds first", () => {
+    const [ab, ba] = [inSteps(a(), b()), inSteps(b(), a())];
+    expect(pointers(ab)).toHaveLength(81);
+    expect(pointers(ba)).toEqual(pointers(ab));
+  });
+
+  it("adds nothing when a folded row arrives again", () => {
+    const once = inSteps(a(), b());
+    const again = foldWebTransfers([...once, { ...b(), id: "s2-again" }]);
+    expect(again.absorbedInto.get("s2-again")).toBe("g1");
+    expect(again.events).toEqual(once);
+  });
+});
+
+// protects=the same line number in the logs of two web servers is two records on the folded row (#4298);
+// fails_when=one of them is dropped, or one record is listed twice; no_claim=two files of ONE server, which
+// a pointer cannot tell apart.
+describe("record pointers of two web servers (#4298)", () => {
+  const S2 = "10.0.1.5:80";
+  const line4 = (id: string, keys: WebTransferJoinBlock["keys"]): ForensicEvent => {
+    const e = iis(id, [], {}, { keys, total: Object.values(keys).flat().length });
+    const rawRecords = [{ source: "iis-w3c-log", locator: "line:4" }];
+    return { ...e, canonical: { ...e.canonical!, evidence: { ...e.canonical!.evidence, rawRecords } } };
+  };
+  const a = (): ForensicEvent => line4("s1", { [S1]: range(1, 6) });
+  const b = (): ForensicEvent => line4("s2", { [S2]: range(7, 6) });
+  const g = (): ForensicEvent =>
+    gw("g1", [], {}, { keys: { [S1]: range(1, 6), [S2]: range(7, 6) }, total: 12 });
+  const servers = (events: ForensicEvent[]): (string | undefined)[] =>
+    events[0]
+      .canonical!.evidence.rawRecords.filter((p) => p.source === "iis-w3c-log")
+      .map((p) => p.server)
+      .sort();
+  const fold = (...rows: ForensicEvent[]): ForensicEvent[] => foldWebTransfers(rows).events;
+
+  it("keeps both and names each server, in any order", () => {
+    for (const out of [fold(g(), a(), b()), fold(...fold(g(), a()), b()), fold(...fold(g(), b()), a())]) {
+      expect(out).toHaveLength(1);
+      expect(servers(out)).toEqual([S1, S2]);
+    }
+  });
+
+  it("counts a record folded again once, and two rows of one server once", () => {
+    const once = fold(...fold(g(), a()), b());
+    expect(fold(...once, { ...b(), id: "s2-again" })).toEqual(once);
+    const sameServer = line4("s3", { [S1]: range(1, 6) });
+    expect(servers(fold(g(), a(), sameServer))).toEqual([S1]);
+  });
+
+  it("names no server for a row of two addresses", () => {
+    const both = line4("s1", { [S1]: range(1, 6), [S2]: range(7, 6) });
+    expect(servers(fold(g(), both))).toEqual([undefined]);
   });
 });

@@ -77,6 +77,7 @@ import { boundedAggKey } from "./aggKey.js";
 import { boundRecordVariants, type AttackMeta } from "./webAttackVariants.js";
 import { identityMark, showToken } from "./recordIdentity.js";
 import { inspectRequestFields } from "./webRequestDecode.js";
+import { fitMatchAndUri, type ShownSlot } from "./webShownMatch.js";
 import {
   packTags,
   readSize,
@@ -253,17 +254,15 @@ function plainDescription(
 }
 
 // An attack row's slots are BOUNDED before composition, not sliced after it: the families and the
-// matched excerpts are attacker-shaped and unbounded, so a four-family hit on all three fields
-// would otherwise consume the whole 600 characters and leave the record's own facts — the status's
-// tag, the proxy's legs — cut off mid-tag (#933 item 1). Each slot closes its own bracket, so the
-// row's brackets always balance.
+// matched excerpts are attacker-shaped and unbounded, so a four-family hit on all three fields would
+// otherwise consume all 600 characters and cut the record's own facts — the status's tag, the proxy's
+// legs — off mid-tag (#933 item 1). Each slot closes its own bracket, so the brackets always balance.
 const ATTACK_LABELS_MAX = 120;
-const ATTACK_MATCH_MAX = 160;
 /** Reserved for the record's own facts — the status's tag, the proxy's legs — before the payload. */
 const ATTACK_TAGS_RESERVE = 200;
 
 function attackDescription(
-  attack: { labels: string[]; slots: string[] },
+  attack: { labels: string[]; shown: ShownSlot[] },
   method: string,
   uri: string,
   status: number,
@@ -284,18 +283,19 @@ function attackDescription(
     return safe.length <= max ? safe : `${safe.slice(0, max - 1)}…`;
   };
   const head = `[web-attack: ${clip(attack.labels.join(","), ATTACK_LABELS_MAX)}] [status: ${status}]`;
-  // With record tags to place, the attacker-shaped slots give way: the request target and the
-  // referer/UA excerpts shrink, and the matched text is clipped to what is left after the tags'
-  // reserve. A four-family hit on all three fields then still shows the status's own tag and the
-  // proxy's legs — the facts the payload would otherwise crowd out.
+  // With record tags to place, the attacker-shaped slots give way: the request target and the referer/UA
+  // excerpts shrink, and the matched text is clipped to what is left after the tags' reserve. A four-family
+  // hit on all three fields then still shows the status's own tag and the proxy's legs.
   const wanted = tags.reduce((n, t) => n + t.length + 3, 0);
   const reserve = Math.min(wanted, ATTACK_TAGS_RESERVE);
-  const tail =
-    ` ${method} ${uri.slice(0, reserve ? 120 : 200)}${bytesTag}${userTag.slice(0, 50)}` +
+  const rest =
+    `${bytesTag}${userTag.slice(0, 50)}` +
     `${referer ? ` (ref ${referer.slice(0, reserve ? 40 : 60)})` : ""}` +
     `${ua ? ` (ua ${ua.slice(0, reserve ? 40 : 60)})` : ""}`;
-  const matchMax = Math.max(40, Math.min(ATTACK_MATCH_MAX, max - head.length - tail.length - reserve));
-  const match = attack.slots.length ? ` [match: ${clip(attack.slots.join(" | "), matchMax)}]` : "";
+  const free = max - head.length - method.length - 2 - rest.length - reserve;
+  const fit = fitMatchAndUri(attack.shown, free, uri.slice(0, reserve ? 120 : 200));
+  const match = fit.match ? ` [match: ${clip(fit.match, fit.matchMax)}]` : "";
+  const tail = ` ${method} ${fit.uri}${rest}`;
   const room = max - head.length - match.length - tail.length;
   return `${oneLine(`${head}${match}${packTags(tags, room)}${tail}`).slice(0, max)}${mark}`;
 }

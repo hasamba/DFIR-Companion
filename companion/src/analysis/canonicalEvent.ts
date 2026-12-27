@@ -108,6 +108,7 @@ const rawRecordPointerSchema = z.object({
   source: z.string().min(1),
   locator: z.string().min(1),
   recordId: z.string().optional(),
+  server: z.string().optional(),
 });
 
 const envelopeObjectSchema = z.object({

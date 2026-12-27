@@ -33,6 +33,28 @@ const decoded = envelope({
   locator: "row:0",
 });
 
+// #4298 — a folded web-server pointer names its server: line 4 of two servers' logs is two records.
+describe("record pointers that name a server (#4298)", () => {
+  const cited = (rawRecords: CanonicalEventEnvelope["evidence"]["rawRecords"]): CanonicalEventEnvelope =>
+    envelope({ evidence: { rawRecords } });
+  const line4 = { source: "iis-w3c-log", locator: "line:4" };
+  const two = [
+    { ...line4, server: "10.0.1.4:80" },
+    { ...line4, server: "10.0.1.5:80" },
+  ];
+  const gateway = { source: "azure-app-gateway-access", locator: "record:0" };
+
+  it("keeps both when the stored row only fills a re-import's gaps", () => {
+    const merged = mergeCanonicalEvents(cited([gateway, ...two]), cited([gateway]));
+    expect(merged?.evidence.rawRecords).toEqual([gateway, ...two]);
+  });
+
+  it("reads a pointer with no server as the record it matches", () => {
+    const merged = mergeCanonicalEvents(cited([two[0]]), cited([line4]));
+    expect(merged?.evidence.rawRecords).toEqual([line4]);
+  });
+});
+
 describe("mergeCanonicalEvents (state merge of a re-imported row)", () => {
   it("a re-import from an importer that learned new fields upgrades the stored envelope in full", () => {
     const merged = mergeCanonicalEvents(generic, decoded);

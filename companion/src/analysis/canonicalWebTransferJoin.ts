@@ -95,6 +95,21 @@ export function webJoinSeenMap(
   return out;
 }
 
+interface Pointer {
+  source: string;
+  locator: string;
+  server?: string;
+}
+
+/**
+ * Whether two record pointers cite one record. A web server row's pointer can name its server ("<s-ip>:<port>",
+ * set by the fold) because line 4 of two servers' logs is two records (#4298). One with no server matches any.
+ */
+export function sameRecordPointer(a: Pointer, b: Pointer): boolean {
+  if (a.source !== b.source || a.locator !== b.locator) return false;
+  return a.server === undefined || b.server === undefined || a.server === b.server;
+}
+
 interface TransferEnvelope {
   event?: { type?: string | null };
   webTransferJoin?: WebTransferJoinBlock;

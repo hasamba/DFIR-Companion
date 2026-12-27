@@ -1,0 +1,309 @@
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { createTimelineSelection } from "../../src/analysis/ai/synthesisPromptEvents.js";
+import { buildSynthesisPrompt } from "../../src/analysis/ai/synthesisPrompt.js";
+import { selectSynthesisEventsAnnotated } from "../../src/analysis/synthSelect.js";
+import { findBusyPeriod } from "../../src/analysis/synthBusyPeriod.js";
+import { hourSpread } from "../../src/analysis/synthHourSpread.js";
+import { kindReader, KIND_SEAT_SHARE, type KindSeats } from "../../src/analysis/synthSeatKinds.js";
+import { LEGACY_UPGRADE_IMPORTER } from "../../src/analysis/canonicalEvent.js";
+import { emptyState, type ForensicEvent, type Severity } from "../../src/analysis/stateTypes.js";
+
+// #4294: a single Medium or High row that proves an attack step got no prompt line when thousands of
+// rows of a few other kinds took every seat.
+
+const BASE = Date.parse("2026-03-08T00:00:00Z");
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+// Letters, not digits: burst grouping folds numbers.
+const word = (i: number): string =>
+  [i % 26, Math.floor(i / 26) % 26, Math.floor(i / 676) % 26]
+    .map((n) => String.fromCharCode(97 + n))
+    .join("");
+
+interface Extra extends Partial<ForensicEvent> {
+  type?: string;
+  op?: string;
+  importer?: string;
+  source?: string;
+}
+
+function ev(id: string, ms: number, severity: Severity, extra: Extra = {}): ForensicEvent {
+  const { type, op, importer = "test", source = "test-log", ...rest } = extra;
+  return {
+    id,
+    timestamp: new Date(BASE + ms).toISOString(),
+    description: `Activity ${id.replace(/\d+/g, (n) => word(Number(n)))}`,
+    severity,
+    mitreTechniques: [],
+    relatedFindingIds: [],
+    sourceScreenshots: [],
+    ...(type
+      ? {
+          canonical: {
+            schemaVersion: 1,
+            event: { category: "other", type, ...(op ? { action: op } : {}) },
+            evidence: { rawRecords: [{ source, locator: "record:1" }] },
+            producer: { importer, parserVersion: "1", mappingVersion: "test" },
+          } as unknown as ForensicEvent["canonical"],
+        }
+      : {}),
+    ...rest,
+  };
+}
+
+const HOSTS = ["host-01", "host-02", "host-03"];
+
+/** Two flooding kinds of High rows in one hour, and Medium web probes over 5.5 hours. */
+function flood(): ForensicEvent[] {
+  const out: ForensicEvent[] = [];
+  const web = { type: "web-request", mitreTechniques: ["T1190"] };
+  for (let i = 0; i < 2000; i++)
+    out.push(ev(`inject-${i}`, i * 1_500, "High", { ...web, asset: HOSTS[i % 3] }));
+  for (let i = 0; i < 400; i++)
+    out.push(ev(`run-${i}`, i * 8_000, "High", { type: "process-start", mitreTechniques: ["T1059"] }));
+  for (let i = 0; i < 1000; i++) out.push(ev(`probe-${i}`, i * 19_800 + 700, "Medium", { ...web }));
+  return out;
+}
+
+const singles = (): ForensicEvent[] => [
+  ev("scan", 40 * MINUTE, "Medium", { type: "port-scan-summary" }),
+  ev("backup", 41 * MINUTE, "Medium", { type: "web-request", mitreTechniques: ["T1190", "T1552.001"] }),
+  ev("secret", 42 * MINUTE, "Medium", { type: "vault-read", op: "secretget" }),
+  ev("keys", 43 * MINUTE, "High", { type: "key-listing", mitreTechniques: ["T1552"] }),
+  ev("mailbox", 44 * MINUTE, "High", { type: "mailbox-read", mitreTechniques: ["T1114.002"] }),
+];
+const SINGLE_IDS = singles().map((e) => e.id);
+
+const timeline = (events: ForensicEvent[], pinned: ReadonlySet<string> = new Set()) =>
+  createTimelineSelection({ ...emptyState("c4294"), forensicTimeline: events }, events, undefined, pinned);
+
+const ids = (events: readonly ForensicEvent[]): string[] => events.map((e) => e.id);
+
+const kindSeats = (shown: readonly ForensicEvent[] = []): KindSeats => ({
+  ...kindReader(),
+  membersOf: () => 1,
+  shown,
+  completions: new Map(),
+});
+
+const spreadOf = (events: readonly ForensicEvent[]) =>
+  hourSpread({ events, membersOf: new Map(), hostOf: (raw) => raw.toLowerCase() });
+
+const context = { opts: {}, getKevCatalog: async () => undefined };
+const promptFor = async (events: ForensicEvent[]): Promise<string> =>
+  (
+    await buildSynthesisPrompt(context as never, {
+      caseId: "c4294",
+      state: { ...emptyState("c4294"), forensicTimeline: events },
+      scope: { start: null, end: null },
+      markers: [],
+      inWindowEvents: events,
+      scopedEvents: events,
+      observationsBlock: "",
+      notebookBlock: "",
+      analystHypothesesBlock: "",
+      refutedHypothesesBlock: "",
+      priorHuntsBlock: "",
+      playbookProgressBlock: "",
+      incidentTypeBlock: "",
+    })
+  ).userPrompt;
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe("a row that is the only one showing its evidence gets a line (#4294)", () => {
+  const events = [...flood(), ...singles()];
+
+  it.each([600, 400])("each single row is sent at %i rows", (cap) => {
+    vi.stubEnv("DFIR_AI_SYNTH_MAX_EVENTS", "600");
+    const t = timeline(events);
+    t.fitTo(cap);
+    expect(t.promptEvents).toHaveLength(cap);
+    expect(ids(t.promptEvents)).toEqual(expect.arrayContaining(SINGLE_IDS));
+    for (const id of SINGLE_IDS) {
+      expect(t.selection.classOf.get(id)).toBe("kind");
+      const row = t.promptEvents.find((e) => e.id === id)!;
+      expect(t.renderEvent(row).startsWith(`[${id}]`)).toBe(true);
+    }
+    expect(t.selection.counts.kind).toBeGreaterThanOrEqual(SINGLE_IDS.length);
+  });
+
+  it("is in the built prompt after the token budget trims the timeline", async () => {
+    vi.stubEnv("DFIR_AI_SYNTH_MAX_EVENTS", "600");
+    vi.stubEnv("DFIR_AI_CONTEXT_TOKENS", "40000");
+    const prompt = await promptFor([...flood(), singles()[0]]);
+    expect(prompt.match(/^~?\[(?:inject|run|probe)-\d+\]/gm)!.length).toBeLessThan(599);
+    expect(prompt).toMatch(/^\[scan\] /m);
+  });
+
+  it("many technique combinations of one event type do not use up the seats", () => {
+    vi.stubEnv("DFIR_AI_SYNTH_MAX_EVENTS", "60");
+    const techniques = ["T1003", "T1005", "T1007", "T1012", "T1016"];
+    const combos = Array.from({ length: 31 }, (_, i) =>
+      ev(`combo-${i}`, 30 * MINUTE + i * 1_000, "Medium", {
+        type: "process-start",
+        mitreTechniques: techniques.filter((_t, bit) => (i + 1) & (1 << bit)),
+      }),
+    );
+    // Three scan rows: more underlying events than any one combination.
+    const scans = [0, 1, 2].map((i) =>
+      ev(`scan-${i}`, (2 + i) * HOUR, "Medium", { type: "port-scan-summary" }),
+    );
+    const t = timeline([...flood(), ...combos, ...scans]);
+    expect(31).toBeGreaterThan(Math.floor(60 * KIND_SEAT_SHARE));
+    expect(t.promptEvents.filter((e) => e.id.startsWith("scan"))).toHaveLength(1);
+    const shown = new Set(t.promptEvents.flatMap((e) => e.mitreTechniques));
+    expect([...shown]).toEqual(expect.arrayContaining(techniques));
+    expect(t.selection.counts.kind).toBeLessThanOrEqual(6);
+  });
+
+  it("takes no more than its share of the rows", () => {
+    const many = Array.from({ length: 80 }, (_, i) =>
+      ev(`odd-${i}`, 40 * MINUTE + i * 1_000, "Medium", { type: `odd-${word(i)}` }),
+    );
+    const pool = [...flood(), ...many];
+    const out = selectSynthesisEventsAnnotated(pool, 100, undefined, [], { kinds: kindSeats() });
+    expect(out.counts.kind).toBe(Math.floor(100 * KIND_SEAT_SHARE));
+    expect(out.events).toHaveLength(100);
+  });
+
+  it("a pinned row already shows its kind", () => {
+    vi.stubEnv("DFIR_AI_SYNTH_MAX_EVENTS", "600");
+    const scan = (id: string, ms: number) => ev(id, ms, "Medium", { type: "port-scan-summary" });
+    const t = timeline([...flood(), scan("scan-a", HOUR), scan("scan-b", 3 * HOUR)], new Set(["scan-a"]));
+    expect(t.selection.classOf.get("scan-b")).not.toBe("kind");
+  });
+
+  it("a grouped row shows its kind", () => {
+    vi.stubEnv("DFIR_AI_SYNTH_MAX_EVENTS", "600");
+    const same = Array.from({ length: 5 }, (_, i) =>
+      ev(`sweep-${i}`, 40 * MINUTE + i * 1_000, "Medium", {
+        type: "port-scan-summary",
+        description: "Port sweep seen",
+      }),
+    );
+    const t = timeline([...flood(), ...same]);
+    const sent = t.promptEvents.filter((e) => e.id.startsWith("sweep"));
+    expect(sent).toHaveLength(1);
+    expect(t.grouping.memberIdsByRepresentative.get(sent[0].id)).toHaveLength(5);
+  });
+});
+
+describe("what makes a row's kind and evidence units (#4294)", () => {
+  const { kindOf, unitsOf } = kindReader();
+
+  it("web rows with different payloads are one kind, a served file is another", () => {
+    const [a, b] = flood();
+    const served = singles()[1];
+    expect(kindOf(a)).toBe(kindOf(b));
+    expect(unitsOf(a)).toEqual(["web-request|t1190"]);
+    expect(kindOf(served)).not.toBe(kindOf({ ...a, severity: "Medium" }));
+    expect(unitsOf(served)).toContain("web-request|t1552.001");
+  });
+
+  it("a named rule is the unit", () => {
+    const row = ev("r", 0, "High", { description: "YARA: OddRule in a file" });
+    expect(unitsOf(row)).toEqual(["rule:oddrule"]);
+  });
+
+  it("a row with no rule, technique or importer type has none", () => {
+    expect(unitsOf(ev("plain", 0, "High"))).toEqual([]);
+    const legacy = ev("old", 0, "High", { type: "observation", importer: LEGACY_UPGRADE_IMPORTER });
+    expect(unitsOf(legacy)).toEqual([]);
+    expect(unitsOf({ ...legacy, id: "old-tagged", mitreTechniques: ["T1059"] })).toEqual(["|t1059"]);
+  });
+});
+
+describe("the other seats keep their places (#4294)", () => {
+  const cloud = (id: string, ms: number, severity: Severity, op: string) =>
+    ev(id, ms, severity, { type: "directory-change", op, source: "m365-ual" });
+  const rows = [
+    ...flood(),
+    ...singles(),
+    ...Array.from({ length: 20 }, (_, i) => ev(`crit-${i}`, i * 15 * MINUTE + 5_000, "Critical")),
+    ...Array.from({ length: 8 }, (_, i) => cloud(`op-${i}`, 3 * HOUR + i * MINUTE, "Low", `Op ${word(i)}`)),
+    ...Array.from({ length: 6 }, (_, i) =>
+      ev(`late-${i}`, (6 + i) * HOUR, "High", { asset: HOSTS[i % 3], type: "logon-event" }),
+    ),
+    ...Array.from({ length: 5 }, (_, i) => ev(`quiet-${i}`, 5 * HOUR + i * MINUTE, "Low")),
+  ];
+  const commands = rows.filter((e) => e.id.startsWith("quiet")).map((event) => ({ event, shadowedBy: [] }));
+  const run = (cap: number, kinds?: KindSeats, pool: ForensicEvent[] = rows) =>
+    selectSynthesisEventsAnnotated(pool, cap, undefined, commands, {
+      busyPeriod: findBusyPeriod(pool),
+      spread: spreadOf(pool),
+      kinds,
+    });
+
+  it.each([1_000, 600, 200])("protected seats and hour lines are unchanged at %i rows", (cap) => {
+    const before = run(cap);
+    const after = run(cap, kindSeats());
+    expect(after.events).toHaveLength(before.events.length);
+    expect(after.counts.kind).toBeGreaterThan(0);
+    for (const cls of ["earliest", "command", "operation", "signin"] as const) {
+      const of = (s: typeof before) => ids(s.events.filter((e) => s.classOf.get(e.id) === cls));
+      expect(of(after)).toEqual(of(before));
+    }
+    const critical = (s: typeof before) => ids(s.events.filter((e) => e.severity === "Critical"));
+    expect(critical(after)).toEqual(critical(before));
+    const hours = (s: typeof before) =>
+      new Set(
+        s.events
+          .filter((e) => e.severity === "High" || e.severity === "Critical")
+          .map((e) => `${Math.floor(Date.parse(e.timestamp) / HOUR)}|${e.asset ?? ""}`),
+      );
+    for (const h of hours(before)) expect(hours(after)).toContain(h);
+  });
+
+  it("keeps the earliest rows above Info (#4052), also when they are the most repeated", () => {
+    const probe = (id: string, ms: number) =>
+      ev(id, ms, "Medium", { type: "web-request", mitreTechniques: ["T1190"] });
+    // 30 Info rows take the "earliest" seats, so the first Medium rows are seated by the fills.
+    const pool = [
+      ...Array.from({ length: 30 }, (_, i) => ev(`older-${i}`, i * 100 - HOUR, "Info")),
+      ...Array.from({ length: 3000 }, (_, i) => probe(`first-${i}`, i * 10_000)),
+      ...Array.from({ length: 30 }, (_, i) =>
+        ev(`lone-${i}`, 20_000_005 + i, "Medium", { type: `lone-${word(i)}` }),
+      ),
+      ...Array.from({ length: 2000 }, (_, i) => probe(`tail-${i}`, (3000 + i) * 20_000)),
+    ];
+    const window = findBusyPeriod(flood())!;
+    const rarityOf = (e: ForensicEvent): number =>
+      /^first-\d$/.test(e.id) ? 0.001 : /^(first|lone)/.test(e.id) ? 0.01 : 1;
+    const options = { priorityWindow: { window } };
+    const before = selectSynthesisEventsAnnotated(pool, 200, rarityOf, [], options);
+    const after = selectSynthesisEventsAnnotated(pool, 200, rarityOf, [], {
+      ...options,
+      kinds: kindSeats(),
+    });
+    const early = Array.from({ length: 10 }, (_, i) => `first-${i}`);
+    expect(ids(before.events)).toEqual(expect.arrayContaining(early));
+    expect(after.counts.kind).toBeGreaterThan(0);
+    expect(ids(after.events)).toEqual(expect.arrayContaining(early));
+  });
+
+  it("never gives up the last row that shows a unit", () => {
+    const { unitsOf } = kindReader();
+    const units = (events: ForensicEvent[]) =>
+      new Set(events.filter((e) => e.severity !== "Low").flatMap((e) => unitsOf(e)));
+    const before = run(200);
+    const after = run(200, kindSeats());
+    for (const u of units(before.events)) expect(units(after.events)).toContain(u);
+  });
+
+  it("changes nothing when no evidence is missing", () => {
+    const pool = flood();
+    const without = selectSynthesisEventsAnnotated(pool, 600, undefined, [], {});
+    const withKinds = selectSynthesisEventsAnnotated(pool, 600, undefined, [], { kinds: kindSeats() });
+    expect(ids(withKinds.events)).toEqual(ids(without.events));
+    expect(withKinds.counts).toEqual(without.counts);
+  });
+
+  it("does not depend on the order of the input", () => {
+    const a = run(400, kindSeats());
+    const b = run(400, kindSeats(), [...rows].reverse());
+    expect(ids(b.events).sort()).toEqual(ids(a.events).sort());
+    expect(b.counts).toEqual(a.counts);
+  });
+});

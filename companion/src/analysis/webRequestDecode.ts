@@ -26,6 +26,7 @@
 // Pure + table-driven + unit-tested. No AI.
 
 import { createHash } from "node:crypto";
+import { OPEN_VALUE, openQuotes, shownMatch, type ShownSlot, type Span } from "./webShownMatch.js";
 import { cutStart } from "./cutMasked.js";
 
 /** The per-field inspection bound: a field at or under it is decoded and scanned IN FULL. */
@@ -52,6 +53,9 @@ export interface AttackMatch {
   match: string;
   /** Bounded, control-escaped display form. */
   excerpt: string;
+  /** The whole match, control-escaped, and where its matched parts stand: for a narrower cut (#4295). */
+  text: string;
+  hits: readonly Span[];
 }
 
 export interface WebAttackSignal {
@@ -391,27 +395,41 @@ function commandStart(scope: string, m: RegExpExecArray, isUrl: boolean): number
 }
 
 /** The command chain a query or a User-Agent carries, or null. */
-function commandMatch(scope: string, isUrl: boolean): string | null {
+function commandMatch(scope: string, isUrl: boolean): Found | null {
   const named = isUrl ? execParamCommand(scope) : null;
-  if (named) return named;
+  if (named) return { match: named, hits: [] }; // it starts with the command: no part to keep apart
   for (const rule of VALUE_RULES) {
     const m = rule.re.exec(scope);
-    if (m) return wholeCommand(scope, commandStart(scope, m, isUrl));
+    if (!m) continue;
+    const from = commandStart(scope, m, isUrl);
+    const start = from + scope.slice(from).search(/\S|$/); // as wholeCommand reads it
+    const hit: Span = [Math.max(0, m.index - start), m.index + m[0].length - start];
+    return { match: wholeCommand(scope, from), hits: [hit] };
   }
   return null;
 }
 
+/** A match and, in it, the parts that the rules matched. */
+interface Found {
+  match: string;
+  hits: Span[];
+}
+
 /** Matches in one text as one, in the order they stand. They can overlap, or one can hold another. */
-function joined(text: string, parts: readonly RegExpExecArray[]): string {
+function joined(text: string, parts: readonly RegExpExecArray[]): Found {
   let out = "";
   let end = -1;
+  const at = new Map<RegExpExecArray, number>();
   for (const part of [...parts].sort((a, b) => a.index - b.index)) {
     const partEnd = part.index + part[0].length;
     if (end >= 0 && part.index > end) out += "…";
+    at.set(part, end > part.index ? out.length - (end - part.index) : out.length);
     out += text.slice(Math.max(end, part.index), partEnd);
     end = Math.max(end, partEnd);
   }
-  return out;
+  // In the order the rules were given: the rule that fired first is kept first.
+  const hits = parts.map((p): Span => [at.get(p) ?? 0, (at.get(p) ?? 0) + p[0].length]);
+  return { match: out, hits };
 }
 
 /** The match of each stacked-statement rule in a text, without the rule that already matched. */
@@ -422,21 +440,10 @@ function statementMatches(sql: string, matched: AttackRule): RegExpExecArray[] {
   });
 }
 
-/** The quotes a command leaves open, in the order that closes them. */
-function openQuotes(command: string): string {
-  return ["'", '"']
-    .filter((q) => command.split(q).length % 2 === 0)
-    .sort((a, b) => command.lastIndexOf(b) - command.lastIndexOf(a))
-    .join("");
-}
-
-// A shown match that ends in `password=` or `password:` makes masking for the AI read the row's own text
-// behind it as the password, and hide the method and the page (#4247).
-const OPEN_VALUE = /[=:][=:\s]*$/;
-
 /**
- * The shown start of a command. It is cut so that no part of an encoded block or a password is left where
- * masking for the AI cannot know it, and each quote it leaves open is closed behind a `…` (see excerptOf).
+ * The shown text of a command that fits (a longer one: shownMatch). No part of an encoded block or a
+ * password is left where masking for the AI cannot know it, and each quote it leaves open is closed
+ * behind a `…` (see excerptOf).
  */
 function commandExcerpt(command: string): string {
   const text = escapeControlChars(command);
@@ -481,31 +488,47 @@ export function webAttackSignal(text: string, isUrl = true): WebAttackSignal | n
   if (!text) return null;
   const matches: AttackMatch[] = [];
   const seen = new Set<string>();
-  const push = (family: string, raw: string, statement = false): void => {
+  // `keep` bounds the identity form; a command is not cut. `excerpt` is masked text, which is slow to
+  // build, so it is built only for a match that fits.
+  const push = (
+    family: string,
+    raw: string,
+    excerpt: () => string,
+    hits: readonly Span[],
+    keep = MATCH_MAX,
+  ): void => {
     seen.add(family);
-    const match = raw.slice(0, MATCH_MAX);
-    matches.push({ family, match, excerpt: excerptOf(match, statement) });
+    // A match too long to show keeps its start, what the rules matched and its end (#4295).
+    const shown = escapeControlChars(raw);
+    const offset = (at: number): number => escapeControlChars(raw.slice(0, at)).length;
+    const found = hits.map(([a, b]): Span => [offset(a), offset(b)]);
+    const cut = shown.length > EXCERPT_MAX ? shownMatch(shown, found, EXCERPT_MAX) : excerpt();
+    matches.push({ family, match: raw.slice(0, keep), excerpt: cut, text: shown, hits: found });
   };
   const traversal = traversalMatch(text);
-  if (traversal) push("traversal", traversal);
+  if (traversal) {
+    const target = SENSITIVE_TARGETS.find((t) => traversal.toLowerCase().endsWith(t)) ?? "";
+    push("traversal", traversal, () => excerptOf(traversal, false), [
+      [0, 3],
+      [traversal.length - target.length, traversal.length],
+    ]);
+  }
   const sql = stripBlockComments(text);
   for (const rule of TEXT_RULES) {
     if (seen.has(rule.family)) continue;
     const m = rule.re.exec(rule.family === "sqli" ? sql : text);
     if (!m) continue;
     const statements = rule.family === "sqli" ? statementMatches(sql, rule) : [];
-    push(
-      rule.family,
-      joined(rule.family === "sqli" ? sql : text, [m, ...statements]),
-      rule.statement || statements.length > 0,
-    );
+    const { match, hits } = joined(rule.family === "sqli" ? sql : text, [m, ...statements]);
+    const quoted = rule.statement === true || statements.length > 0;
+    push(rule.family, match, () => excerptOf(match.slice(0, MATCH_MAX), quoted), hits);
   }
   // The command rules run over the QUERY of a URL (the path's `;` is matrix syntax) as one string —
   // not per `&`-split value, because `&&` is itself a separator — and over the whole User-Agent.
   const q = text.indexOf("?");
   const scope = isUrl ? (q < 0 ? "" : text.slice(q + 1)) : text;
   const command = commandMatch(scope, isUrl);
-  if (command) matches.push({ family: "cmd", match: command, excerpt: commandExcerpt(command) });
+  if (command) push("cmd", command.match, () => commandExcerpt(command.match), command.hits, Infinity);
   if (!matches.length) return null;
   matches.sort((a, b) => (a.family < b.family ? -1 : a.family > b.family ? 1 : 0));
   return { families: matches.map((x) => x.family), matches };
@@ -530,6 +553,8 @@ export interface RequestInspection {
   labels: string[];
   /** Display slots, one per firing field: `";cat /etc/passwd"` or `ua:"${jndi:ldap://x"`. */
   slots: string[];
+  /** The same slots in parts, for a row with less room (fitShownSlots). */
+  shown: ShownSlot[];
   /** 16 hex of a digest over every full match with its field and family — the identity of the evidence. */
   digest: string;
 }
@@ -554,6 +579,7 @@ export function inspectRequestFields(raw: RequestFields): {
   const families: string[] = [];
   const labels: string[] = [];
   const slots: string[] = [];
+  const shown: ShownSlot[] = [];
   const identity: string[] = [];
   let decodedTarget = raw.target;
   let decodedReferer = raw.referer;
@@ -583,6 +609,7 @@ export function inspectRequestFields(raw: RequestFields): {
     }
     const label = field === "target" ? "" : `${field}:`;
     slots.push(`${label}"${signal.matches.map((m) => m.excerpt).join(" ")}"`);
+    shown.push({ label, matches: signal.matches });
   }
   if (!families.length) return { inspection: null, fields, decodedTarget, decodedReferer };
   const order = families
@@ -590,7 +617,7 @@ export function inspectRequestFields(raw: RequestFields): {
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   const digest = createHash("sha256").update(identity.join(" ")).digest("hex").slice(0, DIGEST_HEX);
   return {
-    inspection: { families: order.map((x) => x[0]), labels: order.map((x) => x[1]), slots, digest },
+    inspection: { families: order.map((x) => x[0]), labels: order.map((x) => x[1]), slots, shown, digest },
     fields,
     decodedTarget,
     decodedReferer,

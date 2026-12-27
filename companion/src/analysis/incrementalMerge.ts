@@ -109,7 +109,8 @@ import {
 // 16: two typed process starts with different process IDs are never one row (#4269).
 // 17: file-transfer rows with request IDs are LOAD rows (#4172), so a stored one is held when the other
 //    log arrives.
-export const MERGE_INDEX_VERSION = 17;
+// 18: the matched text of an access log row is no path or hash of the row (#4302), so its keys changed.
+export const MERGE_INDEX_VERSION = 18;
 
 export type IncrementalResult =
   { ok: true; state: InvestigationState; read: number; written: number } | { ok: false; reason: string };

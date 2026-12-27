@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Single rows in the AI prompt** — a Medium or High row that shows something no other sent row shows gets a line in the synthesis prompt (closes #4294)
+- **Matched part of a long web request** — a shortened match keeps its start, the part that each attack label matched and its end (closes #4295)
+- **Record pointers of combined gateway rows** — a gateway row keeps every record pointer of the web server rows it takes in (closes #4296)
+- **Computer of a combined gateway row** — the row names the same computer in any import order (closes #4300)
+- **Records of two web servers in one row** — records on the same line of two servers' logs stay two records (closes #4298)
+- **Web attack row and file event stay apart** — a file path that an attacker wrote in a request no longer combines the web row with a file event (closes #4302)
 - **Hours with High rows in the AI prompt** — every hour that holds High rows gets a line in the synthesis prompt (closes #4148)
 - **Folded rows say what they hold** — a folded row says how many records it holds and until when, and cluster callers stay apart (closes #4149)
 - **Shortened rows keep the result** — a shortened row still says whether the action failed (closes #4150)

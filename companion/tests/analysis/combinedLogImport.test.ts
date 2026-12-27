@@ -759,10 +759,11 @@ describe("parseCombinedLog — what one line establishes", () => {
       "GET /a(1) -> 200 (83b) (ua curl/8)",
     );
     expect(afterImport(b.events)).toHaveLength(2);
-    // two attack payloads whose excerpts and shown targets are clipped alike are two rows after import
-    const cols = Array.from({ length: 50 }, (_, i) => `c${i}`).join(",");
-    const attack = (tail: string) =>
-      `10.30.20.11 - - [14/May/2024:19:00:00 +0000] "GET /p?id=1%27%20union%20select%20${cols}${tail}%20--%20 HTTP/1.1" 200 83 "-" "curl/8"`;
+    // two attack payloads whose excerpts and shown targets are clipped alike are two rows after import.
+    // They differ in the middle of the list: the shown match keeps its start and its end (#4295).
+    const cols = Array.from({ length: 50 }, (_, i) => `c${i}`);
+    const attack = (mark: string) =>
+      `10.30.20.11 - - [14/May/2024:19:00:00 +0000] "GET /p?id=1%27%20union%20select%20${cols.slice(0, 46)}${mark},${cols.slice(46)}%20--%20 HTTP/1.1" 200 83 "-" "curl/8"`;
     const at = parseCombinedLog([attack("1"), attack("2")].join("\n"));
     expect(at.events).toHaveLength(2);
     expect(at.events[0].description.replace(/ #[\w-]+$/, "")).toBe(
