@@ -94,8 +94,9 @@ function touchesTemplate(request: unknown, template: string): boolean {
   if (!Array.isArray(request)) return isObject(request) && getPath(request, template) !== undefined;
   const at = `/${template.replaceAll(".", "/")}`;
   return request.some((op) => {
-    const path = isObject(op) && str(getCI(op, "op")) !== "test" ? str(getCI(op, "path")) : "";
-    return path === at || path.startsWith(`${at}/`) || (path !== "" && at.startsWith(`${path}/`));
+    const path = isObject(op) && str(getCI(op, "op")) !== "test" ? getCI(op, "path") : undefined;
+    // An empty path is the whole object, so it is above the template like `/spec` is.
+    return typeof path === "string" && (`${path}/`.startsWith(`${at}/`) || at.startsWith(`${path}/`));
   });
 }
 

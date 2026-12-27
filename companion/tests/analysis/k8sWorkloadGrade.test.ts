@@ -245,6 +245,15 @@ describe("Kubernetes audit log: a JSON Patch list", () => {
     expect(severity(ops)).toBe("High");
   });
 
+  it("reads the replacement of the whole object, with and without the result", () => {
+    const root = (op: string) => [{ op, path: "", value: workload(HOST) }];
+    expect(severity(root("replace"))).toBe("High");
+    expect(severity(root("replace"), workload(HOST))).toBe("High");
+    expect(severity(root("replace"), workload(PLAIN))).toBe("Info");
+    expect(severity(root("test"), workload(HOST))).toBe("Info");
+    expect(severity([{ op: "replace", value: 1 }], workload(HOST))).toBe("Info");
+  });
+
   it("does not grade a test, a removal, or a change elsewhere", () => {
     expect(severity([{ op: "test", path: "/spec/template/spec/hostNetwork", value: true }])).toBe("Info");
     expect(severity([{ op: "remove", path: "/spec/template/spec/hostNetwork" }])).toBe("Info");
