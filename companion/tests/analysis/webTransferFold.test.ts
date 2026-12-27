@@ -335,3 +335,43 @@ describe("the block outside the fold (#4172)", () => {
     }
   });
 });
+
+// protects=every record pointer of a folded row stays on the gateway row, whatever the fold order (#4296);
+// fails_when=the fold drops pointers past a count, or which ones it keeps depends on the order;
+// no_claim=the importer's own per-row cap, or two records with one source and locator counting once.
+describe("record pointers of folded rows (#4296)", () => {
+  const cited = (id: string, from: number): ForensicEvent => {
+    const e = iis(id, range(from, 6));
+    const rawRecords = Array.from({ length: 40 }, (_, i) => ({
+      source: "iis-w3c-log",
+      locator: `line:${id}-${i}`,
+    }));
+    return { ...e, canonical: { ...e.canonical!, evidence: { ...e.canonical!.evidence, rawRecords } } };
+  };
+  const a = (): ForensicEvent => cited("s1", 1);
+  const b = (): ForensicEvent => cited("s2", 7);
+  const g = (): ForensicEvent => gw("g1", range(1, 12));
+  const pointers = (events: ForensicEvent[]): string[] =>
+    events[0].canonical!.evidence.rawRecords.map((p) => `${p.source}|${p.locator}`).sort();
+  const inSteps = (first: ForensicEvent, then: ForensicEvent): ForensicEvent[] =>
+    foldWebTransfers([...foldWebTransfers([g(), first]).events, then]).events;
+
+  it("keeps all of them from several rows folded at once", () => {
+    const { events } = foldWebTransfers([g(), a(), b()]);
+    expect(events).toHaveLength(1);
+    expect(pointers(events)).toHaveLength(81);
+  });
+
+  it("keeps the same set whichever row folds first", () => {
+    const [ab, ba] = [inSteps(a(), b()), inSteps(b(), a())];
+    expect(pointers(ab)).toHaveLength(81);
+    expect(pointers(ba)).toEqual(pointers(ab));
+  });
+
+  it("adds nothing when a folded row arrives again", () => {
+    const once = inSteps(a(), b());
+    const again = foldWebTransfers([...once, { ...b(), id: "s2-again" }]);
+    expect(again.absorbedInto.get("s2-again")).toBe("g1");
+    expect(again.events).toEqual(once);
+  });
+});

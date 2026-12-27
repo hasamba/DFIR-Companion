@@ -31,8 +31,6 @@ export const WEB_LOG_MARKER = "[also in the web server log:";
 export const GATEWAY_LOG_MARKER = "[also in the gateway log:";
 const WEB_LOG_NOTE = /\s*\[also in the web server log: [^\]]*\]/g;
 const GATEWAY_LOG_NOTE = /\s*\[also in the gateway log: [^\]]*\]/g;
-/** Record pointers of folded rows one gateway row takes, beside its own. */
-const FOLDED_RECORDS_MAX = 50;
 const COMPUTERS_NAMED = 3;
 const COMPUTER_SHOWN_MAX = 60;
 
@@ -118,12 +116,9 @@ function absorb(row: ForensicEvent, taken: readonly ForensicEvent[]): ForensicEv
   const own = row.canonical!.evidence.rawRecords;
   const at = (p: { source: string; locator: string }): string => JSON.stringify([p.source, p.locator]);
   const held = new Set(own.map(at));
-  const isOwn = (p: (typeof own)[number]): boolean => p.source === own[0].source;
-  const room = FOLDED_RECORDS_MAX - own.filter((p) => !isOwn(p)).length;
   const more = taken
     .flatMap((e) => e.canonical!.evidence.rawRecords)
-    .filter((p) => !held.has(at(p)) && !!held.add(at(p)))
-    .slice(0, Math.max(0, room));
+    .filter((p) => !held.has(at(p)) && !!held.add(at(p)));
   return {
     ...row,
     ...unionMarks(row, taken),
