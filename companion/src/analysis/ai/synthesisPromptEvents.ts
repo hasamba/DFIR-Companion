@@ -40,6 +40,7 @@ import {
 import { findBusyPeriod, findPriorityWindow, inBusyPeriod, type BusyPeriod } from "../synthBusyPeriod.js";
 import { hourSpread } from "../synthHourSpread.js";
 import { signInPairKeys } from "../synthSignInSeats.js";
+import { kindReader } from "../synthSeatKinds.js";
 import {
   commandSeatCap,
   findingSessionRowIds,
@@ -179,6 +180,12 @@ export function createTimelineSelection(
     hostOf: (raw) => (aliasIndex ? resolveHost(aliasIndex, raw) : raw.trim()).toLowerCase(),
     seatedAs: (id) => completions.get(id)?.id,
   });
+  // #4294: rule, technique and type units, read once per row across the re-selections.
+  const kinds = {
+    ...kindReader(),
+    membersOf: (id: string) => grouping.memberIdsByRepresentative.get(id)?.length ?? 1,
+    completions,
+  };
   const choose = (count: number) => {
     const pins = pinned.slice(0, count);
     const accounts = accountSeats.slice(0, accountSeatCap(count));
@@ -199,6 +206,7 @@ export function createTimelineSelection(
         busyPeriod, // #3708: measured once per run, not per re-selection
         spread: { ...spread, shown: pins }, // #4148: an hour a pinned row shows needs no other line
         priorityWindow: periodSeats, // #4041
+        kinds: { ...kinds, shown: pins }, // #4294: a pinned row already shows its units
         shownSignIns: signInPairKeys(pins), // #3733: a pinned sign-in already shows its pair
       },
     );

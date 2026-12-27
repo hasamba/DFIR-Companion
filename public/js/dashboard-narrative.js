@@ -249,6 +249,7 @@
         operation: "cloud operations",
         burst: "busiest-period Medium",
         signin: "sign-ins outside busiest period",
+        kind: "not otherwise shown",
         anchor_context: "context",
         corroborated: "corroborated",
         technique: "technique",

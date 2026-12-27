@@ -209,10 +209,12 @@ describe("synthesize — scope selection", () => {
     await pipeline.synthesize("c1");
 
     const meta = await synthMetaStore.load("c1");
-    // The share at a cap of 20 is two seats (max(1, floor(20 × 12%))): two operations are seated,
-    // eight are disclosed. The Info-only operation never had a candidate row, so it is not counted.
+    // The share at a cap of 20 is two seats (max(1, floor(20 × 12%))). Four more Medium operations show
+    // evidence no other row does and get the 20% ceiling's seats (#4294): four are disclosed. The
+    // Info-only operation never had a candidate row, so it is not counted.
     expect(meta.selectionCounts?.operation).toBe(2);
-    expect(meta.coverage!.omittedCloudOperations).toBe(8);
+    expect(meta.selectionCounts?.kind).toBe(4);
+    expect(meta.coverage!.omittedCloudOperations).toBe(4);
   });
 
   it("keeps Info events in the case even though they never reach the prompt", async () => {

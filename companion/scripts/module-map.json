@@ -1365,6 +1365,7 @@
     "synthGroup.ts": "analysis/ai",
     "synthGroupMembers.ts": "analysis/ai",
     "synthMeta.ts": "analysis/ai",
+    "synthSeatKinds.ts": "analysis/ai",
     "synthSelect.ts": "analysis/ai",
     "synthSelectOperation.ts": "analysis/ai",
     "synthBusyPeriod.ts": "analysis/ai",

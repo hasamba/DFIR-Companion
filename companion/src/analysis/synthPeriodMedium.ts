@@ -46,7 +46,7 @@ const EVICTION_ORDER: readonly SelectionClass[] = [
 ];
 
 /** The guarantees a row is evidence of: its cloud operation, outcome and sign-in pair. */
-function evidenceKeys(e: ForensicEvent): string[] {
+export function evidenceKeys(e: ForensicEvent): string[] {
   return [
     ...[...operationKeys([e])].map((k) => `op|${k}`),
     ...[...operationOutcomeKeys([e])].map((k) => `outcome|${k}`),
@@ -55,13 +55,13 @@ function evidenceKeys(e: ForensicEvent): string[] {
 }
 
 /** What the caller's pinned rows already show, in the selector's option names. */
-interface PinnedEvidence {
+export interface PinnedEvidence {
   shownOperations?: ReadonlySet<string>;
   shownOutcomes?: ReadonlySet<string>;
   shownSignIns?: ReadonlySet<string>;
 }
 
-function pinnedKeys(p: PinnedEvidence): Set<string> {
+export function pinnedKeys(p: PinnedEvidence): Set<string> {
   return new Set([
     ...[...(p.shownOperations ?? [])].map((k) => `op|${k}`),
     ...[...(p.shownOutcomes ?? [])].map((k) => `outcome|${k}`),
@@ -73,7 +73,7 @@ function pinnedKeys(p: PinnedEvidence): Set<string> {
  * The allowance of the earliest rows above Info (#4052), counted in shown rows: `held` are the seats
  * that may not be given up (one per row), `unseated` the rows that have none yet.
  */
-function earliestAllowance(
+export function earliestAllowance(
   events: readonly ForensicEvent[],
   classOf: ReadonlyMap<string, SelectionClass>,
   shownAs: (e: ForensicEvent) => string,
