@@ -40,6 +40,7 @@ import {
   show,
 } from "./gcpIdentity.js";
 import { decodeGcpAction } from "./gcpIamRecord.js";
+import { readGkeCall } from "./gcpK8s.js";
 import { matchGcpRule } from "./gcpSeverityRules.js";
 import { getCI, isObject, normalizeTime, str, worst, type MappedEvent } from "./siemImport.js";
 
@@ -341,7 +342,8 @@ export function gcpServiceAccountJoins(
         const statusCode = Number(field(d.pp, "status", "code")) || 0;
         const denied = statusCode !== 0;
         const ruleSeverity = matchGcpRule(d.method)?.severity ?? "Low";
-        const severity = denied ? worst(ruleSeverity, "Medium") : ruleSeverity;
+        const gke = readGkeCall(d.rec, d.pp, d.method, d.service); // #4304
+        const severity = gke?.severity ?? (denied ? worst(ruleSeverity, "Medium") : ruleSeverity);
         agg.callsAsPrincipal.push({
           time: d.time,
           locator: d.locator,

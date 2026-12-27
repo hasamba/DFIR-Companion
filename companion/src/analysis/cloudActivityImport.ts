@@ -24,6 +24,7 @@ import {
   REFUSED_LISTING_STATUS,
 } from "./azureStorageKeyListing.js";
 import { gcpRows } from "./gcpRow.js";
+import { isRefusedGkeCall, readGkeCall, REFUSED_GKE_VETO } from "./gcpK8s.js";
 import { gcpCaller, show as neutral } from "./gcpIdentity.js";
 import { matchGcpRule } from "./gcpSeverityRules.js";
 import { gcpServiceAccountJoins, GCP_SA_JOIN_MAX } from "./gcpServiceAccountJoin.js";
@@ -212,9 +213,10 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
       ? { severity: "High", mitre: ["T1530"] }
       : { severity: "High", mitre: ["T1098.003"] };
   }
-  let severity: Severity = def?.severity ?? "Low";
-  const mitre = [...(def?.mitre ?? [])];
-  if (statusCode !== 0) severity = worst(severity, "Medium");
+  const gke = readGkeCall(rec, pp, method, service); // #4304: the Kubernetes rules, not this table
+  let severity: Severity = gke?.severity ?? def?.severity ?? "Low";
+  const mitre = gke?.mitre ?? def?.mitre ?? [];
+  if (statusCode !== 0 && !gke) severity = worst(severity, "Medium");
   if (ip) addIoc(sink, "ip", ip);
 
   const shortSvc = service.replace(/\.googleapis\.com$/i, "");
@@ -246,10 +248,11 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
     resource,
     statusCode,
     head,
-    statusBracket,
+    statusBracket: gke?.statusBracket ?? statusBracket,
+    gke,
     severity,
     mitre,
-    baseKey: `gcp|${method}|${caller.key}|${ip}|${statusCode}${isObjectRead(method) && shortRes ? `|${shortRes}` : ""}`,
+    baseKey: `gcp|${method}|${caller.key}|${ip}|${statusCode}${isObjectRead(method) && shortRes ? `|${shortRes}` : ""}${gke?.keySegment ?? ""}`,
     locator,
   });
 }
@@ -571,7 +574,8 @@ function gradeRows(
     opts.debug?.observed("sigma_incomplete", n),
   );
   if (matches.length) onMatch();
-  return applySigmaToRecordRows(rows, matches, snapshot);
+  const refused = sourceId === GCP_AUDIT.id && isRefusedGkeCall(rec);
+  return applySigmaToRecordRows(rows, matches, snapshot, refused ? REFUSED_GKE_VETO : undefined);
 }
 
 // ───────────────────────────── classification ─────────────────────────────

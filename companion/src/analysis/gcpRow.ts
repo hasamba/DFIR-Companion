@@ -16,6 +16,7 @@ import {
   readProjects,
 } from "./gcpIdentity.js";
 import { decodeGcpAction, type GcpActionReading } from "./gcpIamRecord.js";
+import type { GkeCall } from "./gcpK8s.js";
 import { getCI, normalizeTime, str, type MappedEvent } from "./siemImport.js";
 
 type Row = Record<string, unknown>;
@@ -54,6 +55,8 @@ export interface GcpRowInput {
   mitre: string[];
   baseKey: string;
   locator: string;
+  /** A Kubernetes API call of a GKE cluster (#4304), already read and graded. */
+  gke?: GkeCall | null;
 }
 
 const clip = (s: string, max: number): string => (s.length <= max ? s : `${s.slice(0, max - 1)}…`);
@@ -65,7 +68,7 @@ export function gcpRows(input: GcpRowInput): MappedEvent[] {
   const delegation = readDelegation(pp);
   const projects = readProjects(rec, pp);
   const identity = identityWords(principal, delegation, projects);
-  const readings = decodeGcpAction(pp, rec, method, service);
+  const readings = input.gke ? [input.gke.reading ?? []].flat() : decodeGcpAction(pp, rec, method, service);
   const base: GcpBlock = { principal, delegation, projects, basis: BASIS };
   if (readings.length === 0) return [row(input, null, identity, base)];
   return readings.map((r) => row(input, r, identity, base));
@@ -166,7 +169,9 @@ function row(
           ? "logging-change"
           : reading.kind === "attachment"
             ? "workload-attachment"
-            : "service-account-key"
+            : reading.kind === "kubernetes"
+              ? "api-call"
+              : "service-account-key"
     : "api-call";
   const actorEmail = base.principal.email ?? "";
   const actorKind =
