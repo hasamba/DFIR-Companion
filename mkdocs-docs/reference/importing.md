@@ -255,6 +255,9 @@ import adds only the records the case does not already have, and its import resu
   `with host access: hostPID, privileged container`. A change is read from the object it results in when the log
   holds it, so a new image on a workload that already had host access is High as well. A change outside the pod
   definition, such as labels, a schedule or the number of copies, is not. A log without request bodies cannot show host access.
+  A debug container added to a running pod (`kubectl debug`) is **High** when it has such access itself, shares a host
+  namespace of its pod or mounts its `hostPath` volume. The row is about the container this call adds, not about
+  earlier ones or the pod's other containers.
   Changes the cluster's own controllers and add-on manager make in a system namespace stay **Info**. This applies
   to Kubernetes audit logs and to GKE calls in Google Cloud audit logs. Rows imported before this change keep
   their old grade: import the file into a new case.

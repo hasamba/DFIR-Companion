@@ -1,11 +1,12 @@
-// Whether a Kubernetes API call puts pods with host access on the cluster: a pod created that way, or a
-// workload (DaemonSet, Deployment, CronJob…) whose pod template says so (#4308). Shared by every importer
+// Whether a Kubernetes API call puts pods with host access on the cluster: a pod created that way, a debug
+// container added to a running one, or a workload (DaemonSet, Deployment, CronJob…) whose pod template says so (#4308). Shared by every importer
 // that reads such calls. Pure.
 
 import { getCI, getPath, isObject, str } from "./siemImport.js";
 
 type Row = Record<string, unknown>;
 
+const HOST_NAMESPACES = ["hostPID", "hostNetwork", "hostIPC"];
 const STRONG_CAPABILITY = /^(sys_admin|all|net_admin|sys_ptrace)$/i;
 
 function truthy(v: unknown): boolean {
@@ -15,7 +16,7 @@ function truthy(v: unknown): boolean {
 /** What makes a pod spec able to reach the host: privileged, a host namespace, a hostPath, a strong capability. */
 function podSpecFacts(spec: unknown): string[] {
   if (!isObject(spec)) return [];
-  const facts = ["hostPID", "hostNetwork", "hostIPC"].filter((k) => truthy(getCI(spec, k)));
+  const facts = HOST_NAMESPACES.filter((k) => truthy(getCI(spec, k)));
   for (const g of ["containers", "initContainers", "ephemeralContainers"]) {
     const list = getCI(spec, g);
     for (const c of Array.isArray(list) ? list : []) {
@@ -73,9 +74,12 @@ function workloadOf(call: Pick<K8sWrite, "resource" | "group">): Workload | unde
   return known ? w : undefined;
 }
 
-/** The kind of object a call writes, as an analyst names it: `DaemonSet`, `pod`. */
-export const hostAccessKind = (call: Pick<K8sWrite, "resource" | "group">): string =>
-  workloadOf(call)?.kind ?? "pod";
+/** What a call that has host access did, as an analyst says it: `DaemonSet with host access created`. */
+export function hostAccessWords(call: Omit<K8sWrite, "request">): string {
+  if (isDebugCall(call)) return "debug container with host access added";
+  const done = call.verb.toLowerCase() === "create" ? "created" : "changed";
+  return `${workloadOf(call)?.kind ?? "pod"} with host access ${done}`;
+}
 
 /** One write of a JSON Patch as the partial object it makes: `/a/0/b` = v is `{a: [{b: v}]}`. */
 function patchFragment(op: unknown): unknown {
@@ -100,12 +104,51 @@ function touchesTemplate(request: unknown, template: string): boolean {
   });
 }
 
+// ───────────────────────────── debug containers ─────────────────────────────
+
+/** `kubectl debug` adds a container to a running pod by writing this subresource (#4311). */
+const isDebugCall = (call: Pick<K8sWrite, "resource" | "subresource">): boolean =>
+  call.resource.toLowerCase() === "pods" && call.subresource.toLowerCase() === "ephemeralcontainers";
+
+/** The objects of a list at a path; anything else in it is dropped. */
+function rowsAt(from: unknown, path: string): Row[] {
+  const list = isObject(from) ? getPath(from, path) : undefined;
+  return Array.isArray(list) ? list.filter(isObject) : [];
+}
+const nameOf = (row: Row): string => str(getCI(row, "name"));
+
+/**
+ * The host access of the debug containers this call adds. A pod keeps every debug container it ever had, and a
+ * write can repeat them: those the RESULT's status already lists are not this call's. The request's own status
+ * is the caller's word and is never used. An added container gets the pod's host namespaces and the volumes it
+ * mounts, never the privileges of the pod's other containers.
+ */
+function debugContainerFacts(call: K8sWrite): string[] {
+  const list = "spec.ephemeralContainers";
+  const earlier = new Set(rowsAt(call.response, "status.ephemeralContainerStatuses").map(nameOf));
+  const stored = new Map(rowsAt(call.response, list).map((c) => [nameOf(c), c]));
+  const added = statedParts(call.request)
+    .flatMap((part) => rowsAt(part, list))
+    .filter((c) => !earlier.has(nameOf(c)))
+    .map((c) => stored.get(nameOf(c)) ?? c);
+  if (!added.length) return [];
+  const pods = [call.response, call.request].filter(isObject);
+  const spec = pods.map((o) => getCI(o, "spec")).find(isObject) ?? {};
+  const mounted = new Set(added.flatMap((c) => rowsAt(c, "volumeMounts").map(nameOf)));
+  return podSpecFacts({
+    ...Object.fromEntries(HOST_NAMESPACES.map((k) => [k, getCI(spec, k)])),
+    ephemeralContainers: added,
+    volumes: rowsAt(spec, "volumes").filter((v) => mounted.has(nameOf(v))),
+  });
+}
+
 /**
  * What gives the pods of this call access to the host; [] when nothing does or the log does not say. A
  * workload is read from the object the call resulted in, since a patch states only what it changes.
  */
 export function hostAccessFacts(call: K8sWrite): string[] {
   const verb = call.verb.toLowerCase();
+  if (isDebugCall(call)) return /^(?:update|patch)$/.test(verb) ? debugContainerFacts(call) : [];
   if (call.resource.toLowerCase() === "pods")
     return /^(?:create|update)$/.test(verb) && isObject(call.request)
       ? podSpecFacts(getCI(call.request, "spec"))

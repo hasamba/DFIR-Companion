@@ -11,7 +11,7 @@ import { matchGcpRule } from "./gcpSeverityRules.js";
 import { ANON_USERS, classify, grantsClusterAdmin, isRefused, type K8sCall } from "./k8sGrade.js";
 import {
   hostAccessFacts,
-  hostAccessKind,
+  hostAccessWords,
   isRoutineWorkloadWrite,
   SYSTEM_NAMESPACE,
 } from "./k8sHostAccess.js";
@@ -132,8 +132,7 @@ function actionWords(t: Target, user: string, hostAccess: boolean): string {
   if (t.subresource === "exec" || t.subresource === "attach")
     return t.subresource === "exec" ? "command run in a container" : "attached to a running container";
   if (t.resource === "secrets") return SECRET_WORDS[t.verb] ?? "secret changed";
-  if (hostAccess)
-    return `${hostAccessKind(t)} with host access ${t.verb === "create" ? "created" : "changed"}`;
+  if (hostAccess) return hostAccessWords(t);
   if (RBAC.test(t.resource)) return t.resource.endsWith("bindings") ? "role binding changed" : "role changed";
   return ANON_USERS.has(user) ? "anonymous API request" : "";
 }
