@@ -441,8 +441,9 @@ function statementMatches(sql: string, matched: AttackRule): RegExpExecArray[] {
 }
 
 /**
- * The shown start of a command that fits (a longer one: shownMatch). It is cut so that no part of an encoded block or a password is left where
- * masking for the AI cannot know it, and each quote it leaves open is closed behind a `…` (see excerptOf).
+ * The shown text of a command that fits (a longer one: shownMatch). No part of an encoded block or a
+ * password is left where masking for the AI cannot know it, and each quote it leaves open is closed
+ * behind a `…` (see excerptOf).
  */
 function commandExcerpt(command: string): string {
   const text = escapeControlChars(command);
@@ -487,11 +488,12 @@ export function webAttackSignal(text: string, isUrl = true): WebAttackSignal | n
   if (!text) return null;
   const matches: AttackMatch[] = [];
   const seen = new Set<string>();
-  // `keep` bounds the identity form; a command is not cut.
+  // `keep` bounds the identity form; a command is not cut. `excerpt` is masked text, which is slow to
+  // build, so it is built only for a match that fits.
   const push = (
     family: string,
     raw: string,
-    excerpt: string,
+    excerpt: () => string,
     hits: readonly Span[],
     keep = MATCH_MAX,
   ): void => {
@@ -500,13 +502,13 @@ export function webAttackSignal(text: string, isUrl = true): WebAttackSignal | n
     const shown = escapeControlChars(raw);
     const offset = (at: number): number => escapeControlChars(raw.slice(0, at)).length;
     const found = hits.map(([a, b]): Span => [offset(a), offset(b)]);
-    const cut = shown.length > EXCERPT_MAX ? shownMatch(shown, found, EXCERPT_MAX) : excerpt;
+    const cut = shown.length > EXCERPT_MAX ? shownMatch(shown, found, EXCERPT_MAX) : excerpt();
     matches.push({ family, match: raw.slice(0, keep), excerpt: cut, text: shown, hits: found });
   };
   const traversal = traversalMatch(text);
   if (traversal) {
     const target = SENSITIVE_TARGETS.find((t) => traversal.toLowerCase().endsWith(t)) ?? "";
-    push("traversal", traversal, excerptOf(traversal, false), [
+    push("traversal", traversal, () => excerptOf(traversal, false), [
       [0, 3],
       [traversal.length - target.length, traversal.length],
     ]);
@@ -519,14 +521,14 @@ export function webAttackSignal(text: string, isUrl = true): WebAttackSignal | n
     const statements = rule.family === "sqli" ? statementMatches(sql, rule) : [];
     const { match, hits } = joined(rule.family === "sqli" ? sql : text, [m, ...statements]);
     const quoted = rule.statement === true || statements.length > 0;
-    push(rule.family, match, excerptOf(match.slice(0, MATCH_MAX), quoted), hits);
+    push(rule.family, match, () => excerptOf(match.slice(0, MATCH_MAX), quoted), hits);
   }
   // The command rules run over the QUERY of a URL (the path's `;` is matrix syntax) as one string —
   // not per `&`-split value, because `&&` is itself a separator — and over the whole User-Agent.
   const q = text.indexOf("?");
   const scope = isUrl ? (q < 0 ? "" : text.slice(q + 1)) : text;
   const command = commandMatch(scope, isUrl);
-  if (command) push("cmd", command.match, commandExcerpt(command.match), command.hits, Infinity);
+  if (command) push("cmd", command.match, () => commandExcerpt(command.match), command.hits, Infinity);
   if (!matches.length) return null;
   matches.sort((a, b) => (a.family < b.family ? -1 : a.family > b.family ? 1 : 0));
   return { families: matches.map((x) => x.family), matches };
