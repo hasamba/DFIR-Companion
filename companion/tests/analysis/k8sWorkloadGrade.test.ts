@@ -167,7 +167,7 @@ describe.each(IMPORTERS)("$name: a workload whose pods have host access", ({ rea
   });
 
   it("does not take a custom resource with the same name for a workload", () => {
-    expect(isHigh({ resource: "jobs", group: "batch.example.com", request: workload(HOST) })).toBe(false);
+    expect(isHigh({ resource: "jobs", group: "acme.example", request: workload(HOST) })).toBe(false);
   });
 
   const DEPLOYER = "system:serviceaccount:kube-system:deployment-controller";
