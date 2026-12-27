@@ -119,14 +119,13 @@ const nameOf = (row: Row): string => str(getCI(row, "name"));
 
 /**
  * The host access of the debug containers this call adds. A pod keeps every debug container it ever had, and a
- * write can repeat them: those already in the pod's status are not this call's. An added one gets the pod's host
- * namespaces and the volumes it mounts, never the privileges of the pod's other containers.
+ * write can repeat them: those the RESULT's status already lists are not this call's. The request's own status
+ * is the caller's word and is never used. An added container gets the pod's host namespaces and the volumes it
+ * mounts, never the privileges of the pod's other containers.
  */
 function debugContainerFacts(call: K8sWrite): string[] {
   const list = "spec.ephemeralContainers";
-  const earlier = new Set(
-    [call.response, call.request].flatMap((o) => rowsAt(o, "status.ephemeralContainerStatuses").map(nameOf)),
-  );
+  const earlier = new Set(rowsAt(call.response, "status.ephemeralContainerStatuses").map(nameOf));
   const stored = new Map(rowsAt(call.response, list).map((c) => [nameOf(c), c]));
   const added = statedParts(call.request)
     .flatMap((part) => rowsAt(part, list))

@@ -105,10 +105,18 @@ describe.each(IMPORTERS)("$name: a debug container", ({ read }) => {
     const response = pod({ containers: [{ name: "app", ...PRIVILEGED }], ephemeralContainers: both }, "one");
     expect(isHigh({ request: adds(debug("two")), response })).toBe(false);
     expect(isHigh({ request: adds(...both), response })).toBe(false);
-    expect(isHigh({ verb: "update", request: response })).toBe(false);
+    expect(isHigh({ verb: "update", request: response, response })).toBe(false);
     expect(
       isHigh({ request: adds(debug("one", PRIVILEGED), debug("two", PRIVILEGED)), response: pod({}, "one") }),
     ).toBe(true);
+  });
+
+  it("cannot be passed off as an earlier one by the caller's own request", () => {
+    const request = pod({ ephemeralContainers: [debug("one", PRIVILEGED)] }, "one");
+    expect(isHigh({ verb: "update", request })).toBe(true);
+    expect(isHigh({ request, response: pod({ ephemeralContainers: [debug("one", PRIVILEGED)] }) })).toBe(
+      true,
+    );
   });
 
   it("is read as the cluster stored it", () => {
