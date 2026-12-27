@@ -135,6 +135,17 @@ function render(text: string, pieces: readonly Span[]): string {
 
 /** The pieces of `text` that fit in `width`, by priority. */
 function choose(text: string, hits: readonly Span[], width: number): Span[] {
+  const pieces = choosePieces(text, hits, width, HIT_MAX);
+  // One matched part can give some of its room to a long last word, such as the file a command read.
+  if (hits.length !== 1 || pieces.at(-1)?.[1] === text.length) return pieces;
+  for (const hitMax of [HIT_MAX / 2, HIT_MAX / 3]) {
+    const shorter = choosePieces(text, hits, width, hitMax);
+    if (shorter.at(-1)?.[1] === text.length) return shorter;
+  }
+  return pieces;
+}
+
+function choosePieces(text: string, hits: readonly Span[], width: number, hitMax: number): Span[] {
   let pieces: Span[] = [];
   const add = (span: Span): boolean => {
     if (span[1] <= span[0]) return false;
@@ -144,13 +155,14 @@ function choose(text: string, hits: readonly Span[], width: number): Span[] {
     return true;
   };
   for (const hit of hits.filter(([a, b]) => b > a)) {
-    for (let max = HIT_MAX; max >= 4 && !add(hitPiece(text, hit, max)); max -= 4);
+    for (let max = hitMax; max >= 4 && !add(hitPiece(text, hit, max)); max -= 4);
   }
   const head = seek(text, Math.min(HEAD_MIN, text.length), Math.min(width, text.length));
   if (head > 0) add([0, head]);
   const at = Math.max(0, text.length - TAIL_SHOWN);
   const right = seek(text, at, text.length - 1);
-  const tail = right >= 0 ? right : seek(text, at, Math.max(0, at - END_REACH));
+  // A long last word, such as the name of the file that was read, is kept whole when the width has room.
+  const tail = right >= 0 ? right : seek(text, at, Math.max(0, text.length - width));
   if (tail >= 0) add([tail, text.length]);
   // What is left goes to the start.
   for (let k = Math.min(width, text.length); k > 0; k--) if (boundary(text, k) && add([0, k])) break;

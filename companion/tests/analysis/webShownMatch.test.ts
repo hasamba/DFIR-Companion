@@ -113,6 +113,21 @@ describe("the shown match of a long request keeps what fired (#4295)", () => {
     expect(shown.length).toBeLessThanOrEqual(60);
   });
 
+  it("keeps a long last file name whole when it fits", () => {
+    const evtx = "Microsoft-Windows-Diagnostics-Performance.evtx";
+    const windows = excerpt(`/x.aspx?cmd=type C:\\Windows\\System32\\winevt\\Logs\\${evtx}`, "cmd");
+    expect(windows).toMatch(/^type C:/);
+    expect(windows).toContain(evtx);
+    const dump = "customer-database-export-2026-05-14.sql.gz";
+    const linux = excerpt(`/x.aspx?a=1;cat /var/backups/site/${dump}`, "cmd");
+    expect(linux).toContain("cat /");
+    expect(linux).toContain(dump);
+    const chained = excerpt(`/x.aspx?a=1;type C:\\Windows\\System32\\winevt\\Logs\\${evtx}`, "cmd");
+    expect(chained).toMatch(/^;type C:/);
+    expect(chained).toContain(evtx);
+    for (const shown of [windows, linux, chained]) expect(shown.length).toBeLessThanOrEqual(60);
+  });
+
   it("never parts a domain from its account, or an account from its profile folder", () => {
     // The end of the command moves over the value one character at a time, so the tail cut meets each place.
     for (const value of ["CORP\\jdoe", "C:\\Users\\jdoe"]) {
