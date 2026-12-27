@@ -3,39 +3,11 @@
 // audit logs (gcpK8s.ts, #4304), so the same action never gets two grades. Result codes are HTTP codes.
 
 import type { Severity } from "./stateTypes.js";
-import { getCI, getPath, isObject, str } from "./siemImport.js";
+import { getCI, isObject, str } from "./siemImport.js";
 
-const STRONG_CAPABILITY = /^(sys_admin|all|net_admin|sys_ptrace)$/i;
 const RBAC_RESOURCES = new Set(["clusterroles", "clusterrolebindings", "roles", "rolebindings"]);
 export const ANON_USERS = new Set(["system:anonymous", "system:unauthenticated"]);
 const WRITE_VERBS = new Set(["create", "update", "patch", "delete", "deletecollection"]);
-
-function truthy(v: unknown): boolean {
-  return v === true || /^(true|1|yes)$/i.test(str(v).trim());
-}
-
-/** What makes a pod spec able to reach the host: privileged, a host namespace, a hostPath, a strong capability. */
-export function privilegeFacts(reqObj: unknown): string[] {
-  const spec = isObject(reqObj) ? getCI(reqObj, "spec") : undefined;
-  if (!isObject(spec)) return [];
-  const facts = ["hostPID", "hostNetwork", "hostIPC"].filter((k) => truthy(getCI(spec, k)));
-  for (const g of ["containers", "initContainers", "ephemeralContainers"]) {
-    const list = getCI(spec, g);
-    for (const c of Array.isArray(list) ? list : []) {
-      const sc = isObject(c) ? getCI(c, "securityContext") : undefined;
-      if (!isObject(sc)) continue;
-      if (truthy(getCI(sc, "privileged"))) facts.push("privileged container");
-      if (truthy(getCI(sc, "allowPrivilegeEscalation"))) facts.push("privilege escalation allowed");
-      const caps = getPath(sc, "capabilities.add");
-      for (const cap of Array.isArray(caps) ? caps : [])
-        if (STRONG_CAPABILITY.test(str(cap))) facts.push(`capability ${str(cap).toUpperCase()}`);
-    }
-  }
-  const volumes = getCI(spec, "volumes");
-  if (Array.isArray(volumes) && volumes.some((v) => isObject(v) && getCI(v, "hostPath") != null))
-    facts.push("hostPath volume");
-  return [...new Set(facts)];
-}
 
 // 101 is how an exec, attach or port-forward that worked answers (protocol upgrade); 0 is no recorded result.
 export const succeeded = (code: number): boolean => code === 0 || code === 101 || (code >= 200 && code < 300);
@@ -76,7 +48,8 @@ export interface K8sCall {
   resource: string;
   subresource: string;
   username: string;
-  reqObj: unknown;
+  /** What gives the pods of this call host access (hostAccessFacts); empty when nothing does. */
+  hostAccess: readonly string[];
   clusterAdminGrant: boolean;
 }
 
@@ -100,9 +73,7 @@ function classifyAction(call: K8sCall): K8sGrade {
       ? { severity: "Critical", mitre: ["T1098", "T1098.003"] }
       : { severity: "High", mitre: ["T1098.003"] };
   }
-  // Privileged-pod creation (privileged container / host namespace / hostPath) — container escape.
-  if (r === "pods" && (v === "create" || v === "update") && privilegeFacts(call.reqObj).length > 0) {
-    return { severity: "High", mitre: ["T1610", "T1611"] };
-  }
+  // A pod, or a workload whose pods, can reach the host (privileged / host namespace / hostPath) — container escape.
+  if (call.hostAccess.length > 0) return { severity: "High", mitre: ["T1610", "T1611"] };
   return { severity: "Info", mitre: [] };
 }

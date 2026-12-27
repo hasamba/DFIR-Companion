@@ -8,14 +8,13 @@ import type { Severity } from "./stateTypes.js";
 import type { GcpActionReading } from "./gcpIamRecord.js";
 import { gcpCaller, seg, show } from "./gcpIdentity.js";
 import { matchGcpRule } from "./gcpSeverityRules.js";
+import { ANON_USERS, classify, grantsClusterAdmin, isRefused, type K8sCall } from "./k8sGrade.js";
 import {
-  ANON_USERS,
-  classify,
-  grantsClusterAdmin,
-  isRefused,
-  privilegeFacts,
-  type K8sCall,
-} from "./k8sGrade.js";
+  hostAccessFacts,
+  hostAccessKind,
+  isRoutineWorkloadWrite,
+  SYSTEM_NAMESPACE,
+} from "./k8sHostAccess.js";
 import type { SigmaVeto } from "./sigmaImportGrade.js";
 import { getCI, getPath, isObject, str } from "./siemImport.js";
 
@@ -50,20 +49,24 @@ const MESSAGE_SHOWN = 60;
 
 interface Target {
   verb: string;
+  /** The API group; a custom resource keeps its reversed name, which matches no built-in group. */
+  group: string;
   resource: string;
   subresource: string;
   namespace: string;
   name: string;
 }
 
-/** `[resource, subresource, verb]` of a method; a request to a plain URL (`io.k8s.post`) has only the verb. */
-function actionOf(method: string): Pick<Target, "verb" | "resource" | "subresource"> {
+/** The action of a method; a request to a plain URL (`io.k8s.post`) has only the verb. */
+function actionOf(method: string): Pick<Target, "verb" | "group" | "resource" | "subresource"> {
   const parts = method.split(".");
   const verb = parts.at(-1) ?? "";
   const version = parts.reduce((last, part, i) => (API_VERSION.test(part) ? i : last), -1);
-  if (version < 0) return { verb, resource: "", subresource: "" };
+  if (version < 0) return { verb, group: "", resource: "", subresource: "" };
   const [resource = "", ...rest] = parts.slice(version + 1, -1);
-  return { verb, resource, subresource: rest.join("/") };
+  const named = parts.slice(0, version).join(".");
+  const group = named.replace(/^io\.k8s\./, "").replace(/^core$/, "");
+  return { verb, group, resource, subresource: rest.join("/") };
 }
 
 function targetOf(pp: Row, method: string): Target {
@@ -82,7 +85,6 @@ function targetOf(pp: Row, method: string): Target {
 
 // ───────────────────────────── routine calls ─────────────────────────────
 
-const SYSTEM_NAMESPACE = /^(?:kube-system|gmp-system|gke-gmp-system|gke-managed-[a-z0-9-]+)$/;
 const GKE_ROBOT = /^service-\d+@container-engine-robot\.iam\.gserviceaccount\.com$/;
 /** The accounts that create the pods of a workload someone else defined. */
 const POD_CREATOR =
@@ -104,6 +106,7 @@ function isRoutine(user: string, t: Target, path: string): boolean {
   if (t.subresource) return false;
   if (t.resource === "pods" && t.verb === "create")
     return POD_CREATOR.test(user) && SYSTEM_NAMESPACE.test(t.namespace);
+  if (isRoutineWorkloadWrite(t, user, t.namespace)) return true;
   // The API server sets up its own `system:` roles at each start.
   if (/^(?:cluster)?role(?:binding)?s$/.test(t.resource))
     return (
@@ -125,11 +128,12 @@ const SECRET_WORDS: Readonly<Record<string, string>> = {
   delete: "secret deleted",
 };
 
-function actionWords(t: Target, user: string): string {
+function actionWords(t: Target, user: string, hostAccess: boolean): string {
   if (t.subresource === "exec" || t.subresource === "attach")
     return t.subresource === "exec" ? "command run in a container" : "attached to a running container";
   if (t.resource === "secrets") return SECRET_WORDS[t.verb] ?? "secret changed";
-  if (t.resource === "pods" && t.verb === "create") return "pod with host access created";
+  if (hostAccess)
+    return `${hostAccessKind(t)} with host access ${t.verb === "create" ? "created" : "changed"}`;
   if (RBAC.test(t.resource)) return t.resource.endsWith("bindings") ? "role binding changed" : "role changed";
   return ANON_USERS.has(user) ? "anonymous API request" : "";
 }
@@ -176,12 +180,14 @@ export function readGkeCall(rec: Row, pp: Row, method: string, service: string):
   const refused = isRefused(code);
   const request = getCI(pp, "request");
   const t = targetOf(pp, method);
+  const response = refused ? undefined : getCI(pp, "response");
+  const hostAccess = hostAccessFacts({ ...t, request, response });
   const call: K8sCall = {
     verb: t.verb,
     resource: t.resource,
     subresource: t.subresource,
     username: user,
-    reqObj: request,
+    hostAccess,
     clusterAdminGrant: grantsClusterAdmin(t.verb, t.resource, request),
   };
   const grade = classify(call, code);
@@ -204,16 +210,15 @@ export function readGkeCall(rec: Row, pp: Row, method: string, service: string):
     };
   }
 
-  const words = actionWords(t, user);
-  const facts = t.resource === "pods" && !t.subresource ? privilegeFacts(request).join(", ") : "";
+  const words = actionWords(t, user, hostAccess.length > 0);
   const binding = bindingFacts(t, request);
   const object = [
-    binding?.words || facts,
+    binding?.words || hostAccess.join(", "),
     cluster ? `cluster ${show(cluster, NAME_SHOWN)}` : "",
     t.namespace ? `namespace ${show(t.namespace, NAME_SHOWN)}` : "",
     t.name ? `${show(t.resource, NAME_SHOWN)} ${show(t.name, NAME_SHOWN)}` : "",
   ];
-  const keySegment = `|gke|${place}${target}${seg(binding?.key ?? facts)}`;
+  const keySegment = `|gke|${place}${target}${seg(binding?.key ?? [...hostAccess].sort().join(","))}`;
   return {
     ...grade,
     keySegment,

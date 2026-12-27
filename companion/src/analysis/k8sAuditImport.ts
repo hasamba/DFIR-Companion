@@ -28,7 +28,8 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
-import { classify, grantsClusterAdmin, isRefused, type K8sCall } from "./k8sGrade.js";
+import { classify, grantsClusterAdmin, isRefused, type K8sCall, type K8sGrade } from "./k8sGrade.js";
+import { hostAccessFacts, isRoutineWorkloadWrite } from "./k8sHostAccess.js";
 import { boundedAggKey, boundedTextTo, stripNoteBrackets } from "./aggKey.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
@@ -111,8 +112,16 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
   ];
 
   const clusterAdminGrant = grantsClusterAdmin(verb, resource, reqObj);
-  const call: K8sCall = { verb, resource, subresource, username, reqObj, clusterAdminGrant };
-  const { severity, mitre } = classify(call, code);
+  const group = getCI(objectRef, "apiGroup");
+  const write = { verb, resource, subresource, ...(group === undefined ? {} : { group: str(group) }) };
+  const hostAccess = hostAccessFacts({
+    ...write,
+    request: reqObj,
+    response: isRefused(code) ? undefined : getCI(rec, "responseObject"),
+  });
+  const call: K8sCall = { verb, resource, subresource, username, hostAccess, clusterAdminGrant };
+  const routine = !isRefused(code) && isRoutineWorkloadWrite(write, username, namespace);
+  const { severity, mitre }: K8sGrade = routine ? { severity: "Info", mitre: [] } : classify(call, code);
   const refusedGrant = clusterAdminGrant && isRefused(code);
 
   if (ip) addIoc(sink, "ip", ip);
@@ -124,7 +133,8 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
   if (username) description += ` by ${oneLine(username).slice(0, 120)}`;
   if (ip) description += ` from ${ip}`;
   // The result is identity downstream too, so a long name is shortened before it, never the result.
-  const suffix = `${refusedGrant ? " granting cluster-admin" : ""}${resultSuffix(code, reason)}`;
+  const access = hostAccess.length ? ` with host access: ${hostAccess.join(", ")}` : "";
+  const suffix = `${access}${refusedGrant ? " granting cluster-admin" : ""}${resultSuffix(code, reason)}`;
   description = `${boundedTextTo(description, DESCRIPTION_MAX - suffix.length)}${suffix}`;
 
   const received = str(getCI(rec, "requestReceivedTimestamp"));
@@ -138,7 +148,7 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
     // Include the object name so distinct objects (a privileged vs a normal pod) stay separate rows;
     // repeated identical requests against the SAME object still aggregate, per caller (splitByCaller).
     aggKey: boundedAggKey(
-      `k8s|${verb}|${resLabel}|${namespace}|${objName}|${username}|${code}${refusedGrant ? "|cluster-admin" : ""}`.toLowerCase(),
+      `k8s|${verb}|${resLabel}|${namespace}|${objName}|${username}|${code}${refusedGrant ? "|cluster-admin" : ""}${hostAccess.length ? `|${[...hostAccess].sort().join(",")}` : ""}`.toLowerCase(),
     ),
     sources: ["Kubernetes Audit"],
     ...(callers.length

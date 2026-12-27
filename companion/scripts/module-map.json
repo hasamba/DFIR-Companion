@@ -988,6 +988,7 @@
     "jndiInjection.ts": "analysis/timeline",
     "k8sAuditImport.ts": "analysis/ingest",
     "k8sGrade.ts": "analysis/ingest",
+    "k8sHostAccess.ts": "analysis/ingest",
     "kapeImport.ts": "analysis/ingest",
     "kapeAcquisitionLog.ts": "analysis/ingest",
     "diskImageAcquisitionLog.ts": "analysis/ingest",
