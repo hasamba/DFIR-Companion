@@ -36,6 +36,7 @@ import { worstSeverity as worst, type Severity } from "./stateTypes.js";
 import type { AttackMeta } from "./webAttackVariants.js";
 import { packTags, readSize, readTarget, showToken, statusWords } from "./webRecordFields.js";
 import { inspectRequestFields } from "./webRequestDecode.js";
+import { fitShownSlots } from "./webShownMatch.js";
 
 export const IIS_SIGMA_SOURCE = "web-server";
 
@@ -219,7 +220,7 @@ export function mapIisRequest(
   const lead = attack
     ? [
         `web-attack: ${clip(attack.labels.join(","), ATTACK_SHOWN)}`,
-        `match: ${clip(attack.slots.join(" | "), ATTACK_SHOWN)}`,
+        `match: ${clip(fitShownSlots(attack.shown, ATTACK_SHOWN), ATTACK_SHOWN)}`,
       ]
     : [];
   const facts = [

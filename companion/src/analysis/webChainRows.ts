@@ -18,6 +18,7 @@ import { createCanonicalEvent, type CanonicalEventEnvelope } from "./canonicalEv
 import { addIoc, mergeRowIocs, type MappedEvent, type SiemIoc } from "./siemImport.js";
 import { identityMark, keyDigest, packTags, showToken } from "./recordIdentity.js";
 import { inspectRequestFields, type RequestInspection } from "./webRequestDecode.js";
+import { fitShownSlots } from "./webShownMatch.js";
 import { secretSpillSignal } from "./secretSpillRules.js";
 import {
   coverageOf,
@@ -578,7 +579,10 @@ function attackTags(attack: RequestInspection | null): string[] {
     t.length > ATTACK_SLOT_MAX ? `${t.slice(0, ATTACK_SLOT_MAX - 1)}…` : t;
   return [
     `web-attack: ${showToken(attack.labels.join(","))}`,
-    ...attack.slots.map((s) => `matched: ${clip(showToken(s))}`),
+    ...attack.shown.map((s) => {
+      const fitted = fitShownSlots([s], ATTACK_SLOT_MAX, (t) => showToken(t).length);
+      return `matched: ${clip(showToken(fitted))}`;
+    }),
   ];
 }
 

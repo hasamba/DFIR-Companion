@@ -1451,6 +1451,7 @@
     "webChainWords.ts": "analysis/ingest",
     "webRecordFields.ts": "analysis/ingest",
     "webRequestDecode.ts": "analysis/detect",
+    "webShownMatch.ts": "analysis/detect",
     "truncatedRemainder.ts": "analysis/ingest",
     "ualLogon.ts": "analysis/ingest",
     "uncertainty.ts": "analysis/ai",

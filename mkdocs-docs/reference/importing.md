@@ -1081,8 +1081,10 @@ status sits in its own slot and is stated, not interpreted: **a 200 does not pro
 ran and a 500 does not prove it was stopped** — the prefix says "web-attack", never "compromise".
 Rows with no attack shape are unchanged.
 
-The match shows about 60 characters. To read what came after it, open the row's **[details ▶]**: it
-shows the decoded request, at most 600 characters, start and end. The AI gets the same text, masked.
+The match shows about 60 characters. A longer one keeps its start, the part each rule matched and
+its end, with `…` where text was left out. A row with several long matches divides its room between
+them. To read the whole request, open the row's **[details ▶]**: it shows the decoded request, at most
+600 characters, start and end. The AI gets the same text, masked.
 An access log holds no POST body, and the first 2,048 characters of a request are stored.
 
 Two different payloads on one path are two rows; the same payload with different padding is one.
