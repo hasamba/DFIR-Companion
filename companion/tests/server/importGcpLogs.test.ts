@@ -71,7 +71,6 @@ async function makeApp() {
     provider: undefined,
     synthesisProvider: undefined,
     stateStore,
-    superTimelineStore,
     store,
     imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
   });
