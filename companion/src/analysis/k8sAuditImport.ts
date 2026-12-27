@@ -28,6 +28,7 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { classify, grantsClusterAdmin, isRefused, type K8sCall } from "./k8sGrade.js";
 import { boundedAggKey, boundedTextTo, stripNoteBrackets } from "./aggKey.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
@@ -55,121 +56,12 @@ export interface K8sAuditParseResult {
   format: string; // "k8s-audit" | "empty"
 }
 
-const RBAC_RESOURCES = new Set(["clusterroles", "clusterrolebindings", "roles", "rolebindings"]);
-const ANON_USERS = new Set(["system:anonymous", "system:unauthenticated"]);
-const WRITE_VERBS = new Set(["create", "update", "patch", "delete", "deletecollection"]);
-
-function truthy(v: unknown): boolean {
-  return v === true || /^(true|1|yes)$/i.test(str(v).trim());
-}
-
 // k8s audit timestamps are RFC3339 with MICROSECOND precision (`…000000Z`); normalize to the
 // millisecond ISO the rest of the timeline uses so ordering/rendering stays consistent.
 function isoTime(raw: string): string {
   const n = normalizeTime(raw);
   const d = new Date(n);
   return Number.isNaN(d.getTime()) ? n : d.toISOString();
-}
-
-// A pod spec is "privileged" (container-escape risk) if any container runs privileged, or the pod
-// shares the host's PID/network/IPC namespace or mounts a hostPath — the classic escape primitives.
-function isPrivilegedPodSpec(reqObj: unknown): boolean {
-  const spec = isObject(reqObj) ? getCI(reqObj, "spec") : undefined;
-  if (!isObject(spec)) return false;
-  if (truthy(getCI(spec, "hostPID")) || truthy(getCI(spec, "hostNetwork")) || truthy(getCI(spec, "hostIPC")))
-    return true;
-  const groups = [
-    getCI(spec, "containers"),
-    getCI(spec, "initContainers"),
-    getCI(spec, "ephemeralContainers"),
-  ];
-  for (const g of groups) {
-    if (!Array.isArray(g)) continue;
-    for (const c of g) {
-      const sc = isObject(c) ? getCI(c, "securityContext") : undefined;
-      if (
-        isObject(sc) &&
-        (truthy(getCI(sc, "privileged")) || truthy(getPath(sc, "allowPrivilegeEscalation")))
-      )
-        return true;
-      const caps = isObject(sc) ? getPath(sc, "capabilities.add") : undefined;
-      if (Array.isArray(caps) && caps.some((x) => /^(sys_admin|all|net_admin|sys_ptrace)$/i.test(str(x))))
-        return true;
-    }
-  }
-  const volumes = getCI(spec, "volumes");
-  if (Array.isArray(volumes) && volumes.some((v) => isObject(v) && getCI(v, "hostPath") != null)) return true;
-  return false;
-}
-
-// 101 is how an exec, attach or port-forward that worked answers (protocol upgrade); 0 is no recorded result.
-const succeeded = (code: number): boolean => code === 0 || code === 101 || (code >= 200 && code < 300);
-const isRefused = (code: number): boolean => code === 401 || code === 403;
-
-// The request itself names ClusterRole cluster-admin. A record without a body, or with a JSON Patch list
-// (roleRef cannot be patched), does not say which role it is, so it is never guessed.
-function grantsClusterAdmin(verb: string, resource: string, reqObj: unknown): boolean {
-  if (!/^(?:create|update|patch)$/i.test(verb) || !/^(?:cluster)?rolebindings$/i.test(resource)) return false;
-  const roleRef = isObject(reqObj) ? getCI(reqObj, "roleRef") : undefined;
-  return (
-    isObject(roleRef) &&
-    str(getCI(roleRef, "kind")) === "ClusterRole" &&
-    str(getCI(roleRef, "name")) === "cluster-admin"
-  );
-}
-
-interface K8sGrade {
-  severity: Severity;
-  mitre: string[];
-}
-
-// The grade of a call, by its result (#4303). A refused call is an attempt: Low, with the techniques of the
-// action it tried, so repeated attempts stay visible. A refused cluster-admin grant is Medium.
-function classify(call: K8sCall, code: number): K8sGrade {
-  const anonymous = ANON_USERS.has(call.username.toLowerCase());
-  if (isRefused(code)) {
-    const mitre = anonymous ? ["T1078"] : classifyAction(call).mitre;
-    return { severity: call.clusterAdminGrant ? "Medium" : "Low", mitre };
-  }
-  // Anonymous / unauthenticated API access that SUCCEEDED — a serious exposure (T1078).
-  if (anonymous) return { severity: succeeded(code) ? "High" : "Low", mitre: ["T1078"] };
-  return classifyAction(call);
-}
-
-interface K8sCall {
-  verb: string;
-  resource: string;
-  subresource: string;
-  username: string;
-  reqObj: unknown;
-  clusterAdminGrant: boolean;
-}
-
-// Curated (verb, resource, subresource) → severity + MITRE. Everything not matched is Info evidence.
-function classifyAction(call: K8sCall): K8sGrade {
-  const v = call.verb.toLowerCase();
-  const r = call.resource.toLowerCase();
-  const sub = call.subresource.toLowerCase();
-
-  // Shell into a running container (kubectl exec/attach) — T1609 Container Administration Command.
-  if (sub === "exec" || sub === "attach") return { severity: "High", mitre: ["T1609"] };
-  // Cluster secret access — T1552.007. Bulk (list) / destructive (delete) rank above a single read.
-  if (r === "secrets") {
-    return v === "list" || v === "delete" || v === "watch"
-      ? { severity: "High", mitre: ["T1552.007"] }
-      : { severity: "Medium", mitre: ["T1552.007"] };
-  }
-  // RBAC grant/modification — T1098. Cluster-wide roles/bindings outrank namespaced ones.
-  if (RBAC_RESOURCES.has(r) && WRITE_VERBS.has(v)) {
-    return r.startsWith("cluster")
-      ? { severity: "Critical", mitre: ["T1098", "T1098.003"] }
-      : { severity: "High", mitre: ["T1098.003"] };
-  }
-  // Privileged-pod creation (privileged container / host namespace / hostPath) — container escape.
-  if (r === "pods" && (v === "create" || v === "update") && isPrivilegedPodSpec(call.reqObj)) {
-    return { severity: "High", mitre: ["T1610", "T1611"] };
-  }
-  return { severity: "Info", mitre: [] };
 }
 
 const DESCRIPTION_MAX = 600;

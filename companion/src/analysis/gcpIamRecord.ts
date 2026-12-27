@@ -89,7 +89,7 @@ export const GCP_ROLES: Readonly<Record<string, RoleDef>> = {
 };
 
 export interface GcpActionReading {
-  kind: "binding" | "credential" | "key" | "logging" | "attachment";
+  kind: "binding" | "credential" | "key" | "logging" | "attachment" | "kubernetes";
   severity: Severity;
   mitre: string[];
   posture: string;

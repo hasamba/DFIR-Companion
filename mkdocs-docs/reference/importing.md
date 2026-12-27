@@ -2360,6 +2360,14 @@ policies, principal access boundaries and inheritance are not evaluated by this 
   full method stays on the event's record. Rows imported before this change keep the long form until
   you run a Sigma re-grade. To correct a row that the re-grade counts as not matched, undo that import
   and import the file again, or use a new case.
+- **GKE calls are graded by the Kubernetes rules.** GKE writes Kubernetes API calls to the audit log
+  (`serviceName` `k8s.io`). A command run in a container, a read of secrets, a role or role binding change and a
+  pod with host access get the same grade as in a Kubernetes audit log. The row names the cluster, the namespace
+  and the object, and for a role binding the role and who receives it. A refused call is an attempt: it is
+  **Low** and ends with `[DENIED: …]`. Any other failure ends with `[FAILED: …]`. Routine calls of the cluster's
+  own accounts are **Info**, so they stay in the super-timeline. The same accounts are still graded when they run
+  a command in a container, or create a pod with host access outside the system namespaces. Rows imported before
+  this change keep their old grade and text: import the file into a new case.
 - **Who acted, as the record says.** `principalEmail` is typed only by a documented
   service-account address shape — `name@<project-id>.iam.gserviceaccount.com` (home project, an
   id), `<number>-compute@developer…` (a number), `<id>@appspot…`, or a Google-managed service

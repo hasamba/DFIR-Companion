@@ -214,6 +214,12 @@ const matchEntry = (r: SigmaRuleRef, graded: boolean): SigmaMatchEntry => ({
   graded,
 });
 
+/** A log source's own say on which rules may raise a record's severity, and why not. */
+export interface SigmaVeto {
+  mayGrade: (ref: SigmaRuleRef) => boolean;
+  note: string;
+}
+
 /**
  * The event graded by one snapshot: the provenance token is always stamped (the event WAS checked,
  * even when nothing matched), and the matches are applied. Never mutates.
@@ -224,7 +230,7 @@ export function applySigmaMatches(
   snapshot: Pick<SigmaGradingSnapshot, "minLevel" | "token">,
   note?: string,
   /** A log source's own veto on raising severity for this record (#2203: unanswered web requests). */
-  veto?: { mayGrade: (ref: SigmaRuleRef) => boolean; note: string },
+  veto?: SigmaVeto,
 ): MappedEvent {
   if (matches.length === 0) return stamp(event, snapshot.token, []);
   const minLevel = snapshot.minLevel;
@@ -276,6 +282,7 @@ export function applySigmaToRecordRows(
   rows: readonly MappedEvent[],
   matches: readonly SigmaRuleRef[],
   snapshot: Pick<SigmaGradingSnapshot, "minLevel" | "token">,
+  veto?: SigmaVeto,
 ): MappedEvent[] {
   if (rows.length === 0) return [];
   const stamped = rows.map((r) => applySigmaMatches(r, [], snapshot));
@@ -284,7 +291,7 @@ export function applySigmaToRecordRows(
     rows.length > 1
       ? `the rule matched the whole audit record, which produced ${rows.length} timeline rows; it is shown on the first`
       : undefined;
-  return [applySigmaMatches(stamped[0], matches, snapshot, note), ...stamped.slice(1)];
+  return [applySigmaMatches(stamped[0], matches, snapshot, note, veto), ...stamped.slice(1)];
 }
 
 /** Most slow rules named in one import note; the rest are counted. */
