@@ -307,6 +307,21 @@ describe("parseM365Audit — Microsoft first-party service principal provisionin
     expect(e.mitreTechniques).toContain("T1098.001");
   });
 
+  it("an app NAMED with the app id of a Microsoft service stays High (#4325)", () => {
+    const [name, , ...ids] = appActor(SERVICE_MGMT_APP, THIRD_PARTY);
+    const prefixed = { ...name, ID: `ServicePrincipal_${SERVICE_MGMT_APP}` };
+    const lists = [name, prefixed].flatMap((n) => [
+      [n, { ID: THIRD_PARTY, Type: 2 }, ...ids],
+      [n, ...ids],
+      [...ids, n],
+    ]);
+    for (const Actor of lists) {
+      const e = grade(ual("Add service principal.", { Actor }));
+      expect(e.severity).toBe("High");
+      expect(e.canonical?.actor?.id).toBe(SP_OBJECT);
+    }
+  });
+
   it("a public client (Azure CLI) acting app-only stays High", () => {
     const e = grade(ual("Add service principal.", { Actor: appActor("Microsoft Azure CLI", AZURE_CLI) }));
     expect(e.severity).toBe("High");
