@@ -2533,6 +2533,7 @@ mixes audit, flow and other logs keeps them all.
   container>): <message>`, then the other fields of a structured line. The row's message field holds up to 4,000
   characters of the line, and search reads it. The host is the VM, node, pod or database. When the
   record has only a VM's instance ID, the row shows it as an instance ID.
+  An entry that Google exported with nothing in it reads `(empty entry)`, followed by its labels.
 - **Grade.** Rows start at **Info**, so they go to the super-timeline. Google's own `severity` is shown but not
   used: GKE marks everything a container writes to `stderr` as `ERROR`. These reach the forensic timeline:
   a PostgreSQL statement that gives a role superuser rights (**High**), a download piped to a shell in container
