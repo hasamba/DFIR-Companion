@@ -38,7 +38,9 @@ export type IrisTactic =
   | "Impact";
 
 // Base technique id (sub-techniques are stripped to their parent) → tactic.
-const TECHNIQUE_TACTIC: Record<string, IrisTactic> = {
+// Every technique we assign needs an entry, or its events are left out of the attack path (#4327:
+// techniqueStageCoverage.test.ts). KC_TECHNIQUE_TACTIC in dashboard-kill-chain.js is a copy.
+export const TECHNIQUE_TACTIC: Record<string, IrisTactic> = {
   // Reconnaissance (TA0043, #1974) — every base technique ATT&CK v19 files under it.
   T1595: "Reconnaissance",
   T1589: "Reconnaissance",
@@ -74,6 +76,7 @@ const TECHNIQUE_TACTIC: Record<string, IrisTactic> = {
   T1559: "Execution",
   T1610: "Execution",
   T1648: "Execution",
+  T1609: "Execution",
   // Persistence
   T1547: "Persistence",
   T1543: "Persistence",
@@ -88,6 +91,8 @@ const TECHNIQUE_TACTIC: Record<string, IrisTactic> = {
   T1554: "Persistence",
   T1053: "Persistence",
   T1197: "Persistence",
+  T1525: "Persistence",
+  T1542: "Persistence",
   // Privilege Escalation
   T1548: "Privilege Escalation",
   T1134: "Privilege Escalation",
@@ -115,6 +120,11 @@ const TECHNIQUE_TACTIC: Record<string, IrisTactic> = {
   T1207: "Defense Evasion",
   T1014: "Defense Evasion",
   T1656: "Defense Evasion",
+  T1221: "Defense Evasion",
+  T1578: "Defense Evasion",
+  T1666: "Defense Evasion",
+  T1685: "Defense Evasion",
+  T1686: "Defense Evasion",
   // Credential Access
   T1003: "Credential Access",
   T1110: "Credential Access",
@@ -129,6 +139,8 @@ const TECHNIQUE_TACTIC: Record<string, IrisTactic> = {
   T1649: "Credential Access",
   T1621: "Credential Access",
   T1111: "Credential Access",
+  T1528: "Credential Access",
+  T1557: "Credential Access",
   // Discovery
   T1087: "Discovery",
   T1083: "Discovery",
@@ -150,6 +162,11 @@ const TECHNIQUE_TACTIC: Record<string, IrisTactic> = {
   T1012: "Discovery",
   T1614: "Discovery",
   T1526: "Discovery",
+  T1217: "Discovery",
+  T1580: "Discovery",
+  T1615: "Discovery",
+  T1619: "Discovery",
+  T1654: "Discovery",
   // Lateral Movement
   T1021: "Lateral Movement",
   T1570: "Lateral Movement",
@@ -171,6 +188,7 @@ const TECHNIQUE_TACTIC: Record<string, IrisTactic> = {
   T1115: "Collection",
   T1039: "Collection",
   T1125: "Collection",
+  T1530: "Collection",
   // Command and Control
   T1071: "Command and Control",
   T1105: "Command and Control",
@@ -193,6 +211,7 @@ const TECHNIQUE_TACTIC: Record<string, IrisTactic> = {
   T1011: "Exfiltration",
   T1052: "Exfiltration",
   T1030: "Exfiltration",
+  T1537: "Exfiltration",
   // Impact
   T1486: "Impact",
   T1490: "Impact",

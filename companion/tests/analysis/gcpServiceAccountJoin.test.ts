@@ -411,3 +411,53 @@ describe("GCP service account join: order independence and bound", () => {
     expect(r[r.length - 1].description).toContain("further account");
   });
 });
+
+// #4327: a row that is High because of a token call had no technique, so the attack path left it out.
+describe("GCP service account join: techniques", () => {
+  const mitreOf = (rows: Row[]): string[] => {
+    const row = named(rows).find((x) =>
+      canonicalEventEnvelopeSchema.parse(x.canonical).gcpServiceAccountJoin?.emails.includes(SA),
+    );
+    return [...(row?.mitre ?? [])].sort();
+  };
+  const DENIED = { code: 7, message: "PERMISSION_DENIED" };
+  const grant = setPolicy(at(0), `projects/acme/serviceAccounts/${SA}`, [
+    delta("ADD", "roles/iam.workloadIdentityUser", "user:carol@corp.example"),
+  ]);
+
+  it("carries the techniques of the facts that set its severity, in any order", () => {
+    const rows = [genToken(at(0), SA, SA_UID, "bob@corp.example"), createKey(at(10), SA)];
+    expect(mitreOf(rows)).toEqual(["T1098.001", "T1550.001"]);
+    expect(mitreOf([...rows].reverse())).toEqual(["T1098.001", "T1550.001"]);
+  });
+
+  it("leaves out the technique of a lower-graded call", () => {
+    const rows = [
+      genToken(at(0), SA, SA_UID, "bob@corp.example"),
+      callAs(at(10), SA, "v1.compute.instances.insert"),
+    ];
+    expect(mitreOf(rows)).toEqual(["T1550.001"]);
+  });
+
+  it("carries the technique of a call made as the account", () => {
+    expect(mitreOf([callAs(at(0), SA, "v1.compute.snapshots.insert")])).toEqual(["T1537"]);
+  });
+
+  it("takes them from the grant and the use when that pair sets the severity", () => {
+    const own = mitreOf([grant]);
+    expect(own.length).toBeGreaterThan(0);
+    const rows = [
+      callAs(at(-10), SA, "google.cloud.secretmanager.v1.SecretManagerService.AccessSecretVersion"),
+      grant,
+      callAs(at(10), SA, "v1.compute.instances.insert"),
+    ];
+    expect(mitreOf(rows)).toEqual([...own, "T1578.002"].sort());
+  });
+
+  it("adds no technique for a refused attempt", () => {
+    expect(mitreOf([genToken(at(0), SA, SA_UID, "bob@corp.example", DENIED)])).toEqual([]);
+    const key = createKey(at(0), SA, SA);
+    const refused = { ...key, protoPayload: { ...(key.protoPayload as Row), status: DENIED } };
+    expect(mitreOf([refused])).toEqual([]);
+  });
+});
