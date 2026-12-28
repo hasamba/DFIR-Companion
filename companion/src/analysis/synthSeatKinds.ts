@@ -206,7 +206,7 @@ export function seatKinds(
       out = g;
       most = rows;
     }
-    if (!out) return;
+    if (!out) continue;
     classOf.delete(out.id);
     tally(out, -1);
     classOf.set(e.id, "kind");

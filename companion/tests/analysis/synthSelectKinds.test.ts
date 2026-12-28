@@ -4,7 +4,8 @@ import { buildSynthesisPrompt } from "../../src/analysis/ai/synthesisPrompt.js";
 import { selectSynthesisEventsAnnotated } from "../../src/analysis/synthSelect.js";
 import { findBusyPeriod } from "../../src/analysis/synthBusyPeriod.js";
 import { hourSpread } from "../../src/analysis/synthHourSpread.js";
-import { kindReader, KIND_SEAT_SHARE, type KindSeats } from "../../src/analysis/synthSeatKinds.js";
+import { kindReader, seatKinds, KIND_SEAT_SHARE, type KindSeats } from "../../src/analysis/synthSeatKinds.js";
+import type { SelectionClass } from "../../src/analysis/ai/synthSelectClass.js";
 import { LEGACY_UPGRADE_IMPORTER } from "../../src/analysis/canonicalEvent.js";
 import { emptyState, type ForensicEvent, type Severity } from "../../src/analysis/stateTypes.js";
 
@@ -305,5 +306,25 @@ describe("the other seats keep their places (#4294)", () => {
     const b = run(400, kindSeats(), [...rows].reverse());
     expect(ids(b.events).sort()).toEqual(ids(a.events).sort());
     expect(b.counts).toEqual(a.counts);
+  });
+});
+
+describe("a row with no free seat does not stop the others (#4313)", () => {
+  const audit = (id: string, ms: number, op: string, extra: Extra = {}) =>
+    ev(id, ms, "Medium", { type: "directory-change", op, source: "m365-ual", ...extra });
+  // Two rows of one rule kind, each the only row showing its cloud operation.
+  const rule = { description: "YARA: OddRule in a file" };
+  const seated = [audit("first", 0, "Op a", rule), audit("second", MINUTE, "Op b", rule)];
+  const stuck = ev("scan", 2 * MINUTE, "Medium", { type: "port-scan-summary" });
+  // Shows "Op a" itself, so the first row may give its seat to it.
+  const fits = audit("again", 3 * MINUTE, "Op a", { mitreTechniques: ["T1098"] });
+
+  it("seats the later row", () => {
+    const classOf = new Map<string, SelectionClass>(seated.map((e) => [e.id, "spread" as const]));
+    seatKinds([...seated, stuck, fits], classOf, 10, { kinds: kindSeats() });
+    expect([...classOf]).toEqual([
+      ["second", "spread"],
+      ["again", "kind"],
+    ]);
   });
 });
