@@ -440,7 +440,7 @@ describe("GCP service account join: techniques", () => {
   });
 
   it("carries the technique of a call made as the account", () => {
-    expect(mitreOf([callAs(at(0), SA, "v1.compute.snapshots.insert")])).toEqual(["T1537"]);
+    expect(mitreOf([callAs(at(0), SA, "v1.compute.snapshots.insert")])).toEqual(["T1578.001"]);
   });
 
   it("takes them from the grant and the use when that pair sets the severity", () => {

@@ -2370,6 +2370,13 @@ roles/iam.serviceAccountTokenCreator, whose documented permissions include: gene
 tokens and ID tokens for the service account, signing blobs and JWTs (nominal; conditions, deny
 policies, principal access boundaries and inheritance are not evaluated by this record)`
 
+- **Disks, images and snapshots.** Creating one is Low: nothing left the project. It is High (T1537) when the
+  record names a source in another project; the row then says
+  `with its source in project …`. That entry is written when Google accepts the copy, so look for the entry
+  that ends the operation to see if it worked. Sharing one is High
+  (T1537) when the role lets its holder copy the data and the member is public, outside the caller's domain,
+  or a service account of another project. The image that a new disk boots from is not read, because shared
+  and public images are used for this all the time.
 - **The method name, shortened in the title.** The versioned API package in front of the method
   (`google.iam.admin.v1.`, `google.cloud.orgpolicy.v2.`) is left out, so
   `google.iam.admin.v1.CreateServiceAccount` reads `CreateServiceAccount`, the same way `SetIamPolicy`

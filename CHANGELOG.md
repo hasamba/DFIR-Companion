@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **High events missing from the attack path** — container commands, snapshots, cloud storage reads and other techniques now have their stage (closes #4327)
+- **New disks and snapshots in Google Cloud** — no longer High as a transfer to another account; a copy from another project or a share with an outsider is (closes #4330)
 - **Containers that allow privilege escalation** — that setting alone is no longer graded High as host access (closes #4314)
 - **Evidence rows in a full AI prompt** — a row that finds no free seat no longer stops the next evidence rows (closes #4313)
 - **Seats claimed by unseated rows** — a row that finds no seat no longer keeps out another row that shows the same evidence (closes #4321)
