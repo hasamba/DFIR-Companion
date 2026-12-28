@@ -7,6 +7,7 @@
 // `http.redirects` are other responses (one rule matches one response).
 
 import { X509Certificate } from "node:crypto";
+import { certificateNames } from "./certificateName.js";
 import type { ServiceFields } from "./fields.js";
 import { MAX_VALUE_CHARS } from "./evaluate.js";
 
@@ -180,6 +181,12 @@ export function shodanServiceFields(b: ShodanBanner): ServiceFields {
     const san = leaf && sanOf(leaf);
     if (san === null) unknown.add("tls.cert.san");
     else if (san.length) values.set("tls.cert.san", san);
+    const names = leaf && certificateNames(leaf);
+    for (const who of ["subject", "issuer"] as const) {
+      const dn = names?.[who];
+      if (typeof dn !== "string") unknown.add(`tls.cert.${who}.dn`);
+      else put(`tls.cert.${who}.dn`, s(dn));
+    }
     const own = leaf && selfSigned(leaf);
     if (own === null) unknown.add("tls.cert.self_signed");
     else put("tls.cert.self_signed", String(own));

@@ -79,10 +79,11 @@ Detection Rule License 1.1.
 - **Verdict.** A `high` or `certain` confidence match in the categories `c2`, `malware-panel` or
   `phishing-kit` makes the row `suspicious`. Every other match — offensive tools (also used by
   legitimate pentest teams), web servers, databases and the rest — is context only.
-- **What cannot be checked.** Shodan does not publish body or favicon SHA-256/MD5 hashes or the full
-  certificate DN, so a rule that needs them cannot match from Shodan data, and a filter on them never
+- **What cannot be checked.** Shodan does not publish body or favicon SHA-256/MD5 hashes, so a
+  rule that needs them cannot match from Shodan data, and a filter on them never
   lets a rule match by accident. Rules that need an active request (custom probes) are left out.
-  Whether a certificate is self-signed is checked on the certificate in Shodan's record. If that record
+  The full subject and issuer names of a certificate, and whether it is self-signed, are read from the
+  certificate in Shodan's record. If that record
   holds no usable certificate, a rule that needs it, such as the one for public Cobalt Strike profile
   certificates, reports nothing.
   A page title longer than 4,096 characters is checked on its first 4,096 only; a title rule that

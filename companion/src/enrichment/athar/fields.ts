@@ -1,14 +1,14 @@
 // The per-service field record the evaluator reads (#3168), and the line between a field the data
 // source CANNOT supply (unknown — a test on it is "unknown", never false) and a field it can supply
 // but this service lacks (absent — a definite non-match). Athar's own tests treat unlisted fields
-// as absent; a passive source like Shodan simply never publishes some fields (body SHA-256, the
-// certificate DN), and pretending those are absent would let `not filter_*` match through them.
+// as absent; a passive source like Shodan simply never publishes some fields (body SHA-256,
+// favicon MD5), and pretending those are absent would let `not filter_*` match through them.
 
 export interface ServiceFields {
   values: ReadonlyMap<string, readonly string[]>;
   /** Fields whose value was cut (body past 1 MiB): a negative result on them is unknown. */
   incomplete: ReadonlySet<string>;
-  /** Fields this particular record cannot supply on top of the source-wide list (SAN or self-signed without a chain). */
+  /** Fields this particular record cannot supply on top of the source-wide list (a certificate's SAN, full names or self-signed flag without a chain). */
   unknown: ReadonlySet<string>;
   /** False when no complete HTTP header block was available: every `http.headers.*` is unknown. */
   headersKnown: boolean;
@@ -28,8 +28,10 @@ export const SHODAN_SUPPLIED = new Set([
   "http.favicon.mmh3",
   "tls.cert.subject.cn",
   "tls.cert.subject.o",
+  "tls.cert.subject.dn",
   "tls.cert.issuer.cn",
   "tls.cert.issuer.o",
+  "tls.cert.issuer.dn",
   "tls.cert.sha256",
   "tls.cert.sha1",
   "tls.cert.san",
