@@ -102,6 +102,8 @@ export const GCP_LOG_RULES: readonly Rule[] = [
   [/^(linux-auditd|auth|auditd)$/i, "linux"],
   [/^(winevt|windows_event_log)/i, "windows"],
   [/^securitycenter/i, "alerts"],
+  // The one agent log that Google documents as health only. Other agents can log new accounts or scripts.
+  [/^ops-agent-health(-checks)?$/i, "health"],
 ];
 
 /** What a file's name says when nothing in it does. Read on the name without `.gz`. */

@@ -4,7 +4,7 @@
  * one. A sample is a hint, so a file whose records disagree, or that nothing recognises, is Mixed or unknown,
  * and the advice for that is Import. Pure.
  */
-import { gcpLogName } from "./gcpLogShape.js";
+import { gcpLogName, gcpResourceType, isGcpLogEntry } from "./gcpLogShape.js";
 import type { ImportKind } from "./importDetect.js";
 import type { DropSample, SampleRow } from "./dropReviewSample.js";
 import type { DropTypeId } from "./dropReviewTypes.js";
@@ -32,14 +32,17 @@ function gcpType(r: SampleRow): DropTypeId | null {
   const at = name.indexOf("/logs/");
   if (at < 0) return null;
   const log = name.slice(at + "/logs/".length);
-  if (/cloudaudit/i.test(log)) {
+  if (/^cloudaudit\.googleapis\.com\//i.test(log)) {
     const service = field(r, "protoPayload.serviceName");
     if (/^k8s\.io$/i.test(service)) return "k8s";
     if (/^storage\.googleapis\.com$/i.test(service) && /data_access/i.test(log)) return "storage";
     if (/^cloudsql\.googleapis\.com$/i.test(service) && /data_access/i.test(log)) return "database";
     return "cloud-audit";
   }
-  return firstRule(GCP_LOG_RULES, log) ?? (isObject(r.httpRequest) ? "web" : null);
+  const named = firstRule(GCP_LOG_RULES, log) ?? (isObject(r.httpRequest) ? "web" : null);
+  if (named || !isGcpLogEntry(r)) return named;
+  // Never null here: the importer reads every Google Cloud log, so its name would make this one an audit log.
+  return /^k8s_container$/i.test(gcpResourceType(r)) ? "container" : "mixed";
 }
 
 function awsType(r: SampleRow): DropTypeId | null {

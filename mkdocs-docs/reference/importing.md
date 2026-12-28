@@ -4752,6 +4752,10 @@ from its start; other archives are not opened and have their own line. No AI is 
 what to import first, not that a file has no value. When the drop holds no audit or endpoint logs, the
 card says so, because the types marked **Part first** then matter more.
 
+For Google Cloud exports, only files from the `cloudaudit.googleapis.com` logs are listed as audit
+logs. A container's log is *Container output*, whatever name the app gave it. An agent or service log
+that the Companion does not know is *Mixed or unknown*, with the advice to import it.
+
 The card also shows the free disk space and how full the super-timeline is: a full super-timeline
 drops its oldest rows when new ones come in.
 
