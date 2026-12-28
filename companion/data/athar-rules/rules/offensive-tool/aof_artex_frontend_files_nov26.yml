@@ -14,13 +14,14 @@ description: |
   are covered by the ARTEX stylesheets rule. A match means the service serves
   exactly that file, whatever its title says, so it also finds rebrands
   without the family title. The list holds one stylesheet per build seen on
-  urlscan.io, and a file name can carry several hashes when a rebuild changed
+  urlscan.io or in a release archive, and a file name can carry several hashes when a rebuild changed
   its content.
 references:
   - https://urlscan.io/search/#hash%3Aff75f55ed6baeb22cee166fd7281a5f3b9243678b9b04ae41c8a84ae39cc02f5
+  - https://github.com/BaaRai/ARTEX/releases/tag/v0.7.2
 author: Gameel Ali (@MalGamy12)
 date: 2026-11-25
-modified: 2026-11-29
+modified: 2026-12-15
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -75,6 +76,10 @@ probes:
     protocol: http
     request:
       path: /_next/static/chunks/3hq2fsi98ozj1.css
+  css_2t3h9atj3sdd6:
+    protocol: http
+    request:
+      path: /_next/static/chunks/2t3h9atj3sdd6.css
 detection:
   selection_file_css_4384baud_6ozc:
     probe: css_4384baud_6ozc
@@ -111,6 +116,9 @@ detection:
   selection_file_css_3hq2fsi98ozj1:
     probe: css_3hq2fsi98ozj1
     http.body.sha256: 3ee4eaec891fa8173fdcbae159bf6c3ea3865ab67a22ca60c7fdc64e2281a097
+  selection_file_css_2t3h9atj3sdd6:
+    probe: css_2t3h9atj3sdd6
+    http.body.sha256: 2c209053e56be1e2b34d40c69af46fc46929733be2a95ac7817ba75ec549292e
   condition: 1 of selection_file_*
 identifies:
   family: artex
@@ -169,3 +177,11 @@ tests:
       css_4384baud_6ozc:
         http.status_code: 404
         http.body.sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  - name: ARTEX v0.7.2 release application stylesheet
+    expect: match
+    response:
+      http.title: Dashboard
+    probes:
+      css_2t3h9atj3sdd6:
+        http.status_code: 200
+        http.body.sha256: 2c209053e56be1e2b34d40c69af46fc46929733be2a95ac7817ba75ec549292e

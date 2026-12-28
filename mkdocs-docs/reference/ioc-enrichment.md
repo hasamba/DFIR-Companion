@@ -82,6 +82,9 @@ Detection Rule License 1.1.
 - **What cannot be checked.** Shodan does not publish body or favicon SHA-256/MD5 hashes or the full
   certificate DN, so a rule that needs them cannot match from Shodan data, and a filter on them never
   lets a rule match by accident. Rules that need an active request (custom probes) are left out.
+  Whether a certificate is self-signed is checked on the certificate in Shodan's record. If that record
+  holds no usable certificate, a rule that needs it, such as the one for public Cobalt Strike profile
+  certificates, reports nothing.
   A page title longer than 4,096 characters is checked on its first 4,096 only; a title rule that
   cannot be proven on that part reports nothing for it. Real titles are far shorter.
 - **Events linked to a suspicious IP are raised.** When the row is `suspicious`, the events linked to
@@ -94,7 +97,8 @@ Detection Rule License 1.1.
   internal addresses never trigger it, a repeat check with the same result changes nothing, and a
   later check that drops the match undoes nothing. The conclusions are marked out of date; no
   synthesis starts on its own. Events from importers that record no link from the IP are not raised.
-- **IPs enriched before this feature** get the row on their next Shodan re-check (force re-check);
+- **IPs enriched before this feature, or before an update of the rules,** get the row, or the new
+  matches, on their next Shodan re-check (force re-check);
   nothing re-queries Shodan on its own, because each lookup costs query credits.
 - **Your own rules.** `DFIR_ATHAR_RULES_DIR` points at a folder of Athar rules that replaces the
   bundled set when it holds at least one valid rule. A missing or empty folder logs a warning and the

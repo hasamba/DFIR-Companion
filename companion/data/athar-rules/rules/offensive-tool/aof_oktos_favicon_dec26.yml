@@ -1,0 +1,43 @@
+title: Agentic Offensive Framework - Oktos - MurmurHash3 Favicon
+id: 73e1609a-6674-4a21-90c8-ec316fee735f
+status: experimental
+description: |
+  Detects the web console of Oktos, an AI-driven post-exploitation
+  platform written in Go that orchestrates a lot of tools.
+  Matched by the favicon MurmurHash3 hash (Shodan/FOFA style) of the project's frontend sets ("128846438").
+  Finds interfaces whatever their title says. Censys has no MurmurHash3 field;
+  the SHA-256 favicon rule covers it.
+references:
+  - https://socradar.io/blog/oktos-agentic-c2-framework/
+author: SOCRadar Threat Research Unit (STRU)
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    http.favicon.mmh3: 128846438
+  condition: selection_icon
+identifies:
+  product: Oktos
+  family: Oktos
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  # Minimal samples built from the title in the project's frontend.
+  - name: Linked icon
+    expect: match
+    response:
+      http.favicon.mmh3: 128846438
+  - name: Other icon
+    expect: no_match
+    response:
+      http.title: 'Oktos · Adaptive Offensive Intelligence.'
+      http.favicon.mmh3: 1234567890

@@ -7,18 +7,22 @@ related:
     type: similar
 status: experimental
 description: |
-  Detects ARTEX consoles by their favicon MurmurHash3, -576220750 or
+  Detects ARTEX consoles by their favicon MurmurHash3, -576220750, 81682008 or
   -1898746557 (the icon of newer builds, seen on ARTEX 0.3.16 on Shodan),
   unless the title starts with "ScopeWeaver". It finds deployments whose title no longer
   carries the family suffix, which the family and ARTEX rules miss; because it
   uses one signal, confirm hits with those rules. The icon is the project's
   own, not a create-next-app default. The ScopeWeaver fork ships the same
   icon, so a ScopeWeaver console whose title was changed still matches.
+  The original ICO and the branded PNG bundled in v0.7.2 also match by
+  SHA-256. Derivatives can share these files.
 references:
+  - https://github.com/BaaRai/ARTEX/blob/1418228fc374b9df6bcb2fa1dded695571bf7ceb/web/src/app/icon.png
+  - https://github.com/bdg9412/artex-ko-plus/blob/556495c52ce724f02858b02d0efd61af93dcac1b/web/src/app/favicon.ico
   - https://x.com/MalGamy12/status/2115089738403037207
 author: Gameel Ali (@MalGamy12)
 date: 2026-11-25
-modified: 2026-12-01
+modified: 2026-12-15
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -30,9 +34,10 @@ target:
   ports: [8787, 8790, 8443, 443, 80]   # most consoles listen on 8787 (Modat, 2026-11-25)
 detection:
   selection_icon:
-    http.favicon.mmh3:
-      - -576220750
-      - -1898746557
+    - http.favicon.mmh3: [-576220750, -1898746557, 81682008]
+    - http.favicon.sha256:
+        - 8b567c0244f2dbee787165aea9c4ddabaaafb0fdb3b29899ac898c60a589856b
+        - c0dfdcdc8d00a81f9b6c4d7d0a3390bcfd8e979a2f32237c1a58c28cd9e9ba70
   filter_scopeweaver:
     http.title|startswith: 'ScopeWeaver'
   condition: selection_icon and not filter_scopeweaver
@@ -43,6 +48,7 @@ identifies:
 confidence: high
 falsepositives:
   - Authorised deployments by red teams (the tooling is dual-use)
+  - Different icons can collide on the 32-bit MurmurHash3 values
   - Unrelated sites that reuse the same icon file
 tests:
   # Minimal samples built from the published favicon hash, not captured responses.
@@ -71,6 +77,28 @@ tests:
     response:
       http.title: 'GOOGTEX — 자율 침투 테스트 콘솔'
       http.favicon.mmh3: 1234567890
+  - name: Original ICO by SHA-256
+    expect: match
+    response:
+      http.favicon.sha256: 8b567c0244f2dbee787165aea9c4ddabaaafb0fdb3b29899ac898c60a589856b
+  - name: ScopeWeaver with the original ICO SHA-256
+    expect: no_match
+    response:
+      http.title: ScopeWeaver
+      http.favicon.sha256: 8b567c0244f2dbee787165aea9c4ddabaaafb0fdb3b29899ac898c60a589856b
+  - name: Branded release PNG by SHA-256
+    expect: match
+    response:
+      http.favicon.sha256: c0dfdcdc8d00a81f9b6c4d7d0a3390bcfd8e979a2f32237c1a58c28cd9e9ba70
+  - name: Branded release PNG by MurmurHash3
+    expect: match
+    response:
+      http.favicon.mmh3: 81682008
+  - name: ScopeWeaver serving the release PNG
+    expect: no_match
+    response:
+      http.title: ScopeWeaver
+      http.favicon.sha256: c0dfdcdc8d00a81f9b6c4d7d0a3390bcfd8e979a2f32237c1a58c28cd9e9ba70
 native:
-  fofa: 'icon_hash="-576220750" || icon_hash="-1898746557"'
-  shodan: 'http.favicon.hash:-576220750,-1898746557'
+  fofa: 'icon_hash="-576220750" || icon_hash="-1898746557" || icon_hash="81682008"'
+  shodan: 'http.favicon.hash:-576220750,-1898746557,81682008'

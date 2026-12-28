@@ -1,0 +1,61 @@
+# Source-derived synthetic fixtures; not captured network responses.
+title: AI Infrastructure - OpenHands Web Interface
+id: b125b18c-5b6a-4962-a9ca-1c1e62e948f9
+status: experimental
+description: |-
+  Detects the OpenHands agent-server frontend by its root metadata title and two server-rendered layout markers. This fingerprint targets the current UI layout.
+  A match identifies software, not malicious activity or missing authentication.
+references:
+- https://github.com/OpenHands/OpenHands/blob/7ff6819a0cb4d110abcb5e49996f298eda09e1c0/src/root.tsx
+author: '@Syndikalist'
+date: '2026-12-11'
+tags:
+- attack.resource_development
+- attack.t1588.007
+- category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: OpenHands
+    http.body|contains|all:
+    - data-agent-server-ui
+    - modal-portal-exit
+  condition: selection_page
+identifies:
+  product: OpenHands
+  family: openhands
+  category: ai-infrastructure
+confidence: medium
+falsepositives:
+- Project demonstrations, static mirrors or unrelated pages reproducing the same branding and markup.
+tests:
+- name: Source-derived OpenHands interface fixture
+  expect: match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>OpenHands</title></head><body data-agent-server-ui=""><div id="modal-portal-exit"></div></body></html>
+- name: Matching title without product markers
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>OpenHands</title><meta name="description" content="Generic page"></head><body></body></html>
+- name: Other title with copied markup
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>Unrelated application</title></head><body data-agent-server-ui=""><div id="modal-portal-exit"></div></body></html>
+- name: Matching title with only first marker
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>OpenHands</title><meta name="example" content="data-agent-server-ui"></head><body></body></html>

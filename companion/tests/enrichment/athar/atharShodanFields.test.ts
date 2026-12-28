@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { X509Certificate } from "node:crypto";
 import { shodanServiceFields } from "../../../src/enrichment/athar/shodanFields.js";
 import { resolveField } from "../../../src/enrichment/athar/fields.js";
+import * as certs from "./certFixtures.js";
 
 describe("Shodan banner → Athar fields (#3168)", () => {
   it("maps the HTTP fields per Athar Appendix A", () => {
@@ -102,6 +103,42 @@ BAUwAwEB/zAdBgNVHREEFjAUghJhbnRpZm94LmMyLmV4YW1wbGUwCgYIKoZIzj0E
 AwIDSAAwRQIgQqonApSGPL5BCmBFpLkV7GQS+6LuUyaQnaYyUVnL92sCIQDSLGC8
 OpLKmHfqBt3LC7ynTIcHUUZYxWewqbNWh8phUg==
 -----END CERTIFICATE-----`;
+
+describe("tls.cert.self_signed from the leaf certificate (#4336)", () => {
+  const NAME = "tls.cert.self_signed";
+  const fingerprint = (pem: string): string =>
+    new X509Certificate(pem).fingerprint256.replace(/:/g, "").toLowerCase();
+  const withLeaf = (pem: string, chain: unknown[] = [pem]) =>
+    shodanServiceFields({ ssl: { cert: { fingerprint: { sha256: fingerprint(pem) } }, chain } });
+
+  it("is true only when subject equals issuer and the certificate's own key signed it", () => {
+    expect(withLeaf(certs.SELF_SIGNED_PEM).values.get(NAME)).toEqual(["true"]);
+    expect(withLeaf(certs.SAME_NAME_OTHER_KEY_PEM).values.get(NAME)).toEqual(["false"]);
+    expect(withLeaf(certs.CA_ISSUED_PEM).values.get(NAME)).toEqual(["false"]);
+  });
+
+  it("reads the leaf, not another certificate of the chain", () => {
+    const f = withLeaf(certs.CA_ISSUED_PEM, [certs.SELF_SIGNED_PEM, certs.CA_ISSUED_PEM]);
+    expect(f.values.get(NAME)).toEqual(["false"]);
+  });
+
+  it("stays unknown, never false, without a usable leaf certificate", () => {
+    const fp = fingerprint(certs.SELF_SIGNED_PEM);
+    for (const ssl of [
+      { cert: { fingerprint: { sha256: fp } } },
+      { cert: { fingerprint: { sha256: fp } }, chain: ["not a certificate"] },
+      { cert: { fingerprint: { sha256: fp } }, chain: [certs.CA_ISSUED_PEM] },
+      { chain: [certs.SELF_SIGNED_PEM] },
+    ])
+      expect(resolveField(shodanServiceFields({ ssl }), NAME)).toEqual({ kind: "unknown" });
+  });
+
+  it("a leaf without a SAN has no SAN, and is still checked", () => {
+    const f = withLeaf(certs.SELF_SIGNED_PEM);
+    expect(resolveField(f, "tls.cert.san")).toEqual({ kind: "absent" });
+    expect(resolveField(f, NAME)).toMatchObject({ kind: "present" });
+  });
+});
 
 describe("Shodan fields that are sometimes not recorded (#3168)", () => {
   it("a missing favicon, body or body hash on an HTTP service is unknown, never absent", () => {

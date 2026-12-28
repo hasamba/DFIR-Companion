@@ -1,0 +1,46 @@
+title: Agentic Offensive Framework - ARTEX truncated favicon (Censys)
+id: dc6a299a-bfec-4454-b82b-c4fe5832b957
+related:
+  - id: 0ce69e91-baee-4475-81ee-4b8eca1a6c3b
+    type: similar
+status: experimental
+description: Detects the ARTEX family icon by the SHA-256 of its first 393216 bytes (384 KiB), as stored in observed Censys
+  records. The complete PNG is 492065 bytes.
+references:
+  - https://github.com/bdg9412/artex-ko-plus/blob/556495c52ce724f02858b02d0efd61af93dcac1b/web/src/app/icon.png
+author: '@Syndikalist'
+date: '2026-12-12'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    http.favicon.sha256: 9568a79877d65602edd4fd1fc5888af0dc842e0a9cb9dd6ec47c5b343dc959c9
+  condition: selection_icon
+identifies:
+  family: artex
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorized deployments, demonstrations and static mirrors.
+  - Other sites can reuse the same icon.
+tests:
+  # Sanitized fields from stored Censys observations. Negative controls are synthetic.
+  - name: sha256 9568a79877d6
+    expect: match
+    response:
+      http.favicon.sha256: 9568a79877d65602edd4fd1fc5888af0dc842e0a9cb9dd6ec47c5b343dc959c9
+  - name: Other representation of the same PNG
+    expect: no_match
+    response:
+      http.favicon.sha256: 30fcea978f7cef5a3b6d00df2d16b943091e043497901dc90f941d1713aed42c
+  - name: Unrelated favicon
+    expect: no_match
+    response:
+      http.favicon.sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+      http.favicon.mmh3: 12

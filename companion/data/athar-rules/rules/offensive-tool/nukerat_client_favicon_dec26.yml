@@ -1,0 +1,61 @@
+title: Offensive Tool - NukeRat Client Favicon
+id: c8e665c6-816f-4267-90d4-096e717f92c6
+related:
+  - id: 5e904194-67da-4a14-9f2d-370403a2a3d8
+    type: similar
+status: experimental
+description: |
+  Detects reuse of the favicon shipped with the NukeRat client GUI by its
+  MurmurHash3 or SHA-256 hash. The GUI references favicon.png in its HTML
+  template. Either hash can match, including on pages with changed titles.
+  The icon alone does not distinguish an exposed client from a project
+  website, mirror or honeypot, and does not establish C2 activity.
+references:
+  - https://github.com/nukeratframework/nukerat/blob/583fe3ca8a8bb8176c125478d1d8b782cfc7111c/client/gui/public/favicon.png
+  - https://github.com/nukeratframework/nukerat/blob/583fe3ca8a8bb8176c125478d1d8b782cfc7111c/client/gui/index.html#L5-L7
+author: '@Syndikalist'
+date: 2026-12-11
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    - http.favicon.mmh3: -750309357
+    - http.favicon.sha256: 'a9a0906548a1816b8a38b30ed32c90e86d367b37cd6c312a523dd9b82b053f94'
+  condition: selection_icon
+identifies:
+  product: NukeRat Client Favicon
+  family: nukerat
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Project websites, mirrors, documentation pages or honeypots that reuse the same icon.
+  - Unrelated icons with a MurmurHash3 collision.
+tests:
+  # Hashes computed from the pinned 21586-byte PNG. MurmurHash3 uses
+  # Base64 with 76-character lines and a trailing newline; SHA-256 uses raw bytes.
+  # Synthetic fixtures, not captured responses. FOFA MMH3 hits reported by contributor.
+  - name: Client favicon MurmurHash3 with a changed title
+    expect: match
+    response:
+      http.title: 'Admin'
+      http.favicon.mmh3: -750309357
+  - name: Client favicon SHA-256
+    expect: match
+    response:
+      http.title: 'NukeRat Framework'
+      http.favicon.sha256: 'a9a0906548a1816b8a38b30ed32c90e86d367b37cd6c312a523dd9b82b053f94'
+  - name: NukeRat title with unrelated Java Chains icon
+    expect: no_match
+    response:
+      http.title: 'NukeRat Framework'
+      http.favicon.mmh3: -1950505096
+      http.favicon.sha256: 'ad47f602b8e7c8dd6d30cb8df1796725345098e577ee40c87dac85d96d66627b'
+  - name: Title alone
+    expect: no_match
+    response:
+      http.title: 'NukeRat Framework'

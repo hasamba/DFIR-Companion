@@ -1,0 +1,57 @@
+title: Agentic Offensive Framework - Lyrie Agent Command Center
+id: 23ab204a-2264-48b1-afd7-2327f7bd0799
+status: experimental
+description: Detects the Lyrie Command Center by its title or the combination of two branded CSS classes
+  and the publisher name.
+references:
+  - https://github.com/OTT-Cybersecurity-LLC/lyrie-ai/blob/96048f6727c01760850e5ef5e1526c8cb9061db8/packages/ui/src/app/layout.tsx#L6-L9
+  - https://github.com/OTT-Cybersecurity-LLC/lyrie-ai/blob/96048f6727c01760850e5ef5e1526c8cb9061db8/packages/ui/src/app/layout.tsx#L23-L33
+  - https://github.com/OTT-Cybersecurity-LLC/lyrie-ai/blob/96048f6727c01760850e5ef5e1526c8cb9061db8/packages/ui/package.json#L10-L12
+author: '@Syndikalist'
+date: '2026-12-15'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [3100]
+detection:
+  selection_title:
+    http.title: Lyrie Agent — Command Center
+  selection_body:
+    http.body|contains|all:
+      - bg-lyrie-bg
+      - text-lyrie-text
+      - OTT Cybersecurity LLC
+  condition: selection_title or selection_body
+identifies:
+  product: Lyrie
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or another application reusing the matching frontend resources.
+tests:
+  # Controlled fixtures derived from the pinned frontend sources.
+  - name: Shipped dashboard title
+    expect: match
+    response:
+      http.title: Lyrie Agent — Command Center
+  - name: Dashboard markup with a custom title
+    expect: match
+    response:
+      http.title: Dashboard
+      http.body: <body class="font-sans antialiased bg-lyrie-bg text-lyrie-text min-h-screen"><footer><span>©
+        2026 OTT Cybersecurity LLC. All rights reserved.</span></footer></body>
+  - name: Incomplete body fingerprint
+    expect: no_match
+    response:
+      http.title: Dashboard
+      http.body: <body class="font-sans antialiased other text-lyrie-text min-h-screen"><footer><span>©
+        2026 OTT Cybersecurity LLC. All rights reserved.</span></footer></body>
+  - name: Product name alone
+    expect: no_match
+    response:
+      http.title: Lyrie

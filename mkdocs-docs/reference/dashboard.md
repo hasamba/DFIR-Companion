@@ -1393,7 +1393,7 @@ section, and with no case open it opens the **sweep** view.
 3. Press **Run**. Velociraptor runs the [ai-dfir-toolkit](https://github.com/depalmar/ai-dfir-toolkit)
    YARA rules and Sigma rules **on the endpoint**, lists the AI tools and MCP servers present, and
    preserves the AI-agent files with `Windows.Triage.Targets` → `AICodingAgents`. A hit in the folders
-   of Aider, Windsurf, Zed, Amp, Kiro, Goose, Continue or OpenClaw is also uploaded by the scan itself,
+   of Aider, Windsurf, Zed, Amp, Kiro, Goose, Continue, OpenClaw, Amazon Q or Trae is also uploaded by the scan itself,
    because a Velociraptor server with an older `AICodingAgents` target does not collect them. A run never targets
    the whole fleet: only the endpoints you ticked. Inside a case, Run is refused when the case's
    Velociraptor server does not list a ticked endpoint, and the refusal names it. On a server with

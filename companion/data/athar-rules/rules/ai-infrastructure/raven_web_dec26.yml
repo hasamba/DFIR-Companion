@@ -1,0 +1,62 @@
+# Source-derived synthetic fixtures; not captured network responses.
+title: AI Infrastructure - Raven Web Interface
+id: a9d6def7-49ae-43fc-8e94-373f8e5c3e12
+status: experimental
+description: |-
+  Detects the Raven web UI by the page title, branded icon path and splash text. The served build is assembled from the upstream page template.
+  A match identifies software, not malicious activity or missing authentication.
+references:
+- https://github.com/EverMind-AI/Raven/blob/84816807e95d9d473c83f0ab9ff48a3e1bd75265/ui-web/src/page.html
+- https://github.com/EverMind-AI/Raven/blob/84816807e95d9d473c83f0ab9ff48a3e1bd75265/ui-web/README.md
+author: '@Syndikalist'
+date: '2026-12-11'
+tags:
+- attack.resource_development
+- attack.t1588.007
+- category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Raven
+    http.body|contains|all:
+    - assets/raven.png
+    - Raven Agent
+  condition: selection_page
+identifies:
+  product: Raven
+  family: raven
+  category: ai-infrastructure
+confidence: medium
+falsepositives:
+- Project demonstrations, static mirrors or unrelated pages reproducing the same branding and markup.
+tests:
+- name: Source-derived Raven interface fixture
+  expect: match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>Raven</title><link rel="icon" type="image/png" href="assets/raven.png" /></head><body><div class="sp-wl">Raven Agent</div></body></html>
+- name: Matching title without product markers
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>Raven</title><meta name="description" content="Generic page"></head><body></body></html>
+- name: Other title with copied markup
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>Unrelated application</title><link rel="icon" type="image/png" href="assets/raven.png" /></head><body><div class="sp-wl">Raven Agent</div></body></html>
+- name: Matching title with only first marker
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>Raven</title><meta name="example" content="assets/raven.png"></head><body></body></html>

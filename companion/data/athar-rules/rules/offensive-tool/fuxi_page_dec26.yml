@@ -1,0 +1,46 @@
+title: Offensive Tool - Fuxi web interface
+id: 36b5c64c-155d-48f7-8bd6-802a48a52ca5
+status: experimental
+description: |
+  Detects the Fuxi penetration testing console through its HTML title and product-specific noscript message.
+references:
+  - https://github.com/jeffzh3ng/fuxi/blob/fadb1136b8896fe2a0f7783627bda867d5e6fd98/dist/index.html#L8-L12
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Fuxi - Console
+    http.body|contains|all:
+      - fuxi doesn't work properly without JavaScript enabled
+  condition: selection_page
+identifies:
+  product: Fuxi
+  family: fuxi
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror, demo, or independently hosted copy of the same interface can reproduce its fingerprint.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source-derived positive fixture
+    expect: match
+    response:
+      http.title: Fuxi - Console
+      http.body: fuxi doesn't work properly without JavaScript enabled
+  - name: Other title with same body
+    expect: no_match
+    response:
+      http.title: Example dashboard
+      http.body: fuxi doesn't work properly without JavaScript enabled
+  - name: Title without supporting marker
+    expect: no_match
+    response:
+      http.title: Fuxi - Console
+      http.body: Unrelated body

@@ -1,0 +1,61 @@
+# Source-derived synthetic fixtures; not captured network responses.
+title: AI Infrastructure - OpenJarvis Web Interface
+id: 8b14614d-7e16-404f-b71c-8569c446c5ce
+status: experimental
+description: |-
+  Detects the OpenJarvis frontend by its title, assistant description and theme color in the Vite template.
+  A match identifies software, not malicious activity or missing authentication.
+references:
+- https://github.com/open-jarvis/OpenJarvis/blob/5d8352a340a6bf65e0fb3b423d86351ce258a9f3/frontend/index.html
+author: '@Syndikalist'
+date: '2026-12-11'
+tags:
+- attack.resource_development
+- attack.t1588.007
+- category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: OpenJarvis
+    http.body|contains|all:
+    - on-device AI assistant
+    - '#070b11'
+  condition: selection_page
+identifies:
+  product: OpenJarvis
+  family: openjarvis
+  category: ai-infrastructure
+confidence: medium
+falsepositives:
+- Project demonstrations, static mirrors or unrelated pages reproducing the same branding and markup.
+tests:
+- name: Source-derived OpenJarvis interface fixture
+  expect: match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>OpenJarvis</title><meta name="description" content="OpenJarvis — on-device AI assistant" /><meta name="theme-color" content="#070b11" /></head><body></body></html>
+- name: Matching title without product markers
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>OpenJarvis</title><meta name="description" content="Generic page"></head><body></body></html>
+- name: Other title with copied markup
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>Unrelated application</title><meta name="description" content="OpenJarvis — on-device AI assistant" /><meta name="theme-color" content="#070b11" /></head><body></body></html>
+- name: Matching title with only first marker
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>OpenJarvis</title><meta name="example" content="on-device AI assistant"></head><body></body></html>

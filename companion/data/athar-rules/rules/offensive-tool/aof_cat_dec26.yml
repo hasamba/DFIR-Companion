@@ -1,0 +1,44 @@
+title: Agentic Offensive Framework - Cat console
+id: 41beeb0b-d1e0-4db0-81b6-ea48076942d1
+status: experimental
+description: Detects the Cat console by its exact title and branded application description.
+references:
+  - https://platform.censys.io/search?q=web.endpoints.http.html_title%20%3D%20%22Cat%E8%87%AA%E4%B8%BB%E6%B8%97%E9%80%8F%E5%B9%B3%E5%8F%B0%22
+author: '@Syndikalist'
+date: '2026-12-12'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: Cat自主渗透平台
+  selection_body:
+    http.body|contains: Cat自主渗透平台 · LLM 驱动的自主渗透控制台
+  condition: selection_title and selection_body
+identifies:
+  product: Cat
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Authorized deployments, demonstrations and static mirrors.
+tests:
+  # Sanitized fields from stored Censys observations. Negative controls are synthetic.
+  - name: Branded console title
+    expect: match
+    response:
+      http.title: Cat自主渗透平台
+      http.body: Cat自主渗透平台 · LLM 驱动的自主渗透控制台
+  - name: Title without supporting marker
+    expect: no_match
+    response:
+      http.title: Cat自主渗透平台
+  - name: Other title with copied marker
+    expect: no_match
+    response:
+      http.title: Penetration Testing Assistant
+      http.body: Cat自主渗透平台 · LLM 驱动的自主渗透控制台

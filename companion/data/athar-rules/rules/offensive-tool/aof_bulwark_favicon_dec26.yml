@@ -1,0 +1,41 @@
+title: Agentic Offensive Framework - Bulwark PNG favicon
+id: 3b798472-f0aa-4488-9402-9ed0a304be9e
+related:
+  - id: 34ce323d-3d99-44a4-88e7-8d1cfdec1c1b
+    type: similar
+status: experimental
+description: Detects the Bulwark interface by the SHA-256 of its complete bundled PNG favicon.
+references:
+  - https://github.com/bulwark-sec/bulwark/blob/5c18bbe50f278ccc9a4b82ff0ecd31507d3595a3/web/ui/public/bulwark-mark.png
+  - https://github.com/bulwark-sec/bulwark/blob/5c18bbe50f278ccc9a4b82ff0ecd31507d3595a3/web/ui/index.html#L5-L8
+author: '@Syndikalist'
+date: '2026-12-15'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [7331]
+detection:
+  selection_icon:
+    http.favicon.sha256: 0a7505c0b05a69651b76b8333de8500633a525eac9ea19e8ec9bb013dc6c4084
+  condition: selection_icon
+identifies:
+  product: Bulwark
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or another application reusing the matching frontend resources.
+tests:
+  # Controlled fixtures derived from the pinned frontend sources.
+  - name: Complete Bulwark PNG
+    expect: match
+    response:
+      http.favicon.sha256: 0a7505c0b05a69651b76b8333de8500633a525eac9ea19e8ec9bb013dc6c4084
+  - name: First 384 KiB of the same PNG
+    expect: no_match
+    response:
+      http.favicon.sha256: 2503c8e8985ebce45beafb9473e4587024bf13faa1a441affa254c7c132c1b47

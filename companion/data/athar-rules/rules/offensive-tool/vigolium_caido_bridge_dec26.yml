@@ -1,0 +1,48 @@
+title: Offensive Tool - Vigolium Caido Bridge health response
+id: d5cdbfbb-49ad-4477-938d-d5c0029ce2c4
+status: experimental
+description: Detects the loopback Vigolium Caido bridge by its compatibility service name and Caido implementation
+  name. The root GET returns the health document.
+references:
+  - https://github.com/vigolium/caido-vigolium/blob/4da280d719f79bbe9049f209210cb5ed9d2ebaf6/packages/backend/src/bridge/service.ts#L180-L182
+  - https://github.com/vigolium/caido-vigolium/blob/4da280d719f79bbe9049f209210cb5ed9d2ebaf6/packages/backend/src/bridge/routes.ts#L94-L103
+  - https://github.com/vigolium/caido-vigolium/blob/4da280d719f79bbe9049f209210cb5ed9d2ebaf6/packages/shared/src/bridge.ts#L78-L94
+author: OpenAI research draft, @Syndikalist
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_health:
+    http.status_code: 200
+    http.body|contains|all:
+      - '"vigolium-burp-bridge"'
+      - '"vigolium-caido-bridge"'
+  condition: selection_health
+identifies:
+  product: Vigolium Caido Bridge
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Other software serving the same branded response.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Caido compatibility bridge
+    expect: match
+    response:
+      http.status_code: 200
+      http.body: '{"service": "vigolium-burp-bridge", "implementation": "vigolium-caido-bridge"}'
+  - name: Burp compatibility identifier alone
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.body: '{"service": "vigolium-burp-bridge"}'
+  - name: Generic Caido bridge
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.body: '{"service": "caido", "implementation": "vigolium-caido-bridge"}'

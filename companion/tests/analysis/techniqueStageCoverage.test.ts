@@ -32,7 +32,7 @@ const ADDED: Record<string, string> = {
 };
 
 // Resource Development happens on the attacker's own side and has no stage card.
-const NO_STAGE = ["T1583", "T1584", "T1588", "T1608"];
+const NO_STAGE = ["T1583", "T1584", "T1587", "T1588", "T1608"];
 
 // ATT&CK v19 split Defense Evasion in two; our stage keeps the name DFIR-IRIS looks up.
 const shortnames = (stage: string): string[] =>

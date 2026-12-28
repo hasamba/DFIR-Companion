@@ -15,6 +15,19 @@ import { NOT_RUN_REASONS, classifySigmaFile, parseYaraRules } from "../../src/an
 import { isAgentWorkingData } from "../../src/analysis/aiAgentImport.js";
 
 const set = loadAiAgentRuleSet();
+// Tools a Velociraptor server's own AICodingAgents target may not know yet (#3976, #4336).
+const DIRECT_UPLOAD_TOOLS = [
+  "Aider",
+  "Windsurf",
+  "Zed",
+  "Amp",
+  "Kiro",
+  "Goose",
+  "Continue",
+  "OpenClaw",
+  "Amazon Q Developer",
+  "Trae",
+];
 const FIXTURES = join(import.meta.dirname, "..", "fixtures", "aiAgent", "toolkit");
 
 describe("AI-agent rule set: provenance", () => {
@@ -195,9 +208,7 @@ describe("AI-agent rule set: self-scan hashes and inventory paths", () => {
     expect(set.directUploadGlobs).toContain("C:/Users/*/.openclaw/**/*");
     expect(set.directUploadGlobs).not.toContain("C:/Users/*/.claude/projects/**/*");
     expect(set.directUploadGlobs.length).toBe(
-      set.triageGlobs.filter((g) =>
-        ["Aider", "Windsurf", "Zed", "Amp", "Kiro", "Goose", "Continue", "OpenClaw"].includes(g.tool),
-      ).length,
+      set.triageGlobs.filter((g) => DIRECT_UPLOAD_TOOLS.includes(g.tool)).length,
     );
   });
 
@@ -210,7 +221,7 @@ describe("AI-agent rule set: self-scan hashes and inventory paths", () => {
     // Each of these tools' triage globs sits under one of its presence folders, so a host with
     // only a legacy folder still lists the tool.
     const presence = new Map(set.tools.map((t) => [norm(t.name), t.globs]));
-    for (const t of ["Zed", "Amp", "Kiro", "Goose", "OpenClaw"])
+    for (const t of ["Zed", "Amp", "Kiro", "Goose", "OpenClaw", "Amazon Q Developer", "Trae"])
       for (const g of set.triageGlobs.filter((x) => x.tool === t)) {
         const roots = presence.get(norm(t)) ?? [];
         expect(
@@ -242,6 +253,48 @@ describe("AI-agent rule set: self-scan hashes and inventory paths", () => {
       "C:/Users/dev/AppData/Roaming/Zed/AGENTS.md",
       "C:/Users/dev/.continue/config.yaml",
       "C:/Users/dev/.aider.conf.yml",
+    ])
+      expect(isAgentWorkingData(set, p), p).toBe(false);
+  });
+
+  it("carries the locations the #4336 re-sync added or moved", () => {
+    const globs = set.triageGlobs.map((g) => g.glob);
+    for (const g of [
+      "C:/Users/*/.aws/amazonq/**/*",
+      "C:/Users/*/AppData/Local/amazon-q/**/*",
+      "C:/Users/*/.trae/**/*",
+      "C:/Users/*/AppData/Roaming/Trae/User/globalStorage/**/*",
+      "C:/Users/*/AppData/Roaming/Trae/User/workspaceStorage/**/*",
+      "C:/Users/*/AppData/Roaming/Trae/User/settings.json",
+      "C:/Users/*/AppData/Roaming/Trae/logs/**/*",
+      "C:/Users/*/AppData/Local/Zed/prompts/**/*",
+      "C:/Users/*/AppData/Local/Zed/threads/**/*",
+      "C:/Users/*/AppData/Local/Zed/conversations/**/*",
+    ]) {
+      expect(globs, g).toContain(g);
+      expect(set.directUploadGlobs, g).toContain(g);
+    }
+    expect(globs).not.toContain("C:/Users/*/AppData/Roaming/Zed/prompts/**/*");
+  });
+
+  it("grades the #4336 conversations and logs as working data, but not live config", () => {
+    for (const p of [
+      "C:\\Users\\dev\\AppData\\Local\\Zed\\threads\\threads.db-wal",
+      "C:/Users/dev/AppData/Local/Zed/conversations/plan.json",
+      "C:/Users/dev/.aws/amazonq/history/chat-history-ab12.json",
+      "C:/Users/dev/.aws/amazonq/cli-checkouts/ab12/a.md",
+      "C:/Users/dev/.aws/amazonq/.cli_bash_history",
+      "C:/Users/dev/AppData/Roaming/Trae/logs/20261201/main.log",
+    ])
+      expect(isAgentWorkingData(set, p), p).toBe(true);
+    for (const p of [
+      "C:/Users/dev/AppData/Local/Zed/prompts/prompts-library-db.0.mdb/data.mdb",
+      "C:/Users/dev/.aws/amazonq/mcp.json",
+      "C:/Users/dev/.aws/amazonq/cli-agents/default.json",
+      "C:/Users/dev/.aws/amazonq/global_context.json",
+      "C:/Users/dev/.trae/rules/rules.md",
+      "C:/Users/dev/AppData/Roaming/Trae/User/settings.json",
+      "C:/Users/dev/projects/threads/notes.md",
     ])
       expect(isAgentWorkingData(set, p), p).toBe(false);
   });

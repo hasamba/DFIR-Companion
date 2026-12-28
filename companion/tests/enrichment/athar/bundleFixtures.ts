@@ -82,6 +82,7 @@ export function caseToBanner(c: Record<string, unknown>): CaseOutcome {
   }
   for (const k of t.keys()) {
     if (k === "tls.cert.san") return { skip: "a SAN needs a real certificate" };
+    if (k === "tls.cert.self_signed") return { skip: "self-signed needs a real certificate" };
     if (k.startsWith("http.headers.") || k === "service.protocol" || k === "http.headers_raw") continue;
     if (!SHODAN_SUPPLIED.has(k)) return { skip: `field ${k} is not in Shodan's record` };
   }

@@ -1,0 +1,47 @@
+title: Offensive Tool - Hashpass login title and favicon
+id: 98125957-f1de-41d7-b7fa-86c7ff30fbea
+status: experimental
+description: Detects the Hashpass login page by the title in login_template.html and the complete icon
+  bundled by webpack.
+references:
+  - https://github.com/dj-zombie/hashpass/blob/6b23406a8afaf6befded9744d8a015883a61204a/src/login_template.html#L3-L7
+  - https://github.com/dj-zombie/hashpass/blob/6b23406a8afaf6befded9744d8a015883a61204a/webpack.config.js#L110-L114
+  - https://github.com/dj-zombie/hashpass/blob/6b23406a8afaf6befded9744d8a015883a61204a/src/favicon.ico
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Nothing to see here...
+    http.favicon.sha256: 566394c3865c884d67ce849228e17c67592f3abd380d0e2effb3abe011f9fa6e
+  condition: selection_page
+identifies:
+  product: Hashpass
+  family: hashpass
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - A mirror or independent application reusing the same icon and landing response.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source page and complete icon
+    expect: match
+    response:
+      http.title: Nothing to see here...
+      http.favicon.sha256: 566394c3865c884d67ce849228e17c67592f3abd380d0e2effb3abe011f9fa6e
+  - name: Same page without the bundled icon
+    expect: no_match
+    response:
+      http.title: Nothing to see here...
+  - name: Same icon on another page
+    expect: no_match
+    response:
+      http.title: Login
+      http.status_code: 200
+      http.favicon.sha256: 566394c3865c884d67ce849228e17c67592f3abd380d0e2effb3abe011f9fa6e

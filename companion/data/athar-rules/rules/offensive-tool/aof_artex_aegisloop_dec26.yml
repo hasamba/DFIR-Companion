@@ -1,0 +1,46 @@
+title: Agentic Offensive Framework - AegisLoop
+id: 73c60bdf-8ced-4c4f-a48e-b339a074bee3
+related:
+  - id: 0ce69e91-baee-4475-81ee-4b8eca1a6c3b
+    type: variant-of
+status: experimental
+description: Detects the AegisLoop fork of ARTEX by its Chinese or Korean console title.
+references:
+  - https://github.com/bdg9412/artex-ko-plus/blob/556495c52ce724f02858b02d0efd61af93dcac1b/web/src/config/app-config.ts
+author: '@Syndikalist'
+date: '2026-12-12'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title:
+      - AegisLoop — 攻防安全运营
+      - 'AegisLoop: 공격·방어 보안 운영'
+  condition: selection_title
+identifies:
+  product: AegisLoop
+  family: artex
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorized deployments, demonstrations and static mirrors.
+tests:
+  # Chinese title observed in Censys. Korean title from the upstream locale definition.
+  - name: Branded console title
+    expect: match
+    response:
+      http.title: AegisLoop — 攻防安全运营
+  - name: Source-derived Korean title
+    expect: match
+    response:
+      http.title: 'AegisLoop: 공격·방어 보안 운영'
+  - name: Generic or related title
+    expect: no_match
+    response:
+      http.title: AegisLoop

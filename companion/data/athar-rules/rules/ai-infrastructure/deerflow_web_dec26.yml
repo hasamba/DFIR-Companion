@@ -1,0 +1,52 @@
+# Source-derived synthetic fixtures; not captured network responses.
+title: AI Infrastructure - DeerFlow Web Interface
+id: 9b185cdb-0ef2-4a4e-a06c-691d72b3dd23
+status: experimental
+description: |-
+  Detects the DeerFlow frontend by its page title and product description from the Next.js root layout. Route-specific metadata may differ.
+  A match identifies software, not malicious activity or missing authentication.
+references:
+- https://github.com/bytedance/deer-flow/blob/fc0702ae5a35450ab0775123d6e33d70383cd2c9/frontend/src/app/layout.tsx
+author: '@Syndikalist'
+date: '2026-12-11'
+tags:
+- attack.resource_development
+- attack.t1588.007
+- category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: DeerFlow
+    http.body|contains: A LangChain-based framework for building super agents.
+  condition: selection_page
+identifies:
+  product: DeerFlow
+  family: deerflow
+  category: ai-infrastructure
+confidence: medium
+falsepositives:
+- Project demonstrations, static mirrors or unrelated pages reproducing the same branding and markup.
+tests:
+- name: Source-derived DeerFlow interface fixture
+  expect: match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>DeerFlow</title><meta name="description" content="A LangChain-based framework for building super agents."></head><body></body></html>
+- name: Matching title without product markers
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>DeerFlow</title><meta name="description" content="Generic page"></head><body></body></html>
+- name: Other title with copied markup
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>Unrelated application</title><meta name="description" content="A LangChain-based framework for building super agents."></head><body></body></html>

@@ -229,6 +229,14 @@ agentWorkingData:
   - /.continue/sessions/
   - /.aider.chat.history.md
   - /.aider.input.history
+  # #4336 re-sync: Zed's saved conversations (its prompts folder stays graded: the agent loads it),
+  # Amazon Q's chat history, command history and checkout copies, and Trae's logs.
+  - /appdata/local/zed/threads/
+  - /appdata/local/zed/conversations/
+  - /.aws/amazonq/history/
+  - /.aws/amazonq/cli-checkouts/
+  - /.aws/amazonq/.cli_bash_history
+  - /appdata/roaming/trae/logs/
   # editors' local edit history (a copy of every file you edit)
   - /appdata/roaming/code/user/history/
   - /appdata/roaming/cursor/user/history/

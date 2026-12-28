@@ -1,0 +1,59 @@
+title: Agentic Offensive Framework - Cat favicons
+id: 903ef7d6-d386-41f1-bd50-ddcfe3f8165c
+related:
+  - id: 41beeb0b-d1e0-4db0-81b6-ea48076942d1
+    type: similar
+status: experimental
+description: Detects the Cat console by the MurmurHash3 or SHA-256 of either its ICO or PNG favicon.
+references:
+  - https://platform.censys.io/search?q=web.endpoints.http.favicons.hash_sha256%20%3D%20%22ca137a6967a706378fd7ed708e7249cbadca9e0450b4c01723f46b5b3287f033%22
+author: '@Syndikalist'
+date: '2026-12-12'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    - http.favicon.mmh3:
+        - 1567699486
+        - -1159893991
+    - http.favicon.sha256:
+        - ca137a6967a706378fd7ed708e7249cbadca9e0450b4c01723f46b5b3287f033
+        - db37ea2c5762185c9934cfad14d773072a83912201e7750cb0f36510fa98d87c
+  condition: selection_icon
+identifies:
+  product: Cat
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Authorized deployments, demonstrations and static mirrors.
+  - Other sites can reuse the same icon.
+  - Distinct icons can collide on a 32-bit MurmurHash3 value.
+tests:
+  # Sanitized fields from stored Censys observations. Negative controls are synthetic.
+  - name: mmh3 1567699486
+    expect: match
+    response:
+      http.favicon.mmh3: 1567699486
+  - name: mmh3 -1159893991
+    expect: match
+    response:
+      http.favicon.mmh3: -1159893991
+  - name: sha256 ca137a6967a7
+    expect: match
+    response:
+      http.favicon.sha256: ca137a6967a706378fd7ed708e7249cbadca9e0450b4c01723f46b5b3287f033
+  - name: sha256 db37ea2c5762
+    expect: match
+    response:
+      http.favicon.sha256: db37ea2c5762185c9934cfad14d773072a83912201e7750cb0f36510fa98d87c
+  - name: Unrelated favicon
+    expect: no_match
+    response:
+      http.favicon.sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+      http.favicon.mmh3: 12

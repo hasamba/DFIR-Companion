@@ -1,0 +1,42 @@
+title: Agentic Offensive Framework - Qtzuu workbench
+id: d79d5d4a-e28a-4b04-892e-6f5e3a3b093c
+status: experimental
+description: Detects the Qtzuu workbench by either of its branded Chinese console titles.
+references:
+  - https://platform.censys.io/search?q=web.endpoints.http.html_title%20%3D%20%22%E6%93%8E%E5%A4%A9%E6%9F%B1%40Qtzuu%20%E5%B7%A5%E4%BD%9C%E5%8F%B0%22
+author: '@Syndikalist'
+date: '2026-12-12'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title:
+      - 擎天柱@Qtzuu 工作台
+      - 作战指挥台 擎天柱@Qtzuu
+  condition: selection_title
+identifies:
+  product: Qtzuu
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Authorized deployments, demonstrations and static mirrors.
+tests:
+  # Sanitized fields from stored Censys observations. Negative controls are synthetic.
+  - name: Branded console title
+    expect: match
+    response:
+      http.title: 擎天柱@Qtzuu 工作台
+  - name: Title facet
+    expect: match
+    response:
+      http.title: 作战指挥台 擎天柱@Qtzuu
+  - name: Generic or related title
+    expect: no_match
+    response:
+      http.title: 工作台

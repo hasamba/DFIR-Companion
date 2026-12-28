@@ -1,0 +1,45 @@
+title: Offensive Tool - Moxy title and favicon
+id: 2d6698f8-7f86-4255-8c02-8d372b9ff109
+status: experimental
+description: Detects the Moxy frontend by the page title and the complete logo.png favicon referenced
+  in frontend/index.html.
+references:
+  - https://github.com/matank001/Moxy/blob/ac7ff40c65d180c4e80074a8550a89d409550aa3/frontend/index.html#L5-L9
+  - https://github.com/matank001/Moxy/blob/ac7ff40c65d180c4e80074a8550a89d409550aa3/frontend/public/logo.png
+author: '@Syndikalist'
+date: '2026-12-15'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Moxy
+    http.favicon.sha256: febd05cc84bfb53c51c81be2d4ecd3147d92b524526ae7037aa25c24e48c3453
+  condition: selection_page
+identifies:
+  product: Moxy
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - A mirror or independent application reusing the same icon and landing response.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source page and complete icon
+    expect: match
+    response:
+      http.title: Moxy
+      http.favicon.sha256: febd05cc84bfb53c51c81be2d4ecd3147d92b524526ae7037aa25c24e48c3453
+  - name: Same page without the bundled icon
+    expect: no_match
+    response:
+      http.title: Moxy
+  - name: Same icon on another page
+    expect: no_match
+    response:
+      http.title: Login
+      http.status_code: 200
+      http.favicon.sha256: febd05cc84bfb53c51c81be2d4ecd3147d92b524526ae7037aa25c24e48c3453

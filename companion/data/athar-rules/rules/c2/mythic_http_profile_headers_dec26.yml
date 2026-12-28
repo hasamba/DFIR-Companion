@@ -1,16 +1,19 @@
-title: C2 - Mythic default HTTP profile response headers
+title: C2 - Shared jQuery-style HTTP profile headers
 id: 8786073d-c3ee-4c0a-9d9c-eab2f7963c97
 status: experimental
 description: |
-  Detects the stock Mythic HTTP C2 profile by its five response headers,
-  including the NetDNA-cache server banner and JavaScript media type.
-  A proxy that removes the Connection header can prevent a match.
+  Detects the five response headers shared by the default Mythic HTTP listener
+  and public jQuery-style profiles. The selected request path and intervening
+  proxies affect which headers reach the observer.
 references:
   - https://github.com/MythicC2Profiles/http/blob/b1e7ed17719ed123ddc1a99d9802b3b9d85849f8/C2_Profiles/http/http/c2_code/config.json
   - https://github.com/MythicC2Profiles/http/blob/b1e7ed17719ed123ddc1a99d9802b3b9d85849f8/C2_Profiles/http/http/c2_code/webserver/initialize.go#L182-L187
   - https://github.com/MythicC2Profiles/http/blob/b1e7ed17719ed123ddc1a99d9802b3b9d85849f8/C2_Profiles/http/http/c2_code/webserver/initialize.go#L236-L264
+  - https://github.com/threatexpress/malleable-c2/blob/a08f7b2c0e9ad70fc5bdbda5acac97b1152d54b8/jquery-c2.4.2.profile#L222-L229
+  - https://github.com/BC-SECURITY/Empire/blob/51d6a6a59c6b596b11acf8d305887c58c89b9a2e/empire/server/data/profiles/Normal/jquery-c2.4.2.profile#L222-L229
 author: "@Syndikalist"
 date: 2026-12-03
+modified: 2026-12-16
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -28,12 +31,12 @@ detection:
     http.headers.server: "NetDNA-cache/2.2"
   condition: selection_profile
 identifies:
-  product: Mythic HTTP C2 profile
-  family: mythic
+  product: Shared jQuery-style HTTP response profile
   category: c2
 confidence: medium
 falsepositives:
   - A cache or service configured with the same five header values can match.
+  - Replays of the public jQuery profile and redirectors can reproduce this response.
 tests:
   # Source-derived HTTP fixtures use the upstream ServerHeaders mapping.
   - name: Stock HTTP profile
@@ -47,6 +50,17 @@ tests:
       Server: NetDNA-cache/2.2
 
       /* fixture */
+  - name: ThreatExpress jQuery profile response
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Cache-Control: max-age=0, no-cache
+      Connection: keep-alive
+      Content-Type: application/javascript; charset=utf-8
+      Pragma: no-cache
+      Server: NetDNA-cache/2.2
+
+      /* jQuery profile fixture */
   - name: NetDNA banner alone
     expect: no_match
     raw: |-

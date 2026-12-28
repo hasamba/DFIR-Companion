@@ -1,0 +1,46 @@
+title: Offensive Tool - LazyHunter UI web interface
+id: 6df115cd-f4cc-4e7a-8a6e-e02b1c85524c
+status: experimental
+description: |
+  Detects the LazyHunter reconnaissance interface through its page title and author attribution in the HTML body.
+references:
+  - https://github.com/rakeshmane/lazyhunter-UI/blob/27960b222a723b069a4c41f457023b637f72b127/index.php#L6-L58
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: LazyHunter
+    http.body|contains|all:
+      - Developed by Rakesh Mane
+  condition: selection_page
+identifies:
+  product: LazyHunter UI
+  family: lazyhunter
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror, demo, or independently hosted copy of the same interface can reproduce its fingerprint.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source-derived positive fixture
+    expect: match
+    response:
+      http.title: LazyHunter
+      http.body: Developed by Rakesh Mane
+  - name: Other title with same body
+    expect: no_match
+    response:
+      http.title: Example dashboard
+      http.body: Developed by Rakesh Mane
+  - name: Title without supporting marker
+    expect: no_match
+    response:
+      http.title: LazyHunter
+      http.body: Unrelated body

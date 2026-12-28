@@ -1,0 +1,59 @@
+# Source-derived synthetic fixtures; not captured network responses.
+title: AI Infrastructure - AutoGen Studio API
+id: c8f41389-c78d-4b4c-91ef-fc88fdec76db
+status: experimental
+description: |-
+  Detects the AutoGen Studio API through its OpenAPI document title and description.
+  This requires the schema endpoint to be accessible. It identifies software, not malicious activity or an authentication bypass.
+references:
+- https://github.com/microsoft/autogen/blob/8390985108cb1e3881f5f7297765758d8ad2540c/python/packages/autogen-studio/autogenstudio/web/app.py
+author: '@Syndikalist'
+date: '2026-12-11'
+tags:
+- attack.resource_development
+- attack.t1588.007
+- category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+probes:
+  openapi:
+    protocol: http
+    request:
+      method: GET
+      path: /api/openapi.json
+detection:
+  selection_api:
+    probe: openapi
+    http.status_code: 200
+    http.body|contains|all:
+    - AutoGen Studio API
+    - AutoGen Studio is a low-code tool for building and testing multi-agent workflows.
+  condition: selection_api
+identifies:
+  product: AutoGen Studio API
+  family: autogen-studio
+  category: ai-infrastructure
+confidence: medium
+falsepositives:
+- Mirrored OpenAPI documents or other services reproducing AutoGen Studio API metadata.
+tests:
+- name: Source-derived OpenAPI metadata
+  expect: match
+  probes:
+    openapi:
+      http.status_code: 200
+      http.body: '{"openapi":"3.1.0","info":{"title":"AutoGen Studio API","description":"AutoGen Studio is a low-code
+        tool for building and testing multi-agent workflows."}}'
+- name: Generic FastAPI document
+  expect: no_match
+  probes:
+    openapi:
+      http.status_code: 200
+      http.body: '{"openapi":"3.1.0","info":{"title":"FastAPI"}}'
+- name: Schema unavailable
+  expect: no_match
+  probes:
+    openapi:
+      http.status_code: 404
+      http.body: '{"detail":"Not Found"}'

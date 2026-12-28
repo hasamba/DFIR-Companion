@@ -1,0 +1,40 @@
+title: Agentic Offensive Framework - Oktos - Title
+id: 4e967e94-4266-4538-b8ce-ff51760244bb
+status: experimental
+description: |
+  Detects the web console of Oktos, an AI-driven post-exploitation
+  platform written in Go that orchestrates a lot of tools.
+  Matched by the page title the project's frontend sets ("Oktos · Adaptive Offensive Intelligence.").
+  The favicon hash is a separate rule, so that each signal converts to every engine that can search it.
+references:
+  - https://socradar.io/blog/oktos-agentic-c2-framework/
+author: SOCRadar Threat Research Unit (STRU)
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+detection:
+  selection_title:
+    http.title: 'Oktos · Adaptive Offensive Intelligence.'
+  condition: selection_title
+identifies:
+  product: Oktos
+  family: Oktos
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  # Minimal samples built from the title in the project's frontend.
+  - name: Console title
+    expect: match
+    response:
+      http.title: 'Oktos · Adaptive Offensive Intelligence.'
+  - name: Similarly named project
+    expect: no_match
+    response:
+      http.title: 'Oktos'

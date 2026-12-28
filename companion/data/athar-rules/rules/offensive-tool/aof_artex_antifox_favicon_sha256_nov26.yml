@@ -15,6 +15,7 @@ references:
   - https://threatdefence.com/article/artex-agentic-attack-framework-detection-hunting
 author: Tomoki Murota (@reservoir-cmyk)
 date: 2026-11-28
+modified: 2026-12-12
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -23,7 +24,7 @@ tags:
 target:
   protocol: http
   tls: auto
-  ports: [443, 8787, 80]   # same measured AntiFox population as the favicon rule (Shodan, 2026-11-24)
+  ports: [443, 8787, 80, 8080]   # same measured AntiFox population as the favicon rule (Shodan, 2026-11-24)
 detection:
   selection_icon:
     http.favicon.sha256: 68e261808e123d7f33675acac8ca66132fcbc4e4c70a11c5b76487736b221c68

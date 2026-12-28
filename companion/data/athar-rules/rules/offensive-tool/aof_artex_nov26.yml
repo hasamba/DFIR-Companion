@@ -4,22 +4,19 @@ status: experimental
 description: |
   Detects the web console of the ARTEX family, an agentic offensive framework
   deployed under many brand names (ARTEX, AntiFox, NKW, LMTex, MiniHunter,
-  SHRIKE, SKARN, GOOGTEX and others), by its title suffix. Every brand keeps
-  the suffix in one of six languages: Chinese "自主渗透测试控制台", Korean "자율 침투 테스트
-  콘솔", English "Autonomous Penetration Testing Console", Brazilian Portuguese
-  "Console de teste de penetração autônomo", Russian "Консоль автономного
-  пентеста" or Japanese "自律型ペネトレーションテストコンソール". Matching the suffix instead of
-  the brand is what finds the rebrands. The rule also reads the brand, the
-  part of the title before the separator.
-  The Censys-reported ARTEX v2 workbench title also matches exactly.
+  SHRIKE, SKARN, GOOGTEX and others), by localized console title suffixes and exact branded titles.
+  The rule extracts the brand preceding the separator.
 references:
+  - https://github.com/bdg9412/artex-ko-plus/blob/556495c52ce724f02858b02d0efd61af93dcac1b/web/src/config/app-config.ts
+  - https://github.com/khadafigans/Bob-Research-Labs/blob/bde49f228b7a4d8b201388e67434eb8d17e05bf7/web/src/config/app-config.ts
+  - https://github.com/jiwoochris/artex-global/blob/06b36d7219244c5e2b6467394f60eca160c785cf/web/src/config/app-config.ts
   - https://censys.com/blog/artex-agentic-asbestos/
   - https://hunt.io/blog/artex-south-korea-bank-infrastructure
   - https://x.com/MalGamy12/status/2115089738403037207
   - https://x.com/SansLimit3/status/2118049610996564345
 author: Gameel Ali (@MalGamy12)
 date: 2026-11-24
-modified: 2026-12-05
+modified: 2026-12-12
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -28,7 +25,7 @@ tags:
 target:
   protocol: http
   tls: auto
-  ports: [8787, 8790, 8443, 443, 80]   # most consoles listen on 8787 (Modat, 2026-11-25)
+  ports: [8787, 8790, 8443, 443, 80, 8080]   # most consoles listen on 8787 (Modat, 2026-11-25)
 detection:
   selection_title:
     - http.title|contains:
@@ -38,7 +35,14 @@ detection:
         - 'Console de teste de penetração autônomo'
         - 'Консоль автономного пентеста'
         - '自律型ペネトレーションテストコンソール'
+        - 'Consola de Pruebas de Penetración Autónomas'
     - http.title:
+        - 'ARTEX — Autonomous Pentest Console'
+        - 'AntiFox — Autonomous Pentest Console'
+        - 'ARTEX — Autonomous security assessment console'
+        - 'Bob Research Labs: We''re coming to root your server!'
+        - 'AegisLoop — 攻防安全运营'
+        - 'AegisLoop: 공격·방어 보안 운영'
         - 'ARTEX v2 · Agent Security Workbench'
         - 'ARTEX - Autonomous security assessment console'
         - 'ARTEX - 自律型ペネトレーションテスト管理画面'
@@ -50,12 +54,27 @@ identifies:
 extract:
   brand:
     field: http.title
-    regex: '^(?P<brand>.+?)\s*[—–\-:·]\s*(?:Agent Security Workbench$|Autonomous security assessment console|自律型ペネトレーションテスト管理画面|Bảng điều khiển kiểm thử xâm nhập tự động|自主渗透测试控制台|자율 침투 테스트 콘솔|自律型ペネトレーションテストコンソール|(?i:Autonomous Penetration Testing Console|Console de teste de penetração autônomo|Консоль автономного пентеста))'
+    regex: '^(?P<brand>.+?)\s*[—–\-:·]\s*(?:Agent Security Workbench$|Autonomous security assessment console|自律型ペネトレーションテスト管理画面|Bảng điều khiển kiểm thử xâm nhập tự động|自主渗透测试控制台|자율 침투 테스트 콘솔|自律型ペネトレーションテストコンソール|(?i:We''re coming to root your server!|攻防安全运营|공격·방어 보안 운영|Autonomous Pentest Console|Consola de Pruebas de Penetración Autónomas|Autonomous Penetration Testing Console|Console de teste de penetração autônomo|Консоль автономного пентеста))'
 confidence: high
 falsepositives:
   - Authorised deployments by red teams (the tooling is dual-use)
   - Unrelated products whose title uses the same descriptive phrase
 tests:
+  - name: Bob Research Labs 1 title
+    expect: match
+    response:
+      http.title: 'Bob Research Labs: We''re coming to root your server!'
+    extracted: { brand: Bob Research Labs }
+  - name: AegisLoop 2 title
+    expect: match
+    response:
+      http.title: 'AegisLoop — 攻防安全运营'
+    extracted: { brand: AegisLoop }
+  - name: AegisLoop 3 title
+    expect: match
+    response:
+      http.title: 'AegisLoop: 공격·방어 보안 운영'
+    extracted: { brand: AegisLoop }
   - name: Censys ARTEX v2 title
     expect: match
     response:
@@ -166,6 +185,40 @@ tests:
     expect: no_match
     response:
       http.title: 'ARTEX Proxy Pool'
+  - name: ARTEX — Autonomous Pentest Console
+    expect: match
+    response:
+      http.title: ARTEX — Autonomous Pentest Console
+    extracted:
+      brand: ARTEX
+  - name: ARTEX — autonomous pentest console
+    expect: match
+    response:
+      http.title: ARTEX — autonomous pentest console
+    extracted:
+      brand: ARTEX
+  - name: ARTEX — Autonomous security assessment console
+    expect: match
+    response:
+      http.title: ARTEX — Autonomous security assessment console
+    extracted:
+      brand: ARTEX
+  - name: 'ARTEX: Consola de Pruebas de Penetración Autónomas'
+    expect: match
+    response:
+      http.title: 'ARTEX: Consola de Pruebas de Penetración Autónomas'
+    extracted:
+      brand: ARTEX
+  - name: AntiFox — Autonomous Pentest Console
+    expect: match
+    response:
+      http.title: AntiFox — Autonomous Pentest Console
+    extracted:
+      brand: AntiFox
+  - name: Example — Autonomous Pentest Console
+    expect: no_match
+    response:
+      http.title: Example — Autonomous Pentest Console
 native:
   # Modat (2026-11-26): the Portuguese, Russian, Chinese and English titles.
   modat: 'same_service(protocol="http" transport="tcp" (web.title~"Console de teste de penetração autônomo" OR web.title~"Консоль автономного пентеста" OR web.title~"自主渗透测试控制台" or web.title~"Autonomous Penetration Testing Console"))'

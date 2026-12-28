@@ -1,0 +1,63 @@
+title: Security Tool - AgentHound analysis server
+id: 220754d8-40a1-4b02-939b-f218c557c378
+status: experimental
+description: Detects the adithyan-ak AgentHound analysis server by its page title and a SHA-256 fingerprint
+  of one of its bundled icons.
+references:
+  - https://github.com/adithyan-ak/AgentHound/blob/39f830eec018588d1836e4587ad16edcf12bf723/server/ui/index.html#L5-L11
+  - https://github.com/adithyan-ak/AgentHound/blob/39f830eec018588d1836e4587ad16edcf12bf723/server/ui/public/favicon.ico
+  - https://github.com/adithyan-ak/AgentHound/blob/39f830eec018588d1836e4587ad16edcf12bf723/server/ui/public/favicon-32x32.png
+  - https://github.com/adithyan-ak/AgentHound/blob/39f830eec018588d1836e4587ad16edcf12bf723/server/ui/public/favicon-16x16.png
+author: '@Syndikalist'
+date: '2026-12-15'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - security-tool
+  - recon
+target:
+  protocol: http
+  tls: auto
+  ports: [8080]
+detection:
+  selection:
+    http.title: AgentHound
+    http.favicon.sha256:
+      - 0c0e5d95facbf5a200101e1ff1f11f4f431899851670ba031121262197ec1fd8
+      - 5e221a9e19e8101316bb3485bdb7e7bf2644f1168916c6e9c17d11a9931ad956
+      - e0d7ec23f5f149eddc571004ff5cc6dd242bc46f767ea291c64582fea5742344
+  condition: selection
+identifies:
+  product: AgentHound (adithyan-ak)
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or another application reusing the matching frontend resources.
+tests:
+  # Controlled fixtures derived from the pinned frontend sources.
+  - name: favicon.ico
+    expect: match
+    response:
+      http.title: AgentHound
+      http.favicon.sha256: 0c0e5d95facbf5a200101e1ff1f11f4f431899851670ba031121262197ec1fd8
+  - name: favicon-32x32.png
+    expect: match
+    response:
+      http.title: AgentHound
+      http.favicon.sha256: 5e221a9e19e8101316bb3485bdb7e7bf2644f1168916c6e9c17d11a9931ad956
+  - name: favicon-16x16.png
+    expect: match
+    response:
+      http.title: AgentHound
+      http.favicon.sha256: e0d7ec23f5f149eddc571004ff5cc6dd242bc46f767ea291c64582fea5742344
+  - name: Telefónica architecture analysis UI
+    expect: no_match
+    response:
+      http.title: AgentHound
+      http.favicon.sha256: 89928c9c2ae7b034fc73e8171094c0750611ab78a1aaadabca1729658e9689ff
+  - name: Copied icon under another title
+    expect: no_match
+    response:
+      http.title: Dashboard
+      http.favicon.sha256: 0c0e5d95facbf5a200101e1ff1f11f4f431899851670ba031121262197ec1fd8

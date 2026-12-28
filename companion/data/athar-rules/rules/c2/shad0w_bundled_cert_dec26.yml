@@ -1,0 +1,49 @@
+title: C2 - SHAD0W bundled TLS certificate
+id: 02948c3b-3855-47b4-9b99-d693347b80d2
+status: experimental
+description: |
+  Detects the bundled SHAD0W HTTPS listener certificate by the SHA-256 of its DER
+  leaf. The beta tag and the pinned default branch ship the same certificate,
+  whose validity ended on 2020-11-22.
+references:
+  - https://github.com/bats3c/shad0w/blob/d35b9dc74319800bbab1678aba69258532ec0200/certs/cert.pem
+  - https://github.com/bats3c/shad0w/blob/d35b9dc74319800bbab1678aba69258532ec0200/shad0w.py#L167-L174
+  - https://github.com/bats3c/shad0w/blob/d35b9dc74319800bbab1678aba69258532ec0200/lib/http_server.py#L110-L115
+  - https://github.com/bats3c/shad0w/blob/510a734ea7cf8aaf8bacc292a88598539eeb35bb/certs/cert.pem
+author: '@Syndikalist'
+date: '2026-12-16'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.c2
+target:
+  protocol: tcp
+  tls: required
+  ports: [443]
+detection:
+  selection:
+    tls.cert.sha256: 75fa84985b2f3da826d8d716faedf192423882d5ea0f855fe9e26684f3acc5b6
+  condition: selection
+identifies:
+  product: SHAD0W bundled listener certificate
+  family: shad0w
+  category: c2
+confidence: medium
+falsepositives:
+  - Any TLS service or honeypot can present the same publicly distributed certificate.
+tests:
+  # Computed from the public certificate in the pinned source. Its validity ended on 2020-11-22.
+  - name: Bundled DER leaf
+    expect: match
+    response:
+      tls.cert.sha256: 75fa84985b2f3da826d8d716faedf192423882d5ea0f855fe9e26684f3acc5b6
+  - name: Generic OpenSSL subject with a different certificate
+    expect: no_match
+    response:
+      tls.cert.subject.o:
+        - Internet Widgits Pty Ltd
+      tls.cert.subject.dn: O=Internet Widgits Pty Ltd,ST=Some-State,C=AU
+  - name: Merlin public testing certificate
+    expect: no_match
+    response:
+      tls.cert.sha256: 4af9224c77821bc8a46503cfc2764b94b1fc8aa2521afc627e835f0b3c449f50

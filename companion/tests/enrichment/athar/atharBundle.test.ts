@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { X509Certificate } from "node:crypto";
 import { parseDocument } from "yaml";
 import { bundledAtharDir, loadAtharRules } from "../../../src/enrichment/athar/ruleLoader.js";
 import { evaluateRule, runExtract } from "../../../src/enrichment/athar/evaluate.js";
@@ -9,6 +10,7 @@ import { fingerprintShodanServices, fingerprintVerdict } from "../../../src/enri
 import { SHODAN_SUPPLIED } from "../../../src/enrichment/athar/fields.js";
 import type { AtharRule, AtharRuleSet } from "../../../src/enrichment/athar/types.js";
 import { caseToBanner } from "./bundleFixtures.js";
+import { CA_ISSUED_PEM, SELF_SIGNED_PEM } from "./certFixtures.js";
 
 function onlyUnsuppliedFields(rule: AtharRule): boolean {
   const fields = [...rule.selections.values()].flat(2).map((t) => t.field);
@@ -98,8 +100,8 @@ describe("every bundled Athar rule's own tests, fed as Shodan records (#3168, AC
       "c2/sectoprat_http_dec26.yml",
       "offensive-tool/interactsh_body_nov26.yml",
     ]);
-    expect(set.activeOnly.length).toBe(24);
-    expect(set.rules.length).toBe(303);
+    expect(set.activeOnly.length).toBe(30);
+    expect(set.rules.length).toBe(368);
   });
 
   it("a rule whose only selection is a body SHA-256 produces no match and no error (AC3)", () => {
@@ -125,7 +127,7 @@ describe("every bundled Athar rule's own tests, fed as Shodan records (#3168, AC
     expect(artex).toBeDefined();
     expect(artex.author).toBeTruthy();
     expect(artex.ruleUrl).toMatch(
-      /^https:\/\/github\.com\/Athar-HQ\/Athar\/blob\/1b61dba637c05fd9861b227a5f642c6dffcbaa07\/rules\//,
+      /^https:\/\/github\.com\/Athar-HQ\/Athar\/blob\/8bcad6ddab8547c045b692050753219f1b14f83b\/rules\//,
     );
     expect(artex.licence).toBe("Detection Rule License 1.1");
   });
@@ -145,7 +147,7 @@ describe("every bundled Athar rule's own tests, fed as Shodan records (#3168, AC
     expect(virga.confidence).toBe("high");
     expect(virga.author).toBe("Gameel Ali (@MalGamy12)");
     expect(virga.ruleUrl).toBe(
-      "https://github.com/Athar-HQ/Athar/blob/1b61dba637c05fd9861b227a5f642c6dffcbaa07/rules/c2/virga_title_dec26.yml",
+      "https://github.com/Athar-HQ/Athar/blob/8bcad6ddab8547c045b692050753219f1b14f83b/rules/c2/virga_title_dec26.yml",
     );
     expect(fingerprintVerdict(fps)).toBe("suspicious");
   });
@@ -167,5 +169,51 @@ describe("every bundled Athar rule's own tests, fed as Shodan records (#3168, AC
     expect(roofdeck).toBeDefined();
     expect(roofdeck.confidence).toBe("medium");
     expect(fingerprintVerdict(fps)).toBe("unknown");
+  });
+
+  it("names a console that only the #4336 re-sync knows, and calls it suspicious", () => {
+    const fps = fingerprintShodanServices(set, [
+      {
+        port: 443,
+        transport: "tcp",
+        timestamp: "2026-12-26T08:00:00.000000",
+        http: {
+          title: "ENDGAME C2",
+          html: "<style>#agents-table-wrap{} #console-prompt-label{}</style>",
+          headers: {},
+        },
+      },
+    ]);
+    expect(fps.map((f) => f.family)).toContain("endgame");
+    expect(fingerprintVerdict(fps)).toBe("suspicious");
+  });
+
+  // The re-synced rule also asks for a self-signed certificate. Without that field from Shodan's
+  // chain it could never match, and a server found before the re-sync would be lost.
+  it("still names a public C2 profile certificate, only when it is self-signed (#4336)", () => {
+    const profile = (pem: string) => {
+      const cert = new X509Certificate(pem);
+      const names = (dn: string) =>
+        Object.fromEntries(dn.split("\n").map((l) => l.split("=", 2) as [string, string]));
+      return fingerprintShodanServices(set, [
+        {
+          port: 443,
+          transport: "tcp",
+          timestamp: "2026-12-26T08:00:00.000000",
+          ssl: {
+            cert: {
+              subject: names(cert.subject),
+              issuer: names(cert.issuer),
+              fingerprint: { sha256: cert.fingerprint256.replace(/:/g, "").toLowerCase() },
+            },
+            chain: [pem],
+          },
+        },
+      ]).filter((f) => f.ruleUrl?.endsWith("/c2/cobaltstrike_profile_certs_dec26.yml"));
+    };
+    const found = profile(SELF_SIGNED_PEM);
+    expect(found.map((f) => [f.category, f.confidence])).toEqual([["c2", "medium"]]);
+    expect(fingerprintVerdict(found)).toBe("unknown"); // upstream lowered it from high to medium
+    expect(profile(CA_ISSUED_PEM)).toEqual([]);
   });
 });

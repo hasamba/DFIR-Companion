@@ -1,0 +1,47 @@
+title: Agentic Offensive Framework - Bob Research Labs
+id: 9529c5da-b957-43a3-8f2d-04f1643dd0e4
+related:
+  - id: 0ce69e91-baee-4475-81ee-4b8eca1a6c3b
+    type: variant-of
+status: experimental
+description: Detects the Bob Research Labs variant of ARTEX by its branded console title.
+references:
+  - https://github.com/khadafigans/Bob-Research-Labs/blob/bde49f228b7a4d8b201388e67434eb8d17e05bf7/web/src/config/app-config.ts
+author: '@Syndikalist'
+date: '2026-12-12'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: 'Bob Research Labs: We''re coming to root your server!'
+  condition: selection_title
+identifies:
+  product: Bob Research Labs
+  family: artex
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorized deployments, demonstrations and static mirrors.
+tests:
+  # Sanitized fields from stored Censys observations. Negative controls are synthetic.
+  - name: Branded console title
+    expect: match
+    response:
+      http.title: 'Bob Research Labs: We''re coming to root your server!'
+  - name: HTML-encoded apostrophe
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html
+
+      <title>Bob Research Labs: We&#x27;re coming to root your server!</title>
+  - name: Generic or related title
+    expect: no_match
+    response:
+      http.title: Bob Research Labs

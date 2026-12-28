@@ -1,20 +1,22 @@
-title: C2 - Cobalt Strike Malleable Profile Certificates
+title: C2 - Public malleable profile certificate identities
 id: fbe4f916-847c-4308-a1e7-79390da18335
 status: experimental
+related:
+  - id: c9841bc6-3c24-4a3a-8ba2-37534cf1dd8c
+    type: similar
 description: |
-  Detects Cobalt Strike servers by self-signed certificates from public
-  malleable C2 profiles: the jQuery profile ("O=jQuery, OU=Certificate
-  Authority, CN=jquery.com", with C=US or C=AU), "O=whatever LLC.,
-  OU=local.org, CN=whatever.com" and "O=NN Fern Sub, OU=NN Fern,
-  CN=foren.zik". Each needs the common name and the organisation together;
-  the real jquery.com certificate has no "jQuery" organisation. The profile
-  certificates that imitate Microsoft (bing.com, windowsupdate.com) are left
-  out because they match too many unrelated servers.
+  Detects self-signed TLS certificates with subject common-name and organization
+  pairs associated with published C2 profiles. Other software can reuse these
+  identities. The NN Fern subject also appears in the Geacon_Pro certificate rule.
 references:
+  - https://hunt.io/blog/geacon-and-geacon-pro-a-constant-menace-to-linux-and-windows-systems
   - https://www.cobaltstrike.com/
   - https://github.com/threatexpress/malleable-c2
+  - https://github.com/threatexpress/malleable-c2/blob/a08f7b2c0e9ad70fc5bdbda5acac97b1152d54b8/jquery-c2.4.2.profile#L117-L126
+  - https://github.com/BC-SECURITY/Empire/blob/51d6a6a59c6b596b11acf8d305887c58c89b9a2e/empire/server/data/profiles/template.profile
 author: "@Syndikalist"
 date: 2026-12-01
+modified: 2026-12-16
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -33,31 +35,35 @@ detection:
   selection_fern:
     tls.cert.subject.cn: 'foren.zik'
     tls.cert.subject.o: 'NN Fern Sub'
-  condition: 1 of selection_*
+  is_self_signed:
+    tls.cert.self_signed: true
+  condition: is_self_signed and 1 of selection_*
 identifies:
-  product: Cobalt Strike
-  family: cobaltstrike
+  product: Public malleable C2 profile certificate
   category: c2
-confidence: high
+confidence: medium
 falsepositives:
   - Authorised red-team or research deployments (the tooling is dual-use)
   - Other tools that reuse the public profile certificates
 tests:
-  # Minimal samples built from the hunting query, not captured responses.
+  # Controlled fixtures and the certificate fields of an indexed HTTPS service.
   - name: jQuery profile
     expect: match
     response:
+      tls.cert.self_signed: true
       tls.cert.subject.cn: 'jquery.com'
       tls.cert.subject.o: ['jQuery']
       tls.cert.subject.dn: 'CN=jquery.com,OU=Certificate Authority,O=jQuery,C=US'
   - name: whatever profile
     expect: match
     response:
+      tls.cert.self_signed: true
       tls.cert.subject.cn: 'whatever.com'
       tls.cert.subject.o: ['whatever LLC.']
   - name: NN Fern profile
     expect: match
     response:
+      tls.cert.self_signed: true
       tls.cert.subject.cn: 'foren.zik'
       tls.cert.subject.o: ['NN Fern Sub']
   - name: Real jquery.com certificate
@@ -65,6 +71,29 @@ tests:
     response:
       tls.cert.subject.cn: 'jquery.com'
       tls.cert.issuer.o: ["Let's Encrypt"]
+  - name: CA-issued certificate with matching subject names
+    expect: no_match
+    response:
+      tls.cert.self_signed: false
+      tls.cert.subject.cn: 'jquery.com'
+      tls.cert.subject.o: ['jQuery']
+  - name: Different common name paired with the NN Fern organisation
+    expect: no_match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.cn: 'forenzik.kz'
+      tls.cert.subject.o: ['NN Fern Sub']
+  - name: NN Fern certificate observed on 2026-12-16
+    expect: match
+    response:
+      tls.cert.subject.cn: foren.zik
+      tls.cert.subject.o:
+        - NN Fern Sub
+      tls.cert.issuer.cn: foren.zik
+      tls.cert.issuer.o:
+        - NN Fern Sub
+      tls.cert.self_signed: true
+      tls.cert.sha256: 9647f057963665a97e4dcaf200e35e89d3f1384eef40273a91aa996f3b1ce8e7
 native:
   censys: 'web.cert.parsed.subject_dn: "C=US, ST=, L=, O=jQuery, OU=Certificate Authority, CN=jquery.com" or web.cert.parsed.subject_dn: "C=AU, ST=, L=, O=jQuery, OU=Certificate Authority, CN=jquery.com" or web.cert.parsed.subject_dn: "C=US, ST=CA, L=California, O=whatever LLC., OU=local.org, CN=whatever.com" or web.cert.parsed.subject_dn: "C=KZ, ST=KZ, L=, O=NN Fern Sub, OU=NN Fern, CN=foren.zik"'
   fofa: '(cert.subject.cn=="jquery.com" && cert.subject.org=="jQuery") || (cert.subject.cn=="whatever.com" && cert.subject.org=="whatever LLC.") || (cert.subject.cn=="foren.zik" && cert.subject.org=="NN Fern Sub")'
