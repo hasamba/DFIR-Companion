@@ -97,7 +97,8 @@ Detection Rule License 1.1.
   internal addresses never trigger it, a repeat check with the same result changes nothing, and a
   later check that drops the match undoes nothing. The conclusions are marked out of date; no
   synthesis starts on its own. Events from importers that record no link from the IP are not raised.
-- **IPs enriched before this feature** get the row on their next Shodan re-check (force re-check);
+- **IPs enriched before this feature, or before an update of the rules,** get the row, or the new
+  matches, on their next Shodan re-check (force re-check);
   nothing re-queries Shodan on its own, because each lookup costs query credits.
 - **Your own rules.** `DFIR_ATHAR_RULES_DIR` points at a folder of Athar rules that replaces the
   bundled set when it holds at least one valid rule. A missing or empty folder logs a warning and the
