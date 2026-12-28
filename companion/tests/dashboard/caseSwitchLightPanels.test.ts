@@ -183,6 +183,16 @@ const PANELS: Panel[] = [
     shows: (p, _a, m) => p.el("dropHeld").innerHTML.includes(m),
   },
   {
+    name: "large-drop review card",
+    file: "dashboard-import-changes.js",
+    preload: [...ESC, "dashboard-drop-review.js"], // #4334
+    loader: "loadDropStatus",
+    endpoint: "/drop/review",
+    answerA: { review: null, later: [{ id: "dns", label: "AAA", files: 1, bytes: 1 }] },
+    answerB: { review: null, later: [{ id: "dns", label: "BBB", files: 1, bytes: 1 }] },
+    shows: (p, _a, m) => p.el("dropReview").innerHTML.includes(m),
+  },
+  {
     name: "synthesis what-changed banner",
     file: "dashboard-narrative.js",
     preload: ESC,

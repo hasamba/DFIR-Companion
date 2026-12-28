@@ -122,7 +122,7 @@ export async function gunzipBesideDrop(
   fullPath: string,
   maxBytes: number = DROP_GUNZIP_MAX_BYTES,
   freeSpace: FreeSpaceProbe = statfsFree,
-): Promise<StreamedDropResult> {
+): Promise<StreamedDropResult & { published?: string }> {
   const source = await openNoFollow(fullPath);
   let staged: { path: string; handle: FileHandle } | undefined;
   try {
@@ -142,6 +142,7 @@ export async function gunzipBesideDrop(
     );
     return {
       ok: true,
+      published,
       submitted: `decompressed to ${basename(published)}; that file imports on the next sweep`,
     };
   } catch (err) {

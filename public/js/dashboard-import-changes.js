@@ -84,6 +84,7 @@
     dropDismissed = caseId === null ? new Set() : readDropDismissed(caseId);
     hideBanner("dropStatus");
     if (window.resetDropHeld) window.resetDropHeld(caseId); // retires the held read and its re-poll
+    if (window.resetDropReview) window.resetDropReview(caseId); // #4334
   }
   const icListenReset = () =>
     typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function" && DfirPanelDefer.onReset(onImportChangesReset);
@@ -138,6 +139,7 @@
       .catch(() => {});
     if (window.loadDropHeld) window.loadDropHeld(caseId); // drop/_held/ (dashboard-drop-held.js)
     if (window.loadDropEncrypted) window.loadDropEncrypted(caseId); // drop/_encrypted/ (#3336)
+    if (window.loadDropReview) window.loadDropReview(caseId); // a large drop, by log type (#4334)
   }
   // The drop-folder auto-import feature stays fully enabled (the server poller keeps ingesting
   // cases/<id>/drop/); we deliberately do NOT surface its inbox/sweep banner in the dashboard —

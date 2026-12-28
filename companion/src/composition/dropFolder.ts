@@ -25,13 +25,11 @@
  * ARMED ONLY WHEN options.dropStatusStore IS WIRED (i.e. by startServer), so createApp-only unit
  * tests never spin up a filesystem poller.
  */
-import { basename, dirname, extname, join, relative } from "node:path";
-import { readdir, stat, lstat, mkdir, rename, rm, writeFile, type FileHandle } from "node:fs/promises";
-import { copyHandleBounded } from "../storage/handleCopy.js";
+import { basename, extname, join, relative } from "node:path";
+import { readdir, stat, lstat, mkdir, writeFile } from "node:fs/promises";
 import { exportStagingRoot as stagingRoot } from "../storage/exportStaging.js"; // decrypted collections (#3336)
 import type { CaseStore } from "../storage/caseStore.js";
-import { openNoFollow, readHeadNoFollow, LinkGuardError } from "../storage/noFollowRead.js";
-import { isSafeDropRelpath } from "../storage/dropRelpath.js";
+import { readHeadNoFollow, LinkGuardError } from "../storage/noFollowRead.js";
 import type { AppOptions } from "./appOptions.js";
 import type { AiControl } from "../analysis/aiControl.js";
 import type { CaptureMetadata } from "../types.js";
@@ -40,7 +38,6 @@ import { createToolRunCache, type ToolRunCache } from "../integrations/tools/too
 import { ingestCapture } from "../ingest/captureIngest.js";
 import { detectBinaryImportKind } from "../analysis/macBinaryDetect.js";
 import { MAX_INPUT_BYTES } from "../analysis/bplistReader.js";
-import { FileTooLargeError } from "../storage/boundedRead.js";
 import { maxImportFileBytes } from "../routes/importFileHead.js";
 import type { IngestDiskFile } from "./importIngestDisk.js";
 import type { DiskBatchIngest } from "./importIngestBatch.js";
@@ -58,6 +55,8 @@ import { huntHeldStoreFor } from "../analysis/huntHeldStore.js";
 import { applyDropHolds, holdFolderPlan } from "./dropHeld.js";
 import { clearStaging } from "./dropHuntExtract.js";
 import { createDropInFlight } from "./dropInFlight.js";
+import { moveDropFileAdmitted } from "./dropMove.js";
+import { createDropReviewGate } from "./dropReview.js";
 import { ingestDropBinary, ingestDropText, type DropIngestBinary } from "./dropRetryCopy.js";
 import type { DropIngestStreamed, DropRetry } from "./dropRetryCopy.js";
 import {
@@ -209,7 +208,6 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
     ...{ resolveImportKind, ingestDiskFile, dropMaxBytes, admit: deps.admitImport }, // #2336, #3687
     ...{ veloSinkWired: () => !!options.bulkImportSink, store, stateStore: options.stateStore }, // #2705, #3894
   });
-  const gzipDropFile = createGzipDropHandler(streamDropFile, deps.dropDiskLimits);
   const heldStore = huntHeldStoreFor(store);
   const stateDir = (caseId: string): string => store.stateDir(caseId);
   // An offline collection zip is checked first (#3336); its results over the cap stream (#3356).
@@ -238,6 +236,8 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
   const stuckFiles = createDropStuckTracker(() => store.casesRoot);
   const stuck = stuckFiles.stuck;
   const inFlight = createDropInFlight(store); // crash-loop guard (#2713)
+  const review = createDropReviewGate({ store, options, inFlight, resolveImportKind, dispatchNotify }); // #4334
+  const gzipDropFile = createGzipDropHandler(streamDropFile, deps.dropDiskLimits, review.published);
   const linkReporter = createDropLinkReporter({ casesRoot: () => store.casesRoot, log: logLine }); // #2788
   const closedWaiting = createDropClosedWaiting(() => store.casesRoot, options.onDropStatus); // #3968
   const readWholeText = createDropWholeReader({
@@ -300,22 +300,6 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
     return out;
   }
 
-  // Find a non-colliding destination (a re-dropped same-name file shouldn't clobber an earlier one).
-  async function uniqueDest(path: string): Promise<string> {
-    let candidate = path;
-    const ext = extname(path);
-    const stem = path.slice(0, path.length - ext.length);
-    for (let n = 1; n < 1000; n++) {
-      try {
-        await stat(candidate);
-      } catch {
-        return candidate;
-      } // ENOENT → free
-      candidate = `${stem}_${n}${ext}`;
-    }
-    return candidate;
-  }
-
   // A move is one admitted write (#1855): refused for a deleted or replaced case, never a new folder.
   // A failed move leaves a handled file in drop/, where the next stable poll would import it again;
   // both callers (the sweep and run-pending) get it remembered as stuck here (#2281).
@@ -331,67 +315,6 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         await stuckFiles.record(dropDir, relpath, ok, processed);
         throw e;
       });
-  }
-
-  async function moveDropFileAdmitted(dropDir: string, relpath: string, destFolder: string): Promise<void> {
-    // FIRST, before the mkdir below: this is the one function that renames a file, and its relpath
-    // is not only the walk's — run-pending feeds it from state/drop-status.json, which an imported
-    // archive restores verbatim (#919). The schema drops an escaping entry at load; this is the
-    // second layer, so no future writer of that file can reach a rename. It has to precede the
-    // mkdir because mkdir(dirname(dest)) on a traversal relpath creates directories OUTSIDE drop/.
-    if (!isSafeDropRelpath(relpath)) {
-      throw new Error(`refused to move a path outside the drop folder (security): ${relpath}`);
-    }
-    const src = join(dropDir, relpath);
-    const dest = await uniqueDest(join(dropDir, destFolder, relpath));
-    await mkdir(dirname(dest), { recursive: true });
-    try {
-      // rename() operates on the directory entry itself, so it cannot follow a planted symlink to
-      // somewhere else — but it must still refuse to FILE a link away as if it were evidence, and
-      // the EXDEV fallback below reads content and does follow. A path-based lstat here could be
-      // swapped before either call, so the guard is a descriptor: opened with O_NOFOLLOW, fstat'd,
-      // and — on the fallback path — the very descriptor the copy reads from. Its size is taken
-      // HERE, before the rename, so the fallback copy is bounded by what the file was when the
-      // move began (#2270).
-      const guard = await openNoFollow(src);
-      try {
-        const { size } = await guard.stat();
-        try {
-          await rename(src, dest);
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
-          await copyAcrossFilesystems(guard, src, dest, size);
-        }
-      } finally {
-        await guard.close();
-      }
-    } catch (e) {
-      if (e instanceof LinkGuardError) {
-        throw new Error(`${e.kind} detected in drop folder — refused to move (security)`);
-      }
-      throw e;
-    }
-  }
-
-  // Cross-filesystem move: stream the bytes of the descriptor already verified, never of the path,
-  // with constant memory. The bound is the fstat size from the start of the move — deliberately NOT
-  // DFIR_DROP_MAX_BYTES, because oversize files (failed into _failed/) and tool-handled raw inputs
-  // (size-independent) must still move. A file that grew meanwhile is refused and left in place.
-  async function copyAcrossFilesystems(
-    guard: FileHandle,
-    src: string,
-    dest: string,
-    size: number,
-  ): Promise<void> {
-    try {
-      await copyHandleBounded(guard, dest, size);
-    } catch (e) {
-      if (e instanceof FileTooLargeError) {
-        throw new Error("file changed size while being moved across filesystems — left in place (security)");
-      }
-      throw e;
-    }
-    await rm(src, { force: true });
   }
 
   // Ingest one dropped image as screenshot evidence: transcode to webp (imageLoader sends screenshots
@@ -652,8 +575,10 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         dropDir,
         resolveImportKind: (n: string, t: string) => resolveImportKind(n, t),
       };
+      // A large drop waits for the analyst's choice (#4334), before anything in it is moved or imported.
+      const admitted = await review.admit(caseId, dropDir, listing, unstuck.ready, nextStuck);
       const prepared = await prepareHuntDrops({
-        ...{ dropDir, listing, ready: unstuck.ready, stuck: nextStuck },
+        ...{ dropDir, listing, ready: admitted, stuck: nextStuck },
         skipMove: (rel) =>
           store.withCaseWrite(dropDir, () => moveDropFileAdmitted(dropDir, rel, DROP_SKIPPED)),
         hold: (plan) => holdFolderPlan(holds, plan, listing), // over the size limits → _held/ (#2755)
@@ -705,7 +630,8 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
       const tally = await runDropSweep(ready, {
         caseId,
         dropDir,
-        processFile: (file, retry) =>
+        processFile: async (file, retry) =>
+          (await review.changed(caseId, dropDir, file)) ??
           processDropFile(
             caseId,
             dropDir,
@@ -723,12 +649,18 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
         progress: (relpath) => count?.fileDone(relpath),
         resolveImportKind,
         recordImportFailure: (name, err, debug) => recordImportFailure(caseId, "drop", name, err, debug),
-        ...(dropBatch ? { dropBatch, textSniff: { maxBytes: dropMaxBytes, rawExtClaimed } } : {}), // #3676
+        ...(dropBatch
+          ? {
+              dropBatch: review.guardBatch(dropDir, dropBatch),
+              textSniff: { maxBytes: dropMaxBytes, rawExtClaimed },
+            }
+          : {}), // #3676
         onRecorded: recorder.flush,
         inFlight, // #2713
         ...dropActivityHook(caseId, options), // #3368: each finished import's activity entry
       });
       const { imported, failed, pendingRawInputs, skipped = [] } = tally;
+      await review.settle(caseId, dropDir, ready); // what waits for a tool or memory was let in: it stays so
       if (job) await options.jobManager?.finish(job.jobId);
       if (!imported.length && !failed.length && !pendingRawInputs.length && !skipped.length)
         return parked.forget(caseId);

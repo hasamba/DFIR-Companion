@@ -287,6 +287,7 @@ describe("a file whose import rejects (#3687)", () => {
       moveDropFile: async () => undefined,
       recordImportFailure: () => undefined,
       inFlight: {
+        versions: async () => [],
         refusal: async () => null,
         begin: async () => undefined,
         end: async (_c, relpath) => void ended.push(relpath),
@@ -311,6 +312,7 @@ describe("a file whose import rejects (#3687)", () => {
         },
         recordImportFailure: () => undefined,
         inFlight: {
+          versions: async () => [],
           refusal: async () => null,
           begin: async () => undefined,
           end: async (_c, relpath) => void steps.push(`end ${relpath}`),
@@ -332,6 +334,7 @@ describe("a file whose import rejects (#3687)", () => {
       moveDropFile: async () => undefined,
       recordImportFailure: () => undefined,
       inFlight: {
+        versions: async () => [],
         refusal: async (_c, relpath) => {
           if (relpath === "a.json") throw new Error("guard store unreadable");
           return null;
