@@ -94,6 +94,21 @@ describe.each(IMPORTERS)("$name: a debug container", ({ read }) => {
     expect(isHigh({})).toBe(false);
   });
 
+  it("is not graded for the privilege escalation setting alone (#4314)", () => {
+    const allows = debug("one", { securityContext: { allowPrivilegeEscalation: true } });
+    expect(isHigh({ request: adds(allows) })).toBe(false);
+    expect(isHigh({ request: adds(debug("one")), response: pod({ ephemeralContainers: [allows] }) })).toBe(
+      false,
+    );
+    const shared = one({
+      request: adds(allows),
+      response: pod({ hostPID: true, ephemeralContainers: [allows] }),
+    });
+    expect(shared.severity).toBe("High");
+    expect(shared.description).toContain("hostPID");
+    expect(shared.description).not.toContain("escalation");
+  });
+
   it("stays Low when refused", () => {
     const row = one({ request: adds(debug("one", PRIVILEGED)), refused: true });
     expect(row.severity).toBe("Low");
