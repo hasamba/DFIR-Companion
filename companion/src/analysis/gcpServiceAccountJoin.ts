@@ -128,6 +128,7 @@ interface WorkingCredentialFact {
   fact: string;
   denied: boolean;
   severity: Severity;
+  mitre: string[];
 }
 interface WorkingKeyFact {
   time: number;
@@ -135,6 +136,7 @@ interface WorkingKeyFact {
   action: string;
   denied: boolean;
   severity: Severity;
+  mitre: string[];
 }
 interface WorkingAttachmentFact {
   time: number;
@@ -144,6 +146,7 @@ interface WorkingAttachmentFact {
   workloadName?: string;
   identityRole: string;
   severity: Severity;
+  mitre: string[];
 }
 interface WorkingCallFact {
   time: number;
@@ -152,6 +155,7 @@ interface WorkingCallFact {
   delegation: string[];
   denied: boolean;
   severity: Severity;
+  mitre: string[];
 }
 const toIso = <T extends { time: number }>(f: T): Omit<T, "time"> & { time: string } => ({
   ...f,
@@ -299,6 +303,7 @@ export function gcpServiceAccountJoins(
           fact: r.credential.fact,
           denied: r.credential.denied,
           severity: r.severity,
+          mitre: r.mitre,
         });
       } else if (r.kind === "key" && r.key) {
         const identity = identityOf(r.serviceAccount?.email, r.serviceAccount?.uniqueId);
@@ -312,6 +317,7 @@ export function gcpServiceAccountJoins(
           action: r.key.action,
           denied: r.key.denied,
           severity: r.severity,
+          mitre: r.mitre,
         });
       } else if (r.kind === "attachment" && r.attachment) {
         const identity = identityOf(r.serviceAccount?.email, undefined);
@@ -326,6 +332,7 @@ export function gcpServiceAccountJoins(
           ...(r.attachment.workloadName ? { workloadName: r.attachment.workloadName } : {}),
           identityRole: r.attachment.identityRole,
           severity: r.severity,
+          mitre: r.mitre,
         });
       }
     }
@@ -341,7 +348,8 @@ export function gcpServiceAccountJoins(
           .filter(Boolean);
         const statusCode = Number(field(d.pp, "status", "code")) || 0;
         const denied = statusCode !== 0;
-        const ruleSeverity = matchGcpRule(d.method)?.severity ?? "Low";
+        const rule = matchGcpRule(d.method);
+        const ruleSeverity = rule?.severity ?? "Low";
         const gke = readGkeCall(d.rec, d.pp, d.method, d.service); // #4304
         const severity = gke?.severity ?? (denied ? worst(ruleSeverity, "Medium") : ruleSeverity);
         agg.callsAsPrincipal.push({
@@ -351,6 +359,8 @@ export function gcpServiceAccountJoins(
           delegation,
           denied,
           severity,
+          // A refused call did not do what its technique names.
+          mitre: denied ? [] : (gke?.mitre ?? rule?.mitre ?? []),
         });
       }
     }
@@ -423,19 +433,27 @@ function buildRow(
   const controlGrants = agg.bindingsAsResource.filter(
     (b) => CONTROL_ROLES.has(lower(b.role)) && lower(b.action) === "add" && !b.denied,
   );
-  const uses: { time: number; locator: string }[] = [
-    ...agg.credentials.filter((c) => !c.denied).map((c) => ({ time: c.time, locator: c.locator })),
-    ...agg.keys.filter((k) => !k.denied).map((k) => ({ time: k.time, locator: k.locator })),
-    ...agg.callsAsPrincipal.filter((c) => !c.denied).map((c) => ({ time: c.time, locator: c.locator })),
+  const uses: { time: number; locator: string; mitre: string[] }[] = [
+    ...agg.credentials.filter((c) => !c.denied),
+    ...agg.keys.filter((k) => !k.denied),
+    ...agg.callsAsPrincipal.filter((c) => !c.denied),
   ];
-  let upgrade: { controlLocator: string; useLocator: string } | undefined;
-  outer: for (const g of controlGrants)
-    for (const u of uses)
-      if (u.time > g.time) {
-        upgrade = { controlLocator: g.locator, useLocator: u.locator };
-        break outer;
-      }
-  if (upgrade && RANK[top] < RANK.High) top = "High";
+  // The earliest grant and the first use after it, by time: the order of the export decides nothing (#4327).
+  const byTime = (a: { time: number }, b: { time: number }): number => a.time - b.time;
+  const control = [...controlGrants].sort(byTime)[0];
+  const laterUses = control ? uses.filter((u) => u.time > control.time).sort(byTime) : [];
+  const firstUses = laterUses.filter((u) => u.time === laterUses[0].time);
+  const upgrade = firstUses.length
+    ? { controlLocator: control.locator, useLocator: firstUses[0].locator }
+    : undefined;
+  // The techniques of what set the grade (#4327), so a High row has its stage on the attack path and a
+  // lower-graded fact does not move it: the use, when the pair above raised the row, else every fact at
+  // the top grade. The grants' own techniques are in the set already.
+  const raised = !!upgrade && RANK[top] < RANK.High;
+  const graded = [...agg.credentials, ...agg.keys, ...agg.attachments, ...agg.callsAsPrincipal];
+  const setters = raised ? firstUses : graded.filter((f) => top !== "Info" && f.severity === top);
+  for (const f of setters) for (const x of f.mitre) mitreSet.add(x);
+  if (raised) top = "High";
 
   // Projects touched: from every admitted binding's own RESOURCE, when it is itself a project
   // (never the member — a member is an identity, not the resource the binding is on).
