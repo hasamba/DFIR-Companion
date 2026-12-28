@@ -315,3 +315,57 @@ describe("readEntraAuditRecord — UAL shape", () => {
     expect(readEntraAuditRecord({ Workload: "Exchange", Operation: "Set-InboxRule" })).toBeNull();
   });
 });
+
+// #4225: the unified log writes an acting application as its name, its app id, then its object id.
+describe("readEntraAuditRecord — the ids of a UAL application actor", () => {
+  const APP = "5e0a6f4d-4444-4ddd-beee-000000000004";
+  const OTHER = "5e0a6f4d-4444-4ddd-beee-000000000005";
+  const EMPTY = "00000000-0000-0000-0000-000000000000";
+  const objectPairs = [`ServicePrincipal_${SP}`, SP, "ServicePrincipal"];
+  const actor = (ids: string[], over: Record<string, unknown> = {}) =>
+    readEntraAuditRecord({
+      Workload: "AzureActiveDirectory",
+      RecordType: 8,
+      Operation: "Add member to role.",
+      ResultStatus: "Success",
+      UserId: `ServicePrincipal_${SP}`,
+      UserType: 4,
+      Actor: ids.map((ID) => ({ ID, Type: 2 })),
+      ...over,
+    })!.initiator;
+
+  it("reads the prefixed id as the object id and the other one as the app id, in any order", () => {
+    const want = { kind: "app", id: SP, appId: APP, name: "Sync", objectIds: [SP] };
+    expect(actor(["Sync", APP, ...objectPairs])).toMatchObject(want);
+    expect(actor([...objectPairs, "Sync", APP])).toMatchObject(want);
+    const upper = objectPairs.map((x) => x.replace(SP, SP.toUpperCase()));
+    expect(actor(["Sync", APP.toUpperCase(), ...upper])).toMatchObject(want);
+  });
+
+  it("does not take a user id that repeats the object id for the app id", () => {
+    expect(actor(["Sync", APP, ...objectPairs], { UserId: SP, UserType: 6 })).toMatchObject({
+      id: SP,
+      appId: APP,
+    });
+    expect(actor([...objectPairs, "Sync"], { UserId: SP, UserType: 6 })).toMatchObject({
+      id: SP,
+      appId: "",
+      objectIds: [SP],
+    });
+  });
+
+  it("gives no app id when the list does not say which one it is", () => {
+    expect(actor(["Sync", APP, OTHER, ...objectPairs])).toMatchObject({ id: SP, appId: "" });
+    expect(actor(["Sync", EMPTY, ...objectPairs]).appId).toBe("");
+    expect(actor(["Sync", APP, ...objectPairs, `ServicePrincipal_${GRAPH_SP}`]).appId).toBe("");
+    expect(actor(["Sync", APP, ...objectPairs], { UserId: `ServicePrincipal_${GRAPH_SP}` }).appId).toBe("");
+    expect(actor(["Sync", APP, SP, "ServicePrincipal"], { UserId: "" }).appId).toBe("");
+  });
+
+  it("gives no app id when a user is in the list too", () => {
+    expect(actor(["admin@example.invalid", APP, ...objectPairs]).appId).toBe("");
+    expect(actor([APP, `User_${USER}`, USER, "User", ...objectPairs]).appId).toBe("");
+    expect(actor([APP, "User", ...objectPairs]).appId).toBe("");
+    expect(actor(["Sync", APP, ...objectPairs], { UserId: `User_${USER}` }).appId).toBe("");
+  });
+});
