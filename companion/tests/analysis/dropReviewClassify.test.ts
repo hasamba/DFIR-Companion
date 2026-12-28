@@ -173,6 +173,8 @@ describe("Google Cloud logs that are not audit logs", () => {
     ["mixed", "example-agent", "gce_instance"],
     ["mixed", "example-app", "cloud_run_revision"],
     ["mixed", "example-cloudaudit", "gce_instance"],
+    ["container", "ops-agent-health", "k8s_container"], // an app can use any name: only the VM's agent waits
+    ["mixed", "ops-agent-health", "cloud_run_revision"],
     ["health", "ops-agent-health", "gce_instance"],
     ["health", "ops-agent-health-checks", "gce_instance"],
   ])("%s: %s on %s", (expected, log, resource) => {
@@ -194,8 +196,14 @@ describe("Google Cloud logs that are not audit logs", () => {
     );
   });
 
-  it("does not claim another product's record for its log path", () => {
-    const row = { "@timestamp": T, logName: "/var/logs/app", event: { dataset: "nginx.access" } };
+  it("reads an export that left the resource out the same way", () => {
+    const payload = { "@type": "type.googleapis.com/google.cloud.audit.AuditLog" };
+    const row = { logName: "projects/acme-lab/logs/custom-export", timestamp: T, protoPayload: payload };
+    expect(typeOf("a.json", json(row))).toBe("mixed");
+  });
+
+  it.each(["app", "ops-agent-health"])("does not claim another product's record at /var/logs/%s", (log) => {
+    const row = { "@timestamp": T, logName: `/var/logs/${log}`, event: { dataset: "nginx.access" } };
     expect(typeOf("a.json", json(row))).toBe("web");
   });
 });
