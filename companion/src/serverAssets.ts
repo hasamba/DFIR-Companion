@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 
@@ -78,4 +79,9 @@ export async function readPublicAsset(relative: string, encoding?: "utf8"): Prom
     return readFile(target, "utf8");
   }
   return readFile(target);
+}
+
+/** File facts for a public/ asset, so a caller can tell whether the bytes it holds are still current. */
+export function statPublicAsset(relative: string): Promise<Stats> {
+  return stat(resolvePublicAsset(relative));
 }

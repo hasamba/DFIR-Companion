@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Secrets printed in a PowerShell transcript** — reported without their values, wherever they stand in the output (closes #4162, #4176, #4185, #4187)
 - **Stored command and decoded request on rows** — process rows show the stored command and web rows the decoded request; a password in that command is hidden from the AI (closes #4153)
 
+### Changed
+
+- **Faster dashboard** — repeat visits reuse the browser's copy of every unchanged file, and redrawing a large case takes less time
+
 ### Fixed
 
 - **Google Cloud logs in the review of a large drop** — app and agent logs are no longer listed as Cloud audit, so the warning about missing audit logs shows (closes #4340)

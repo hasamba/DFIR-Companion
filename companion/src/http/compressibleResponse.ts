@@ -57,13 +57,15 @@ function acceptsGzip(req: Request): boolean {
  * Send `body` as `contentType`, gzipped when the request allows it.
  *
  * Never throws on a compression failure: it falls back to the identity body, because failing to
- * shrink a response is not a reason to fail the request.
+ * shrink a response is not a reason to fail the request. A caller that keeps a compressed copy of
+ * exactly `body` passes it as `gzipped`, so it is not compressed again for every request.
  */
 export async function sendMaybeGzipped(
   req: Request,
   res: Response,
   contentType: string,
   body: string | Buffer,
+  gzipped: () => Promise<Buffer> = () => gzipAsync(body),
 ): Promise<void> {
   const buf = Buffer.isBuffer(body) ? body : Buffer.from(body, "utf8");
   // vary() APPENDS; set() would replace. originGuard has already written `Vary: Origin` on an
@@ -76,7 +78,7 @@ export async function sendMaybeGzipped(
     return;
   }
   try {
-    const encoded = await gzipAsync(buf);
+    const encoded = await gzipped();
     res.set("Content-Encoding", "gzip").send(encoded);
   } catch {
     res.send(buf);

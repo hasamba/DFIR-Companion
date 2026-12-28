@@ -1,6 +1,8 @@
 import type { Express } from "express";
 import { readPublicAsset } from "../serverAssets.js";
 import { withNonce } from "../http/securityHeaders.js";
+import { versionAssetUrls } from "../http/assetVersions.js";
+import { STATIC_ASSET_ROUTES } from "../http/staticAssets.js";
 import { sendMaybeGzipped } from "../http/compressibleResponse.js";
 
 /**
@@ -28,7 +30,8 @@ export function registerAppShellRoutes(app: Express): void {
   // Serve the dashboard. withNonce stamps this response's CSP nonce into the inline <script>
   // blocks — without it they carry a placeholder the browser won't match, and none of them run.
   app.get("/dashboard", async (req, res) => {
-    const html = await readPublicAsset("dashboard.html", "utf8");
+    // Each script and stylesheet is named by its content, so a repeat visit re-asks for none of them.
+    const html = await versionAssetUrls(await readPublicAsset("dashboard.html", "utf8"), STATIC_ASSET_ROUTES);
     // The single largest item on the page, previously sent uncompressed. Measured on this branch:
     // 520,588 -> 120,043 bytes, 77% smaller (#882).
     await sendMaybeGzipped(req, res, "html", withNonce(html, String(res.locals.cspNonce ?? "")));
