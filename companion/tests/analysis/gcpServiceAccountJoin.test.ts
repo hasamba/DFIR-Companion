@@ -454,6 +454,18 @@ describe("GCP service account join: techniques", () => {
     expect(mitreOf(rows)).toEqual([...own, "T1578.002"].sort());
   });
 
+  it("picks the first use after the grant by time, not by its place in the export", () => {
+    const accessMethod = "google.cloud.secretmanager.v1.SecretManagerService.AccessSecretVersion";
+    const rows = [grant, callAs(at(10), SA, "v1.compute.instances.insert"), callAs(at(20), SA, accessMethod)];
+    const expected = [...mitreOf([grant]), "T1578.002"].sort();
+    expect(mitreOf(rows)).toEqual(expected);
+    expect(mitreOf([...rows].reverse())).toEqual(expected);
+    // Two uses at the same moment: both count.
+    const tied = [grant, callAs(at(10), SA, "v1.compute.instances.insert"), callAs(at(10), SA, accessMethod)];
+    expect(mitreOf(tied)).toEqual([...expected, "T1552.001"].sort());
+    expect(mitreOf([...tied].reverse())).toEqual(mitreOf(tied));
+  });
+
   it("adds no technique for a refused attempt", () => {
     expect(mitreOf([genToken(at(0), SA, SA_UID, "bob@corp.example", DENIED)])).toEqual([]);
     const key = createKey(at(0), SA, SA);

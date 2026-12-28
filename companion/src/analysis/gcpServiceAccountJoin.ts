@@ -438,22 +438,20 @@ function buildRow(
     ...agg.keys.filter((k) => !k.denied),
     ...agg.callsAsPrincipal.filter((c) => !c.denied),
   ];
-  let upgrade: { controlLocator: string; useLocator: string } | undefined;
-  let upgradeUse: { mitre: string[] } | undefined;
-  outer: for (const g of controlGrants)
-    for (const u of uses)
-      if (u.time > g.time) {
-        upgrade = { controlLocator: g.locator, useLocator: u.locator };
-        upgradeUse = u;
-        break outer;
-      }
+  // The earliest grant and the first use after it, by time: the order of the export decides nothing (#4327).
+  const byTime = (a: { time: number }, b: { time: number }): number => a.time - b.time;
+  const control = [...controlGrants].sort(byTime)[0];
+  const laterUses = control ? uses.filter((u) => u.time > control.time).sort(byTime) : [];
+  const firstUses = laterUses.filter((u) => u.time === laterUses[0].time);
+  const upgrade = firstUses.length
+    ? { controlLocator: control.locator, useLocator: firstUses[0].locator }
+    : undefined;
   // The techniques of what set the grade (#4327), so a High row has its stage on the attack path and a
   // lower-graded fact does not move it: the use, when the pair above raised the row, else every fact at
   // the top grade. The grants' own techniques are in the set already.
-  const raised = !!upgradeUse && RANK[top] < RANK.High;
+  const raised = !!upgrade && RANK[top] < RANK.High;
   const graded = [...agg.credentials, ...agg.keys, ...agg.attachments, ...agg.callsAsPrincipal];
-  const setters =
-    raised && upgradeUse ? [upgradeUse] : graded.filter((f) => top !== "Info" && f.severity === top);
+  const setters = raised ? firstUses : graded.filter((f) => top !== "Info" && f.severity === top);
   for (const f of setters) for (const x of f.mitre) mitreSet.add(x);
   if (raised) top = "High";
 
