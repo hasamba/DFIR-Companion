@@ -75,6 +75,40 @@ function resultSuffix(code: number, reason: string): string {
   return isRefused(code) ? ` [DENIED: ${shown}]` : ` [${shown}]`;
 }
 
+const ACTOR_MAX = 80;
+const GROUPS_MAX = 100;
+const CLAUSE_MIN = 60;
+const TARGET_MIN = 100;
+
+// `kubectl --as` / `--as-group`: the account and groups the call ran as. Both are words the caller chose.
+function impersonationOf(rec: Row): { words: string; key: string } {
+  const who = getCI(rec, "impersonatedUser");
+  const name = isObject(who) ? str(getCI(who, "username")) : "";
+  if (!isObject(who) || !name) return { words: "", key: "" };
+  const listed = getCI(who, "groups");
+  const groups = (Array.isArray(listed) ? listed : []).map(str).filter(Boolean).sort();
+  const clean = (v: string, max: number): string => boundedTextTo(stripNoteBrackets(oneLine(v)), max);
+  // Every signed-in account is in system:authenticated, so it says nothing.
+  const shown = groups.filter((g) => g !== "system:authenticated");
+  shown.sort((a, b) => Number(b === "system:masters") - Number(a === "system:masters"));
+  const inGroups = shown.length ? ` (groups ${clean(shown.join(", "), GROUPS_MAX)})` : "";
+  return {
+    words: ` impersonating ${clean(name, ACTOR_MAX)}${inGroups}`,
+    key: `|as:${JSON.stringify([name, groups])}`,
+  };
+}
+
+// The result is identity downstream too, so a long name is shortened before it, never the result. With an
+// impersonation the caller and address are kept whole as well: the clause is words the caller chose, and it
+// gives way after the object name.
+function describe(target: string, origin: string, clause: string, tail: string): string {
+  if (!clause) return `${boundedTextTo(target + origin, DESCRIPTION_MAX - tail.length)}${tail}`;
+  const fixed = origin.length + tail.length;
+  const room = DESCRIPTION_MAX - fixed - Math.min(target.length, TARGET_MIN);
+  const shown = boundedTextTo(clause, Math.max(CLAUSE_MIN, room));
+  return `${boundedTextTo(target, DESCRIPTION_MAX - fixed - shown.length)}${origin}${shown}${tail}`;
+}
+
 const codeOf = (rec: Row): number => Number(getPath(rec, "responseStatus.code")) || 0;
 const auditIdOf = (rec: Row): string => str(getCI(rec, "auditID"));
 const isMappable = (rec: Row): boolean => !!str(getCI(rec, "verb")) && isObject(getCI(rec, "objectRef"));
@@ -98,6 +132,7 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
   const namespace = str(getCI(objectRef, "namespace"));
   const objName = str(getCI(objectRef, "name"));
   const username = str(getPath(rec, "user.username"));
+  const acting = impersonationOf(rec);
   const code = codeOf(rec);
   const reason = str(getPath(rec, "responseStatus.reason"));
   const reqObj = getCI(rec, "requestObject");
@@ -130,12 +165,11 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
   let description = `K8s ${verb} ${resLabel}`;
   if (objName) description += ` "${objName}"`;
   if (namespace) description += ` in ${namespace}`;
-  if (username) description += ` by ${oneLine(username).slice(0, 120)}`;
-  if (ip) description += ` from ${ip}`;
-  // The result is identity downstream too, so a long name is shortened before it, never the result.
+  const by = username ? ` by ${oneLine(username).slice(0, 120)}` : "";
+  const origin = `${by}${ip ? ` from ${ip}` : ""}`;
   const access = hostAccess.length ? ` with host access: ${hostAccess.join(", ")}` : "";
-  const suffix = `${access}${refusedGrant ? " granting cluster-admin" : ""}${resultSuffix(code, reason)}`;
-  description = `${boundedTextTo(description, DESCRIPTION_MAX - suffix.length)}${suffix}`;
+  const tail = `${access}${refusedGrant ? " granting cluster-admin" : ""}${resultSuffix(code, reason)}`;
+  description = describe(description, origin, acting.words, tail);
 
   const received = str(getCI(rec, "requestReceivedTimestamp"));
   const stage = received ? "" : str(getCI(rec, "stageTimestamp"));
@@ -148,7 +182,7 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
     // Include the object name so distinct objects (a privileged vs a normal pod) stay separate rows;
     // repeated identical requests against the SAME object still aggregate, per caller (splitByCaller).
     aggKey: boundedAggKey(
-      `k8s|${verb}|${resLabel}|${namespace}|${objName}|${username}|${code}${refusedGrant ? "|cluster-admin" : ""}${hostAccess.length ? `|${[...hostAccess].sort().join(",")}` : ""}`.toLowerCase(),
+      `k8s|${verb}|${resLabel}|${namespace}|${objName}|${username}|${code}${refusedGrant ? "|cluster-admin" : ""}${hostAccess.length ? `|${[...hostAccess].sort().join(",")}` : ""}${acting.key}`.toLowerCase(),
     ),
     sources: ["Kubernetes Audit"],
     ...(callers.length
