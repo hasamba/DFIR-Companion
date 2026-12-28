@@ -77,3 +77,35 @@ describe("finding 'Evidence files' row (#3365)", () => {
     expect(html).not.toContain(`evidence/${encodeURIComponent(ZIP_MEMBER)}`);
   });
 });
+
+describe("finding evidence lookups are shared between findings", () => {
+  const ft = [{ id: "e1", timestamp: "2026-01-01T00:00:00Z", description: "first" }];
+  let timeline = ft;
+  const prov = loadDashboardModule<ProvApi>(
+    "dashboard-ioc-provenance.js",
+    [...DEPS, "dashboard-fragments.js"],
+    {
+      DfirState: { lastState: () => null, lastFt: () => timeline },
+    },
+  );
+  const iocs = [
+    { id: "i1", value: "192.0.2.1" },
+    { id: "i1", value: "192.0.2.2" },
+  ];
+  const html = (list: unknown[]) =>
+    prov.findingEvidenceDetails({ relatedIocs: ["i1"] }, "c1", [], [], list, ["e1"]);
+
+  it("takes the first IOC when two share an id", () => {
+    expect(html(iocs)).toContain("192.0.2.1");
+    expect(html(iocs)).not.toContain("192.0.2.2");
+  });
+
+  it("follows a replaced IOC list and a replaced timeline", () => {
+    expect(html(iocs)).toContain("first");
+    timeline = [{ ...ft[0], description: "second" }];
+    const after = html([{ id: "i1", value: "192.0.2.3" }]);
+    expect(after).toContain("192.0.2.3");
+    expect(after).toContain("second");
+    expect(after).not.toContain("first");
+  });
+});
