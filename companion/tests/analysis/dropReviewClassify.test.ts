@@ -161,6 +161,53 @@ describe("the log type of a dropped file", () => {
   });
 });
 
+// #4340: one importer reads every Google Cloud log, so its name does not make a file an audit log.
+describe("Google Cloud logs that are not audit logs", () => {
+  const entry = (log: string, type: string, more: object = {}): string =>
+    json(gcp(log, { resource: { type, labels: {} }, ...more }));
+
+  it.each([
+    ["container", "stdout", "k8s_container"],
+    ["container", "example-app", "k8s_container"],
+    ["mixed", "example-agent", "k8s_node"],
+    ["mixed", "example-agent", "gce_instance"],
+    ["mixed", "example-app", "cloud_run_revision"],
+    ["mixed", "example-cloudaudit", "gce_instance"],
+    ["container", "ops-agent-health", "k8s_container"], // an app can use any name: only the VM's agent waits
+    ["mixed", "ops-agent-health", "cloud_run_revision"],
+    ["health", "ops-agent-health", "gce_instance"],
+    ["health", "ops-agent-health-checks", "gce_instance"],
+  ])("%s: %s on %s", (expected, log, resource) => {
+    expect(typeOf("a.json", entry(log, resource))).toBe(expected);
+  });
+
+  it("leaves the warning about missing audit logs on", () => {
+    const types = [entry("example-app", "k8s_container"), entry("example-agent", "gce_instance")];
+    expect(lacksAuditLogs(types.map((text) => typeOf("a.json", text)))).toBe(true);
+  });
+
+  it("keeps the type of audit logs and of requests", () => {
+    const service = (serviceName: string): object => ({ protoPayload: { serviceName } });
+    const access = "cloudaudit.googleapis.com%2Fdata_access";
+    expect(typeOf("a.json", json(gcp(audit, service("compute.googleapis.com"))))).toBe("cloud-audit");
+    expect(typeOf("a.json", json(gcp(access, service("cloudsql.googleapis.com"))))).toBe("database");
+    expect(typeOf("a.json", entry("example-app", "k8s_container", { httpRequest: { status: 200 } }))).toBe(
+      "web",
+    );
+  });
+
+  it("reads an export that left the resource out the same way", () => {
+    const payload = { "@type": "type.googleapis.com/google.cloud.audit.AuditLog" };
+    const row = { logName: "projects/acme-lab/logs/custom-export", timestamp: T, protoPayload: payload };
+    expect(typeOf("a.json", json(row))).toBe("mixed");
+  });
+
+  it.each(["app", "ops-agent-health"])("does not claim another product's record at /var/logs/%s", (log) => {
+    const row = { "@timestamp": T, logName: `/var/logs/${log}`, event: { dataset: "nginx.access" } };
+    expect(typeOf("a.json", json(row))).toBe("web");
+  });
+});
+
 describe("the advice", () => {
   it("imports a small part-first type whole", () => {
     expect(adviceFor("container", PART_FIRST_MIN_BYTES - 1)).toBe("import");
