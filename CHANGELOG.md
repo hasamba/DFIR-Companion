@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **GKE add-on changes with host access** — the Info row names the workload and what gives the access, and two workloads are two rows (closes #4315)
 - **Kubernetes impersonated calls** — the row names the account and groups a call impersonated, and each account keeps its own row (closes #4320)
 - **Kubernetes debug containers with host access** — a `kubectl debug` container that can reach the host is High like the pod, and the row says why (closes #4311)
-- **Application changes in the unified audit log** — a change made by an application joins its Entra privilege path, so the path has the same grade from either Microsoft log (closes #4225)
+- **Application changes in the unified audit log** — a change made by an application joins its Entra privilege path, so the path has the same grade from either Microsoft log, whatever the application is called (closes #4225, #4325)
 - **Kubernetes workloads with host access** — a DaemonSet, Deployment, Job or CronJob whose pods can reach the host is High like the pod, and the row says why (closes #4308)
 - **Google Cloud logs other than audit logs** — Cloud SQL, GKE, VM and request logs keep their message, host and own row, start at Info, and raise clear security lines (closes #4305)
 - **GKE calls in GCP audit logs** — graded by the same rules as a Kubernetes audit log, with the cluster, namespace, object and role in the row (closes #4304)
