@@ -41,7 +41,7 @@ import {
 } from "./gcpIdentity.js";
 import { decodeGcpAction } from "./gcpIamRecord.js";
 import { readGkeCall } from "./gcpK8s.js";
-import { matchGcpRule } from "./gcpSeverityRules.js";
+import { DISK_COPY_MITRE, gcpCallRule } from "./gcpDiskCopy.js";
 import { getCI, isObject, normalizeTime, str, worst, type MappedEvent } from "./siemImport.js";
 
 type Row = Record<string, unknown>;
@@ -348,7 +348,9 @@ export function gcpServiceAccountJoins(
           .filter(Boolean);
         const statusCode = Number(field(d.pp, "status", "code")) || 0;
         const denied = statusCode !== 0;
-        const rule = matchGcpRule(d.method);
+        // A share of a disk, image or snapshot is graded by its binding, not by the method (#4330).
+        const share = d.readings.find((r) => r.kind === "binding" && r.mitre.includes(DISK_COPY_MITRE));
+        const rule = share ? { severity: share.severity, mitre: share.mitre } : gcpCallRule(d.pp, d.method);
         const ruleSeverity = rule?.severity ?? "Low";
         const gke = readGkeCall(d.rec, d.pp, d.method, d.service); // #4304
         const severity = gke?.severity ?? (denied ? worst(ruleSeverity, "Medium") : ruleSeverity);

@@ -104,7 +104,12 @@ describe("a stage for every technique we assign (#4327)", () => {
   });
 });
 
-const audit = (method: string, service: string, resourceName: string): Record<string, unknown> => ({
+const audit = (
+  method: string,
+  service: string,
+  resourceName: string,
+  request: Record<string, unknown>,
+): Record<string, unknown> => ({
   timestamp: "2026-05-02T10:00:00.000Z",
   logName: "projects/acme/logs/cloudaudit.googleapis.com%2Factivity",
   resource: { type: "audited_resource", labels: { project_id: "acme" } },
@@ -113,6 +118,7 @@ const audit = (method: string, service: string, resourceName: string): Record<st
     serviceName: service,
     methodName: method,
     resourceName,
+    request,
     authenticationInfo: { principalEmail: "alice@acme.example" },
     status: {},
   },
@@ -120,15 +126,16 @@ const audit = (method: string, service: string, resourceName: string): Record<st
 
 describe("Now screen: imported cloud events get their card (#4327)", () => {
   it.each([
-    ["io.k8s.core.v1.pods.exec.get", "k8s.io", "core/v1/namespaces/web/pods/web-1/exec", "Execution"],
+    ["io.k8s.core.v1.pods.exec.get", "k8s.io", "core/v1/namespaces/web/pods/web-1/exec", "Execution", {}],
     [
       "v1.compute.snapshots.insert",
       "compute.googleapis.com",
       "projects/acme/global/snapshots/s1",
       "Exfiltration",
+      { sourceDisk: "projects/globex-lab/zones/z1/disks/d9" }, // from another project (#4330)
     ],
-  ])("%s", async (method, service, resource, stage) => {
-    const { events } = parseCloudActivity(JSON.stringify([audit(method, service, resource)]));
+  ])("%s", async (method, service, resource, stage, request) => {
+    const { events } = parseCloudActivity(JSON.stringify([audit(method, service, resource, request)]));
     const state = {
       ...emptyState("c1"),
       forensicTimeline: events.map((e, i): ForensicEvent => ({

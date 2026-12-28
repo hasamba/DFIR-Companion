@@ -29,7 +29,7 @@ import { isGcpAuditRecord, isGcpLogEntry } from "./gcpLogShape.js";
 import { sqlLoginBursts, SQL_BURSTS_MAX } from "./gcpSqlLogins.js";
 import { isRefusedGkeCall, readGkeCall, REFUSED_GKE_VETO } from "./gcpK8s.js";
 import { gcpCaller, show as neutral } from "./gcpIdentity.js";
-import { matchGcpRule } from "./gcpSeverityRules.js";
+import { copySource, gcpCallRule } from "./gcpDiskCopy.js";
 import { gcpServiceAccountJoins, GCP_SA_JOIN_MAX } from "./gcpServiceAccountJoin.js";
 import { azureComputeLifecycles, AZURE_COMPUTE_MAX } from "./azureCompute.js";
 import { azureVmssComputeLifecycles, VMSS_COMPUTE_MAX } from "./azureVmssCompute.js";
@@ -202,15 +202,14 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
   if (!method || !pp) return [];
 
   const caller = gcpCaller(pp);
-  // GCP's own Cloud Audit Log field, recorded by GCP's own infrastructure at call time —
-  // edge-observed, not client-asserted (#1184 audit).
+  // Recorded by GCP's own infrastructure at call time: edge-observed, not client-asserted (#1184 audit).
   const ip = cleanIp(str(getPath(pp, "requestMetadata.callerIp")));
   const resource = str(getCI(pp, "resourceName"));
   const statusCode = Number(getPath(pp, "status.code")) || 0;
   const statusMsg = str(getPath(pp, "status.message"));
 
   // setIamPolicy/setIamPermissions: priv-esc generally, but data exposure on storage.
-  let def = matchGcpRule(method);
+  let def = gcpCallRule(pp, method);
   if (!def && /setiam(policy|permissions)/i.test(method)) {
     def = /storage/i.test(service)
       ? { severity: "High", mitre: ["T1530"] }
@@ -231,6 +230,7 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
   if (ip) head += ` from ${ip}`;
   // The object name is kept whole here: the row's digest-preserving clip (#940) is what bounds it.
   if (shortRes) head += ` on ${neutral(shortRes, 800)}`;
+  head += copySource(def).words; // a disk, image or snapshot from another project (#4330)
   // The failure bracket is passed SEPARATELY, never baked into `head` here (#1081, Codex code
   // review): gcpRow.ts's row() appends it — or, for a LOGGING reading, omits it entirely, since
   // that reading's own posture already states the outcome — and bounds the COMBINED string in one
@@ -255,7 +255,7 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
     gke,
     severity,
     mitre,
-    baseKey: `gcp|${method}|${caller.key}|${ip}|${statusCode}${isObjectRead(method) && shortRes ? `|${shortRes}` : ""}${gke?.keySegment ?? ""}`,
+    baseKey: `gcp|${method}|${caller.key}|${ip}|${statusCode}${isObjectRead(method) && shortRes ? `|${shortRes}` : ""}${copySource(def).key}${gke?.keySegment ?? ""}`,
     locator,
   });
 }

@@ -18,7 +18,9 @@ export const GCP_RULES: GcpRule[] = [
   [/firewalls?\.(insert|patch|update)/, "Medium", ["T1562.007"]],
   [/sinks?\.(delete|update)|logentries.*delete/, "High", ["T1562.008"]],
   [/accesssecretversion/, "Medium", ["T1552.001"]],
-  [/(snapshots|images|disks)\.(insert|setiampolicy)/, "High", ["T1537"]],
+  // Creating one moves nothing out of the project; gcpDiskCopy.ts raises a copy from another one (#4330).
+  [/(snapshots|images)\.insert|disks\.createsnapshot/, "Low", ["T1578.001"]],
+  [/disks\.insert/, "Low", []],
   [/instances\.insert/, "Low", ["T1578.002"]],
   [/storage\.objects\.(get|list)/, "Info", []],
   [/\.delete$/, "Medium", []],

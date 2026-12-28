@@ -772,6 +772,7 @@
     "gcpCompute.ts": "analysis/ingest",
     "gcpComputeRow.ts": "analysis/ingest",
     "gcpComputeState.ts": "analysis/ingest",
+    "gcpDiskCopy.ts": "analysis/ingest",
     "gcpIamRecord.ts": "analysis/ingest",
     "gcpIdentity.ts": "analysis/ingest",
     "gcpK8s.ts": "analysis/ingest",

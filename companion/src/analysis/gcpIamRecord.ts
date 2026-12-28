@@ -4,6 +4,7 @@
 // Credentials facts (a token generated, or only a signature); the service-account key
 // lifecycle. A denied call is an attempt. No effective permission is ever emitted.
 
+import { DISK_COPY_MITRE, sharesDiskOutside } from "./gcpDiskCopy.js";
 import type { Severity } from "./stateTypes.js";
 import type { GcpAttachment, GcpBinding, GcpCredential, GcpKey } from "./canonicalGcp.js";
 import { field, lower, seg, show, showId, strings } from "./gcpIdentity.js";
@@ -300,6 +301,15 @@ function bindingReading(
   if (extra.storage && add) {
     mitre.push("T1530");
     if (memberKind === "public") severity = "High";
+  }
+  // A grant that lets an outsider copy the disk, image or snapshot (#4330). A refused one shared nothing.
+  if (
+    add &&
+    !den.denied &&
+    sharesDiskOutside(resource, d.role, d.member, memberKind === "public" || external)
+  ) {
+    severity = "High";
+    mitre.push(DISK_COPY_MITRE);
   }
   if (den.denied) severity = "Medium";
   const qualifiers = [
