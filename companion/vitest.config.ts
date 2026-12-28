@@ -36,8 +36,6 @@ export default defineConfig({
     globalSetup: ["tests/setup/tempRoot.ts"],
     globals: true,
     sequence: { sequencer: BalancedSequencer },
-    // Hosted runners have 4 cores and nothing else to do; vitest's default leaves one idle.
-    ...(process.env.CI ? { maxWorkers: 4 } : {}),
     environment: "node",
     projects: [
       { extends: true, test: { name: "shared", include: shared, isolate: false } },
