@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Application changes in the unified audit log** — a change made by an application joins its Entra privilege path, so the path has the same grade from either Microsoft log (closes #4225)
 - **Evidence rows in a full AI prompt** — a row that finds no free seat no longer stops the next evidence rows (closes #4313)
 - **Seats claimed by unseated rows** — a row that finds no seat no longer keeps out another row that shows the same evidence (closes #4321)
 - **GKE add-on changes with host access** — the Info row names the workload and what gives the access, and two workloads are two rows (closes #4315)

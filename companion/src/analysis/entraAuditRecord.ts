@@ -342,6 +342,28 @@ function readIdentities(raw: unknown): EntraTarget[] {
   return out.filter((t) => t.id || t.upn || t.name);
 }
 
+const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
+const SP_ID = /^serviceprincipal_(.+)$/i;
+/**
+ * The object id and the app id of an acting service principal (#4225). The unified log lists its name, its
+ * app id, then `ServicePrincipal_<object id>`, so the first GUID is not the object id. The prefixed GUID is,
+ * and the app id is the one other GUID ("" when there is none, or more than one). Null when the list does not
+ * prove the object id: a user or another kind of object is in it, or two object ids are stated.
+ */
+function servicePrincipalIds(actor: unknown, userId: string): { objectId: string; appId: string } | null {
+  const pairs = (Array.isArray(actor) ? actor : [])
+    .map((e) => (isObject(e) ? str(getCI(e, "ID")) : "").trim().toLowerCase())
+    .filter(Boolean);
+  const isOther = (id: string): boolean => id.includes("@") || (PREFIXED_ID.test(id) && !SP_ID.test(id));
+  if (pairs.some(isOther)) return null;
+  const prefixed = (ids: string[]): string[] => ids.flatMap((id) => SP_ID.exec(id)?.[1] ?? []);
+  const [objectId] = prefixed(pairs);
+  const stated = new Set(prefixed([...pairs, userId.toLowerCase()]));
+  if (!objectId || stated.size !== 1 || !isGuid(objectId) || objectId === EMPTY_GUID) return null;
+  const others = new Set(pairs.filter((id) => isGuid(id) && id !== objectId && id !== EMPTY_GUID));
+  return { objectId, appId: others.size === 1 ? [...others][0] : "" };
+}
+
 // UserType, as Microsoft documents it: 5 Application, 6 ServicePrincipal; 0 Regular, 2 Admin, 3
 // DcAdmin, 4 System, 7 CustomPolicy, 8 SystemPolicy.
 const APP_USER_TYPES = new Set([5, 6]);
@@ -356,20 +378,24 @@ function readUal(rec: Row): EntraAuditRecord {
   const actorIsApp =
     APP_USER_TYPES.has(userType) || actors.some((a) => /^(serviceprincipal|application)$/i.test(a.type));
   const upn = userId.includes("@") ? userId : (actor?.upn ?? "");
+  const own = actorIsApp && !upn ? servicePrincipalIds(getCI(rec, "Actor"), userId) : null;
+  const statedAppId = actorIsApp && isGuid(userId) ? userId.toLowerCase() : "";
   const initiator: EntraInitiator = {
     kind: actorIsApp
       ? "app"
       : upn || /^user$/i.test(actor?.type ?? "") || userType === 0 || userType === 2
         ? "user"
         : "unknown",
-    id: actor?.id ?? "",
+    id: own?.objectId ?? actor?.id ?? "",
     upn,
-    appId: actorIsApp && isGuid(userId) ? userId.toLowerCase() : "",
+    appId: own && (!statedAppId || statedAppId === own.objectId) ? own.appId : statedAppId,
     name: actor?.name ?? (actorIsApp && !isGuid(userId) ? userId : ""),
     ip: str(getCI(rec, "ActorIpAddress")) || str(getCI(rec, "ClientIP")),
-    objectIds: [
-      ...new Set([...actors.map((a) => a.id), PREFIXED_ID.exec(userId)?.[2] ?? ""].filter(Boolean)),
-    ].map((x) => x.toLowerCase()),
+    objectIds: own
+      ? [own.objectId]
+      : [...new Set([...actors.map((a) => a.id), PREFIXED_ID.exec(userId)?.[2] ?? ""].filter(Boolean))].map(
+          (x) => x.toLowerCase(),
+        ),
     ...(str(getCI(rec, "UserType")).trim() !== "" && Number.isFinite(userType) ? { userType } : {}),
     ...(userId === "Certificate" ? { internalCertificate: true } : {}),
   };

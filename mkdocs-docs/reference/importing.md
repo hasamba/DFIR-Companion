@@ -3272,7 +3272,9 @@ Info or Low and leave the forensic timeline at import; a chain across exports is
   that id links to an app id only through a record of the same export that states both (a sign-in
   carries `servicePrincipalId` and `appId`; a consent record carries `ServicePrincipal.ObjectID`
   and `ServicePrincipal.AppId`). A display name is never a join — two applications named `Sync`
-  are two findings. A change whose id no record links is counted (`N changes named an
+  are two findings. A change made by an application is joined from either Microsoft log: the unified audit log
+  lists the application's name, app id and object id together, and each is read as what it is (#4225). A case
+  that already holds such rows keeps them: use a new case. A change whose id no record links is counted (`N changes named an
   application by an id no record of this export links to an app id — not joined`).
 - **Both Microsoft logs, one row** (#4180). When one file or one live collection holds the Entra audit
   log and the unified audit log, each change is one step, not two. When the two logs are two imports,
