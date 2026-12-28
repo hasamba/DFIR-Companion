@@ -301,3 +301,43 @@ describe("Kubernetes audit log: a JSON Patch list", () => {
     expect(text.length).toBeLessThanOrEqual(600);
   });
 });
+
+// #4314: the setting controls what a process inside the container may gain. It gives no way to the host.
+describe.each(IMPORTERS)("$name: a container that only allows privilege escalation", ({ name, read }) => {
+  const container = (securityContext?: Row): Row => ({
+    containers: [{ name: "c", ...(securityContext ? { securityContext } : {}) }],
+  });
+  const ALLOWS = { allowPrivilegeEscalation: true };
+  const writes = (securityContext?: Row): [string, Call][] => {
+    const spec = container(securityContext);
+    return [
+      ["pod", { resource: "pods", request: { spec } }],
+      ["DaemonSet", { request: workload(spec) }],
+      ["CronJob", { resource: "cronjobs", request: cronJob(spec) }],
+      ["changed DaemonSet", { verb: "patch", request: workload({}), response: workload(spec) }],
+    ];
+  };
+  const plainGrade = name === "GKE audit log" ? "Low" : "Info";
+
+  it("is graded and worded like one without the setting", () => {
+    const plain = writes();
+    for (const [i, [, call]] of writes(ALLOWS).entries()) {
+      const [row] = read(call);
+      const [same] = read(plain[i][1]);
+      expect(row.severity).toBe(plainGrade);
+      expect(row.mitreTechniques).not.toContain("T1610");
+      expect(row.mitreTechniques).not.toContain("T1611");
+      expect(row.description).toBe(same.description);
+      expect(read(call, plain[i][1])).toHaveLength(1);
+    }
+  });
+
+  it("is High for a real way to the host, and the row names only that", () => {
+    for (const [, call] of writes({ ...ALLOWS, privileged: true })) {
+      const [row] = read(call);
+      expect(row.severity).toBe("High");
+      expect(row.description).toContain("privileged container");
+      expect(row.description).not.toContain("escalation");
+    }
+  });
+});
