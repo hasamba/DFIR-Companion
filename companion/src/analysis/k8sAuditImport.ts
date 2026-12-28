@@ -182,7 +182,8 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
     // Include the object name so distinct objects (a privileged vs a normal pod) stay separate rows;
     // repeated identical requests against the SAME object still aggregate, per caller (splitByCaller).
     aggKey: boundedAggKey(
-      `k8s|${verb}|${resLabel}|${namespace}|${objName}|${username}|${code}${refusedGrant ? "|cluster-admin" : ""}${hostAccess.length ? `|${[...hostAccess].sort().join(",")}` : ""}${acting.key}`.toLowerCase(),
+      `k8s|${verb}|${resLabel}|${namespace}|${objName}|${username}|${code}${refusedGrant ? "|cluster-admin" : ""}${hostAccess.length ? `|${[...hostAccess].sort().join(",")}` : ""}`.toLowerCase() +
+        acting.key,
     ),
     sources: ["Kubernetes Audit"],
     ...(callers.length

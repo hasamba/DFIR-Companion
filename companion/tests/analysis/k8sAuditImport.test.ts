@@ -369,6 +369,13 @@ describe("parseK8sAudit — impersonated calls (#4320)", () => {
     expect(groups.events.map((e) => e.count ?? 1).sort()).toEqual([1, 2]);
   });
 
+  it("keeps apart impersonated names and groups that differ only by case, which Kubernetes tells apart", () => {
+    const names = parseK8sAudit(ndjson(call(as("alice")), call(as("Alice"))));
+    expect(names.events).toHaveLength(2);
+    const groups = parseK8sAudit(ndjson(call(as("bob", ["dev"])), call(as("bob", ["Dev"]))));
+    expect(groups.events).toHaveLength(2);
+  });
+
   it("reads an event without an impersonated account as before", () => {
     const r = parseK8sAudit(ndjson(call(), call({ impersonatedUser: {} })));
     expect(r.events).toHaveLength(1);
