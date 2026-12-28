@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { X509Certificate } from "node:crypto";
 import { shodanServiceFields } from "../../../src/enrichment/athar/shodanFields.js";
 import { resolveField } from "../../../src/enrichment/athar/fields.js";
+import { buildCert } from "./buildCert.js";
 import * as certs from "./certFixtures.js";
 
 describe("Shodan banner → Athar fields (#3168)", () => {
@@ -142,6 +143,12 @@ describe("tls.cert.self_signed from the leaf certificate (#4336)", () => {
     const none = shodanServiceFields({ ssl: { cert: { fingerprint: { sha256: "00" } } } });
     for (const k of ["tls.cert.subject.dn", "tls.cert.issuer.dn"])
       expect(resolveField(none, k)).toEqual({ kind: "unknown" });
+  });
+
+  it("leaves a name it cannot read unknown, so neither a test nor its negation is decided", () => {
+    const f = withLeaf(buildCert({ subject: [["CN", "Example@Lab", 0x13]], issuer: [["CN", "Demo CA"]] }));
+    expect(resolveField(f, "tls.cert.subject.dn")).toEqual({ kind: "unknown" });
+    expect(f.values.get("tls.cert.issuer.dn")).toEqual(["CN=Demo CA"]);
   });
 
   it("a leaf without a SAN has no SAN, and is still checked", () => {

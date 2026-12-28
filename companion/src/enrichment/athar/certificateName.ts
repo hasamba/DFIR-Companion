@@ -27,7 +27,7 @@ const NAMED: readonly { oid: string; label: string; lastOnly?: boolean }[] = [
 ];
 const NAMED_OIDS = new Set(NAMED.map((f) => f.oid));
 
-const TAG = { oid: 0x06, utf8: 0x0c, printable: 0x13, version: 0xa0 } as const;
+const TAG = { oid: 0x06, utf8: 0x0c, printable: 0x13, bmp: 0x1e, version: 0xa0 } as const;
 
 interface Element {
   tag: number;
@@ -67,23 +67,30 @@ function oidText(content: Buffer): string {
   return [top, arcs[0] - top * 40, ...arcs.slice(1)].join(".");
 }
 
-/** The text of one value. Throws for a type Go does not read as text. */
+/** The bytes Go accepts in each one-byte text type; `*` and `&` are its own allowance. */
+const BYTE_TEXT: Readonly<Record<number, RegExp>> = {
+  0x12: /^[0-9 ]*$/, // NumericString
+  [TAG.printable]: /^[A-Za-z0-9 '()+,\-./:=?*&]*$/,
+  0x14: /^[^]*$/, // T61String, read as Latin-1
+  0x16: /^[\x00-\x7f]*$/, // IA5String
+};
+// Surrogates and the code points reserved as "not a character".
+const BAD_BMP = /[\ud800-\udfff\ufdd0-\ufdef\ufffe\uffff]/;
+
+function bmpText(content: Buffer): string {
+  if (content.length % 2) throw new Error("bad BMPString");
+  const text = Buffer.from(content).swap16().toString("utf16le").replace(/\0$/, "");
+  if (BAD_BMP.test(text)) throw new Error("bad BMPString");
+  return text;
+}
+
+/** The text of one value. Throws where Go refuses the certificate: a wrong type, or bytes it bars. */
 function valueText({ tag, content }: Element): string {
-  switch (tag) {
-    case TAG.utf8:
-      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
-    case 0x12: // NumericString
-    case TAG.printable:
-    case 0x16: // IA5String
-      return content.toString("latin1");
-    case 0x14: // T61String
-      return content.toString("latin1");
-    case 0x1e: // BMPString
-      if (content.length % 2) throw new Error("bad BMPString");
-      return Buffer.from(content).swap16().toString("utf16le");
-    default:
-      throw new Error(`unsupported name value type ${tag}`);
-  }
+  if (tag === TAG.utf8) return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
+  if (tag === TAG.bmp) return bmpText(content);
+  const text = content.toString("latin1");
+  if (!BYTE_TEXT[tag]?.test(text)) throw new Error(`unreadable name value of type ${tag}`);
+  return text;
 }
 
 function escapeValue(value: string): string {

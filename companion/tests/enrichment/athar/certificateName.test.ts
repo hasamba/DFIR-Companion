@@ -83,6 +83,26 @@ describe("certificateNames", () => {
     expect(subject([["CN", "Жук"]])).toBe("CN=Жук");
   });
 
+  it("drops one end marker of a BMPString, and refuses code points Go refuses", () => {
+    expect(subject([["CN", Buffer.from([0, 0x61, 0, 0]), 0x1e]])).toBe("CN=a");
+    expect(subject([["CN", Buffer.from([0, 0x61, 0, 0, 0, 0]), 0x1e]])).toBe("CN=a\u0000");
+    // Node itself refuses a certificate with a surrogate.
+    for (const bytes of [
+      [0xfd, 0xd0],
+      [0xff, 0xff],
+    ])
+      expect(subject([["CN", Buffer.from(bytes), 0x1e]])).toBeNull();
+  });
+
+  it("does not read a value that breaks its own text type", () => {
+    expect(subject([["CN", "Example@Lab", 0x13]])).toBeNull(); // PrintableString
+    expect(subject([["CN", "*.a&b.example", 0x13]])).toBe("CN=*.a&b.example"); // Go allows * and &
+    expect(subject([["CN", Buffer.from([0x61, 0xe9]), 0x16]])).toBeNull(); // IA5String
+    expect(subject([["CN", "12a", 0x12]])).toBeNull(); // NumericString
+    expect(subject([["CN", "12 3", 0x12]])).toBe("CN=12 3");
+    expect(subject([["CN", Buffer.from([0x61, 0xe9]), 0x14]])).toBe("CN=aé"); // T61String as Latin-1
+  });
+
   it("gives an empty name for an empty subject, and nothing for text it cannot read", () => {
     expect(subject([])).toBe("");
     expect(subject([["CN", Buffer.from([0, 0, 0, 65]), 0x1c]])).toBeNull(); // UniversalString: Go refuses it
