@@ -71,7 +71,7 @@ describe("creating a disk, image or snapshot in Google Cloud (#4330)", () => {
   ])("a copy with a %s in another project is High and says from where", (name, source) => {
     const record = call("v1.compute.snapshots.insert", SNAPSHOT, { request: { [name]: source } });
     expect(grade(record)).toEqual(["High", "T1537"]);
-    expect(direct(record)[0].description).toContain("copied from project globex");
+    expect(direct(record)[0].description).toContain("with its source in project globex");
   });
 
   it.each([
@@ -103,7 +103,7 @@ describe("creating a disk, image or snapshot in Google Cloud (#4330)", () => {
     const request = { sourceDisk: "projects/globex/zones/z1/disks/d9" };
     const record = call("v1.compute.snapshots.insert", SNAPSHOT, { request, status: DENIED });
     expect(grade(record)).toEqual(["Medium", "T1578.001"]);
-    expect(direct(record)[0].description).not.toContain("copied from");
+    expect(direct(record)[0].description).not.toContain("with its source");
   });
 
   it("keeps a copy from another project apart from the caller's routine ones", () => {

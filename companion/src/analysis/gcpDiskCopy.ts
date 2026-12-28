@@ -73,11 +73,15 @@ export interface GcpCallRule {
   copiedFrom?: string;
 }
 
-/** What the row says about such a copy, and the key that keeps it apart from the caller's routine ones. */
+/**
+ * What the row says about such a copy, and the key that keeps it apart from the caller's routine ones.
+ * The entry that names the source is written when Google accepts the copy, not when it ends, so the words
+ * state the source and never that the copy finished.
+ */
 export function copySource(rule: GcpCallRule | null): { words: string; key: string } {
   const from = rule?.copiedFrom;
   return from
-    ? { words: ` copied from project ${show(from, 60)}`, key: `|from|${from}` }
+    ? { words: ` with its source in project ${show(from, 60)}`, key: `|from|${from}` }
     : { words: "", key: "" };
 }
 
