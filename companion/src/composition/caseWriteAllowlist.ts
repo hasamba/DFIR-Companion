@@ -127,6 +127,8 @@ const PURPOSES: ReadonlyArray<readonly [method: string, pattern: RegExp, purpose
   ["POST", re("/import/:seg"), "changing it"], // undo / redo
   ["POST", re("/drop/run-pending"), "importing evidence"],
   ["POST", re("/drop/held/decide"), "importing evidence"], // #2746
+  ["PUT", re("/drop/review/choices"), "importing evidence"], // #4334
+  ["POST", re("/drop/review/(start|later/import)"), "importing evidence"],
   ["POST", re("/drop/encrypted/unlock"), "importing evidence"], // #3336
   ["POST", re("/velociraptor/(run-bundle|import-external|collect)"), "importing evidence"],
   ["POST", re("/velociraptor/bundles/:seg/collector"), "building a collector"], // #3336

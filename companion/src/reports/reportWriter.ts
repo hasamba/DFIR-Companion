@@ -15,6 +15,7 @@ import type { HuntReportData } from "../analysis/huntReport.js";
 import { assembleCustodyManifest } from "../analysis/custodyManifest.js";
 import { renderDocxFrom, renderReportContentsFrom, type ReportInputs } from "./reportInputs.js";
 import { emptyReportMeta, type ReportMetaStore } from "./reportMeta.js";
+import { loadUnexaminedNote, withUnexaminedNote } from "../analysis/dropReviewStore.js";
 import type { CustodyStore } from "../analysis/custody.js";
 import { forensicTimelineCsv, geoMapCsv } from "./csv.js";
 import { buildAttackLayer, type NavigatorLayer } from "./attackLayer.js";
@@ -310,11 +311,17 @@ export class ReportWriter {
     return renderDocxFrom(st, await this.reportInputs(caseId, st));
   }
 
+  // The analyst's report text, with the drop files nobody examined named as a limitation (#4334).
+  private async metaWithLimits(caseId: string): Promise<ReportMeta> {
+    const meta = this.reportMeta ? await this.reportMeta.load(caseId) : emptyReportMeta();
+    return withUnexaminedNote(meta, await loadUnexaminedNote(this.cases, caseId));
+  }
+
   // Every input the canonical report renders from — one loader, so report.md and the .docx agree.
   private async reportInputs(caseId: string, state: InvestigationState): Promise<ReportInputs> {
     const overrides = this.assetOverrides ? await this.assetOverrides.load(caseId) : emptyOverrides();
     return {
-      meta: this.reportMeta ? await this.reportMeta.load(caseId) : emptyReportMeta(),
+      meta: await this.metaWithLimits(caseId),
       exposure: await this.loadExposure(caseId),
       notebookEntries: await this.loadNotebook(caseId),
       playbookTasks: await this.loadPlaybook(caseId),
@@ -727,7 +734,7 @@ export class ReportWriter {
     redact: (s: string) => string,
   ): Promise<RedactedReportContents> {
     const state = redactDerivedKeys(applyAnonDeep(await this.loadFilteredState(caseId), redact));
-    const rawMeta = this.reportMeta ? await this.reportMeta.load(caseId) : emptyReportMeta();
+    const rawMeta = await this.metaWithLimits(caseId);
     // The redacted export is meant for EXTERNAL parties. The anonymizer's apply() only tokenizes
     // structured indicators (IP/email/host/domain/path/account/secret) — it has no detector for
     // free-text PEOPLE names or the investigating firm's internal distribution list. Without

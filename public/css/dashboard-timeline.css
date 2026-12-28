@@ -306,6 +306,25 @@
 .raw-banner .rb-row { margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .raw-banner .rb-tool { font-size: 12px; opacity: 0.9; }
 .raw-banner .rb-pw { width: 130px; font-size: 12px; padding: 2px 6px; }
+/* The review of a large drop (#4334). */
+.raw-banner .dr-part + .dr-part { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-color); }
+.raw-banner .dr-line { margin: 3px 0 8px; max-width: 110ch; }
+.raw-banner .dr-warn { font-weight: 600; }
+.raw-banner .dr-note { color: var(--text-muted); font-size: 12px; margin-top: 2px; }
+.raw-banner .dr-scroll { overflow-x: auto; margin-bottom: 10px; }
+.raw-banner .dr-table { width: 100%; border-collapse: collapse; }
+.raw-banner .dr-table th, .raw-banner .dr-table td { text-align: left; vertical-align: top; padding: 6px 12px 6px 0; border-top: 1px solid var(--border-color); }
+.raw-banner .dr-table th { font-size: 12px; color: var(--text-muted); border-top: none; }
+.raw-banner .dr-table .dr-num { white-space: nowrap; }
+.raw-banner .dr-choice { min-width: 250px; }
+.raw-banner .dr-pick { background: transparent; color: var(--text-muted); border: 1px solid var(--border-color); border-radius: 5px; cursor: pointer; padding: 4px 10px; margin-right: 4px; }
+.raw-banner .dr-pick[aria-pressed="true"] { background: #2f7d32; border-color: #2f7d32; color: #fff; }
+.raw-banner .dr-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.raw-banner .dr-tools input { font-size: 12px; padding: 2px 6px; width: auto; }
+.raw-banner .dr-files { max-height: 260px; overflow-y: auto; margin-top: 6px; }
+.raw-banner .dr-file { display: grid; grid-template-columns: auto minmax(0, 1fr) 80px 130px; gap: 8px; align-items: center; padding: 2px 0; font-size: 12px; cursor: pointer; }
+.raw-banner .dr-file input { width: auto; margin: 0; }
+.raw-banner .dr-path { overflow-wrap: anywhere; }
 /* Second LLM opinion panel (#116) — independent-model QA cross-check with per-delta accept/reject. */
 .so-panel { font-size: 12px; color: var(--text-primary); margin: 0 0 10px; padding: 9px 11px;
   border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-primary); }

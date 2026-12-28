@@ -2392,6 +2392,13 @@ export const FEATURES: Feature[] = [
     private: ["heldSeq", "heldTimer", "heldBusySeq"],
   },
   {
+    // #4334: the review of a large drop. No initializer: loadDropStatus() asks for it, and the
+    // import-changes case reset retires it through resetDropReview().
+    file: "dashboard-drop-review.js",
+    publish: ["loadDropReview", "resetDropReview"],
+    private: ["reviewCase", "reviewSeq"],
+  },
+  {
     // Presidio approval panel. Its escape was written from three places outside the section, each
     // open-coding the same assign-then-render pair. setPresidioPending() is that pair, owned here,
     // so a caller can no longer update the findings and forget the badge.

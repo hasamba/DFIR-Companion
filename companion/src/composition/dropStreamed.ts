@@ -210,12 +210,21 @@ export interface DropDiskLimits {
 export function createGzipDropHandler(
   stream: StreamDropFile,
   limits: DropDiskLimits = {},
+  /** The decompressed file, once it is in drop/ (#4334). */
+  onPublished?: (caseId: string, dropDir: string, path: string) => Promise<void>,
 ): (...args: Parameters<StreamDropFile>) => Promise<StreamedDropResult> {
   return async (caseId, fullPath, relpath, debug, _windowsLogOnly, retry) => {
     const r = await stream(caseId, fullPath, relpath, debug, false, retry); // a cloud gzip may reuse its copy (#3894)
     if (r && !r.gzipNotStreamed) return r;
     // fullPath is drop/<relpath>: climbing one level per relpath segment gives drop/ back.
     const dropDir = resolve(fullPath, ...relpath.split(/[\\/]/).map(() => ".."));
-    return gunzipBesideDrop(dropDir, fullPath, limits.gunzipMaxBytes, limits.freeSpace);
+    const { published, ...result } = await gunzipBesideDrop(
+      dropDir,
+      fullPath,
+      limits.gunzipMaxBytes,
+      limits.freeSpace,
+    );
+    if (published) await onPublished?.(caseId, dropDir, published);
+    return result;
   };
 }

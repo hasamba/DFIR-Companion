@@ -52,6 +52,7 @@ import { registerImportUndoRoutes } from "./importUndoRoutes.js";
 import { importLedgerChanged } from "../analysis/importUndo.js";
 import type { Severity, InvestigationState } from "../analysis/stateTypes.js";
 import type { PendingRawInput } from "../analysis/dropStatus.js";
+import { reviewWithholds } from "../analysis/dropReviewStore.js";
 import { closedCaseDropNote } from "./dropClosedCase.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
@@ -134,6 +135,12 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
     // dropPendingLogged, and this route awaits per-file tool runs, so an overlapping sweep could
     // read a stale dropPendingLogged snapshot and clobber this route's deletes / emit a stray
     // PENDING line for a file this route just resolved.
+    // Which files wait for a choice, are set to Later or were replaced (#4334). Unknown: nothing runs.
+    const withheld = await reviewWithholds(store, caseId).catch(() => null);
+    if (!withheld)
+      return res
+        .status(500)
+        .json({ error: "the record of the drop review cannot be read, so nothing was run" });
     if (ctx.dropScanning().has(caseId))
       return res.status(409).json({ error: "a drop sweep is in progress for this case, try again shortly" });
     ctx.dropScanning().add(caseId);
@@ -159,6 +166,11 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
       const storedOutputs: string[] = []; // the batch's stored tool outputs: its ledger labels (#3372)
       const runCache = createToolRunCache();
       for (const p of pending) {
+        if (withheld(p.relpath, await fingerprintDropFile(dropDir, p.relpath))) {
+          skipped++;
+          stillPending.push(p); // the next sweep decides what becomes of it
+          continue;
+        }
         const toolId = dropToolFor(p.ext, configured, resolveToolForExt); // the sweep's choice (#3636)
         if (!toolId) {
           skipped++;

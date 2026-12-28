@@ -1,9 +1,10 @@
 import type { Response } from "express";
 import { randomBytes } from "node:crypto";
-import { mkdir, rename, unlink } from "node:fs/promises";
+import { mkdir, rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { copyHandleHashed } from "../storage/handleCopy.js";
 import { listZipMembers, openZip } from "../storage/zipMembers.js";
+import { dropReviewStoreFor } from "../analysis/dropReviewStore.js";
 import { planHuntExports } from "../analysis/veloHuntLayout.js";
 import type { RouteContext } from "../routes/context.js";
 import type { ImportFromHandleInput } from "../routes/importFromHandle.js";
@@ -75,6 +76,10 @@ export async function tryQueueHuntExport(
       res.status(409).json({ error: CHANGED_WHILE_IMPORTING });
       return true;
     }
+    // The Import button is the analyst's choice, so the drop review does not ask again (#4334). First, so
+    // no sweep sees the file without it; rename keeps the size and time.
+    const { size, mtimeMs } = await stat(tmp);
+    await dropReviewStoreFor(ctx.store).admit(caseId, [{ relpath: name, size, mtimeMs }]);
     await rename(tmp, join(dropDir, name));
   } catch (err) {
     await unlink(tmp).catch(() => undefined);

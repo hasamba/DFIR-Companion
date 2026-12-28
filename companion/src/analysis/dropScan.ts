@@ -303,6 +303,8 @@ export const DROP_README_TEXT = [
   "A subfolder named asset=<HOST> (e.g. asset=DESKTOP-01) declares the host its files came from —",
   "for Windows log exports with no client name inside (a GUI/notebook download); records under",
   "an older machine name are then shown as that host's history.",
+  "A large drop (over 2 GB, unless the setting differs) is not imported at once: the dashboard lists it by",
+  "log type and you choose what to import. Files set to Later stay here until you import them.",
   "After processing, files move to _processed/ (success) or _failed/ (error).",
   "A Velociraptor hunt export (the .zip, or the unzipped folder) imports one copy of each artifact;",
   "the duplicate copies and collection metadata of an unzipped hunt move to _skipped/.",

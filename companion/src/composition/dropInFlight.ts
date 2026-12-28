@@ -57,6 +57,8 @@ interface Entry extends DropFileVersion {
 }
 
 export interface DropInFlight {
+  /** Every file with an unreturned import or a stored copy, as the version that was importing (#4334). */
+  versions(caseId: string): Promise<(DropFileVersion & { relpath: string })[]>;
   /**
    * Null: import it. A string: this version of the file already started DROP_CRASH_LIMIT imports
    * that never returned — the refusal for `_failed/`. Read only: the entry stays until `end`, so a
@@ -125,6 +127,7 @@ export function createDropInFlight(store: CaseStore): DropInFlight {
     logLine(`[drop] ${caseId}: in-flight marker ${what} — ${(err as Error).message}`);
 
   return {
+    versions: (caseId) => readEntries(pathOf(caseId)).catch(() => []),
     refusal: async (caseId, relpath, version) => {
       const entries = await readEntries(pathOf(caseId)).catch((err: unknown) => {
         warn(caseId, "unreadable", err);

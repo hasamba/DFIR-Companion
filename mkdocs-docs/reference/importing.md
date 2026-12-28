@@ -4726,11 +4726,49 @@ A closed or archived case does not import from its drop folder, the same as the 
 Files you drop into it stay in `drop/`, and the dashboard **📥 Drop** banner says how many wait and
 that the case is closed. Reopen (or restore) the case and the next poll imports them.
 
-Enabled by default. Configure via `DFIR_DROP_ENABLED`, `DFIR_DROP_POLL_S` (poll interval), `DFIR_DROP_MAX_BYTES` (size cap).
+Enabled by default. Configure via `DFIR_DROP_ENABLED`, `DFIR_DROP_POLL_S` (poll interval), `DFIR_DROP_MAX_BYTES` (size cap), `DFIR_DROP_REVIEW_MB` (when a large drop is reviewed first).
 Raising the cap above about 448 MB does not raise the whole-file limit: a text file is never read
 whole past it, because the server cannot hold a single string that large. A bigger Velociraptor JSON
 Lines result, cloud export or Plaso super-timeline streams instead; any other kind is refused with a
 sentence that says so.
+
+### Review of a large drop
+
+When the files that wait in a case's drop folder are larger than 2 GB in total, they are not imported
+at once. The dashboard first shows a card with one line for each log type: the number of files, the
+size, an advice with its reason, and the buttons **Import**, **Choose files** and **Later**. The
+advised choice is already set. One **Start import** button accepts all lines.
+
+- **Import** imports all files of the type.
+- **Choose files** opens the list with the size and the first time read from each file. Tick files by
+  hand, by date range or by name. The files you do not tick go to Later. A Velociraptor hunt folder
+  is imported whole or not at all.
+- **Later** leaves the files in the drop folder. They are not deleted, not moved and not forgotten: the
+  dashboard lists them by type, and you can import them from there at any time, with the same result.
+
+The type comes from a small sample of each file: its name, its start and, for a large file that is not
+compressed, a part from its middle and its end. So the card says *Sampled as*. A `.gz` file is sampled
+from its start; other archives are not opened and have their own line. No AI is used. The advice says
+what to import first, not that a file has no value. When the drop holds no audit or endpoint logs, the
+card says so, because the types marked **Part first** then matter more.
+
+The card also shows the free disk space and how full the super-timeline is: a full super-timeline
+drops its oldest rows when new ones come in.
+
+The list is made when the copy has stopped, that is, when two polls in a row see the same files. It is
+kept over a restart and waits for you with no time limit, and the notification channels get one
+message. Files that arrive after it are not added to it; they get their own check after you start. A
+file that changes after the review goes back to a new review. `drop-log.txt` and the activity log
+record what was chosen and by whom.
+
+While files are still being copied into the drop folder, the finished ones wait too, so that the start
+of a large copy is not imported before its size is known. In a small drop this wait ends when the
+last file has settled, or after ten minutes.
+
+As long as files wait, the report names them under *Investigation limitations*, by type and count.
+
+Set the limit with `DFIR_DROP_REVIEW_MB` (Settings → drop folder); 0 turns the review off. Files that
+are already set to Later stay there until you import them.
 
 ### Velociraptor hunt exports
 
