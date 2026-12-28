@@ -113,6 +113,20 @@ export const SUPER_PROTECTED_JOIN_COUNT_SQL =
 // The same count walking every super row (the pre-#3549 statement), for a case where most rows are protected.
 export const SUPER_PROTECTED_WALK_COUNT_SQL =
   "SELECT count(*) AS n FROM entities e WHERE e.kind='superTimeline' AND EXISTS (SELECT 1 FROM super_protected p WHERE p.event_id=e.entity_id)";
+// #4333: the cap's choice (caseSqliteWorkerSuper.ts enforceSuperCap): the rows to drop, in eviction order,
+// and the set-aside floor. Both walk every super row, so they read entities_order_idx, which holds all they
+// need (kind, entity_id, the row id): a payload-sized row is read only when it is dropped. The order stays the
+// row id; a restored case may hold ordinals that run against it.
+const SUPER_UNPROTECTED_SQL =
+  "FROM entities e INDEXED BY entities_order_idx WHERE e.kind='superTimeline' " +
+  "AND NOT EXISTS (SELECT 1 FROM super_protected p WHERE p.event_id=e.entity_id) ";
+const SET_ASIDE_SQL = "EXISTS(SELECT 1 FROM super_set_aside s WHERE s.event_id=e.entity_id)";
+export const SUPER_DOOMED_SQL =
+  `SELECT e.row_id AS row_id, (CASE WHEN ${SET_ASIDE_SQL} THEN 1 ELSE 0 END) AS member ${SUPER_UNPROTECTED_SQL}` +
+  `ORDER BY (CASE WHEN e.row_id>=? AND ${SET_ASIDE_SQL} THEN 1 ELSE 0 END) ASC, e.row_id ASC LIMIT ?`;
+export const SUPER_FLOOR_SQL =
+  `SELECT e.row_id AS row_id ${SUPER_UNPROTECTED_SQL}AND ${SET_ASIDE_SQL} ` +
+  "ORDER BY e.row_id DESC LIMIT 1 OFFSET ?";
 export const TAGS_READ_INDEX_SQL = `CREATE INDEX IF NOT EXISTS tags_analyst_idx ON tags(seq) WHERE NOT (${TAGGER_EVENT_SQL});`;
 // #3520: the trusted-activity list (GET /cases/:id/trusted-activity, after every star or tag on a
 // case with a friendly mark) reads the tagger's `tagger:trusted-activity:*` tags. A partial index over
