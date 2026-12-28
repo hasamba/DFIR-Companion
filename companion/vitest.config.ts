@@ -1,7 +1,10 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { BalancedSequencer } from "./tests/setup/balancedSequencer.js";
+import { partitionTestFiles } from "./tests/setup/isolation.js";
 
 // ONE temp root per run, so the ~147 test files that call mkdtemp() stop stranding directories in
 // the OS temp dir (issue #173 — 388,954 had piled up). Node reads TEMP/TMP/TMPDIR on every
@@ -25,12 +28,19 @@ const runTempRoot = mkdtempSync(join(runTempBase, "dfir-vt-"));
 // Handed to the globalSetup teardown, which runs in this same (main) process.
 process.env.DFIR_TEST_TMP_ROOT = runTempRoot;
 
+// See tests/setup/isolation.ts for the rule and why it leans towards isolating.
+const { shared, isolated } = partitionTestFiles(fileURLToPath(new URL(".", import.meta.url)));
+
 export default defineConfig({
   test: {
     globalSetup: ["tests/setup/tempRoot.ts"],
     globals: true,
+    sequence: { sequencer: BalancedSequencer },
     environment: "node",
-    include: ["tests/**/*.test.ts"],
+    projects: [
+      { extends: true, test: { name: "shared", include: shared, isolate: false } },
+      { extends: true, test: { name: "isolated", include: isolated, isolate: true } },
+    ],
     // Vitest's 5s default is not a statement about how long these tests take — it's a statement
     // about how long they take ON AN IDLE MACHINE. A full parallel run of 670 files saturates the
     // box, and a test doing <1s of real work can sit waiting for >4s and "time out" (issue #173).
