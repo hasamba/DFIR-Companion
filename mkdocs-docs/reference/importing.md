@@ -259,8 +259,9 @@ import adds only the records the case does not already have, and its import resu
   namespace of its pod or mounts its `hostPath` volume. The row is about the container this call adds, not about
   earlier ones or the pod's other containers.
   Changes the cluster's own controllers and add-on manager make in a system namespace stay **Info**. This applies
-  to Kubernetes audit logs and to GKE calls in Google Cloud audit logs. Rows imported before this change keep
-  their old grade: import the file into a new case.
+  to Kubernetes audit logs and to GKE calls in Google Cloud audit logs. Such a row for a workload with host access
+  still names the object and says what gives the access, so two different workloads are two rows. Rows imported
+  before this change keep their old grade and text: import the file into a new case.
 - **Security Onion Sigma alerts are kept apart by machine.** Each alert shows the machine and the addresses of
   the event its rule matched, and alerts of one rule from different machines are separate rows. The row has the
   time of that event, not the time the alert was written, and shows its process, command, user, file, DNS name

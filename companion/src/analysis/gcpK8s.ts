@@ -8,7 +8,14 @@ import type { Severity } from "./stateTypes.js";
 import type { GcpActionReading } from "./gcpIamRecord.js";
 import { gcpCaller, seg, show } from "./gcpIdentity.js";
 import { matchGcpRule } from "./gcpSeverityRules.js";
-import { ANON_USERS, classify, grantsClusterAdmin, isRefused, type K8sCall } from "./k8sGrade.js";
+import {
+  ANON_USERS,
+  classify,
+  grantsClusterAdmin,
+  isRefused,
+  type K8sCall,
+  type K8sGrade,
+} from "./k8sGrade.js";
 import {
   hostAccessFacts,
   hostAccessWords,
@@ -189,7 +196,6 @@ export function readGkeCall(rec: Row, pp: Row, method: string, service: string):
     hostAccess,
     clusterAdminGrant: grantsClusterAdmin(t.verb, t.resource, request),
   };
-  const grade = classify(call, code);
   const result = resultWords(grpc, refused, str(getPath(pp, "status.message")));
   const label = (k: string): string => str(getPath(rec, `resource.labels.${k}`)).trim();
   const cluster = label("cluster_name");
@@ -197,7 +203,10 @@ export function readGkeCall(rec: Row, pp: Row, method: string, service: string):
   const target = seg([t.resource, t.name, t.subresource].join("/"));
 
   const routine = !refused && isRoutine(user, t, str(getCI(pp, "resourceName")));
-  if (routine || (!refused && grade.severity === "Info")) {
+  // The cluster's own write of a workload with host access stays Info, but says which object and why (#4315).
+  const named = routine && hostAccess.length > 0 && isRoutineWorkloadWrite(t, user, t.namespace);
+  const grade: K8sGrade = named ? { severity: "Info", mitre: [] } : classify(call, code);
+  if (!named && (routine || (!refused && grade.severity === "Info"))) {
     const quiet = routine || isControlPlane(user);
     const table = matchGcpRule(method);
     return {

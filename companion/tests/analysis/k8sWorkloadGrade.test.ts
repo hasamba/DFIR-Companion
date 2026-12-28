@@ -16,6 +16,7 @@ interface Call {
   request?: unknown;
   response?: unknown;
   refused?: boolean;
+  name?: string;
 }
 
 const HOST = { hostPID: true, containers: [{ name: "c", securityContext: { privileged: true } }] };
@@ -36,6 +37,7 @@ function full(c: Call) {
     ns: "ns-syn",
     who: "user-syn",
     sub: "",
+    name: "wl-syn",
     resource,
     group: GROUP[resource] ?? "apps",
     ...c,
@@ -56,7 +58,7 @@ function native(call: Call): Row {
       resource: c.resource,
       subresource: c.sub,
       namespace: c.ns,
-      name: "wl-syn",
+      name: c.name,
       apiGroup: c.group,
     },
     responseStatus: c.refused ? { code: 403, reason: "Forbidden" } : { code: 200 },
@@ -84,7 +86,7 @@ function gke(call: Call): Row {
       "@type": "type.googleapis.com/google.cloud.audit.AuditLog",
       serviceName: "k8s.io",
       methodName: `${group}.v1.${c.resource}${sub}.${c.verb}`,
-      resourceName: `${c.group || "core"}/v1/namespaces/${c.ns}/${c.resource}/wl-syn${c.sub ? `/${c.sub}` : ""}`,
+      resourceName: `${c.group || "core"}/v1/namespaces/${c.ns}/${c.resource}/${c.name}${c.sub ? `/${c.sub}` : ""}`,
       authenticationInfo: { principalEmail: c.who },
       requestMetadata: { callerIp: "203.0.113.9" },
       request: c.request,
@@ -182,6 +184,34 @@ describe.each(IMPORTERS)("$name: a workload whose pods have host access", ({ rea
     ];
     for (const c of routine)
       expect(one({ ns: "kube-system", request: workload(HOST), ...c }).severity).toBe("Info");
+  });
+
+  const ADDON = { who: "system:addon-manager", ns: "kube-system" };
+  const EXPOSED = workload({
+    hostNetwork: true,
+    containers: [{ name: "c", securityContext: { privileged: true } }],
+    volumes: [{ name: "v", hostPath: { path: "/" } }],
+  });
+
+  it("names each routine write with host access and keeps it Info", () => {
+    const events = read(
+      { ...ADDON, name: "agent-alpha-syn", request: EXPOSED },
+      { ...ADDON, name: "agent-bravo-syn", request: EXPOSED },
+    );
+    expect(events).toHaveLength(2);
+    for (const name of ["agent-alpha-syn", "agent-bravo-syn"]) {
+      const row = events.find((e) => e.description.includes(name));
+      expect(row?.severity).toBe("Info");
+      expect(row?.mitreTechniques).toEqual([]);
+      expect(row?.description).toMatch(
+        /with host access.*hostNetwork, privileged container, hostPath volume/,
+      );
+    }
+  });
+
+  it("folds the same routine write of one object into one row", () => {
+    const write = { ...ADDON, name: "agent-alpha-syn", request: EXPOSED };
+    expect(read(write, write)).toHaveLength(1);
   });
 
   it("still grades another account, kind, action or namespace", () => {
