@@ -328,3 +328,58 @@ describe("a row with no free seat does not stop the others (#4313)", () => {
     ]);
   });
 });
+
+describe("a row with no free seat does not claim its evidence or a seat of the share (#4321)", () => {
+  const audit = (id: string, ms: number, op: string) =>
+    ev(id, ms, "Medium", { type: "directory-change", op, source: "m365-ual" });
+  // Two rows of one rule kind, each the only row showing its cloud operation.
+  const rule = { description: "YARA: OddRule in a file" };
+  const seated = [
+    { ...audit("first", 0, "Op a"), ...rule },
+    { ...audit("second", MINUTE, "Op b"), ...rule },
+  ];
+  // `op` decides whether a row can take the seat of "first"; `technique` is the evidence.
+  const row = (id: string, ms: number, op: string, technique: string) =>
+    ev(id, ms, "Medium", { type: "directory-change", op, source: "m365-ual", mitreTechniques: [technique] });
+  const seatedBy = (incoming: ForensicEvent[], max = 10) => {
+    const classOf = new Map<string, SelectionClass>(seated.map((e) => [e.id, "spread" as const]));
+    seatKinds([...seated, ...incoming], classOf, max, { kinds: kindSeats() });
+    return [...classOf].filter(([, c]) => c === "kind").map(([id]) => id);
+  };
+
+  it("seats another kind with the same evidence", () => {
+    const stuck = row("stuck", 2 * MINUTE, "Op z", "T1098");
+    const fits = row("fits", 3 * MINUTE, "Op a", "T1098");
+    expect(seatedBy([stuck, fits])).toEqual(["fits"]);
+  });
+
+  it("tries the next row of the same kind", () => {
+    const named = (id: string, ms: number, account: string): ForensicEvent => {
+      const e = ev(id, ms, "Medium", { type: "signin", source: "entra-signin", mitreTechniques: ["T1078"] });
+      const canonical = {
+        ...e.canonical,
+        event: { category: "authentication", type: "signin" },
+        account: { name: account },
+      };
+      return { ...e, canonical: canonical as ForensicEvent["canonical"] };
+    };
+    // Each seated row is the only one showing its account's sign-in.
+    const givers = ["alice", "bob"].map((a, i) => ({
+      ...named(a, i * MINUTE, a),
+      ...rule,
+      mitreTechniques: [],
+    }));
+    const classOf = new Map<string, SelectionClass>(givers.map((e) => [e.id, "spread" as const]));
+    const stuck = named("stuck", 2 * MINUTE, "carol");
+    const fits = named("fits", 3 * MINUTE, "alice");
+    seatKinds([...givers, stuck, fits], classOf, 10, { kinds: kindSeats() });
+    expect([...classOf.keys()]).toEqual(["bob", "fits"]);
+  });
+
+  it("does not count it against the share", () => {
+    // A share of one seat: the rarer, earlier row has no seat.
+    const stuck = row("stuck", 2 * MINUTE, "Op z", "T1001");
+    const fits = row("fits", 3 * MINUTE, "Op a", "T1098");
+    expect(seatedBy([stuck, fits], 5)).toEqual(["fits"]);
+  });
+});
