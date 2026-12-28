@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { BalancedSequencer } from "./tests/setup/balancedSequencer.js";
 import { partitionTestFiles } from "./tests/setup/isolation.js";
 
 // ONE temp root per run, so the ~147 test files that call mkdtemp() stop stranding directories in
@@ -34,6 +35,7 @@ export default defineConfig({
   test: {
     globalSetup: ["tests/setup/tempRoot.ts"],
     globals: true,
+    sequence: { sequencer: BalancedSequencer },
     // Hosted runners have 4 cores and nothing else to do; vitest's default leaves one idle.
     ...(process.env.CI ? { maxWorkers: 4 } : {}),
     environment: "node",
