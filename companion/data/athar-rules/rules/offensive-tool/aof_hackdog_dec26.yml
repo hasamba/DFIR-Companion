@@ -1,0 +1,44 @@
+title: Agentic Offensive Framework - HACK DOG console
+id: 72d57ee0-7651-43f1-85fa-a5c73bad45b6
+status: experimental
+description: Detects the HACK DOG console by its exact title and branded application description.
+references:
+  - https://platform.censys.io/search?q=web.endpoints.http.html_title%20%3D%20%22HACK%20DOG%20%E2%80%94%20AI%20%E8%87%AA%E4%B8%BB%E6%94%BB%E5%87%BB%E9%9D%A2%E9%AA%8C%E8%AF%81%E5%B9%B3%E5%8F%B0%22
+author: '@Syndikalist'
+date: '2026-12-12'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: HACK DOG — AI 自主攻击面验证平台
+  selection_body:
+    http.body|contains: 下一代 AI 驱动的自主攻击面验证与渗透测试平台
+  condition: selection_title and selection_body
+identifies:
+  product: HACK DOG
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Authorized deployments, demonstrations and static mirrors.
+tests:
+  # Sanitized fields from stored Censys observations. Negative controls are synthetic.
+  - name: Branded console title
+    expect: match
+    response:
+      http.title: HACK DOG — AI 自主攻击面验证平台
+      http.body: 下一代 AI 驱动的自主攻击面验证与渗透测试平台
+  - name: Title without supporting marker
+    expect: no_match
+    response:
+      http.title: HACK DOG — AI 自主攻击面验证平台
+  - name: Other title with copied marker
+    expect: no_match
+    response:
+      http.title: Penetration Testing Assistant
+      http.body: 下一代 AI 驱动的自主攻击面验证与渗透测试平台

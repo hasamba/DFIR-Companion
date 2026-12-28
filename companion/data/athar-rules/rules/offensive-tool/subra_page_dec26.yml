@@ -1,0 +1,47 @@
+title: Offensive Tool - Subra web interface
+id: 6d282cc5-928b-4b23-924c-3dfe2ca4bc42
+status: experimental
+description: |
+  Detects the Subra reconnaissance frontend through its root page title and navigation branding.
+references:
+  - https://github.com/si9int/Subra/blob/34aba62dbcaf2d8a15c3f9518530ced9f3fb49a3/templates/global/layout.html#L4-L17
+  - https://github.com/si9int/Subra/blob/34aba62dbcaf2d8a15c3f9518530ced9f3fb49a3/app.py#L7-L10
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Subra | Index
+    http.body|contains|all:
+      - $ Subra
+  condition: selection_page
+identifies:
+  product: Subra
+  family: subra
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror, demo, or independently hosted copy of the same interface can reproduce its fingerprint.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source-derived positive fixture
+    expect: match
+    response:
+      http.title: Subra | Index
+      http.body: $ Subra
+  - name: Other title with same body
+    expect: no_match
+    response:
+      http.title: Example dashboard
+      http.body: $ Subra
+  - name: Title without supporting marker
+    expect: no_match
+    response:
+      http.title: Subra | Index
+      http.body: Unrelated body

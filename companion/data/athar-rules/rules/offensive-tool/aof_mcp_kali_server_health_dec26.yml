@@ -1,0 +1,63 @@
+title: Offensive Tool - MCP-Kali-Server health response
+id: 34f70a27-a625-4dd0-865d-4f0ea6d1dcfe
+status: experimental
+description: Detects the Kali Tools API bridge by the branded message and aggregate tool-availability
+  key returned by health_check(). The optional GET checks only the health route.
+references:
+  - https://github.com/Wh0am123/MCP-Kali-Server/blob/00154c053845b2ec4c3eef49ad09dd9bb2d3b7aa/server.py#L524-L544
+author: '@Syndikalist'
+date: '2026-12-15'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+probes:
+  health:
+    protocol: http
+    request:
+      method: GET
+      path: /health
+detection:
+  selection_health:
+    probe: health
+    http.status_code: 200
+    http.body|contains|all:
+      - Kali Linux Tools API Server is running
+      - '"all_essential_tools_available"'
+  condition: selection_health
+identifies:
+  product: MCP-Kali-Server
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Other software serving the same branded response.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Kali agent health document
+    expect: match
+    probes:
+      health:
+        http.status_code: 200
+        http.body: '{"message": "Kali Linux Tools API Server is running", "all_essential_tools_available":
+          false}'
+  - name: Generic readiness endpoint
+    expect: no_match
+    probes:
+      health:
+        http.status_code: 200
+        http.body: '{"status": "healthy", "all_essential_tools_available": true}'
+  - name: Branded message without readiness field
+    expect: no_match
+    probes:
+      health:
+        http.status_code: 200
+        http.body: '{"message": "Kali Linux Tools API Server is running"}'
+  - name: Same body on the baseline route only
+    expect: no_match
+    response:
+      http.status_code: 200
+      http.body: '{"message": "Kali Linux Tools API Server is running", "all_essential_tools_available":
+        false}'

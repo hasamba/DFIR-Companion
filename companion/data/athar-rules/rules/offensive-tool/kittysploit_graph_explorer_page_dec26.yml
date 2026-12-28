@@ -1,0 +1,40 @@
+title: Offensive Tool - KittySploit Attack Path Explorer web interface
+id: e9ee5e3e-130a-45a4-b2a7-0f470d2514ad
+status: experimental
+description: |
+  Detects the KittySploit Attack Path Explorer through its branded HTML title.
+references:
+  - https://github.com/SIA-IOTechnology/Kittysploit-framework/blob/b4eb88ed70b653505fbacdfb71e6f587ded751f7/interfaces/graph_explorer/static/index.html#L6
+  - https://github.com/SIA-IOTechnology/Kittysploit-framework/blob/b4eb88ed70b653505fbacdfb71e6f587ded751f7/core/graph/explorer_server.py#L109
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+  ports:
+    - 9477
+detection:
+  selection_page:
+    http.title: KittySploit — Attack Path Explorer
+  condition: selection_page
+identifies:
+  product: KittySploit Attack Path Explorer
+  family: kittysploit
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - A mirror, demo, or independently hosted copy of the same interface can reproduce its fingerprint.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source-derived positive fixture
+    expect: match
+    response:
+      http.title: KittySploit — Attack Path Explorer
+  - name: Unrelated title
+    expect: no_match
+    response:
+      http.title: Attack Path Explorer

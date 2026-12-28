@@ -1,0 +1,45 @@
+title: Agentic Offensive Framework - HackerAI family favicon
+id: df763971-31ca-403b-87a0-4f6f68e19c26
+status: experimental
+description: Detects the ICO shared by HackerAI and rebranded interfaces by its MurmurHash3 or SHA-256.
+references:
+  - https://github.com/hackerai-tech/hackerai/blob/5bb43ef86166d9ba20a56597cf4b17cc8683deee/public/favicon.ico
+  - https://github.com/hackerai-tech/hackerai/blob/5bb43ef86166d9ba20a56597cf4b17cc8683deee/app/layout.tsx
+author: '@Syndikalist'
+date: '2026-12-12'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    - http.favicon.mmh3: 290353482
+    - http.favicon.sha256: cd732bd9a24d073115836768626e121d1ff2eedb4e86f7885d7b436d66f845a0
+  condition: selection_icon
+identifies:
+  family: hackerai
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorized deployments, demonstrations and static mirrors.
+  - Other sites can reuse the same icon.
+  - Distinct icons can collide on a 32-bit MurmurHash3 value.
+tests:
+  # Sanitized fields from stored Censys observations. Negative controls are synthetic.
+  - name: mmh3 290353482
+    expect: match
+    response:
+      http.favicon.mmh3: 290353482
+  - name: sha256 cd732bd9a24d
+    expect: match
+    response:
+      http.favicon.sha256: cd732bd9a24d073115836768626e121d1ff2eedb4e86f7885d7b436d66f845a0
+  - name: Unrelated favicon
+    expect: no_match
+    response:
+      http.favicon.sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+      http.favicon.mmh3: 12

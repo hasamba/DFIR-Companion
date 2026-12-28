@@ -1,0 +1,48 @@
+title: C2 - KHAOS operator console title and favicon
+id: 63e095f2-76fc-4268-bc25-ae066df61113
+status: experimental
+description: |
+  Detects the KHAOS operator web interface by its title and the SHA-256 of the
+  complete PNG that ui/index.html declares as its favicon.
+references:
+  - https://github.com/28Zaaky/khaos-c2/blob/786867672f2c1d24ba80f2c2a82864219f9dc60d/ui/index.html#L5-L8
+  - https://github.com/28Zaaky/khaos-c2/blob/786867672f2c1d24ba80f2c2a82864219f9dc60d/ui/public/favicon.png
+  - https://github.com/28Zaaky/khaos-c2/blob/786867672f2c1d24ba80f2c2a82864219f9dc60d/README.md#L125-L129
+author: '@Syndikalist'
+date: '2026-12-16'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+  ports: [5173]
+detection:
+  selection:
+    http.title: KHAOS FRAMEWORK
+    http.favicon.sha256: 36da33addc202841530a43c0f2239c36e80069376407baad7d633841f0f7c54b
+  condition: selection
+identifies:
+  product: KHAOS operator interface
+  family: khaos-c2
+  category: c2
+confidence: high
+falsepositives:
+  - A mirror of the console or an application that copies both its title and icon.
+tests:
+  # The SHA-256 is over all 11,353 bytes of the upstream PNG.
+  - name: Operator page with complete favicon
+    expect: match
+    response:
+      http.title: KHAOS FRAMEWORK
+      http.favicon.sha256: 36da33addc202841530a43c0f2239c36e80069376407baad7d633841f0f7c54b
+  - name: Product documentation with the same title
+    expect: no_match
+    response:
+      http.title: KHAOS FRAMEWORK
+  - name: Different KHAOS-branded site sharing the mark
+    expect: no_match
+    response:
+      http.title: KHAOS
+      http.favicon.sha256: 36da33addc202841530a43c0f2239c36e80069376407baad7d633841f0f7c54b

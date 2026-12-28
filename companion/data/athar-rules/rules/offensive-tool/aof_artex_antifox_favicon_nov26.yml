@@ -17,6 +17,7 @@ references:
   - https://threatdefence.com/article/artex-agentic-attack-framework-detection-hunting
 author: Tomoki Murota (@reservoir-cmyk)
 date: 2026-11-28
+modified: 2026-12-12
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -25,7 +26,7 @@ tags:
 target:
   protocol: http
   tls: auto
-  ports: [443, 8787, 80]   # the AntiFox population sits mostly on 443 (Shodan, 2026-11-24)
+  ports: [443, 8787, 80, 8080]   # the AntiFox population sits mostly on 443 (Shodan, 2026-11-24)
 detection:
   selection_icon:
     http.favicon.mmh3: -1356779733

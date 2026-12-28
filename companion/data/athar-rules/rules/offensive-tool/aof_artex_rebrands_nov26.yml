@@ -12,14 +12,17 @@ description: |
   favicon is not the ARTEX one (MurmurHash3 -576220750) and the title does not
   start with "ARTEX". Titles that start with "ScopeWeaver" count as a rebrand
   whatever their favicon, because that fork ships the ARTEX favicon unchanged.
-  So the rule matches exactly what the family rule matches and the ARTEX rule
-  does not. The rule also reads the brand from the title, as the family rule
+  The exact AegisLoop and Bob Research Labs titles also identify rebrands
+  when they serve the original icon. The rule also reads the brand from the title, as the family rule
   does.
 references:
+  - https://github.com/bdg9412/artex-ko-plus/blob/556495c52ce724f02858b02d0efd61af93dcac1b/web/src/config/app-config.ts
+  - https://github.com/khadafigans/Bob-Research-Labs/blob/bde49f228b7a4d8b201388e67434eb8d17e05bf7/web/src/config/app-config.ts
+  - https://github.com/jiwoochris/artex-global/blob/06b36d7219244c5e2b6467394f60eca160c785cf/web/src/config/app-config.ts
   - https://x.com/MalGamy12/status/2124782039555547288
 author: Gameel Ali (@MalGamy12)
 date: 2026-11-25
-modified: 2026-11-28
+modified: 2026-12-12
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -28,35 +31,62 @@ tags:
 target:
   protocol: http
   tls: auto
-  ports: [8787, 8790, 8443, 443, 80]   # most consoles listen on 8787 (Modat, 2026-11-25)
+  ports: [8787, 8790, 8443, 443, 80, 8080]   # most consoles listen on 8787 (Modat, 2026-11-25)
 detection:
   selection_title:
-    http.title|contains:
-      - '自主渗透测试控制台'
-      - '자율 침투 테스트 콘솔'
-      - 'Autonomous Penetration Testing Console'
-      - 'Console de teste de penetração autônomo'
-      - 'Консоль автономного пентеста'
-      - '自律型ペネトレーションテストコンソール'
+    - http.title|contains:
+        - '自主渗透测试控制台'
+        - '자율 침투 테스트 콘솔'
+        - 'Autonomous Penetration Testing Console'
+        - 'Console de teste de penetração autônomo'
+        - 'Консоль автономного пентеста'
+        - '自律型ペネトレーションテストコンソール'
+        - 'Consola de Pruebas de Penetración Autónomas'
+    - http.title:
+        - 'AntiFox — Autonomous Pentest Console'
+        - 'Bob Research Labs: We''re coming to root your server!'
+        - 'AegisLoop — 攻防安全运营'
+        - 'AegisLoop: 공격·방어 보안 운영'
+  selection_known_rebrand:
+    http.title:
+      - 'Bob Research Labs: We''re coming to root your server!'
+      - 'AegisLoop — 攻防安全运营'
+      - 'AegisLoop: 공격·방어 보안 운영'
   filter_artex_icon:
     http.favicon.mmh3: -576220750
   filter_artex_brand:
     http.title|startswith: 'ARTEX'
   selection_scopeweaver:
     http.title|startswith: 'ScopeWeaver'
-  condition: selection_title and (selection_scopeweaver or not 1 of filter_*)
+  condition: selection_title and (selection_scopeweaver or selection_known_rebrand or not 1 of filter_*)
 identifies:
   family: artex
   category: offensive-tool
 extract:
   brand:
     field: http.title
-    regex: '^(?P<brand>.+?)\s*[—–\-:·]\s*(?:自主渗透测试控制台|자율 침투 테스트 콘솔|自律型ペネトレーションテストコンソール|(?i:Autonomous Penetration Testing Console|Console de teste de penetração autônomo|Консоль автономного пентеста))'
+    regex: '^(?P<brand>.+?)\s*[—–\-:·]\s*(?:自主渗透测试控制台|자율 침투 테스트 콘솔|自律型ペネトレーションテストコンソール|(?i:We''re coming to root your server!|攻防安全运营|공격·방어 보안 운영|Autonomous Pentest Console|Consola de Pruebas de Penetración Autónomas|Autonomous Penetration Testing Console|Console de teste de penetração autônomo|Консоль автономного пентеста))'
 confidence: high
 falsepositives:
   - Authorised deployments by red teams (the tooling is dual-use)
   - Unrelated products whose title uses the same descriptive phrase
 tests:
+  - name: Bob Research Labs 1 title
+    expect: match
+    response:
+      http.title: 'Bob Research Labs: We''re coming to root your server!'
+    extracted: { brand: Bob Research Labs }
+  - name: AegisLoop 2 title
+    expect: match
+    response:
+      http.title: 'AegisLoop — 攻防安全运营'
+      http.favicon.mmh3: -576220750
+    extracted: { brand: AegisLoop }
+  - name: AegisLoop 3 title
+    expect: match
+    response:
+      http.title: 'AegisLoop: 공격·방어 보안 운영'
+    extracted: { brand: AegisLoop }
   # Minimal samples built from the published brands and favicon hash, not
   # captured responses. The other favicon hash is a sample.
   - name: NKW with its own favicon
@@ -121,5 +151,21 @@ tests:
     expect: no_match
     response:
       http.title: 'Penetration Testing Services | Example Corp'
+  - name: AntiFox — Autonomous Pentest Console
+    expect: match
+    response:
+      http.title: AntiFox — Autonomous Pentest Console
+    extracted:
+      brand: AntiFox
+  - name: 'Example: Consola de Pruebas de Penetración Autónomas'
+    expect: match
+    response:
+      http.title: 'Example: Consola de Pruebas de Penetración Autónomas'
+    extracted:
+      brand: Example
+  - name: Example — Autonomous Pentest Console
+    expect: no_match
+    response:
+      http.title: Example — Autonomous Pentest Console
 native:
   fofa: '("Autonomous penetration testing" && body="/function/tasks") && icon_hash!="-576220750"'

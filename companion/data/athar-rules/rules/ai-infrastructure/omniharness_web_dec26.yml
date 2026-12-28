@@ -1,0 +1,52 @@
+# Source-derived synthetic fixtures; not captured network responses.
+title: AI Infrastructure - OmniHarness Web Interface
+id: e6cabc1a-9717-4e21-b01e-552446b55b7e
+status: experimental
+description: |-
+  Detects the OmniHarness frontend by its title and distinctive metadata description. The detection is specific to the branded frontend, not its execution backend.
+  A match identifies software, not malicious activity or missing authentication.
+references:
+- https://github.com/archimedes-run/omniharness/blob/53f94dfaffb68f12cc3c3db78837212444b7ad0a/frontend/src/app/layout.tsx
+author: '@Syndikalist'
+date: '2026-12-11'
+tags:
+- attack.resource_development
+- attack.t1588.007
+- category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: OmniHarness
+    http.body|contains: 'A self-hosted, open-source team of AI agents: research, projects, automations and coding'
+  condition: selection_page
+identifies:
+  product: OmniHarness
+  family: omniharness
+  category: ai-infrastructure
+confidence: medium
+falsepositives:
+- Project demonstrations, static mirrors or unrelated pages reproducing the same branding and markup.
+tests:
+- name: Source-derived OmniHarness interface fixture
+  expect: match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>OmniHarness</title><meta name="description" content="A self-hosted, open-source team of AI agents: research, projects, automations and coding, with approval before anything irreversible."></head><body></body></html>
+- name: Matching title without product markers
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>OmniHarness</title><meta name="description" content="Generic page"></head><body></body></html>
+- name: Other title with copied markup
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>Unrelated application</title><meta name="description" content="A self-hosted, open-source team of AI agents: research, projects, automations and coding, with approval before anything irreversible."></head><body></body></html>

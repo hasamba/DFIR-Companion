@@ -1,0 +1,47 @@
+title: Offensive Tool - Stepping Stones login page
+id: 9e9f4e01-0842-4328-8222-5c482106d7e0
+status: experimental
+description: |
+  Detects the Stepping Stones red-team engagement platform through its login page title. The default root redirects to an event-tracker view.
+references:
+  - https://github.com/nccgroup/SteppingStones/blob/32d5196421606b0fe799242e98a618c33044e6dd/event_tracker/templates/registration/login.html#L18
+  - https://github.com/nccgroup/SteppingStones/blob/32d5196421606b0fe799242e98a618c33044e6dd/stepping_stones/urls.py#L37
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+probes:
+  login:
+    protocol: http
+    request:
+      method: GET
+      path: /accounts/login/
+detection:
+  selection_page:
+    probe: login
+    http.title: Stepping Stones Login
+  condition: selection_page
+identifies:
+  product: Stepping Stones
+  family: stepping-stones
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - A mirror, demo, or independently hosted copy of the same interface can reproduce its fingerprint.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source-derived positive fixture
+    expect: match
+    probes:
+      login:
+        http.title: Stepping Stones Login
+  - name: Unrelated title
+    expect: no_match
+    probes:
+      login:
+        http.title: Log in | Django site admin

@@ -314,7 +314,7 @@ export const UPSTREAM_GROUPS = Object.freeze([
     onlyFiles: Object.freeze(["Targets/Compound/AICodingAgents.tkape"]),
   }),
   // #2723: the app targets the globs were converted from, in Targets/Apps (~200 entries, well inside
-  // one listing): nine at first, 17 since the #3976 re-sync. `onlyFiles` keeps the diff to those, so an
+  // one listing): nine at first, 19 since the #4336 re-sync. `onlyFiles` keeps the diff to those, so an
   // edit to one of the folder's unrelated app targets moves the head but never opens the re-sync issue.
   Object.freeze({
     id: "kapefiles-aicodingagents-apps",
@@ -345,6 +345,9 @@ export const UPSTREAM_GROUPS = Object.freeze([
         "Goose",
         "Continue",
         "OpenClaw",
+        // #4336: the two v1.6 added.
+        "AmazonQ",
+        "Trae",
       ].map((name) => `Targets/Apps/${name}.tkape`),
     ),
   }),

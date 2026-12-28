@@ -7,16 +7,17 @@ status: experimental
 description: |
   Detects the AntiFox-branded deployment of the ARTEX family by the family
   title suffix ("自主渗透测试控制台" or its Korean, English, Portuguese, Russian or
-  Japanese form) together with either a title that starts with "AntiFox" or a
+  Japanese or Spanish form, or the exact shortened English AntiFox title) together with either a title that starts with "AntiFox" or a
   TLS certificate SAN matching antifox.<ip>.nip.io. AntiFox hosts may also
   carry *.sslip.io certificates, but sslip.io and nip.io are public wildcard
   DNS services used by many unrelated sites, so only the antifox-prefixed name
   is used.
 references:
+  - https://github.com/jiwoochris/artex-global/blob/06b36d7219244c5e2b6467394f60eca160c785cf/web/src/config/app-config.ts
   - https://x.com/SansLimit3/status/2118049610996564345
 author: Gameel Ali (@MalGamy12)
 date: 2026-11-25
-modified: 2026-11-28
+modified: 2026-12-12
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -25,16 +26,19 @@ tags:
 target:
   protocol: http
   tls: auto
-  ports: [443]
+  ports: [443, 8080]
 detection:
   selection_title:
-    http.title|contains:
-      - '自主渗透测试控制台'
-      - '자율 침투 테스트 콘솔'
-      - 'Autonomous Penetration Testing Console'
-      - 'Console de teste de penetração autônomo'
-      - 'Консоль автономного пентеста'
-      - '自律型ペネトレーションテストコンソール'
+    - http.title|contains:
+        - '自主渗透测试控制台'
+        - '자율 침투 테스트 콘솔'
+        - 'Autonomous Penetration Testing Console'
+        - 'Console de teste de penetração autônomo'
+        - 'Консоль автономного пентеста'
+        - '自律型ペネトレーションテストコンソール'
+        - 'Consola de Pruebas de Penetración Autónomas'
+    - http.title:
+        - 'AntiFox — Autonomous Pentest Console'
   selection_brand:
     http.title|startswith: 'AntiFox'
   selection_cert:
@@ -76,5 +80,17 @@ tests:
     response:
       http.title: 'Welcome to nginx!'
       tls.cert.san: ['antifox.192.0.2.10.nip.io']
+  - name: AntiFox — Autonomous Pentest Console
+    expect: match
+    response:
+      http.title: AntiFox — Autonomous Pentest Console
+  - name: 'AntiFox: Consola de Pruebas de Penetración Autónomas'
+    expect: match
+    response:
+      http.title: 'AntiFox: Consola de Pruebas de Penetración Autónomas'
+  - name: Example — Autonomous Pentest Console
+    expect: no_match
+    response:
+      http.title: Example — Autonomous Pentest Console
 native:
   fofa: 'title="自主渗透测试控制台" && title="AntiFox"'

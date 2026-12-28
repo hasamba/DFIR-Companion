@@ -1,0 +1,56 @@
+title: Offensive Tool - Monrust 6 dashboard
+id: 9aa4877d-732f-4fbb-aa0a-2059ac8a1f98
+status: experimental
+description: |
+  Detects the Monrust 6 reconnaissance dashboard by its HTML title and
+  branded page description in the root HTTP response.
+references:
+  - https://ofjaaah.com/ferramentas
+  - https://hunt.io/blog/hunting-ai-offensive-frameworks
+author: "@Syndikalist"
+date: 2026-12-19
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+  ports: [3000, 8442]
+detection:
+  selection:
+    http.title: 'Monrust 6 · Attack Surface Intelligence'
+    http.body|contains: 'content="Monrust 6 — continuous attack surface intelligence and bug bounty operations."'
+  condition: selection
+identifies:
+  product: Monrust 6
+  family: monrust
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A static copy of the dashboard can reproduce both markers.
+tests:
+  # Verbatim adjacent head tags from a root HTTP 200 on 2026-12-18.
+  # Three distinct services on TCP 3000 and 8442 returned the same HTML.
+  - name: Observed Monrust 6 dashboard (redacted HTTP excerpt)
+    expect: match
+    raw: |
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <title>Monrust 6 · Attack Surface Intelligence</title><meta name="description" content="Monrust 6 — continuous attack surface intelligence and bug bounty operations."/>
+  - name: Dashboard title alone
+    expect: no_match
+    response:
+      http.title: 'Monrust 6 · Attack Surface Intelligence'
+  - name: Dashboard description on a documentation page
+    expect: no_match
+    response:
+      http.title: Monrust documentation
+      http.body: '<meta name="description" content="Monrust 6 — continuous attack surface intelligence and bug bounty operations."/>'
+  - name: Generic attack surface dashboard on the same technology
+    expect: no_match
+    response:
+      http.title: Attack Surface Intelligence
+      http.body: '<meta name="description" content="Continuous attack surface intelligence"/>'
+      http.headers.x-powered-by: Next.js

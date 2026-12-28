@@ -1,0 +1,104 @@
+title: AI Infrastructure - DeepSeek Harness Web
+id: 1d82f42f-15b9-409b-9b60-886f5000a9c5
+status: experimental
+description: |
+  Detects the DeepSeek Harness web interface by its linked manifest and dark-mode icon path
+  and the application and short names returned by the opt-in manifest probe.
+references:
+  # Hunt.io supplied the research lead. The response markers come from the upstream files below.
+  - https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/apps/web/index.html
+  - https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/apps/web/public/manifest.webmanifest
+  - https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/apps/web/vite.config.ts
+  - https://hunt.io/blog/hunting-ai-offensive-frameworks
+author: '@Syndikalist'
+date: '2026-12-18'
+tags:
+  - attack.resource_development
+  - attack.t1588.007
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+probes:
+  manifest:
+    protocol: http
+    request:
+      method: GET
+      path: /manifest.webmanifest
+detection:
+  shell:
+    http.body|contains|all:
+      - href="/manifest.webmanifest"
+      - href="/favicon-dark.svg"
+  identity:
+    probe: manifest
+    http.status_code: 200
+    http.body|contains|all:
+      - '"name": "DeepSeek Harness"'
+      - '"short_name": "DSH"'
+  condition: shell and identity
+identifies:
+  product: DeepSeek Harness Web
+  category: ai-infrastructure
+  family: deepseek-harness
+confidence: high
+falsepositives:
+  - A static copy of the interface can match.
+tests:
+  # Source-derived HTTP fixtures.
+  - name: Published shell and manifest
+    expect: match
+    response:
+      http.body: href="/manifest.webmanifest" href="/favicon-dark.svg"
+    probes:
+      manifest:
+        http.status_code: 200
+        http.body: |
+          {
+            "name": "DeepSeek Harness",
+            "short_name": "DSH",
+            "start_url": "./",
+            "scope": "./",
+            "display": "standalone",
+            "background_color": "#ffffff",
+            "theme_color": "#ffffff",
+            "icons": [
+              {
+                "src": "icon-192.png",
+                "sizes": "192x192",
+                "type": "image/png",
+                "purpose": "any"
+              },
+              {
+                "src": "icon-512.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "any"
+              },
+              {
+                "src": "icon-maskable-512.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "maskable"
+              }
+            ]
+          }
+  - name: No manifest
+    expect: no_match
+    response:
+      http.body: href="/manifest.webmanifest" href="/favicon-dark.svg"
+  - name: Different manifest
+    expect: no_match
+    response:
+      http.body: href="/manifest.webmanifest" href="/favicon-dark.svg"
+    probes:
+      manifest:
+        http.status_code: 200
+        http.body: '{"name": "Example", "short_name": "DSH"}'
+  - name: Manifest without shell
+    expect: no_match
+    response: {}
+    probes:
+      manifest:
+        http.status_code: 200
+        http.body: '{"name": "DeepSeek Harness", "short_name": "DSH"}'

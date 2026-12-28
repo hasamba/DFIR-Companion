@@ -1,0 +1,52 @@
+title: Offensive Tool - Heimdall Agent dashboard
+id: 4d844f91-debd-465c-8369-2088d6d2bef7
+status: experimental
+description: Detects the Heimdall Agent web interface by the exact dashboard title and the theme storage
+  key in index.html.
+references:
+  - https://github.com/QiantangCredit/heimdall-agent/blob/8a2e9c51096c63676f4d9f6a2345fc4a2f26912e/console/index.html#L7
+  - https://github.com/QiantangCredit/heimdall-agent/blob/8a2e9c51096c63676f4d9f6a2345fc4a2f26912e/console/index.html#L11
+author: '@Syndikalist'
+date: '2026-12-15'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Heimdall
+    http.body|contains: heimdall-theme
+  condition: selection_page
+identifies:
+  product: Heimdall Agent
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - A mirror, demo, or independently hosted copy of the same interface can reproduce its fingerprint.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Branded dashboard
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Heimdall</title></head><body><script>localStorage.getItem("heimdall-theme")</script></body></html>
+  - name: Similar interface title
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Heimdall Application Dashboard</title></head><body><script>localStorage.getItem("heimdall-theme")</script></body></html>
+  - name: Same title on another page
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Heimdall</title></head><body></body></html>

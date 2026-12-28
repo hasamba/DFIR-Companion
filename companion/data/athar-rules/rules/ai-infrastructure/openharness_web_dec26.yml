@@ -1,0 +1,61 @@
+# Source-derived synthetic fixtures; not captured network responses.
+title: AI Infrastructure - OpenHarness Studio Web Interface
+id: 622b3211-572c-44ca-976f-c872f3b52f92
+status: experimental
+description: |-
+  Detects the OpenHarness Studio frontend by its title, theme color and root element in the Vite template. Rebranding or theme changes may affect coverage.
+  A match identifies software, not malicious activity or missing authentication.
+references:
+- https://github.com/openharness-research/OpenHarness/blob/ed9eac14950f2aeb2c2d7aaa8797b6b0b9d9c8ba/apps/studio/index.html
+author: '@Syndikalist'
+date: '2026-12-11'
+tags:
+- attack.resource_development
+- attack.t1588.007
+- category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: OpenHarness
+    http.body|contains|all:
+    - '#182923'
+    - id="root"
+  condition: selection_page
+identifies:
+  product: OpenHarness Studio
+  family: openharness
+  category: ai-infrastructure
+confidence: medium
+falsepositives:
+- Project demonstrations, static mirrors or unrelated pages reproducing the same branding and markup.
+tests:
+- name: Source-derived OpenHarness interface fixture
+  expect: match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>OpenHarness</title><meta name="theme-color" content="#182923" /></head><body><div id="root"></div></body></html>
+- name: Matching title without product markers
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>OpenHarness</title><meta name="description" content="Generic page"></head><body></body></html>
+- name: Other title with copied markup
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>Unrelated application</title><meta name="theme-color" content="#182923" /></head><body><div id="root"></div></body></html>
+- name: Matching title with only first marker
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>OpenHarness</title><meta name="example" content="#182923"></head><body></body></html>

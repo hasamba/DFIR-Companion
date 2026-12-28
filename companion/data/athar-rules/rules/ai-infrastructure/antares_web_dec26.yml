@@ -1,0 +1,45 @@
+title: AI Infrastructure - Antares web interface
+id: cea496bf-30d7-408c-8945-edb1aff0ed62
+status: experimental
+description: Detects the Antares self-hosted AI agent interface by its HTML title and application-specific
+  theme storage key.
+references:
+  - https://github.com/enowdev/antares/blob/bde4d8e67721f5d7b18205e8850575b0c425224e/web/index.html#L16-L42
+  - https://github.com/enowdev/antares/blob/bde4d8e67721f5d7b18205e8850575b0c425224e/web/public/manifest.webmanifest#L2-L3
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.007
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: Antares
+  selection_body:
+    http.body|contains: antares.theme
+  condition: selection_title and selection_body
+identifies:
+  product: Antares
+  category: ai-infrastructure
+confidence: medium
+falsepositives:
+  - A mirror, demo, or independently hosted copy of the same interface can reproduce its fingerprint.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source-derived application page
+    expect: match
+    response:
+      http.title: Antares
+      http.body: antares.theme
+  - name: Title without supporting marker
+    expect: no_match
+    response:
+      http.title: Antares
+  - name: Unrelated page with copied marker
+    expect: no_match
+    response:
+      http.title: Example dashboard
+      http.body: antares.theme

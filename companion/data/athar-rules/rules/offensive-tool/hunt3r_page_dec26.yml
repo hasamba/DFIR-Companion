@@ -1,0 +1,37 @@
+title: Offensive Tool - Hunt3r web interface
+id: 15fa928a-df8a-4fc7-9556-a69ab588e1a6
+status: experimental
+description: |
+  Detects the Hunt3r reconnaissance platform through its branded Angular frontend title.
+references:
+  - https://github.com/EasyRecon/Hunt3r/blob/a4902049801c0bf9193c8bbce7c39bc63ee7cf19/frontend/src/index.html#L5
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: Hunt3r-UI
+  condition: selection_page
+identifies:
+  product: Hunt3r
+  family: hunt3r
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - A mirror, demo, or independently hosted copy of the same interface can reproduce its fingerprint.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source-derived positive fixture
+    expect: match
+    response:
+      http.title: Hunt3r-UI
+  - name: Unrelated title
+    expect: no_match
+    response:
+      http.title: Huntress Dashboard

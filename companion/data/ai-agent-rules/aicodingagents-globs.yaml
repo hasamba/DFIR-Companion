@@ -1,25 +1,25 @@
 # The AICodingAgents preservation globs, pinned (#2690).
 #
-# Converted from the KapeFiles `Targets/Compound/AICodingAgents.tkape` compound target and the 17
+# Converted from the KapeFiles `Targets/Compound/AICodingAgents.tkape` compound target and the 19
 # app targets it names (ClaudeCode, OpenAICodex, GitHubCopilot, GeminiCLI, OpenCode, Cursor, Cline,
-# RooCode, Aider, Windsurf, Zed, Amp, Kiro, Goose, Continue, OpenClaw, VisualStudioCode; the eight from
-# Aider on were added in the #3976 re-sync). KapeFiles is MIT-licensed (see NOTICE). Velociraptor's
+# RooCode, Aider, Windsurf, Zed, Amp, Kiro, Goose, Continue, OpenClaw, AmazonQ, Trae, VisualStudioCode;
+# the eight from Aider on were added in the #3976 re-sync, AmazonQ and Trae in #4336). KapeFiles is MIT-licensed (see NOTICE). Velociraptor's
 # `Windows.Triage.Targets` is generated from the same KapeFiles targets, so the AI Agent Forensics
 # agent-home YARA scope scans the files that preservation keeps.
 #
 # Conversion: `%user%` -> `*`, `Recursive: true` -> `/**/`, FileMask appended (default `*`),
 # backslashes written as `/` (Velociraptor's glob() accepts both on Windows).
 #
-# KapeFiles upstream commit: 04be7cdfe129b85c4a2e04367b40530c9b03e878 (2026-12-21)
-# AICodingAgents.tkape last changed in: 04be7cdfe129b85c4a2e04367b40530c9b03e878 (2026-12-21)
+# KapeFiles upstream commit: c03d80b794faf9326acc52e03218c219ba3e25cc (2026-12-28)
+# AICodingAgents.tkape last changed in: 1748834ce141d82c88f4960c23e1ceced448be68 (2026-12-21)
 # The weekly upstream rules check compares these lines and opens an issue when either moves.
 schema: 1
 # Tools whose locations a Velociraptor server's Windows.Triage.Targets may not know yet: the server
-# runs its OWN copy of the AICodingAgents target, and one older than v1.5 has only the first nine. A
-# YARA hit in these tools' locations is uploaded by the scan itself rather than left to the triage
+# runs its OWN copy of the AICodingAgents target, and one older than v1.5 has only the first nine,
+# and one older than v1.6 lacks Amazon Q and Trae. A YARA hit in these tools' locations is uploaded by the scan itself rather than left to the triage
 # collection, so it is kept whatever the server's version (#3976). A tool can leave this list once
 # the supported Velociraptor releases all ship it.
-directUploadTools: [Aider, Windsurf, Zed, Amp, Kiro, Goose, Continue, OpenClaw]
+directUploadTools: [Aider, Windsurf, Zed, Amp, Kiro, Goose, Continue, OpenClaw, Amazon Q Developer, Trae]
 globs:
   - tool: Claude Code
     name: "Claude Code Global State"
@@ -497,7 +497,13 @@ globs:
     glob: "C:/Users/*/AppData/Roaming/Zed/AGENTS.md"
   - tool: Zed
     name: "Zed Prompts"
-    glob: "C:/Users/*/AppData/Roaming/Zed/prompts/**/*"
+    glob: "C:/Users/*/AppData/Local/Zed/prompts/**/*"
+  - tool: Zed
+    name: "Zed Agent Threads"
+    glob: "C:/Users/*/AppData/Local/Zed/threads/**/*"
+  - tool: Zed
+    name: "Zed Text Threads"
+    glob: "C:/Users/*/AppData/Local/Zed/conversations/**/*"
   - tool: Zed
     name: "Zed Databases"
     glob: "C:/Users/*/AppData/Local/Zed/db/**/*"
@@ -561,6 +567,27 @@ globs:
   - tool: OpenClaw
     name: "OpenClaw Legacy Moldbot Directory"
     glob: "C:/Users/*/.moldbot/**/*"
+  - tool: Amazon Q Developer
+    name: "Amazon Q Developer - Configuration and History"
+    glob: "C:/Users/*/.aws/amazonq/**/*"
+  - tool: Amazon Q Developer
+    name: "Amazon Q Developer - Local State Database"
+    glob: "C:/Users/*/AppData/Local/amazon-q/**/*"
+  - tool: Trae
+    name: "Trae - User Config and MCP"
+    glob: "C:/Users/*/.trae/**/*"
+  - tool: Trae
+    name: "Trae - Global Storage"
+    glob: "C:/Users/*/AppData/Roaming/Trae/User/globalStorage/**/*"
+  - tool: Trae
+    name: "Trae - Workspace Storage"
+    glob: "C:/Users/*/AppData/Roaming/Trae/User/workspaceStorage/**/*"
+  - tool: Trae
+    name: "Trae - User Settings"
+    glob: "C:/Users/*/AppData/Roaming/Trae/User/settings.json"
+  - tool: Trae
+    name: "Trae - Logs"
+    glob: "C:/Users/*/AppData/Roaming/Trae/logs/**/*"
   - tool: Visual Studio Code
     name: "VSCode Opened Files"
     glob: "C:/Users/*/AppData/Roaming/Code/User/History/*/**/*"

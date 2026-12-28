@@ -8,7 +8,7 @@ export interface ServiceFields {
   values: ReadonlyMap<string, readonly string[]>;
   /** Fields whose value was cut (body past 1 MiB): a negative result on them is unknown. */
   incomplete: ReadonlySet<string>;
-  /** Fields this particular record cannot supply on top of the source-wide list (SAN without a chain). */
+  /** Fields this particular record cannot supply on top of the source-wide list (SAN or self-signed without a chain). */
   unknown: ReadonlySet<string>;
   /** False when no complete HTTP header block was available: every `http.headers.*` is unknown. */
   headersKnown: boolean;
@@ -33,6 +33,7 @@ export const SHODAN_SUPPLIED = new Set([
   "tls.cert.sha256",
   "tls.cert.sha1",
   "tls.cert.san",
+  "tls.cert.self_signed",
   "tls.jarm",
   "tls.ja3s",
   "ssh.banner",

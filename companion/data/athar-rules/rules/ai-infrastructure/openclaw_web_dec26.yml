@@ -1,0 +1,61 @@
+# Source-derived synthetic fixtures; not captured network responses.
+title: AI Infrastructure - OpenClaw Control Web Interface
+id: 6819cb55-bf80-4153-9f2d-93bb83f19647
+status: experimental
+description: |-
+  Detects the OpenClaw Control UI by its page title and branded favicon and manifest element identifiers.
+  A match identifies software, not malicious activity or missing authentication.
+references:
+- https://github.com/openclaw/openclaw/blob/dca2e3055a7ec4e5488e3cdd7e440d0f75b4e431/ui/index.html
+author: '@Syndikalist'
+date: '2026-12-11'
+tags:
+- attack.resource_development
+- attack.t1588.007
+- category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: OpenClaw Control
+    http.body|contains|all:
+    - openclaw-favicon-svg
+    - openclaw-manifest
+  condition: selection_page
+identifies:
+  product: OpenClaw Control
+  family: openclaw
+  category: ai-infrastructure
+confidence: medium
+falsepositives:
+- Project demonstrations, static mirrors or unrelated pages reproducing the same branding and markup.
+tests:
+- name: Source-derived OpenClaw Control interface fixture
+  expect: match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>OpenClaw Control</title><link id="openclaw-favicon-svg" rel="icon" href="/favicon.svg" /><link id="openclaw-manifest" rel="manifest" href="/manifest.webmanifest" /></head><body></body></html>
+- name: Matching title without product markers
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>OpenClaw Control</title><meta name="description" content="Generic page"></head><body></body></html>
+- name: Other title with copied markup
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>Unrelated application</title><link id="openclaw-favicon-svg" rel="icon" href="/favicon.svg" /><link id="openclaw-manifest" rel="manifest" href="/manifest.webmanifest" /></head><body></body></html>
+- name: Matching title with only first marker
+  expect: no_match
+  raw: |-
+    HTTP/1.1 200 OK
+    Content-Type: text/html; charset=utf-8
+
+    <!doctype html><html><head><title>OpenClaw Control</title><meta name="example" content="openclaw-favicon-svg"></head><body></body></html>

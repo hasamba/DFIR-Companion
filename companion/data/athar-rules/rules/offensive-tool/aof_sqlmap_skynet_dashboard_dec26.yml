@@ -1,0 +1,49 @@
+title: Agentic Offensive Framework - SQLMap Skynet dashboard
+id: 44e799b4-645d-40e3-9d6a-caefef1d884c
+status: experimental
+description: Detects the SQLMap Skynet dashboard version 1.2.0 by the exact branded HTML title in the
+  upstream dashboard template.
+references:
+  - https://github.com/drcrypterdotru/sqlmap-skynet/blob/ba4a799b7d9bdfa8db74c78c5fe1c808744a586d/templates/dashboard.html#L6
+  - https://github.com/drcrypterdotru/sqlmap-skynet/blob/ba4a799b7d9bdfa8db74c78c5fe1c808744a586d/README.md#L256-L265
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports:
+    - 1337
+detection:
+  selection_title:
+    http.title: SQLMAP Skynet 1.2.0 Autonomous AI
+  condition: selection_title
+identifies:
+  product: SQLMap Skynet
+  family: sqlmap-skynet
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - A mirror, demo, or independently hosted copy of the same interface can reproduce its fingerprint.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source-derived 1.2.0 dashboard
+    expect: match
+    response:
+      http.title: SQLMAP Skynet 1.2.0 Autonomous AI
+  - name: Generic SQLMap title
+    expect: no_match
+    response:
+      http.title: SQLMap Dashboard
+  - name: Unverified version
+    expect: no_match
+    response:
+      http.title: SQLMAP Skynet 1.3.0 Autonomous AI
+  - name: Unrelated Skynet interface
+    expect: no_match
+    response:
+      http.title: Skynet Autonomous AI

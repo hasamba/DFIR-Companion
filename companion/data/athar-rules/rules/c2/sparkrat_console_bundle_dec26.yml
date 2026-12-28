@@ -1,0 +1,65 @@
+title: C2 - SparkRAT console application bundle
+id: 313f3948-3623-4293-b3e0-76e88c94e1b1
+status: experimental
+description: |
+  Detects the SparkRAT operator console by its HTML title and the application bundle
+  reference in the v0.2.0 or v0.2.1 release page. Rebuilt bundles can have a new name.
+references:
+  - https://github.com/XZB-1248/Spark/blob/08059e95dacafe0bf6e5782f8e2c8ec9cd8c5a17/web/public/index.html#L4-L10
+  - https://github.com/XZB-1248/Spark/blob/08059e95dacafe0bf6e5782f8e2c8ec9cd8c5a17/.github/workflows/build.yml#L96-L104
+  - https://github.com/XZB-1248/Spark/releases/tag/v0.2.0
+  - https://github.com/XZB-1248/Spark/releases/tag/v0.2.1
+  - https://www.f5.com/labs/articles/delving-into-the-sparkrat-remote-access-tool
+author: '@Syndikalist'
+date: '2026-12-16'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: Spark
+    http.body|contains:
+      - src="./main.06b7f31.js"
+      - src="./main.1735718.js"
+  condition: selection
+identifies:
+  product: SparkRAT
+  family: sparkrat
+  category: c2
+confidence: high
+falsepositives:
+  - A mirror of the release frontend or another Spark-branded application reusing that bundle reference.
+tests:
+  # Reduced static release fixtures. The two positive bundle references come from frontend_assets.zip.
+  - name: v0.2.0 release entry point
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Spark</title></head><body><script defer="defer" src="./main.06b7f31.js"></script></body></html>
+  - name: v0.2.1 release entry point
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Spark</title></head><body><script defer="defer" src="./main.1735718.js"></script></body></html>
+  - name: Unrelated Spark UI with the same editor
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Spark</title></head><body><script src="./ace.js"></script><script src="./ext-modelist.js"></script></body></html>
+  - name: Other product using copied entry point
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Dashboard</title></head><body><script src="./main.1735718.js"></script></body></html>

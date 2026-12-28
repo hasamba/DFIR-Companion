@@ -1,0 +1,91 @@
+title: C2 - Branded TLS certificate profile identities
+id: ced18db2-75f0-4595-bd46-7b91eea4728d
+status: experimental
+description: |
+  Detects self-signed TLS leaf certificates whose six subject attributes match
+  the published Gmail, Bing Search or OneDrive profiles, or the Windows Defender
+  localhost identity reported by Censys. A match identifies the certificate
+  profile. Multiple frameworks, labs and replay services can present it.
+references:
+  - https://github.com/Cobalt-Strike/Malleable-C2-Profiles/blob/f870c74ab4e6e9f436fbc3452ca4c1ce5d448009/normal/gmail.profile#L5-L13
+  - https://github.com/Cobalt-Strike/Malleable-C2-Profiles/blob/f870c74ab4e6e9f436fbc3452ca4c1ce5d448009/normal/bingsearch_getonly.profile#L7-L15
+  - https://github.com/Cobalt-Strike/Malleable-C2-Profiles/blob/f870c74ab4e6e9f436fbc3452ca4c1ce5d448009/normal/onedrive_getonly.profile#L8-L16
+  - https://censys.com/blog/using-cobalt-strike-to-find-more-cobalt-strike/
+author: "@Syndikalist"
+date: 2026-12-17
+tags:
+  - attack.stealth
+  - attack.t1036
+  - attack.resource_development
+  - attack.t1587.003
+  - category.c2
+target:
+  protocol: tcp
+  tls: required
+detection:
+  selection:
+    tls.cert.self_signed: true
+    # Leaf DNs as normalized by Athar's X.509 parser.
+    tls.cert.subject.dn:
+      - CN=localhost,OU=Windows Defender,O=Microsoft,L=VA,ST=WA,C=US
+      - CN=gmail.com,OU=Google Mail,O=Google GMail,L=Mountain View,ST=CA,C=US
+      - CN=www.bing.com,OU=Microsoft IT,O=Microsoft Corporation,L=Redmond,ST=WA,C=US
+      - CN=mail.live.com,OU=Outlook EdgeProxyBAYJune2015,O=Microsoft Corporation,L=Redmond,ST=Washington,C=US
+  condition: selection
+identifies:
+  product: Branded TLS certificate profile
+  category: c2
+confidence: medium
+falsepositives:
+  - A lab, honeypot, interception appliance or other software reproducing a listed self-signed identity.
+tests:
+  # Source- and report-derived DNs rendered in the scanner's format.
+  - name: Windows Defender subject reported by Censys
+    expect: match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.dn: CN=LOCALHOST,OU=Windows Defender,O=Microsoft,L=VA,ST=WA,C=US
+  - name: Published Gmail profile
+    expect: match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.dn: CN=gmail.com,OU=Google Mail,O=Google GMail,L=Mountain View,ST=CA,C=US
+  - name: Published Bing Search profile
+    expect: match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.dn: CN=www.bing.com,OU=Microsoft IT,O=Microsoft Corporation,L=Redmond,ST=WA,C=US
+  - name: Published OneDrive profile
+    expect: match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.dn: CN=mail.live.com,OU=Outlook EdgeProxyBAYJune2015,O=Microsoft Corporation,L=Redmond,ST=Washington,C=US
+  - name: Same branded subject signed by another key
+    expect: no_match
+    response:
+      tls.cert.self_signed: false
+      tls.cert.subject.dn: CN=localhost,OU=Windows Defender,O=Microsoft,L=VA,ST=WA,C=US
+  - name: Gmail subject without signature evidence
+    expect: no_match
+    response:
+      tls.cert.subject.dn: CN=gmail.com,OU=Google Mail,O=Google GMail,L=Mountain View,ST=CA,C=US
+  - name: Ordinary self-signed localhost
+    expect: no_match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.dn: CN=localhost
+  - name: Same Gmail name with a different organizational unit
+    expect: no_match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.dn: CN=gmail.com,OU=Corporate Proxy,O=Google GMail,L=Mountain View,ST=CA,C=US
+  - name: Same Defender branding with a different locality
+    expect: no_match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.dn: CN=localhost,OU=Windows Defender,O=Microsoft,L=Redmond,ST=WA,C=US
+  - name: OneDrive branded subject with a different year
+    expect: no_match
+    response:
+      tls.cert.self_signed: true
+      tls.cert.subject.dn: CN=mail.live.com,OU=Outlook EdgeProxyBAYJune2023,O=Microsoft Corporation,L=Redmond,ST=Washington,C=US

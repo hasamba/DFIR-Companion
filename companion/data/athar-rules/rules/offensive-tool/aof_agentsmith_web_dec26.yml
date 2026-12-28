@@ -1,0 +1,59 @@
+title: Agentic Offensive Framework - AgentSmith web interface
+id: c21a2e24-30e8-40a5-bd8b-fe4f4c52ece1
+status: experimental
+description: Detects the AgentSmith web interface by its title, application root and three bundled asset
+  paths.
+references:
+  - https://github.com/d3vn0mi/AgentSmith/blob/2eef813c58f60bb2c264f2a89773cce8d9e94f89/src/agent_smith/server/static/index.html#L6-L20
+  - https://github.com/d3vn0mi/AgentSmith/blob/2eef813c58f60bb2c264f2a89773cce8d9e94f89/README.md#L114
+author: '@Syndikalist'
+date: '2026-12-15'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports: [8080]
+detection:
+  selection:
+    http.title: AgentSmith
+    http.body|contains|all:
+      - /css/tokens.css
+      - /css/components.css
+      - /js/main.js
+      - id="app-root"
+  condition: selection
+identifies:
+  product: AgentSmith
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror or another application reusing the matching frontend resources.
+tests:
+  # Controlled fixtures derived from the pinned frontend sources.
+  - name: AgentSmith page
+    expect: match
+    response:
+      http.title: AgentSmith
+      http.body: |-
+        <link rel="stylesheet" href="/css/tokens.css">
+        <link rel="stylesheet" href="/css/components.css">
+        <div id="app-root"></div>
+        <script type="module" src="/js/main.js"></script>
+  - name: Namesake with a generic application root
+    expect: no_match
+    response:
+      http.title: AgentSmith
+      http.body: <div id="app-root"></div>
+  - name: Shared frontend assets with another title
+    expect: no_match
+    response:
+      http.title: Dashboard
+      http.body: |-
+        <link rel="stylesheet" href="/css/tokens.css">
+        <link rel="stylesheet" href="/css/components.css">
+        <div id="app-root"></div>
+        <script type="module" src="/js/main.js"></script>

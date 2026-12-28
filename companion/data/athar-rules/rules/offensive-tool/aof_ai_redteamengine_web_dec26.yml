@@ -1,0 +1,42 @@
+title: Agentic Offensive Framework - AI Red Team Engine
+id: abd6fa1a-5954-4b7c-b25b-307f19ba8c77
+status: experimental
+description: Detects the AI Red Team Engine dashboard by the exact HTML title declared in its server-rendered
+  template.
+references:
+  - https://github.com/benouahmane/AI-RedTeamEngine/blob/183ca5c7137636fbb14dab68ac8d42779edb8024/api/templates/dashboard.html#L5
+  - https://github.com/benouahmane/AI-RedTeamEngine/blob/183ca5c7137636fbb14dab68ac8d42779edb8024/api/main.py#L21
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: AI Red Team Engine — Dashboard
+  condition: selection_title
+identifies:
+  product: AI Red Team Engine
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - A mirror, demo, or independently hosted copy of the same interface can reproduce its fingerprint.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source-derived dashboard title
+    expect: match
+    response:
+      http.title: AI Red Team Engine — Dashboard
+  - name: Generic dashboard
+    expect: no_match
+    response:
+      http.title: Dashboard
+  - name: Project documentation
+    expect: no_match
+    response:
+      http.title: AI Red Team Engine documentation

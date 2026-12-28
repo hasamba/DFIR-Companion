@@ -11,15 +11,17 @@ description: |
   -576220750). Titles that start with "ScopeWeaver" are excluded: that fork
   ships the same favicon, and the ScopeWeaver rule covers it. The favicon hash
   is the one the published variant hunt excludes as the original.
+  The shortened English ARTEX title and the em dash assessment title also match.
   Three additional ARTEX-branded console titles match exactly as reported by Hunt.io.
   The Censys-reported ARTEX v2 workbench title also matches exactly.
 references:
+  - https://github.com/jiwoochris/artex-global/blob/06b36d7219244c5e2b6467394f60eca160c785cf/web/src/config/app-config.ts
   - https://censys.com/blog/artex-agentic-asbestos/
   - https://hunt.io/blog/artex-south-korea-bank-infrastructure
   - https://x.com/MalGamy12/status/2115089738403037207
 author: Gameel Ali (@MalGamy12)
 date: 2026-11-24
-modified: 2026-12-05
+modified: 2026-12-12
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -38,7 +40,10 @@ detection:
         - 'Console de teste de penetração autônomo'
         - 'Консоль автономного пентеста'
         - '自律型ペネトレーションテストコンソール'
+        - 'Consola de Pruebas de Penetración Autónomas'
     - http.title:
+        - 'ARTEX — Autonomous Pentest Console'
+        - 'ARTEX — Autonomous security assessment console'
         - 'ARTEX v2 · Agent Security Workbench'
         - 'ARTEX - Autonomous security assessment console'
         - 'ARTEX - 自律型ペネトレーションテスト管理画面'
@@ -126,5 +131,29 @@ tests:
     response:
       http.title: 'GOOGTEX — 자율 침투 테스트 콘솔'
       http.favicon.mmh3: 1234567890
+  - name: ARTEX — Autonomous Pentest Console
+    expect: match
+    response:
+      http.title: ARTEX — Autonomous Pentest Console
+  - name: ARTEX — autonomous pentest console
+    expect: match
+    response:
+      http.title: ARTEX — autonomous pentest console
+  - name: ARTEX — Autonomous security assessment console
+    expect: match
+    response:
+      http.title: ARTEX — Autonomous security assessment console
+  - name: 'ARTEX: Consola de Pruebas de Penetración Autónomas'
+    expect: match
+    response:
+      http.title: 'ARTEX: Consola de Pruebas de Penetración Autónomas'
+  - name: AntiFox — Autonomous Pentest Console
+    expect: no_match
+    response:
+      http.title: AntiFox — Autonomous Pentest Console
+  - name: Example — Autonomous Pentest Console
+    expect: no_match
+    response:
+      http.title: Example — Autonomous Pentest Console
 native:
   fofa: 'title="自主渗透测试控制台" && (title="ARTEX" || icon_hash="-576220750")'

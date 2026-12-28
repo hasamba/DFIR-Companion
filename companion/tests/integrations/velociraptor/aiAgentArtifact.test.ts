@@ -205,6 +205,23 @@ describe("AI Agent Forensics artifact: shape", () => {
     expect(re.test("C:\\Users\\dev\\.claude\\CLAUDE.md")).toBe(false);
   });
 
+  it("keeps the Amazon Q and Trae login stores out of the scan (#4336)", () => {
+    const re = new RegExp(credentialRegex(set.credentials).replace("(?i)", ""), "i");
+    for (const p of [
+      "C:\\Users\\dev\\AppData\\Local\\amazon-q\\data.sqlite3",
+      "C:/Users/dev/AppData/Local/amazon-q/data.sqlite3-wal",
+      "C:/Users/dev/AppData/Roaming/Trae/User/globalStorage/storage.json",
+      "C:/Users/dev/AppData/Roaming/Trae/User/globalStorage/state.vscdb-journal",
+    ])
+      expect(re.test(p), p).toBe(true);
+    for (const p of [
+      "C:/Users/dev/AppData/Local/amazon-q/settings.json",
+      "C:/Users/dev/.aws/amazonq/mcp.json",
+      "C:/Users/dev/AppData/Roaming/Trae/User/workspaceStorage/ab12/state.vscdb",
+    ])
+      expect(re.test(p), p).toBe(false);
+  });
+
   it("keeps the #3976 tools' secret stores and the editors' database sidecars out of the scan", () => {
     const re = new RegExp(credentialRegex(set.credentials).replace("(?i)", ""), "i");
     for (const p of [

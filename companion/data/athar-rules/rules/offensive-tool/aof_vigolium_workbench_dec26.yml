@@ -1,0 +1,43 @@
+title: Agentic Offensive Framework - Vigolium Workbench
+id: 2646d16e-8c90-4898-8e30-313b0dc929f9
+status: experimental
+description: Detects the Vigolium Workbench interface by its exact branded HTML title in the upstream
+  Next.js layout.
+references:
+  - https://github.com/vigolium/vigolium/blob/ef97262bb49d5604f9c96ca36ae1a5e632e49903/platform/vigolium-workbench/src/app/layout.tsx#L28
+  - https://github.com/vigolium/vigolium/blob/ef97262bb49d5604f9c96ca36ae1a5e632e49903/platform/vigolium-workbench/next.config.ts#L5
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: Vigolium Workbench
+  condition: selection_title
+identifies:
+  product: Vigolium
+  family: vigolium
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - A mirror, demo, or independently hosted copy of the same interface can reproduce its fingerprint.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source-derived workbench
+    expect: match
+    response:
+      http.title: Vigolium Workbench
+  - name: Generic workbench
+    expect: no_match
+    response:
+      http.title: Workbench
+  - name: Documentation title
+    expect: no_match
+    response:
+      http.title: Vigolium Workbench Documentation

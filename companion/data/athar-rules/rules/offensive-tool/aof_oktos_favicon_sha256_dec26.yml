@@ -1,0 +1,43 @@
+title: Agentic Offensive Framework - Oktos - SHA256 Favicon
+id: a02d7f81-e3be-40f4-98a0-0938f82802ed
+status: experimental
+description: |
+  Detects the web console of Oktos, an AI-driven post-exploitation
+  platform written in Go that orchestrates a lot of tools.
+  Matched by the favicon SHA256 hash (Censys/URLScan style) of the project's frontend sets ("19931731ea35d1d1b5724e26062aa67ad4ee59ac4242e14c1e7315e70a92ed08").
+  Finds interfaces whatever their title says. Censys has no MurmurHash3 field;
+  the SHA-256 favicon rule covers it.
+references:
+  - https://socradar.io/blog/oktos-agentic-c2-framework/
+author: SOCRadar Threat Research Unit (STRU)
+date: 2026-12-01
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_icon:
+    http.favicon.sha256: 19931731ea35d1d1b5724e26062aa67ad4ee59ac4242e14c1e7315e70a92ed08
+  condition: selection_icon
+identifies:
+  product: Oktos
+  family: Oktos
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorised deployments by red teams (the tooling is dual-use)
+tests:
+  # Minimal samples built from the title in the project's frontend.
+  - name: Linked icon
+    expect: match
+    response:
+      http.favicon.sha256: 19931731ea35d1d1b5724e26062aa67ad4ee59ac4242e14c1e7315e70a92ed08
+  - name: Other icon
+    expect: no_match
+    response:
+      http.title: 'Oktos · Adaptive Offensive Intelligence.'
+      http.favicon.sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

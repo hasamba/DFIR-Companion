@@ -9,14 +9,16 @@ status: experimental
 description: |
   Detects the ARTEX family console by the path of any one of its Next.js
   stylesheets (under /_next/static/) in the landing page body, one path per
-  build seen on urlscan.io. It does not depend on the title, so it also finds
+  build observed on urlscan.io or in a release archive. It does not depend on the title, so it also finds
   rebrands that changed it. A new build adds new file names. The ARTEX
   frontend files rule checks the same files by SHA-256; keep the two lists in
   step.
 references:
   - https://urlscan.io/search/#hash%3Aff75f55ed6baeb22cee166fd7281a5f3b9243678b9b04ae41c8a84ae39cc02f5
+  - https://github.com/BaaRai/ARTEX/releases/tag/v0.7.2
 author: Gameel Ali (@MalGamy12)
 date: 2026-11-25
+modified: 2026-12-15
 tags:
   - attack.resource_development
   - attack.t1588.002
@@ -40,6 +42,7 @@ detection:
       - '/_next/static/chunks/3em9qoz6fv46y.css'
       - '/_next/static/chunks/1w2j12qeluzit.css'
       - '/_next/static/chunks/3hq2fsi98ozj1.css'
+      - '/_next/static/chunks/2t3h9atj3sdd6.css'
   condition: selection_stylesheet
 identifies:
   family: artex
@@ -69,3 +72,7 @@ tests:
     response:
       http.title: 'Dashboard'
       http.body: '<link rel="preload" href="/_next/static/chunks/0d3f9a1c7b2e.css" as="style"/>'
+  - name: ARTEX v0.7.2 release login page
+    expect: match
+    response:
+      http.body: <link rel="stylesheet" href="/_next/static/chunks/2t3h9atj3sdd6.css" data-precedence="next"/>

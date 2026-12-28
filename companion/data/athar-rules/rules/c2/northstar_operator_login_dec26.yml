@@ -1,0 +1,75 @@
+title: C2 - NorthStarC2 operator login redirect and title
+id: 721cc53e-e479-4925-9f07-45302819ed76
+status: experimental
+description: |
+  Detects the unauthenticated NorthStarC2 management site by the root redirect from
+  session.php and the title returned by the optional GET of its operator login page.
+references:
+  - https://github.com/eng1ndes/NorthStarC2/blob/7674a4457fca83058a157c03aa7bccd02f4a213c/index.php#L1-L5
+  - https://github.com/eng1ndes/NorthStarC2/blob/7674a4457fca83058a157c03aa7bccd02f4a213c/session.php#L2-L9
+  - https://github.com/eng1ndes/NorthStarC2/blob/7674a4457fca83058a157c03aa7bccd02f4a213c/getin.php#L7-L22
+author: '@Syndikalist'
+date: '2026-12-16'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+probes:
+  login:
+    protocol: http
+    request:
+      method: GET
+      path: /getin.php
+detection:
+  selection_redirect:
+    http.status_code: 302
+    http.headers.location: /getin.php
+  selection_login:
+    probe: login
+    http.status_code: 200
+    http.title: The NorthStar Login
+  condition: selection_redirect and selection_login
+identifies:
+  product: NorthStarC2 operator interface
+  family: northstarc2
+  category: c2
+confidence: high
+falsepositives:
+  - A clone or another application reusing both the redirect and the NorthStar login title.
+tests:
+  # Source-derived anonymous redirect and login fixtures. Only a GET is required.
+  - name: No session and branded operator login
+    expect: match
+    response:
+      http.status_code: 302
+      http.headers.location: /getin.php
+    probes:
+      login:
+        http.status_code: 200
+        http.title: The NorthStar Login
+  - name: Same redirect, unrelated login UI
+    expect: no_match
+    response:
+      http.status_code: 302
+      http.headers.location: /getin.php
+    probes:
+      login:
+        http.status_code: 200
+        http.title: Sign in
+  - name: Generic login redirect with copied title
+    expect: no_match
+    response:
+      http.status_code: 302
+      http.headers.location: /login
+    probes:
+      login:
+        http.status_code: 200
+        http.title: The NorthStar Login
+  - name: Redirect only
+    expect: no_match
+    response:
+      http.status_code: 302
+      http.headers.location: /getin.php

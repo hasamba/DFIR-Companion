@@ -235,7 +235,7 @@ Used in: companion/data/athar-rules/rules/ (#3168)
 
 The rules in the folder above are copied verbatim from Athar-HQ/Athar
 (https://github.com/Athar-HQ/Athar), folder rules/, at upstream commit
-1b61dba637c05fd9861b227a5f642c6dffcbaa07 (2026-12-11). They are licensed under the
+8bcad6ddab8547c045b692050753219f1b14f83b (2026-12-25). They are licensed under the
 Detection Rule License (DRL) 1.1; the licence text ships beside them as
 companion/data/athar-rules/LICENSE.Detection.Rules.md. As the DRL requires, every match
 the program shows names the rule's author and links the rule at that commit. The rule
@@ -279,9 +279,9 @@ KapeFiles AICodingAgents target — Eric Zimmerman and contributors
 Used in: companion/data/ai-agent-rules/aicodingagents-globs.yaml (#2690)
 
 The file and folder locations in that file are converted from the KapeFiles
-targets Targets/Compound/AICodingAgents.tkape and the 17 app targets it names
+targets Targets/Compound/AICodingAgents.tkape and the 19 app targets it names
 (https://github.com/EricZimmerman/KapeFiles), at upstream commit
-04be7cdfe129b85c4a2e04367b40530c9b03e878 (2026-12-21). KapeFiles is licensed under
+c03d80b794faf9326acc52e03218c219ba3e25cc (2026-12-28). KapeFiles is licensed under
 the MIT License:
 
     Copyright (c) 2023 Eric Zimmerman

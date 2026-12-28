@@ -1,0 +1,55 @@
+title: Agentic Offensive Framework - Ars0n Framework v2 dashboard
+id: 957fdb31-e41b-4a5a-9bc5-72b2a1c6456f
+status: experimental
+description: Detects the Ars0n Framework v2 beta dashboard by its branded HTML title and bundled AVIF
+  logo declaration.
+references:
+  - https://github.com/R-s0n/ars0n-framework-v2/blob/863291983fb1e52c47c99cbffdb27759ce196ccf/client/index.html#L5-L18
+  - https://github.com/R-s0n/ars0n-framework-v2/blob/863291983fb1e52c47c99cbffdb27759ce196ccf/client/nginx.conf#L35
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+  ports:
+    - 3000
+detection:
+  selection_title:
+    http.title: The Ars0n Framework v2 Beta
+  selection_logo:
+    http.body|contains: href="/images/logo.avif"
+  condition: selection_title and selection_logo
+identifies:
+  product: Ars0n Framework v2
+  family: ars0n-framework-v2
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - A mirror, demo, or independently hosted copy of the same interface can reproduce its fingerprint.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source-derived dashboard
+    expect: match
+    response:
+      http.title: The Ars0n Framework v2 Beta
+      http.body: <link rel="icon" href="/images/logo.avif" />
+  - name: Title without logo
+    expect: no_match
+    response:
+      http.title: The Ars0n Framework v2 Beta
+      http.body: <div id="root"></div>
+  - name: Logo without branded title
+    expect: no_match
+    response:
+      http.title: React App
+      http.body: href="/images/logo.avif"
+  - name: Generic React site
+    expect: no_match
+    response:
+      http.title: React App
+      http.body: <link rel="manifest" href="/manifest.json" />

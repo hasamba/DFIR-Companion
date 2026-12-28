@@ -1,0 +1,73 @@
+title: C2 - ENDGAME operator web console
+id: 22a583f7-08cf-4d74-9459-ffbe93e02c65
+status: experimental
+description: |
+  Detects the ENDGAME operator web console by its title and the inline CSS selectors
+  for its agents table and console prompt. These occur in the tagged operator client
+  and in the client and server frontend files at the cited main revision.
+references:
+  - https://github.com/endgamec2framework/endgame/blob/36dc92e68cd72ac00a1dae9ea290dd56927ccbca/client/web/index.html#L6-L7
+  - https://github.com/endgamec2framework/endgame/blob/36dc92e68cd72ac00a1dae9ea290dd56927ccbca/client/web/index.html#L134-L187
+  - https://github.com/endgamec2framework/endgame/blob/bdffbf19b8bd24576f03e44f0a8a0f58de0229e2/client/web/index.html#L109-L153
+  - https://github.com/endgamec2framework/endgame/blob/36dc92e68cd72ac00a1dae9ea290dd56927ccbca/client/gui.go#L218-L239
+  - https://github.com/endgamec2framework/endgame/blob/36dc92e68cd72ac00a1dae9ea290dd56927ccbca/client/gui_cmd.go#L25-L37
+  - https://github.com/endgamec2framework/endgame/blob/36dc92e68cd72ac00a1dae9ea290dd56927ccbca/server/web/index.html
+  - https://github.com/endgamec2framework/endgame/blob/bdffbf19b8bd24576f03e44f0a8a0f58de0229e2/server/web/index.html
+author: '@Syndikalist'
+date: '2026-12-16'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection:
+    http.title: ENDGAME C2
+    http.body|contains|all:
+      - '#agents-table-wrap'
+      - '#console-prompt-label'
+  condition: selection
+identifies:
+  product: ENDGAME operator console
+  family: endgame
+  category: c2
+confidence: high
+falsepositives:
+  - A mirror of the operator frontend or a console reusing both its title and styles.
+tests:
+  # Reduced page fixtures. Both CSS selectors occur in the tagged operator GUI and the pinned main revision.
+  - name: Operator page
+    expect: match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>ENDGAME C2</title></head><body><style>#agents-table-wrap{flex:1 1 0} #console-prompt-label{color:var(--accent)}</style></body></html>
+  - name: Documentation with the same title
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>ENDGAME C2</title></head><body><article>Operator console</article></body></html>
+  - name: Another terminal interface using both selectors
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>Terminal</title></head><body>#agents-table-wrap #console-prompt-label</body></html>
+  - name: Console title and prompt without the agents table
+    expect: no_match
+    raw: |-
+      HTTP/1.1 200 OK
+      Content-Type: text/html; charset=utf-8
+
+      <html><head><title>ENDGAME C2</title></head><body>#console-prompt-label</body></html>
+  - name: Older server page with the generic C2 title
+    expect: no_match
+    response:
+      http.title: C2
+      http.body: '<style>#agents-table-wrap{} #console-prompt-label{}</style>'

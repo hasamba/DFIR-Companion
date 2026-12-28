@@ -1,0 +1,47 @@
+title: Offensive Tool - JSShell 2.0 web interface
+id: e609e8a6-c4b1-40a5-a04e-9254691cda85
+status: experimental
+description: |
+  Detects the JSShell browser testing framework through its versioned HTML title and welcome message.
+references:
+  - https://github.com/Den1al/JSShell/blob/7940a125ac2da48e9f22160ec54e56e6b1b89f2b/web/templates/index.html#L5-L11
+  - https://github.com/Den1al/JSShell/blob/7940a125ac2da48e9f22160ec54e56e6b1b89f2b/web/main/routes.py#L5
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.title: JSShell 2.0
+    http.body|contains|all:
+      - Welcome to JSShell
+  condition: selection_page
+identifies:
+  product: JSShell 2.0
+  family: jsshell
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror, demo, or independently hosted copy of the same interface can reproduce its fingerprint.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source-derived positive fixture
+    expect: match
+    response:
+      http.title: JSShell 2.0
+      http.body: Welcome to JSShell
+  - name: Other title with same body
+    expect: no_match
+    response:
+      http.title: Example dashboard
+      http.body: Welcome to JSShell
+  - name: Title without supporting marker
+    expect: no_match
+    response:
+      http.title: JSShell 2.0
+      http.body: Unrelated body

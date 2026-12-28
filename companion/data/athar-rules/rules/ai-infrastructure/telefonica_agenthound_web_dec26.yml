@@ -1,0 +1,46 @@
+title: AI Infrastructure - Telefónica AgentHound architecture analysis interface
+id: 7c5b4357-6f73-494d-bbd6-0c6303ca7b42
+status: experimental
+description: Detects the Telefónica AgentHound architecture analysis interface by its page title and
+  the SHA-256 of its SVG logo.
+references:
+  - https://github.com/Telefonica/AgentHound/blob/9f959e3ef8dfc55dc19da8ea339825213501a122/Frontend/src/app/layout.tsx#L8-L11
+  - https://github.com/Telefonica/AgentHound/blob/9f959e3ef8dfc55dc19da8ea339825213501a122/Frontend/public/logo.svg
+author: '@Syndikalist'
+date: '2026-12-15'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.ai-infrastructure
+target:
+  protocol: http
+  tls: auto
+  ports: [3000]
+detection:
+  selection:
+    http.title: AgentHound
+    http.favicon.sha256: 89928c9c2ae7b034fc73e8171094c0750611ab78a1aaadabca1729658e9689ff
+  condition: selection
+identifies:
+  product: Telefónica AgentHound
+  category: ai-infrastructure
+confidence: high
+falsepositives:
+  - A mirror or another application reusing the matching frontend resources.
+tests:
+  # Controlled fixtures derived from the pinned frontend sources.
+  - name: Telefónica title and SVG logo
+    expect: match
+    response:
+      http.title: AgentHound
+      http.favicon.sha256: 89928c9c2ae7b034fc73e8171094c0750611ab78a1aaadabca1729658e9689ff
+  - name: adithyan-ak analysis server
+    expect: no_match
+    response:
+      http.title: AgentHound
+      http.favicon.sha256: 0c0e5d95facbf5a200101e1ff1f11f4f431899851670ba031121262197ec1fd8
+  - name: Reused logo under a different title
+    expect: no_match
+    response:
+      http.title: Dashboard
+      http.favicon.sha256: 89928c9c2ae7b034fc73e8171094c0750611ab78a1aaadabca1729658e9689ff

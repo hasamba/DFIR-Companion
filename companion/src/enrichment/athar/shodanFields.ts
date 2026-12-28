@@ -70,8 +70,8 @@ export function parseHttpHead(data: string): Map<string, string[]> | null {
   return out;
 }
 
-/** DNS names and IPs of the leaf certificate, read from Shodan's PEM chain; null when not available. */
-function leafSan(ssl: NonNullable<ShodanBanner["ssl"]>): string[] | null {
+/** The leaf certificate, read from Shodan's PEM chain by its fingerprint; null when not available. */
+function leafCertificate(ssl: NonNullable<ShodanBanner["ssl"]>): X509Certificate | null {
   const want = s(ssl.cert?.fingerprint?.sha256)
     ?.toLowerCase()
     .replace(/[^0-9a-f]/g, "");
@@ -80,17 +80,33 @@ function leafSan(ssl: NonNullable<ShodanBanner["ssl"]>): string[] | null {
     if (typeof pem !== "string") continue;
     try {
       const cert = new X509Certificate(pem);
-      if (cert.fingerprint256.toLowerCase().replace(/:/g, "") !== want) continue;
-      const san = cert.subjectAltName ?? "";
-      return san
-        .split(/,\s*/)
-        .map((p) => /^(?:DNS|IP Address):(.+)$/.exec(p.trim())?.[1]?.trim())
-        .filter((x): x is string => Boolean(x));
+      if (cert.fingerprint256.toLowerCase().replace(/:/g, "") === want) return cert;
     } catch {
-      // A malformed PEM is skipped; the SAN then stays unknown.
+      // A malformed PEM is skipped; the fields read from the leaf then stay unknown.
     }
   }
   return null;
+}
+
+/** DNS names and IPs of a certificate. */
+function sanOf(cert: X509Certificate): string[] {
+  return (cert.subjectAltName ?? "")
+    .split(/,\s*/)
+    .map((p) => /^(?:DNS|IP Address):(.+)$/.exec(p.trim())?.[1]?.trim())
+    .filter((x): x is string => Boolean(x));
+}
+
+/**
+ * Athar spec: subject equals issuer and the signature verifies with the certificate's own key (#4336).
+ * null when the key or signature cannot be checked: that is "not known", never "not self-signed".
+ */
+function selfSigned(cert: X509Certificate): boolean | null {
+  if (cert.subject !== cert.issuer) return false;
+  try {
+    return cert.verify(cert.publicKey);
+  } catch {
+    return null;
+  }
 }
 
 /** The taxonomy fields of one Shodan service. */
@@ -160,9 +176,13 @@ export function shodanServiceFields(b: ShodanBanner): ServiceFields {
     put("tls.cert.sha1", s(ssl.cert?.fingerprint?.sha1)?.toLowerCase());
     put("tls.jarm", s(ssl.jarm));
     put("tls.ja3s", s(ssl.ja3s));
-    const san = leafSan(ssl);
+    const leaf = leafCertificate(ssl);
+    const san = leaf && sanOf(leaf);
     if (san === null) unknown.add("tls.cert.san");
     else if (san.length) values.set("tls.cert.san", san);
+    const own = leaf && selfSigned(leaf);
+    if (own === null) unknown.add("tls.cert.self_signed");
+    else put("tls.cert.self_signed", String(own));
   }
   const kex = b.ssh?.kex?.kex_algorithms;
   if (Array.isArray(kex)) {

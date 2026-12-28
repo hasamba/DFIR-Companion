@@ -1,0 +1,42 @@
+title: Agentic Offensive Framework - KangCopas AI
+id: c637bebf-decc-454b-901c-f1d0c97a2300
+related:
+  - id: df763971-31ca-403b-87a0-4f6f68e19c26
+    type: similar
+status: experimental
+description: Detects the KangCopas AI interface by its branded HackerAI console title.
+references:
+  - https://platform.censys.io/search?q=web.endpoints.http.html_title%20%3D%20%22KangCopas%20AI%20-%20AI-Powered%20Penetration%20Testing%20Assistant%22
+  - https://github.com/hackerai-tech/hackerai/blob/5bb43ef86166d9ba20a56597cf4b17cc8683deee/app/layout.tsx
+  - https://github.com/hackerai-tech/hackerai/blob/5bb43ef86166d9ba20a56597cf4b17cc8683deee/public/favicon.ico
+author: '@Syndikalist'
+date: '2026-12-12'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: KangCopas AI - AI-Powered Penetration Testing Assistant
+  condition: selection_title
+identifies:
+  family: hackerai
+  product: KangCopas AI
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - Authorized deployments, demonstrations and static mirrors.
+tests:
+  # Sanitized fields from stored Censys observations. Negative controls are synthetic.
+  - name: Branded console title
+    expect: match
+    response:
+      http.title: KangCopas AI - AI-Powered Penetration Testing Assistant
+  - name: Generic or related title
+    expect: no_match
+    response:
+      http.title: HackerAI - AI-Powered Penetration Testing Assistant

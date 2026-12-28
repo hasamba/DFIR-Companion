@@ -328,8 +328,8 @@ describe("rule-file groups — Panther and Sentinel GCP (#2346)", () => {
   });
 });
 
-// #2723: the KapeFiles app targets the AICodingAgents globs were converted from (nine at first, 17
-// since the #3976 re-sync) sit in Targets/Apps beside ~190 unrelated apps. `onlyFiles` keeps the diff
+// #2723: the KapeFiles app targets the AICodingAgents globs were converted from (nine at first, 19
+// since the #4336 re-sync) sit in Targets/Apps beside ~190 unrelated apps. `onlyFiles` keeps the diff
 // to those, so an edit to an unrelated app target never opens the re-sync issue.
 describe("rule-files groups with an onlyFiles filter (KapeFiles Targets/Apps, #2723)", () => {
   const sha = (c: string) => c.repeat(40);
@@ -353,6 +353,9 @@ describe("rule-files groups with an onlyFiles filter (KapeFiles Targets/Apps, #2
     "Goose",
     "Continue",
     "OpenClaw",
+    // #4336: the two it added in v1.6.
+    "AmazonQ",
+    "Trae",
   ].map((n) => `${APPS}/${n}.tkape`);
   const apps = UPSTREAM_GROUPS.find((g) => g.id === "kapefiles-aicodingagents-apps")!;
   const noFetch: FetchFile = async () => {
@@ -414,7 +417,7 @@ describe("rule-files groups with an onlyFiles filter (KapeFiles Targets/Apps, #2
     const listDir: ListDir = async (_r, _d, ref) =>
       ref === sha("a") ? listing() : new Map([[`${APPS}/Unrelated.tkape`, "u1"]]);
     await expect(compareGroup(apps, sha("a"), sha("b"), noFetch, undefined, listDir)).rejects.toThrow(
-      /none of the 17 watched files in "Targets\/Apps\/" — were they moved\?/,
+      /none of the 19 watched files in "Targets\/Apps\/" — were they moved\?/,
     );
   });
 });

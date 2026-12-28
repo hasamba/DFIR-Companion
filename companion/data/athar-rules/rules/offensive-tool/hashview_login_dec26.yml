@@ -1,0 +1,58 @@
+title: Offensive Tool - Hashview login page
+id: f859d2f6-8c7b-411e-816f-35d190f44075
+status: experimental
+description: |
+  Detects the Hashview password-cracking management service through its versioned login page title and branded navigation text.
+references:
+  - https://github.com/hashview/hashview/blob/5c05a6e3bc4fe9f2b5825da3834d1fb6b53f407b/hashview/templates/layout.html.j2#L4-L15
+  - https://github.com/hashview/hashview/blob/5c05a6e3bc4fe9f2b5825da3834d1fb6b53f407b/hashview/templates/login.html.j2#L1
+  - https://github.com/hashview/hashview/blob/5c05a6e3bc4fe9f2b5825da3834d1fb6b53f407b/hashview/users/routes.py#L32
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+target:
+  protocol: http
+  tls: auto
+probes:
+  login:
+    protocol: http
+    request:
+      method: GET
+      path: /login
+detection:
+  selection_page:
+    probe: login
+    http.title: Hashview v0.8.2
+    http.body|contains|all:
+      - Hashview (v0.8.2)
+  condition: selection_page
+identifies:
+  product: Hashview
+  family: hashview
+  category: offensive-tool
+confidence: high
+falsepositives:
+  - A mirror, demo, or independently hosted copy of the same interface can reproduce its fingerprint.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source-derived positive fixture
+    expect: match
+    probes:
+      login:
+        http.title: Hashview v0.8.2
+        http.body: Hashview (v0.8.2)
+  - name: Other title with same body
+    expect: no_match
+    probes:
+      login:
+        http.title: Example dashboard
+        http.body: Hashview (v0.8.2)
+  - name: Title without supporting marker
+    expect: no_match
+    probes:
+      login:
+        http.title: Hashview v0.8.2
+        http.body: Unrelated body

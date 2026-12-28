@@ -1,0 +1,46 @@
+title: C2 - GateSentinel default 404 and favicon
+id: 693875fb-f9af-4e06-b061-29bf45a3238c
+status: experimental
+description: Detects the GateSentinel default HTTP 404 at the root and the complete SHA-256 of the favicon
+  served by server/router.go.
+references:
+  - https://github.com/kyxiaxiang/GateSentinel/blob/aab331e9a99c748237002a27bc04fa3dfc866f00/server/router.go#L79-L87
+  - https://github.com/kyxiaxiang/GateSentinel/blob/aab331e9a99c748237002a27bc04fa3dfc866f00/server/static/favicon.ico
+author: '@Syndikalist'
+date: '2026-12-14'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.c2
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_page:
+    http.status_code: 404
+    http.favicon.sha256: 8a0bfe63bcd9859d68e4e60ac703c20e6242c2a9c690638c4887e32eadf59ceb
+  condition: selection_page
+identifies:
+  product: GateSentinel
+  family: gatesentinel
+  category: c2
+confidence: medium
+falsepositives:
+  - A mirror or independent application reusing the same icon and landing response.
+tests:
+  # Controlled fixtures derived from the pinned source.
+  - name: Source page and complete icon
+    expect: match
+    response:
+      http.status_code: 404
+      http.favicon.sha256: 8a0bfe63bcd9859d68e4e60ac703c20e6242c2a9c690638c4887e32eadf59ceb
+  - name: Same page without the bundled icon
+    expect: no_match
+    response:
+      http.status_code: 404
+  - name: Same icon on another page
+    expect: no_match
+    response:
+      http.title: Login
+      http.status_code: 200
+      http.favicon.sha256: 8a0bfe63bcd9859d68e4e60ac703c20e6242c2a9c690638c4887e32eadf59ceb

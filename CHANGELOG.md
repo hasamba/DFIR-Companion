@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Newer attacker-server and AI-tool rules** — 71 more server fingerprints for Shodan data, and the AI Agent Forensics scan covers Amazon Q, Trae and Zed's saved conversations (closes #4336)
 - **Review of a large drop** — a drop over 2 GB is first listed by log type with advice, and you choose what to import now and what waits (closes #4334)
 - **Port scan row** — a port scan is one row that names the source, the targets and the ports, and counts port lists, PowerShell TCP clients and Python loops (closes #4156, #4201, #4209)
 - **Later requests to a reported page** — requests that follow a web file-transfer alert on the same page are reported (closes #4157)

@@ -1,0 +1,45 @@
+title: Agentic Offensive Framework - RedWitness
+id: be55eb9c-7c23-4683-be3c-1528f62b98d3
+status: experimental
+description: Detects the RedWitness interface by its page title and application-specific theme storage key.
+references:
+  - https://github.com/capture0x/redwitness/blob/fd735aa4f2983b83deb5aa86de5fce6c2ab4f589/frontend/app/layout.tsx
+  - https://github.com/capture0x/redwitness/blob/fd735aa4f2983b83deb5aa86de5fce6c2ab4f589/frontend/lib/theme.ts
+author: '@Syndikalist'
+date: '2026-12-12'
+tags:
+  - attack.resource_development
+  - attack.t1588.002
+  - category.offensive-tool
+  - aof
+target:
+  protocol: http
+  tls: auto
+detection:
+  selection_title:
+    http.title: RedWitness - AI penetration testing
+  selection_body:
+    http.body|contains: redwitness.theme
+  condition: selection_title and selection_body
+identifies:
+  product: RedWitness
+  category: offensive-tool
+confidence: medium
+falsepositives:
+  - Authorized deployments, demonstrations and static mirrors.
+tests:
+  # Sanitized fields from stored Censys observations. Negative controls are synthetic.
+  - name: Branded console title
+    expect: match
+    response:
+      http.title: RedWitness - AI penetration testing
+      http.body: redwitness.theme
+  - name: Title without supporting marker
+    expect: no_match
+    response:
+      http.title: RedWitness - AI penetration testing
+  - name: Other title with copied marker
+    expect: no_match
+    response:
+      http.title: Penetration Testing Assistant
+      http.body: redwitness.theme

@@ -38,7 +38,7 @@ tools:
     globs: ["C:/Users/*/.ollama", "C:/Users/*/AppData/Local/Ollama"]
   - name: LM Studio
     globs: ["C:/Users/*/.lmstudio"]
-  # Local additions, not from ai-dfir-toolkit: the tools the KapeFiles AICodingAgents v1.5 triage globs
+  # Local additions, not from ai-dfir-toolkit: the tools the KapeFiles AICodingAgents v1.6 triage globs
   # cover (aicodingagents-globs.yaml), so the inventory lists every tool the scan reports on (#3979).
   - name: Zed
     globs: ["C:/Users/*/AppData/Roaming/Zed", "C:/Users/*/AppData/Local/Zed"]
@@ -50,6 +50,10 @@ tools:
     globs: ["C:/Users/*/AppData/Roaming/Block/goose", "C:/Users/*/AppData/Local/Block/goose", "C:/Users/*/.config/goose"]
   - name: OpenClaw
     globs: ["C:/Users/*/.openclaw", "C:/Users/*/.clawdbot", "C:/Users/*/.moltbot", "C:/Users/*/.moldbot"]
+  - name: Amazon Q Developer
+    globs: ["C:/Users/*/.aws/amazonq", "C:/Users/*/AppData/Local/amazon-q"]
+  - name: Trae
+    globs: ["C:/Users/*/.trae", "C:/Users/*/AppData/Roaming/Trae"]
   - name: Visual Studio Code
     globs: ["C:/Users/*/AppData/Roaming/Code", "C:/Users/*/.vscode"]
 
@@ -108,6 +112,12 @@ credentials:
   # OpenClaw keeps channel credentials and model auth profiles under its home (OpenClaw docs).
   - "C:/Users/*/.openclaw/credentials/*"
   - "C:/Users/*/.openclaw/agents/*/agent/auth-profiles.json"
+  # #4336: Amazon Q keeps its login tokens in the `auth_kv` table of its state database
+  # (aws/amazon-q-developer-cli, database/mod.rs); Trae keeps them in storage.json (`iCubeAuthInfo`),
+  # and its state.vscdb is the same editor database as Cursor's and Windsurf's above.
+  - "C:/Users/*/AppData/Local/amazon-q/data.sqlite3*"
+  - "C:/Users/*/AppData/Roaming/Trae/User/globalStorage/storage.json*"
+  - "C:/Users/*/AppData/Roaming/Trae/User/globalStorage/state.vscdb*"
   - "C:/Users/*/.cache/huggingface/token"
   - "C:/Users/*/.huggingface/token"
   - "C:/Users/*/.ollama/id_ed25519"
