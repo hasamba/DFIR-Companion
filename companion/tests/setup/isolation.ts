@@ -9,7 +9,7 @@ import { join } from "node:path";
  * nothing for it, so those files reuse a worker.
  *
  * The rule is deliberately one-sided: anything that MIGHT leave state behind (module mocks, spies,
- * fake timers, environment or global writes, module-level test resets) or that starts the whole
+ * fake timers, clock measurements, environment or global writes, module-level test resets) or that starts the whole
  * server stays isolated. A wrong "isolated" costs a second; a wrong "shared" costs a flaky suite.
  */
 const NEEDS_ISOLATION: readonly RegExp[] = [
@@ -20,6 +20,8 @@ const NEEDS_ISOLATION: readonly RegExp[] = [
   /\bprototype\b/,
   /ForTests?\b|\breset[A-Z]\w*\(/,
   /\bcreateApp\b|\bstartServer\b/,
+  // Wall-clock assertions: a long-lived worker's heap and JIT state change how long the code takes.
+  /\bperformance\s*\.\s*now\b/,
   /@vitest-isolate\b/,
 ];
 

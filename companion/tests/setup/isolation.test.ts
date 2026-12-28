@@ -11,6 +11,7 @@ describe("needsIsolation", () => {
     ["an environment write", 'process.env.DFIR_X = "1"'],
     ["a global write", "globalThis.fetch = fake"],
     ["a module test reset", "resetLimiter()"],
+    ["a wall-clock assertion", "const started = performance.now()"],
     ["a full server", "const app = createApp(options)"],
     ["an explicit opt-out", "// @vitest-isolate: keeps a module-level cache"],
   ])("isolates a file with %s", (_label, source) => {
