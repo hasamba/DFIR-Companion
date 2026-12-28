@@ -13,7 +13,10 @@ function truthy(v: unknown): boolean {
   return v === true || /^(true|1|yes)$/i.test(str(v).trim());
 }
 
-/** What makes a pod spec able to reach the host: privileged, a host namespace, a hostPath, a strong capability. */
+/**
+ * What makes a pod spec able to reach the host: privileged, a host namespace, a hostPath, a strong capability.
+ * `allowPrivilegeEscalation` is not one: it only lets a process gain more rights inside its container (#4314).
+ */
 function podSpecFacts(spec: unknown): string[] {
   if (!isObject(spec)) return [];
   const facts = HOST_NAMESPACES.filter((k) => truthy(getCI(spec, k)));
@@ -23,7 +26,6 @@ function podSpecFacts(spec: unknown): string[] {
       const sc = isObject(c) ? getCI(c, "securityContext") : undefined;
       if (!isObject(sc)) continue;
       if (truthy(getCI(sc, "privileged"))) facts.push("privileged container");
-      if (truthy(getCI(sc, "allowPrivilegeEscalation"))) facts.push("privilege escalation allowed");
       const caps = getPath(sc, "capabilities.add");
       for (const cap of Array.isArray(caps) ? caps : [])
         if (STRONG_CAPABILITY.test(str(cap))) facts.push(`capability ${str(cap).toUpperCase()}`);

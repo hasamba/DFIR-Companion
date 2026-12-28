@@ -255,7 +255,8 @@ import adds only the records the case does not already have, and its import resu
 - **Host access counts in a workload too.** A pod that can reach its host (privileged, a host namespace, a `hostPath`
   volume or a strong capability) is **High**. So is a DaemonSet, Deployment, StatefulSet, ReplicaSet,
   ReplicationController, Job or CronJob whose pods can. The row says what gives the access, for example
-  `with host access: hostPID, privileged container`. A change is read from the object it results in when the log
+  `with host access: hostPID, privileged container`. `allowPrivilegeEscalation` alone does not count: it gives no
+  way to the host. A change is read from the object it results in when the log
   holds it, so a new image on a workload that already had host access is High as well. A change outside the pod
   definition, such as labels, a schedule or the number of copies, is not. A log without request bodies cannot show host access.
   A debug container added to a running pod (`kubectl debug`) is **High** when it has such access itself, shares a host
