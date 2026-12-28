@@ -54,13 +54,16 @@ const ARRAY_KINDS = [
 const SCHEMA_VERSION = 1;
 // After a checkpoint a WAL that grew behind a long read shrinks back to this size (bytes).
 const JOURNAL_SIZE_LIMIT = 64 * 1024 * 1024;
+// #4333: SQLite's own 2 MB page cache made a bulk insert or delete write out and read back the same index
+// pages many times. Taken as pages are used and given back at close; there is one writer thread.
+const WRITER_CACHE_KIB = 64 * 1024;
 
 function openDatabase(path) {
   if (READ_ONLY) return openReadOnlyDatabase(path);
   mkdirSync(dirname(path), { recursive: true });
   const db = guardRunResults(new DatabaseSync(path, { enableForeignKeyConstraints: true })); // #2445
   db.exec("PRAGMA busy_timeout=10000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; " +
-    "PRAGMA journal_size_limit=" + JOURNAL_SIZE_LIMIT + ";");
+    "PRAGMA journal_size_limit=" + JOURNAL_SIZE_LIMIT + "; PRAGMA cache_size=-" + WRITER_CACHE_KIB + ";");
   db.exec(${JSON.stringify(CASE_SQLITE_SCHEMA_SQL)} + "PRAGMA user_version=" + SCHEMA_VERSION + ";");
   stampEventTermsOnNewDatabase(db); // #1452: a new file never backfills the term index
   stampEventIocTextOnNewDatabase(db); // #3456: nor the text half of the ioc index

@@ -1,5 +1,7 @@
 import {
   PROTECTED_TAG_TARGETS_SQL,
+  SUPER_DOOMED_SQL,
+  SUPER_FLOOR_SQL,
   SUPER_PROTECTED_JOIN_COUNT_SQL,
   SUPER_PROTECTED_WALK_COUNT_SQL,
   TAGGER_EVENT_SQL,
@@ -34,6 +36,12 @@ const SUPER_PROTECTED_JOIN_COUNT = ` +
   String.raw`;
 const SUPER_PROTECTED_WALK_COUNT = ` +
   JSON.stringify(SUPER_PROTECTED_WALK_COUNT_SQL) +
+  String.raw`;
+const SUPER_DOOMED = ` +
+  JSON.stringify(SUPER_DOOMED_SQL) +
+  String.raw`;
+const SUPER_FLOOR = ` +
+  JSON.stringify(SUPER_FLOOR_SQL) +
   String.raw`;
 const SUPER_PROTECTED_ROWS = "SELECT count(*) AS n FROM super_protected";
 // The writer thread that planned an in-flight analyst event tag (tags_protect_pending).

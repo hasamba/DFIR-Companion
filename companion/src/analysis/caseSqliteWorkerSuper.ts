@@ -128,27 +128,24 @@ function enforceSuperCap(db, max, holdRowId) {
     // would otherwise evict every newly imported row on arrival and quietly stop taking evidence.
     const floorRowId = superSetAsideFloor(db, cap);
     // "member" is what the analyst is told — a set-aside row the cap took is a set-aside row the
-    // cap took, whether or not it still had the tier. "aside" is only the ORDER, and is the one the
-    // headroom bounds. Summing the ordering flag would have reported an over-headroom loss as
-    // ordinary telemetry.
-    const doomed =
-      "SELECT e.row_id AS row_id, e.timestamp AS ts, e.timestamp_ms AS ms, " +
-      "(CASE WHEN EXISTS(SELECT 1 FROM super_set_aside s WHERE s.event_id=e.entity_id) THEN 1 ELSE 0 END) AS member, " +
-      "(CASE WHEN e.row_id>=? AND EXISTS(SELECT 1 FROM super_set_aside s WHERE s.event_id=e.entity_id) THEN 1 ELSE 0 END) AS aside " +
-      "FROM entities e WHERE e.kind='superTimeline' " +
-      "AND NOT EXISTS (SELECT 1 FROM super_protected p WHERE p.event_id=e.entity_id) " +
-      "ORDER BY aside ASC, e.row_id ASC LIMIT ?";
-    // Summarized with one aggregate over the same ordered subquery rather than by reading the ids
-    // back: a bulk import can evict hundreds of thousands of rows, and none of them is materialized.
+    // cap took, whether or not it still had the tier. The tier is only the ORDER, and is what the
+    // headroom bounds. Summing the order would have reported an over-headroom loss as ordinary telemetry.
+    //
+    // Chosen once, from index entries (#4333), and kept in a table of this connection: the summary and the
+    // delete then read the doomed rows only, never the whole store. The fence applies after the choice.
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS super_doomed(row_id INTEGER PRIMARY KEY, member INTEGER NOT NULL)");
+    db.exec("DELETE FROM temp.super_doomed");
+    db.prepare("INSERT INTO temp.super_doomed(row_id, member) " + SUPER_DOOMED).run(floorRowId, excess);
     const summary = db.prepare(
-      "SELECT count(*) AS n, coalesce(sum(member),0) AS asides, min(" + SPAN_END + ") AS t0, max(" + SPAN_END + ") AS t1 " +
-      "FROM (" + doomed + ") WHERE row_id>?"
-    ).get(floorRowId, excess, hold);
-    deleted = db.prepare("DELETE FROM entities WHERE row_id IN (SELECT row_id FROM (" + doomed + ") WHERE row_id>?)").run(floorRowId, excess, hold).changes;
-    db.prepare("DELETE FROM super_labels WHERE event_id NOT IN " +
-      "(SELECT entity_id FROM entities WHERE kind='superTimeline' AND entity_id IS NOT NULL)").run();
-    db.prepare("DELETE FROM super_set_aside WHERE event_id NOT IN " +
-      "(SELECT entity_id FROM entities WHERE kind='superTimeline' AND entity_id IS NOT NULL)").run();
+      "SELECT coalesce(sum(member),0) AS asides, min(" + SPAN_END + ") AS t0, max(" + SPAN_END + ") AS t1 " +
+      "FROM (SELECT d.member AS member, e.timestamp AS ts, e.timestamp_ms AS ms " +
+      "FROM temp.super_doomed d CROSS JOIN entities e ON e.row_id=d.row_id WHERE d.row_id>?)"
+    ).get(hold);
+    deleted = db.prepare("DELETE FROM entities WHERE row_id IN (SELECT row_id FROM temp.super_doomed WHERE row_id>?)").run(hold).changes;
+    for (const table of ["super_labels", "super_set_aside"]) {
+      db.prepare("DELETE FROM " + table + " WHERE NOT EXISTS " +
+        "(SELECT 1 FROM entities e WHERE e.kind='superTimeline' AND e.entity_id=" + table + ".event_id)").run();
+    }
     evicted = {
       count: deleted,
       setAside: Number(summary.asides || 0),
@@ -187,12 +184,8 @@ const SET_ASIDE_HEADROOM_SHARE = 0.1;
 function superSetAsideFloor(db, cap) {
   const keep = cap - Math.max(1, Math.ceil(cap * SET_ASIDE_HEADROOM_SHARE));
   if (keep <= 0) return Number.MAX_SAFE_INTEGER;
-  const row = db.prepare(
-    "SELECT e.row_id AS row_id FROM entities e WHERE e.kind='superTimeline' " +
-    "AND EXISTS(SELECT 1 FROM super_set_aside s WHERE s.event_id=e.entity_id) " +
-    "AND NOT EXISTS(SELECT 1 FROM super_protected p WHERE p.event_id=e.entity_id) " +
-    "ORDER BY e.row_id DESC LIMIT 1 OFFSET ?"
-  ).get(keep - 1);
+  if (!db.prepare("SELECT 1 AS x FROM super_set_aside LIMIT 1").get()) return 0; // the usual case: no walk
+  const row = db.prepare(SUPER_FLOOR).get(keep - 1);
   return row ? Number(row.row_id) : 0;
 }
 

@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **High events missing from the attack path** — container commands, snapshots, cloud storage reads and other techniques now have their stage (closes #4327)
 - **New disks and snapshots in Google Cloud** — no longer High as a transfer to another account; a copy from another project or a share with an outsider is (closes #4330)
+- **Slow imports at the super-timeline limit** — choosing the oldest rows to drop no longer reads the whole super-timeline, up to three times per import (closes #4333)
 - **Google Cloud log entries with no payload** — read by the Google Cloud importer as an Info row with their labels, not as generic SIEM events (closes #4328)
 - **Containers that allow privilege escalation** — that setting alone is no longer graded High as host access (closes #4314)
 - **Evidence rows in a full AI prompt** — a row that finds no free seat no longer stops the next evidence rows (closes #4313)
