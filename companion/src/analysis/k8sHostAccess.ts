@@ -23,7 +23,7 @@ function podSpecFacts(spec: unknown): string[] {
       const sc = isObject(c) ? getCI(c, "securityContext") : undefined;
       if (!isObject(sc)) continue;
       if (truthy(getCI(sc, "privileged"))) facts.push("privileged container");
-      if (truthy(getCI(sc, "allowPrivilegeEscalation"))) facts.push("privilege escalation allowed");
+      // allowPrivilegeEscalation is deliberately not a fact: it raises privilege over the parent process, not reach to the host.
       const caps = getPath(sc, "capabilities.add");
       for (const cap of Array.isArray(caps) ? caps : [])
         if (STRONG_CAPABILITY.test(str(cap))) facts.push(`capability ${str(cap).toUpperCase()}`);
