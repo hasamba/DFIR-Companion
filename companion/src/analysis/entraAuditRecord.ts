@@ -354,8 +354,9 @@ function servicePrincipalIds(actor: unknown, userId: string): { objectId: string
   const pairs = (Array.isArray(actor) ? actor : [])
     .map((e) => (isObject(e) ? str(getCI(e, "ID")) : "").trim().toLowerCase())
     .filter(Boolean);
-  const isOther = (id: string): boolean => id.includes("@") || (PREFIXED_ID.test(id) && !SP_ID.test(id));
-  if (pairs.some(isOther)) return null;
+  const isOther = (id: string): boolean =>
+    id === "user" || id.includes("@") || (PREFIXED_ID.test(id) && !SP_ID.test(id));
+  if ([...pairs, userId.toLowerCase()].some(isOther)) return null;
   const prefixed = (ids: string[]): string[] => ids.flatMap((id) => SP_ID.exec(id)?.[1] ?? []);
   const [objectId] = prefixed(pairs);
   const stated = new Set(prefixed([...pairs, userId.toLowerCase()]));

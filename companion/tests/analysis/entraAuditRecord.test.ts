@@ -365,5 +365,7 @@ describe("readEntraAuditRecord — the ids of a UAL application actor", () => {
   it("gives no app id when a user is in the list too", () => {
     expect(actor(["admin@example.invalid", APP, ...objectPairs]).appId).toBe("");
     expect(actor([APP, `User_${USER}`, USER, "User", ...objectPairs]).appId).toBe("");
+    expect(actor([APP, "User", ...objectPairs]).appId).toBe("");
+    expect(actor(["Sync", APP, ...objectPairs], { UserId: `User_${USER}` }).appId).toBe("");
   });
 });

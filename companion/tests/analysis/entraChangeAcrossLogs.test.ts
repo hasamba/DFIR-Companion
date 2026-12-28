@@ -364,6 +364,14 @@ describe("the privilege path of one application in two imports (#4180)", () => {
     expect(records).toEqual(documented.map((r) => r.Id));
   });
 
+  it("a change by a user is no step of an application the same actor list names (#4225)", () => {
+    const action = twinAction({ documentedActor: true }).unified;
+    const mixed = { ...action, Actor: [...(action.Actor as object[]), { ID: "User", Type: 2 }] };
+    const [row] = paths([...ualOf([twinCredential(), twinGrant()]), mixed]);
+    expect(row.severity).toBe("Low");
+    expect(row.description).not.toContain("acted:");
+  });
+
   it("two applications with one name stay two summaries, each with two sources", () => {
     const both = [...PATH, twinCredential({ app: "b", at: 20 }), twinGrant({ app: "b", at: 140 })];
     const out = correlateEvents([...paths(graphOf(both)), ...paths(ualOf(both))]);
