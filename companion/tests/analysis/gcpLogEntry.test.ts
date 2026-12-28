@@ -604,4 +604,22 @@ describe("the streamed import", () => {
     const rows = provider.map(records, { base: 0 }, provider.preliminary!({}).finish()).mapped;
     expect(rows).toHaveLength(3);
   });
+
+  it("keeps an entry with no payload (#4328)", async () => {
+    const empty = entry(
+      "events-syn",
+      "k8s_cluster",
+      { cluster_name: "cl-syn" },
+      { labels: { team: "blue" } },
+    );
+    const path = join(dir, "empty.json.gz");
+    await writeFile(path, gzipSync(lines([empty, sql("LOG: ready")])));
+    const stream = await openCloudRecordStream(path, {});
+    const records: Row[] = [];
+    for await (const r of stream.records) records.push(r);
+    const provider = streamProvider("cloud");
+    const rows = provider.map(records, { base: 0 }, provider.preliminary!({}).finish()).mapped;
+    expect(rows.map((r) => r.severity)).toEqual(["Info", "Info"]);
+    expect(rows[0].description).toContain("(empty entry) — labels: team=blue");
+  });
 });
