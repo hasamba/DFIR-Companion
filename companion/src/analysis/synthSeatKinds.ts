@@ -33,8 +33,10 @@ export const KIND_SEAT_SHARE = 0.2;
 export interface KindReader {
   /** The rule, or the severity, type, action, outcome and techniques. Groups rows. */
   kindOf: (e: ForensicEvent) => string;
-  /** What the row is evidence of. Empty: the row earns no seat. */
+  /** What the row is evidence of. Empty: the row earns no seat. Rows of one kind show the same. */
   unitsOf: (e: ForensicEvent) => readonly string[];
+  /** The row's cloud operation, outcome and sign-in pair keys. */
+  evidenceOf: (e: ForensicEvent) => readonly string[];
 }
 
 export interface KindSeats extends KindReader {
@@ -71,7 +73,14 @@ export function kindReader(): KindReader {
     if (!row) cache.set(e.id, (row = readRow(e)));
     return row;
   };
-  return { kindOf: (e) => read(e).kind, unitsOf: (e) => read(e).units };
+  // Asked of every row that may be tried, and again each time the prompt is cut to size.
+  const evidence = new Map<string, readonly string[]>();
+  const evidenceOf = (e: ForensicEvent): readonly string[] => {
+    let keys = evidence.get(e.id);
+    if (!keys) evidence.set(e.id, (keys = evidenceKeys(e)));
+    return keys;
+  };
+  return { kindOf: (e) => read(e).kind, unitsOf: (e) => read(e).units, evidenceOf };
 }
 
 const sevRank = (e: ForensicEvent): number => (SEVERITY_RANK as Record<string, number>)[e.severity] ?? 9;
@@ -86,37 +95,38 @@ const count = (tally: Tally, keys: Iterable<string>, step: 1 | -1): void => {
   for (const k of keys) tally.set(k, (tally.get(k) ?? 0) + step);
 };
 
-/** The missing rows that get a seat: one per kind, rarest kind first, while each adds a unit. */
-function picks(
+interface MissingKind {
+  best: ForensicEvent;
+  rows: ForensicEvent[];
+}
+
+/** The graded rows with a unit nothing shows, per kind: rarest kind first. */
+function missingKinds(
   events: readonly ForensicEvent[],
-  covered: Set<string>,
+  covered: ReadonlySet<string>,
   kinds: KindSeats,
-  limit: number,
-): ForensicEvent[] {
+): MissingKind[] {
   const size: Tally = new Map();
-  const best = new Map<string, ForensicEvent>();
+  const byKind = new Map<string, MissingKind>();
   for (const e of events) {
     if (!isGraded(e)) continue;
     const kind = kinds.kindOf(e);
     size.set(kind, (size.get(kind) ?? 0) + kinds.membersOf(e.id));
     // A completion's start row is sent in its place, so it is never seated itself.
     if (kinds.completions.has(e.id) || !kinds.unitsOf(e).some((u) => !covered.has(u))) continue;
-    const prev = best.get(kind);
-    if (!prev || byRepresentative(e, prev) < 0) best.set(kind, e);
+    const found = byKind.get(kind);
+    if (!found) byKind.set(kind, { best: e, rows: [e] });
+    else {
+      found.rows.push(e);
+      if (byRepresentative(e, found.best) < 0) found.best = e;
+    }
   }
-  const ordered = [...best].sort(
-    ([a, x], [b, y]) =>
-      (size.get(a) ?? 0) - (size.get(b) ?? 0) || byRepresentative(x, y) || a.localeCompare(b),
-  );
-  const out: ForensicEvent[] = [];
-  for (const [, e] of ordered) {
-    if (out.length >= limit) break;
-    const units = kinds.unitsOf(e);
-    if (!units.some((u) => !covered.has(u))) continue;
-    for (const u of units) covered.add(u);
-    out.push(e);
-  }
-  return out;
+  return [...byKind]
+    .sort(
+      ([a, x], [b, y]) =>
+        (size.get(a) ?? 0) - (size.get(b) ?? 0) || byRepresentative(x.best, y.best) || a.localeCompare(b),
+    )
+    .map(([, found]) => found);
 }
 
 /** Classes held for one thing each: never given up. */
@@ -136,7 +146,11 @@ function seatKeys(e: ForensicEvent, kinds: KindSeats, spread?: HourSpread): Seat
     return [`hour|${hour}`, `host|${hour}|${m.host}`];
   });
   const units = isGraded(e) ? kinds.unitsOf(e).map((u) => `unit|${u}`) : [];
-  return { kind: kinds.kindOf(e), guard: [...new Set([...units, ...hours])], evidence: evidenceKeys(e) };
+  return {
+    kind: kinds.kindOf(e),
+    guard: [...new Set([...units, ...hours])],
+    evidence: [...kinds.evidenceOf(e)],
+  };
 }
 
 /** Swaps rows with missing evidence units into the seats of the most seated kinds. Mutates `classOf`. */
@@ -159,8 +173,8 @@ export function seatKinds(
   const seated = events.filter((e) => classOf.has(e.id));
   const shown = [...events.filter((e) => seatedIds.has(e.id)), ...kinds.shown];
   const covered = new Set(shown.filter(isGraded).flatMap((e) => kinds.unitsOf(e)));
-  const incoming = picks(events, covered, kinds, Math.max(1, Math.floor(max * KIND_SEAT_SHARE)));
-  if (!incoming.length) return;
+  const missing = missingKinds(events, covered, kinds);
+  if (!missing.length) return;
 
   const perKind: Tally = new Map();
   const perKey: Tally = new Map();
@@ -193,8 +207,20 @@ export function seatKinds(
     e.severity === "Critical" || paired.has(e.id) || early.has(e.id) || HELD.has(classOf.get(e.id)!);
   const givers = seated.filter((e) => !stays(e)).sort((a, b) => rank(b, a) || b.id.localeCompare(a.id));
 
-  for (const e of incoming) {
-    const added = new Set(keysOf(e).evidence);
+  // Whether a row finds a seat depends only on which sole evidence it also shows.
+  const soleShown = (e: ForensicEvent): string[] =>
+    kinds
+      .evidenceOf(e)
+      .filter((k) => perEvidence.get(k) === 1 && !pinned.has(k))
+      .sort();
+  // Keys carry names from the evidence, so the memo key is encoded, never split back.
+  const askedBy = (e: ForensicEvent): string => JSON.stringify(soleShown(e));
+  const refused = new Set<string>(); // answers that found no seat since the last swap
+  const seat = (e: ForensicEvent): boolean => {
+    const sole = soleShown(e);
+    const asked = JSON.stringify(sole);
+    if (refused.has(asked)) return false;
+    const added = new Set(sole);
     let out: ForensicEvent | undefined;
     let most = 1; // a kind's last seated row stays
     for (const g of givers) {
@@ -206,10 +232,39 @@ export function seatKinds(
       out = g;
       most = rows;
     }
-    if (!out) return;
+    if (!out) {
+      refused.add(asked);
+      return false;
+    }
     classOf.delete(out.id);
     tally(out, -1);
     classOf.set(e.id, "kind");
     tally(e, 1);
+    refused.clear();
+    return true;
+  };
+  // The best row of a kind, else the best row for each other answer: linear in the kind's rows.
+  const seatOne = ({ best, rows }: MissingKind): boolean => {
+    if (seat(best)) return true;
+    if (rows.length === 1) return false;
+    const others = new Map<string, ForensicEvent>();
+    for (const e of rows) {
+      const asked = askedBy(e);
+      if (refused.has(asked)) continue;
+      const prev = others.get(asked);
+      if (!prev || byRepresentative(e, prev) < 0) others.set(asked, e);
+    }
+    return [...others.values()].sort(byRepresentative).some(seat);
+  };
+
+  // A unit is covered, and a seat counted against the share, only when a row is seated (#4321).
+  let left = Math.max(1, Math.floor(max * KIND_SEAT_SHARE));
+  for (const found of missing) {
+    if (left <= 0) break;
+    // Every row of a kind shows the same units.
+    const units = kinds.unitsOf(found.best);
+    if (!units.some((u) => !covered.has(u)) || !seatOne(found)) continue;
+    for (const u of units) covered.add(u);
+    left--;
   }
 }

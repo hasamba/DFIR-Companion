@@ -244,6 +244,9 @@ import adds only the records the case does not already have, and its import resu
   each with its own count and times. Above 10 addresses for one request, a single row says how many
   (`from 12 different addresses`) and covers the whole time span. A case imported before this release keeps its
   joined rows, and importing the file again into that case does not split them: use a new case.
+- **Impersonated Kubernetes calls name both accounts.** A `kubectl --as` call reads
+  `by <caller> ... impersonating <account> (groups ...)`, and each impersonated account has its own row. The grade
+  is that of the real caller. Rows imported before this change keep their old text: use a new case.
 - **A refused Kubernetes call is shown as an attempt.** When the API server answers 401 or 403, the row ends with
   `[DENIED: 403 Forbidden]` and is **Low**, whatever the call would have done. A refused attempt to grant
   `cluster-admin` is **Medium**, when the log records which role was asked for. A call that worked, or whose
@@ -259,8 +262,9 @@ import adds only the records the case does not already have, and its import resu
   namespace of its pod or mounts its `hostPath` volume. The row is about the container this call adds, not about
   earlier ones or the pod's other containers.
   Changes the cluster's own controllers and add-on manager make in a system namespace stay **Info**. This applies
-  to Kubernetes audit logs and to GKE calls in Google Cloud audit logs. Rows imported before this change keep
-  their old grade: import the file into a new case.
+  to Kubernetes audit logs and to GKE calls in Google Cloud audit logs. Such a row for a workload with host access
+  still names the object and says what gives the access, so two different workloads are two rows. Rows imported
+  before this change keep their old grade and text: import the file into a new case.
 - **Security Onion Sigma alerts are kept apart by machine.** Each alert shows the machine and the addresses of
   the event its rule matched, and alerts of one rule from different machines are separate rows. The row has the
   time of that event, not the time the alert was written, and shows its process, command, user, file, DNS name

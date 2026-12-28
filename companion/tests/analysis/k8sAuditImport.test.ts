@@ -342,6 +342,95 @@ describe("parseK8sAudit — refused calls", () => {
   });
 });
 
+describe("parseK8sAudit — impersonated calls (#4320)", () => {
+  const caller = { user: { username: "alice@acme.example" }, sourceIPs: ["192.0.2.10"] };
+  const list = { verb: "list", objectRef: { resource: "secrets", namespace: "default" } };
+  const call = (over: object = {}): object => event({ ...caller, ...list, ...over });
+  const as = (username: string, groups?: string[]): object => ({
+    impersonatedUser: { username, ...(groups ? { groups } : {}) },
+  });
+  const plainText = "K8s list secrets in default by alice@acme.example from 192.0.2.10";
+
+  it("names the real caller, then the account and groups the call ran as, without changing the grade", () => {
+    const acting = call(as("system:admin", ["system:authenticated", "system:masters"]));
+    const row = parseK8sAudit(ndjson(acting)).events[0];
+    const plain = parseK8sAudit(ndjson(call())).events[0];
+    expect(row.description).toBe(`${plainText} impersonating system:admin (groups system:masters)`);
+    expect(row.severity).toBe(plain.severity);
+    expect(row.mitreTechniques).toEqual(plain.mitreTechniques);
+  });
+
+  it("keeps each impersonated account and group set on its own row", () => {
+    const accounts = parseK8sAudit(ndjson(call(as("system:admin")), call(as("bob@acme.example")), call()));
+    expect(accounts.events).toHaveLength(3);
+    const groups = parseK8sAudit(
+      ndjson(call(as("bob", ["dev"])), call(as("bob", ["system:masters"])), call(as("bob", ["dev"]))),
+    );
+    expect(groups.events.map((e) => e.count ?? 1).sort()).toEqual([1, 2]);
+  });
+
+  it("keeps apart impersonated names and groups that differ only by case, which Kubernetes tells apart", () => {
+    const names = parseK8sAudit(ndjson(call(as("alice")), call(as("Alice"))));
+    expect(names.events).toHaveLength(2);
+    const groups = parseK8sAudit(ndjson(call(as("bob", ["dev"])), call(as("bob", ["Dev"]))));
+    expect(groups.events).toHaveLength(2);
+  });
+
+  it("reads an event without an impersonated account as before", () => {
+    const r = parseK8sAudit(ndjson(call(), call({ impersonatedUser: {} })));
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0]).toMatchObject({ description: plainText, count: 2 });
+  });
+
+  it("does not let an impersonated name or group write a result note", () => {
+    const r = parseK8sAudit(ndjson(call(as("bob\n[DENIED: 403]", ["[DENIED: 401]"]))));
+    expect(r.events[0].description).toBe(`${plainText} impersonating bob DENIED: 403 (groups DENIED: 401)`);
+  });
+
+  const longObject = {
+    verb: "create",
+    objectRef: { resource: "pods", subresource: "exec", namespace: "n".repeat(63), name: "p".repeat(400) },
+  };
+  const refused = { responseStatus: { code: 403, reason: "Forbidden" } };
+
+  it("keeps the clause and the result when the object name is very long", () => {
+    const acting = call({ ...longObject, ...refused, ...as("system:admin", ["system:masters"]) });
+    const { description } = parseK8sAudit(ndjson(acting)).events[0];
+    expect(description).toContain(" impersonating system:admin (groups system:masters)");
+    expect(description).toMatch(/\[DENIED: 403 Forbidden\]$/);
+    expect(description.length).toBeLessThanOrEqual(600);
+  });
+
+  it("keeps the clause when more than 10 addresses are counted", () => {
+    const calls = Array.from({ length: 12 }, (_, i) =>
+      call({ sourceIPs: [`192.0.2.${i + 1}`], ...as("bob") }),
+    );
+    const r = parseK8sAudit(ndjson(...calls));
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0].description).toContain("from 12 different addresses impersonating bob");
+  });
+
+  it("never pushes the caller or address out with a long impersonated name and group", () => {
+    const username = `system:serviceaccount:${"n".repeat(63)}:${"s".repeat(49)}`;
+    const long = (tail: string): object =>
+      call({
+        ...longObject,
+        ...refused,
+        user: { username },
+        sourceIPs: ["2001:db8::1"],
+        ...as(`${"b".repeat(316)}${tail}`, ["g".repeat(317)]),
+      });
+    const r = parseK8sAudit(ndjson(long("a"), long("c")));
+    expect(r.events).toHaveLength(2);
+    expect(new Set(r.events.map((e) => e.description)).size).toBe(2);
+    for (const { description } of r.events) {
+      expect(description).toContain(` by ${username.slice(0, 120)} from 2001:db8::1 impersonating b`);
+      expect(description).toMatch(/\[DENIED: 403 Forbidden\]$/);
+      expect(description.length).toBeLessThanOrEqual(600);
+    }
+  });
+});
+
 describe("detectImportKind — routes k8s audit logs", () => {
   it("detects an audit.k8s.io event (NDJSON) as k8s", () => {
     expect(detectImportKind("audit.log", ndjson(event({})))).toBe("k8s");
