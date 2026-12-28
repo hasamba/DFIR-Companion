@@ -483,6 +483,75 @@ describe("row limits", () => {
   });
 });
 
+describe("an entry with no payload (#4328)", () => {
+  const empty = (labels: Row = {}, over: Row = {}): Row =>
+    entry("events-syn", "k8s_cluster", { cluster_name: "cl-syn" }, { labels, ...over });
+  const without = (rec: Row, ...keys: string[]): Row =>
+    Object.fromEntries(Object.entries(rec).filter(([k]) => !keys.includes(k)));
+
+  it("is detected as a cloud file, alone, in a list and in lines", () => {
+    const rec = empty({ team: "blue" });
+    for (const text of [
+      JSON.stringify(rec),
+      JSON.stringify([rec]),
+      `${JSON.stringify(rec)}\n${JSON.stringify(empty())}`,
+    ])
+      expect(detectImportKind("x.json", text)).toBe("cloud");
+  });
+
+  it("gives an Info row that says so and shows the labels", () => {
+    const { events } = parseCloudActivity(JSON.stringify([empty({ team: "blue", tier: "web" })]));
+    expect(events).toHaveLength(1);
+    expect(events[0].severity).toBe("Info");
+    expect(events[0].description).toContain("Google Cloud log events-syn (k8s_cluster");
+    expect(events[0].description).toContain("(empty entry) — labels: team=blue, tier=web");
+    expect(parseCloudActivity(JSON.stringify([empty()])).events[0].description).toMatch(/\(empty entry\)$/);
+  });
+
+  it("keeps entries with different labels apart and folds true repeats", () => {
+    const rows = [empty({ team: "blue" }), empty({ team: "red" }), empty({ team: "red" })];
+    const { events } = parseCloudActivity(JSON.stringify(rows));
+    expect(events.map((e) => e.count ?? 1).sort()).toEqual([1, 2]);
+  });
+
+  it("needs a log name, a resource type, and a time or an id", () => {
+    const claimed = (rec: Row): boolean => detectImportKind("x.json", JSON.stringify([rec])) === "cloud";
+    expect(claimed(empty({}, { textPayload: null, jsonPayload: null }))).toBe(true);
+    expect(claimed(without(empty(), "timestamp"))).toBe(true);
+    expect(claimed(without(empty(), "insertId"))).toBe(true);
+    expect(
+      claimed(without(empty({}, { receiveTimestamp: "2026-01-02T03:00:00Z" }), "timestamp", "insertId")),
+    ).toBe(true);
+    expect(claimed(without(empty(), "timestamp", "insertId"))).toBe(false);
+    expect(claimed(without(empty(), "resource"))).toBe(false);
+    expect(claimed(empty({}, { logName: "app.log" }))).toBe(false);
+    // A payload we cannot read is not "no payload".
+    expect(claimed(empty({}, { jsonPayload: 7 }))).toBe(false);
+  });
+
+  it("is kept in a mixed file, also under an audit log name", () => {
+    const nameless = without(audit(), "protoPayload");
+    const { events } = parseCloudActivity(JSON.stringify([audit(), empty(), nameless, sql("LOG: ready")]));
+    expect(events.filter((e) => e.description.includes("(empty entry)"))).toHaveLength(2);
+    expect(events).toHaveLength(4);
+  });
+
+  it("leaves an entry with an empty message as it was", () => {
+    const { events } = parseCloudActivity(
+      JSON.stringify([container({ textPayload: "", labels: { team: "blue" } })]),
+    );
+    expect(events[0].description).toMatch(/\(empty entry\)$/);
+  });
+
+  it("has the identity of an ordinary Google entry", () => {
+    const rec = empty();
+    expect(cloudActivityRecordProvider(without(rec, "insertId"))).toBe("gcp");
+    const key = (r: Row): string => cloudRecordIdentity("gcp", r).key;
+    expect(key(rec)).toBe(key({ ...rec }));
+    expect(key(rec)).not.toBe(key({ ...rec, logName: "projects/proj-syn/logs/other-syn" }));
+  });
+});
+
 describe("record identity", () => {
   const id = (r: Row) => cloudRecordIdentity(cloudActivityRecordProvider(r), r);
   it("names the log of an ordinary entry, and leaves an audit record's as it was", () => {
@@ -534,5 +603,23 @@ describe("the streamed import", () => {
     const provider = streamProvider("cloud");
     const rows = provider.map(records, { base: 0 }, provider.preliminary!({}).finish()).mapped;
     expect(rows).toHaveLength(3);
+  });
+
+  it("keeps an entry with no payload (#4328)", async () => {
+    const empty = entry(
+      "events-syn",
+      "k8s_cluster",
+      { cluster_name: "cl-syn" },
+      { labels: { team: "blue" } },
+    );
+    const path = join(dir, "empty.json.gz");
+    await writeFile(path, gzipSync(lines([empty, sql("LOG: ready")])));
+    const stream = await openCloudRecordStream(path, {});
+    const records: Row[] = [];
+    for await (const r of stream.records) records.push(r);
+    const provider = streamProvider("cloud");
+    const rows = provider.map(records, { base: 0 }, provider.preliminary!({}).finish()).mapped;
+    expect(rows.map((r) => r.severity)).toEqual(["Info", "Info"]);
+    expect(rows[0].description).toContain("(empty entry) — labels: team=blue");
   });
 });

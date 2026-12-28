@@ -8,7 +8,13 @@ import type { Severity } from "./stateTypes.js";
 import { boundedAggKey, boundedTextTo, stripNoteBrackets } from "./aggKey.js";
 import { canonicalJson } from "./cloudRecordIdentity.js";
 import { aggregateEvents, maxEventsDefault, type AggregateOptions } from "./eventAggregate.js";
-import { gcpLogName, gcpResourceType, isGcpAuditRecord, isGcpLogEntry } from "./gcpLogShape.js";
+import {
+  gcpLogName,
+  gcpResourceType,
+  hasNoGcpPayload,
+  isGcpAuditRecord,
+  isGcpLogEntry,
+} from "./gcpLogShape.js";
 import { isGcpFlowLogEntry, mapGcpFlowEntry } from "./gcpFlowLogImport.js";
 import { withLoggedSecret } from "./loggedSecrets.js";
 import {
@@ -155,6 +161,14 @@ function payloadIocs(value: string, sink: Map<string, SiemIoc>): void {
 
 // ───────────────────────────── one entry ─────────────────────────────
 
+/** An entry with no payload says only what its labels say (#4328). */
+function emptyEntryWords(labels: unknown): string {
+  const found: [string, string][] = [];
+  if (isObject(labels)) flatten(labels, found);
+  const words = found.map(([k, v]) => `${k}=${v}`).join(", ");
+  return words ? `(empty entry) — labels: ${words}` : "(empty entry)";
+}
+
 export function mapGcpLogEntry(rec: Row, sink: Map<string, SiemIoc>): MappedEvent {
   const logged = loggedIn(rec);
   const http = asRow(getCI(rec, "httpRequest"));
@@ -165,8 +179,9 @@ export function mapGcpLogEntry(rec: Row, sink: Map<string, SiemIoc>): MappedEven
     getCI(http, "status"),
     ip,
   );
+  const labels = hasNoGcpPayload(rec) ? (getCI(rec, "labels") ?? null) : null;
   const fields = logged.fields.map(([k, v]) => `${k}=${v}`).join(", ");
-  const text = [request, logged.message, fields].filter(Boolean).join(" — ") || "(empty entry)";
+  const text = [request, logged.message, fields].filter(Boolean).join(" — ") || emptyEntryWords(labels);
 
   // Indicators from the values only: the log name, the resource and the field names are the platform's words.
   genericIocs(logged.fields, sink);
@@ -195,7 +210,7 @@ export function mapGcpLogEntry(rec: Row, sink: Map<string, SiemIoc>): MappedEven
     severity: "Info" satisfies Severity,
     mitre: [],
     aggKey: boundedAggKey(
-      `gcp-log|${gcpLogType(rec)}|${canonicalJson([gcpLogName(rec), getCI(rec, "resource") ?? null, host, platform, ...payload])}`,
+      `gcp-log|${gcpLogType(rec)}|${canonicalJson([gcpLogName(rec), getCI(rec, "resource") ?? null, host, platform, ...payload, ...(labels ? [labels] : [])])}`,
     ),
     sources: [GCP_LOG_SOURCE],
     ...(host ? { asset: host } : {}),

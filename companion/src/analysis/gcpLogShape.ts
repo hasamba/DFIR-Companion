@@ -13,13 +13,19 @@ const AUDIT_TYPE = /google\.cloud\.audit\.AuditLog$/;
 export const gcpLogName = (rec: Row): string => str(getCI(rec, "logName")).replace(/%2F/gi, "/").trim();
 export const gcpResourceType = (rec: Row): string => str(getPath(rec, "resource.type")).trim();
 
-/** The envelope of Cloud Logging: a log name, a monitored resource and something logged. */
+const PAYLOAD_KEYS = ["textPayload", "jsonPayload", "protoPayload", "httpRequest"];
+
+/** Google exports some entries with an envelope and nothing logged (#4328). A payload of an unknown kind is not that. */
+export const hasNoGcpPayload = (rec: Row): boolean => PAYLOAD_KEYS.every((k) => getCI(rec, k) == null);
+
+/** The envelope of Cloud Logging: a log name, a monitored resource and something logged, or a dated or numbered entry with nothing in it. */
 export function isGcpLogEntry(rec: Row): boolean {
+  if (!LOG_NAME.test(gcpLogName(rec)) || !gcpResourceType(rec)) return false;
+  if (hasNoGcpPayload(rec))
+    return ["timestamp", "receiveTimestamp", "insertId"].some((k) => !!str(getCI(rec, k)).trim());
   return (
-    LOG_NAME.test(gcpLogName(rec)) &&
-    !!gcpResourceType(rec) &&
-    (typeof getCI(rec, "textPayload") === "string" ||
-      ["jsonPayload", "protoPayload", "httpRequest"].some((k) => isObject(getCI(rec, k))))
+    typeof getCI(rec, "textPayload") === "string" ||
+    ["jsonPayload", "protoPayload", "httpRequest"].some((k) => isObject(getCI(rec, k)))
   );
 }
 
