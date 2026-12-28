@@ -129,6 +129,25 @@ export interface FunctionInfo {
   declaration: boolean;
 }
 
+type Binding = { name: string; line: number };
+const functionBindingsOfCache = new WeakMap<ts.SourceFile, readonly Binding[]>();
+const topLevelBindingsCache = new WeakMap<ts.SourceFile, readonly Binding[]>();
+
+/**
+ * The per-feature suites ask the same question of every page script once per feature, so an
+ * uncached walk made one test file cost minutes. A parsed AST never changes, so its answer is
+ * reused; callers get fresh copies and cannot alter the cached ones.
+ */
+function memoByAst(
+  cache: WeakMap<ts.SourceFile, readonly Binding[]>,
+  script: DashboardScript,
+  compute: (script: DashboardScript) => Binding[],
+): Binding[] {
+  const known = cache.get(script.ast) ?? compute(script);
+  cache.set(script.ast, known);
+  return known.map((b) => ({ ...b }));
+}
+
 const isFunctionLike = (n: ts.Node): boolean =>
   ts.isFunctionDeclaration(n) ||
   ts.isFunctionExpression(n) ||
@@ -194,6 +213,10 @@ export function functionsOf(script: DashboardScript): FunctionInfo[] {
  * and object methods.
  */
 export function functionBindingsOf(script: DashboardScript): Array<{ name: string; line: number }> {
+  return memoByAst(functionBindingsOfCache, script, computeFunctionBindingsOf);
+}
+
+function computeFunctionBindingsOf(script: DashboardScript): Array<{ name: string; line: number }> {
   const out: Array<{ name: string; line: number }> = [];
   const at = (n: ts.Node): number =>
     script.ast.getLineAndCharacterOfPosition(n.getStart(script.ast)).line + 1;
@@ -421,6 +444,10 @@ export function implicitGlobals(script: DashboardScript): Array<{ name: string; 
 }
 
 export function topLevelBindings(script: DashboardScript): Array<{ name: string; line: number }> {
+  return memoByAst(topLevelBindingsCache, script, computeTopLevelBindings);
+}
+
+function computeTopLevelBindings(script: DashboardScript): Array<{ name: string; line: number }> {
   const out: Array<{ name: string; line: number }> = [];
   const at = (n: ts.Node): number =>
     script.ast.getLineAndCharacterOfPosition(n.getStart(script.ast)).line + 1;
