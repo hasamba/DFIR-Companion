@@ -372,7 +372,8 @@ describe("readEntraAuditRecord — the ids of a UAL application actor", () => {
         upn: "",
         objectIds: [SP],
       });
-    expect(actor([OTHER, ...objectPairs])).toMatchObject({ id: SP, appId: "" });
+    for (const name of [OTHER, "User", `User_${USER}`, `ServicePrincipal_${GRAPH_SP}`])
+      expect(actor([name, ...objectPairs])).toMatchObject({ id: SP, appId: "", name, objectIds: [SP] });
     expect(actor(["", APP, ...objectPairs])).toMatchObject({ id: SP, appId: APP });
     expect(actor([...objectPairs, OTHER])).toMatchObject({ id: SP, appId: "" });
     expect(actor([APP, OTHER, APP, ...objectPairs]).appId).toBe("");

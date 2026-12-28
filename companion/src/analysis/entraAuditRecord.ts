@@ -348,7 +348,7 @@ interface ServicePrincipalActor {
   objectId: string;
   /** "" when the list does not state one in its documented place. */
   appId: string;
-  /** The application's name, when the list has the documented order; undefined otherwise. */
+  /** The application's name, when its place in the list is known. */
   name?: string;
 }
 /**
@@ -364,9 +364,13 @@ function servicePrincipalActor(actor: unknown, userId: string): ServicePrincipal
   );
   const ids = listed.map((id) => id.toLowerCase());
   const user = userId.toLowerCase();
-  const documented = isGuid(ids[1] ?? "") && ids[1] !== EMPTY_GUID && SP_ID.test(ids[2] ?? "");
-  // The first entry is only a name when the record itself says that this service principal acted.
-  const named = documented && user === ids[2];
+  // The record's own UserId names the service principal that acted: what stands before it is the name, then the
+  // app id when one is stated, whatever they look like.
+  const confirmed = SP_ID.test(user) && ids.includes(user);
+  const named = confirmed && (ids[1] === user || ids[2] === user);
+  const third = ids[2] ?? "";
+  const documented =
+    isGuid(ids[1] ?? "") && ids[1] !== EMPTY_GUID && (confirmed ? third === user : SP_ID.test(third));
   const isOther = (id: string): boolean =>
     id === "user" || id.includes("@") || (PREFIXED_ID.test(id) && !SP_ID.test(id));
   const read = [...(named ? ids.slice(1) : ids), user];
@@ -375,9 +379,8 @@ function servicePrincipalActor(actor: unknown, userId: string): ServicePrincipal
   const [objectId] = objectIds;
   if (objectIds.size !== 1 || !isGuid(objectId) || objectId === EMPTY_GUID) return null;
   if (!ids.includes(`serviceprincipal_${objectId}`)) return null;
-  return documented && ids[1] !== objectId
-    ? { objectId, appId: ids[1], name: listed[0] }
-    : { objectId, appId: "" };
+  const appId = documented && ids[1] !== objectId ? ids[1] : "";
+  return { objectId, appId, ...(named || appId ? { name: listed[0] } : {}) };
 }
 
 // UserType, as Microsoft documents it: 5 Application, 6 ServicePrincipal; 0 Regular, 2 Admin, 3
@@ -391,9 +394,10 @@ function readUal(rec: Row): EntraAuditRecord {
   const actor = actors[0];
   const userType = Number(str(getCI(rec, "UserType")));
   const userId = str(getCI(rec, "UserId")).trim();
-  const actorIsApp =
+  const typedApp =
     APP_USER_TYPES.has(userType) || actors.some((a) => /^(serviceprincipal|application)$/i.test(a.type));
-  const own = actorIsApp ? servicePrincipalActor(getCI(rec, "Actor"), userId) : null;
+  const own = typedApp || SP_ID.test(userId) ? servicePrincipalActor(getCI(rec, "Actor"), userId) : null;
+  const actorIsApp = typedApp || own !== null;
   const upn = userId.includes("@") ? userId : own ? "" : (actor?.upn ?? "");
   const statedAppId = actorIsApp && isGuid(userId) ? userId.toLowerCase() : "";
   const initiator: EntraInitiator = {
