@@ -9,6 +9,7 @@ import { shodanServiceFields } from "../../../src/enrichment/athar/shodanFields.
 import { fingerprintShodanServices, fingerprintVerdict } from "../../../src/enrichment/athar/fingerprint.js";
 import { SHODAN_SUPPLIED } from "../../../src/enrichment/athar/fields.js";
 import type { AtharRule, AtharRuleSet } from "../../../src/enrichment/athar/types.js";
+import { attributesOf, buildCert, sha256Of } from "./buildCert.js";
 import { caseToBanner } from "./bundleFixtures.js";
 import { CA_ISSUED_PEM, SELF_SIGNED_PEM } from "./certFixtures.js";
 
@@ -215,5 +216,22 @@ describe("every bundled Athar rule's own tests, fed as Shodan records (#3168, AC
     expect(found.map((f) => [f.category, f.confidence])).toEqual([["c2", "medium"]]);
     expect(fingerprintVerdict(found)).toBe("unknown"); // upstream lowered it from high to medium
     expect(profile(CA_ISSUED_PEM)).toEqual([]);
+  });
+
+  it("names a C2 server whose rule reads the full certificate name, and calls it suspicious", () => {
+    const pem = buildCert({ subject: attributesOf("OU=Tuoni,O=ShellDot,L=Tallinn,C=Estonia") });
+    const fps = fingerprintShodanServices(set, [
+      {
+        port: 443,
+        transport: "tcp",
+        timestamp: "2026-12-26T08:00:00.000000",
+        ssl: {
+          cert: { subject: { OU: "Tuoni", O: "ShellDot" }, fingerprint: { sha256: sha256Of(pem) } },
+          chain: [pem],
+        },
+      },
+    ]);
+    expect(fps.map((f) => f.family)).toContain("tuoni");
+    expect(fingerprintVerdict(fps)).toBe("suspicious");
   });
 });

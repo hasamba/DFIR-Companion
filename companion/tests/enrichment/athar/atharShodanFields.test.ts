@@ -133,6 +133,17 @@ describe("tls.cert.self_signed from the leaf certificate (#4336)", () => {
       expect(resolveField(shodanServiceFields({ ssl }), NAME)).toEqual({ kind: "unknown" });
   });
 
+  it("reads the full subject and issuer names from the leaf, else leaves them unknown", () => {
+    const f = withLeaf(certs.CA_ISSUED_PEM);
+    expect(f.values.get("tls.cert.subject.dn")).toEqual([
+      "CN=jquery.com,OU=Certificate Authority,O=jQuery,C=US",
+    ]);
+    expect(f.values.get("tls.cert.issuer.dn")).toEqual(["CN=Demo CA"]);
+    const none = shodanServiceFields({ ssl: { cert: { fingerprint: { sha256: "00" } } } });
+    for (const k of ["tls.cert.subject.dn", "tls.cert.issuer.dn"])
+      expect(resolveField(none, k)).toEqual({ kind: "unknown" });
+  });
+
   it("a leaf without a SAN has no SAN, and is still checked", () => {
     const f = withLeaf(certs.SELF_SIGNED_PEM);
     expect(resolveField(f, "tls.cert.san")).toEqual({ kind: "absent" });

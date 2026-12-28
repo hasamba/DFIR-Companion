@@ -4,6 +4,7 @@
 
 import type { ShodanBanner } from "../../../src/enrichment/athar/shodanFields.js";
 import { SHODAN_SUPPLIED } from "../../../src/enrichment/athar/fields.js";
+import { attributesOf, buildCert, sha256Of, type Attribute } from "./buildCert.js";
 
 export type Taxonomy = Map<string, string[]>;
 export type CaseOutcome = { banner: ShodanBanner } | { skip: string };
@@ -66,6 +67,29 @@ function single(t: Taxonomy, k: string): string | undefined {
   return t.get(k)?.[0];
 }
 
+/** The subject or issuer a case states: its full name, else the name built from its O and CN. */
+function statedName(t: Taxonomy, who: "subject" | "issuer"): Attribute[] {
+  const dn = single(t, `tls.cert.${who}.dn`);
+  if (dn) return attributesOf(dn);
+  return (["O", "CN"] as const).flatMap((k): Attribute[] => {
+    const v = single(t, `tls.cert.${who}.${k.toLowerCase()}`);
+    return v ? [[k, v]] : [];
+  });
+}
+
+const NEEDS_CERTIFICATE = ["tls.cert.subject.dn", "tls.cert.issuer.dn", "tls.cert.self_signed"];
+
+/**
+ * A real certificate for a case that states a full name or the self-signed flag. A case that leaves
+ * the flag out gets one signed by another key.
+ */
+function certificateOf(t: Taxonomy): string | undefined {
+  if (!NEEDS_CERTIFICATE.some((k) => t.has(k))) return undefined;
+  const selfSigned = single(t, "tls.cert.self_signed") === "true";
+  const subject = statedName(t, "subject");
+  return buildCert({ subject, issuer: selfSigned ? subject : statedName(t, "issuer"), selfSigned });
+}
+
 /** Build the Shodan banner for one test case, or say why it cannot be expressed. */
 export function caseToBanner(c: Record<string, unknown>): CaseOutcome {
   if (c.probes) return { skip: "custom probe" };
@@ -82,7 +106,6 @@ export function caseToBanner(c: Record<string, unknown>): CaseOutcome {
   }
   for (const k of t.keys()) {
     if (k === "tls.cert.san") return { skip: "a SAN needs a real certificate" };
-    if (k === "tls.cert.self_signed") return { skip: "self-signed needs a real certificate" };
     if (k.startsWith("http.headers.") || k === "service.protocol" || k === "http.headers_raw") continue;
     if (!SHODAN_SUPPLIED.has(k)) return { skip: `field ${k} is not in Shodan's record` };
   }
@@ -110,12 +133,18 @@ export function caseToBanner(c: Record<string, unknown>): CaseOutcome {
   }
   const tlsKeys = [...t.keys()].filter((k) => k.startsWith("tls."));
   if (tlsKeys.length) {
+    const pem = certificateOf(t);
+    if (pem && t.has("tls.cert.sha256")) return { skip: "a stated fingerprint and a built certificate" };
     b.ssl = {
       cert: {
         subject: { CN: single(t, "tls.cert.subject.cn"), O: single(t, "tls.cert.subject.o") },
         issuer: { CN: single(t, "tls.cert.issuer.cn"), O: single(t, "tls.cert.issuer.o") },
-        fingerprint: { sha256: single(t, "tls.cert.sha256"), sha1: single(t, "tls.cert.sha1") },
+        fingerprint: {
+          sha256: pem ? sha256Of(pem) : single(t, "tls.cert.sha256"),
+          sha1: single(t, "tls.cert.sha1"),
+        },
       },
+      ...(pem ? { chain: [pem] } : {}),
       jarm: single(t, "tls.jarm"),
       ja3s: single(t, "tls.ja3s"),
     };
