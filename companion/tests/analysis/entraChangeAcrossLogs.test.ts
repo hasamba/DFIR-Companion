@@ -364,6 +364,17 @@ describe("the privilege path of one application in two imports (#4180)", () => {
     expect(records).toEqual(documented.map((r) => r.Id));
   });
 
+  it("joins whatever the application is called (#4325)", () => {
+    const action = twinAction({ documentedActor: true }).unified;
+    const [, ...ids] = action.Actor as object[];
+    for (const name of ["User", "a@example.invalid", "5e0a6f4d-4444-4ddd-beee-0000000000ff"]) {
+      const named = { ...action, Actor: [{ ID: name, Type: 1 }, ...ids] };
+      const [row] = paths([...ualOf([twinCredential(), twinGrant()]), named]);
+      expect(row.severity).toBe("Medium");
+      expect(row.description).toContain("acted: Add member to role");
+    }
+  });
+
   it("a change by a user is no step of an application the same actor list names (#4225)", () => {
     const action = twinAction({ documentedActor: true }).unified;
     const mixed = { ...action, Actor: [...(action.Actor as object[]), { ID: "User", Type: 2 }] };
