@@ -100,6 +100,8 @@ describe("the connect fan-out loads jobs before the panels #1447 parks (#1453)",
       new URL("../../../public/js/dashboard-case-connect.js", import.meta.url),
       "utf8",
     );
-    expect(src).toMatch(/msg\.type === "job_changed"\)\s*scheduleJobUiRefresh\(caseId, msg\.jobs\)/);
+    expect(src).toMatch(
+      /msg\.type === "job_changed"\)\s*scheduleJobUiRefresh\(caseId, msg\.jobs, msg\.snapshotAt\)/,
+    );
   });
 });

@@ -88,7 +88,11 @@ describe("case-open reads under the four-lane cap (#3620)", () => {
 
   it("the background-jobs refresh reads the cockpit through the cap, and a dropped run never holds it", () => {
     const j = src("dashboard-jobs.js");
-    expect(j).toMatch(/await Promise\.all\(\[jobsRead, pooledCockpit\(cid\)\]\)/);
+    expect(j).toMatch(/await Promise\.all\(\[jobsRead, refreshCockpit\(cid, since\)\]\)/);
+    // Both ways to read it, for a change and for the list sent on connect, use the pooled read.
+    expect(j).toMatch(
+      /return pooledCockpit\(cid\);\s*cockpitReadSince\(cid, since, \(\) => pooledCockpit\(cid\)\);/,
+    );
     expect(j).toMatch(/runPanelReload\("jobCockpit", cid, \(\) => \{\s*out = loadCockpit\(cid\);/);
     // A run the reloader drops never starts its loader: nothing to wait for.
     expect(j).toMatch(/return out \|\| Promise\.resolve\(\);/);

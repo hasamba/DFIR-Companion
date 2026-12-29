@@ -127,9 +127,15 @@
   // applied and drawn synchronously — the chip must not wait on an HTTP lane — and the provenance
   // hand-off (#1447) runs at once so a finished import releases the parked reloads without a
   // round trip. The timed refresh still follows for the cockpit (and, without a list, the read).
-  function scheduleJobUiRefresh(caseId, jobs) {
+  // `snapshotAt` marks the list the server sends when the socket connects. It reports no change, so
+  // the refresh reads the cockpit only when the one on screen was read before it (cockpitReadSince).
+  // Any real push in the same wait makes it a plain refresh again.
+  let _jobUiRefreshSince = null;
+  function scheduleJobUiRefresh(caseId, jobs, snapshotAt) {
     const cid = caseId || jobsCaseId();
     if (!cid) return;
+    const waiting = _jobUiRefreshQueued && _jobUiRefreshCaseId === cid;
+    _jobUiRefreshSince = snapshotAt && (!waiting || _jobUiRefreshSince) ? snapshotAt : null;
     if (Array.isArray(jobs)) applyJobsPush(cid, jobs);
     _jobUiRefreshCaseId = cid;
     _jobUiRefreshQueued = true;
@@ -166,8 +172,15 @@
     });
     return out || Promise.resolve();
   }
+  function refreshCockpit(cid, since) {
+    if (!since || typeof cockpitReadSince !== "function") return pooledCockpit(cid);
+    cockpitReadSince(cid, since, () => pooledCockpit(cid));
+    return Promise.resolve();
+  }
   async function runJobUiRefresh() {
     _jobUiRefreshTimer = null;
+    const since = _jobUiRefreshSince;
+    _jobUiRefreshSince = null;
     const cid = _jobUiRefreshCaseId;
     if (!cid || cid !== jobsCaseId()) {
       _jobUiRefreshQueued = false;
@@ -178,7 +191,7 @@
     const gen = _jobUiRefreshGen;
     try {
       const jobsRead = _jobsPushCaseId === cid ? Promise.resolve() : loadJobs();
-      await Promise.all([jobsRead, pooledCockpit(cid)]);
+      await Promise.all([jobsRead, refreshCockpit(cid, since)]);
       if (gen !== _jobUiRefreshGen) return; // released by an abandonment; a newer refresh owns this
       // #1447: the IOC-provenance panels park their reloads while an import runs; now that the
       // cache knows the current job set, let them fire if the import is gone.
