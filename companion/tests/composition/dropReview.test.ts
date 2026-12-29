@@ -484,6 +484,18 @@ describe("what a sample reads", () => {
     expect(await sample(relpath)).toMatchObject({ type: "mixed", from: "", to: "" });
   });
 
+  it("the same when drop/ itself is reached through a link", async () => {
+    const linked = join(root, "linked-drop");
+    await symlink(dir, linked, "junction");
+    await put(join("day1", "out.json"), AUDIT);
+    expect(await sample(join("day1", "out.json"), linked)).toMatchObject({ type: "cloud-audit" });
+    const outside = join(root, "outside");
+    await mkdir(outside);
+    await writeFile(join(outside, "out.json"), AUDIT);
+    await symlink(outside, join(dir, "sub"), "junction");
+    expect(await sample(join("sub", "out.json"), linked)).toMatchObject({ type: "mixed" });
+  });
+
   it("nothing at all for a type that the name alone decides", async () => {
     const got = await sample(join("sub", "net.pcap"), join(root, "no-such-folder"));
     expect(got.type).toBe("pcap");
