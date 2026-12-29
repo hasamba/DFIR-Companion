@@ -308,7 +308,9 @@ describe("a large drop", () => {
 // #4358: the stored row stays; only what the banner reads changes.
 describe("a waiting raw file that the review takes back", () => {
   const status = () => new DropStatusStore(store).load("c1");
-  const names = (s: { pendingRawInputs: { relpath: string }[] }) => s.pendingRawInputs.map((p) => p.relpath);
+  // Sorted: a sweep runs files side by side and lists each as it finishes, so the order is not fixed (#4370).
+  const names = (s: { pendingRawInputs: { relpath: string }[] }) =>
+    s.pendingRawInputs.map((p) => p.relpath).sort();
   const shown = async () =>
     names(await withoutHeldRows(store, "c1", await status(), (rel) => stat(join(dir, rel))));
   it("is not offered while held, and is listed again when let in, also after a restart", async () => {
