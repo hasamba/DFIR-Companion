@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Switch for the backup before synthesis** — turn it off in Settings → Diagnostics to start a synthesis sooner on a large case
 - **Certificate name rules for Shodan data** — server fingerprints that need the full certificate name, such as Tuoni, Pantegana and DcRat, now match (part of #4336)
 - **Newer attacker-server and AI-tool rules** — 71 more server fingerprints for Shodan data, and the AI Agent Forensics scan covers Amazon Q, Trae and Zed's saved conversations (closes #4336)
 - **Review of a large drop** — a drop over 2 GB is first listed by log type with advice, and you choose what to import now and what waits (closes #4334)

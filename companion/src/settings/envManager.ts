@@ -116,6 +116,9 @@ export const RELOADABLE_ENV_PREFIXES = new Set([
   "DFIR_SIGMA_",
   // Watson (U2): the browser reloads DFIR_AI_WATSON_* as its own group so it can be reported live.
   "DFIR_AI_WATSON_",
+  // Exact key: the synthesis route reads it from process.env on every run, so a save is live once
+  // reloaded. Its DFIR_STATE_BACKUP_ siblings are captured at startup and stay off.
+  "DFIR_STATE_BACKUP_BEFORE_SYNTH",
 ]);
 
 /**
@@ -153,6 +156,9 @@ export const LIVE_FROM_ENV_PREFIXES = new Set([
   // Watson (U2): buildWatsonProvider, the limits, the prompt file, the graph cap and the reaction
   // delay are all read from process.env per message. Exact match: DFIR_AI_ itself stays NOT live.
   "DFIR_AI_WATSON_",
+  // Exact key: the synthesis route reads it from process.env on every run, so a save is live once
+  // reloaded. Its DFIR_STATE_BACKUP_ siblings are captured at startup and stay off.
+  "DFIR_STATE_BACKUP_BEFORE_SYNTH",
 ]);
 
 // Only keys starting with one of these prefixes may be written via POST /settings/env. The

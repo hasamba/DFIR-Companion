@@ -35,7 +35,11 @@ import { CaseFrozenWhileWaitingError, runUnfrozenExclusive } from "./importCaseG
 import { renderStandalonePresentationChecked } from "../reports/presentationExport.js";
 import { logEvidenceSafety } from "./evidenceSafetyLog.js";
 import { flagHuntArtifacts } from "./huntArtifactFlags.js";
-import { PRE_SYNTH_BACKUP_DETAIL, preSynthesisBackup } from "./preSynthesisBackup.js";
+import {
+  PRE_SYNTH_BACKUP_DETAIL,
+  preSynthesisBackup,
+  preSynthesisBackupEnabled,
+} from "./preSynthesisBackup.js";
 
 /** #3961: the Generate reply and activity line when the model returned no narrative text. */
 const NARRATIVE_NOTHING_GENERATED = "the model returned no narrative — the saved narrative is unchanged";
@@ -173,10 +177,12 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
     const thinkingTokens =
       Number.isFinite(reqThinking) && reqThinking > 0 ? Math.floor(reqThinking) : undefined;
     const synthDetail = deepReasoning ? "synthesizing (deep reasoning)" : "synthesizing conclusions";
+    // Decided once per run, so the status line and the backup itself cannot disagree.
+    const backsUp = Boolean(options.backupManager) && preSynthesisBackupEnabled();
     options.onAiStatus?.(caseId, {
       status: "analyzing",
-      ...(options.backupManager ? { phase: "backing-up" as const, detail: PRE_SYNTH_BACKUP_DETAIL } : {}),
-      ...(options.backupManager ? {} : { phase: "synthesizing" as const, detail: synthDetail }),
+      ...(backsUp ? { phase: "backing-up" as const, detail: PRE_SYNTH_BACKUP_DETAIL } : {}),
+      ...(backsUp ? {} : { phase: "synthesizing" as const, detail: synthDetail }),
       at: new Date().toISOString(),
     });
     // #225: track this manual synthesis as a cancellable job so the analyst can abort a long run.
@@ -198,8 +204,8 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       await options.pipeline.runPreflight(caseId, job?.signal);
       // Pre-synthesis backup (#180): snapshot state before overwriting conclusions. Best-effort, but
       // never silent (#3696): a run without a rollback point is told to the analyst.
-      const backupWarning = await preSynthesisBackup(ctx, caseId);
-      if (options.backupManager) {
+      const backupWarning = backsUp ? await preSynthesisBackup(ctx, caseId) : undefined;
+      if (backsUp) {
         options.onAiStatus?.(caseId, {
           status: "analyzing",
           phase: "synthesizing",
