@@ -376,6 +376,15 @@ describe("Settings reload ⇄ RELOADABLE_ENV_PREFIXES", () => {
     expect(LIVE_FROM_ENV_PREFIXES.has(key)).toBe(true);
     expect(await browserPrefixes()).toContain(key);
   });
+
+  it("keeps the pre-synthesis backup switch on both halves, and live, without its siblings", async () => {
+    const key = "DFIR_STATE_BACKUP_BEFORE_SYNTH";
+    expect(RELOADABLE_ENV_PREFIXES.has(key)).toBe(true);
+    expect(LIVE_FROM_ENV_PREFIXES.has(key)).toBe(true);
+    expect(await browserPrefixes()).toContain(key);
+    // The retention counts are captured at startup, so the family must not be reported as live.
+    expect(LIVE_FROM_ENV_PREFIXES.has("DFIR_STATE_BACKUP_")).toBe(false);
+  });
 });
 
 /**
@@ -402,6 +411,7 @@ describe("Settings on/off switches (#2465)", () => {
     const html = await dashboardHtml();
     const keys = [
       "DFIR_AI_AUTO_SYNTHESIZE",
+      "DFIR_STATE_BACKUP_BEFORE_SYNTH",
       "TAGGER_AUTO",
       "DFIR_TLS_ALLOW_INSECURE_EXTERNAL",
       "DFIR_KEV_ALLOW_INTERNAL_URL",

@@ -11,6 +11,15 @@ import type { RouteContext } from "./context.js";
 /** The AI status detail while the backup runs. */
 export const PRE_SYNTH_BACKUP_DETAIL = "backing up the case before synthesis";
 
+/**
+ * DFIR_STATE_BACKUP_BEFORE_SYNTH: on unless explicitly turned off, so a typo never costs the rollback
+ * point. Read from process.env on each run, so a Settings save is live (LIVE_FROM_ENV_PREFIXES).
+ */
+export function preSynthesisBackupEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = (env.DFIR_STATE_BACKUP_BEFORE_SYNTH ?? "").trim().toLowerCase();
+  return !["off", "0", "false", "no"].includes(value);
+}
+
 /** Runs the backup; returns why it was not made, or undefined when it was (or no manager is wired). */
 export async function preSynthesisBackup(ctx: RouteContext, caseId: string): Promise<string | undefined> {
   const { options } = ctx;

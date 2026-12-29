@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import { createApp, buildRuntimePipeline, type AiStatusEvent } from "../../src/s
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
 import type { AIProvider, AnalyzeResult } from "../../src/providers/provider.js";
 import { enableCaseAi } from "../helpers/enableCaseAi.js";
+import { preSynthesisBackupEnabled } from "../../src/routes/preSynthesisBackup.js";
 
 // #3696 — a pre-synthesis backup that could not be made was swallowed by `.catch(() => {})`: the
 // synthesis ran with no rollback point and the analyst was never told. The status also read
@@ -76,7 +77,7 @@ async function makeApp(freeBytes: number) {
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: "mock" });
   await enableCaseAi(store, "c1");
   await stateStore.save({ ...emptyState("c1"), forensicTimeline: [ev] });
-  return { app, statuses };
+  return { app, statuses, backupManager };
 }
 
 describe("pre-synthesis backup outcome is visible (#3696)", () => {
@@ -109,5 +110,43 @@ describe("pre-synthesis backup outcome is visible (#3696)", () => {
       "backing up the case before synthesis",
     );
     expect(statuses.find((s) => s.phase === "synthesizing")?.detail).toBe("synthesizing conclusions");
+  });
+});
+
+describe("pre-synthesis backup switch", () => {
+  const KEY = "DFIR_STATE_BACKUP_BEFORE_SYNTH";
+  const PLENTY = 100 * 1024 ** 3;
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("is on unless it is explicitly turned off", () => {
+    for (const value of [undefined, "", "on", "1", "true", "typo"])
+      expect(preSynthesisBackupEnabled({ [KEY]: value })).toBe(true);
+    for (const value of ["off", " OFF ", "0", "false", "no"])
+      expect(preSynthesisBackupEnabled({ [KEY]: value })).toBe(false);
+  });
+
+  it("off: synthesis runs with no backup, no backup status and no warning", async () => {
+    const { app, statuses, backupManager } = await makeApp(PLENTY);
+    vi.stubEnv(KEY, "off");
+    const res = await request(app).post("/cases/c1/synthesize").send({});
+    expect(res.status).toBe(200);
+    expect(res.body.backupWarning).toBeUndefined();
+    expect(await backupManager.listBackups("c1")).toEqual([]);
+    const phases = statuses.filter((s) => s.status === "analyzing").map((s) => s.phase);
+    expect(phases[0]).toBe("synthesizing");
+    expect(phases).not.toContain("backing-up");
+    await awaitActivityEntry(app, "c1", "synthesis");
+    const log = await request(app).get("/cases/c1/activity-log");
+    expect((log.body as { action: string }[]).map((e) => e.action)).not.toContain("synthesis-backup-skipped");
+  });
+
+  it("is read on each run, so turning it back on needs no restart", async () => {
+    const { app, backupManager } = await makeApp(PLENTY);
+    vi.stubEnv(KEY, "off");
+    await request(app).post("/cases/c1/synthesize").send({});
+    vi.stubEnv(KEY, "on");
+    const res = await request(app).post("/cases/c1/synthesize").send({});
+    expect(res.status).toBe(200);
+    expect((await backupManager.listBackups("c1")).map((b) => b.trigger)).toEqual(["pre-synthesis"]);
   });
 });

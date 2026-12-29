@@ -483,6 +483,9 @@
     // Watson (U2): rebuilt from process.env on every message, so its own group is live. The longest
     // match keeps DFIR_AI_WATSON_* out of DFIR_AI_, which still needs a restart. Same contract.
     "DFIR_AI_WATSON_",
+    // Exact key: the synthesis route reads it on every run. The other DFIR_STATE_BACKUP_* settings
+    // are captured at startup and still need a restart. Same contract.
+    "DFIR_STATE_BACKUP_BEFORE_SYNTH",
   ];
 
   // Apply the groups a just-saved set of .env keys belongs to, without a restart (#178).
