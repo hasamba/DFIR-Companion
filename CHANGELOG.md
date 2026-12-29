@@ -155,6 +155,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Here-document passwords in collected shell history** — `chpasswd` passwords in Velociraptor and osquery shell history are hidden from the AI in new imports (closes #4290)
 - **Lone private key lines masked** — a line of a private key that is promoted alone from the super-timeline no longer reaches the AI (closes #4291)
 - **One request in the gateway and IIS logs** — file-transfer rows of both logs become one row when IIS logs the gateway's request ID (closes #4172)
+- **Last line of a promoted private key** — it is hidden from the AI also when it looks like words or its line breaks are written out as `\n` or `#012` (closes #4368)
+- **Steadier tests** — two tests no longer fail at random: the drop folder waiting list (closes #4370) and the Watson question after a restart (closes #4369)
 
 ## [0.51.0] - 2026-12-25
 
