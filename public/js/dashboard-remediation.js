@@ -61,7 +61,7 @@
     const statusLine = `<span data-safe-style="font-size:12px">status: <b>${esc(b.status)}</b>${b.statusSetAt ? ` (${esc(String(b.statusSetAt).slice(0, 16))})` : ""}${b.statusNote ? ` — ${esc(b.statusNote)}` : ""}${b.statusOverrideNote ? ` — override: ${esc(b.statusOverrideNote)}` : ""}</span>`;
     const link = b.taskLink === "linked" ? " · linked to a playbook task" : b.taskLink === "text-changed" ? " · playbook task text changed since" : b.taskLink === "orphaned" ? " · the playbook task it named is gone" : "";
     const receipts = (b.receipts || []).slice(-5).reverse().map((r) =>
-      `<div data-safe-style="font-size:11px;color:var(--text-muted)">check ${esc(r.id)} at ${esc(String(r.at).slice(0, 19))}: ${esc(String(r.hitTotal))} row(s) named it${r.stale ? " — recorded against older data" : ""}${r.truncated ? " — truncated" : ""}${r.window && r.window.open ? " — window open" : ""}${r.coverageGapped ? " — a relevant family not covered" : ""}${b.statusReceiptId === r.id ? " — <b>the status names this check</b>" : ""}</div>`,
+      `<div data-safe-style="font-size:11px;color:var(--text-muted)">check ${esc(r.id)} at ${esc(String(r.at).slice(0, 19))}: ${esc(String(r.hitTotal))} row${r.hitTotal === 1 ? "" : "s"} named it${r.stale ? " — recorded against older data" : ""}${r.truncated ? " — truncated" : ""}${r.window && r.window.open ? " — window open" : ""}${r.coverageGapped ? " — a relevant family not covered" : ""}${b.statusReceiptId === r.id ? " — <b>the status names this check</b>" : ""}</div>`,
     ).join("");
     const receiptOptions = (b.receipts || []).slice().reverse().map((r) => `<option value="${esc(r.id)}"${b.statusReceiptId === r.id ? " selected" : ""}>${esc(r.id)} (${esc(String(r.at).slice(0, 16))})</option>`).join("");
     const statusForm = `<form data-rem-status="${esc(b.id)}" data-safe-style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin-top:6px">
@@ -100,12 +100,12 @@
       fx.window && fx.window.open ? "the window is still open" : "",
       fx.inconsistent ? "the stores changed while the read ran" : "",
       fx.retentionNote ? esc(fx.retentionNote) : "",
-      fx.undated ? `${esc(String(fx.undated))} undated row(s) skipped` : "",
+      fx.undated ? `${esc(String(fx.undated))} undated row${fx.undated === 1 ? "" : "s"} skipped` : "",
       fx.clock && fx.clock.alignment === "on" ? `clock alignment on${fx.clock.boundaryAligned ? `; boundary in the corrected domain: ${esc(fx.clock.boundaryAligned)}` : ""}` : "times compared as recorded",
       esc(fx.lateImportNote || ""),
     ].filter(Boolean).map((n) => `<div data-safe-style="font-size:11px;color:var(--text-muted)">${n}</div>`).join("");
     return `<div data-safe-style="margin-top:6px;font-size:12px">
-      <div>Host spellings read: ${(fx.spellings || []).map((s) => `<code>${esc(s)}</code>`).join(" ") || "<i>none held by the case</i>"} · window ${esc(String(fx.window.from).slice(0, 19))} → ${esc(String(fx.window.to).slice(0, 19))} · ${esc(String(fx.hitTotal))} row(s) named the artifact · receipt <code>${esc(fx.receipt.id)}</code></div>
+      <div>Host spellings read: ${(fx.spellings || []).map((s) => `<code>${esc(s)}</code>`).join(" ") || "<i>none held by the case</i>"} · window ${esc(String(fx.window.from).slice(0, 19))} → ${esc(String(fx.window.to).slice(0, 19))} · ${esc(String(fx.hitTotal))} row${fx.hitTotal === 1 ? "" : "s"} named the artifact · receipt <code>${esc(fx.receipt.id)}</code></div>
       ${notes}
       <table data-safe-style="margin-top:4px"><thead><tr><th>Family</th><th>Relevant</th><th>Rows in window</th><th>Coverage</th></tr></thead><tbody>${fam}</tbody></table>
       ${cov ? `<details><summary data-safe-style="cursor:pointer;font-size:11px">Per-source coverage</summary><table><thead><tr><th>Store</th><th>Source</th><th>Rows</th><th>Earliest</th><th>Latest</th></tr></thead><tbody>${cov}</tbody></table></details>` : ""}

@@ -143,7 +143,7 @@ describe("the Cloud Collection progress poll (#2379)", () => {
     expect(qa(".cc-region").find((b) => b.value === "us-east-1")!.checked).toBe(false);
     expect(q("#cloudCollectStart").value).toBe("2026-01-02T03:04");
     expect(q("#cloudCollectOverlap").value).toBe("15");
-    expect(q(".cc-row").textContent).toContain("7 page(s) saved");
+    expect(q(".cc-row").textContent).toContain("7 pages saved");
     expect(timers.count()).toBe(1); // still running → still polling
   });
 
@@ -239,7 +239,7 @@ describe("the Cloud Collection progress poll (#2379)", () => {
     release(listOf(collection("cc-1", "complete", 99)));
     await flush();
     expect(q(".cc-form") === form).toBe(true); // identity; never diff a FakeEl tree
-    expect(q(".cc-row").textContent).toContain("2 page(s) saved");
+    expect(q(".cc-row").textContent).toContain("2 pages saved");
     expect(timers.count()).toBe(1); // the full render's poll is still armed
   });
 
@@ -303,7 +303,7 @@ describe("polling right after Start or Resume (#3104)", () => {
     expect(h.timers.count()).toBe(1);
     list.set(listOf(collection("cc-x", "running", 2)));
     await h.timers.tick();
-    expect(h.q(".cc-row").textContent).toContain("2 page(s) saved");
+    expect(h.q(".cc-row").textContent).toContain("2 pages saved");
     expect(h.timers.count()).toBe(1); // running → keeps polling
     list.set(listOf(collection("cc-x", "complete", 5)));
     await h.timers.tick();
@@ -336,7 +336,7 @@ describe("polling right after Start or Resume (#3104)", () => {
       .find((b) => b.textContent === "Confirm and start")!
       .click();
     await flush();
-    expect(h2.q(".cc-row").textContent).toContain("4 page(s) saved");
+    expect(h2.q(".cc-row").textContent).toContain("4 pages saved");
     expect(h2.timers.count()).toBe(0);
   });
 

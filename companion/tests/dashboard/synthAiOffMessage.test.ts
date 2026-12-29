@@ -135,7 +135,7 @@ describe("Re-synthesize refused with a 409 (#2826)", () => {
     );
     await settle();
     expect(el("status").textContent).toBe(
-      "synthesis held — Presidio found new value(s) to review (see Anonymization)",
+      "synthesis held — Presidio found new values to review (see Anonymization)",
     );
     expect(pending).toEqual([findings]);
   });
@@ -166,7 +166,7 @@ describe("Second opinion refused with a 409 (#2826)", () => {
     );
     await settle();
     expect(el("status").textContent).toBe(
-      "second opinion held — Presidio found new value(s) to review (see Anonymization)",
+      "second opinion held — Presidio found new values to review (see Anonymization)",
     );
     expect(pending).toEqual([findings]);
     expect(el("secondOpinion").disabled).toBe(false);

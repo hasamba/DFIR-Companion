@@ -118,7 +118,7 @@
     if (r.ok) return void ctx.onChanged(`Client “${client.name}” deleted.`);
     const cases = r.status === 409 && Array.isArray(r.body.linkedCases) ? r.body.linkedCases : null;
     ctx.status.textContent = cases
-      ? `Cannot delete “${client.name}”: it is linked to ${cases.length} case(s): ${linkedText(cases)}. Archive the client instead.`
+      ? `Cannot delete “${client.name}”: it is linked to ${cases.length} case${cases.length === 1 ? "" : "s"}: ${linkedText(cases)}. Archive the client instead.`
       : `Delete failed: ${failText(r)}`;
   }
 

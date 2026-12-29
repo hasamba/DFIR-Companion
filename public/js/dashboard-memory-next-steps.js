@@ -70,7 +70,7 @@
         }
         renderMemNextSteps(j.suggestions || []);
         const n = (j.suggestions || []).length;
-        if (msg) msg.textContent = n ? `${n} next step(s) proposed` : "";
+        if (msg) msg.textContent = n ? `${n} next step${n === 1 ? "" : "s"} proposed` : "";
       })
       .catch((e) => {
         if (msg) msg.textContent = "";

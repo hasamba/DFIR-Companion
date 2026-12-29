@@ -83,7 +83,7 @@ describe("the Sigma line with unreleased SigmaHQ changes (#2518)", () => {
         },
       }),
     ).toMatchObject({
-      text: "SigmaHQ r2026-07-01 — newest release; 10 unreleased change(s) on SigmaHQ's main branch",
+      text: "SigmaHQ r2026-07-01 — newest release; 10 unreleased changes on SigmaHQ's main branch",
       action: "sigma",
       button: "Review…",
     });

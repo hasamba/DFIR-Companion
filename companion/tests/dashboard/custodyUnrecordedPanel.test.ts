@@ -61,7 +61,7 @@ describe("custody panel — files with no custody record (#3182)", () => {
     expect(html).toContain("0002_&lt;img src=x&gt;.csv");
     expect(html).not.toContain("<img src=x>");
     expect(p.el("custodyVerifyMsg").textContent).toBe(
-      "0 artifact(s) failed, 1 file(s) stored with no custody record.",
+      "0 artifacts failed, 1 file stored with no custody record.",
     );
   });
 

@@ -78,7 +78,7 @@
     if (!el) return;
     const hunts = (profile && Array.isArray(profile.hunts)) ? profile.hunts : [];
     if (!hunts.length) {
-      el.innerHTML = `<div class="hp-empty">No hunts recorded in this case yet. Deploy a suggested fleet/playbook hunt or run a triage bundle and collect its results — or, for a query you ran yourself in the SIEM or the Velociraptor GUI, press Found something / Found nothing / Could not run on its hunt card. Outcomes show here and feed the next round of suggestions.</div>`;
+      el.innerHTML = `<div class="hp-empty">Run a hunt or a triage bundle to see here what was searched and what it found.</div>`;
       return;
     }
     const tally = `<div class="hp-tally">`
@@ -196,7 +196,7 @@
           // These rows are read LIVE from Velociraptor — they are NOT in the case until collected. When the
           // hunt is still pending, say so + offer an inline Collect so the live preview ≠ "imported" is clear.
           const note = (pending && n)
-            ? `<div class="hp-preview-note">⚠ Live preview from Velociraptor — these ${n} result(s) are <b>not imported into the case yet</b>. <button class="hp-collect-inline" data-hid="${escAttr(hid)}">↻ Collect now to import</button></div>`
+            ? `<div class="hp-preview-note">⚠ Live preview from Velociraptor — ${n === 1 ? "this" : "these"} ${n} result${n === 1 ? " is <b>not" : "s are <b>not"} imported into the case yet</b>. <button class="hp-collect-inline" data-hid="${escAttr(hid)}">↻ Collect now to import</button></div>`
             : "";
           // #1645: a read not done in full, cut short or failed is named, and never called "returned nothing".
           const gaps = veloReadGapsHtml({ unread: j.unread, truncated: j.truncated, failed: j.skipped }, "Open the results again once the server answers.");

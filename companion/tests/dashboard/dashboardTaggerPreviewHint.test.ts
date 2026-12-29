@@ -49,22 +49,21 @@ describe("tagger preview — 0-match hint", () => {
       scanned: 7,
       hint: '0 of 7 events have "message"; try "description"',
     });
-    expect(text).toContain("Would match 0 event(s)");
+    expect(text).toContain("Would match 0 events");
     expect(text).toContain('0 of 7 events have "message"; try "description"');
   });
 
   it("shows no hint when the rule matched", async () => {
     const text = await preview({ matched: 2, scope: "both", sample: [] });
-    expect(text).toBe("Would match 2 event(s) in this case (scope: both).");
+    expect(text).toBe("Would match 2 events in this case (scope: both).");
   });
 });
 
 describe("tagger preview — regex time limit (#3903)", () => {
   it("states that a rule stopped on long events and did not grade them", async () => {
-    const note =
-      'rule "slow" stopped on 4 long event(s) (regex too slow) — those events were not graded by it';
+    const note = 'rule "slow" stopped on 4 long events (regex too slow) — those events were not graded by it';
     const text = await preview({ matched: 1, scope: "both", sample: [], timedOut: 4, timedOutNote: note });
-    expect(text).toContain("Would match 1 event(s)");
+    expect(text).toContain("Would match 1 event");
     expect(text).toContain(note);
   });
 });

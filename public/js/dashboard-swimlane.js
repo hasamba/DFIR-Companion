@@ -59,13 +59,13 @@
 
     function swFitView() { swViewStartMs = swDataMinMs; swViewEndMs = swDataMaxMs; }
 
-    // Keep the panel subtitle's "Y-axis: …" in sync with the Group by selection.
+    // Keep the heading tooltip's "Y-axis: …" in sync with the Group by selection.
     const SW_AXIS_LABEL = { asset: "assets", severity: "severity", tactic: "tactic" };
     function swUpdateSubtitle() {
       const sub = document.getElementById("swimlaneSub");
       if (!sub) return;
       const g = document.getElementById("swimlaneGroupBy").value || "asset";
-      sub.textContent = `visual chart — Y-axis: ${SW_AXIS_LABEL[g] || g} · X-axis: time · color: severity (derived, no AI)`;
+      sub.dataset.tip = `visual chart — Y-axis: ${SW_AXIS_LABEL[g] || g} · X-axis: time · color: severity (derived, no AI)`;
     }
 
     function swZoomRatio() {

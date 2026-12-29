@@ -23,7 +23,7 @@
       return;
     }
     if (!review.items.length) {
-      el.innerHTML = `<div data-safe-style='color:var(--text-muted);font-size:12px'>No finding rests only on intel that is no longer actionable${review.stillActionable ? ` (${esc(String(review.stillActionable))} finding(s) still carry a live assertion)` : ""}.</div>`;
+      el.innerHTML = `<div data-safe-style='color:var(--text-muted);font-size:12px'>No finding rests only on intel that is no longer actionable${review.stillActionable ? ` (${esc(String(review.stillActionable))} finding${review.stillActionable === 1 ? " still carries" : "s still carry"} a live assertion)` : ""}.</div>`;
       return;
     }
     const rows = review.items.map((it) => {
@@ -36,7 +36,7 @@
         ? `<span data-safe-style="font-size:12px">decided: <b>${esc(it.decision.decision)}</b> ${esc(String(it.decision.decidedAt || "").slice(0, 10))}${it.decision.note ? ` — ${esc(it.decision.note)}` : ""}</span>`
         : `<span data-safe-style="font-size:12px;color:var(--text-muted)">undecided</span>`;
       return `<details data-safe-style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px;padding:4px 8px">
-        <summary data-safe-style="cursor:pointer"><b>${esc(it.severity)}</b> ${esc(it.title)} <span data-safe-style="color:var(--text-muted);font-size:12px">— ${esc(String(it.assertions.length))} assertion(s), none actionable</span></summary>
+        <summary data-safe-style="cursor:pointer"><b>${esc(it.severity)}</b> ${esc(it.title)} <span data-safe-style="color:var(--text-muted);font-size:12px">— ${esc(String(it.assertions.length))} assertion${it.assertions.length === 1 ? "" : "s"}, none actionable</span></summary>
         <div data-safe-style="padding:6px 0">
           <div data-safe-style="font-size:12px;margin-bottom:6px">${esc(it.recommendation)}</div>
           ${assertions}${more}
@@ -48,7 +48,7 @@
         </div>
       </details>`;
     });
-    el.innerHTML = `<div data-safe-style="font-size:12px;color:var(--text-muted);margin-bottom:6px">${esc(String(review.items.length))} finding(s) to review; ${esc(String(review.stillActionable))} still carry a live assertion. A decision is a recorded recommendation — it changes no severity, status or deployed detection, and erases no evidence.</div>` + rows.join("");
+    el.innerHTML = `<div data-safe-style="font-size:12px;color:var(--text-muted);margin-bottom:6px">${esc(String(review.items.length))} finding${review.items.length === 1 ? "" : "s"} to review; ${esc(String(review.stillActionable))} still ${review.stillActionable === 1 ? "carries" : "carry"} a live assertion. A decision is a recorded recommendation — it changes no severity, status or deployed detection, and erases no evidence.</div>` + rows.join("");
     el.querySelectorAll("button[data-intel-retire]").forEach((b) => {
       b.addEventListener("click", () => decideIntelRetirement(b.getAttribute("data-intel-retire"), b.getAttribute("data-decision")));
     });

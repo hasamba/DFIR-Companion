@@ -8,7 +8,7 @@ import { loadDashboardModule } from "../helpers/dashboardModule.js";
 // for one: they never touch `document`, so a stub with the two properties they read is enough, and
 // that is exactly what makes them testable at all.
 
-const v = loadDashboardModule<ValuesApi>("dashboard-values.js", ["dashboard-time.js"]);
+const v = loadDashboardModule<ValuesApi>("dashboard-values.js", ["dashboard-text.js", "dashboard-time.js"]);
 
 // #2391: the super-timeline's "Group repeats" view folds a run of identical rows into one.
 describe("superRepeatGroups", () => {
@@ -269,7 +269,7 @@ describe("jobMenuView", () => {
     expect(view.detail).toContain(" 3/10");
     expect(view.detail).toContain("2.5/s");
     expect(view.detail).toContain("durable checkpoint 2/10");
-    expect(view.detail).toContain("2 warning(s)");
+    expect(view.detail).toContain("2 warnings");
   });
 
   // A bare clock time ("ETA 16:44:07") read as "16 hours 44 minutes" — say how long is left too.
@@ -294,7 +294,7 @@ describe("jobMenuView", () => {
       detail: "cloud collect — saving pages: s3-trail 50 page(s) saved",
       progress: { done: 0, total: 0 },
     });
-    expect(view.detail).toBe("cloud collect — saving pages: s3-trail 50 page(s) saved");
+    expect(view.detail).toBe("cloud collect — saving pages: s3-trail 50 pages saved");
     expect(v.jobBarPercent({ status: "running", progress: { done: 0, total: 0 } })).toBeNull();
   });
 

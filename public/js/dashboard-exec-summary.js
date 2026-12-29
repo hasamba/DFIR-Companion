@@ -49,7 +49,7 @@
         msg.textContent = "";
         const text = d.summary || "(no summary returned)";
         out.innerHTML =
-          `<div class="info-card" data-safe-style="border-left:3px solid var(--accent);margin-top:8px">` +
+          `<div class="info-card" data-safe-style="margin-top:8px">` +
           // Paragraphed prose in a capped measure, like the saved summary above it — the review
           // copy is the one an analyst actually reads before deciding to keep it.
           `<div class="prose">${proseHtml(text)}</div>` +

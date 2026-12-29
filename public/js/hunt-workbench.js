@@ -138,6 +138,7 @@ function initialize() {
   const runButton = document.getElementById("hqRun");
   const cancelButton = document.getElementById("hqCancel");
   const nextButton = document.getElementById("hqNext");
+  const resultActions = document.getElementById("hqResultActions");
   let fieldNames = [...STATIC_FIELDS];
   let savedHunts = [];
   let lastResult = null;
@@ -305,6 +306,8 @@ function initialize() {
       }
     }
     nextButton.disabled = !lastCursor;
+    nextButton.hidden = !lastCursor;
+    if (resultActions) resultActions.hidden = !lastResult; // nothing to view, save or export yet
   }
 
   async function validate() {
@@ -354,6 +357,7 @@ function initialize() {
     executionId = crypto.randomUUID();
     runButton.disabled = true;
     cancelButton.disabled = false;
+    cancelButton.hidden = false;
     setStatus("Running bounded indexed query…");
     if (!cursor) selected = new Set();
     const savedHuntId = savedSelect.value || undefined;
@@ -381,7 +385,7 @@ function initialize() {
       lastCursor = body.nextCursor;
       resultCase = forCase;
       setStatus(
-        `${body.matched} match(es) on this result, ${body.scanned} row(s) scanned in ${body.durationMs} ms.\n${body.explanation}`,
+        `${body.matched} match${body.matched === 1 ? "" : "es"} on this result, ${body.scanned} row${body.scanned === 1 ? "" : "s"} scanned in ${body.durationMs} ms.\n${body.explanation}`,
       );
       renderResults();
       updateActionState();
@@ -397,6 +401,7 @@ function initialize() {
         executionId = null;
         runButton.disabled = false;
         cancelButton.disabled = true;
+        cancelButton.hidden = true;
       }
     }
     // The server records failed runs too, so the history refreshes either way (#1833).
@@ -556,7 +561,7 @@ function initialize() {
         eventIds: selectedIds(),
       }),
     });
-    setStatus(`Attached ${body.addedEventIds.length} forensic event(s) to ${findingId}.`);
+    setStatus(`Attached ${body.addedEventIds.length} forensic event${body.addedEventIds.length === 1 ? "" : "s"} to ${findingId}.`);
   }
 
   query.addEventListener("input", () => {

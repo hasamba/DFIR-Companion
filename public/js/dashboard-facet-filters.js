@@ -35,7 +35,7 @@
     return out;
   }
 
-  // Per-case IOC exclude rules — list/add/remove UI, IOCs section title bar (🚫 Exclude). Rules
+  // Per-case IOC exclude rules — list/add/remove UI, IOCs section title bar (Exclude). Rules
   // ride along on every pushed state (InvestigationState.iocExcludeRules), so this just re-renders
   // off `DfirState.lastState()` — no separate fetch needed.
   function renderIocExcludeRules(rules) {
@@ -44,8 +44,8 @@
     if (!btn || !list) return;
     btn.classList.toggle("active", rules.length > 0);
     btn.textContent = rules.length
-      ? `🚫 Exclude (${rules.length})`
-      : "🚫 Exclude";
+      ? `Exclude (${rules.length})`
+      : "Exclude";
     if (!rules.length) {
       list.innerHTML =
         "<div data-safe-style='color:var(--text-muted);font-size:12px;padding:4px'>No exclude rules yet for this case.</div>";

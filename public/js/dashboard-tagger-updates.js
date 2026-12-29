@@ -231,7 +231,7 @@ function tuAppliedNote(d) {
   notice.textContent = "";
   const n = (d.applied || []).length;
   notice.appendChild(tuEl("span",
-    `Brought in ${n} built-in rule(s); your rules now hold ${d.ruleCount}. Open cases keep their current grades until you press Super-Timeline → Content tagger → Run tagger.` +
+    `Brought in ${n} built-in rule${n === 1 ? "" : "s"}; your rules now hold ${d.ruleCount}. Open cases keep their current grades until you press Super-Timeline → Content tagger → Run tagger.` +
     (d.baseEstablished ? " Rules you did not select are now listed as removed by you or kept as your edits." : ""),
     ""));
   notice.appendChild(tuBtn("Run tagger on this case", () => runTagger(), "Re-grade the connected case with the current rules"));

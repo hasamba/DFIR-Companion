@@ -89,13 +89,13 @@
       .map((a) => `<li>${esc(a.generationId)} — shares its order key with another generation; excluded from every pair</li>`)
       .join("");
     return (
-      `<details class="cgd-excluded"><summary>${cohort.excluded.length + cohort.ambiguousOrder.length} generation(s) not compared</summary>` +
+      `<details class="cgd-excluded"><summary>${cohort.excluded.length + cohort.ambiguousOrder.length} generation${cohort.excluded.length + cohort.ambiguousOrder.length === 1 ? "" : "s"} not compared</summary>` +
       `<ul>${excludedItems}${ambiguousItems}</ul></details>`
     );
   }
 
   function persistenceCohortBlock(cohort) {
-    const header = `<div class="cgd-host"><strong>${esc(cohort.resolvedHost)}</strong> — ${esc(String(cohort.eligibleCount))} eligible generation(s)</div>`;
+    const header = `<div class="cgd-host"><strong>${esc(cohort.resolvedHost)}</strong> — ${esc(String(cohort.eligibleCount))} eligible generation${cohort.eligibleCount === 1 ? "" : "s"}</div>`;
     if (!cohort.pairs.length) {
       return (
         header +
@@ -116,7 +116,7 @@
       return `<div class="cgd-error">Could not load the persistence comparison — try again shortly.</div>`;
     }
     if (pStatus === "unconfigured" || !pCohorts.length) {
-      return `<div class="cgd-none">No host has two or more eligible, comparable persistence-collection generations yet.</div>`;
+      return `<div class="cgd-none">Collect the same host twice to see which persistence entries changed.</div>`;
     }
     const truncNote = pTruncatedCohorts
       ? `<div class="cgd-truncated">Some hosts were omitted — this case has more compared hosts than fit in one response.</div>`
@@ -188,7 +188,7 @@
 
   function mobileCohortBlock(cohort) {
     const deviceLabel = `${cohort.resolvedDevice.kind}: ${cohort.resolvedDevice.value}`;
-    const header = `<div class="cgd-host"><strong>${esc(deviceLabel)}</strong> — ${esc(String(cohort.eligibleCount))} eligible generation(s)</div>`;
+    const header = `<div class="cgd-host"><strong>${esc(deviceLabel)}</strong> — ${esc(String(cohort.eligibleCount))} eligible generation${cohort.eligibleCount === 1 ? "" : "s"}</div>`;
     if (!cohort.pairs.length) {
       return (
         header +
@@ -210,7 +210,7 @@
         const preview =
           kind === "backup-info"
             ? `${c.preview.deviceIdentity.kind}: ${c.preview.deviceIdentity.value}${c.preview.capturedAt ? `, ${c.preview.capturedAt}` : ", no date"}`
-            : `${c.preview.appCount} app(s)`;
+            : `${c.preview.appCount} app${c.preview.appCount === 1 ? "" : "s"}`;
         return `<option value="${escAttr(String(c.importSeq))}">#${esc(String(c.importSeq))} ${esc(c.originalName)} (${esc(preview)})</option>`;
       })
       .join("");
@@ -270,7 +270,7 @@
     }
     if (mStatus === "unconfigured" || !mCohorts.length) {
       return (
-        `<div class="cgd-none">No device has two or more eligible, comparable app-presence generations yet.</div>` +
+        `<div class="cgd-none">Record two backups of the same device to see which apps changed.</div>` +
         form
       );
     }

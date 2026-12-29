@@ -31,7 +31,7 @@ describe("the review caption and the collector footprint (#1949)", () => {
     );
     expect(line).toMatch(/Graded 38 archive row/);
     expect(line).toMatch(/12 were set aside because they are the collector's own footprint/);
-    expect(line).toMatch(/accounts for all 100 row\(s\) that matched/);
+    expect(line).toMatch(/accounts for all 100 rows that matched/);
   });
 
   it("says nothing was left to grade when every candidate was the collector's", () => {

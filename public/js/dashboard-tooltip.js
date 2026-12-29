@@ -14,6 +14,8 @@
     (function () {
       const tip = document.createElement("div");
       tip.className = "tip";
+      tip.id = "sharedTip";
+      tip.setAttribute("role", "tooltip");
       tip.style.display = "none";
       document.body.appendChild(tip);
       let cur = null;
@@ -22,6 +24,7 @@
         if (!t) return;
         tip.textContent = t;
         tip.style.display = "block";
+        el.setAttribute("aria-describedby", tip.id); // read out with the control
         const z = window.pageZoom ? window.pageZoom() : 1; // text-size zoom (js/dashboard-theme.js)
         const r = el.getBoundingClientRect();
         const tw = tip.offsetWidth * z,
@@ -35,11 +38,13 @@
       }
       function hide() {
         tip.style.display = "none";
+        if (cur) cur.removeAttribute("aria-describedby");
         cur = null;
       }
       document.addEventListener("mouseover", (e) => {
         const el = e.target.closest && e.target.closest("[data-tip]");
         if (el && el !== cur) {
+          hide();
           cur = el;
           show(el);
         }
@@ -51,12 +56,19 @@
       document.addEventListener("focusin", (e) => {
         const el = e.target.closest && e.target.closest("[data-tip]");
         if (el) {
+          hide();
           cur = el;
           show(el);
         }
       });
       document.addEventListener("focusout", hide);
-      window.addEventListener("scroll", hide, true);
+      // Tabbing to a control below the fold scrolls the page; the tip follows it instead of closing.
+      const onScroll = () => {
+        const r = cur && cur.matches(":focus-visible") && cur.getBoundingClientRect();
+        if (r && r.bottom > 0 && r.top < window.innerHeight) show(cur);
+        else hide();
+      };
+      window.addEventListener("scroll", onScroll, true);
     })();
   }
 

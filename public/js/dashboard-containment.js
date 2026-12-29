@@ -69,12 +69,12 @@
       const uncertain = r.timeUncertain ? `, ${num(r.timeUncertain)} with an uncertain time` : "";
       bits.push(
         `<span class="ct-recur" title="High/Critical forensic-timeline rows dated after this was marked verified clean. The recorded state is unchanged.">` +
-          `Recurrence: ${num(r.events)} High/Critical event(s) after ${esc(String(r.since).slice(0, 16).replace("T", " "))}${uncertain}</span>`,
+          `Recurrence: ${num(r.events)} High/Critical event${Number(r.events) === 1 ? "" : "s"} after ${esc(String(r.since).slice(0, 16).replace("T", " "))}${uncertain}</span>`,
       );
     }
     if (r.possible > 0) {
       bits.push(
-        `<span class="ct-possible">${num(r.possible)} possible name-only match(es) — the domain is recorded on one side only; not counted</span>`,
+        `<span class="ct-possible">${num(r.possible)} possible name-only match${r.possible === 1 ? "" : "es"} — the domain is recorded on one side only; not counted</span>`,
       );
     }
     return bits.join(" ");
@@ -98,7 +98,7 @@
           `${h.note ? ` — ${esc(h.note)}` : ""}${h.proof ? ` (${proofText(h.proof)})` : ""}</li>`,
       )
       .join("");
-    return `<details class="ct-history"><summary>${num(row.changeCount)} change(s)</summary><ul>${items}</ul></details>`;
+    return `<details class="ct-history"><summary>${num(row.changeCount)} change${Number(row.changeCount) === 1 ? "" : "s"}</summary><ul>${items}</ul></details>`;
   }
 
   function rowHtml(row) {
@@ -153,7 +153,7 @@
     if (!s || !s.counts) return "";
     const c = s.counts;
     const recur = c.recurrences
-      ? `<p class="ct-recur-banner">${num(c.recurrences)} subject(s) marked verified clean have High/Critical activity dated after that mark.</p>`
+      ? `<p class="ct-recur-banner">${num(c.recurrences)} subject${Number(c.recurrences) === 1 ? "" : "s"} marked verified clean ${Number(c.recurrences) === 1 ? "has" : "have"} High/Critical activity dated after that mark.</p>`
       : "";
     return (
       `<h3>Containment</h3>` +

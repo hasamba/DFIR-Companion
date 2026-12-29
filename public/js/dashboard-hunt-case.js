@@ -49,8 +49,8 @@
     const gap = c.notAnswered > 0 ? `; ${c.notAnswered} did not answer (coverage gap)` : "";
     const names = Array.isArray(c.partialArtifactNames) ? c.partialArtifactNames : [];
     const notGraded = names.length ? ` (rarity not graded for the kinds of item they report: ${names.join(", ")})` : "";
-    const partial = c.partialArtifacts > 0 ? `; ${c.partialArtifacts} partial artifact collection(s)${notGraded}` : "";
-    return `Coverage: ${c.answered} host(s)${of} answered cleanly${gap}${partial}.`;
+    const partial = c.partialArtifacts > 0 ? `; ${c.partialArtifacts} partial artifact collection${c.partialArtifacts === 1 ? "" : "s"}${notGraded}` : "";
+    return `Coverage: ${c.answered} host${c.answered === 1 ? "" : "s"}${of} answered cleanly${gap}${partial}.`;
   }
 
   // Plain-English names for the reason a program was flagged; an unknown kind is shown as sent.
@@ -216,8 +216,8 @@
       return;
     }
     const b = r.body;
-    const evicted = b.evicted > 0 ? ` ${b.evicted} row(s) are no longer in the raw record — re-import to recover them.` : "";
-    status.textContent = `Re-graded against baseline version ${b.baselineVersion}: ${b.changed} row(s) changed, ${b.entries} hunt item(s).${evicted}`;
+    const evicted = b.evicted > 0 ? ` ${b.evicted} row${b.evicted === 1 ? " is no longer in the raw record — re-import to recover it." : "s are no longer in the raw record — re-import to recover them."}` : "";
+    status.textContent = `Re-graded against baseline version ${b.baselineVersion}: ${b.changed} row${b.changed === 1 ? "" : "s"} changed, ${b.entries} hunt item${b.entries === 1 ? "" : "s"}.${evicted}`;
     loadHuntCase(caseId);
   }
 

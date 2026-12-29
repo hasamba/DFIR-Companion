@@ -102,7 +102,7 @@ describe("Skip screenshots the AI could not analyze (#2498)", () => {
     const p = page();
     await p.api.refreshAiState("INC-1");
     expect(p.skip.style.display).toBe("");
-    expect(p.skip.attrs["data-tip"]).toContain("13 screenshot(s)");
+    expect(p.skip.attrs["data-tip"]).toContain("13 screenshots");
     expect(p.skip.attrs["data-tip"]).toContain("401 invalid api key");
     expect(p.skip.attrs["data-tip"]).toContain("saved as evidence");
   });
@@ -130,7 +130,7 @@ describe("Skip screenshots the AI could not analyze (#2498)", () => {
     expect(post?.url).toBe("/cases/INC-1/ai-state/skip-held-screenshots");
     expect(post?.body).toEqual({ token: "tok-1" });
     expect(p.skip.style.display).toBe("none");
-    expect(p.status.textContent).toMatch(/skipped AI analysis of 13 screenshot\(s\)/);
+    expect(p.status.textContent).toMatch(/skipped AI analysis of 13 screenshots/);
   });
 
   it("says when the activity log entry could not be written", async () => {
@@ -178,7 +178,7 @@ describe("Skip screenshots — markup and toolbar icon", () => {
   });
 
   it("has a ::before icon and keeps its label in the icons-only collapse", () => {
-    expect(css).toMatch(/#heldSkipBtn::before\s*\{[^}]*background-image/);
+    expect(css).toMatch(/#heldSkipBtn::before\s*\{[^}]*[^-]mask: url/);
     expect(css).toMatch(/#heldSkipBtn::before[,\s][\s\S]{0,800}background: no-repeat center \/ contain;/);
     expect(css).toMatch(/\.toolbar-main\.icons-only #heldSkipBtn\s*\{[^}]*font-size:\s*12px/);
   });

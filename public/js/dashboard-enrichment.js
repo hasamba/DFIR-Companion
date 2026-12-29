@@ -178,7 +178,7 @@
     if (
       external.length &&
       !confirm(
-        `Enable EXTERNAL source(s): ${external.join(", ")}?\n\n⚠ OPSEC: this sends the case's IOCs (hashes/IPs/domains/URLs) to third-party services — now and as new IOCs are found. Only enable if that's acceptable for this investigation. Local sources (MISP/YETI) stay on-box.`,
+        `Enable EXTERNAL source${external.length === 1 ? "" : "s"}: ${external.join(", ")}?\n\n⚠ OPSEC: this sends the case's IOCs (hashes/IPs/domains/URLs) to third-party services — now and as new IOCs are found. Only enable if that's acceptable for this investigation. Local sources (MISP/YETI) stay on-box.`,
       )
     )
       return;

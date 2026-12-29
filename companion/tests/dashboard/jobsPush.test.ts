@@ -11,7 +11,7 @@ interface JobsApi {
   runningJob: (kind: string) => { id: string } | undefined;
 }
 
-const PRELOAD = ["dashboard-escape.js", "dashboard-values.js", "dashboard-fragments.js"];
+const PRELOAD = ["dashboard-escape.js", "dashboard-text.js", "dashboard-values.js", "dashboard-fragments.js"];
 
 function harness() {
   const fetched: string[] = [];

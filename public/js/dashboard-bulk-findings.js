@@ -110,12 +110,12 @@
     if (!values.length) return;
     if (
       !confirm(
-        `Permanently exclude ${values.length} IOC value(s) from this case?\n\nThey are removed now and will never be re-imported or enriched. This cannot be undone (deleting the exclude rule later will not bring them back).`,
+        `Permanently exclude ${values.length} IOC value${values.length === 1 ? "" : "s"} from this case?\n\nThey are removed now and will never be re-imported or enriched. This cannot be undone (deleting the exclude rule later will not bring them back).`,
       )
     )
       return;
     const statusEl = document.getElementById("status");
-    statusEl.textContent = `excluding ${values.length} IOC(s)…`;
+    statusEl.textContent = `excluding ${values.length} IOC${values.length === 1 ? "" : "s"}…`;
     let purged = 0;
     let succeeded = 0;
     for (const value of values) {
@@ -137,8 +137,8 @@
     }
     statusEl.textContent =
       succeeded === values.length
-        ? `excluded ${succeeded} value(s), purged ${purged} IOC(s) total`
-        : `excluded ${succeeded} of ${values.length} value(s) (${values.length - succeeded} failed), purged ${purged} IOC(s) total`;
+        ? `excluded ${succeeded} value${succeeded === 1 ? "" : "s"}, purged ${purged} IOC${purged === 1 ? "" : "s"} total`
+        : `excluded ${succeeded} of ${values.length} value${values.length === 1 ? "" : "s"} (${values.length - succeeded} failed), purged ${purged} IOC${purged === 1 ? "" : "s"} total`;
     DfirSelection.iocs.clear();
     if (DfirState.lastState()) renderIocs(DfirState.lastState().iocs || []);
   }
@@ -336,7 +336,7 @@
     }
     if (c.hashes.length) {
       blocks.push(
-        `-- On-disk file(s) matching the hash (FileFinder hashes under the glob root — narrow it; hashing is expensive)\n` +
+        `-- On-disk files matching the hash (FileFinder hashes under the glob root — narrow it; hashing is expensive)\n` +
           `LET hash_flow <= collect_client(client_id=client_id, artifacts="Windows.Search.FileFinder",\n    env=dict(SearchFilesGlobTable="Glob\\nC:/Users/**", Calculate_Hash="Y"))\n` +
           `${wait("hash_flow")}\n` +
           `SELECT OSPath, Size, Mtime, Hash.SHA256 AS SHA256\n` +
@@ -346,7 +346,7 @@
     }
     if (c.ips.length) {
       blocks.push(
-        `-- Active network connections — collect all sockets, then look for the indicator IP(s): ${commentText(c.ips.join(", "))}\n` +
+        `-- Active network connections — collect all sockets, then look for the indicator IPs: ${commentText(c.ips.join(", "))}\n` +
           `LET net_flow <= collect_client(client_id=client_id, artifacts="Windows.Network.Netstat", env=dict())\n` +
           `${wait("net_flow")}\n` +
           `SELECT * FROM source(client_id=client_id, flow_id=net_flow.flow_id, artifact="Windows.Network.Netstat")`,

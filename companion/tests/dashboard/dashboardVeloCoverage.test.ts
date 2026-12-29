@@ -21,7 +21,7 @@ describe("veloCoverageHtml", () => {
     const html = cov.veloCoverageHtml(
       imported({ emptyArtifacts: ["A.two"], skippedArtifacts: [{ name: "A.three", error: "too big" }] }),
     );
-    expect(html).toContain("1/3 artifact(s) returned results");
+    expect(html).toContain("1/3 artifacts returned results");
     expect(html).toContain("1 had no findings");
     expect(html).toContain("1 failed to collect");
     expect(html).toContain("A.three: too big");
@@ -134,7 +134,7 @@ describe("veloCoverageHtml", () => {
       artifacts: ["Windows.System.TaskScheduler"],
       unreadArtifacts: [{ name: "Windows.System.TaskScheduler", rows: 0 }],
     });
-    expect(html).toContain("0/1 artifact(s) returned results");
+    expect(html).toContain("0/1 artifact returned results");
     expect(html).toContain("1 not read");
     expect(html).toContain("Windows.System.TaskScheduler");
     expect(html).toContain("Collect again");
@@ -142,7 +142,7 @@ describe("veloCoverageHtml", () => {
 
   it("counts a partly read artifact as returning results, and still names it", () => {
     const html = cov.veloCoverageHtml(imported({ unreadArtifacts: [{ name: "A.one", rows: 3 }] }));
-    expect(html).toContain("3/3 artifact(s) returned results");
+    expect(html).toContain("3/3 artifacts returned results");
     expect(html).toContain("1 not read");
     expect(html).toContain("A.one");
   });
@@ -173,7 +173,7 @@ describe("veloCoverageHtml", () => {
 
   it("lists a held artifact as read but not imported, never as failed to collect", () => {
     const html = cov.veloCoverageHtml(imported({ skippedArtifacts: [held] }));
-    expect(html).toContain("2/3 artifact(s) returned results");
+    expect(html).toContain("2/3 artifacts returned results");
     expect(html).toContain("1 read but not imported");
     expect(html).toContain("READ, NOT IMPORTED");
     expect(html).toContain("A.two: held over the hunt artifact size limit");
@@ -187,7 +187,7 @@ describe("veloCoverageHtml", () => {
       skippedArtifacts: stopped,
       truncatedArtifacts: [{ name: "A.one", kept: 1000, total: 1001 }],
     });
-    expect(html).toContain("1/3 artifact(s) returned results");
+    expect(html).toContain("1/3 artifacts returned results");
     expect(html).toContain("2 read but not imported");
     expect(html).toContain("READ, NOT IMPORTED");
     expect(html).toContain("A.two: Import refused to protect the server.");
@@ -211,8 +211,8 @@ describe("veloCoverageHtml", () => {
     it("leads the block with the earlier-collect line and keeps every list", () => {
       const html = cov.veloCoverageHtml(failedAgain({ earlierCoverage: true }));
       expect(html.indexOf(LABEL)).toBeGreaterThan(-1);
-      expect(html.indexOf(LABEL)).toBeLessThan(html.indexOf("artifact(s) returned results"));
-      expect(html).toContain("1/3 artifact(s) returned results");
+      expect(html.indexOf(LABEL)).toBeLessThan(html.indexOf("artifacts returned results"));
+      expect(html).toContain("1/3 artifacts returned results");
       expect(html).toContain("READ, NOT IMPORTED");
       expect(html).toContain("A.two: Import refused to protect the server.");
       expect(html).toContain("A.three: not imported: the collect stopped when A.two failed");
@@ -240,7 +240,7 @@ describe("veloCoverageHtml", () => {
     const html = cov.veloCoverageHtml(
       imported({ skippedArtifacts: [{ name: "A.three", error: "too big" }, held] }),
     );
-    expect(html).toContain("1/3 artifact(s) returned results");
+    expect(html).toContain("1/3 artifacts returned results");
     expect(html).toContain("1 failed to collect");
     expect(html).toContain("1 read but not imported");
     const [before, after] = html.split("READ, NOT IMPORTED");
@@ -282,7 +282,7 @@ describe("veloCoverageHtml", () => {
 
   it("says so when a one-artifact hunt's only artifact is held", () => {
     const html = cov.veloCoverageHtml({ status: "imported", artifacts: ["A.two"], skippedArtifacts: [held] });
-    expect(html).toContain("0/1 artifact(s) returned results");
+    expect(html).toContain("0/1 artifact returned results");
     expect(html).toContain("1 read but not imported");
     expect(html).toContain("READ, NOT IMPORTED");
   });
@@ -301,7 +301,7 @@ describe("veloCoverageHtml", () => {
 
   it("lists a held artifact that was also cut short once, under READ, NOT IMPORTED", () => {
     const html = cov.veloCoverageHtml(imported({ skippedArtifacts: [held], truncatedArtifacts: [cutTwo] }));
-    expect(html).toContain("2/3 artifact(s) returned results");
+    expect(html).toContain("2/3 artifacts returned results");
     expect(html).toContain("1 read but not imported");
     expect(html).not.toContain("INCOMPLETE");
     expect(html).not.toContain("cut short at the row cap");
@@ -321,7 +321,7 @@ describe("veloCoverageHtml", () => {
         { name: "A.one", kept: 5, total: 9 },
       ],
     });
-    expect(html).toContain("1/3 artifact(s) returned results");
+    expect(html).toContain("1/3 artifacts returned results");
     expect(html).toContain("1 cut short at the row cap");
     expect(html).toContain("2 read but not imported");
     const [before, after] = html.split("READ, NOT IMPORTED");
@@ -463,17 +463,17 @@ describe("veloLaunchNotesHtml", () => {
       unknownArtifacts: ["Windows.Bogus.Typo"],
       unavailableArtifacts: [{ artifact: "Generic.Scanner.ThorZIP", reason: "no download URL" }],
     });
-    expect(html).toContain("skipped 2 artifact(s)");
+    expect(html).toContain("skipped 2 artifacts");
     expect(html).toContain("Windows.Bogus.Typo");
     expect(html).toContain("Generic.Scanner.ThorZIP: no download URL");
-    expect(html).not.toContain("tool(s) were not on this server yet");
+    expect(html).not.toMatch(/tools? (was|were) not on this server yet/);
   });
 
   it("warns about tools the server has not fetched WITHOUT calling them skipped", () => {
     const html = cov.veloLaunchNotesHtml({
       unheldTools: [{ tool: "FileYaraWindows", url: "https://example.invalid/y.gz", artifacts: ["A.one"] }],
     });
-    expect(html).toContain("1 tool(s) were not on this server yet");
+    expect(html).toContain("1 tool was not on this server yet");
     expect(html).toContain("FileYaraWindows");
     expect(html).toContain("the run will not start");
     expect(html).not.toContain("skipped");
@@ -484,8 +484,8 @@ describe("veloLaunchNotesHtml", () => {
       unknownArtifacts: ["<img src=x>"],
       unheldTools: [{ tool: "<script>", url: "", artifacts: [] }],
     });
-    expect(html).toContain("skipped 1 artifact(s)");
-    expect(html).toContain("1 tool(s) were not on this server yet");
+    expect(html).toContain("skipped 1 artifact");
+    expect(html).toContain("1 tool was not on this server yet");
     expect(html).not.toContain("<img src=x>");
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;img src=x&gt;");
@@ -508,7 +508,7 @@ describe("veloCollectingDetail", () => {
       collectPhase: "queued",
       collectRows: 171,
     });
-    expect(queued).toContain("171 row(s)");
+    expect(queued).toContain("171 rows");
     expect(queued).toContain("waiting for another import");
 
     const importing = cov.veloCollectingDetail({
@@ -516,7 +516,7 @@ describe("veloCollectingDetail", () => {
       collectPhase: "importing",
       collectRows: 171,
     });
-    expect(importing).toContain("importing 171 row(s)");
+    expect(importing).toContain("importing 171 rows");
     expect(importing).not.toContain("waiting");
   });
 
@@ -556,12 +556,12 @@ describe("veloCollectingDetail", () => {
     );
   });
 
-  // A row count is the one number here, and "0 row(s)" is a real answer — a hunt whose artifacts all
+  // A row count is the one number here, and "0 rows" is a real answer — a hunt whose artifacts all
   // came back empty. It must not be mistaken for "not known yet".
   it("reports a zero row count, and stays vague when there is no count at all", () => {
     expect(
       cov.veloCollectingDetail({ status: "collecting", collectPhase: "importing", collectRows: 0 }),
-    ).toContain("0 row(s)");
+    ).toContain("0 rows");
     expect(cov.veloCollectingDetail({ status: "collecting", collectPhase: "importing" })).toContain(
       "importing results",
     );
@@ -697,7 +697,7 @@ describe("repository upstream (LTH Linux)", () => {
       ),
     });
     expect(html).toContain("notebooks: 1 of 2 built in Velociraptor");
-    expect(html).toContain("the server refused 1 artifact(s): LTH.AuthSSH");
+    expect(html).toContain("the server refused 1 artifact: LTH.AuthSSH");
     expect(html).toContain("02-b: &lt;bad&gt; cell");
   });
 

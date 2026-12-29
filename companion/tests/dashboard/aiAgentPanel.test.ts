@@ -33,7 +33,7 @@ describe("AI Agent Forensics panel", () => {
 
   it("has a toolbar button with a ::before icon, so it survives the icons-only collapse", () => {
     expect(html).toContain('id="aiAgentBtn"');
-    expect(css).toMatch(/#aiAgentBtn::before \{ background-image/);
+    expect(css).toMatch(/#aiAgentBtn::before \{[^}]*[^-]mask: url/);
     expect(css).toMatch(/#cloudCollectBtn::before, #aiAgentBtn::before,/);
   });
 
@@ -143,7 +143,9 @@ describe("AI Agent Forensics panel", () => {
     expect(js).toContain("differs: changed between hashing and preservation");
     expect(js).toContain("The bytes YARA read are not separately hashed");
     expect(js).not.toContain("the file changed after the scan");
-    expect(js).toContain('cell ? `${cell.status}, ${cell.hits} hit(s)` : "not recorded"');
+    expect(js).toContain(
+      'cell ? `${cell.status}, ${cell.hits} hit${cell.hits === 1 ? "" : "s"}` : "not recorded"',
+    );
     expect(js).toContain('["sigma-coverage.csv", "Download rule coverage (spreadsheet)"');
   });
 });

@@ -4,7 +4,7 @@ import { loadDashboardModule } from "../helpers/dashboardModule.js";
 
 // #3642 part C — the Evidence Chain graph, its Lateral movement paths and the Geographic Map turned a
 // failed read into an empty result: "No causal chains yet…" (and a layer toggle redrew that from the
-// cached error), "No lateral movement with a known source host yet", "No geo-located IPs yet. Enable
+// cached error), "No lateral movement with a known source host yet", "Turn on GeoIP
 // GeoIP enrichment…" with the map controls hidden. None of the three had a case guard, so a failure
 // after a case switch could leave the previous case's results on screen. Same rule as #3502 / #3638:
 // a failure says so and keeps this case's last good load; another case's data is never kept; the
@@ -136,9 +136,9 @@ const PANELS: Panel[] = [
     what: "the geo map",
     good: geo,
     empty: { markers: [], stats: GEO_STATS, countries: [], flows: [] },
-    emptyText: /No geo-located IPs yet/,
+    emptyText: /Turn on GeoIP enrichment/,
     malformed: { markers: [] },
-    wrong: /No geo-located IPs|Enable GeoIP/,
+    wrong: /Turn on GeoIP/,
   },
 ];
 
@@ -354,7 +354,7 @@ describe("Geo Map after a failure (#3642)", () => {
     await drainAll();
     p.el("geoControls").style.display = "flex";
     api.renderGeoView();
-    expect(p.el("geoStats").innerHTML).not.toMatch(/Enable GeoIP|No geo-located IPs/);
+    expect(p.el("geoStats").innerHTML).not.toMatch(/Turn on GeoIP/);
     expect(p.el("geoControls").style.display).toBe("flex");
   });
 });

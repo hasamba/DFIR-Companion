@@ -171,7 +171,7 @@
           return;
         }
         if (msg)
-          msg.textContent = `✓ connected — ${j.clients || 0} enrolled client(s)${j.setName ? ` in server set '${j.setName}'` : ""}`;
+          msg.textContent = `✓ connected — ${j.clients || 0} enrolled client${j.clients === 1 ? "" : "s"}${j.setName ? ` in server set '${j.setName}'` : ""}`;
         loadVeloClients();
         _veloMonAutoBrowsed = false; // re-populate the event-artifact picker against the (re)connected server
         loadVeloMonitors(veloCaseId());
@@ -221,7 +221,7 @@
           (tuned ? ` · ${tuned} tuned` : "");
         return `<div class="velo-bundle" data-safe-style="border:1px solid var(--border-color);border-radius:6px;padding:8px 10px;margin-bottom:8px">
         <div data-safe-style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-          <div><strong>${esc(b.name)}</strong>${badge} <span data-safe-style="color:var(--text-muted);font-size:11px">${esc(b.artifacts.length)} artifact(s)${meta}</span></div>
+          <div><strong>${esc(b.name)}</strong>${badge} <span data-safe-style="color:var(--text-muted);font-size:11px">${esc(b.artifacts.length)} artifact${b.artifacts.length === 1 ? "" : "s"}${meta}</span></div>
           <div data-safe-style="display:flex;gap:6px;flex-wrap:wrap">${editBtn}${dupBtn}${tailBtn}</div>
         </div>
         ${b.description ? `<div data-safe-style="color:var(--text-muted);font-size:12px;margin-top:4px">${esc(b.description)}</div>` : ""}
@@ -300,7 +300,7 @@
           )
           .join("");
         const full = j.unscoped.map((u) => esc(u.artifact)).join(", ");
-        out.innerHTML = `<details><summary data-safe-style="cursor:pointer">Time scope applies to <strong>${j.scoped.length} of ${total}</strong> artifact(s)${j.unscoped.length ? ` · ${j.unscoped.length} collect in full` : ""}${j.degraded ? ' · <span data-safe-style="color:var(--sev-high)">server reported no parameter metadata — coverage could not be verified</span>' : ""}</summary>
+        out.innerHTML = `<details><summary data-safe-style="cursor:pointer">Time scope applies to <strong>${j.scoped.length} of ${total}</strong> artifact${total === 1 ? "" : "s"}${j.unscoped.length ? ` · ${j.unscoped.length} collect in full` : ""}${j.degraded ? ' · <span data-safe-style="color:var(--sev-high)">server reported no parameter metadata — coverage could not be verified</span>' : ""}</summary>
           <div data-safe-style="margin-top:4px">${detail || "<em>none</em>"}</div>
           ${full ? `<div data-safe-style="margin-top:4px;color:var(--text-muted)"><strong>Collects in full:</strong> ${full}</div>` : ""}
           <div data-safe-style="margin-top:6px"><button class="velo-ts-save" title="Save these parameter names on the bundle for future runs">Save mapping</button> <span class="velo-ts-save-msg" data-safe-style="color:var(--text-muted)"></span></div>
@@ -476,12 +476,12 @@
   function veloReimportPlanHtml(prior) {
     const total = (prior.requested || []).length;
     const todo = prior.toImport || [];
-    if (!todo.length) return `All ${esc(total)} artifact(s) are up to date. `;
+    if (!todo.length) return `${total === 1 ? "The artifact is" : `All ${esc(total)} artifacts are`} up to date. `;
     const items = todo
       .map((t) => `<li>${esc(t.name)} — ${esc(VELO_REIMPORT_REASONS[t.reason] || t.reason)}</li>`)
       .join("");
     return (
-      `${esc(todo.length)} of ${esc(total)} artifact(s) need importing:<ul>${items}</ul>` +
+      `${esc(todo.length)} of ${esc(total)} artifact${total === 1 ? "" : "s"} ${todo.length === 1 ? "needs" : "need"} importing:<ul>${items}</ul>` +
       `<button type="button" class="velo-reimport-changed-btn">Import those (${esc(todo.length)})</button> `
     );
   }
@@ -502,7 +502,7 @@
       if (changed) changed.onclick = () => veloImportExternal("changed");
     } else {
       msg.innerHTML =
-        `${head} (${esc((prior.artifacts || []).length)} artifact(s)). Import again? It re-reads every row; ` +
+        `${head} (${esc((prior.artifacts || []).length)} artifact${(prior.artifacts || []).length === 1 ? "" : "s"}). Import again? It re-reads every row; ` +
         `do this if the hunt collected more since. ` +
         `<button type="button" class="velo-reimport-btn">Re-import anyway</button>`;
     }
@@ -560,7 +560,7 @@
           // skipped FILE counts, not artifact counts, since rows were never fetched on this path.
           const counts = `+${j.addedEvents || 0} events, +${j.addedIocs || 0} IOCs`;
           const files =
-            `imported ${(j.imported || []).length} file(s)` +
+            `imported ${(j.imported || []).length} file${(j.imported || []).length === 1 ? "" : "s"}` +
             ((j.skipped || []).length ? `, skipped ${j.skipped.length}` : "");
           msg.innerHTML =
             `${where} (uploaded files) — ${files}, ${counts}` +
@@ -583,7 +583,7 @@
         );
         const skipped = (j.upToDate || []).length ? `, ${esc(j.upToDate.length)} up to date (not re-read)` : "";
         msg.innerHTML =
-          `${where}${dest} — imported ${(j.artifacts || []).length} artifact(s)${skipped}, ${counts}` +
+          `${where}${dest} — imported ${(j.artifacts || []).length} artifact${(j.artifacts || []).length === 1 ? "" : "s"}${skipped}, ${counts}` +
           (j.note ? ` (${esc(j.note)})` : "") +
           gaps;
         loadVeloHuntJobs(caseId);
@@ -653,7 +653,7 @@
             io = job.addedIocs || 0;
           detail =
             ev || io
-              ? `+${ev} event(s), +${io} IOC(s) imported`
+              ? `+${ev} event${ev === 1 ? "" : "s"}, +${io} IOC${io === 1 ? "" : "s"} imported`
               : job.stoppedEarly
                 ? "this hunt was stopped before its scheduled expiry in Velociraptor — likely stopped or deleted; no results were collected"
                 : "no new results collected yet — clients may not have checked in; collect again later";
@@ -691,7 +691,7 @@
         // different timezone, possibly months later — an unambiguous UTC marker matters more here than
         // local-time familiarity. Do not "fix" this to local time.
         const tsLine = job.timeScope
-          ? `<div data-safe-style="font-size:12px;color:var(--text-muted);margin-top:4px" title="Collection was bounded — absence of results outside this window is a collection boundary, not an absence of activity">⏱ scoped ${esc(job.timeScope.start)}${job.timeScope.end ? " → " + esc(job.timeScope.end) : " → (open)"} · ${esc(job.timeScope.scopedArtifacts)}/${esc(job.timeScope.totalArtifacts)} artifact(s) bounded${job.timeScope.degraded ? ` · <span data-safe-style="color:var(--sev-high)">coverage unverified (server reported no parameter metadata)</span>` : ""}</div>`
+          ? `<div data-safe-style="font-size:12px;color:var(--text-muted);margin-top:4px" title="Collection was bounded — absence of results outside this window is a collection boundary, not an absence of activity">⏱ scoped ${esc(job.timeScope.start)}${job.timeScope.end ? " → " + esc(job.timeScope.end) : " → (open)"} · ${esc(job.timeScope.scopedArtifacts)}/${esc(job.timeScope.totalArtifacts)} artifact${job.timeScope.totalArtifacts === 1 ? "" : "s"} bounded${job.timeScope.degraded ? ` · <span data-safe-style="color:var(--sev-high)">coverage unverified (server reported no parameter metadata)</span>` : ""}</div>`
           : "";
         return `<div class="synth-meta" data-safe-style="margin:0 0 8px;padding:8px 10px;border:1px solid var(--border-color);border-radius:6px">
         <div data-safe-style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">

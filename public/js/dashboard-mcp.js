@@ -118,7 +118,7 @@
       .then(r => r.json()).then(j => {
         btn.disabled = false;
         if (!j.ok) { msg.textContent = j.error || "could not list tools"; return; }
-        msg.textContent = `${(j.tools || []).length} tool(s) offered`;
+        msg.textContent = `${(j.tools || []).length} tool${((j.tools || []).length) === 1 ? "" : "s"} offered`;
         // Refresh from /mcp/status so the cached list and the allowlist stay in one place.
         loadMcpRun();
       }).catch(e => { btn.disabled = false; msg.textContent = "could not list tools: " + e.message; });
@@ -257,7 +257,7 @@
         if (!p) { document.getElementById("mcpRunMsg").textContent = "preview unavailable"; return; }
         _mcpPreviewJob = jobId;
         document.getElementById("mcpPreviewHead").textContent =
-          `${p.server}/${p.tool} — ${p.bytes} byte(s), would import as "${p.kind}"${p.truncated ? " (showing the first 8 KB)" : ""}`;
+          `${p.server}/${p.tool} — ${p.bytes} byte${p.bytes === 1 ? "" : "s"}, would import as "${p.kind}"${p.truncated ? " (showing the first 8 KB)" : ""}`;
         document.getElementById("mcpPreviewText").textContent = p.text;
         document.getElementById("mcpPreviewPanel").style.display = "";
         document.getElementById("mcpPreviewImportBtn").style.display = p.imported ? "none" : "";
@@ -281,8 +281,8 @@
         document.getElementById("mcpPreviewImportBtn").style.display = "none";
         document.getElementById("mcpPreviewDiscardBtn").style.display = "none";
         m.textContent = "Imported and preserved in analysis history.";
-        const updated = j.updatedFindings ? `, ${j.updatedFindings} finding(s) updated` : "";
-        document.getElementById("mcpRunMsg").textContent = `imported — ${j.addedFindings || 0} finding(s) added${updated}, ${j.addedEvents} event(s), ${j.addedIocs} IOC(s)`;
+        const updated = j.updatedFindings ? `, ${j.updatedFindings} finding${j.updatedFindings === 1 ? "" : "s"} updated` : "";
+        document.getElementById("mcpRunMsg").textContent = `imported — ${j.addedFindings || 0} finding${(j.addedFindings || 0) === 1 ? "" : "s"} added${updated}, ${j.addedEvents} event${j.addedEvents === 1 ? "" : "s"}, ${j.addedIocs} IOC${j.addedIocs === 1 ? "" : "s"}`;
         loadMcpRunTargets();
         loadMcpReports(j.reportId);
       }).catch(e => { m.textContent = "import failed: " + e.message; });
@@ -303,8 +303,8 @@
         const counts = report.counts || {};
         document.getElementById("mcpReportHead").textContent =
           `${new Date(report.importedAt).toLocaleString()} — ${report.server}/${report.tool} — ` +
-          `${counts.addedFindings || 0} finding(s) added, ${counts.updatedFindings || 0} updated, ` +
-          `${counts.addedEvents || 0} event(s), ${counts.addedIocs || 0} IOC(s)`;
+          `${counts.addedFindings || 0} finding${(counts.addedFindings || 0) === 1 ? "" : "s"} added, ${counts.updatedFindings || 0} updated, ` +
+          `${counts.addedEvents || 0} event${(counts.addedEvents || 0) === 1 ? "" : "s"}, ${counts.addedIocs || 0} IOC${(counts.addedIocs || 0) === 1 ? "" : "s"}`;
         document.getElementById("mcpReportText").textContent = report.text || "";
         document.getElementById("mcpReportView").style.display = "";
         document.getElementById("mcpReportHistory").open = true;

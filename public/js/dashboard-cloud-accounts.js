@@ -273,7 +273,7 @@
     await loadCloudAccounts(); // clears the message line, so the outcome is written after it
     if (res.ok) refreshCollectPanel();
     setMsg(
-      res.ok ? `Deleted ${Number(res.body.deleted) || 0} cloud account(s).` : res.body.error || `Delete failed (HTTP ${res.status})`,
+      res.ok ? `Deleted ${Number(res.body.deleted) || 0} cloud account${Number(res.body.deleted) === 1 ? "" : "s"}.` : res.body.error || `Delete failed (HTTP ${res.status})`,
       !res.ok,
     );
   }

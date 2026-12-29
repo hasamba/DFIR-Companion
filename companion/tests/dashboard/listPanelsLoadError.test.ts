@@ -15,7 +15,7 @@ type Fn = (...a: unknown[]) => unknown;
 type Api = Record<string, Fn> & { activeCaseId?: string | null };
 type Page = ReturnType<typeof fakePage>;
 
-const ESC = ["dashboard-escape.js", "dashboard-time.js", "dashboard-values.js"];
+const ESC = ["dashboard-escape.js", "dashboard-text.js", "dashboard-time.js", "dashboard-values.js"];
 const HELPER = "dashboard-load-error.js";
 const HOSTILE = { error: "<img src=x onerror=alert(1)>" };
 
@@ -413,5 +413,29 @@ describe("Pinned strip: the static page says nothing before the read (#3648)", (
     const m = html.match(/<div id="pinnedList"[^>]*>([\s\S]*?)<\/div><\/div>/);
     expect(m).not.toBeNull();
     expect(m![1]).not.toMatch(/No findings pinned yet|pinned-empty/);
+  });
+});
+
+describe("Pinned strip: hidden while nothing is pinned", () => {
+  const pinned = PANELS[1];
+  const hidden = (t: ReturnType<typeof setup>) =>
+    (t.p.el("pinnedStrip") as unknown as { hidden: boolean }).hidden;
+
+  it("hides for an empty answer and shows once something is pinned", async () => {
+    const t = setup(pinned);
+    t.load();
+    t.last().answer(pinned.emptyAnswer);
+    await drainAll();
+    expect(hidden(t)).toBe(true);
+    await t.loaded("AAA");
+    expect(hidden(t)).toBe(false);
+  });
+
+  it("shows for a load error, which is written inside the strip", async () => {
+    const t = setup(pinned);
+    t.load();
+    t.last().answer({ error: "busy" }, false, 503);
+    await drainAll();
+    expect(hidden(t)).toBe(false);
   });
 });

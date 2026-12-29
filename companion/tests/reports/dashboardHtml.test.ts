@@ -585,7 +585,7 @@ describe("dashboard.html", () => {
     const html = dashboardClientSource();
     expect(html).toContain('it.kind === "playbook_step"');
     expect(html).toContain("eg-playbook");
-    expect(html).toContain("unobserved playbook step");
+    expect(html).toContain("Unobserved playbook step");
   });
 
   it("wires the mark-false-positive modal (reason/note/candidates/whitelist) (#227)", async () => {

@@ -324,7 +324,7 @@
         F("DFIR_NSRL_DB", "RDS SQLite DB path", {
           hint: "RDS_*.db queried on demand (needs Node 22.5+).",
         }),
-        F("DFIR_NSRL_FILE", "Hash file path(s)", {
+        F("DFIR_NSRL_FILE", "Hash file paths", {
           hint: "NSRLFile.txt / hashdeep / plain hash list; ;-separated; preloaded at startup.",
         }),
       ],

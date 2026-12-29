@@ -234,7 +234,7 @@
     const note =
       (chosen === 0
         ? "Tick a row to promote it. Promoting writes to the case."
-        : `${num(chosen)} of the ${num(selectable)} row(s) shown are ticked.`) +
+        : `${num(chosen)} of the ${num(selectable)} row${selectable === 1 ? "" : "s"} shown ${chosen === 1 ? "is" : "are"} ticked.`) +
       (sentIds.size > 0 ? ` ${num(sentIds.size)} already sent from this panel.` : "");
     return `<div class="jev-select" role="group" aria-label="Promote reviewed rows">
       <button type="button" id="jevSelectAll"${off(selectable === 0)} title="${escAttr(allTip)}">Select all ${num(selectable)} shown</button>
@@ -261,14 +261,14 @@
       "None of these rows was in the forensic timeline when the review ran — the review only grades " +
       "rows the case has not analysed. The server checks again and reports anything it skips." +
       (sentIds.size > 0
-        ? ` ${num(sentIds.size)} row(s) this panel already sent are not in this count and are not sent twice.`
+        ? ` ${num(sentIds.size)} row${sentIds.size === 1 ? " this panel already sent is not in this count and is not sent twice." : "s this panel already sent are not in this count and are not sent twice."}`
         : "");
     return `<div class="jev-confirm" role="group" aria-label="Confirm promoting rows">
-      <p class="jev-confirm-head">Promote ${num(n)} row(s) into the forensic timeline?</p>
+      <p class="jev-confirm-head">Promote ${num(n)} row${n === 1 ? "" : "s"} into the forensic timeline?</p>
       <p class="jev-caption">${esc(stake)}</p>
       <p class="jev-caption">${esc(skips)}</p>
       <p class="jev-confirm-actions">
-        <button type="button" id="jevPromoteGo">Yes — promote ${num(n)} row(s)</button>
+        <button type="button" id="jevPromoteGo">Yes — promote ${num(n)} row${n === 1 ? "" : "s"}</button>
         <button type="button" id="jevPromoteCancel">Cancel</button>
       </p>
     </div>`;
@@ -284,12 +284,12 @@
     const skipped = typeof promoteResult.skipped === "number" ? promoteResult.skipped : 0;
     const line =
       (promoted > 0
-        ? `${num(promoted)} row(s) are now in the forensic timeline, each with the grade this review gave it.`
+        ? `${num(promoted)} row${promoted === 1 ? " is now in the forensic timeline, with" : "s are now in the forensic timeline, each with"} the grade this review gave it.`
         : "No row was written into the forensic timeline.") + (skipped > 0 ? ` ${num(skipped)} were skipped.` : "");
     const atInfo = (result && Array.isArray(result.rows) ? result.rows : []).filter((r) => sentIds.has(r.id) && r.grade === "Info").length;
     const caveat =
       atInfo > 0 && promoted > 0
-        ? `<p class="jev-caption jev-truncated">${esc(`${num(atInfo)} of the row(s) you sent were graded Info. An Info row is in the timeline for you to read, but the analysis AI never sees it — only rows above Info reach synthesis. Promoting it changed what you can see, not what the AI reads.`)}</p>`
+        ? `<p class="jev-caption jev-truncated">${esc(`${num(atInfo)} of the rows you sent ${atInfo === 1 ? "was" : "were"} graded Info. An Info row is in the timeline for you to read, but the analysis AI never sees it — only rows above Info reach synthesis. Promoting it changed what you can see, not what the AI reads.`)}</p>`
         : "";
     const reasons = Array.isArray(promoteResult.reasons) ? promoteResult.reasons : [];
     const notes = reasons.length

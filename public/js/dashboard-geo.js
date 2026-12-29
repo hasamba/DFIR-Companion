@@ -116,7 +116,7 @@
       return;
     }
     if (!d || !d.markers.length) {
-      statsEl.innerHTML = `<div class="adv-empty" data-safe-style="color:var(--text-muted)">No geo-located IPs yet. Enable GeoIP enrichment (Settings → Enrichment), then enrich your IP IOCs.</div>`;
+      statsEl.innerHTML = `<div class="adv-empty" data-safe-style="color:var(--text-muted)">Turn on GeoIP enrichment in Settings, then enrich your IP IOCs to see them on a map.</div>`;
       document.getElementById("geoControls").style.display = "none";
       // Leave fullscreen before hiding: a wrapper hidden while still carrying the class would come
       // back expanded when the next case does have geo-located IPs.
@@ -133,7 +133,7 @@
     srcSel.innerHTML = `<option value="">all</option>` + srcs.map(s => `<option value="${escAttr(s)}">${esc(s)}</option>`).join("");
     srcSel.value = picked;
     const s = d.stats;
-    const countries = (d.countries || []).map(c => `<span class="geo-chip" data-safe-style="border-left:3px solid ${GEO_COLOR[geoSevColor(c.severity)]};padding-left:6px;margin-right:10px">${esc(c.country)} <b>${esc(c.count)}</b></span>`).join("");
+    const countries = (d.countries || []).map(c => `<span class="geo-chip" title="Worst severity: ${escAttr(c.severity || "none")}" data-safe-style="margin-right:10px"><span data-safe-style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:${GEO_COLOR[geoSevColor(c.severity)]}"></span>${esc(c.country)} <b>${esc(c.count)}</b></span>`).join("");
     const topIps = geoFilteredMarkers().slice(0, 10).map(m =>
       `<li data-safe-style="cursor:pointer" data-geo-ip="${escAttr(m.ip)}" title="focus on map"><span data-safe-style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${GEO_COLOR[m.color] || GEO_COLOR.gray};margin-right:6px"></span>${esc(m.ip)}${geoIpFlags(m)} <span data-safe-style="color:var(--text-muted)">${esc([m.city, m.country].filter(Boolean).join(", ") || "—")} · ${esc(m.eventCount)} ev</span></li>`).join("");
     statsEl.innerHTML =
@@ -189,7 +189,7 @@
   function geoPopupHtml(m) {
     const verdict = m.verdict && m.verdict !== "unknown" ? ` · ${esc(m.verdict)}` : "";
     const approxNote = m.approximate ? " · <em>country-level (approx)</em>" : "";
-    return `<b>${esc(m.ip)}</b>${geoIpFlags(m)}<br>${esc([m.city, m.country].filter(Boolean).join(", ") || "unknown location")}${approxNote}<br>${esc(m.asn || "")}<br>${esc(m.severity)}${verdict} · ${esc(m.eventCount)} event(s)`;
+    return `<b>${esc(m.ip)}</b>${geoIpFlags(m)}<br>${esc([m.city, m.country].filter(Boolean).join(", ") || "unknown location")}${approxNote}<br>${esc(m.asn || "")}<br>${esc(m.severity)}${verdict} · ${esc(m.eventCount)} event${m.eventCount === 1 ? "" : "s"}`;
   }
   function renderGeoMarkers() {
     if (!geoMap || !geoMapData) return;

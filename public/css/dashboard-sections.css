@@ -1,8 +1,8 @@
-  #sec-now{border-color:color-mix(in oklab,var(--accent) 38%,var(--border-color));background:linear-gradient(145deg,color-mix(in oklab,var(--accent) 5%,var(--bg-secondary)),var(--bg-secondary) 45%)}
+  #sec-now{border-color:color-mix(in oklab,var(--accent) 38%,var(--border-color))}
   #sec-now h2{display:flex;align-items:center;gap:8px}
   #sec-now h2 button{margin-left:0;padding:2px 9px;font-size:11px;text-transform:none;letter-spacing:0;font-weight:400}
   #sec-now h2 #cockpitReviewBtn{margin-left:auto}
-  .now-phase{font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 7px;border-radius:999px;color:var(--accent-hover);background:var(--surface-selected);border:1px solid var(--accent-solid)}
+  .now-phase{font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;color:var(--accent-hover);background:var(--surface-selected);border:1px solid var(--accent-solid)}
   .now-state{padding:16px;border:1px dashed var(--border-color);border-radius:8px;color:var(--text-muted)}
   /* Load-time CLS (#1791): the cockpit grows from this one-line placeholder to its full height
      (~800px on an empty case, far more on a busy one) after the case's other panels have painted.
@@ -13,7 +13,7 @@
   .now-workspaces{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:10px;color:var(--text-muted);font-size:11px}
   .now-workspaces button{padding:3px 9px;font-size:11px;text-transform:none;letter-spacing:0;font-weight:500;background:var(--badge-bg-neutral);border-color:var(--border-color);color:var(--text-primary)}
   .now-story{margin-bottom:10px;padding:8px 10px;border:1px solid var(--border-subtle);border-radius:9px;background:color-mix(in oklab,var(--bg-primary) 35%,var(--bg-secondary))}
-  .now-story-head{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-bottom:7px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted)}
+  .now-story-head{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-bottom:7px;font-size:11px;font-weight:700;color:var(--text-muted)}
   .now-story-fresh{font-weight:400;letter-spacing:0;text-transform:none;color:var(--text-faint)}
   .now-story-stale{color:var(--badge-warning-text)}
   .now-story-copy{margin-left:auto;padding:1px 6px;font-size:10px;font-weight:400;letter-spacing:0;text-transform:none;background:var(--badge-bg-neutral);border-color:var(--border-color);color:var(--text-muted)}
@@ -30,7 +30,7 @@
   .now-stage-card.sev-Low{border-top-color:var(--sev-low)}
   .now-stage-card-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
   .now-stage-card-head button{padding:0;border:0;border-radius:3px;background:transparent;justify-content:flex-start;line-height:1.3}
-  .now-stage-name{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;text-align:left;color:var(--accent)}
+  .now-stage-name{font-size:11px;font-weight:700;text-align:left;color:var(--accent)}
   .now-stage-name:hover{color:var(--text-bright)}
   .now-stage-count{flex-shrink:0;font-size:11px;font-weight:400;text-transform:none;letter-spacing:0;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--text-faint)}
   .now-stage-count:hover{color:var(--accent)}
@@ -55,7 +55,7 @@
   .now-group{grid-column:span 4;min-width:0;border:1px solid var(--border-subtle);border-radius:9px;background:color-mix(in oklab,var(--bg-primary) 35%,var(--bg-secondary));overflow:hidden}
   .now-group.now-wide{grid-column:span 6}
   .now-group.now-row,.now-group.now-full{grid-column:1 / -1}
-  .now-group-head{display:flex;align-items:center;gap:7px;padding:8px 10px;border-bottom:1px solid var(--border-subtle);font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted)}
+  .now-group-head{display:flex;align-items:center;gap:7px;padding:8px 10px;border-bottom:1px solid var(--border-subtle);font-size:11px;font-weight:700;color:var(--text-muted)}
   .now-group-count{margin-left:auto;padding:0 6px;border-radius:999px;background:var(--badge-bg-neutral);font-variant-numeric:tabular-nums}
   .now-empty{padding:12px;color:var(--text-muted);font-size:12px}
   .now-card{padding:9px 10px;border-bottom:1px solid var(--border-subtle);border-left:3px solid var(--border-color)}
@@ -84,7 +84,7 @@
   #sec-kev-entry-points .kep-caveat{color:var(--text-muted);font-size:12px;padding:4px 8px 8px}
   #sec-kev-entry-points .kep-row{display:flex;flex-direction:column;gap:3px;padding:8px;border-bottom:1px solid var(--border-subtle)} #sec-kev-entry-points .kep-row:last-child{border-bottom:none}
   #sec-kev-entry-points .kep-tag,#sec-kev-entry-points .kep-task{color:var(--text-muted);font-size:12px}
-  .ev-details-panel .kep-note{color:var(--text-muted)} .ev-details-panel .kev-match-note{border-left:3px solid var(--info-border);padding-left:6px} /* #3601: a KEV match, distinct from the muted candidate note */
+  .ev-details-panel .kep-note{color:var(--text-muted)} /* #3601: only the candidate note is muted; a KEV match keeps the normal text colour */
   #sec-collection-plan .cp-mark{width:16px;flex:0 0 16px;text-align:center}
   #sec-collection-plan .cp-label{font-weight:600}
   #sec-collection-plan .cp-next{color:var(--badge-warning-text)}
@@ -99,7 +99,7 @@
      shipped every one of their class names with nothing here to match them. At browser defaults the
      board stacked vertically with each count run straight into its label, and the table's automatic
      layout handed most of the width to the criteria column while the other five squeezed. */
-  #sec-host-scope h3{margin:16px 0 7px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text-muted)}
+  #sec-host-scope h3{margin:16px 0 7px;font-size:11px;font-weight:700;color:var(--text-muted)}
   #sec-host-scope .hs-empty{color:var(--text-muted);font-size:12px}
   #sec-host-scope code{font-family:var(--font-code);font-size:12px;color:var(--text-bright)}
   /* The board is the table's filter, so the tiles are real buttons and inherit the page's solid
@@ -109,10 +109,10 @@
   #sec-host-scope .hs-stat:hover{border-color:var(--accent)}
   #sec-host-scope .hs-stat[aria-pressed="true"]{border-color:var(--accent);background:var(--surface-selected)}
   #sec-host-scope .hs-stat-n{font-size:20px;font-weight:700;line-height:1.05;color:var(--text-bright);font-variant-numeric:tabular-nums}
-  #sec-host-scope .hs-stat-l{font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted);white-space:nowrap}
+  #sec-host-scope .hs-stat-l{font-size:10px;font-weight:600;color:var(--text-muted);white-space:nowrap}
   #sec-host-scope .hs-fleet{margin:9px 0 0;font-size:12px;line-height:1.5;color:var(--text-muted)}
   #sec-host-scope .hs-fleet strong{color:var(--text-bright)}
-  #sec-host-scope .hs-warn{margin:10px 0 0;padding:8px 11px;border:1px solid var(--warning-border);border-left:3px solid var(--badge-warning-text);border-radius:0 6px 6px 0;background:var(--warning-bg);font-size:12px;color:var(--text-primary)}
+  #sec-host-scope .hs-warn{margin:10px 0 0;padding:8px 11px;border:1px solid var(--warning-border);border-radius:6px;background:var(--warning-bg);font-size:12px;color:var(--text-primary)}
   #sec-host-scope .hs-warn ul{margin:5px 0 0;padding-left:17px}
   #sec-host-scope .hs-warn li{margin:2px 0;line-height:1.5}
   /* Gaps are the finding here, so they get card rows rather than an indented <ol>: the host reads
@@ -120,7 +120,7 @@
   #sec-host-scope .hs-gaps{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
   /* Row gap 0, column gap 9: when the reason wraps under the host it must read as the same entry.
      A symmetric gap put daylight between the two lines and the row looked like two gaps. */
-  #sec-host-scope .hs-gaps li{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 9px;padding:6px 10px;border-left:3px solid var(--badge-warning-text);border-radius:0 5px 5px 0;background:var(--bg-secondary);font-size:12px;line-height:1.5}
+  #sec-host-scope .hs-gaps li{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 9px;padding:6px 10px;border-radius:5px;background:var(--bg-secondary);font-size:12px;line-height:1.5}
   #sec-host-scope .hs-gaps .hs-why{min-width:0;color:var(--text-muted);overflow-wrap:anywhere}
   #sec-host-scope .hs-gap-group details{flex:1;min-width:0}
   #sec-host-scope .hs-gap-group summary{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 9px;cursor:pointer}
@@ -130,7 +130,7 @@
   /* min-width so the panel scrolls rather than squeezes: below this the host column is narrower
      than an FQDN and `srv-print02.corp.local` breaks mid-label into `corp.loc` / `al`. */
   #sec-host-scope .hs-table{width:100%;min-width:860px;table-layout:fixed;border-collapse:collapse;font-size:12px}
-  #sec-host-scope .hs-table th{padding:5px 8px;border-bottom:1px solid var(--border-color);text-align:left;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted);white-space:nowrap}
+  #sec-host-scope .hs-table th{padding:5px 8px;border-bottom:1px solid var(--border-color);text-align:left;font-size:10px;font-weight:700;color:var(--text-muted);white-space:nowrap}
   #sec-host-scope .hs-table td{padding:9px 8px;border-bottom:1px solid var(--border-subtle);vertical-align:top;overflow-wrap:anywhere}
   #sec-host-scope .hs-table tbody tr:last-child td{border-bottom:0}
   #sec-host-scope .hs-table tbody tr:hover td{background:var(--hover-wash)}
@@ -140,13 +140,13 @@
   #sec-host-scope .hs-table .hs-c-events{width:7%;text-align:right;font-variant-numeric:tabular-nums;color:var(--text-muted)}
   #sec-host-scope .hs-table .hs-c-sources{width:20%}
   #sec-host-scope .hs-table .hs-c-criteria{width:34%}
-  #sec-host-scope .hs-badge{display:inline-block;padding:1px 7px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg-neutral);font-size:10px;font-weight:700;text-transform:uppercase;white-space:nowrap;color:var(--text-muted)}
+  #sec-host-scope .hs-badge{display:inline-block;padding:1px 7px;border:1px solid var(--border-color);border-radius:999px;background:var(--badge-bg-neutral);font-size:10px;font-weight:700;white-space:nowrap;color:var(--text-muted)}
   #sec-host-scope .hs-s-confirmed{color:var(--badge-danger-text);border-color:var(--badge-danger-text)}
   #sec-host-scope .hs-s-suspected{color:var(--badge-warning-text);border-color:var(--badge-warning-text)}
   #sec-host-scope .hs-s-cleared{color:var(--badge-success-text);border-color:var(--badge-success-text)}
   #sec-host-scope .hs-src{display:inline-block;margin:0 3px 3px 0;padding:0 6px;border:1px solid var(--border-subtle);border-radius:3px;background:var(--badge-bg-neutral);font-size:10px;white-space:nowrap;color:var(--text-muted)}
   #sec-host-scope .hs-none{color:var(--text-faint)}
-  #sec-host-scope .hs-stale{padding:0 5px;border-radius:3px;background:var(--warning-bg-strong);color:var(--badge-warning-text);font-size:10px;font-weight:700;text-transform:uppercase;white-space:nowrap}
+  #sec-host-scope .hs-stale{padding:0 5px;border-radius:3px;background:var(--warning-bg-strong);color:var(--badge-warning-text);font-size:10px;font-weight:700;white-space:nowrap}
   /* The tick is the answer and the sentence is the reason, so the unmet rows carry the contrast:
      a checklist where all four lines are one colour has to be read word by word. */
   #sec-host-scope .hs-criteria{display:flex;flex-direction:column;gap:3px;margin:0;padding:0;list-style:none}
@@ -156,7 +156,7 @@
   #sec-host-scope .hs-criteria .hs-met .hs-mark{color:var(--badge-success-text)}
   #sec-host-scope .hs-criteria .hs-unmet{color:var(--text-primary)}
   #sec-host-scope .hs-criteria .hs-unmet .hs-mark{color:var(--badge-warning-text)}
-  #sec-host-scope .hs-decision{margin-top:8px;padding:5px 9px;border-left:2px solid var(--accent);border-radius:0 4px 4px 0;background:var(--bg-secondary);font-size:11px;line-height:1.45;color:var(--text-muted)}
+  #sec-host-scope .hs-decision{margin-top:8px;padding:5px 9px;border-radius:4px;background:var(--bg-secondary);font-size:11px;line-height:1.45;color:var(--text-muted)}
   #sec-host-scope .hs-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
   #sec-host-scope .hs-act{padding:2px 9px;border:1px solid var(--border-color);border-radius:5px;background:var(--badge-bg-neutral);color:var(--text-primary);font-size:11px;font-weight:400;text-transform:none;letter-spacing:0}
   #sec-host-scope .hs-act:hover{border-color:var(--accent);color:var(--text-bright)}
@@ -179,7 +179,7 @@
   #sec-mem-nextsteps .mns-empty{color:var(--text-muted);font-size:12px;margin-top:10px}
   #sec-mem-nextsteps .mns-caveat{color:var(--badge-warning-text);font-size:12px;margin:10px 0 8px}
   #sec-mem-nextsteps .mns-list{display:flex;flex-direction:column;gap:10px}
-  #sec-mem-nextsteps .mns-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--warning-border);border-radius:6px;padding:8px 10px}
+  #sec-mem-nextsteps .mns-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:6px;padding:8px 10px}
   #sec-mem-nextsteps .mns-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
   #sec-mem-nextsteps .mns-anomaly{color:var(--text-bright);font-weight:bold}
   #sec-mem-nextsteps .mns-sev{border-radius:4px;padding:0 6px;font-size:11px;font-weight:bold;white-space:nowrap}
@@ -200,10 +200,9 @@
   #sec-hostranking .hr-apply{background:color-mix(in srgb,var(--success) 80%,#000);border:0;color:#fff;border-radius:4px;padding:2px 10px;font-size:11px;cursor:pointer;text-transform:none;letter-spacing:0}
   #sec-hostranking .hr-apply:disabled{opacity:.6;cursor:default}
   #sec-hostranking .hr-list{display:flex;flex-direction:column;gap:6px}
-  #sec-hostranking .hr-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--accent);border-radius:5px;padding:5px 9px;font-size:12px}
-  #sec-hostranking .hr-row.acct{border-left-color:var(--tag-purple-text)}
+  #sec-hostranking .hr-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:5px 9px;font-size:12px}
   #sec-hostranking .hr-name{color:var(--text-bright);font-weight:bold}
-  #sec-hostranking .hr-kind{color:var(--text-muted);font-size:10px;text-transform:uppercase;letter-spacing:.5px}
+  #sec-hostranking .hr-kind{color:var(--text-muted);font-size:10px;}
   #sec-hostranking .hr-score{margin-left:auto;background:var(--bg-drop-active);color:var(--accent-hover);border:1px solid var(--border-strong);border-radius:4px;padding:0 7px;font-weight:bold;white-space:nowrap}
   #sec-hostranking .hr-badge{border-radius:3px;padding:0 6px;font-size:11px;white-space:nowrap}
   #sec-hostranking .hr-crit{background:var(--danger-bg);color:var(--badge-danger-text);border:1px solid var(--danger-border)}
@@ -217,7 +216,7 @@
   #sec-hostranking .hr-row-wrap{display:flex;flex-direction:column}
   #sec-hostranking .hr-detail{display:flex;gap:14px;flex-wrap:wrap;background:var(--bg-secondary);border:1px solid var(--border-subtle);border-top:0;border-radius:0 0 5px 5px;padding:8px 9px 9px;margin:-6px 0 0;font-size:11px}
   #sec-hostranking .hr-det-col{flex:1;min-width:220px}
-  #sec-hostranking .hr-det-head{color:var(--text-muted);font-size:10px;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px}
+  #sec-hostranking .hr-det-head{color:var(--text-muted);font-size:10px;margin-bottom:4px}
   #sec-hostranking .hr-det-list{max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:3px}
   #sec-hostranking .hr-det-event{display:flex;gap:8px;align-items:baseline;color:var(--text-bright);text-decoration:none;padding:2px 0}
   #sec-hostranking .hr-det-event:hover{color:var(--accent-hover)}
@@ -225,19 +224,15 @@
   #sec-hostranking .hr-det-desc{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #sec-hostranking .hr-det-ioc{display:flex;gap:6px;align-items:center;padding:2px 0}
   #sec-hostranking .hr-det-dot{width:7px;height:7px;border-radius:50%;background:var(--border-color);flex-shrink:0}
-  #sec-hostranking .hr-det-ioc-type{color:#9aa4b2;font-size:10px;text-transform:uppercase}
+  #sec-hostranking .hr-det-ioc-type{color:#9aa4b2;font-size:10px;}
   #sec-hostranking .hr-det-ioc-val{color:var(--text-bright);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #sec-hostranking .hr-det-more,#sec-hostranking .hr-det-empty{color:var(--text-muted);font-size:10px;padding:2px 0}
 
 
   #sec-evidence-gaps .eg-empty{color:var(--text-muted);font-size:12px;margin-top:10px}
   #sec-evidence-gaps .eg-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
-  #sec-evidence-gaps .eg-item{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--warning-border);border-radius:6px;padding:8px 10px}
-  #sec-evidence-gaps .eg-item.eg-gap{border-left-color:var(--badge-warning-text)}
-  #sec-evidence-gaps .eg-item.eg-next{border-left-color:var(--accent)}
-  #sec-evidence-gaps .eg-item.eg-yield{border-left-color:var(--badge-danger-text)}
-  #sec-evidence-gaps .eg-item.eg-playbook{border-left-color:var(--tag-purple-text)}
-  #sec-evidence-gaps .eg-kind{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted);margin-right:6px}
+  #sec-evidence-gaps .eg-item{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:6px;padding:8px 10px}
+  #sec-evidence-gaps .eg-kind{font-size:10.5px;font-weight:700;color:var(--text-muted);margin-right:6px}
   #sec-evidence-gaps .eg-label{color:var(--text-bright)}
   #sec-evidence-gaps .eg-collect{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:12px}
   #sec-evidence-gaps .eg-what{color:var(--badge-warning-text)}
@@ -247,7 +242,7 @@
   #sec-gaps .gh-empty{color:var(--text-muted);font-size:12px;margin-top:10px}
   #sec-gaps .gh-caveat{color:var(--badge-warning-text);font-size:12px;margin:10px 0 8px}
   #sec-gaps .gh-list{display:flex;flex-direction:column;gap:10px}
-  #sec-gaps .gh-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--warning-border);border-radius:6px;padding:8px 10px}
+  #sec-gaps .gh-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:6px;padding:8px 10px}
   #sec-gaps .gh-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
   #sec-gaps .gh-title{color:var(--text-bright);font-weight:bold}
   #sec-gaps .gh-sev{border-radius:4px;padding:0 6px;font-size:11px;font-weight:bold;white-space:nowrap}
@@ -261,7 +256,6 @@
   #sec-gaps .gh-shadow-head{color:var(--accent-hover);font-size:12px;font-weight:bold;margin:8px 0 4px}
   #sec-gaps .gh-hosts{color:var(--text-muted);font-size:11px;margin-bottom:6px}
   #sec-gaps .gh-art{border:1px solid var(--border-subtle);border-radius:5px;padding:6px 8px;margin-bottom:6px;background:var(--bg-secondary)}
-  #sec-gaps .gh-art.gh-art-rec{border-left:3px solid var(--success)}
   #sec-gaps .gh-art-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
   #sec-gaps .gh-art-name{color:var(--text-bright);font-weight:bold;font-size:12px}
   #sec-gaps .gh-art-rec-badge{background:var(--success-bg);color:var(--sev-low);border:1px solid var(--success-border);border-radius:4px;padding:0 5px;font-size:10px;font-weight:bold}
@@ -279,7 +273,7 @@
   #sec-adversary .adv-meta{color:var(--text-muted);font-size:11px;margin-bottom:8px}
   #sec-adversary .adv-empty{color:var(--text-muted)}
   #sec-adversary .adv-list{display:flex;flex-direction:column;gap:8px}
-  #sec-adversary .adv-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--tag-purple-text);border-radius:6px;padding:8px 10px}
+  #sec-adversary .adv-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:6px;padding:8px 10px}
   #sec-adversary .adv-card-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
   #sec-adversary .adv-name{color:var(--tag-purple-text);font-weight:bold;text-decoration:none}
   #sec-adversary .adv-name:hover{text-decoration:underline}
@@ -296,7 +290,7 @@
   #sec-adversary .adv-next-h{color:var(--badge-warning-text);font-size:12px;font-weight:bold;margin-bottom:2px}
   #sec-adversary .adv-next-sub{color:var(--text-muted);font-size:11px;margin-bottom:8px}
   #sec-adversary .adv-next-list{display:flex;flex-direction:column;gap:5px}
-  #sec-adversary .adv-next-row{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--badge-warning-text);border-radius:5px;padding:4px 8px}
+  #sec-adversary .adv-next-row{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:4px 8px}
   #sec-adversary .adv-next-tech{color:var(--badge-warning-text);font-weight:bold;text-decoration:none;font-size:12px}
   #sec-adversary .adv-next-tech:hover{text-decoration:underline}
   #sec-adversary .adv-next-tactic{color:var(--accent);font-size:11px;background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:3px;padding:0 5px}
@@ -312,7 +306,7 @@
   #sec-playbook-match .pm-meta{color:var(--text-muted);font-size:11px;margin-bottom:8px}
   #sec-playbook-match .pm-empty{color:var(--text-muted)}
   #sec-playbook-match .pm-list{display:flex;flex-direction:column;gap:10px}
-  #sec-playbook-match .pm-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--tag-purple-text);border-radius:6px;padding:8px 10px}
+  #sec-playbook-match .pm-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:6px;padding:8px 10px}
   #sec-playbook-match .pm-card-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
   #sec-playbook-match .pm-name{color:var(--tag-purple-text);font-weight:bold;font-size:13px}
   #sec-playbook-match .pm-ref{color:var(--accent);font-size:11px;text-decoration:none}
@@ -321,10 +315,7 @@
   #sec-playbook-match .pm-score{margin-left:auto;background:var(--info-bg);color:var(--tag-purple-text);border:1px solid var(--info-border);border-radius:4px;padding:0 6px;font-size:11px;font-weight:bold;white-space:nowrap}
   #sec-playbook-match .pm-desc{color:var(--text-primary);font-size:12px;margin:6px 0}
   #sec-playbook-match .pm-steps{display:flex;flex-direction:column;gap:3px;margin-top:6px}
-  #sec-playbook-match .pm-step{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:12px;padding:3px 6px;border-radius:4px;border-left:3px solid var(--border-color);background:var(--bg-secondary)}
-  #sec-playbook-match .pm-step.pm-matched{border-left-color:var(--sev-low)}
-  #sec-playbook-match .pm-step.pm-ooo{border-left-color:var(--badge-warning-text)}
-  #sec-playbook-match .pm-step.pm-missing{border-left-color:var(--sev-critical)}
+  #sec-playbook-match .pm-step{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:12px;padding:3px 6px;border-radius:4px;background:var(--bg-secondary)}
   #sec-playbook-match .pm-step-n{color:var(--text-muted);font-size:11px;min-width:16px}
   #sec-playbook-match .pm-step-tech{color:var(--accent);text-decoration:none;font-size:11px}
   #sec-playbook-match .pm-step-tech:hover{text-decoration:underline}
@@ -347,7 +338,7 @@
   #sec-d3fend #remediationPlan p{margin:4px 0}
   #sec-d3fend .mit-h{font-size:13px;font-weight:bold;color:var(--sev-high);margin:0 0 4px}
   #sec-d3fend .mit-meta{color:var(--text-muted);font-size:11px;margin-bottom:8px}
-  #sec-d3fend .mit-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--sev-high);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:3px}
+  #sec-d3fend .mit-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:3px}
   #sec-d3fend .mit-row{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding:2px 0}
   #sec-d3fend .mit-name{color:var(--sev-high);font-weight:bold;text-decoration:none;font-size:12px}
   #sec-d3fend .mit-name:hover{text-decoration:underline}
@@ -356,20 +347,19 @@
   #sec-d3fend .mit-tech:hover{text-decoration:underline}
   #sec-d3fend .mit-more{color:var(--text-muted);font-size:10px;cursor:help}
   #sec-d3fend .d3f-section-h{font-size:13px;font-weight:bold;color:var(--sev-low);margin:16px 0 6px;padding-top:10px;border-top:1px solid var(--border-subtle)}
-  #sec-d3fend #remediationPlan:not(:empty){background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--tag-purple-text);border-radius:6px;padding:10px 12px;margin-bottom:10px;font-size:12px;line-height:1.5;color:var(--text-primary)}
+  #sec-d3fend #remediationPlan:not(:empty){background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:6px;padding:10px 12px;margin-bottom:10px;font-size:12px;line-height:1.5;color:var(--text-primary)}
   #sec-d3fend #remediationPlan h1,#sec-d3fend #remediationPlan h2,#sec-d3fend #remediationPlan h3{color:var(--text-bright);font-size:13px;margin:8px 0 4px}
   #sec-d3fend #remediationPlan code{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:3px;padding:0 4px}
   #sec-d3fend .d3f-note{color:var(--badge-warning-text);font-size:12px;margin-bottom:6px}
   #sec-d3fend .d3f-meta{color:var(--text-muted);font-size:11px;margin-bottom:10px}
   #sec-d3fend .d3f-empty{color:var(--text-muted)}
   #sec-d3fend .d3f-band{margin-bottom:14px}
-  #sec-d3fend .d3f-band-h{font-size:12px;font-weight:bold;color:var(--sev-low);text-transform:uppercase;letter-spacing:.03em;margin:0 0 8px;padding-bottom:4px;border-bottom:1px solid var(--border-subtle)}
+  #sec-d3fend .d3f-band-h{font-size:12px;font-weight:bold;color:var(--sev-low);margin:0 0 8px;padding-bottom:4px;border-bottom:1px solid var(--border-subtle)}
   #sec-d3fend .d3f-band-h2{color:var(--text-muted)}
   #sec-d3fend .d3f-actions{display:flex;flex-direction:column;gap:10px}
-  #sec-d3fend .d3f-act{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--sev-low);border-radius:6px;padding:8px 10px}
+  #sec-d3fend .d3f-act{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:6px;padding:8px 10px}
   #sec-d3fend .d3f-act-guide{color:var(--text-primary);font-size:11px;margin:0 0 7px;line-height:1.4}
   #sec-d3fend .d3f-act-h{display:flex;align-items:baseline;gap:6px;margin-bottom:6px}
-  #sec-d3fend .d3f-act-emoji{font-size:13px}
   #sec-d3fend .d3f-act-label{color:var(--text-bright);font-weight:bold;font-size:13px}
   #sec-d3fend .d3f-act-blurb{color:var(--text-muted);font-size:11px}
   #sec-d3fend .d3f-act-count{margin-left:auto;color:var(--text-muted);font-size:11px;background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:10px;padding:0 7px}
@@ -398,13 +388,13 @@
   #sec-compliance .cmp-caveat{color:var(--badge-warning-text);font-size:12px;margin-bottom:8px;line-height:1.45}
   #sec-compliance .cmp-meta{color:var(--text-muted);font-size:11px;margin-bottom:10px}
   #sec-compliance .cmp-empty{color:var(--text-muted)}
-  #sec-compliance .cmp-tech{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--accent);border-radius:6px;padding:8px 10px;margin-bottom:10px}
+  #sec-compliance .cmp-tech{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:6px;padding:8px 10px;margin-bottom:10px}
   #sec-compliance .cmp-tech-h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}
   #sec-compliance .cmp-tech-id{color:var(--accent);font-weight:bold;font-size:12px;text-decoration:none}
   #sec-compliance .cmp-tech-id:hover{text-decoration:underline}
   #sec-compliance .cmp-tech-finding{color:var(--text-muted);font-size:11px}
   #sec-compliance .cmp-fw-group{margin:6px 0 0}
-  #sec-compliance .cmp-fw-h{color:var(--text-bright);font-weight:bold;font-size:11px;text-transform:uppercase;letter-spacing:.03em;margin-bottom:3px}
+  #sec-compliance .cmp-fw-h{color:var(--text-bright);font-weight:bold;font-size:11px;margin-bottom:3px}
   #sec-compliance .cmp-row{padding:3px 0 3px 8px;border-left:1px solid var(--border-subtle);margin-bottom:3px}
   #sec-compliance .cmp-ctrl{color:var(--sev-high);font-weight:bold;font-size:12px}
   #sec-compliance .cmp-title{color:var(--text-primary);font-size:11px}
@@ -422,7 +412,7 @@
   #sec-velohunts .vhs-caveat,#sec-playbook .vhs-caveat{color:var(--badge-warning-text);font-size:12px;margin-bottom:8px}
   .vhs-artifact-flag{color:var(--badge-warning-text);font-size:12px;margin:4px 0}
   #sec-velohunts .vhs-list,#sec-playbook .vhs-list{display:flex;flex-direction:column;gap:10px}
-  #sec-velohunts .vhs-card,#sec-playbook .vhs-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--success);border-radius:6px;padding:8px 10px}
+  #sec-velohunts .vhs-card,#sec-playbook .vhs-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:6px;padding:8px 10px}
   #sec-velohunts .vhs-head,#sec-playbook .vhs-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
   #sec-velohunts .vhs-title,#sec-playbook .vhs-title{color:var(--text-bright);font-weight:bold}
   #sec-velohunts .vhs-sev,#sec-playbook .vhs-sev{border-radius:4px;padding:0 6px;font-size:11px;font-weight:bold;white-space:nowrap}
@@ -461,7 +451,7 @@
   #sec-huntprofile .hp-miss{background:#9aa4b222;color:#9aa4b2;border:1px solid #9aa4b255}
   #sec-huntprofile .hp-pending{background:#6aa9ff22;color:#6aa9ff;border:1px solid #6aa9ff55}
   #sec-huntprofile .hp-title{color:var(--text-bright);font-weight:bold}
-  #sec-huntprofile .hp-src{color:var(--text-muted);font-size:10px;text-transform:uppercase;letter-spacing:.04em}
+  #sec-huntprofile .hp-src{color:var(--text-muted);font-size:10px;}
   #sec-huntprofile .hp-result{color:var(--text-primary)}
   #sec-huntprofile .hp-tech{color:var(--accent);font-size:11px}
   #sec-huntprofile .hp-rundiff{background:#ffb84d22;color:#ffb84d;border:1px solid #ffb84d55;border-radius:3px;padding:0 6px;font-size:10px;white-space:nowrap}
@@ -511,10 +501,10 @@
   #sec-nlquery .nlq-chip{display:inline-flex;align-items:center;gap:5px;background:var(--bg-secondary);border:1px solid var(--border-subtle);color:var(--text-primary);border-radius:14px;padding:2px 10px;font-size:11px;cursor:pointer;user-select:none}
   #sec-nlquery .nlq-chip input{margin:0;cursor:pointer}
   #sec-nlquery .nlq-chip.off{opacity:.5}
-  #sec-nlquery .nlq-interp{color:var(--text-primary);font-size:12px;margin:6px 0 10px;border-left:3px solid var(--accent);padding-left:8px}
+  #sec-nlquery .nlq-interp{color:var(--text-primary);font-size:12px;margin:6px 0 10px}
   #sec-nlquery .nlq-list{display:flex;flex-direction:column;gap:10px}
-  #sec-nlquery .nlq-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--accent);border-radius:6px;padding:8px 10px}
-  #sec-nlquery .nlq-card.na{border-left-color:var(--text-faint);opacity:.85}
+  #sec-nlquery .nlq-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:6px;padding:8px 10px}
+  #sec-nlquery .nlq-card.na{opacity:.85}
   #sec-nlquery .nlq-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
   #sec-nlquery .nlq-platform{color:var(--text-bright);font-weight:bold}
   #sec-nlquery .nlq-pf-tag{background:var(--accent-dim,var(--c-6b758522));color:var(--accent,var(--text-bright));border:1px solid var(--c-6b758555);border-radius:4px;padding:0 6px;font-size:11px;font-weight:bold;white-space:nowrap}
@@ -543,7 +533,7 @@
   .pb-toolbar .pb-filter{font-size:12px;color:var(--text-muted);display:flex;align-items:center;gap:6px}
   .pb-progress{flex:1;min-width:120px;height:8px;background:var(--bg-tertiary);border-radius:5px;overflow:hidden}
   #pbProgressBar{height:100%;width:0;background:var(--success);transition:width .3s}
-  .pb-task{border:1px solid var(--border-color);border-left:3px solid var(--border-strong);border-radius:8px;padding:9px 11px;margin-bottom:8px;background:var(--bg-secondary)}
+  .pb-task{border:1px solid var(--border-color);border-radius:8px;padding:9px 11px;margin-bottom:8px;background:var(--bg-secondary)}
   .pb-task[draggable=true]{cursor:grab}
   .pb-task.drag-over{border-top:2px solid var(--accent-solid-hover)}
   .pb-drag{color:var(--text-faint);cursor:grab;font-size:13px;user-select:none}
@@ -552,7 +542,6 @@
   .pb-task.pb-done .pb-title{text-decoration:line-through}
   .pb-task.pb-skipped{opacity:.5}
   .pb-task.pb-skipped .pb-title{text-decoration:line-through;color:var(--text-dim)}
-  .pb-task.pb-blocked{border-left-color:var(--tag-red-text)}
   .pb-blocked-badge{font-size:10px;font-weight:bold;color:var(--tag-red-text);background:var(--danger-bg);border-radius:9px;padding:1px 7px;white-space:nowrap}
   .pb-row1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .pb-row2{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap}
@@ -564,7 +553,7 @@
   .pb-status{background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border-color);border-radius:5px;font-size:11px;padding:2px 4px}
   .pb-title{flex:1;min-width:160px;font-size:13px;color:var(--text-bright)}
   .pb-desc{font-size:11px;color:var(--text-dim);margin:5px 0 0;white-space:pre-wrap}
-  .pb-pri{font-size:10px;text-transform:uppercase;font-weight:600;padding:1px 6px;border-radius:9px}
+  .pb-pri{font-size:10px;font-weight:600;padding:1px 6px;border-radius:9px}
   .pb-pri-critical{background:var(--danger-bg);color:var(--tag-red-text)}
   .pb-pri-high{background:var(--warning-bg-strong);color:var(--badge-warning-text)}
   .pb-pri-medium{background:var(--bg-drop-active);color:var(--accent)}
@@ -588,7 +577,7 @@
   .pb-toolbar .pb-hunt:disabled{opacity:.6;cursor:default}
   .pb-hunt-msg{font-size:11px;color:var(--text-muted)}
   /* AI-suggested Velociraptor hunts, rendered INLINE under their playbook task (#70). */
-  #sec-playbook .pbh-card{margin-top:8px;background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--success);border-radius:6px;cursor:auto}
+  #sec-playbook .pbh-card{margin-top:8px;background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:6px;cursor:auto}
   /* The card sits inside a draggable .pb-task row; keep its body text selectable/copyable (not the row's grab). */
   #sec-playbook .pbh-body,#sec-playbook .pbh-body *{user-select:text;-webkit-user-select:text}
   #sec-playbook .pbh-rationale,#sec-playbook .pbh-res,#sec-playbook .pbh-res *{cursor:auto}
@@ -616,7 +605,7 @@
   #sec-playbook .pbh-regen:disabled{opacity:.6;cursor:default}
   #sec-playbook .pbh-res{margin-top:6px}
   #sec-playbook .pbh-caveat{color:var(--badge-warning-text);font-size:11px;margin:8px 0 0}
-/* #415: a tier-3 feature whose file failed to load. Loud, but in warning ROLES — var(--sev-high) is a TEXT colour and was 2.04:1 behind white. */ .feature-warnings{display:flex;flex-direction:column;gap:4px;padding:6px 10px 0}.feature-warn{background:var(--warning-bg-strong);border-left:3px solid var(--sev-high);color:var(--text-bright);border-radius:4px;padding:6px 10px;font-size:12px}
+/* #415: a tier-3 feature whose file failed to load. Loud, but in warning ROLES — var(--sev-high) is a TEXT colour and was 2.04:1 behind white. */ .feature-warnings{display:flex;flex-direction:column;gap:4px;padding:6px 10px 0}.feature-warn{background:var(--warning-bg-strong);border:1px solid var(--warning-border);color:var(--text-bright);border-radius:4px;padding:6px 10px;font-size:12px}
   /* AI PROSE PANELS: Executive Summary, Attack Path, Narrative Timeline.
      All three span the full grid (`grid-column:1/-1`) and all three render one block of model-written
      prose, so on a wide screen a sentence ran the whole 1900px between line breaks — around 230
@@ -647,18 +636,18 @@
      column — the multi-column rule above assumes the prose owns the full row width. */
   .exec-facts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
   .exec-chip{display:inline-flex;align-items:baseline;gap:6px;padding:3px 10px;border:1px solid var(--border-subtle);border-radius:6px;background:var(--bg-secondary);font-size:13px}
-  .exec-k{font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
+  .exec-k{font-size:10.5px;font-weight:600;color:var(--text-muted)}
   .exec-v{font-family:var(--font-code);color:var(--text-bright);font-variant-numeric:tabular-nums}
-  .exec-crit{border-color:var(--sev-critical)}
+  .exec-words .exec-v{font-family:inherit} .exec-crit{border-color:var(--sev-critical)}
   .exec-crit .exec-v{color:var(--sev-critical);font-family:inherit;font-weight:600}
   .exec-cols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:28px}
   .exec-cols .prose{column-count:1;max-width:82ch}
   .exec-assess{border-left:1px solid var(--border-subtle);padding-left:24px;display:grid;gap:16px;align-content:start}
-  .exec-block h3{margin:0 0 8px;font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted)}
+  .exec-block h3{margin:0 0 8px;font-size:11px;font-weight:600;color:var(--text-muted)}
   .exec-block ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
   .exec-u{display:grid;grid-template-columns:100px minmax(0,1fr);column-gap:10px;font-size:14px;line-height:1.5;color:var(--text-primary)}
-  .exec-status{padding-top:2px;font-family:var(--font-code);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
-  .exec-confirmed .exec-status{color:var(--sev-low)}
+  .exec-status{padding-top:2px;font-size:10.5px;}
+  .exec-status::first-letter,#sec-hostranking .hr-kind::first-letter,.ioc-risk-badge::first-letter{text-transform:uppercase} .exec-confirmed .exec-status{color:var(--sev-low)}
   .exec-inferred .exec-status{color:var(--accent)}
   .exec-speculated .exec-status{color:var(--badge-warning-text)}
   .exec-unknown .exec-status{color:var(--text-muted)}
@@ -700,7 +689,7 @@
   .ap-host{font-family:var(--font-code);font-size:12px;color:var(--text-bright);background:var(--bg-primary);border:1px solid var(--border-color);border-radius:4px;padding:0 6px;white-space:nowrap}
   .ap-ext{font-family:var(--font-code);font-size:12px;color:var(--sev-critical);border:1px dashed var(--sev-critical);border-radius:4px;padding:0 6px}
   .ap-list{list-style:none;margin:0;padding:0;display:grid}
-  .ap-day{padding:4px 0 8px 44px;font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted)}
+  .ap-day{padding:4px 0 8px 44px;font-size:11px;font-weight:600;color:var(--text-muted)}
   .ap-step{display:grid;grid-template-columns:30px 110px minmax(0,1fr);column-gap:14px;position:relative}
   .ap-step::before{content:"";position:absolute;left:14px;top:0;bottom:0;width:2px;background:var(--border-subtle)}
   .ap-n{position:relative;z-index:1;width:26px;height:26px;margin-top:1px;border-radius:50%;display:grid;place-items:center;font-family:var(--font-code);font-size:11px;background:var(--bg-secondary);border:1.5px solid var(--border-color);color:var(--text-muted)}
@@ -718,26 +707,23 @@
   .ap-lanes-wrap{overflow-x:auto}
   .ap-lanes{border-collapse:collapse;min-width:100%;font-size:13px}
   .ap-lanes th,.ap-lanes td{padding:6px 8px;vertical-align:top;text-align:left;border-bottom:1px dashed var(--border-subtle)}
-  .ap-lanes thead th{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);border-bottom:1px solid var(--border-color);white-space:nowrap}
+  .ap-lanes thead th{font-size:11px;font-weight:600;color:var(--text-muted);border-bottom:1px solid var(--border-color);white-space:nowrap}
   .ap-lanes td{min-width:190px}
   .ap-nohost{font-size:12px;font-style:italic;color:var(--text-muted)}
-  .ap-card{display:flex;align-items:baseline;gap:8px;margin:0 0 4px;padding:3px 8px;background:var(--bg-secondary);border:1px solid var(--border-subtle);border-left:3px solid var(--text-muted);border-radius:6px}
-  .ap-card.ap-g-entry{border-left-color:var(--accent)}
-  .ap-card.ap-g-move{border-left-color:var(--sev-high)}
-  .ap-card.ap-g-harm{border-left-color:var(--sev-critical)}
+  .ap-card{display:flex;align-items:baseline;gap:8px;margin:0 0 4px;padding:3px 8px;background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:6px}
   .ap-card.ap-assumed{border-style:dashed}
   /* #3436: a host marked out of scope in Host Scope & Clearance — labelled, never removed from a step */
   .ap-host.ap-oos{color:var(--text-muted);border-style:dashed}
-  .ap-host.ap-oos::after{content:"out of scope";margin-left:6px;font-family:var(--font-ui,inherit);font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+  .ap-host.ap-oos::after{content:"out of scope";margin-left:6px;font-family:var(--font-ui,inherit);font-size:10px;color:var(--text-muted)}
   .ap-lanes tr.ap-oos td{opacity:.55}
   .ap[data-ap-oos-hidden="1"] .ap-lanes tr.ap-oos{display:none}
   .ap-oos-btn{margin:0 0 12px 8px;font-size:12px;vertical-align:top}
   .now-story-oos{font-size:12px;color:var(--text-muted);margin:2px 0 8px}
   .now-host.now-oos{color:var(--text-muted);text-decoration:line-through dashed}
-  .now-host.now-oos::after{content:"out of scope";margin-left:5px;font-size:10px;font-weight:normal;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted);display:inline-block;text-decoration:none}
+  .now-host.now-oos::after{content:"out of scope";margin-left:5px;font-size:10px;font-weight:normal;color:var(--text-muted);display:inline-block;text-decoration:none}
   .ap-oos-btn.active{border-color:var(--accent,currentColor)}
   .ap-ct{flex:none;white-space:nowrap;font-family:var(--font-code);font-size:11px;color:var(--text-muted)}
-  .ap-tac{flex:none;white-space:nowrap;font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
+  .ap-tac{flex:none;white-space:nowrap;font-size:10.5px;font-weight:600;color:var(--text-muted)}
   .ap-txt{min-width:0;color:var(--text-bright)}
   @media (max-width:900px){
     .ap-step{grid-template-columns:30px minmax(0,1fr)}

@@ -41,20 +41,24 @@ function deferredFetch() {
 const drain = () => new Promise((r) => setImmediate(r));
 
 function fpPanel(fetchStub: unknown) {
-  return loadDashboardModule<FpApi>("dashboard-exposure-fp.js", ["dashboard-escape.js"], {
-    fetch: fetchStub,
-    // The two page-level `let`s the module writes and reads (dashboard.html declares them).
-    fpMarkers: [],
-    fpReasonFilter: "",
-    activeCaseId: null,
-    document: {
-      getElementById: () => ({ innerHTML: "", textContent: "", style: {}, value: "" }),
-      querySelectorAll: () => [],
+  return loadDashboardModule<FpApi>(
+    "dashboard-exposure-fp.js",
+    ["dashboard-escape.js", "dashboard-text.js"],
+    {
+      fetch: fetchStub,
+      // The two page-level `let`s the module writes and reads (dashboard.html declares them).
+      fpMarkers: [],
+      fpReasonFilter: "",
+      activeCaseId: null,
+      document: {
+        getElementById: () => ({ innerHTML: "", textContent: "", style: {}, value: "" }),
+        querySelectorAll: () => [],
+      },
+      DfirTimelineView: { search: () => "", excludeTerms: () => [] },
+      // No last state → renderFalsePositives skips its render() call; the sets are what we assert.
+      DfirState: { lastState: () => null },
     },
-    DfirTimelineView: { search: () => "", excludeTerms: () => [] },
-    // No last state → renderFalsePositives skips its render() call; the sets are what we assert.
-    DfirState: { lastState: () => null },
-  });
+  );
 }
 
 function markersFor(caseId: string) {

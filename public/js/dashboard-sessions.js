@@ -39,6 +39,8 @@
   // from the raw forensic timeline; re-derived (debounced) on each state change like the panels
   // above. Clicking a card filters the Forensic Timeline below to exactly that session's events.
   let sessionsData = [];
+  const SESSIONS_FIRST = 10; // cards shown before "Show N more sessions"
+  let sessionsAllFor = null; // the case whose whole list the analyst asked for; survives redraws of that case
   let sessionsTimer = null;
   const sessionSummaries = new Map();   // sessionId → markdown, for the current segmentation only
 
@@ -98,7 +100,8 @@
     const hosts = new Set(sessionsData.map(s => s.host));
     if (countEl) countEl.textContent = `(${sessionsData.length} session${sessionsData.length !== 1 ? "s" : ""} across ${hosts.size} host${hosts.size !== 1 ? "s" : ""})`;
 
-    el.innerHTML = sessionsData.map((s, i) => {
+    const hiddenCount = sessionsAllFor === sessionsCase ? 0 : Math.max(0, sessionsData.length - SESSIONS_FIRST);
+    el.innerHTML = sessionsData.slice(0, sessionsData.length - hiddenCount).map((s, i) => {
       const worst = (s.severityRange && s.severityRange[0]) || "Info";
       // The server's unknown-host bucket is events whose asset was never recorded — possibly from
       // several machines. Render it as a stated absence, never as a hostname.
@@ -113,7 +116,7 @@
       const rows = (s.eventIds || []).length;
       return `<div class="ses-card sevr-${esc(worst)}" data-sesid="${escAttr(s.id)}" data-evids="${escAttr((s.eventIds || []).join(","))}" data-label="${escAttr(s.label || "")}" title="Click to filter the Forensic Timeline to this session's events">`
         + `<div class="ses-head"><span class="ses-num">#${i + 1}</span>${hostCell}${acct}${tactic}`
-        + `<span class="ses-when">${esc(s.startTime)} → ${esc(s.endTime)}</span></div>`
+        + `<span class="ses-when">${esc(s.startTime)}${s.endTime === s.startTime ? "" : ` → ${esc(s.endTime)}`}</span></div>`
         // Rows vs occurrences: eventCount sums aggregated `count`, so a single collapsed row can
         // report 14 events. Clicking the card filters the timeline to ROWS, so the card states the
         // row count and mentions occurrences only when the two actually differ — otherwise the
@@ -125,7 +128,8 @@
         + `<button type="button" class="ses-btn ses-filter">⧉ Show these events</button>`
         + `<button type="button" class="ses-btn ses-summarize" title="One focused AI call over just this session's events">✨ Summarize session</button>`
         + `<span class="ses-msg"></span></div>${summaryBlock}</div></div>`;
-    }).join("");
+    }).join("") + (hiddenCount ? `<button type="button" class="show-more">Show ${hiddenCount} more session${hiddenCount === 1 ? "" : "s"}</button>` : "");
+    if (hiddenCount) el.querySelector(".show-more").addEventListener("click", () => { sessionsAllFor = sessionsCase; renderSessions(); });
   }
 
   // One focused AI call over a single session (#342). Ephemeral — the answer is held in memory for

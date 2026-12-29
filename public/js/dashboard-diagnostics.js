@@ -78,7 +78,7 @@
       [
         diagRow(
           "Buffered screenshots",
-          `${q.bufferedCaptures} across ${q.casesBuffering} case(s)`,
+          `${q.bufferedCaptures} across ${q.casesBuffering} case${q.casesBuffering === 1 ? "" : "s"}`,
         ),
         q.oldestBufferedAgeMs != null
           ? diagRow("Oldest buffered", diagFmtAge(q.oldestBufferedAgeMs))
@@ -161,7 +161,7 @@
         im.recentFailures
           .map(
             (f) =>
-              `<div data-safe-style="border-left:2px solid #5a2a2a;padding:2px 0 2px 8px;margin:3px 0;font-family:var(--font-code);font-size:11.5px">
+              `<div data-safe-style="padding:2px 0;margin:3px 0;font-family:var(--font-code);font-size:11.5px">
           <span data-safe-style="color:#7e8aa0">${esc((f.at || "").replace("T", " ").slice(0, 19))}</span>
           <span data-safe-style="color:#ff9f9f">${esc(f.kind)}</span> ${esc(f.caseId)}/${esc(f.filename)}<br>
           <span data-safe-style="color:#ffb0b0">${esc(f.error)}</span></div>`,
@@ -191,7 +191,7 @@
           bk.overBudgetCases > 0
             ? diagRow(
                 "Over budget",
-                `⚠ ${bk.overBudgetCases} case(s) — nothing left to prune`,
+                `⚠ ${bk.overBudgetCases} case${bk.overBudgetCases === 1 ? "" : "s"} — nothing left to prune`,
               )
             : "",
           `<div data-safe-style="font-size:11px;color:#7e8aa0;margin-top:4px">Created automatically before each synthesis. Use "Load case backups" below to browse and restore per-case snapshots.</div>`,
@@ -610,7 +610,7 @@
         // Locked cases still count toward the byte totals but withhold their filenames, so say so —
         // otherwise a short "Largest files" list on a passworded install just looks broken.
         const locked = j.lockedCases
-          ? ` <span data-safe-style="font-weight:400">— hidden for ${j.lockedCases} locked case(s)</span>`
+          ? ` <span data-safe-style="font-weight:400">— hidden for ${j.lockedCases} locked case${j.lockedCases === 1 ? "" : "s"}</span>`
           : "";
         target.innerHTML = diagCard(
           "Case sizes — total " + diagFmtBytes(j.totalBytes) + trunc,

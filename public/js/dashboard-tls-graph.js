@@ -133,11 +133,11 @@
     const cert = n.certificate
       ? `<div data-safe-style="font-size:12px">Certificate record: ${n.certificate.subject ? `subject ${esc(n.certificate.subject)}; ` : ""}${n.certificate.issuer ? `issuer ${esc(n.certificate.issuer)}; ` : ""}${n.certificate.notBefore || n.certificate.notAfter ? `valid ${esc(day(n.certificate.notBefore))} – ${esc(day(n.certificate.notAfter))}` : ""}</div>`
       : "";
-    return `<div data-safe-style="font-size:12px;margin:4px 0">${num(n.sessions)} session record(s) on ${num(n.sensors)} sensor(s), ${num(n.uploads)} upload(s); observed ${esc(day(n.first))} → ${esc(day(n.last))}</div>
+    return `<div data-safe-style="font-size:12px;margin:4px 0">${num(n.sessions)} session record${n.sessions === 1 ? "" : "s"} on ${num(n.sensors)} sensor${n.sensors === 1 ? "" : "s"}, ${num(n.uploads)} upload${n.uploads === 1 ? "" : "s"}; observed ${esc(day(n.first))} → ${esc(day(n.last))}</div>
       ${cert}
       ${facts ? `<div data-safe-style="font-size:12px">Between sensors:<ul>${facts}</ul></div>` : ""}
       ${leads ? `<div data-safe-style="font-size:12px">Leads (a cluster proves nothing on its own):<ul>${leads}</ul></div>` : ""}
-      <table data-safe-style="margin-top:4px;font-size:12px"><thead><tr><th>Sensor</th><th>Upload</th><th>Observed</th><th>Sessions</th><th>Names</th><th>Servers</th><th>Client addresses</th><th>Leads</th></tr></thead><tbody>${observationRows(n)}${n.observationsNotShown ? `<tr><td colspan="8">+${num(n.observationsNotShown)} observation(s) not shown</td></tr>` : ""}</tbody></table>`;
+      <table data-safe-style="margin-top:4px;font-size:12px"><thead><tr><th>Sensor</th><th>Upload</th><th>Observed</th><th>Sessions</th><th>Names</th><th>Servers</th><th>Client addresses</th><th>Leads</th></tr></thead><tbody>${observationRows(n)}${n.observationsNotShown ? `<tr><td colspan="8">+${num(n.observationsNotShown)} observation${n.observationsNotShown === 1 ? "" : "s"} not shown</td></tr>` : ""}</tbody></table>`;
   }
 
   function showNodePanel(node) {
@@ -197,11 +197,11 @@
     const rows = graph.nodes
       .map(
         (n, i) =>
-          `<tr><td>${esc(KIND_LABEL[n.kind] || n.kind)}</td><td><code title="${esc(n.id)}">${esc(shortId(n))}</code></td><td>${num(n.sensors)}</td><td>${num(n.uploads)}</td><td>${num(n.sessions)}</td><td>${esc(day(n.first))} → ${esc(day(n.last))}</td><td>${edgeWords(n.names, "name", "names")}</td><td>${edgeWords(n.servers, "server", "servers")}</td><td>${n.leads.length ? `${num(n.leads.length)} lead(s)` : "—"}${n.crossFacts.length ? `; ${num(n.crossFacts.length)} sensor difference(s)` : ""}</td><td><details><summary>details</summary>${nodeDetails(n)}</details></td></tr>`,
+          `<tr><td>${esc(KIND_LABEL[n.kind] || n.kind)}</td><td><code title="${esc(n.id)}">${esc(shortId(n))}</code></td><td>${num(n.sensors)}</td><td>${num(n.uploads)}</td><td>${num(n.sessions)}</td><td>${esc(day(n.first))} → ${esc(day(n.last))}</td><td>${edgeWords(n.names, "name", "names")}</td><td>${edgeWords(n.servers, "server", "servers")}</td><td>${n.leads.length ? `${num(n.leads.length)} lead${n.leads.length === 1 ? "" : "s"}` : "—"}${n.crossFacts.length ? `; ${num(n.crossFacts.length)} sensor difference${n.crossFacts.length === 1 ? "" : "s"}` : ""}</td><td><details><summary>details</summary>${nodeDetails(n)}</details></td></tr>`,
       )
       .join("");
     el.innerHTML = `<table data-safe-style="font-size:12px"><thead><tr><th>Kind</th><th>Identity</th><th>Sensors</th><th>Uploads</th><th>Sessions</th><th>Observed</th><th>Names</th><th>Servers</th><th>Leads</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-      <div data-safe-style="font-size:11px;color:var(--text-muted);margin-top:4px">${num(graph.rowsRead)} graph row(s) read across every upload${graph.notShown ? `; ${num(graph.notShown)} node(s) past the bound not shown` : ""}${graph.folded ? `; ${num(graph.folded)} node(s) an upload folded past its own bound — nothing known about them` : ""}. A JA3/JA3S is a library signature; a certificate shared across names is shared hosting, a CDN, an inspection proxy or one operator — the records do not say which; nothing here contacts observed infrastructure.</div>`;
+      <div data-safe-style="font-size:11px;color:var(--text-muted);margin-top:4px">${num(graph.rowsRead)} graph row${graph.rowsRead === 1 ? "" : "s"} read across every upload${graph.notShown ? `; ${num(graph.notShown)} node${graph.notShown === 1 ? "" : "s"} past the bound not shown` : ""}${graph.folded ? `; ${num(graph.folded)} node${graph.folded === 1 ? "" : "s"} an upload folded past its own bound — nothing known about them` : ""}. A JA3/JA3S is a library signature; a certificate shared across names is shared hosting, a CDN, an inspection proxy or one operator — the records do not say which; nothing here contacts observed infrastructure.</div>`;
   }
 
   function renderTlsGraph() {

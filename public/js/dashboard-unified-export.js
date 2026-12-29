@@ -84,7 +84,7 @@
         status.textContent =
           "Timesketch JSONL downloading" +
           (omitted > 0
-            ? ` — ${omitted} undated row(s) left out (Timesketch requires a time; they stay in the Companion)`
+            ? ` — ${omitted} undated row${omitted === 1 ? "" : "s"} left out (Timesketch requires a time; they stay in the Companion)`
             : "");
         window.location.href = url;
       });

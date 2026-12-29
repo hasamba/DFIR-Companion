@@ -113,7 +113,7 @@
     }).join("");
     const self = esc(String(d.selfFactor != null ? d.selfFactor : d.spikeFactor));
     el.innerHTML =
-      `<div data-safe-style="color:var(--text-muted);font-size:11px;margin-bottom:6px">An event-rate spike is a triage lead — a host flooding logs can be an attacker running recon, ransomware encrypting, or a noisy EDR rule. <strong>peer</strong> = busier than other assets this bucket; <strong>self</strong> = bursting above its own normal rate. Verify each against the raw timeline; suppress noise with the <em>false-positive</em> tag to drop it from the baseline. Bucket: ${esc(String(d.bucketMinutes))} min · peer ${esc(String(d.spikeFactor))}× / self ${self}×.</div>` +
+      `<div data-safe-style="color:var(--text-muted);font-size:11px;margin-bottom:6px">A spike is a lead. Check it against the raw timeline.<button type="button" class="q-tip" aria-label="About timeline anomalies" data-tip="An event-rate spike is a triage lead — a host flooding logs can be an attacker running recon, ransomware encrypting, or a noisy EDR rule. peer = busier than other assets this bucket; self = bursting above its own normal rate. Verify each against the raw timeline; suppress noise with the false-positive tag to drop it from the baseline. Bucket: ${esc(String(d.bucketMinutes))} min · peer ${esc(String(d.spikeFactor))}× / self ${self}×."></button></div>` +
       `<div class="vql-result-wrap" tabindex="0" role="region" aria-label="Timeline anomalies"><table class="vql-result"><thead><tr>` +
       `<th>Severity</th><th>Asset</th><th title="peer = vs other assets this bucket; self = vs this asset's own baseline">Type</th><th>Bucket</th><th>Events</th><th>Baseline</th><th>Ratio</th>` +
       `</tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -128,7 +128,7 @@
     const items = ids.map(id => ({ kind: "event", ref: id, reason: "detection-misfire" }));
     const body = { items, reason: "detection-misfire", note: `anomaly spike suppressed (${label})` };
     const ok = await fpPreviewConfirm(caseId, body,
-      `Mark all ${ids.length} event(s) in this spike (${label}) as false positive? This also changes:`);
+      `Mark all ${ids.length} event${ids.length === 1 ? "" : "s"} in this spike (${label}) as false positive? This also changes:`);
     if (!ok || document.getElementById("caseId").value.trim() !== caseId) return;
     fetch(`/cases/${caseId}/false-positive/batch`, {
       method: "POST", headers: { "content-type": "application/json" },

@@ -98,7 +98,7 @@
     }
 
     // The disclaimer leads, always — before a single obligation.
-    const caveat = d.disclaimer ? `<div class="cmp-caveat">⚖️ ${esc(d.disclaimer)}</div>` : "";
+    const caveat = d.disclaimer ? `<div class="cmp-caveat">Technical mapping only. This is not legal advice. Confirm every row with counsel before acting on it.<button type="button" class="q-tip" aria-label="Full legal notice" data-tip="${escAttr(d.disclaimer)}"></button></div>` : "";
     const editions = d.frameworkVersions
       ? `<div class="cmp-editions">Control identifiers drawn from: ${Object.entries(d.frameworkVersions).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(" · ")}</div>`
       : "";
@@ -109,7 +109,7 @@
     }
 
     const clocks = d.results.reduce((n, r) => n + r.frameworks.filter(f => f.notification).length, 0);
-    const meta = `<div class="cmp-meta">${esc(d.results.length)} technique instance(s) with mapped obligations · ${esc(clocks)} notification obligation(s)${d.discoveredAt ? "" : " (no deadlines computed — no discovery date set)"}</div>`;
+    const meta = `<div class="cmp-meta">${esc(d.results.length)} technique instance${d.results.length === 1 ? "" : "s"} with mapped obligations · ${esc(clocks)} notification obligation${clocks === 1 ? "" : "s"}${d.discoveredAt ? "" : " (no deadlines computed — no discovery date set)"}</div>`;
 
     const cards = d.results.map(r => {
       const u = attackUrl(r.technique);

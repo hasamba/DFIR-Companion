@@ -225,7 +225,7 @@
               return;
             }
             document.getElementById("status").textContent =
-              `Ran ${j.ran || 0} tool run(s)` +
+              `Ran ${j.ran || 0} tool run${(j.ran || 0) === 1 ? "" : "s"}` +
               (j.failed ? `, ${j.failed} failed` : "") +
               (j.skipped ? `, ${j.skipped} skipped (no tool)` : "");
             loadDropStatus(caseId);
@@ -356,7 +356,7 @@
             rows +=
               '<div class="rb-files">' +
               notCfg.length +
-              " file(s) have no configured tool and will be skipped — " +
+              " file" + (notCfg.length === 1 ? " has" : "s have") + " no configured tool and will be skipped — " +
               '<a href="#" id="rawCfgLink">configure in Settings → Tools</a>.</div>';
           }
           el.innerHTML =
@@ -471,14 +471,14 @@
       if (el && live()) el.style.display = "none";
       say("Ran " +
         ran +
-        " run(s): +" +
+        " run" + (ran === 1 ? "" : "s") + ": +" +
         ev +
-        " event(s), +" +
+        " event" + (ev === 1 ? "" : "s") + ", +" +
         ioc +
-        " IOC(s)" +
+        " IOC" + (ioc === 1 ? "" : "s") +
         (failed ? ", " + failed + " failed/skipped" : "") +
         (jobIds.length
-          ? " — " + jobIds.length + " SO-CRATES analysis/es running…"
+          ? " — " + jobIds.length + " SO-CRATES " + (jobIds.length === 1 ? "analysis" : "analyses") + " running…"
           : ""));
       if (jobIds.length && live()) pollSocratesJobs(caseId, jobIds, live);
       loadImportMeta(caseId);
@@ -530,7 +530,7 @@
           statusEl.textContent =
             "SO-CRATES finished: +" +
             ev +
-            " event(s)" +
+            " event" + (ev === 1 ? "" : "s") +
             (errs.length
               ? ", " + errs.length + " failed — " + (errs[0].error || "")
               : "");
@@ -658,7 +658,7 @@
         })
         .join("");
     }
-    el.innerHTML = `<div class="sm-line"><span>📥 Last import <strong>${esc(relTime(m.lastImportedAt))}</strong>${src}${kind}</span><span>${summary}</span></div>${yieldWarn}${fpProp}${detail}`;
+    el.innerHTML = `<div class="sm-line"><span>Last import <strong>${esc(relTime(m.lastImportedAt))}</strong>${src}${kind}</span><span>${summary}</span></div>${yieldWarn}${fpProp}${detail}`;
   }
   // #15b: bulk-mark every new event matching a propagated FP pattern (one confirm → batch endpoint).
   // #3233: the same cascade preview as the mark modal (in place of a bare confirm), then the batch call.
@@ -678,7 +678,7 @@
     const ok = await fpPreviewConfirm(
       caseId,
       body,
-      `Mark all ${ids.length} new event(s) matching the “${label}” pattern as false positive? This also changes:`,
+      `Mark all ${ids.length} new event${ids.length === 1 ? "" : "s"} matching the “${label}” pattern as false positive? This also changes:`,
     );
     if (!ok || document.getElementById("caseId").value.trim() !== caseId) return;
     fetch(`/cases/${caseId}/false-positive/batch`, {
@@ -734,7 +734,7 @@
           : "";
       detail = `<details><summary>what this import added to the IOCs</summary>${items}${more}</details>`;
     }
-    el.innerHTML = `<div class="sm-line"><span>📥 Last import <strong>${esc(relTime(m.lastImportedAt))}</strong></span><span>${summary}</span></div>${detail}`;
+    el.innerHTML = `<div class="sm-line"><span>Last import <strong>${esc(relTime(m.lastImportedAt))}</strong></span><span>${summary}</span></div>${detail}`;
   }
 
   // Import undo / redo (#76) moved to js/dashboard-import-undo.js (#415 tier 3). The AI Ask box

@@ -200,6 +200,9 @@
     );
   }
 
+  // The server writes "7 finding(s) reference this host" into the stored criterion; only the screen gets the plural.
+  const criterionText = (detail) =>
+    String(detail).replace(/(\d+) finding\(s\) reference/g, (_, n) => (n === "1" ? "1 finding references" : `${n} findings reference`));
   function criteriaList(host) {
     const criteria = (host.eligibility && host.eligibility.criteria) || [];
     if (!criteria.length) return "";
@@ -210,7 +213,7 @@
         (c) =>
           `<li class="${c.met ? "hs-met" : "hs-unmet"}">` +
           `<span class="hs-mark">${c.met ? "✔" : "✖"}</span>` +
-          `<span>${esc(String(c.detail))}</span></li>`,
+          `<span>${esc(criterionText(c.detail))}</span></li>`,
       )
       .join("");
     return `<ul class="hs-criteria">${items}</ul>`;

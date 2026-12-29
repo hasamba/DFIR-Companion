@@ -52,7 +52,7 @@ function renderVqlRows(j, label) {
   const head = cols.map((col) => `<th>${esc(col)}</th>`).join("");
   const trs = rows.slice(0, 200).map((r) => `<tr>${cols.map((col) => `<td>${cell(r && r[col])}</td>`).join("")}</tr>`).join("");
   return `<div class="vql-result-wrap" tabindex="0" role="region" aria-label="${escAttr(label || "Query results")}"><table class="vql-result"><thead><tr>${head}</tr></thead><tbody>${trs}</tbody></table></div>`
-    + `<div data-safe-style="color:var(--text-muted);font-size:11px;margin-top:4px">${esc(j.total)} row(s)${j.truncated ? " (capped)" : ""}${cols.length === 12 ? " · first 12 columns" : ""}</div>`;
+    + `<div data-safe-style="color:var(--text-muted);font-size:11px;margin-top:4px">${esc(j.total)} row${j.total === 1 ? "" : "s"}${j.truncated ? " (capped)" : ""}${cols.length === 12 ? " · first 12 columns" : ""}</div>`;
 }
 
 function jobRowHtml(view) {
@@ -330,7 +330,7 @@ function execFactsHtml(s) {
   );
   if (accounts) chips.push(chip(accounts.includes(",") ? "Accounts" : "Account", accounts));
   const win = execWindow(events);
-  if (win) chips.push(chip(key.length ? "High+ activity" : "Activity", win.label), chip("Span", win.span));
+  if (win) chips.push(chip(key.length ? "High+ activity" : "Activity", win.label), chip("Span", win.span, "exec-words"));
   const live = (Array.isArray(s.findings) ? s.findings : []).filter((f) => f && f.status !== "dismissed");
   const crit = live.filter((f) => f.severity === "Critical").length;
   const high = live.filter((f) => f.severity === "High").length;

@@ -276,7 +276,7 @@ describe("Presidio unreachable — markup and toolbar icons", () => {
 
   it("gives each button a ::before icon so it survives the icons-only collapse", () => {
     for (const id of ["presidioRetryBtn", "presidioContinueBtn"]) {
-      expect(css, `${id} icon rule`).toMatch(new RegExp(`#${id}::before\\s*\\{[^}]*background-image`));
+      expect(css, `${id} icon rule`).toMatch(new RegExp(`#${id}::before\\s*\\{[^}]*[^-]mask: url`));
       // And in the shared sizing rule, or ::before has no box to paint into.
       expect(css).toMatch(
         new RegExp(`#${id}::before[,\\s][\\s\\S]{0,800}background: no-repeat center / contain;`),

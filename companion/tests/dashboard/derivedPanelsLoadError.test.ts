@@ -92,8 +92,8 @@ const SPECS: Spec[] = [
     what: /the cloud coverage/,
     good: coverage,
     empty: { items: [], caveats: [] },
-    emptyText: /No cloud audit-log uploads/,
-    wrong: [/No cloud audit-log uploads/],
+    emptyText: /Import CloudTrail, GCP/,
+    wrong: [/Import CloudTrail, GCP/],
     malformed: { items: "none" },
     sibling: { url: "/cloud-weaknesses", body: { read: false, items: [], limits: [] } },
   },
@@ -338,13 +338,13 @@ describe.each(SPECS)("$name load failure (#3642)", (s) => {
 });
 
 describe("Cloud Coverage — the two reads together (#3642)", () => {
-  it("a failed coverage read with a good weaknesses read never says 'No cloud audit-log uploads'", async () => {
+  it("a failed coverage read with a good weaknesses read never shows the empty text", async () => {
     const { p, api } = setup();
     api.loadCloudCoverage("CASE-A");
     last(p, "/cloud-weaknesses").answer(weaknesses("weakness-a"));
     last(p, "/cloud-coverage").answer(HOSTILE, false, 500);
     await drainAll();
-    expect(p.el("cloudCoverage").innerHTML).not.toMatch(/No cloud audit-log uploads/);
+    expect(p.el("cloudCoverage").innerHTML).not.toMatch(/Import CloudTrail, GCP/);
     expect(p.el("cloudCoverage").innerHTML).toContain("weakness-a");
     expect(p.el("cloudCoverageLoadErr").innerHTML).toMatch(/Could not load the cloud coverage/);
   });

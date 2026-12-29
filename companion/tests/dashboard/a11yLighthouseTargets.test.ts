@@ -101,7 +101,7 @@ function rules(selector: string): string[] {
 }
 
 describe("faded text no longer drops below contrast (#2492)", () => {
-  it.each(["#sec-adversary .adv-tech-base", ".kc-phase.kc-empty", "#sec-playbook-match .pm-step.pm-missing"])(
+  it.each(["#sec-adversary .adv-tech-base", ".kc-phase.kc-empty", "#sec-playbook-match .pm-step"])(
     "%s has no opacity",
     (selector) => {
       const bodies = rules(selector);
@@ -109,6 +109,10 @@ describe("faded text no longer drops below contrast (#2492)", () => {
       for (const b of bodies) expect(b).not.toMatch(/opacity\s*:/);
     },
   );
+});
+
+it("an unmatched playbook step is never faded (#2492)", () => {
+  for (const b of rules("#sec-playbook-match .pm-step.pm-missing")) expect(b).not.toMatch(/opacity\s*:/);
 });
 
 describe("setup wizard (#2492)", () => {

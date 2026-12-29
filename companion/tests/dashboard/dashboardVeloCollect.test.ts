@@ -151,7 +151,7 @@ describe("renderVeloRunList — what each card shows", () => {
     // One <details> per bundle, never pre-opened, with the count as its summary and the names inside.
     expect(html.match(/<details class="velo-artifacts"/g)?.length).toBe(BUNDLES.length);
     expect(html).not.toMatch(/<details class="velo-artifacts"[^>]*\sopen/);
-    expect(html).toMatch(/<summary[^>]*>1 artifact\(s\)<\/summary>/);
+    expect(html).toMatch(/<summary[^>]*>1 artifact<\/summary>/);
     const inner = html.slice(html.indexOf("<details"), html.indexOf("</details>"));
     expect(inner).toContain("Windows.System.Pslist");
   });
