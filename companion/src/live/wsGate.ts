@@ -109,7 +109,7 @@ function sendJobsSnapshot(sock: SocketLike, caseId: string, jobsFor: WsUpgradeDe
     .then(() => jobsFor(caseId))
     .then((jobs) => {
       if (sock.readyState !== sock.OPEN) return;
-      sock.send(JSON.stringify(jobsChangedMessage(jobs)));
+      sock.send(JSON.stringify(jobsChangedMessage(jobs, new Date().toISOString())));
     })
     .catch(() => {
       /* the next job_changed broadcast carries the list */

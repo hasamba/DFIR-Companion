@@ -113,7 +113,11 @@ describe("attachLiveSocket sends the job list on subscribe (#1453)", () => {
       expect(asked).toEqual(["open"]);
       const pushes = received.map((m) => JSON.parse(m) as { type: string; jobs?: unknown[] });
       expect(pushes).toEqual([
-        { type: "job_changed", jobs: [{ id: "job_9", caseId: "open", kind: "import", status: "running" }] },
+        {
+          type: "job_changed",
+          jobs: [{ id: "job_9", caseId: "open", kind: "import", status: "running" }],
+          snapshotAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/), // marks the list as "no change"
+        },
       ]);
     } finally {
       await new Promise<void>((resolve) => localServer.close(() => resolve()));

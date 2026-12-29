@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Calmer dashboard** — normal-case headings, fewer emoji, stripes and blue buttons, long explanations moved into "?" tooltips, real plurals instead of "(s)", and long session and phase lists start with 10 rows
-- **Faster dashboard** — repeat visits reuse the browser's copy of every unchanged file, redrawing a large case takes less time, and opening a case redraws the page far less often
+- **Faster dashboard** — repeat visits reuse the browser's copy of every unchanged file, redrawing a large case takes less time, and opening a case redraws the page far less often and no longer asks for the case summary twice
 
 ### Fixed
 

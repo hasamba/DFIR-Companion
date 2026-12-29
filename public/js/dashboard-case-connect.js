@@ -622,7 +622,7 @@
       loadSecondOpinion(caseId);
     else if (msg.type === "watson_changed") { loadWatson(caseId); if (typeof reloadReportMetaIfClean === "function") reloadReportMetaIfClean(caseId); }
     else if (msg.type === "ai_status") applyAiStatus(msg);
-    else if (msg.type === "job_changed") scheduleJobUiRefresh(caseId, msg.jobs);
+    else if (msg.type === "job_changed") scheduleJobUiRefresh(caseId, msg.jobs, msg.snapshotAt);
     else if (msg.type === "capture_ingest") {
       // A capture arrived somewhere. If it's for OUR case, all good (clear any warning);
       // otherwise the extension is feeding a different case than we're viewing — warn.

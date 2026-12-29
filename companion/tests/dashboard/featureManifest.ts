@@ -1670,6 +1670,7 @@ export const FEATURES: Feature[] = [
       "cockpitAction",
       "cockpitJumpEvent",
       "cockpitOpenTarget",
+      "cockpitReadSince",
       "cockpitShowLoading",
       "cockpitStoryFinding",
       "cockpitStoryOpen",
