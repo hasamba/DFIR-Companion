@@ -3,7 +3,7 @@
 // file or a paste (#4284): these functions collect the key lines from them and hide them in text on its
 // way to the AI. Stored rows and texts are never changed. Pure.
 
-import { KEY_BEGIN, PUTTY_KEY_BEGIN, SECRET_PLACEHOLDER } from "./anonSecrets.js";
+import { KEY_BEGIN, PUTTY_KEY_BEGIN, SECRET_PLACEHOLDER, WRITTEN_BREAK } from "./anonSecrets.js";
 import type { ForensicEvent } from "./stateTypes.js";
 
 /** A key line can reach the case this long after the first line of its key. */
@@ -18,7 +18,8 @@ const BEGIN = new RegExp(`${KEY_BEGIN}|${PUTTY_KEY_BEGIN}`);
 const END_MARK = "-{4,5} ?END [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)?(?: ?-{4,5})?";
 const HOLDS_END = new RegExp(`${END_MARK}|Private-MAC:`);
 const LAST_MARK = new RegExp(`${END_MARK}|Private-MAC: [0-9a-f]+`, "g");
-const RUN = /[A-Za-z0-9+/]+={0,2}/g;
+/** Base64 characters in a row, without the "r" or "n" of a line break written out before them (#4368). */
+const RUN = /(?<![\\`](?=[rn]))[A-Za-z0-9+/]+={0,2}/g;
 
 export interface Span {
   readonly from: number;
@@ -185,7 +186,8 @@ const isUtf16Text = (run: string): boolean => {
   return high.filter((byte) => byte === 0).length >= high.length * 0.9;
 };
 
-const THEN_END = new RegExp(`\\s*(?:${END_MARK}|Private-MAC:)`, "y");
+/** The END mark on the next line, the line break real or written out as an import stores it ("\n", "#012"). */
+const THEN_END = new RegExp(`(?:\\s|${WRITTEN_BREAK}){0,8}(?:${END_MARK}|Private-MAC:)`, "y");
 
 /** The runs a row holds right before the END mark of a key: the last line of it, word-shaped or not. */
 const runsBeforeEnd = (rows: readonly ForensicEvent[]): Set<string> =>

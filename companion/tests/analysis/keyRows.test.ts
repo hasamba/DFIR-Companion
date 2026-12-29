@@ -236,6 +236,22 @@ describe("a promoted row (#4291)", () => {
     expect(await masked(`${last} ${END_LINE}`, {})).toContain(last);
   });
 
+  it.each([
+    ["a written line break", "\\n", END_LINE],
+    ["a JSON line break written twice", "\\\\r\\\\n", END_LINE],
+    ["a syslog line break", "#012", END_LINE],
+    ["a PuTTY key's MAC line", "\n", `Private-MAC: ${"0f".repeat(20)}`],
+  ])("hides a word-shaped last line before %s (#4368)", async (_name, gap, mark) => {
+    expect(await masked(`${wordy(32)}${gap}${mark}`, PROMOTED)).not.toContain(wordy(32));
+  });
+
+  it("hides the last line after a full line and written line breaks (#4368)", async () => {
+    const text = `chunk 2: \\n${mixed(64)}\\n${wordy(16)}\\n${END_LINE}`;
+    const out = await masked(text, PROMOTED);
+    expect(out).not.toContain(mixed(64));
+    expect(out).not.toContain(wordy(16));
+  });
+
   it("leaves a word that does not stand right before the END mark (#4368)", async () => {
     const word = "KeyMaterialDetection2024";
     const text = `rule ${word} matched ${END_LINE}`;
