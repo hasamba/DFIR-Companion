@@ -160,7 +160,8 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
       }
       let ran = 0,
         failed = 0,
-        skipped = 0;
+        skipped = 0,
+        held = 0; // part of skipped: the drop review holds these back (#4350)
       const stillPending: PendingRawInput[] = [];
       const resolvedEntries: DropLogEntry[] = [];
       const storedOutputs: string[] = []; // the batch's stored tool outputs: its ledger labels (#3372)
@@ -168,6 +169,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
       for (const p of pending) {
         if (withheld(p.relpath, await fingerprintDropFile(dropDir, p.relpath))) {
           skipped++;
+          held++;
           stillPending.push(p); // the next sweep decides what becomes of it
           continue;
         }
@@ -248,7 +250,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         pendingRawInputs: stillPending,
       });
       options.onDropStatus?.(caseId);
-      return res.status(200).json({ ok: true, ran, failed, skipped });
+      return res.status(200).json({ ok: true, ran, failed, skipped, withheld: held });
     } finally {
       ctx.dropScanning().delete(caseId);
     }

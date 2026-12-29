@@ -224,10 +224,15 @@
                 " — restart the companion server if this 404s";
               return;
             }
+            const held = j.withheld || 0; // held by the drop review, part of skipped (#4350)
+            const noTool = (j.skipped || 0) - held;
             document.getElementById("status").textContent =
               `Ran ${j.ran || 0} tool run(s)` +
               (j.failed ? `, ${j.failed} failed` : "") +
-              (j.skipped ? `, ${j.skipped} skipped (no tool)` : "");
+              (noTool > 0 ? `, ${noTool} skipped (no tool)` : "") +
+              (held
+                ? `, ${held} not run (waiting for your choice in the drop review, set to Later, or changed on disk)`
+                : "");
             loadDropStatus(caseId);
             loadImportMeta(caseId);
           })

@@ -122,6 +122,31 @@ describe("drop review routes (#4334)", () => {
   it("Run on the raw files leaves the ones that wait for a choice", async () => {
     const { app, store, dropStatusStore } = await world();
     await writeFile(join(store.caseDir("c1"), "drop", "web.pcap"), "x");
+    const pending = {
+      ...{ relpath: "web.pcap", ext: ".pcap", bytes: 1 },
+      ...{ configured: true, suggestedTool: "suricata" },
+    };
+    await dropStatusStore.record("c1", {
+      dropPath: "",
+      imported: [],
+      failed: [],
+      pendingRawInputs: [pending as never],
+    });
+    const rows = async () => (await dropStatusStore.load("c1")).pendingRawInputs;
+    const before = await rows();
+    const res = await request(app).post("/cases/c1/drop/run-pending").send({});
+    expect(res.body).toMatchObject({ ran: 0, failed: 0, skipped: 1, withheld: 1 });
+    expect(await rows()).toEqual(before); // held, not "no tool": the row stays as it was (#4350)
+    expect(existsSync(join(store.caseDir("c1"), "drop", "web.pcap"))).toBe(true);
+    await writeFile(join(store.stateDir("c1"), "drop-review.json"), "{ broken");
+    expect((await request(app).post("/cases/c1/drop/run-pending").send({})).status).toBe(500);
+    expect((await request(app).get(URL)).body.error).toContain("drop-review.json");
+    expect((await stat(join(store.caseDir("c1"), "drop", "web.pcap"))).size).toBe(1);
+  });
+
+  it("Run does not count a file with no tool as waiting for a choice (#4350)", async () => {
+    const { app, store, dropStatusStore } = await world([]);
+    await writeFile(join(store.caseDir("c1"), "drop", "web.pcap"), "x");
     const pending = { relpath: "web.pcap", ext: ".pcap", bytes: 1, configured: false };
     await dropStatusStore.record("c1", {
       dropPath: "",
@@ -130,12 +155,7 @@ describe("drop review routes (#4334)", () => {
       pendingRawInputs: [pending as never],
     });
     const res = await request(app).post("/cases/c1/drop/run-pending").send({});
-    expect(res.body).toMatchObject({ ran: 0, failed: 0, skipped: 1 });
-    expect(existsSync(join(store.caseDir("c1"), "drop", "web.pcap"))).toBe(true);
-    await writeFile(join(store.stateDir("c1"), "drop-review.json"), "{ broken");
-    expect((await request(app).post("/cases/c1/drop/run-pending").send({})).status).toBe(500);
-    expect((await request(app).get(URL)).body.error).toContain("drop-review.json");
-    expect((await stat(join(store.caseDir("c1"), "drop", "web.pcap"))).size).toBe(1);
+    expect(res.body).toMatchObject({ ran: 0, failed: 0, skipped: 1, withheld: 0 });
   });
 });
 
