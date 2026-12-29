@@ -18,15 +18,15 @@ import { type ScopeWindow, hasScope, inScope } from "./scope.js";
 export function projectScope(state: InvestigationState, scope: ScopeWindow): InvestigationState {
   if (!hasScope(scope)) return state;
 
-  const forensicTimeline = state.forensicTimeline.filter((e) => inScope(e.timestamp, scope));
-
   // Which findings are backed by in-scope vs out-of-scope events.
   const backedInScope = new Set<string>();
   const backedOutScope = new Set<string>();
-  for (const e of state.forensicTimeline) {
-    const target = inScope(e.timestamp, scope) ? backedInScope : backedOutScope;
+  const forensicTimeline = state.forensicTimeline.filter((e) => {
+    const kept = inScope(e.timestamp, scope);
+    const target = kept ? backedInScope : backedOutScope;
     for (const fid of e.relatedFindingIds) target.add(fid);
-  }
+    return kept;
+  });
   const findingKept = (id: string): boolean => backedInScope.has(id) || !backedOutScope.has(id); // kept unless backed ONLY by out-of-scope events
 
   const findings = state.findings.filter((f) => findingKept(f.id));

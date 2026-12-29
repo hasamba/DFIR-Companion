@@ -298,11 +298,13 @@ export function registerCockpitRoutes(app: Express, ctx: RouteContext): void {
 
   app.get("/cases/:id/cockpit", async (req: Request, res: Response) => {
     if (!options.stateStore) return res.status(501).json({ error: "state store not configured" });
+    // Before any read: nothing that happened up to here can be missing from the answer.
+    const readStartedAt = new Date().toISOString();
     try {
       const snapshot = await loadSnapshot(req.params.id, req.query.investigator, requestAbortSignal(res));
       if (clientGone(res)) return;
       if (!snapshot) return res.status(404).json({ error: `case ${req.params.id} does not exist` });
-      return res.status(200).json(snapshot);
+      return res.status(200).json({ ...snapshot, readStartedAt });
     } catch (err) {
       return clientGone(res) ? undefined : res.status(500).json({ error: (err as Error).message });
     }

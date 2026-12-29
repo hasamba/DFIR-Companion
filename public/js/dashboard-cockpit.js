@@ -116,7 +116,7 @@
   }
 
   function renderCockpit(snapshot) {
-    const { generatedAt: _generatedAt, ...stableSnapshot } = snapshot;
+    const { generatedAt: _generatedAt, readStartedAt: _readStartedAt, ...stableSnapshot } = snapshot;
     const signature = JSON.stringify(stableSnapshot);
     const unchanged =
       lastCockpit &&
@@ -197,7 +197,43 @@
   let cockpitSeq = 0;
   let cockpitPaintedSeq = 0;
 
+  // The reads on their way, and the one check waiting for them (cockpitReadSince). An abandoned read
+  // never settles, so an abandonment starts a new set and drops the check; whatever abandoned the
+  // reads (a case switch, a reconnect) reads the cockpit itself.
+  let cockpitReads = new Set();
+  let cockpitCheck = null; // { caseId, since, read }
+  if (typeof addEventListener === "function")
+    addEventListener("dfir:panel-requests-abandoned", () => {
+      cockpitReads = new Set();
+      cockpitCheck = null;
+    });
+  // Run `read` unless the cockpit of this case was read after `since` (both are the server's clock).
+  // A read still on its way is waited for: it usually is the answer.
+  function cockpitReadSince(caseId, since, read) {
+    cockpitCheck = { caseId, since: Date.parse(since), read };
+    settleCockpitCheck();
+  }
+  function settleCockpitCheck() {
+    if (!cockpitCheck || cockpitReads.size > 0) return;
+    const { caseId, since, read } = cockpitCheck;
+    cockpitCheck = null;
+    if (caseId !== document.getElementById("caseId").value.trim()) return;
+    const at = lastCockpit && lastCockpit.caseId === caseId ? Date.parse(lastCockpit.readStartedAt) : NaN;
+    if (!(at > since)) read();
+  }
+
   async function loadCockpit(caseId) {
+    const reads = cockpitReads;
+    const token = {};
+    reads.add(token);
+    try {
+      await readCockpit(caseId);
+    } finally {
+      reads.delete(token);
+      if (reads === cockpitReads) settleCockpitCheck();
+    }
+  }
+  async function readCockpit(caseId) {
     caseId = caseId || document.getElementById("caseId").value.trim();
     const body = document.getElementById("cockpitBody");
     if (!caseId || !body) return;
@@ -430,5 +466,6 @@
   window.cockpitStoryStage = cockpitStoryStage;
   window.cockpitWorkspace = cockpitWorkspace;
   window.loadCockpit = loadCockpit;
+  window.cockpitReadSince = cockpitReadSince;
   window.cockpitShowLoading = cockpitShowLoading;
 })();

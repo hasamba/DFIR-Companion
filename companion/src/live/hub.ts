@@ -13,12 +13,15 @@ export interface SocketLike {
   isAlive?: boolean;
 }
 
-/** The `job_changed` push, with the case's job list on board (#1453). */
-export function jobsChangedMessage(jobs: readonly unknown[]): {
-  type: "job_changed";
-  jobs: readonly unknown[];
-} {
-  return { type: "job_changed", jobs };
+/**
+ * The `job_changed` push, with the case's job list on board (#1453). `snapshotAt` marks the list sent
+ * on connect, which reports no change: a dashboard whose cockpit was read after it has nothing to redo.
+ */
+export function jobsChangedMessage(
+  jobs: readonly unknown[],
+  snapshotAt?: string,
+): { type: "job_changed"; jobs: readonly unknown[]; snapshotAt?: string } {
+  return { type: "job_changed", jobs, ...(snapshotAt ? { snapshotAt } : {}) };
 }
 
 function passes(guard: () => boolean): boolean {

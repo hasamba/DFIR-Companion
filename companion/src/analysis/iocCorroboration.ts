@@ -46,17 +46,15 @@ export interface IocEventAccumulator<R> {
 export function createIocSourcesAccumulator(
   iocs: readonly IOC[],
 ): IocEventAccumulator<Record<string, string[]>> {
+  // Only the IOCs' own values are indexed: a case holds far more distinct tokens than IOCs.
   const index = new Map<string, Set<string>>();
+  for (const ioc of iocs) {
+    const v = ioc.value.trim().toLowerCase();
+    if (v.length >= 3) index.set(v, new Set<string>());
+  }
   const add = (raw: string | undefined, sources: string[]): void => {
-    if (!raw) return;
-    const key = raw.trim().toLowerCase();
-    if (key.length < 3) return;
-    let set = index.get(key);
-    if (!set) {
-      set = new Set<string>();
-      index.set(key, set);
-    }
-    for (const s of sources) set.add(s);
+    const set = raw ? index.get(raw.trim().toLowerCase()) : undefined;
+    if (set) for (const s of sources) set.add(s);
   };
   return {
     add(e) {
