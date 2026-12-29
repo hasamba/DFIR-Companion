@@ -178,6 +178,12 @@ h2:hover { color: var(--text-primary); }
 section.dragging { opacity: 0.45; }
 section.drop-target { outline: 2px dashed var(--accent); outline-offset: -2px; }
 h2 .chev { font-size: 10px; color: var(--accent); transition: transform .12s; }
+/* The title line holds only the name and its "?". Counts, filters, buttons and short notes sit on this line
+   below it, which a collapsed panel hides with the rest. The gap does the spacing, so own margins are dropped. */
+main > section > h2 { min-height: 24px; } /* as tall as the "?", so every collapsed panel is the same height */
+.panel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; font-size: 12px; color: var(--text-muted); }
+.panel-bar > * { margin-left: 0 !important; margin-right: 0 !important; }
+.panel-bar > :empty, .panel-bar:has(> :only-child:empty) { display: none; }
 section.collapsed h2 { margin-bottom: 0; }
 section.collapsed h2 .chev { transform: rotate(-90deg); }
 /* !important so it beats inline display set by JS (e.g. the synth-meta / import-meta banners,
@@ -189,11 +195,11 @@ section.collapsed > :not(h2) { display: none !important; }
 .manual-form button { padding: 4px 10px; font-size: 12px; }
 .manual-add { margin: 0 0 10px; }
 .manual-msg { color: var(--text-muted); font-size: 12px; }
-/* (+) button next to a section heading that toggles the manual add-entry form. */
-h2 .add-toggle { margin-left: 8px; padding: 0 7px; font-size: 14px; line-height: 1.3; font-weight: 700;
+/* (+) button on the line under a section heading that toggles the manual add-entry form. */
+.panel-bar .add-toggle { padding: 0 7px; font-size: 14px; line-height: 1.3; font-weight: 700;
   color: var(--accent); background: transparent; border: 1px solid var(--border-color); border-radius: 4px; cursor: pointer;
   vertical-align: middle; text-transform: none; }
-h2 .add-toggle:hover, h2 .add-toggle.active { color: var(--sev-medium); border-color: var(--sev-medium); }
+.panel-bar .add-toggle:hover, .panel-bar .add-toggle.active { color: var(--sev-medium); border-color: var(--sev-medium); }
 .sev-Critical { color: var(--sev-critical); } .sev-High { color: var(--sev-high); }
 .sev-Medium { color: var(--sev-medium); } .sev-Low { color: var(--sev-low); } .sev-Info { color: var(--sev-info); }
 /* Severity legend next to a section heading — explains the timestamp colors. */
@@ -212,7 +218,7 @@ h2 .add-toggle:hover, h2 .add-toggle.active { color: var(--sev-medium); border-c
   color: var(--text-muted); font-size: 10px; font-weight: 400; text-transform: none; letter-spacing: 0;
   padding: 2px 8px; cursor: pointer; }
 .src-filter-btn:hover, .src-filter-btn.active { color: var(--accent); border-color: var(--accent); }
-/* Per-section corroboration lens select, shown in each title bar (Timeline / IOCs / Findings). */
+/* Per-section corroboration lens select, on the line under each title (Timeline / IOCs / Findings). */
 .corrob-sel { background: transparent; border: 1px solid var(--border-color); border-radius: 4px;
   color: var(--text-muted); font-size: 10px; font-weight: 400; text-transform: none; letter-spacing: 0;
   padding: 2px 6px; margin-left: 8px; cursor: pointer; vertical-align: middle; }

@@ -30,7 +30,31 @@
     } catch {}
   }
 
+  // A filter menu opens to the right of its button. On the line under a panel title that button can sit
+  // near the right edge, more so when the line wraps on a phone, so slide the menu back into its panel.
+  // The rect is in zoomed px and translateX is not, hence the scale.
+  function keepMenuInPanel(menu) {
+    menu.style.transform = "";
+    const box = menu.getBoundingClientRect();
+    const panel = menu.closest("section").getBoundingClientRect();
+    if (!box.width) return; // closed
+    const over = Math.min(box.right - panel.right, box.left - panel.left);
+    if (over > 0) menu.style.transform = `translateX(${-over / (box.width / menu.offsetWidth)}px)`;
+  }
+
+  // An observer, not a click handler: it runs before the opened menu is painted, and covers both the
+  // menus toggled through `hidden` and the one inside a <details>.
+  function initPanelMenus() {
+    for (const menu of document.querySelectorAll(".panel-bar .src-filter-menu")) {
+      const observer = new MutationObserver(() => keepMenuInPanel(menu));
+      observer.observe(menu, { attributes: true, attributeFilter: ["hidden"] });
+      const details = menu.closest("details");
+      if (details) observer.observe(details, { attributes: true, attributeFilter: ["open"] });
+    }
+  }
+
   function initTimelineControls() {
+    initPanelMenus();
     // Source/tool filter dropdown (#131 follow-up). The button + menu are persistent in the DOM;
     // the menu's checkbox list is rebuilt by renderSourceFilter, so all handlers are delegated.
     (function () {

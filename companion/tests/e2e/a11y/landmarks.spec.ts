@@ -51,7 +51,7 @@ test("sections are exposed as named regions", async ({ page, demoCase }) => {
 test("a region name is the heading text alone, not its inline controls", async ({ page }) => {
   await page.goto("/dashboard");
   const label = await page.locator("#sec-timeline").evaluate((el) => el.getAttribute("aria-label"));
-  // The Forensic Timeline <h2> also contains the severity filters, source/origin/host pickers and
-  // the corroboration select. aria-labelledby would drag all of that into the name.
+  // The severity filters, source/origin/host pickers and the corroboration select sit on the line under
+  // the <h2>, and must not end up in the region name.
   expect(label).toBe("Forensic Timeline");
 });

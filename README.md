@@ -430,7 +430,7 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **Activity log** - a chronological, filterable record of every security-relevant action taken on a case (imports, mark/unmark false-positive, AI runs, enrichment/anonymization toggles, settings changes, playbook edits, comments/tags, hunt runs, exports)
 - **Bulk actions** - multi-select events/IOCs/findings: star/tag/mark-false-positive/enrich/copy
 - **IOC whitelist** (Settings) - CIDR/exact/regex patterns auto-mark matching IOCs false-positive; global; opt-in
-- **Per-case IOC exclude list** - permanently remove domain/hostname (or any IOC type) matches from a case via exact/suffix/regex rules in the IOCs panel title bar; excluded values are purged immediately and never re-imported or enriched
+- **Per-case IOC exclude list** - permanently remove domain/hostname (or any IOC type) matches from a case via exact/suffix/regex rules under the IOCs panel title; excluded values are purged immediately and never re-imported or enriched
 - **NSRL known-good hashes** (Settings) - flat hash set or direct SQLite DB query (~160 GB); auto-marks matching events/IOCs false-positive
 - **Payload deobfuscation** - auto-decodes base64 PowerShell (`-enc`, `[Convert]::FromBase64String`); extracts hidden IOCs; shows [Decoded] blocks
 - **CISA KEV integration** (Settings) - cross-reference CVEs against CISA catalog; strong initial-access signal

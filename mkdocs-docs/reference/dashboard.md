@@ -454,7 +454,7 @@ Has its own report section ("Attacker Sessions") — see [Reports & Exports](rep
 
 The core of the investigation. A table of all forensic events, sorted by timestamp (or severity — click the column header to sort).
 
-The dashboard loads the first 10,000 events of a large case. The heading then shows the case total and how many are loaded, for example "70000 events, first 10000 loaded". With a filter on, the heading reads like "40 of the first 10000 loaded events, 9960 hidden by filters; case holds 70000". Filters and paging cover the loaded events only. Press **Load more events** at the end of the list to load the next batch.
+The dashboard loads the first 10,000 events of a large case. The line under the title then shows the case total and how many are loaded, for example "70000 events, first 10000 loaded". With a filter on, the heading reads like "40 of the first 10000 loaded events, 9960 hidden by filters; case holds 70000". Filters and paging cover the loaded events only. Press **Load more events** at the end of the list to load the next batch.
 
 The Lead and Executive views show only High and above in the timeline. A decision-cockpit link can switch to one of them. When that floor hides rows, the heading names it, for example "10 of 23 events, 13 hidden by filters (Lead view: High+)". Switch to the Analyst view to see every severity.
 
@@ -496,7 +496,7 @@ Row actions:
 - **🔍 Screenshot text** — full-text search across OCR'd screenshots
 - **Exclude** — chip-list control next to the toolbar search bar; hides timeline events / IOCs / findings / Scope & Clearance hosts matching any of several exclude terms
 - **Corroboration lens** — show only events observed by 2+ or 3+ distinct tools (see below)
-- **Hide out-of-scope** — in the timeline heading, shown once the case has a host marked out of scope in
+- **Hide out-of-scope** — on the line under the timeline title, shown once the case has a host marked out of scope in
   [Host Scope & Clearance](#host-scope-clearance). Turned on, it hides the events whose own host is marked
   out of scope; events that only mention that host stay. Nothing is deleted, and synthesis, reports,
   exports and the super-timeline still include those events. A host whose out-of-scope decision is
@@ -613,7 +613,7 @@ counts at the top stay case-wide.
 
 When you mark a host out of scope and the timeline's **Hide out-of-scope** toggle is off, the panel
 offers to turn it on. It hides every host marked out of scope (not stale), not only this one, and
-nothing is deleted; turn it off in the timeline heading.
+nothing is deleted; turn it off on the line under the timeline title.
 
 ### Containment
 
@@ -846,7 +846,7 @@ an **attacker address** badge in the Forensic Timeline; hover over it to see the
 
 **Trusted sources (ours / responder)** — labelling an IP, an AWS access key id (`AKIA…`/`ASIA…`)
 or an AWS principal ARN *ours* or *responder* marks it as a trusted source. Use the row's **label…**
-selector, or **🛡 Mark source** in the panel's title bar for a value that is not an IOC, such as
+selector, or **🛡 Mark source** on the line under the panel's title for a value that is not an IOC, such as
 the account root (`arn:aws:iam::<account>:root`) or a role (`arn:aws:iam::<account>:role/<name>`).
 The source's **routine** AWS rows in the forensic timeline then carry a **trusted-activity** label:
 a fixed list of metadata reads (account, IAM, bucket, logging, key and inventory settings, such as a
@@ -866,7 +866,7 @@ source — not proven benign*; marking, clearing or relabelling a source does no
 synthesis; the next one reads the new marks. Only AWS
 rows are matched in this version.
 
-**IOC exclude list** — the panel's title bar has a control to permanently remove matching indicators
+**IOC exclude list** — the line under the panel's title has a control to permanently remove matching indicators
 from this case: exact-value, suffix, or regex rules, scopable to a specific IOC type (e.g. only
 domains). Matching IOCs are purged immediately and never re-imported or re-enriched afterward — unlike
 the corroboration lens or noise-reduction toggles above, this doesn't just hide items, it deletes them
@@ -957,7 +957,7 @@ Two routes back it, scoped the same way (both 404 while `DFIR_CROSS_CASE` is uns
 
 ## Corroboration Filter (Lens)
 
-**Forensic Timeline**, **IOCs**, and **Findings** each have an independent corroboration lens in their title bar: show only items observed by **2+** or **3+** distinct tools, cutting single-source noise (internet scanners, benign per-tool telemetry) so the multi-source attack path stands out. On the IOC panel the count is of tools that saw the value independently: one log record read by two parsers counts as one tool, while the source badge still names both.
+**Forensic Timeline**, **IOCs**, and **Findings** each have an independent corroboration lens on the line under their title: show only items observed by **2+** or **3+** distinct tools, cutting single-source noise (internet scanners, benign per-tool telemetry) so the multi-source attack path stands out. On the IOC panel the count is of tools that saw the value independently: one log record read by two parsers counts as one tool, while the source badge still names both.
 
 It's a **lens, not a gate** — nothing is dropped from state. Single-source evidence (a Sysmon-only process, a syslog-only logon) still shows at the default "any" setting. Each section's choice is remembered independently.
 
