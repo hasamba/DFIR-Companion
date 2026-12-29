@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Faster dashboard** — repeat visits reuse the browser's copy of every unchanged file, and redrawing a large case takes less time
+- **Faster dashboard** — repeat visits reuse the browser's copy of every unchanged file, redrawing a large case takes less time, and opening a case redraws the page about half as often
 
 ### Fixed
 

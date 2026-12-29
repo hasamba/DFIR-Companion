@@ -331,7 +331,7 @@
         });
         deriveStarred(); // stars are tags — rebuild the star lookup with every tag load
         migrateLocalStars(caseId); // one-time: push legacy localStorage stars up as tags
-        if (DfirState.lastState()) render(DfirState.lastState()); // refresh inline pills
+        if (DfirState.lastState()) typeof renderSoon === "function" ? renderSoon() : render(DfirState.lastState()); // refresh inline pills
         // A tag change alters the super-timeline's Tags filter facet + tag-filtered results (both now
         // server-driven by tags), so reload it rather than a cache re-render — but only when its section
         // has already been loaded, so we don't fire a fetch on the initial case-load loadTags().

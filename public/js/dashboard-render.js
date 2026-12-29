@@ -79,6 +79,8 @@
     // Keep the raw state FIRST — this is the page's ONLY writer of lastState, and every
     // `if (DfirState.lastState()) render(...)` refresh is a silent no-op until it has run once.
     DfirState.setLastState(rawState);
+    const progress = window.DfirCaseLoadProgress;
+    if (progress && progress.redrawPainted) progress.redrawPainted(); // this redraw shows what a waiting one would
     if (typeof renderCollectionPlan === "function") renderLatest("collectionPlan", renderCollectionPlan);
     if (typeof renderKevEntryPoints === "function") renderLatest("kevEntryPoints", renderKevEntryPoints); // #3598, fire-and-forget like the collection plan // fire-and-forget (it reads the plan from the server). Guarded: it ships as its own separate script file, and a ReferenceError here aborted the whole of render() — into a bare `catch {}` on case load and into an uncaught ws.onmessage on every state push.
     const state = DfirScope.project(rawState);
@@ -621,5 +623,17 @@
     renderPinned(); // pinned-strip titles resolve against the just-rendered findings (#220)
   }
 
+  // For a list that just landed: while a case is opening, the lists that land together share one
+  // redraw (js/redraw-coalescer.js); at any other time it redraws at once.
+  // The state is read when the redraw runs, so a live push in between is never painted over.
+  function renderSoon() {
+    if (!DfirState.lastState()) return;
+    const draw = () => render(DfirState.lastState());
+    const api = window.DfirCaseLoadProgress;
+    if (api && typeof api.redrawSoon === "function") api.redrawSoon(draw);
+    else draw();
+  }
+
   window.render = render;
+  window.renderSoon = renderSoon;
 })();

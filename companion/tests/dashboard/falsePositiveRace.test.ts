@@ -212,7 +212,7 @@ describe("false-positive markers — the active case owns every commit", () => {
         .map((m) => m[1].trim())
         .filter((arg) => arg !== "fpMarkers" && !arg.startsWith("fpMarkers,") && arg !== "markers, redraw");
       // The one permitted response-install is the body of commitFalsePositives itself.
-      const allowed = file === "dashboard-exposure-fp.js" ? ["markers"] : [];
+      const allowed = file === "dashboard-exposure-fp.js" ? ["markers, redrawMode"] : [];
       expect(bare, `${file} installs markers without naming the case: ${bare.join(" | ")}`).toEqual(allowed);
     }
   });

@@ -99,7 +99,7 @@
         pinnedSet = new Set(pinnedList.map((p) => String(p.findingId)));
         if (typeof (data && data.limit) === "number") pinLimit = data.limit;
         renderPinned();
-        if (DfirState.lastState()) render(DfirState.lastState()); // refresh the 📌 button state on the finding cards
+        if (DfirState.lastState()) typeof renderSoon === "function" ? renderSoon() : render(DfirState.lastState()); // refresh the 📌 button state on the finding cards
       })
       .catch(() => {});
   }

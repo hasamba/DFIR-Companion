@@ -136,7 +136,8 @@
       lastSignature = signature;
       const st =
         typeof DfirState !== "undefined" ? DfirState.lastState() : null;
-      if (st && typeof render === "function") render(st);
+      if (st && typeof renderSoon === "function") renderSoon();
+      else if (st && typeof render === "function") render(st);
     }
   }
 
