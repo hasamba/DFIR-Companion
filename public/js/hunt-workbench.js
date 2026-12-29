@@ -138,6 +138,7 @@ function initialize() {
   const runButton = document.getElementById("hqRun");
   const cancelButton = document.getElementById("hqCancel");
   const nextButton = document.getElementById("hqNext");
+  const resultActions = document.getElementById("hqResultActions");
   let fieldNames = [...STATIC_FIELDS];
   let savedHunts = [];
   let lastResult = null;
@@ -305,6 +306,8 @@ function initialize() {
       }
     }
     nextButton.disabled = !lastCursor;
+    nextButton.hidden = !lastCursor;
+    if (resultActions) resultActions.hidden = !lastResult; // nothing to view, save or export yet
   }
 
   async function validate() {
@@ -354,6 +357,7 @@ function initialize() {
     executionId = crypto.randomUUID();
     runButton.disabled = true;
     cancelButton.disabled = false;
+    cancelButton.hidden = false;
     setStatus("Running bounded indexed query…");
     if (!cursor) selected = new Set();
     const savedHuntId = savedSelect.value || undefined;
@@ -397,6 +401,7 @@ function initialize() {
         executionId = null;
         runButton.disabled = false;
         cancelButton.disabled = true;
+        cancelButton.hidden = true;
       }
     }
     // The server records failed runs too, so the history refreshes either way (#1833).

@@ -132,7 +132,7 @@
         const host = m.allClients
           ? `🌐 <span title="all enrolled clients">all clients</span>`
           : esc(m.hostname || m.clientId);
-        const stats = `${m.addedEvents || 0} event(s) · ${m.polls || 0} poll(s) · last ${veloMonAge(m.lastPolledAt)}`;
+        const stats = `${m.addedEvents || 0} event${m.addedEvents === 1 ? "" : "s"} · ${m.polls || 0} poll${m.polls === 1 ? "" : "s"} · last ${veloMonAge(m.lastPolledAt)}`;
         const err =
           m.status === "error" && m.lastError
             ? `<div data-safe-style="font-size:12px;color:var(--sev-high);margin-top:3px">error: ${esc(m.lastError)}</div>`
@@ -390,7 +390,7 @@
         }
         const n = (j.started || []).length;
         if (msg)
-          msg.textContent = `started ${n} all-clients monitor(s): ${(j.discovered || []).join(", ")}`;
+          msg.textContent = `started ${n} all-clients monitor${n === 1 ? "" : "s"}: ${(j.discovered || []).join(", ")}`;
         loadVeloMonitors(caseId);
       })
       .catch((e) => {

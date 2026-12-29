@@ -67,7 +67,7 @@ describe("containment block", () => {
     expect(html).toContain("2 tracked hosts");
     expect(html).toContain("1 of 2 network isolated");
     expect(html).toContain("3 hosts with High/Critical activity not tracked");
-    expect(html).toContain("Recurrence: 2 High/Critical event(s)");
+    expect(html).toContain("Recurrence: 2 High/Critical events");
     expect(html).toContain("Verified clean");
     expect(html).toContain("never isolates a host");
   });

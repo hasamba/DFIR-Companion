@@ -54,7 +54,9 @@ function page() {
   // Expanding a phase is a click on its head (the delegated handler).
   const expand = (id: string) =>
     listeners.forEach((fn) => fn({ target: { closest: () => ({ dataset: { phid: id } }) } }));
-  return { api, caseEl, phasesEl, requests, expand };
+  const showMore = () =>
+    listeners.forEach((fn) => fn({ target: { closest: (s: string) => (s === ".show-more" ? {} : null) } }));
+  return { api, caseEl, phasesEl, requests, expand, showMore };
 }
 
 describe("Attack Phases belong to the case they were loaded for (#2894)", () => {
@@ -106,5 +108,31 @@ describe("Attack Phases belong to the case they were loaded for (#2894)", () => 
     p.requests[2].answer([PHASE("x")]); // same phase id in another case
     await flushAll();
     expect(p.phasesEl.innerHTML).not.toContain("ph-open");
+  });
+});
+
+describe("Attack Phases show the first 10 rows, then the rest on request", () => {
+  const many = Array.from({ length: 12 }, (_, i) => PHASE(`p${i}`));
+  const rowCount = (html: string) => html.split('class="ph-head"').length - 1;
+
+  it("the whole list stays open across a reload of the case, and not for another case", async () => {
+    const p = page();
+    p.api.loadPhases("CASE-A");
+    p.requests[0].answer(many);
+    await flushAll();
+    expect(rowCount(p.phasesEl.innerHTML)).toBe(10);
+    expect(p.phasesEl.innerHTML).toContain("Show 2 more phases");
+    p.showMore();
+    expect(rowCount(p.phasesEl.innerHTML)).toBe(12);
+    expect(p.phasesEl.innerHTML).not.toContain("show-more");
+    p.api.loadPhases("CASE-A");
+    p.requests[1].answer(many);
+    await flushAll();
+    expect(rowCount(p.phasesEl.innerHTML)).toBe(12);
+    p.caseEl.value = "CASE-B";
+    p.api.loadPhases("CASE-B");
+    p.requests[2].answer(many);
+    await flushAll();
+    expect(rowCount(p.phasesEl.innerHTML)).toBe(10);
   });
 });

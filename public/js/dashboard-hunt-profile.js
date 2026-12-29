@@ -78,7 +78,7 @@
     if (!el) return;
     const hunts = (profile && Array.isArray(profile.hunts)) ? profile.hunts : [];
     if (!hunts.length) {
-      el.innerHTML = `<div class="hp-empty">No hunts recorded in this case yet. Deploy a suggested fleet/playbook hunt or run a triage bundle and collect its results — or, for a query you ran yourself in the SIEM or the Velociraptor GUI, press Found something / Found nothing / Could not run on its hunt card. Outcomes show here and feed the next round of suggestions.</div>`;
+      el.innerHTML = `<div class="hp-empty">Run a hunt or a triage bundle to see here what was searched and what it found.</div>`;
       return;
     }
     const tally = `<div class="hp-tally">`

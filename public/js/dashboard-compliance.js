@@ -98,7 +98,7 @@
     }
 
     // The disclaimer leads, always — before a single obligation.
-    const caveat = d.disclaimer ? `<div class="cmp-caveat">⚖️ ${esc(d.disclaimer)}</div>` : "";
+    const caveat = d.disclaimer ? `<div class="cmp-caveat">Technical mapping only. This is not legal advice. Confirm every row with counsel before acting on it.<button type="button" class="q-tip" aria-label="Full legal notice" data-tip="${escAttr(d.disclaimer)}"></button></div>` : "";
     const editions = d.frameworkVersions
       ? `<div class="cmp-editions">Control identifiers drawn from: ${Object.entries(d.frameworkVersions).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(" · ")}</div>`
       : "";

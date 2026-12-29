@@ -33,7 +33,7 @@ describe("AI Agent Forensics panel", () => {
 
   it("has a toolbar button with a ::before icon, so it survives the icons-only collapse", () => {
     expect(html).toContain('id="aiAgentBtn"');
-    expect(css).toMatch(/#aiAgentBtn::before \{ background-image/);
+    expect(css).toMatch(/#aiAgentBtn::before \{[^}]*[^-]mask: url/);
     expect(css).toMatch(/#cloudCollectBtn::before, #aiAgentBtn::before,/);
   });
 

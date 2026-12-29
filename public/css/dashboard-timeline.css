@@ -79,7 +79,7 @@
 .ev-details-toggle { background: none; border: 1px solid var(--border-strong); border-radius: 3px; color: var(--accent); font-size: 11px; padding: 1px 5px; cursor: pointer; margin-top: 3px; }
 .ev-details-panel { margin-top: 4px; padding: 6px 8px; background: var(--bg-primary); border-left: 2px solid var(--border-strong); border-radius: 2px; font-size: 11px; color: var(--text-primary); }
 .ev-details-panel > * + * { margin-top: 4px; }
-.ev-header-row { display: flex; align-items: center; padding: 0 11px 6px 13px; margin-bottom: 1px; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+.ev-header-row { display: flex; align-items: center; padding: 0 11px 6px 13px; margin-bottom: 1px; font-size: 10px; font-weight: 700; color: var(--text-muted); }
 .ev-header-ctrl { width: 178px; margin-right: 6px; flex-shrink: 0; display: flex; align-items: center; gap: 4px; }
 .ev-header-time { width: 192px; flex-shrink: 0; }
 .tl-pagesize-wrap { margin-left: auto; flex-shrink: 0; }
@@ -135,7 +135,7 @@
 .ioc-prov-telemetry { background: var(--border-subtle); color: var(--text-muted); border: 1px solid var(--border-strong); }
 /* Composite IOC risk badge (#63) — severity-keyed colours; benign/low recede. Low and the telemetry
    badge use --text-muted, not --text-faint: faint on --border-subtle is 4.14:1 in dark (#1789). */
-.ioc-risk-badge { border-radius: 4px; padding: 0 5px; font-size: 10px; font-weight: bold; text-transform: uppercase; }
+.ioc-risk-badge { border-radius: 4px; padding: 0 5px; font-size: 10px; font-weight: bold; }
 .ioc-risk-critical { background: var(--danger-bg); color: var(--badge-danger-text); border: 1px solid var(--danger-border); }
 .ioc-risk-high { background: var(--warning-bg); color: var(--sev-high); border: 1px solid var(--warning-border); }
 .ioc-risk-medium { background: var(--warning-bg); color: var(--sev-medium); border: 1px solid var(--warning-border); }
@@ -178,7 +178,7 @@
 .ioc-header-row, .ioc-row { grid-template-columns: 26px 70px minmax(0,1fr) 300px; }
 .ioc-header-row {
   display: grid; align-items: center; column-gap: 10px; padding: 0 10px 6px; font-size: 10px;
-  font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted);
+  font-weight: 700; color: var(--text-muted);
 }
 .ioc-row {
   display: grid; align-items: start; column-gap: 10px; border: 1px solid var(--border-color);
@@ -188,8 +188,7 @@
 .ioc-row.ioc-new { border-color: var(--accent-solid); }
 .ioc-row > .ioc-cb { margin-top: 3px; }
 .ioc-type-cell {
-  font-family: var(--font-code); font-size: 10.5px; text-transform: uppercase;
-  letter-spacing: .03em; color: var(--text-muted); padding-top: 2px;
+  font-size: 10.5px; color: var(--text-muted); padding-top: 2px;
 }
 .ioc-main-cell { min-width: 0; line-height: 1.5; }
 .ioc-value-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
@@ -509,6 +508,7 @@
   border: 1px solid var(--border-color); border-left: 3px solid var(--step-color, var(--border-color));
   border-radius: 6px; background: var(--bg-secondary); padding: 7px 10px; margin-bottom: 6px; font-size: 13px;
 }
+#sec-uncertainties .step-row { border-left: 1px solid var(--border-color); } /* the status word carries the colour */
 .step-row .step-priority { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--step-color, var(--text-muted)); }
 .step-row .step-rationale, .step-row .step-pointer { display: block; margin-top: 3px; font-size: 12px; color: var(--text-muted); }
 .step-row .step-pointer { color: var(--accent); }
@@ -530,8 +530,8 @@
 .collect-window-status.collect-status-partial { color: var(--badge-warning-text); font-weight: 600; }
 .collect-window-status.collect-status-satisfied { color: var(--sev-low); }
 /* #2681: a system-made coverage-check question, so it never reads as a finding or an analyst's question */
-.q-system { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--help-icon-color); border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; white-space: nowrap; }
-.q-status { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.q-system { font-size: 10.5px; font-weight: 700; color: var(--help-icon-color); border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; white-space: nowrap; }
+.q-status { font-size: 10.5px; font-weight: 700; }
 .q-status-answered { color: var(--sev-low); }
 .q-status-partial { color: var(--help-icon-color); }
 .q-status-unknown { color: var(--text-muted); }

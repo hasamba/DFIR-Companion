@@ -536,7 +536,7 @@
     }
     const usable = (accounts.ok && accounts.body.accounts) || [];
     if (usable.length) box.appendChild(startForm(id, usable, list.body.providers || []));
-    else box.appendChild(el("p", "No cloud account is attached to this case. Add one in Settings → Cloud accounts.", "cc-note"));
+    else box.appendChild(el("p", "Add a cloud account in Settings to collect its logs into this case.", "cc-note"));
     const msg = el("span", "", "cc-msg");
     msg.id = "cloudCollectMsg";
     msg.setAttribute("role", "status");
@@ -547,7 +547,7 @@
     box.appendChild(msg);
     const rows = el("div", null, "cc-list");
     const collections = list.body.collections || [];
-    fillRows(rows, id, collections);
+    if (usable.length || collections.length) fillRows(rows, id, collections); // with no account, the line above already says what to do
     box.appendChild(rows);
     rowsBox = rows;
     if (awaitingStart(id, collections) || isRunning(collections)) schedulePoll(id);

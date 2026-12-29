@@ -116,7 +116,7 @@
       return;
     }
     if (!d || !d.markers.length) {
-      statsEl.innerHTML = `<div class="adv-empty" data-safe-style="color:var(--text-muted)">No geo-located IPs yet. Enable GeoIP enrichment (Settings → Enrichment), then enrich your IP IOCs.</div>`;
+      statsEl.innerHTML = `<div class="adv-empty" data-safe-style="color:var(--text-muted)">Turn on GeoIP enrichment in Settings, then enrich your IP IOCs to see them on a map.</div>`;
       document.getElementById("geoControls").style.display = "none";
       // Leave fullscreen before hiding: a wrapper hidden while still carrying the class would come
       // back expanded when the next case does have geo-located IPs.

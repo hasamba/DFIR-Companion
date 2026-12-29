@@ -200,7 +200,7 @@ your own investigator name). Pick one or type a new name. If you type a name tha
 listed one only in upper/lower case, the listed spelling is used, so one person stays one group in
 the assignee filter and the report. **Unassign** clears it; **Esc** closes without saving. Scrolling the page or resizing the window also closes the box without saving.
 
-**Pinned Findings** — pin key findings (📌 on the finding card) to a sticky strip at the top of this
+**Pinned Findings** — the strip appears once you pin a finding. Pin key findings (📌 on the finding card) to a sticky strip at the top of this
 panel that stays visible while you scroll the rest of the findings list. Drag to reorder, click a
 pinned title to jump to that finding, or ✕ to unpin. The pinned list is per-case, persisted
 server-side, and travels with the investigation snapshot export. Capped at a small curated shortlist
@@ -438,6 +438,8 @@ The preview also gives a verdict from what the **last synthesis** read. **Deep p
 
 Re-threads the flat forensic timeline into per-host "chapters" — a contiguous run of activity on one host, ending on a long quiet gap (default 5 minutes) or a successful logon under a different account. Deterministic, no AI.
 
+The panel lists the first 10 sessions. **Show N more sessions** at the end opens the rest.
+
 Each session card shows the host, the account established by a logon inside it (when there is one), the dominant ATT&CK tactic across its events, its time span, its row/event count, and its severity range. Click a card to filter the Forensic Timeline below to exactly that session's events. Events whose source tool never reported a host are grouped by time alone under **"(host not recorded)"** — that bucket may span more than one real machine, so it is never rendered as a hostname.
 
 Events sharing a concrete indicator (a hash, path, IP, or decoded-payload IOC) with the running session survive a longer gap before the session splits, so a burst of activity on the same lead doesn't get chopped into unrelated-looking pieces. Tune both thresholds via `DFIR_SESSION_GAP_S` (seconds, default 300) and `DFIR_SESSION_IOC_GRACE` (multiple of the gap, default 3; `1` disables the grace period).
@@ -645,6 +647,8 @@ table per host and account). A redacted export carries the counts only.
 ## Attack Phases
 
 Groups the forensic timeline into temporal **bursts** — clusters of activity separated by periods of silence. Each burst is labeled with the dominant MITRE tactic (Initial Access, Execution, Persistence, etc.).
+
+The panel lists the first 10 phases. **Show N more phases** at the end opens the rest.
 
 This shows the *when* axis: not just what happened, but which phase of the attack was most active at what time.
 

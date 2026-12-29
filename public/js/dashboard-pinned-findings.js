@@ -50,18 +50,21 @@
   // nothing-changed shortcut, the asset graph's pattern (#3634).
   let pinsListCase = null;
   let pinsLoadFailed = false;
+  let pinsErrShown = false; // the error line lives in the strip, so the strip stays while it shows
   const PINS_NOT_LOADED = "Not loaded — the pinned findings could not be read.";
   const pinsLE = (fn, ...a) => typeof DfirLoadError !== "undefined" && DfirLoadError[fn]("pinnedLoadErr", ...a);
   const pinsRead = (u) => (typeof DfirLoadError !== "undefined" ? DfirLoadError.read(u)
     : fetch(u).then((r) => r.json().then((d) => ({ r, d }), () => ({ r, d: null })), () => ({ r: null, d: null })));
   function pinsFailed(caseId, res) {
     pinsLoadFailed = pinsListCase !== caseId;
+    pinsErrShown = true;
     pinsLE("show", "the pinned findings", res, { hasList: pinsListCase === caseId, onRetry: () => loadPins(caseId) });
     renderPinned();
   }
   function pinsLoaded() {
     pinsListCase = pinsCase;
     pinsLoadFailed = false;
+    pinsErrShown = false;
     pinsLE("clear");
   }
   function clearPins(caseId) {
@@ -69,6 +72,7 @@
     pinsCase = caseId;
     pinsListCase = null;
     pinsLoadFailed = false;
+    pinsErrShown = false;
     pinsLE("clear");
     pinnedList = [];
     pinnedSet = new Set();
@@ -109,6 +113,11 @@
   // so it reappears if the finding comes back, but it isn't rendered as a dangling row.
   let pinDragActive = false; // true while a drag is in flight — don't rebuild the DOM under it
   let _pinnedSig = null; // signature of the last-rendered strip, to skip no-op rebuilds
+  // Nothing pinned: no strip. A load error or a refused pin is written inside the strip, so either one shows it.
+  function showStrip(hasPins) {
+    const strip = document.getElementById("pinnedStrip");
+    if (strip) strip.hidden = !hasPins && !pinsErrShown && !pinMsgTimer;
+  }
   function renderPinned() {
     const el = document.getElementById("pinnedList");
     const countEl = document.getElementById("pinnedCount");
@@ -117,6 +126,7 @@
     // refresh), and replacing innerHTML under an in-progress drag cancels the browser's drag
     // gesture — the #1 cause of "can't reorder". The dragend handler re-renders once settled.
     if (pinDragActive) return;
+    showStrip(pinnedList.length > 0);
     if (pinsLoadFailed) {
       if (countEl) countEl.textContent = "";
       _pinnedSig = null; // the next real list always repaints
@@ -151,6 +161,7 @@
       .join("~~");
     if (sig === _pinnedSig && el.querySelector(".pinned-item")) return;
     _pinnedSig = sig;
+    showStrip(rows.length > 0);
     if (!rows.length) {
       el.innerHTML = `<div class="pinned-empty">No findings pinned yet — click 📌 on a finding to keep it here.</div>`;
       return;
@@ -222,9 +233,11 @@
     countEl.style.color = "var(--sev-medium)";
     if (pinMsgTimer) clearTimeout(pinMsgTimer);
     pinMsgTimer = setTimeout(() => {
+      pinMsgTimer = null;
       countEl.style.color = "";
       renderPinned();
     }, 3500);
+    showStrip(false);
   }
   // Apply a mutation response ({pins, limit}) locally so the UI updates instantly; the WS
   // pins_changed broadcast will also arrive and reconcile (idempotent).

@@ -11,6 +11,26 @@
 (function () {
   "use strict";
 
+  // One result as a table row. Every value comes from a provider or the case, so all of it is escaped.
+  function exposureRow(r) {
+    // The headline (breach / exposed host) links to the provider's report when one exists
+    // — e.g. Shodan's https://www.shodan.io/host/<ip>.
+    const name = r.breach ? `<strong>${esc(r.breach)}</strong>` : "";
+    const head = name && r.sourceUrl
+      ? `<a href="${escAttr(r.sourceUrl)}" target="_blank" rel="noopener" data-safe-style="color:var(--accent);text-decoration:underline">${name} ↗</a>`
+      : name;
+    // An email lookup names the same address as target and as result: print it once.
+    const email = r.email && r.email !== r.target ? `<br>${esc(r.email)}` : "";
+    const details = [
+      r.secretPresent ? `<span class="sev-High">credential material present</span>` : "",
+      r.exposedData && r.exposedData.length ? `<small>${esc(r.exposedData.slice(0, 6).join(", "))}</small>` : "",
+    ].filter(Boolean);
+    return (
+      `<tr><td>${esc(r.provider)}</td><td>${esc(r.targetType)} ${esc(r.target)}${email}</td><td>${head}</td>` +
+      `<td>${esc(r.breachDate || "")}</td><td>${details.join("<br>")}</td></tr>`
+    );
+  }
+
   function renderCustomerExposure(j) {
     const el = document.getElementById("customerExposure");
     if (!el) return;
@@ -48,7 +68,8 @@
                 `<label data-safe-style="margin-right:12px;cursor:pointer"><input type="checkbox" class="ce-prov" value="${escAttr(name)}" ${!sel || sel.includes(name) ? "checked" : ""}> ${esc(name)}</label>`,
             )
             .join("")
-        : "<span data-safe-style='color:var(--sev-high)'>No exposure providers configured — set DFIR_LEAKCHECK_KEY / DFIR_HIBP_KEY / DFIR_DEHASHED_KEY / DFIR_SHODAN_KEY / DFIR_CROWDSTRIKE_CLIENT_ID and restart.</span>";
+        : "<span data-safe-style='color:var(--sev-high)'>No exposure provider is set up. Add an API key in Settings, then restart.</span>" +
+          "<button type='button' class='q-tip' aria-label='Which settings to add' data-tip='Set DFIR_LEAKCHECK_KEY, DFIR_HIBP_KEY, DFIR_DEHASHED_KEY, DFIR_SHODAN_KEY or DFIR_CROWDSTRIKE_CLIENT_ID, then restart.'></button>";
     }
     // Show the providers that ACTUALLY ran in the last check (exposure.providers), not every
     // configured provider (j.providers) — otherwise a Shodan-only run still listed LeakCheck.
@@ -67,25 +88,8 @@
         r.secretPresent,
     );
     const rows = found.length
-      ? found
-          .map((r) => {
-            // The headline (breach / exposed host) links to the provider's report when one exists
-            // — e.g. Shodan's https://www.shodan.io/host/<ip>.
-            const head = r.breach
-              ? r.sourceUrl
-                ? ` · <a href="${escAttr(r.sourceUrl)}" target="_blank" rel="noopener" data-safe-style="color:var(--accent);text-decoration:underline"><strong>${esc(r.breach)}</strong> ↗</a>`
-                : ` · <strong>${esc(r.breach)}</strong>`
-              : "";
-            return (
-              `<div>${esc(r.provider)} · <span data-safe-style="color:var(--text-muted)">${esc(r.targetType)}:</span> ${esc(r.target)}` +
-              `${r.email ? ` · ${esc(r.email)}` : ""}` +
-              head +
-              `${r.breachDate ? ` · ${esc(r.breachDate)}` : ""}` +
-              `${r.secretPresent ? ` · <span class="sev-High">credential material present</span>` : ""}` +
-              `${r.exposedData && r.exposedData.length ? ` · <small>${esc(r.exposedData.slice(0, 6).join(", "))}</small>` : ""}</div>`
-            );
-          })
-          .join("")
+      ? `<div class="vql-result-wrap" tabindex="0" role="region" aria-label="Exposure results"><table class="vql-result"><thead><tr>` +
+        `<th>Source</th><th>Checked</th><th>Result</th><th>Date</th><th>Details</th></tr></thead><tbody>${found.map(exposureRow).join("")}</tbody></table></div>`
       : "<div data-safe-style='color:var(--text-muted)'>No exposures found.</div>";
     const errs = errors.length
       ? `<details><summary>${errors.length} provider error${errors.length !== 1 ? "s" : ""}</summary>${errors.map((e) => `<div data-safe-style="color:var(--sev-high)">${esc(e.provider)} ${esc(e.targetType)} ${esc(e.target)}: ${esc(e.error)}</div>`).join("")}</details>`

@@ -645,7 +645,7 @@ describe("rail button, failed sends and paste limits", () => {
       "utf8",
     ).replace(/\r\n/g, "\n");
     // The logo: a magnifier lens with a W in it, the same mark as the panel header.
-    expect(css).toMatch(/#watsonToggle::before \{[^}]*background-image:[^}]*circle cx='10' cy='10' r='7'/);
+    expect(css).toMatch(/#watsonToggle::before \{[^}]*[^-]mask: url[^}]*circle cx='10' cy='10' r='7'/);
     // The icon never swaps; the open state is a pressed button instead.
     expect(css).not.toMatch(/watson-(panel|full)-open #watsonToggle::before/);
     expect(css).toMatch(

@@ -1,5 +1,13 @@
 /* Compromised-assets + Evidence-Chain graphs render via cytoscape (see .login-graph); only their
    side-panel text styling remains here. */
+#sec-collection-generation-diff .cgd-subheading { font-size: 13px; margin: 8px 0 2px; }
+/* "?" beside a heading or a short note: the full explanation, in the shared data-tip tooltip. A 24px target around a 15px mark. */
+.q-tip { width: 24px; height: 24px; margin: -5px 0; padding: 0; flex: none; background: none; color: var(--text-muted); cursor: help; vertical-align: middle; }
+.q-tip::before { content: "?"; width: 15px; height: 15px; border: 1px solid var(--border-strong); border-radius: 50%; font: 600 10px/15px var(--font-ui, sans-serif); text-align: center; }
+.q-tip:hover, .q-tip:focus-visible { color: var(--text-bright); }
+.show-more { margin-top: 8px; padding: 6px 14px; font-size: 12px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); }
+.show-more:hover { border-color: var(--border-strong); }
+#sec-hunt-workbench button[hidden], #sec-hunt-workbench #hqResultActions[hidden] { display: none; } /* a button display rule would beat the [hidden] UA rule */
 .ev-sub { font-size: 12px; color: var(--text-muted); font-weight: normal; margin-left: 8px; text-transform: none; letter-spacing: normal; }
 .ev-legend { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 12px; }
 .ev-leg-line { display: inline-block; width: 18px; height: 0; vertical-align: middle; }
@@ -402,15 +410,10 @@ body.has-servicenow .snow-push-btn, body.has-servicenow #findingBulkSnowBtn { di
    timeline rows below them, with the severity rail keyed to the session's WORST severity so a
    scan down the column reads as an escalation curve. */
 .ses-card {
-  border: 1px solid var(--border-color); border-left: 3px solid var(--border-color); border-radius: 6px;
+  border: 1px solid var(--border-color); border-radius: 6px;
   background: var(--bg-secondary); padding: 6px 10px; margin-bottom: 5px; cursor: pointer;
 }
 .ses-card:hover { background: var(--surface-selected); border-color: var(--border-strong); }
-.ses-card.sevr-Critical { border-left-color: var(--sev-critical); }
-.ses-card.sevr-High     { border-left-color: var(--sev-high); }
-.ses-card.sevr-Medium   { border-left-color: var(--sev-medium); }
-.ses-card.sevr-Low      { border-left-color: var(--sev-low); }
-.ses-card.sevr-Info     { border-left-color: var(--sev-info); }
 .ses-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .ses-num { color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .ses-host { font-weight: 600; }

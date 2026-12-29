@@ -90,10 +90,10 @@ body.watson-resizing-input { cursor: row-resize; user-select: none; }
   margin-right: 6px; background: no-repeat center / contain; }
 /* Watson's logo (a magnifier with a W in the lens), the panel header's mark drawn as a white line
    icon like the rest of the toolbar. The W is a touch heavier so it reads at 15px. */
-#watsonToggle::before { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='10' cy='10' r='7'/><path d='M15.2 15.2L21 21'/><path d='M6.6 8l1.4 4.4 2-3 2 3 1.4-4.4' stroke-width='1.8'/></svg>"); }
+#watsonToggle::before { background: currentColor; -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='10' cy='10' r='7'/><path d='M15.2 15.2L21 21'/><path d='M6.6 8l1.4 4.4 2-3 2 3 1.4-4.4' stroke-width='1.8'/></svg>") no-repeat center / contain; mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='10' cy='10' r='7'/><path d='M15.2 15.2L21 21'/><path d='M6.6 8l1.4 4.4 2-3 2 3 1.4-4.4' stroke-width='1.8'/></svg>") no-repeat center / contain; }
 /* While the panel is open or full the icon stays; the button looks pressed instead. */
 body.watson-panel-open #watsonToggle,
-body.watson-full-open #watsonToggle { background: color-mix(in oklab, var(--accent-solid) 70%, #000);
+body.watson-full-open #watsonToggle { color: #fff; background: color-mix(in oklab, var(--accent-solid) 70%, #000);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55); }
 
 .watson-ans { margin: 6px 0; padding: 6px 8px; border-left: 2px solid var(--accent); }

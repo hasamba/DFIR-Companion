@@ -442,7 +442,7 @@ All importers are **deterministic (no AI call)**, read the artifact's own timest
 - **IOC provenance chain** - per-IOC 🔗 panel: extraction event, enrichment lookups and citing findings, with a JSON export; exact source rows for the main importers
 - **IOC flagged-only filter** - hide everything except threat-intel-confirmed indicators
 - **IOC type filter** - faceted dropdown (ip/domain/url/hash/file/process/other) with per-type counts; composes with the flagged-only + search filters
-- **IOC list noise-reduction controls** - three composable display-only filters, default on: hide false-positive/no-intel IOCs, hide OS system-path files, and a "🎯 Signal only" narrow-to-flagged/corroborated/enriched view
+- **IOC list noise-reduction controls** - three composable display-only filters, default on: hide false-positive/no-intel IOCs, hide OS system-path files, and a "Signal only" narrow-to-flagged/corroborated/enriched view
 - **IOC list pagination** - pages client-side like the timelines, default 100/page
 - **Exclude filter** - chip-list control (beside the toolbar search) hides timeline events / IOCs / findings matching any of several exclude terms; per-browser
 - **Hunt-pivot generator** - one-click emits Velociraptor VQL, CrowdStrike CQL, KQL, ES|QL, SPL, Sigma, YARA, Suricata queries, with evidence values escaped per language

@@ -166,7 +166,7 @@ describe("import external: already pulled into this case", () => {
     await settle();
     expect(extMsg.innerHTML).toContain("already pulled into this case");
     expect(extMsg.innerHTML).toContain("2026-10-02");
-    expect(extMsg.innerHTML).toContain("2 artifact(s)");
+    expect(extMsg.innerHTML).toContain("2 artifacts)");
     expect(extMsg.innerHTML).toContain("velo-reimport-btn");
     expect(extMsg.innerHTML).toContain("Re-import anyway");
     expect(extMsg.innerHTML).not.toContain("error:");
@@ -207,7 +207,7 @@ describe("import external: already pulled into this case", () => {
     answer = { status: 409, json: PLANNED };
     ext.veloImportExternal();
     await settle();
-    expect(extMsg.innerHTML).toContain("2 of 3 artifact(s) need importing");
+    expect(extMsg.innerHTML).toContain("2 of 3 artifacts need importing");
     expect(extMsg.innerHTML).toContain("Windows.System.Pslist");
     expect(extMsg.innerHTML).toContain("cut short at the row cap");
     expect(extMsg.innerHTML).toContain("failed or did not finish");
@@ -238,7 +238,7 @@ describe("import external: already pulled into this case", () => {
     };
     ext.veloImportExternal();
     await settle();
-    expect(extMsg.innerHTML).toContain("All 3 artifact(s) are up to date");
+    expect(extMsg.innerHTML).toContain("All 3 artifacts are up to date");
     expect(extMsg.innerHTML).not.toContain("velo-reimport-changed-btn");
     expect(extMsg.innerHTML).toContain("Re-read everything");
   });

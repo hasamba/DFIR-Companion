@@ -330,7 +330,7 @@ function execFactsHtml(s) {
   );
   if (accounts) chips.push(chip(accounts.includes(",") ? "Accounts" : "Account", accounts));
   const win = execWindow(events);
-  if (win) chips.push(chip(key.length ? "High+ activity" : "Activity", win.label), chip("Span", win.span));
+  if (win) chips.push(chip(key.length ? "High+ activity" : "Activity", win.label), chip("Span", win.span, "exec-words"));
   const live = (Array.isArray(s.findings) ? s.findings : []).filter((f) => f && f.status !== "dismissed");
   const crit = live.filter((f) => f.severity === "Critical").length;
   const high = live.filter((f) => f.severity === "High").length;

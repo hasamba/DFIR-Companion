@@ -382,7 +382,7 @@
           `<div class="kc-phase${isEmpty ? " kc-empty" : ""}${isActive ? " kc-active" : ""}" ` +
           `data-tac="${escAttr(tac)}" ` +
           `data-act="kcSelect" data-tac="${escAttr(tac)}">` +
-          `<div class="kc-phase-header" data-safe-style="border-top-color:${topColor}">` +
+          `<div class="kc-phase-header">` +
           `<span class="kc-tac">${esc(tac)}</span>` +
           `<span class="kc-count" data-safe-style="color:${isEmpty ? "var(--text-muted)" : topColor}">${count}</span>` +
           `</div>` +

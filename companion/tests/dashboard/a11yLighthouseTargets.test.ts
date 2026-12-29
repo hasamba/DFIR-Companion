@@ -101,7 +101,7 @@ function rules(selector: string): string[] {
 }
 
 describe("faded text no longer drops below contrast (#2492)", () => {
-  it.each(["#sec-adversary .adv-tech-base", ".kc-phase.kc-empty", "#sec-playbook-match .pm-step.pm-missing"])(
+  it.each(["#sec-adversary .adv-tech-base", ".kc-phase.kc-empty", "#sec-playbook-match .pm-step"])(
     "%s has no opacity",
     (selector) => {
       const bodies = rules(selector);

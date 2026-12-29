@@ -27,6 +27,8 @@
   let phasesCase = "";
   const phOpen = new Set(); // ids of expanded phases — persist across re-renders of ONE case
   let phasesTimer = null;
+  const PHASES_FIRST = 10; // rows shown before "Show N more phases"
+  let phasesAllFor = null; // the case whose whole list the analyst asked for; survives redraws of that case
   const caseOnScreen = () => {
     const el = document.getElementById("caseId");
     return el ? String(el.value || "").trim() : "";
@@ -152,7 +154,7 @@
           : `${esc(p.eventCount)} event${p.eventCount === 1 ? "" : "s"}${ttps ? ` · ${esc(ttps)} TTP${ttps === 1 ? "" : "s"}` : ""}`;
         return (
           `<div class="ph-row${isOpen ? " ph-open" : ""}">` +
-          `<div class="ph-head" data-safe-style="border-left-color:${color}" data-phid="${escAttr(p.id)}">` +
+          `<div class="ph-head" data-phid="${escAttr(p.id)}">` +
           `<span class="ph-caret">▶</span>` +
           `<span class="ph-num">${i + 1}.</span>` +
           `<span class="ph-label" data-safe-style="color:${color}">${esc(p.label)}</span>` +
@@ -163,8 +165,11 @@
           `</div>`
         );
       })
-      .join("");
-    el.innerHTML = `<div class="ph-list">${rows || "<span data-safe-style='color:var(--text-muted)'>No phases match the filter.</span>"}</div>`;
+      .filter(Boolean);
+    const hiddenCount = phasesAllFor === phasesCase ? 0 : Math.max(0, rows.length - PHASES_FIRST);
+    const shown = rows.slice(0, rows.length - hiddenCount).join("");
+    const more = hiddenCount ? `<button type="button" class="show-more">Show ${hiddenCount} more phase${hiddenCount === 1 ? "" : "s"}</button>` : "";
+    el.innerHTML = `<div class="ph-list">${shown || "<span data-safe-style='color:var(--text-muted)'>No phases match the filter.</span>"}</div>${more}`;
   }
 
   // Expand/collapse a phase to reveal its events (event-delegated; survives re-renders).
@@ -178,7 +183,10 @@
   function initAttackPhases() {
     document.getElementById("phases").addEventListener("click", function (e) {
       const head = e.target.closest(".ph-head");
-      if (!head) return;
+      if (!head) {
+        if (e.target.closest(".show-more")) (phasesAllFor = phasesCase), renderPhases();
+        return;
+      }
       const id = head.dataset.phid;
       if (phOpen.has(id)) phOpen.delete(id);
       else phOpen.add(id);

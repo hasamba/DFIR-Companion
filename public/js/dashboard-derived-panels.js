@@ -133,7 +133,7 @@
         `</tr>`;
     }).join("");
     el.innerHTML =
-      `<div data-safe-style="color:var(--text-muted);font-size:11px;margin-bottom:6px">Periodic traffic is a hunting lead, not a verdict — legitimate software also polls on a timer. Confirm the destination reputation and the owning process.</div>` +
+      `<div data-safe-style="color:var(--text-muted);font-size:11px;margin-bottom:6px">Regular traffic is a lead. Check the destination and the process.<button type="button" class="q-tip" aria-label="About beacon candidates" data-tip="Periodic traffic is a hunting lead, not a verdict — legitimate software also polls on a timer. Confirm the destination reputation and the owning process."></button></div>` +
       `<div class="vql-result-wrap" tabindex="0" role="region" aria-label="Beacon candidates"><table class="vql-result"><thead><tr>` +
       `<th>Severity</th><th>Source</th><th>Process</th><th>Destination</th><th>Hosts</th><th>Interval</th><th>Jitter</th><th>Events</th><th>When</th>` +
       `</tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -161,6 +161,8 @@
     clearTimeout(evidenceGapsTimer);
     evidenceGapsTimer = setTimeout(() => panelReload("evidenceGaps", caseId, () => loadEvidenceGaps(caseId)), 800);
   }
+  // The server writes "used by 4 lookalike group(s)", and the AI prompt reads that same text, so only the screen gets the plural.
+  const egLabel = (label) => String(label || "").replace(/(\d+) lookalike group\(s\)/g, (_, n) => `${n} lookalike group${n === "1" ? "" : "s"}`);
   function renderEvidenceGaps() {
     const el = document.getElementById("evidenceGaps");
     if (!el) return;
@@ -172,28 +174,28 @@
     const collectBtn = (c) => {
       if (!c || !c.host) return "";
       const what = c.logSource || c.artifact || "";
-      const summary = `📥 collect ${esc(what)}${what ? " " : ""}from ${esc(c.host)}`;
+      const summary = `collect ${esc(what)}${what ? " " : ""}from ${esc(c.host)}`;
       // #3312: the window rides on the button; if the helper is missing, a windowed request is not
       // offered as one click (it would collect all time) and the rest of the page still renders.
       const collectWindowAttrs = typeof veloCollectWindowAttrs === "function" ? veloCollectWindowAttrs(c) : null;
       const windowOk = collectWindowAttrs !== null || !(c.windowStart && c.windowEnd);
       const deployable = veloEnabled && windowOk && knownHosts.has(egShortHost(c.host));
       const btn = deployable
-        ? `<button class="collect-deploy" data-host="${escAttr(c.host)}" data-artifact="${escAttr(c.artifact || "")}" data-logsource="${escAttr(c.logSource || "")}"${collectWindowAttrs || ""} title="Launch this collection on ${escAttr(c.host)} via Velociraptor">⬇ Collect on ${esc(c.host)}</button>`
+        ? `<button class="collect-deploy" data-host="${escAttr(c.host)}" data-artifact="${escAttr(c.artifact || "")}" data-logsource="${escAttr(c.logSource || "")}"${collectWindowAttrs || ""} title="Launch this collection on ${escAttr(c.host)} via Velociraptor">Collect on ${esc(c.host)}</button>`
         : `<span class="collect-manual" title="${veloEnabled ? 'Host not seen in this case — collect manually' : 'Velociraptor API not configured — collect manually'}">manual collection</span>`;
       return `<span class="eg-collect"><span class="eg-what">${summary}</span> ${btn}</span>`;
     };
     el.innerHTML = "<div class='eg-list'>" + items.map(it => {
       if (it.kind === "silence_gap") {
-        return `<div class="eg-item eg-gap"><span class="eg-kind">silent window</span><span class="eg-label">${esc(it.label)}</span><br><a class="eg-gaplink" data-act="jumpToGaps">See Timeline Gaps →</a></div>`;
+        return `<div class="eg-item eg-gap"><span class="eg-kind">Silent window</span><span class="eg-label">${esc(egLabel(it.label))}</span><br><a class="eg-gaplink" data-act="jumpToGaps">See Timeline Gaps →</a></div>`;
       }
       if (it.kind === "likely_next_technique") {
-        return `<div class="eg-item eg-next"><span class="eg-kind">likely next</span><span class="eg-label">${esc(it.label)}</span></div>`;
+        return `<div class="eg-item eg-next"><span class="eg-kind">Likely next</span><span class="eg-label">${esc(egLabel(it.label))}</span></div>`;
       }
       if (it.kind === "yield_gap") {
         // Source-yield gap (investigation-guidance #10): a source that was collected but yielded nothing,
         // or a telemetry type with no detector to corroborate it — a blind spot, not a clean source.
-        return `<div class="eg-item eg-yield"><span class="eg-kind">blind spot</span><span class="eg-label">${esc(it.label)}</span></div>`;
+        return `<div class="eg-item eg-yield"><span class="eg-kind">Blind spot</span><span class="eg-label">${esc(egLabel(it.label))}</span></div>`;
       }
       if (it.kind === "playbook_step") {
         // Unobserved playbook step (#230): the case follows a published chain but never evidenced
@@ -202,10 +204,10 @@
         const ref = (it.playbook && it.playbook.reference)
           ? ` <a class="eg-gaplink" href="${escAttr(it.playbook.reference)}" target="_blank" rel="noopener">playbook source ↗</a>`
           : "";
-        return `<div class="eg-item eg-playbook"><span class="eg-kind">unobserved playbook step</span><span class="eg-label">${esc(it.label)}</span>${ref}${collects}</div>`;
+        return `<div class="eg-item eg-playbook"><span class="eg-kind">Unobserved playbook step</span><span class="eg-label">${esc(egLabel(it.label))}</span>${ref}${collects}</div>`;
       }
       const collects = (it.collect || []).map(collectBtn).join("");
-      return `<div class="eg-item"><span class="eg-kind">uncovered phase</span><span class="eg-label">${esc(it.label)}</span>${collects}</div>`;
+      return `<div class="eg-item"><span class="eg-kind">Uncovered phase</span><span class="eg-label">${esc(egLabel(it.label))}</span>${collects}</div>`;
     }).join("") + "</div>";
   }
 
@@ -272,7 +274,7 @@
     const { items, caveats } = cloudCoverageData;
     const ownerCase = cloudCoverageLoad.owner();
     if (ownerCase === null || !caseOnScreen(ownerCase)) { el.innerHTML = renderCloudWeaknesses(); return; }
-    if (!items.length) { el.innerHTML = "<span data-safe-style='color:var(--text-muted)'>No cloud audit-log uploads (CloudTrail/GCP/Azure/M365/Workspace) in this case yet.</span>" + renderCloudWeaknesses(); return; }
+    if (!items.length) { el.innerHTML = "<span data-safe-style='color:var(--text-muted)'>Import CloudTrail, GCP, Azure, M365 or Workspace logs to see which questions they can answer.</span>" + renderCloudWeaknesses(); return; }
     const rows = items.map(it => {
       const scope = it.scope && it.scope.value ? `${esc(it.scope.kind)} ${esc(it.scope.value)}` : "<span data-safe-style='color:var(--text-muted)'>scope not recorded</span>";
       const range = (it.first && it.last) ? `${esc(String(it.first).slice(0, 10))} → ${esc(String(it.last).slice(0, 10))}` : "";
@@ -371,11 +373,11 @@
           const jump = s.matchedEventId
             ? ` <button type="button" class="pm-jump" data-act="playbookJumpToEvent" data-id="${escAttr(s.matchedEventId)}" title="Jump to the timeline event that evidences this step">evidence →</button>`
             : "";
-          status = `<span class="pm-step-status">✅ matched${base}</span>${jump}`;
+          status = `<span class="pm-step-status">matched${base}</span>${jump}`;
         } else if (s.status === "out-of-order") {
-          status = `<span class="pm-step-status" title="This technique IS in the case, but not at a point that keeps the chain — check host clocks and collection lag before reading anything into it">🟡 out of order</span>`;
+          status = `<span class="pm-step-status" title="This technique IS in the case, but not at a point that keeps the chain — check host clocks and collection lag before reading anything into it">out of order</span>`;
         } else {
-          status = `<span class="pm-step-status" title="Never observed — either it did not happen, or the evidence was not collected. See Evidence Gaps for what to collect.">❌ not observed</span>`;
+          status = `<span class="pm-step-status" title="Never observed — either it did not happen, or the evidence was not collected. See Evidence Gaps for what to collect.">not observed</span>`;
         }
         return `<div class="pm-step ${cls}"><span class="pm-step-n">${esc(i + 1)}</span>${tech}<span class="pm-step-name">${esc(s.step.name)}</span>${tactic}${status}</div>`;
       }).join("");
@@ -427,8 +429,8 @@
     // Stay quiet (let the D3FEND block below carry the empty/where-to-get-data messaging) unless
     // there are actual mitigations to show — this block is the "do this" highlight.
     if (!d || !d.mappedTechniqueCount || !d.caseTechniqueCount || !d.coveredTechniqueCount) { el.innerHTML = ""; return; }
-    const head = `<div class="mit-h">🎯 Recommended mitigations — concrete ATT&CK actions, highest-leverage first</div>`;
-    const meta = `<div class="mit-meta">${esc(d.byMitigation.length)} mitigation(s) covering ${esc(d.coveredTechniqueCount)} of ${esc(d.caseTechniqueCount)} identified technique(s) · MITRE ATT&CK v${esc(d.attackVersion)} · ordered by how many of this case's techniques each one addresses</div>`;
+    const head = `<div class="mit-h">Recommended mitigations — concrete ATT&CK actions, highest-leverage first</div>`;
+    const meta = `<div class="mit-meta">${esc(d.byMitigation.length)} mitigation${d.byMitigation.length === 1 ? "" : "s"} covering ${esc(d.coveredTechniqueCount)} of ${esc(d.caseTechniqueCount)} identified technique${d.caseTechniqueCount === 1 ? "" : "s"} · MITRE ATT&CK v${esc(d.attackVersion)} · ordered by how many of this case's techniques each one addresses</div>`;
     const COV = 8;
     // One row per mitigation (mirrors the D3FEND row): the name carries the description on hover,
     // and the case technique(s) it applies to sit inline on the same line.

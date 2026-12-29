@@ -14,6 +14,8 @@
     (function () {
       const tip = document.createElement("div");
       tip.className = "tip";
+      tip.id = "sharedTip";
+      tip.setAttribute("role", "tooltip");
       tip.style.display = "none";
       document.body.appendChild(tip);
       let cur = null;
@@ -56,7 +58,13 @@
         }
       });
       document.addEventListener("focusout", hide);
-      window.addEventListener("scroll", hide, true);
+      // Tabbing to a control below the fold scrolls the page; the tip follows it instead of closing.
+      const onScroll = () => {
+        const r = cur && cur.matches(":focus-visible") && cur.getBoundingClientRect();
+        if (r && r.bottom > 0 && r.top < window.innerHeight) show(cur);
+        else hide();
+      };
+      window.addEventListener("scroll", onScroll, true);
     })();
   }
 

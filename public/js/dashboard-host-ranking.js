@@ -190,7 +190,7 @@
           .map((i) => {
             const verdict = worstIocVerdict(i);
             const dot = `<span class="hr-det-dot"${verdict ? ` data-safe-style="background:${verdictColor(verdict)}" title="${esc(verdict)}"` : ""}></span>`;
-            return `<div class="hr-det-ioc">${dot}<span class="hr-det-ioc-type">${esc(i.type)}</span><span class="hr-det-ioc-val">${esc(i.value)}</span></div>`;
+            return `<div class="hr-det-ioc">${dot}<span class="hr-det-ioc-type">${esc(iocTypeLabel(i.type))}</span><span class="hr-det-ioc-val">${esc(i.value)}</span></div>`;
           })
           .join("")
       : `<div class="hr-det-empty">No IOCs</div>`;
