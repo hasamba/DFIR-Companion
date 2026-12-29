@@ -132,7 +132,7 @@ describe("drop review routes (#4334)", () => {
       dropPath: "",
       imported: [],
       failed: [],
-      pendingRawInputs: [pending as never],
+      pendingRawInputs: [pending],
     });
     const rows = async () => (await dropStatusStore.load("c1")).pendingRawInputs;
     const before = await rows();

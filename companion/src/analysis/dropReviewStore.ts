@@ -116,7 +116,7 @@ const EMPTY: DropReviewState = { review: null, decisions: [] };
 function deepFreeze<T>(value: T): T {
   if (typeof value !== "object" || value === null) return value;
   for (const child of Object.values(value)) deepFreeze(child);
-  return Object.freeze(value) as T;
+  return Object.freeze(value);
 }
 
 const withDecisions = (s: DropReviewState, add: readonly DropDecision[]): DropDecision[] => {
