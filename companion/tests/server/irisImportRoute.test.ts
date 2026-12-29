@@ -160,17 +160,19 @@ describe("DFIR-IRIS import routes (issue #88)", () => {
   it(
     "grades the events like every other import: raises a known-bad one, moves plain Info ones out",
     async () => {
-      const row = (id: number, title: string) => ({
+      const row = (id: number, title: string, body = title) => ({
         event_id: id,
         event_title: title,
-        event_content: title,
+        event_content: body,
         event_date: `2026-06-04T13:0${id}:00.000000`,
         event_tz: "+00:00",
       });
       const plain = "Analyst opened the ticket";
       const theft = "Copied C:\\Windows\\NTDS\\ntds.dit to a share";
       const { app, stateStore, finished } = await makeApp({
-        irisClient: mockIris({ getRawTimeline: async () => [row(1, plain), row(2, theft)] }),
+        irisClient: mockIris({
+          getRawTimeline: async () => [row(1, plain), row(2, theft), row(3, "File copied", theft)],
+        }),
       });
       const res = await request(app).post("/cases/c1/iris-import").send({ irisCaseId: 7 });
       expect(res.status).toBe(202);
@@ -179,6 +181,8 @@ describe("DFIR-IRIS import routes (issue #88)", () => {
 
       const forensic = (await stateStore.load("c1")).forensicTimeline;
       expect(forensic.find((e) => e.description === theft)?.severity).toBe("High");
+      // The title says nothing; the body does.
+      expect(forensic.find((e) => e.description === `File copied — ${theft}`)?.severity).toBe("High");
       expect(forensic.filter((e) => e.severity === "Info")).toEqual([]);
       const all = (await request(app).get("/cases/c1/super-timeline")).body as {
         events: Array<{ description: string }>;

@@ -79,6 +79,25 @@ describe("mapIrisEvent", () => {
 
 // ── IOC mapping ──
 
+describe("mapIrisEvent text (#4379)", () => {
+  const map = (title: string, content: string, tags = "") =>
+    mapIrisEvent({ event_title: title, event_content: content, event_tags: tags }, new Map()).description;
+
+  it("keeps the body of a native event, with every line of it", () => {
+    expect(map("File copied", "Path: C:\\\\Temp\\\\a.zip\nto a share")).toBe(
+      "File copied — Path: C:\\\\Temp\\\\a.zip to a share",
+    );
+    expect(map("File copied", "")).toBe("File copied");
+    expect(map("", "body only")).toBe("body only");
+  });
+
+  it("reads back a pushed event as its description, without the added lines", () => {
+    const added = "\nAsset: ACME-DC01\nSources: Sysmon\nMITRE: T1003";
+    expect(map("Dump of lsass", `Dump of lsass${added}`, "dfir-companion,high")).toBe("Dump of lsass");
+    expect(map("Dump of…", `Dump of lsass${added}`, "dfir-companion,high")).toBe("Dump of lsass");
+  });
+});
+
 describe("mapIrisIoc", () => {
   it("maps the IRIS ioc-type name to a coarse type", () => {
     const sink = new Map<string, SiemIoc>();

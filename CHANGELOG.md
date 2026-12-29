@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Import from DFIR-IRIS** — events are graded like in every other import, and Info events move to the super-timeline instead of staying where the AI reads them (closes #4379)
+- **Import from DFIR-IRIS** — events are graded like in every other import, with the text of the event body, and Info events move to the super-timeline instead of staying where the AI reads them (closes #4379)
 - **IRIS v3** — push, import and the connection test work with DFIR-IRIS v3 as well as v2.4 (closes #4376)
 - **Pushing to IRIS again** — a second push updates the same IRIS case instead of making a new one, and import by name finds the case (part of #4376)
 - **Import line of a file with many hosts** — it says how many hosts the file holds instead of naming only the busiest one (closes #4374)
