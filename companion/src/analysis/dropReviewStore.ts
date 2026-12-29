@@ -104,6 +104,13 @@ function decide(review: DropReview, choices: Choices, at: string): DropDecision[
 
 const EMPTY: DropReviewState = { review: null, decisions: [] };
 
+/** Every caller gets the same parsed record, so none may change it in place. */
+function deepFreeze<T>(value: T): T {
+  if (typeof value !== "object" || value === null) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value) as T;
+}
+
 const withDecisions = (s: DropReviewState, add: readonly DropDecision[]): DropDecision[] => {
   const paths = new Set(add.map((d) => d.relpath));
   return [...s.decisions.filter((d) => !paths.has(d.relpath)), ...add];
@@ -118,6 +125,11 @@ export interface DropReviewProgress {
 export class DropReviewStore {
   private readonly progresses = new Map<string, DropReviewProgress>();
   private readonly queues = new Map<string, Promise<unknown>>();
+  /**
+   * The last record parsed, with the bytes it came from. Compared by bytes, not modification time: an
+   * analyst, a case import or another process can replace the file and keep its size and time.
+   */
+  private readonly parsed = new Map<string, { bytes: Buffer; state: DropReviewState }>();
 
   constructor(private readonly stateDir: (caseId: string) => string) {}
 
@@ -127,20 +139,27 @@ export class DropReviewStore {
 
   /** A record that cannot be read throws: the caller must not import files whose decision is unknown. */
   private async read(caseId: string): Promise<DropReviewState> {
-    let text: string;
+    const key = this.stateDir(caseId);
+    let bytes: Buffer;
     try {
-      text = await readFile(this.path(caseId), "utf8");
+      bytes = await readFile(this.path(caseId));
     } catch (err) {
+      this.parsed.delete(key);
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return EMPTY;
       throw err;
     }
-    const { review, decisions } = stateSchema.parse(JSON.parse(text));
+    const last = this.parsed.get(key);
+    if (last?.bytes.equals(bytes)) return last.state;
+    this.parsed.delete(key); // a record that does not parse leaves nothing behind
+    const { review, decisions } = stateSchema.parse(JSON.parse(bytes.toString("utf8")));
     // The record travels in a case archive: a path that could leave drop/ is never looked up.
     const safe = (f: { relpath: string }): boolean => isSafeDropRelpath(f.relpath);
-    return {
+    const state = deepFreeze({
       review: review && { ...review, files: review.files.filter(safe) },
       decisions: decisions.filter(safe),
-    };
+    });
+    this.parsed.set(key, { bytes, state });
+    return state;
   }
 
   /** One read-modify-write for a case after every earlier one; no `next`, no write. */
