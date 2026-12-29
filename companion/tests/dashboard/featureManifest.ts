@@ -1570,8 +1570,9 @@ export const FEATURES: Feature[] = [
     // render(). The one module js/dashboard-facade.js must NOT stub: a stub returns quietly and
     // leaves the analyst on an empty dashboard, which is the exact failure the facade exists to
     // prevent. It is detected and reported AT LOAD instead. See the module header.
+    // renderSoon needs no stub either: every caller falls back to render() without it.
     file: "dashboard-render.js",
-    publish: ["render"],
+    publish: ["render", "renderSoon"],
     private: [],
   },
   {

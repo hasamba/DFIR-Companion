@@ -31,6 +31,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/settings-search.js": "application/javascript; charset=utf-8",
   "/js/case-load-progress.js": "application/javascript; charset=utf-8",
   "/js/panel-lane-holder.js": "application/javascript; charset=utf-8", // #3623 imported by case-load-progress.js
+  "/js/redraw-coalescer.js": "application/javascript; charset=utf-8", // imported by case-load-progress.js
   "/js/hunt-workbench.js": "application/javascript; charset=utf-8",
   "/js/hunt-catalog.js": "application/javascript; charset=utf-8",
   "/js/hunt-results.js": "application/javascript; charset=utf-8",

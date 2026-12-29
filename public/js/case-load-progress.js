@@ -24,6 +24,7 @@
  * not claim progress through stages that have not happened. See prefixCount().
  */
 import { sendHoldingLane } from "./panel-lane-holder.js";
+import { createRedrawCoalescer } from "./redraw-coalescer.js";
 
 export const LOAD_STAGES = ["query", "download", "parse", "render", "lifecycle"];
 
@@ -763,6 +764,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   // reload take their lanes from it, so together they keep two of the six connections free.
   const panelLanes = createLanePool(PAGE_PANEL_LANES);
   const panelReloader = createPanelReloader(panelLanes);
+  const redraws = createRedrawCoalescer();
   window.DfirCaseLoadProgress = {
     panelLanes,
     runPanelReload: panelReloader.run,
@@ -771,6 +773,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     // #2854: a case switch or a cancelled load also drops the panels deferred while hidden.
     retirePanelReloads: (caseId) => {
       panelReloader.retire(caseId);
+      if (caseId) redraws.open();
+      else redraws.close();
       if (window.DfirPanelDefer) window.DfirPanelDefer.reset(caseId); // #2900 null = cancelled
     },
     createLoadState,
@@ -782,7 +786,12 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     panelProgressOf,
     paintOverlay,
     afterPaint,
-    paintPanelStrip,
+    paintPanelStrip: (tally) => {
+      paintPanelStrip(tally);
+      if (panelProgressOf(tally).fraction >= 1) redraws.settled();
+    },
+    redrawSoon: redraws.request, // one redraw for the side lists that land together
+    redrawPainted: redraws.painted,
     hidePanelStrip,
   };
 }

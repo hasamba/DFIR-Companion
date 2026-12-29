@@ -120,7 +120,7 @@
     signature = next;
     fillReportSlots();
     if (changed && typeof DfirState !== "undefined" && typeof render === "function" && DfirState.lastState()) {
-      render(DfirState.lastState());
+      typeof renderSoon === "function" ? renderSoon() : render(DfirState.lastState());
     }
   }
 

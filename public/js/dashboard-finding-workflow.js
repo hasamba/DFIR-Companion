@@ -72,7 +72,7 @@
           if (r && r.findingId) workflowByFinding.set(String(r.findingId), r);
         });
         workflowLoaded = caseId;
-        if (DfirState.lastState()) render(DfirState.lastState()); // refresh the inline assignee/status controls
+        if (DfirState.lastState()) typeof renderSoon === "function" ? renderSoon() : render(DfirState.lastState()); // refresh the inline assignee/status controls
       })
       .catch(() => {});
   }

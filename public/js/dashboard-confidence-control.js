@@ -105,7 +105,7 @@
         document.getElementById("hideGapFindings").checked =
           !!c.hideGapFindings;
         if (DfirState.lastState())
-          typeof render === "function" && render(DfirState.lastState());
+          typeof renderSoon === "function" ? renderSoon() : typeof render === "function" && render(DfirState.lastState());
       })
       .catch(() => {});
   }

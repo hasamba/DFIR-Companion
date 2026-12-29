@@ -51,7 +51,7 @@
         (Array.isArray(list) ? list : []).forEach((r) => {
           if (r && r.findingId) outcomeByFinding.set(String(r.findingId), r);
         });
-        if (DfirState.lastState()) render(DfirState.lastState());
+        if (DfirState.lastState()) typeof renderSoon === "function" ? renderSoon() : render(DfirState.lastState());
       })
       .catch(() => {});
   }
