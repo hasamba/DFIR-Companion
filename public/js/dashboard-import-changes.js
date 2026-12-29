@@ -554,7 +554,8 @@
     const d = (m && m.lastDiff) || { added: [], removed: [] };
     // Rebuild the "new event" set used to highlight timeline rows, then re-render the timeline.
     newEventKeys = new Set((d.added || []).map(evKey));
-    if (DfirState.lastFt()) renderTimelineEvents(DfirState.lastFt());
+    if (typeof renderTimelineSoon === "function") renderTimelineSoon();
+    else if (DfirState.lastFt()) renderTimelineEvents(DfirState.lastFt());
     if (!m || !m.lastImportedAt) {
       el.innerHTML = "";
       el.style.display = "none";
@@ -698,7 +699,8 @@
     const d = (m && m.iocsDiff) || { added: [], removed: [] };
     // Rebuild the "new IOC" set (keyed by exact value), then re-render the IOC list.
     newIocKeys = new Set((d.added || []).map((x) => x.value));
-    if (DfirState.lastState()) renderIocs(DfirState.lastState().iocs || []);
+    if (typeof renderIocsSoon === "function") renderIocsSoon();
+    else if (DfirState.lastState()) renderIocs(DfirScope.project(DfirState.lastState()).iocs || []);
     if (!m || !m.lastImportedAt) {
       el.innerHTML = "";
       el.style.display = "none";

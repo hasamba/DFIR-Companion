@@ -30,10 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Calmer dashboard** — normal-case headings, fewer emoji, stripes and blue buttons, long explanations moved into "?" tooltips, and long session and phase lists start with 10 rows
-- **Faster dashboard** — repeat visits reuse the browser's copy of every unchanged file, redrawing a large case takes less time, and opening a case redraws the page about half as often
+- **Faster dashboard** — repeat visits reuse the browser's copy of every unchanged file, redrawing a large case takes less time, and opening a case redraws the page far less often
 
 ### Fixed
 
+- **IOC list and the time window** — the list no longer shows IOCs from outside the case's time window after the last-import details load
 - **Hourly case backups run again** — they were skipped for every case stored in the current database; only changed cases are copied (closes #4351)
 - **Google Cloud logs in the review of a large drop** — app and agent logs are no longer listed as Cloud audit, so the warning about missing audit logs shows (closes #4340)
 - **High events missing from the attack path** — container commands, snapshots, cloud storage reads and other techniques now have their stage (closes #4327)

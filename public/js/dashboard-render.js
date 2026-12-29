@@ -630,12 +630,25 @@
   // The state is read when the redraw runs, so a live push in between is never painted over.
   function renderSoon() {
     if (!DfirState.lastState()) return;
-    const draw = () => render(DfirState.lastState());
+    share(() => render(DfirState.lastState()));
+  }
+  function share(draw, part) {
     const api = window.DfirCaseLoadProgress;
-    if (api && typeof api.redrawSoon === "function") api.redrawSoon(draw);
+    if (api && typeof api.redrawSoon === "function") api.redrawSoon(draw, part);
     else draw();
+  }
+  // The same for a list that changes only the IOC list, or only the timeline.
+  function renderIocsSoon() {
+    if (!DfirState.lastState()) return;
+    share(() => renderIocs(DfirScope.project(DfirState.lastState()).iocs || []), "iocs");
+  }
+  function renderTimelineSoon() {
+    if (!DfirState.lastFt()) return;
+    share(() => renderTimelineEvents(DfirState.lastFt()), "timeline");
   }
 
   window.render = render;
   window.renderSoon = renderSoon;
+  window.renderIocsSoon = renderIocsSoon;
+  window.renderTimelineSoon = renderTimelineSoon;
 })();

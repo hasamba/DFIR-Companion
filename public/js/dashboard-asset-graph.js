@@ -171,7 +171,8 @@
         // after the timeline's own render) leaves the Hosts menu and filter stale until some
         // unrelated action re-renders the timeline. If the timeline hasn't rendered yet this is a
         // no-op — its own first render already reads the now-current overrides.
-        if (DfirState.lastFt() && typeof renderTimelineEvents === "function") {
+        if (typeof renderTimelineSoon === "function") renderTimelineSoon();
+        else if (DfirState.lastFt() && typeof renderTimelineEvents === "function") {
           renderTimelineEvents(DfirState.lastFt());
         }
       })

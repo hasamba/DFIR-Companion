@@ -425,6 +425,15 @@
     const panelGen = ++_panelLoadGen;
     const panelApi = clpApi();
     const CASE_PANEL_LOADERS = [
+      // First: each redraws the whole page, so one landing before the case state costs no extra redraw.
+      ["falsePositives", () => loadFalsePositives(caseId)],
+      ["scope", () => loadScope(caseId)],
+      ["confidenceControl", () => loadConfidenceControl(caseId)],
+      ["comments", () => loadComments(caseId)],
+      ["tags", () => loadTags(caseId)],
+      ["pins", () => loadPins(caseId)],
+      ["findingWorkflow", () => loadFindingWorkflow(caseId)],
+      ["findingOutcome", () => loadFindingOutcome(caseId)],
       ["custody", () => loadCustody(caseId)],
       ["intelRetirement", () => loadIntelRetirement(caseId)],
       ["remediation", () => loadRemediation(caseId)],
@@ -443,10 +452,8 @@
       ["enrichToggle", () => loadEnrichToggle(caseId)],
       ["anonToggle", () => loadAnonToggle(caseId)],
       ["presidioPending", () => loadPresidioPending(caseId)],
-      ["falsePositives", () => loadFalsePositives(caseId)],
       ["learnedPatterns", () => loadLearnedPatterns(caseId)],
       ["sourceTrust", () => loadSourceTrust(caseId)],
-      ["scope", () => loadScope(caseId)],
       ["hostScope", () => loadHostScope(caseId)],
       ["hostDuplicates", () => loadHostDuplicates(caseId)],
       ["collectionGenerationDiff", () => loadCollectionGenerationDiff(caseId)],
@@ -457,7 +464,6 @@
       // loaders further down park themselves while this cache reports a running import (#1447),
       // and a cache that is still empty when they are considered parks nothing.
       ["jobs", () => loadJobs(caseId)],
-      ["confidenceControl", () => loadConfidenceControl(caseId)],
       ["corrProfile", () => loadCorrProfile(caseId)],
       ["reportMeta", () => loadReportMeta(caseId)],
       ["caseTemplatePicker", () => loadCaseTemplatePicker(caseId)],
@@ -491,12 +497,7 @@
       ["trustedActivity", () => loadTrustedActivity(caseId)], // #2561 trusted-source rows
       ["iocProvenanceChains", () => loadIocProvenanceChains(caseId)],
       ["relatedCases", () => loadRelatedCases(caseId)], // #679 cross-case IOC pivot
-      ["comments", () => loadComments(caseId)],
       ["activityLog", () => loadActivityLog(caseId)],
-      ["tags", () => loadTags(caseId)],
-      ["pins", () => loadPins(caseId)],
-      ["findingWorkflow", () => loadFindingWorkflow(caseId)],
-      ["findingOutcome", () => loadFindingOutcome(caseId)],
       ["containmentCheck", () => loadContainmentCheck(caseId)], // #1925 per-finding containment check (Jev)
       ["notebook", () => loadNotebook(caseId)],
       ["nbAiToggle", () => loadNbAiToggle(caseId)],
