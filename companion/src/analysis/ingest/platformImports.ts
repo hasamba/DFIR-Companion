@@ -418,6 +418,7 @@ export async function importIris(
     iris?: IrisImportOptions;
     minSeverity?: Severity; // gate-aware import floor (unified Import button) — see applySeverityFloor
     onProgress?: (done: number, total: number) => void;
+    signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
     debug?: ImportDebugRecorder; // #1736
   },
 ): Promise<InvestigationState> {

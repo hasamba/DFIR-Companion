@@ -11,7 +11,7 @@ import { logActivity } from "../analysis/activityLog.js";
 import { logEvidenceSafety } from "./evidenceSafetyLog.js";
 import { answerArchiveFailure } from "./archiveFailure.js";
 import { milestoneEvent } from "../analysis/notifications.js";
-import { fetchIrisCase } from "../integrations/iris/irisImportFetch.js";
+import { registerIrisImportRoute } from "./importIris.js";
 import { defaultIrisCaseName } from "../integrations/iris/irisExportStore.js";
 import { buildCustodyManifest, CUSTODY_MANIFEST_FILENAME } from "../analysis/custodyManifest.js";
 import { attachmentContentDisposition } from "../analysis/caseExportArchive.js";
@@ -33,7 +33,7 @@ import { withNonce } from "../http/securityHeaders.js";
  *   - iris (GET status / POST reconnect / GET cases) — DFIR-IRIS integration status, runtime
  *     reconnect (re-read .env + rebuild the client), and the remote case picker.
  *   - iris-export (GET) — the IRIS case name a push would use right now (prefill for the push modal).
- *   - iris-import (POST) — pull an existing IRIS case into this Companion case and re-synthesize.
+ *   - iris-import (POST) — routes/importIris.ts, registered here to keep the route order.
  *   - clickup-export (GET) — the last ClickUp export pointer (saved list id) for the modal prefill.
  *
  * BOUNDARY: the integration PUSH routes (/cases/:id/push/{iris,clickup,timesketch,misp,notion}) and
@@ -47,23 +47,14 @@ import { withNonce } from "../http/securityHeaders.js";
  *
  * Shared surface — reuses already-graduated ctx members plus three graduated for this domain:
  *   - store, options — stable ctx surface.
- *   - resynthesizeInBackground — already-graduated stable method (iris-import fires it after the
- *     deterministic map completes).
  *   - dispatchNotify — GRADUATED for this domain (see context.ts): the POST /cases/:id/report route
  *     fires the "Report generated" milestone through it. It's a stable const arrow in createApp
  *     (also used by create-case + the drop-import path, which stay), so it was graduated, not moved.
  *   - serverClients — the IRIS client comes from the case's server set (the case-less IRIS routes
  *     use the default set). Resolved inside each handler, so a set edit applies on the next request.
- *
- * Module-private: logLine — a wrapper mirroring createApp's (serverLogger.info), so the moved
- * iris-import handler keeps its original logLine(...) calls verbatim.
  */
 export function registerReportsExportRoutes(app: Express, ctx: RouteContext): void {
-  const { store, options, dispatchNotify, resynthesizeInBackground, instanceSecret } = ctx;
-
-  // Module-private wrapper mirroring createApp's logLine (serverLogger.info), so the moved call
-  // sites stay verbatim.
-  const logLine = (msg: string): void => ctx.serverLogger.info(msg);
+  const { store, options, dispatchNotify, instanceSecret } = ctx;
 
   app.post("/cases/:id/report", async (req: Request, res: Response) => {
     if (!options.reportWriter) return res.status(501).json({ error: "report writer not configured" });
@@ -314,92 +305,7 @@ export function registerReportsExportRoutes(app: Express, ctx: RouteContext): vo
     }
   });
 
-  // Import an EXISTING DFIR-IRIS case into this Companion case (issue #88) — the reverse of the
-  // push. Pull the IRIS case's assets/IOCs/timeline (by IRIS case id or exact name), persist the
-  // fetched payload as an evidence-first audit file, then map it DETERMINISTICALLY (no AI call)
-  // into the forensic timeline + IOCs and re-synthesize. The fetched payload is the imported
-  // "file" so the case keeps a faithful import audit row.
-  app.post("/cases/:id/iris-import", async (req: Request, res: Response) => {
-    const caseId = req.params.id;
-    const resolved = ctx.serverClients.forCase(caseId);
-    if (!resolved.ok) return res.status(resolved.status).json({ error: resolved.error });
-    const irisClient = resolved.servers.iris;
-    if (!irisClient)
-      return res.status(501).json({ error: "DFIR-IRIS not configured (add IRIS to this case's server set)" });
-    if (!options.pipeline) return res.status(501).json({ error: "AI pipeline not configured" });
-    const irisCaseId = Number(req.body?.irisCaseId);
-    const irisCaseName = typeof req.body?.irisCaseName === "string" ? req.body.irisCaseName.trim() : "";
-    if (!Number.isFinite(irisCaseId) && !irisCaseName) {
-      return res.status(400).json({ error: "irisCaseId or irisCaseName is required" });
-    }
-
-    try {
-      logLine(`[iris] ${caseId} import START (iris case ${irisCaseName || `#${irisCaseId}`})`);
-      const data = await fetchIrisCase(irisClient, {
-        irisCaseId: Number.isFinite(irisCaseId) ? irisCaseId : undefined,
-        caseName: irisCaseName || undefined,
-      });
-      if (data.assets.length === 0 && data.iocs.length === 0 && data.timeline.length === 0) {
-        return res
-          .status(400)
-          .json({ error: "the IRIS case has no assets, IOCs or timeline events to import" });
-      }
-
-      const payload = JSON.stringify(data, null, 2);
-      const seq = await store.nextImportSeq(caseId);
-      const safeBase =
-        (data.caseName || `iris-case-${data.irisCaseId}`).replace(/[^\w.\-]+/g, "_").slice(0, 60) ||
-        "iris-case";
-      const storedName = `${String(seq).padStart(4, "0")}_${safeBase}.json`;
-      const importedAt = new Date().toISOString();
-      await store.saveImport(caseId, storedName, payload);
-      await store.appendImport(caseId, {
-        caseId,
-        sequenceNumber: seq,
-        importedAt,
-        filename: storedName,
-        originalName: `DFIR-IRIS case ${data.caseName ?? `#${data.irisCaseId}`}`,
-        rows: data.timeline.length + data.assets.length,
-        bytes: Buffer.byteLength(payload, "utf8"),
-      });
-
-      res.status(202).json({
-        accepted: true,
-        file: storedName,
-        irisCaseId: data.irisCaseId,
-        caseName: data.caseName,
-        timeline: data.timeline.length,
-        assets: data.assets.length,
-        iocs: data.iocs.length,
-      });
-
-      options.onAiStatus?.(caseId, {
-        status: "analyzing",
-        phase: "extracting",
-        at: importedAt,
-        detail: `importing DFIR-IRIS case ${data.caseName ?? `#${data.irisCaseId}`}`,
-      });
-      void options.pipeline
-        .importIris(caseId, data, { label: storedName, idPrefix: `iris${seq}`, importedAt })
-        .then(() => {
-          logLine(`[iris] ${caseId} import DONE (iris case ${data.caseName ?? `#${data.irisCaseId}`})`);
-          options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
-          resynthesizeInBackground(caseId);
-        })
-        .catch((err) => {
-          logLine(`[iris] ${caseId} import ERROR: ${(err as Error).message}`);
-          options.onAiStatus?.(caseId, {
-            status: "error",
-            at: new Date().toISOString(),
-            detail: (err as Error).message,
-          });
-        });
-      return;
-    } catch (err) {
-      logLine(`[iris] ${caseId} import ERROR: ${(err as Error).message}`);
-      return res.status(502).json({ error: (err as Error).message });
-    }
-  });
+  registerIrisImportRoute(app, ctx);
 
   // The last ClickUp export pointer (saved list id) so the modal can prefill it.
   app.get("/cases/:id/clickup-export", async (req: Request, res: Response) => {
