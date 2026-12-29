@@ -456,6 +456,33 @@ describe("encrypted offline collection", () => {
     expect(await dropLog()).not.toContain("pw-typed");
   });
 
+  it("unlocked and imported but not movable: logged and answered as imported, still parked (#4365)", async () => {
+    const rel = "_encrypted/Collection-HOST-A.zip";
+    await mkdir(join(dropDir, "_encrypted"), { recursive: true });
+    await writeFile(join(dropDir, rel), encryptedCollection(plainCollection(), "pw-typed"));
+    await writeFile(join(dropDir, "_processed"), ""); // a file where the folder must be
+    const deps = {
+      stateDir: (id: string) => store.stateDir(id),
+      maxMemberBytes: 1 << 26,
+      ingestVeloArtifactMap: ingest,
+      secrets: async () => builds,
+      stagingRoot: join(root, ".export-staging"),
+    };
+    const done = await unlockParkedCollection(deps, { caseId: "c1", dropDir, rel, password: "pw-typed" });
+    expect(calls.length).toBe(2);
+    expect(done).toMatchObject({
+      status: "done",
+      movedTo: rel,
+      outcome: {
+        ok: true,
+        warning: expect.stringMatching(/could not be moved to _processed\/.*do not unlock/),
+      },
+    });
+    expect(JSON.stringify(done)).not.toContain(root);
+    expect(await exists(join(dropDir, rel))).toBe(true);
+    expect(await dropLog()).toMatch(/IMPORTED\s+Collection-HOST-A\.zip.*could not be moved to _processed\//);
+  });
+
   it("works without metadata.json and with an AE-1 entry", async () => {
     builds = [{ buildId: BUILD, password: "pw", artifacts: [], superTimelineOnly: false, bundleId: "b" }];
     await writeFile(

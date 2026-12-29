@@ -131,6 +131,19 @@ export function unlockParkedCollection(deps: OfflineDropDeps, a: UnlockRequest):
 
 type UnlockRequest = { caseId: string; dropDir: string; rel: string; password: string };
 
+/** The import is over either way: a move that fails afterwards is told, never reported as its failure (#4365). */
+function withMoveFailure(outcome: DropOutcome, folder: string, why: string): DropOutcome {
+  const left = `could not be moved to ${folder}/ (${why}) — left in ${DROP_ENCRYPTED}/`;
+  return outcome.ok
+    ? {
+        ...outcome,
+        warning: [outcome.warning, left, "it is imported, so do not unlock it again"]
+          .filter(Boolean)
+          .join("; "),
+      }
+    : { ...outcome, reason: `${outcome.reason ?? "import failed"}; ${left}` };
+}
+
 async function unlockWithinRoot(deps: OfflineDropDeps, a: UnlockRequest): Promise<UnlockResult> {
   if (!a.rel.startsWith(`${DROP_ENCRYPTED}/`)) throw new Error("not a parked collection");
   let handle: Awaited<ReturnType<typeof openNoFollow>>;
@@ -160,11 +173,15 @@ async function unlockWithinRoot(deps: OfflineDropDeps, a: UnlockRequest): Promis
   }
   if (outcome.deferred) return { status: "done", outcome, movedTo: a.rel }; // stays parked; try again
   const original = a.rel.slice(DROP_ENCRYPTED.length + 1);
-  const movedTo = await moveWithinDrop(
-    a.dropDir,
-    a.rel,
-    `${outcome.ok ? DROP_PROCESSED : DROP_FAILED}/${original}`,
-  );
+  const folder = outcome.ok ? DROP_PROCESSED : DROP_FAILED;
+  let movedTo = a.rel;
+  try {
+    movedTo = await moveWithinDrop(a.dropDir, a.rel, `${folder}/${original}`);
+  } catch (err) {
+    // A file system error names a server path, and this text reaches the browser: its code only.
+    const { code, message } = err as NodeJS.ErrnoException;
+    outcome = withMoveFailure(outcome, folder, code ?? message);
+  }
   await log(a.dropDir, [
     outcome.ok
       ? { status: "IMPORTED", relpath: original, ...(outcome.warning ? { reason: outcome.warning } : {}) }
