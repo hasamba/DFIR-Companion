@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/test.js";
-import { waitForCaseRendered } from "../fixtures/sections.js";
+import { revealSections, waitForCaseRendered } from "../fixtures/sections.js";
 import { seedDemoCase } from "../fixtures/api.js";
 
 // Covers: NO USER STORY EXISTS.
@@ -125,6 +125,32 @@ test("narrow screen: the page does not scroll sideways at 380px", async ({ page,
     overflow.amount,
     `horizontal overflow of ${overflow.amount}px. Widest offenders: ${overflow.culprits.join(" | ")}`,
   ).toBeLessThanOrEqual(1);
+});
+
+// Found by /qa on 2026-12-29: the collapsed Watson rail lay over the right edge of every panel, and the
+// graph "View" menu ran under it, so text and options were cut off on a phone.
+test("narrow screen: the Watson rail covers no panel and no graph menu at 375px", async ({
+  page,
+  demoCase,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`/dashboard?caseId=${encodeURIComponent(demoCase)}`);
+  await waitForCaseRendered(page, demoCase);
+  await revealSections(page, "sec-evidence", "sec-mitre");
+  await expect(page.locator(".watson-panel.watson-collapsed")).toBeVisible();
+
+  const railLeft = (await page.locator(".watson-panel").boundingBox())!.x;
+  const right = async (selector: string) => {
+    const box = (await page.locator(selector).boundingBox())!;
+    return box.x + box.width;
+  };
+  expect(await right("#sec-now")).toBeLessThanOrEqual(railLeft + 1);
+
+  await page.locator("#evOptions").click();
+  expect(await right("#evOptionsPanel")).toBeLessThanOrEqual((await right("#sec-evidence")) + 1);
+
+  await page.locator("#sec-mitre .mm-cell").first().click();
+  expect(await right("#mitrePopover")).toBeLessThanOrEqual((await right("#sec-mitre")) + 1);
 });
 
 /** Seed a second case beside the test's own, to receive the "foreign" captures. */
