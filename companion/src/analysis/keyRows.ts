@@ -18,8 +18,11 @@ const BEGIN = new RegExp(`${KEY_BEGIN}|${PUTTY_KEY_BEGIN}`);
 const END_MARK = "-{4,5} ?END [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)?(?: ?-{4,5})?";
 const HOLDS_END = new RegExp(`${END_MARK}|Private-MAC:`);
 const LAST_MARK = new RegExp(`${END_MARK}|Private-MAC: [0-9a-f]+`, "g");
-/** Base64 characters in a row, without the "r" or "n" of a line break written out before them (#4368). */
-const RUN = /(?<![\\`](?=[rn]))[A-Za-z0-9+/]+={0,2}/g;
+/**
+ * Base64 characters in a row. A line break written out before them ("\n", "`n", "#012") is not a part of
+ * them, though it ends in characters that are base64 too (#4368).
+ */
+const RUN = /(?<![\\`](?=[rn])|#(?=01[25])|#0(?=1[25])|#01(?=[25]))[A-Za-z0-9+/]+={0,2}/g;
 
 export interface Span {
   readonly from: number;
@@ -187,7 +190,7 @@ const isUtf16Text = (run: string): boolean => {
 };
 
 /** The END mark on the next line, the line break real or written out as an import stores it ("\n", "#012"). */
-const THEN_END = new RegExp(`(?:\\s|${WRITTEN_BREAK}){0,8}(?:${END_MARK}|Private-MAC:)`, "y");
+const THEN_END = new RegExp(`(?:\\s|${WRITTEN_BREAK})*(?:${END_MARK}|Private-MAC:)`, "y");
 
 /** The runs a row holds right before the END mark of a key: the last line of it, word-shaped or not. */
 const runsBeforeEnd = (rows: readonly ForensicEvent[]): Set<string> =>
