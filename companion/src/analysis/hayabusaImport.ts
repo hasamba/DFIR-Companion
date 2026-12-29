@@ -75,6 +75,7 @@ import { createLineIdentifier, type LineIdentifier } from "./logRecordIdentity.j
 import { evtxDetectionIdentity } from "./siemRecordIdentity.js";
 import { winRowToFlat } from "./veloWinRow.js";
 import { refusedShareLabel } from "./windowsShareAccess.js";
+import { hostSummary } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
 
@@ -116,6 +117,7 @@ export interface HayabusaParseResult {
   groups: number; // distinct event groups before the cap
   format: string; // "json" | "csv" | "empty"
   hostname: string;
+  hosts?: string[]; // every host name read, when more than one (#4374)
   hostRenames: HostRenameRecord[]; // what this file taught the case (#1495)
   collectorHostnames: string[];
 }
@@ -686,7 +688,6 @@ function aggregateRun(
   });
 
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
-  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
 
   return {
     events,
@@ -696,7 +697,7 @@ function aggregateRun(
     dropped: Math.max(0, total - gate.duplicates - represented),
     groups,
     format,
-    hostname,
+    ...hostSummary(hostTally),
     hostRenames: mergeHostRenameRecords(aliases.records(), renames.records()),
     collectorHostnames: renames.collectorHostnames(),
   };

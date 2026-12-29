@@ -42,6 +42,7 @@ import { callerFields, withCallerRows, type SignInRow } from "./signInCallerRows
 import { signInNames } from "./signInNames.js";
 import { loggedSecretSignal } from "./loggedSecrets.js";
 import { journaldRecordIdentity } from "./siemRecordIdentity.js";
+import { hostSummary, type ImportHosts } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
 
@@ -62,6 +63,7 @@ export interface JournaldParseResult {
   groups: number;
   format: string; // "journald" | "empty"
   hostname: string;
+  hosts?: string[]; // every host name read, when more than one (#4374)
 }
 
 const IPV4_G = /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
@@ -243,7 +245,7 @@ const emptyJournal = (total: number): JournaldParseResult => ({
 function readJournal(
   text: string,
   opts: JournaldImportOptions,
-): { journal: Row[]; total: number; hostname: string } {
+): { journal: Row[]; total: number; host: ImportHosts } {
   const { records } = extractRecords(text);
   const journal = records.filter((r) => isObject(r) && looksLikeJournald(r));
   opts.debug?.skipped("not_a_journal_entry", records.length - journal.length);
@@ -252,12 +254,11 @@ function readJournal(
     const host = firstStr(rec, ["_HOSTNAME", "HOSTNAME"]);
     if (host) hostTally.set(host, (hostTally.get(host) ?? 0) + 1);
   }
-  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
-  return { journal, total: records.length, hostname };
+  return { journal, total: records.length, host: hostSummary(hostTally) };
 }
 
 function finishJournal(
-  read: { journal: Row[]; hostname: string },
+  read: { journal: Row[]; host: ImportHosts },
   mapped: MappedEvent[],
   iocSink: Map<string, SiemIoc>,
   opts: JournaldImportOptions,
@@ -287,7 +288,7 @@ function finishJournal(
     dropped: Math.max(0, read.journal.length - gate.duplicates - represented),
     groups,
     format: "journald",
-    hostname: read.hostname,
+    ...read.host,
   };
 }
 

@@ -40,6 +40,7 @@ import {
 import { legacyOverlapNote } from "./logOverlapNotice.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import { commitAndSettle } from "./siemLedgerIngest.js";
+import { hostNote } from "../importHosts.js";
 
 /**
  * Line-oriented host and appliance logs, where each record is one line of text.
@@ -404,7 +405,7 @@ export async function importSentinelLinux(
       `Sentinel Linux import: ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      hostNote(parsed),
     summary: "",
   });
 
@@ -484,7 +485,7 @@ export async function importAuditd(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      hostNote(parsed) +
       auditClockNote(parsed) +
       clauses,
     summary: "",
@@ -542,7 +543,7 @@ export async function importJournald(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      hostNote(parsed) +
       clauses,
     summary: "",
   };
@@ -602,7 +603,7 @@ export async function importSysdig(
       (parsed.alerts > 0 ? `, ${parsed.alerts} Falco alert(s)` : "") +
       overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      hostNote(parsed) +
       clauses,
     summary: "",
   };

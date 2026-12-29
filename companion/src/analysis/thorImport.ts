@@ -19,6 +19,7 @@ import {
   isCollectorOwnedSubject,
   THOR_LIFECYCLE_MODULES as LIFECYCLE_MODULES,
 } from "./thorRowMap.js";
+import { hostNames } from "./importHosts.js";
 
 // THOR level → our severity.
 const LEVEL_SEVERITY: Record<string, Severity> = {
@@ -80,6 +81,7 @@ export interface ThorParseResult {
   kept: number; // findings kept after filtering
   dropped: number; // rows dropped (info / lifecycle / unparseable)
   hostname: string; // best-effort scanned host
+  hosts?: string[]; // every host name read, when more than one (#4374)
 }
 
 type Row = Record<string, unknown>;
@@ -247,6 +249,7 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
   let total = 0;
   let dropped = 0;
   let hostname = "";
+  const hosts = new Set<string>(); // every row's host, the filtered ones too (#4374)
   const iocSink = new Map<string, ThorIoc>();
   // Dedup identical findings (same module/message/subject/rule), accumulating a count.
   const bySig = new Map<string, ThorEvent>();
@@ -288,6 +291,7 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
     const row = parsed as Row;
     total++;
     if (!hostname) hostname = str(row.hostname);
+    hosts.add(str(row.hostname).trim());
 
     const level = str(row.level);
     const module = str(row.module);
@@ -424,5 +428,6 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
     kept: capped.length,
     dropped,
     hostname,
+    ...hostNames(hosts),
   };
 }

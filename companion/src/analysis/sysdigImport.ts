@@ -41,6 +41,7 @@ import {
   maxEventsDefault,
 } from "./siemImport.js";
 import { cutFed } from "./aggKey.js";
+import { hostSummary, type ImportHosts } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
 
@@ -62,6 +63,7 @@ export interface SysdigParseResult {
   alerts: number; // Falco rule hits seen
   format: string; // "falco" | "sysdig" | "mixed" | "empty"
   hostname: string;
+  hosts?: string[]; // every host name read, when more than one (#4374)
 }
 
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
@@ -264,7 +266,7 @@ interface ReadSysdig {
   records: SysdigRecord[];
   total: number;
   alerts: number;
-  hostname: string;
+  host: ImportHosts;
   format: string;
 }
 
@@ -273,16 +275,21 @@ interface ReadSysdig {
 function readSysdig(text: string, opts: SysdigImportOptions): ReadSysdig {
   const { records: raw } = extractRecords(text);
   const hostTally = new Map<string, number>();
+  const tallyHost = (name: unknown): void => {
+    const host = str(name).trim();
+    if (host) hostTally.set(host, (hostTally.get(host) ?? 0) + 1);
+  };
   const records: SysdigRecord[] = [];
   let ignored = 0;
   for (const rec of raw) {
     if (!isObject(rec)) ignored++;
     else if (isFalcoAlert(rec)) {
       records.push({ rec, falco: true });
-      const host = str(getCI(rec, "hostname"));
-      if (host) hostTally.set(host, (hostTally.get(host) ?? 0) + 1);
-    } else if (isSysdigEvent(rec)) records.push({ rec, falco: false });
-    else ignored++; // anything else is ignored (not a sysdig/Falco record)
+      tallyHost(getCI(rec, "hostname"));
+    } else if (isSysdigEvent(rec)) {
+      records.push({ rec, falco: false });
+      tallyHost(getCI(rec, "evt.hostname")); // the machine, never the container the event ran in
+    } else ignored++; // anything else is ignored (not a sysdig/Falco record)
   }
   const alerts = records.filter((r) => r.falco).length;
   const sawSysdig = records.length > alerts;
@@ -295,7 +302,7 @@ function readSysdig(text: string, opts: SysdigImportOptions): ReadSysdig {
     records,
     total: raw.length,
     alerts,
-    hostname: [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
+    host: hostSummary(hostTally),
     format: alerts && sawSysdig ? "mixed" : alerts ? "falco" : sawSysdig ? "sysdig" : "empty",
   };
 }
@@ -336,7 +343,7 @@ function finishSysdig(
     groups,
     alerts: read.alerts,
     format: read.format,
-    hostname: read.hostname,
+    ...read.host,
   };
 }
 

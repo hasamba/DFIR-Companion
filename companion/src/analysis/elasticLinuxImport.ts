@@ -49,6 +49,7 @@ import {
 import { recordAggregation } from "./siemImportDebug.js";
 import { SEVERITY_RANK } from "./stateTypes.js";
 import { uploadRecord } from "./uploadProbeBurst.js";
+import { hostSummary, joinHosts } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
 type Fields = Record<string, string>;
@@ -267,6 +268,7 @@ export interface ElasticLinuxPart {
   records: number; // documents taken
   units: number; // what they stand for: audit events and connections
   hostname: string;
+  hosts?: string[]; // every host name read, when more than one (#4374)
   undatedTimes: number;
 }
 
@@ -374,7 +376,7 @@ export function createElasticLinuxReader(
         groups,
         records: auditDocs + connections,
         units: auditEvents + connections,
-        hostname: [...hosts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
+        ...hostSummary(hosts),
         undatedTimes,
       };
     },
@@ -427,6 +429,7 @@ export function joinElasticLinux(
     dropped,
     groups: rest.groups + part.groups,
     hostname: part.records >= rest.total ? part.hostname || rest.hostname : rest.hostname || part.hostname,
+    ...joinHosts(rest, part),
     ...(undatedTimes ? { undatedTimes } : {}),
   };
 }

@@ -36,6 +36,7 @@ import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { wazuhRecordIdentity } from "./siemRecordIdentity.js";
+import { hostNames, type ImportHosts } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
 
@@ -62,6 +63,7 @@ export interface WazuhParseResult {
   groups: number; // distinct event groups before the cap
   format: string; // "array" | "ndjson" | "api-export" | "empty"
   hostname: string; // best-effort dominant agent host
+  hosts?: string[]; // every host name read, when more than one (#4374)
 }
 
 // Map a Wazuh rule.level (0-15) to a Companion severity.
@@ -91,6 +93,8 @@ function wazuhTime(raw: unknown): string {
   return normalizeTime(str(raw));
 }
 
+const agentNameOf = (rec: Row): string => str(getPath(rec, "agent.name")).trim();
+
 function mapAlert(rec: Row, iocSink: Map<string, SiemIoc>): MappedEvent | null {
   const rule = getCI(rec, "rule");
   if (!isObject(rule)) return null;
@@ -106,7 +110,7 @@ function mapAlert(rec: Row, iocSink: Map<string, SiemIoc>): MappedEvent | null {
   const mitre = mitreFromWazuh(getPath(rule, "mitre.technique"));
 
   // Asset: agent.name is the endpoint the alert fired on.
-  const agentName = str(getPath(rec, "agent.name")).trim();
+  const agentName = agentNameOf(rec);
 
   // Timestamp from the alert's own timestamp field — never capture time.
   const timestamp = wazuhTime(getCI(rec, "timestamp") ?? getPath(rec, "@timestamp"));
@@ -202,6 +206,7 @@ interface ReadAlerts {
   total: number;
   format: string;
   belowLevel: number;
+  hosts: Pick<ImportHosts, "hosts">; // of the whole file: below the level or already imported too (#4374)
 }
 
 const emptyResult = (format: string, total = 0): WazuhParseResult => ({
@@ -230,7 +235,13 @@ function readAlerts(trimmed: string, minLevel: number): ReadAlerts {
     const level = ruleLevel(rec);
     return !(Number.isFinite(level) && level < minLevel);
   });
-  return { records: kept, total: records.length, format, belowLevel: records.length - kept.length };
+  return {
+    records: kept,
+    total: records.length,
+    format,
+    belowLevel: records.length - kept.length,
+    hosts: hostNames(records.map(agentNameOf)),
+  };
 }
 
 // Best-effort dominant host: most-common agent.name across ALL mapped events.
@@ -286,6 +297,7 @@ function finishAlerts(
     groups,
     format,
     hostname: dominantHost(mapped),
+    ...read.hosts,
   };
 }
 

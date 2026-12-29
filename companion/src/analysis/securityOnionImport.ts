@@ -45,6 +45,7 @@ import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { securityOnionRecordIdentity } from "./siemRecordIdentity.js";
 import { refusedShareLabel } from "./windowsShareAccess.js";
+import { hostSummary, type ImportHosts } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
 
@@ -65,6 +66,7 @@ export interface SecurityOnionParseResult {
   dropped: number; // records not turned into events (below floor / capped)
   groups: number; // distinct event groups before the cap
   hostname: string;
+  hosts?: string[]; // every host name read, when more than one (#4374)
   /** Records kept with an unreadable time, left undated (#3806). */
   undatedTimes?: number;
 }
@@ -440,7 +442,7 @@ function soRun(opts: SecurityOnionImportOptions): SoRun {
 function readRows(
   records: readonly unknown[],
   opts: SecurityOnionImportOptions,
-): { rows: Row[]; hostname: string } {
+): { rows: Row[]; host: ImportHosts } {
   const hostTally = new Map<string, number>();
   const rows: Row[] = [];
   for (const row of records) {
@@ -452,13 +454,12 @@ function readRows(
     if (host) hostTally.set(host, (hostTally.get(host) ?? 0) + 1);
     rows.push(row);
   }
-  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
-  return { rows, hostname };
+  return { rows, host: hostSummary(hostTally) };
 }
 
 function finishSecurityOnion(
   total: number,
-  hostname: string,
+  host: ImportHosts,
   mapped: MappedEvent[],
   run: SoRun,
   opts: SecurityOnionImportOptions,
@@ -478,7 +479,7 @@ function finishSecurityOnion(
     kept: events.length,
     dropped: Math.max(0, total - gate.duplicates - represented),
     groups,
-    hostname,
+    ...host,
     undatedTimes: run.undatedTimes(),
   };
 }
@@ -499,9 +500,9 @@ export function parseSecurityOnion(
 ): SecurityOnionParseResult {
   const { records } = extractRecords(text);
   if (records.length === 0) return { ...EMPTY };
-  const { rows, hostname } = readRows(records, opts);
+  const { rows, host } = readRows(records, opts);
   const run = soRun(opts);
-  return finishSecurityOnion(records.length, hostname, rows.map(run.map), run, opts);
+  return finishSecurityOnion(records.length, host, rows.map(run.map), run, opts);
 }
 
 const docTime = (row: Row): string => soIdentityTime(rawTimeOf(row));
@@ -520,7 +521,7 @@ export async function parseSecurityOnionGated(
   if (!ledger) return parseSecurityOnion(text, opts);
   const { records } = extractRecords(text);
   if (records.length === 0) return { ...EMPTY };
-  const { rows, hostname } = readRows(records, opts);
+  const { rows, host } = readRows(records, opts);
   const run = soRun(opts);
   const identify = createLineIdentifier("security-onion");
   const gated = await gateMappedRecords(
@@ -529,7 +530,7 @@ export async function parseSecurityOnionGated(
     (row) => securityOnionRecordIdentity(row, docTime(row), identify),
     run.map,
   );
-  return finishSecurityOnion(records.length, hostname, gated.rows, run, opts, {
+  return finishSecurityOnion(records.length, host, gated.rows, run, opts, {
     duplicates: gated.duplicates,
     provenance: ledger.provenance,
   });

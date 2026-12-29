@@ -10,6 +10,7 @@ import { recordFloor } from "../parseDebugTally.js";
 import { describeFloor } from "./floorNote.js";
 import { noteEmptyImport, crossUploadSprayRows, mergeAndSaveDelta } from "./importState.js";
 import type { ImportContext } from "./importContext.js";
+import { hostNote } from "../importHosts.js";
 
 /**
  * ECAR (EDR Common Activity Record) ingest.
@@ -90,7 +91,7 @@ async function importEcarRows(
       `ECAR import (${parsed.format}): ${parsed.kept} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length + crossRows.length, parsed.events.length) +
       overCapNote(parsed, opts.debug) +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      hostNote(parsed) +
       (retentionNote ? `; ${retentionNote}` : "") +
       (cutNote ? `; ${cutNote}` : ""),
     summary: "",

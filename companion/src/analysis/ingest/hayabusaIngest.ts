@@ -36,6 +36,7 @@ import type { ImportContext } from "./importContext.js";
 import { recordParsedImport } from "./parsedDebug.js";
 import { importVelociraptor } from "./endpointImports.js";
 import { maxImportFileBytes } from "./importFileCap.js";
+import { hostNote } from "../importHosts.js";
 
 export interface HayabusaIngestOptions {
   label: string;
@@ -138,7 +139,7 @@ async function importHayabusaParsed(
       (parsed.groups > parsed.kept && parsed.dropped > 0
         ? `, ${parsed.dropped} record(s) omitted at the event cap`
         : "") +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      hostNote(parsed) +
       clauses,
     summary: "",
   };

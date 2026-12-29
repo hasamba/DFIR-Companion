@@ -73,6 +73,7 @@ import { decodeSaddr } from "./auditSockaddr.js";
 import { AUDIT_TYPES } from "./auditTypes.js";
 import { loggedSecretSignal } from "./loggedSecrets.js";
 import type { DateOrder } from "./m365ExportAdapters.js";
+import { hostSummary, type ImportHosts } from "./importHosts.js";
 
 type Fields = Record<string, string>;
 
@@ -93,6 +94,7 @@ export interface AuditdParseResult {
   groups: number; // distinct event groups before the cap
   format: string; // "auditd" | "aureport" | "empty"
   hostname: string; // best-effort dominant node/host
+  hosts?: string[]; // every host name read, when more than one (#4374)
   localClock: boolean; // a time is a local, zone-less one: readable form or report table (#4237)
   untimed: number; // events and report rows whose local date could not be read
 }
@@ -550,7 +552,7 @@ interface ReadAudit {
   events: number;
   aureportRows: number;
   unparsed: number;
-  hostname: string;
+  host: ImportHosts;
   localClock: boolean;
   untimed: number;
 }
@@ -633,13 +635,12 @@ function readAudit(text: string): ReadAudit {
   // After the last record: the folder and the call can come behind the names.
   for (const { ev, paths } of eventUnits) Object.assign(ev, eventPaths(paths, ev.cwd, ev.call));
 
-  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   return {
     units: [...eventUnits, ...aureport],
     events: eventUnits.length,
     aureportRows: aureport.length,
     unparsed,
-    hostname,
+    host: hostSummary(hostTally),
     localClock:
       eventUnits.some(({ ev }) => ev.printed && ev.tsMs > 0) || aureport.some(({ row }) => row.timestamp),
     untimed:
@@ -684,7 +685,7 @@ function finishAudit(
     dropped: Math.max(0, total - gate.duplicates - represented),
     groups,
     format,
-    hostname: read.hostname,
+    ...read.host,
     localClock: read.localClock,
     untimed: read.untimed,
   };
