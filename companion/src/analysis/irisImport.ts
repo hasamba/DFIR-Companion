@@ -139,12 +139,26 @@ function contentField(content: string, key: string): string {
   return re.exec(content)?.[1]?.trim() ?? "";
 }
 
+// The lines the push adds under the description (irisMap.ts mapEvent); each has its own field here.
+const PUSHED_LINE_RE = /^\s*(?:Occurrences|Asset|Sources|SHA256|MD5|Path|MITRE)\s*:/i;
+
+// Title and body together. In a native IRIS event the title is often generic ("File copied") and the
+// body holds what happened, which the tagger must see before it leaves an event at Info (#4379).
+function eventText(title: string, content: string, pushed: boolean): string {
+  const lines = content.split(/\r?\n/).filter((l) => !(pushed && PUSHED_LINE_RE.test(l)));
+  const body = oneLine(lines.join("\n")).trim();
+  if (!body || !title) return title || body;
+  // The body of a pushed event starts with its title, which may be cut with "…".
+  return body.startsWith(title.replace(/…$/, "")) ? body : `${title} — ${body}`;
+}
+
 export function mapIrisEvent(row: Row, sink: Map<string, SiemIoc>): MappedEvent {
   const title = oneLine(str(getCI(row, "event_title"))).trim();
   const content = str(getCI(row, "event_content"));
   const tags = str(getCI(row, "event_tags"));
   const severity = eventSeverity(row);
-  const description = (title || oneLine(content).slice(0, 200) || "(IRIS event)").slice(0, 600);
+  const pushed = tags.split(",").some((t) => t.trim() === "dfir-companion");
+  const description = (eventText(title, content, pushed) || "(IRIS event)").slice(0, 600);
   const mitre = mitreFrom(tags, content);
 
   const sha256 = contentField(content, "SHA256");

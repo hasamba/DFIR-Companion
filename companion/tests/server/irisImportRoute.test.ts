@@ -7,8 +7,12 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { createApp, buildRuntimePipeline } from "../../src/server.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import type { IrisClient } from "../../src/integrations/iris/irisClient.js";
-import { POLL_TIMEOUT_MS } from "../helpers/poll.js";
+import { pollFor, POLL_TIMEOUT_MS } from "../helpers/poll.js";
 import { waitForEvents } from "../helpers/caseWaits.js";
+import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
+import { ImportMetaStore } from "../../src/analysis/importMeta.js";
+import { ForensicGateControlStore } from "../../src/analysis/forensicGateControl.js";
+import { TaggerStore } from "../../src/analysis/taggerStore.js";
 import type { ServerClients } from "../../src/integrations/serverSets/types.js";
 
 // A lightweight stand-in for the IRIS client — only the read methods the import path calls.
@@ -80,13 +84,23 @@ async function makeApp(
     store,
     imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
   });
+  const statuses: string[] = [];
   const app = createApp(store, {
     pipeline,
     stateStore,
+    superTimelineStore: new SuperTimelineStore(store),
+    importMetaStore: new ImportMetaStore(store),
+    forensicGateControlStore: new ForensicGateControlStore(store),
+    taggerStore: new TaggerStore(join(root, "user-tags.yaml"), [
+      join(import.meta.dirname, "..", "..", "data", "tags.yaml"),
+    ]),
     serverClients: irisServerClients(opts),
+    onAiStatus: (_caseId, s) => void statuses.push(s.status),
   });
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
-  return { app, stateStore };
+  const finished = () =>
+    pollFor("the import to finish", async () => statuses.find((s) => s === "idle" || s === "error"));
+  return { app, stateStore, finished };
 }
 
 describe("DFIR-IRIS import routes (issue #88)", () => {
@@ -138,6 +152,47 @@ describe("DFIR-IRIS import routes (issue #88)", () => {
       const res = await request(app).post("/cases/c1/iris-import").send({ irisCaseName: "Ransomware FS01" });
       expect(res.status).toBe(202);
       expect(await waitForEvents(stateStore, "c1")).toBeGreaterThan(0);
+    },
+    POLL_TIMEOUT_MS * 2,
+  );
+
+  // #4379: the route called the importer directly, so nothing was tagged and no Info row was demoted.
+  it(
+    "grades the events like every other import: raises a known-bad one, moves plain Info ones out",
+    async () => {
+      const row = (id: number, title: string, body = title) => ({
+        event_id: id,
+        event_title: title,
+        event_content: body,
+        event_date: `2026-06-04T13:0${id}:00.000000`,
+        event_tz: "+00:00",
+      });
+      const plain = "Analyst opened the ticket";
+      const theft = "Copied C:\\Windows\\NTDS\\ntds.dit to a share";
+      const { app, stateStore, finished } = await makeApp({
+        irisClient: mockIris({
+          getRawTimeline: async () => [row(1, plain), row(2, theft), row(3, "File copied", theft)],
+        }),
+      });
+      const res = await request(app).post("/cases/c1/iris-import").send({ irisCaseId: 7 });
+      expect(res.status).toBe(202);
+      expect(res.body.file).toBe("0001_Ransomware_FS01.json");
+      expect(await finished()).toBe("idle");
+
+      const forensic = (await stateStore.load("c1")).forensicTimeline;
+      expect(forensic.find((e) => e.description === theft)?.severity).toBe("High");
+      // The title says nothing; the body does.
+      expect(forensic.find((e) => e.description === `File copied — ${theft}`)?.severity).toBe("High");
+      expect(forensic.filter((e) => e.severity === "Info")).toEqual([]);
+      const all = (await request(app).get("/cases/c1/super-timeline")).body as {
+        events: Array<{ description: string }>;
+      };
+      expect(all.events.map((e) => e.description)).toEqual(expect.arrayContaining([plain, theft]));
+      const meta = await pollFor("the IRIS import record", async () => {
+        const m = (await request(app).get("/cases/c1/import-meta")).body as Record<string, unknown>;
+        return m.lastImportFile === res.body.file ? m : undefined;
+      });
+      expect(meta.lastImportKind).toBe("iris");
     },
     POLL_TIMEOUT_MS * 2,
   );

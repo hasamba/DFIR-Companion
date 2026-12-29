@@ -96,7 +96,14 @@ export function storedImportName(seq: number, originalName: string, fallbackName
 export async function persistImportEvidence(
   store: CaseStore,
   caseId: string,
-  input: { text: string; originalName: string; fallbackName: string; rows: number },
+  input: {
+    text: string;
+    originalName: string;
+    fallbackName: string;
+    rows: number;
+    /** What the custody record calls the source, when that is not a file name. */
+    custodyName?: string;
+  },
 ): Promise<{ seq: number; storedName: string; importedAt: string }> {
   const seq = await store.nextImportSeq(caseId);
   const storedName = storedImportName(seq, input.originalName, input.fallbackName);
@@ -107,7 +114,7 @@ export async function persistImportEvidence(
     sequenceNumber: seq,
     importedAt,
     filename: storedName,
-    originalName: input.originalName,
+    originalName: input.custodyName ?? input.originalName,
     rows: input.rows,
     bytes: Buffer.byteLength(input.text, "utf8"),
   });
