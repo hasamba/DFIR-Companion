@@ -70,7 +70,7 @@
 .mm-pop-close { border: 0; background: none; color: var(--text-muted); font-size: 16px; line-height: 1; cursor: pointer; }
 .mm-pop-meta { margin: 4px 0; color: var(--text-muted); }
 .mm-accepted { margin: 4px 0; font-style: italic; }
-.mm-popover h4 { margin: 8px 0 4px; font-size: 11px; text-transform: uppercase; color: var(--text-muted); }
+.mm-popover h4 { margin: 8px 0 4px; font-size: 11px; color: var(--text-muted); }
 .mm-pop-list { margin: 0; padding-left: 16px; }
 .mm-link { border: 0; padding: 1px 0; background: none; color: var(--accent); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .mm-link:hover { text-decoration: underline; }

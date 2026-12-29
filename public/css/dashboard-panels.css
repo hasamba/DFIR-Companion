@@ -1,5 +1,13 @@
 /* Compromised-assets + Evidence-Chain graphs render via cytoscape (see .login-graph); only their
    side-panel text styling remains here. */
+#sec-collection-generation-diff .cgd-subheading { font-size: 13px; margin: 8px 0 2px; }
+/* "?" beside a heading or a short note: the full explanation, in the shared data-tip tooltip. A 24px target around a 15px mark. */
+.q-tip { width: 24px; height: 24px; margin: -5px 0; padding: 0; flex: none; background: none; color: var(--text-muted); cursor: help; vertical-align: middle; }
+.q-tip::before { content: "?"; width: 15px; height: 15px; border: 1px solid var(--border-strong); border-radius: 50%; font: 600 10px/15px var(--font-ui, sans-serif); text-align: center; }
+.q-tip:hover, .q-tip:focus-visible { color: var(--text-bright); }
+.show-more { margin-top: 8px; padding: 6px 14px; font-size: 12px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); }
+.show-more:hover { border-color: var(--border-strong); }
+#sec-hunt-workbench button[hidden], #sec-hunt-workbench #hqResultActions[hidden] { display: none; } /* a button display rule would beat the [hidden] UA rule */
 .ev-sub { font-size: 12px; color: var(--text-muted); font-weight: normal; margin-left: 8px; text-transform: none; letter-spacing: normal; }
 .ev-legend { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 12px; }
 .ev-leg-line { display: inline-block; width: 18px; height: 0; vertical-align: middle; }
@@ -62,7 +70,7 @@
    viewport via fixed positioning — needs no secure context, so it always works. */
 #sec-swimlane.swimlane-maximized { position: fixed; inset: 0; z-index: 9999; margin: 0;
   background: var(--bg-secondary); padding: 16px; overflow: auto; }
-.asset-subhead { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; margin: 14px 0 6px; }
+.asset-subhead { font-size: 12px; color: var(--text-muted); margin: 14px 0 6px; }
 .asset-chip { display: inline-block; padding: 2px 8px; margin: 2px 4px 2px 0; border-radius: 10px;
   font-size: 12px; background: var(--bg-primary); border: 1px solid var(--border-color); color: var(--text-bright); }
 /* Removable customer-exposure target chips (like the asset chips, with an × and an "auto" variant) */
@@ -255,11 +263,8 @@
 .tag-current-pill .tag-del { background: transparent; border: 0; color: inherit; cursor: pointer; font-size: 12px; padding: 0 2px; opacity: .7; }
 /* Analyst notebook */
 .nb-entry { border: 1px solid var(--border-color); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; background: var(--bg-primary); }
-.nb-entry.note { border-left: 3px solid var(--tag-green-text); }
-.nb-entry.question { border-left: 3px solid var(--sev-medium); }
-.nb-entry.handoff { border-left: 3px solid var(--tag-blue-text); }
 .nb-entry-header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 11px; color: var(--text-muted); }
-.nb-type-badge { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+.nb-type-badge { font-size: 10px; font-weight: 600;
   border-radius: 4px; padding: 1px 6px; }
 .nb-type-badge.note { background: var(--success-bg); color: var(--tag-green-text); }
 .nb-type-badge.question { background: var(--warning-bg); color: var(--sev-medium); }
@@ -278,15 +283,11 @@
 .nb-ai-row { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .nb-ai-row label { cursor: pointer; user-select: none; }
 /* Hypotheses (#140) */
-.hyp { border: 1px solid var(--border-color); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; background: var(--bg-primary); border-left: 3px solid var(--text-muted); }
-.hyp.open { border-left-color: var(--accent); }
-.hyp.supported { border-left-color: var(--tag-green-text); }
-.hyp.refuted { border-left-color: var(--badge-danger-text); }
-.hyp.unknown { border-left-color: var(--sev-medium); }
+.hyp { border: 1px solid var(--border-color); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; background: var(--bg-primary); }
 .hyp-row1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hyp-status { background: var(--bg-primary); color: var(--text-bright); border: 1px solid var(--border-color); border-radius: 6px; padding: 2px 6px; font-size: 12px; }
 .hyp-title { font-size: 13px; font-weight: 600; flex: 1; word-break: break-word; }
-.hyp-src { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border-radius: 4px; padding: 1px 6px; color: var(--text-muted); border: 1px solid var(--border-color); }
+.hyp-src { font-size: 10px; font-weight: 600; border-radius: 4px; padding: 1px 6px; color: var(--text-muted); border: 1px solid var(--border-color); }
 .hyp-src.synthesis { background: var(--surface-selected); color: var(--accent); border-color: transparent; }
 .hyp-outcome { font-size: 12px; color: var(--text-primary); margin-top: 6px; }
 .hyp-outcome b { color: var(--text-muted); font-weight: 600; }
@@ -300,7 +301,7 @@
 .hyp-notes { flex: 1; resize: vertical; min-height: 28px; }
 .hyp-del { background: transparent; border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-muted); cursor: pointer; font-size: 11px; padding: 2px 8px; }
 .hyp-del:hover { border-color: var(--badge-danger-text); color: var(--badge-danger-text); }
-.hyp-grouphdr { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-faint); margin: 12px 0 6px; }
+.hyp-grouphdr { font-size: 11px; font-weight: 600; color: var(--text-faint); margin: 12px 0 6px; }
 .hyp-add-form { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .hyp-add-form input, .hyp-add-form select { background: var(--bg-primary); color: var(--text-bright); border: 1px solid var(--border-color); border-radius: 6px; padding: 6px 8px; font-size: 13px; font-family: inherit; }
 .tag-current-pill .tag-del:hover { opacity: 1; }
@@ -402,15 +403,10 @@ body.has-servicenow .snow-push-btn, body.has-servicenow #findingBulkSnowBtn { di
    timeline rows below them, with the severity rail keyed to the session's WORST severity so a
    scan down the column reads as an escalation curve. */
 .ses-card {
-  border: 1px solid var(--border-color); border-left: 3px solid var(--border-color); border-radius: 6px;
+  border: 1px solid var(--border-color); border-radius: 6px;
   background: var(--bg-secondary); padding: 6px 10px; margin-bottom: 5px; cursor: pointer;
 }
 .ses-card:hover { background: var(--surface-selected); border-color: var(--border-strong); }
-.ses-card.sevr-Critical { border-left-color: var(--sev-critical); }
-.ses-card.sevr-High     { border-left-color: var(--sev-high); }
-.ses-card.sevr-Medium   { border-left-color: var(--sev-medium); }
-.ses-card.sevr-Low      { border-left-color: var(--sev-low); }
-.ses-card.sevr-Info     { border-left-color: var(--sev-info); }
 .ses-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .ses-num { color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .ses-host { font-weight: 600; }
@@ -481,7 +477,7 @@ section#sec-sessions.ses-collapsed .ses-body { display: none; }
 .rc-open { font-weight: 600; color: var(--text-bright); text-decoration: none; }
 .rc-open:hover { text-decoration: underline; }
 .rc-status {
-  font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 6px;
+  font-size: 11px; padding: 1px 6px;
   border-radius: 3px; background: var(--bg-tertiary); color: var(--text-muted);
   border: 1px solid var(--border-color);
 }

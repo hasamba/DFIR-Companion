@@ -121,7 +121,7 @@ function veloUpstreamHtml(job) {
     .concat(
       refused.length
         ? [
-            `the server refused ${refused.length} artifact(s): ${refused.join(", ")}`,
+            `the server refused ${refused.length} artifact${refused.length === 1 ? "" : "s"}: ${refused.join(", ")}`,
           ]
         : [],
     )
@@ -214,7 +214,7 @@ function veloCoverageBlock(job) {
   const unreadEmpty = unread.filter((u) => !u.rows).length;
   const returned =
     total - failed.length - unimported.length - empty.length - unreadEmpty;
-  const bits = [`${returned}/${total} artifact(s) returned results`];
+  const bits = [`${returned}/${total} artifact${total === 1 ? "" : "s"} returned results`];
   if (cut.length)
     bits.push(
       tint(`${cut.length} cut short at the row cap`, "var(--sev-high)"),
@@ -323,12 +323,12 @@ function veloLaunchNotesHtml(j) {
   const notes = [];
   if (skipped.length)
     notes.push(
-      `skipped ${skipped.length} artifact(s), not on this server or missing their tool: ` +
+      `skipped ${skipped.length} artifact${skipped.length === 1 ? "" : "s"}, not on this server or missing their tool: ` +
         tint(skipped, "high"),
     );
   if (unheld.length)
     notes.push(
-      `${unheld.length} tool(s) were not on this server yet — Velociraptor fetches them while it ` +
+      `${unheld.length} ${unheld.length === 1 ? "tool was" : "tools were"} not on this server yet — Velociraptor fetches them while it ` +
         "starts the hunt, and if it cannot reach one the run will not start: " +
         tint(unheld, "medium"),
     );
@@ -363,7 +363,7 @@ function veloLaunchNotesHtml(j) {
 function veloCollectingDetail(job) {
   if (!job || job.status !== "collecting") return "";
   const n = Number(job.collectRows);
-  const rows = Number.isFinite(n) && n >= 0 ? `${n} row(s)` : "results";
+  const rows = Number.isFinite(n) && n >= 0 ? `${n} row${n === 1 ? "" : "s"}` : "results";
   if (job.collectActive === false)
     return "this collect is no longer running — the companion restarted, or it stopped part-way. Press Collect now to run it again.";
   if (job.collectPhase === "queued")

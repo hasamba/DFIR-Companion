@@ -44,7 +44,7 @@
   function axStatusSummary(s) {
     if (!s) return "nothing sent yet";
     const parts = [];
-    if (s.sentTotal) parts.push(`${s.sentTotal} record(s) forwarded`);
+    if (s.sentTotal) parts.push(`${s.sentTotal} record${s.sentTotal === 1 ? "" : "s"} forwarded`);
     if (s.lastSuccessAt) parts.push(`last ok ${esc(String(s.lastSuccessAt).replace("T", " ").slice(0, 19))}`);
     if (s.lastError) parts.push(`⚠ ${esc(s.lastError)}`);
     if (!parts.length) parts.push(s.lastAttemptAt ? "attempted, nothing to send" : "nothing sent yet");
@@ -201,7 +201,7 @@
         }
         const failed = (j.failed || []).length;
         axMsg(
-          `${j.sent} record(s) across ${j.cases} case(s)` + (failed ? ` — ${failed} case(s) failed` : ""),
+          `${j.sent} record${j.sent === 1 ? "" : "s"} across ${j.cases} case${j.cases === 1 ? "" : "s"}` + (failed ? ` — ${failed} case${failed === 1 ? "" : "s"} failed` : ""),
           !failed,
         );
         loadAuditExport();

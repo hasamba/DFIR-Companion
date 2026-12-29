@@ -79,7 +79,7 @@
 .ev-details-toggle { background: none; border: 1px solid var(--border-strong); border-radius: 3px; color: var(--accent); font-size: 11px; padding: 1px 5px; cursor: pointer; margin-top: 3px; }
 .ev-details-panel { margin-top: 4px; padding: 6px 8px; background: var(--bg-primary); border-left: 2px solid var(--border-strong); border-radius: 2px; font-size: 11px; color: var(--text-primary); }
 .ev-details-panel > * + * { margin-top: 4px; }
-.ev-header-row { display: flex; align-items: center; padding: 0 11px 6px 13px; margin-bottom: 1px; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+.ev-header-row { display: flex; align-items: center; padding: 0 11px 6px 13px; margin-bottom: 1px; font-size: 10px; font-weight: 700; color: var(--text-muted); }
 .ev-header-ctrl { width: 178px; margin-right: 6px; flex-shrink: 0; display: flex; align-items: center; gap: 4px; }
 .ev-header-time { width: 192px; flex-shrink: 0; }
 .tl-pagesize-wrap { margin-left: auto; flex-shrink: 0; }
@@ -135,7 +135,7 @@
 .ioc-prov-telemetry { background: var(--border-subtle); color: var(--text-muted); border: 1px solid var(--border-strong); }
 /* Composite IOC risk badge (#63) — severity-keyed colours; benign/low recede. Low and the telemetry
    badge use --text-muted, not --text-faint: faint on --border-subtle is 4.14:1 in dark (#1789). */
-.ioc-risk-badge { border-radius: 4px; padding: 0 5px; font-size: 10px; font-weight: bold; text-transform: uppercase; }
+.ioc-risk-badge { border-radius: 4px; padding: 0 5px; font-size: 10px; font-weight: bold; }
 .ioc-risk-critical { background: var(--danger-bg); color: var(--badge-danger-text); border: 1px solid var(--danger-border); }
 .ioc-risk-high { background: var(--warning-bg); color: var(--sev-high); border: 1px solid var(--warning-border); }
 .ioc-risk-medium { background: var(--warning-bg); color: var(--sev-medium); border: 1px solid var(--warning-border); }
@@ -178,7 +178,7 @@
 .ioc-header-row, .ioc-row { grid-template-columns: 26px 70px minmax(0,1fr) 300px; }
 .ioc-header-row {
   display: grid; align-items: center; column-gap: 10px; padding: 0 10px 6px; font-size: 10px;
-  font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted);
+  font-weight: 700; color: var(--text-muted);
 }
 .ioc-row {
   display: grid; align-items: start; column-gap: 10px; border: 1px solid var(--border-color);
@@ -188,8 +188,7 @@
 .ioc-row.ioc-new { border-color: var(--accent-solid); }
 .ioc-row > .ioc-cb { margin-top: 3px; }
 .ioc-type-cell {
-  font-family: var(--font-code); font-size: 10.5px; text-transform: uppercase;
-  letter-spacing: .03em; color: var(--text-muted); padding-top: 2px;
+  font-size: 10.5px; color: var(--text-muted); padding-top: 2px;
 }
 .ioc-main-cell { min-width: 0; line-height: 1.5; }
 .ioc-value-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
@@ -198,7 +197,7 @@
    to, an observed port, why the analyst added it. Shown beside the value, never part of it. */
 .ioc-note-chip { font-size: 10.5px; color: var(--text-muted); font-style: italic; }
 /* The analyst's attribution label (#2543): attacker in the danger colours, the rest neutral. */
-.ioc-attr-chip { font-size: 10px; padding: 0 5px; border-radius: 3px; border: 1px solid var(--border-color); color: var(--text-muted); text-transform: uppercase; letter-spacing: .03em; }
+.ioc-attr-chip { font-size: 10px; padding: 0 5px; border-radius: 3px; border: 1px solid var(--border-color); color: var(--text-muted); }
 .ioc-attr-attacker { background: var(--danger-bg); color: var(--badge-danger-text); border-color: var(--danger-border); }
 .ioc-attr-sel { font-size: 10px; max-width: 96px; background: none; color: var(--text-muted); border: 1px solid var(--border-color); border-radius: 3px; }
 .ioc-actions-cell { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0; }
@@ -260,7 +259,7 @@
 .hyp-alt { display: block; font-size: 12px; margin: 2px 0 2px 8px; }
 .hyp-ev-list { margin: 4px 0 0; padding-left: 18px; }
 .hyp-ev { margin: 3px 0; color: var(--text-primary); }
-.hyp-ev-bearing { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.hyp-ev-bearing { font-size: 11px; font-weight: 600; color: var(--text-muted); }
 .hyp-ev-distinguishing .hyp-ev-bearing { color: var(--tag-green-text); }
 .hyp-ev-contra .hyp-ev-bearing { color: var(--badge-danger-text); }
 .hyp-ev-excluded { color: var(--text-faint); text-decoration: line-through; }
@@ -281,7 +280,7 @@
 .hyp-rev-apply { padding: 1px 9px; font-size: 11px; font-weight: 400; text-transform: none; letter-spacing: 0; cursor: pointer; }
 .hyp-rev-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 6px 0 0; }
 @media (max-width: 720px) { .hyp-rev-cols { grid-template-columns: 1fr; } }
-.hyp-rev-cols b { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.hyp-rev-cols b { font-size: 11px; color: var(--text-muted); }
 .hyp-rev-for b { color: var(--tag-green-text); }
 .hyp-rev-against b { color: var(--badge-danger-text); }
 .hyp-rev-list { margin: 3px 0 0; padding-left: 18px; font-size: 12px; color: var(--text-primary); }
@@ -343,7 +342,7 @@
 .so-delta.so-accepted { box-shadow: inset 3px 0 0 var(--sev-low); opacity: .75; }
 .so-delta.so-rejected { box-shadow: inset 3px 0 0 var(--badge-danger-text); opacity: .6; }
 .so-delta .so-body { flex: 1; min-width: 0; }
-.so-kind { display: inline-block; font-size: 10px; text-transform: uppercase; letter-spacing: .04em;
+.so-kind { display: inline-block; font-size: 10px;
   padding: 1px 6px; border-radius: 10px; margin-right: 6px; background: var(--border-color); color: var(--text-primary); }
 .so-kind.so-b_only { background: #1d3a2a; color: var(--sev-low); }
 .so-kind.so-a_only { background: #3a1d1d; color: var(--badge-danger-text); }
@@ -420,10 +419,10 @@
   border: 1px solid color-mix(in oklab, var(--accent) 34%, transparent); }
 .jobs-menu { position: fixed; right: 12px; top: 52px; z-index: 1000; width: 340px; max-height: 70vh; overflow-y: auto; overflow-x: hidden;
   background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 8px; box-shadow: 0 8px 24px #0009; }
-.jobs-menu h3 { margin: 2px 4px 8px; font-size: 12px; color: var(--text-muted); font-weight: normal; text-transform: uppercase; letter-spacing: .04em; }
+.jobs-menu h3 { margin: 2px 4px 8px; font-size: 12px; color: var(--text-muted); font-weight: normal; }
 .job-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; background: var(--bg-primary); border: 1px solid var(--border-subtle);
   border-radius: 5px; padding: 5px 8px; font-size: 12px; margin-bottom: 6px; }
-.job-kind { text-transform: uppercase; font-size: 10px; letter-spacing: .04em; color: var(--text-muted); }
+.job-kind { font-size: 10px; color: var(--text-muted); }
 .job-label { color: var(--text-bright); word-break: break-all; flex: 1 1 140px; min-width: 0; }
 /* Its own line, below the header: at 340px the kind + label + status already fill line 1, and
    sharing it pushed the status badge — the first thing an analyst scans for — down a row. */
@@ -495,7 +494,7 @@
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border: 1px solid var(--border-color);
   border-radius: 6px; background: var(--bg-secondary); padding: 6px 10px; margin-bottom: 5px;
 }
-.fp-marker-kind { font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--text-muted); flex-shrink: 0; width: 52px; }
+.fp-marker-kind { font-size: 10.5px; color: var(--text-muted); flex-shrink: 0; width: 52px; }
 .fp-marker-ref { text-decoration: line-through; color: var(--text-primary); flex: 1; min-width: 120px; }
 .fp-marker-reason { font-size: 10.5px; border: 1px solid var(--border-color); border-radius: 4px; padding: 1px 6px; color: var(--text-muted); }
 /* Learned patterns (#65) */
@@ -509,6 +508,7 @@
   border: 1px solid var(--border-color); border-left: 3px solid var(--step-color, var(--border-color));
   border-radius: 6px; background: var(--bg-secondary); padding: 7px 10px; margin-bottom: 6px; font-size: 13px;
 }
+#sec-uncertainties .step-row { border-left: 1px solid var(--border-color); } /* the status word carries the colour */
 .step-row .step-priority { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--step-color, var(--text-muted)); }
 .step-row .step-rationale, .step-row .step-pointer { display: block; margin-top: 3px; font-size: 12px; color: var(--text-muted); }
 .step-row .step-pointer { color: var(--accent); }
@@ -530,8 +530,8 @@
 .collect-window-status.collect-status-partial { color: var(--badge-warning-text); font-weight: 600; }
 .collect-window-status.collect-status-satisfied { color: var(--sev-low); }
 /* #2681: a system-made coverage-check question, so it never reads as a finding or an analyst's question */
-.q-system { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--help-icon-color); border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; white-space: nowrap; }
-.q-status { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.q-system { font-size: 10.5px; font-weight: 700; color: var(--help-icon-color); border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; white-space: nowrap; }
+.q-status { font-size: 10.5px; font-weight: 700; }
 .q-status-answered { color: var(--sev-low); }
 .q-status-partial { color: var(--help-icon-color); }
 .q-status-unknown { color: var(--text-muted); }

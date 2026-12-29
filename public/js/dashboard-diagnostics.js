@@ -78,7 +78,7 @@
       [
         diagRow(
           "Buffered screenshots",
-          `${q.bufferedCaptures} across ${q.casesBuffering} case(s)`,
+          `${q.bufferedCaptures} across ${q.casesBuffering} case${q.casesBuffering === 1 ? "" : "s"}`,
         ),
         q.oldestBufferedAgeMs != null
           ? diagRow("Oldest buffered", diagFmtAge(q.oldestBufferedAgeMs))
@@ -191,7 +191,7 @@
           bk.overBudgetCases > 0
             ? diagRow(
                 "Over budget",
-                `⚠ ${bk.overBudgetCases} case(s) — nothing left to prune`,
+                `⚠ ${bk.overBudgetCases} case${bk.overBudgetCases === 1 ? "" : "s"} — nothing left to prune`,
               )
             : "",
           `<div data-safe-style="font-size:11px;color:#7e8aa0;margin-top:4px">Created automatically before each synthesis. Use "Load case backups" below to browse and restore per-case snapshots.</div>`,
@@ -610,7 +610,7 @@
         // Locked cases still count toward the byte totals but withhold their filenames, so say so —
         // otherwise a short "Largest files" list on a passworded install just looks broken.
         const locked = j.lockedCases
-          ? ` <span data-safe-style="font-weight:400">— hidden for ${j.lockedCases} locked case(s)</span>`
+          ? ` <span data-safe-style="font-weight:400">— hidden for ${j.lockedCases} locked case${j.lockedCases === 1 ? "" : "s"}</span>`
           : "";
         target.innerHTML = diagCard(
           "Case sizes — total " + diagFmtBytes(j.totalBytes) + trunc,

@@ -32,10 +32,10 @@ function veloCollectorNotesText(opts) {
   const f = (opts && opts.filtersNotApplied) || [];
   if (f.length)
     out.push(
-      `Hunt filters are not applied by an offline collector (${f.length} artifact(s): ${f.join(", ")}) — the collection holds every row.`,
+      `Hunt filters are not applied by an offline collector (${f.length} artifact${f.length === 1 ? "" : "s"}: ${f.join(", ")}) — the collection holds every row.`,
     );
   const n = (opts && (opts.osExcludedCount ?? (opts.osExcludedArtifacts || []).length)) || 0;
-  if (n) out.push(`${n} artifact(s) for another OS are left out of this collector.`);
+  if (n) out.push(`${n} ${n === 1 ? "artifact for another OS is" : "artifacts for another OS are"} left out of this collector.`);
   return out;
 }
 

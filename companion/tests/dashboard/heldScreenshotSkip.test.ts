@@ -178,7 +178,7 @@ describe("Skip screenshots — markup and toolbar icon", () => {
   });
 
   it("has a ::before icon and keeps its label in the icons-only collapse", () => {
-    expect(css).toMatch(/#heldSkipBtn::before\s*\{[^}]*background-image/);
+    expect(css).toMatch(/#heldSkipBtn::before\s*\{[^}]*[^-]mask: url/);
     expect(css).toMatch(/#heldSkipBtn::before[,\s][\s\S]{0,800}background: no-repeat center \/ contain;/);
     expect(css).toMatch(/\.toolbar-main\.icons-only #heldSkipBtn\s*\{[^}]*font-size:\s*12px/);
   });

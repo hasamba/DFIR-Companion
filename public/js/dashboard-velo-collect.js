@@ -47,7 +47,7 @@ function renderVeloRunList(bundles) {
         </div>
         ${b.description ? `<div data-safe-style="color:var(--text-muted);font-size:12px;margin-top:4px">${esc(b.description)}</div>` : ""}
         <details class="velo-artifacts" data-safe-style="margin-top:4px">
-          <summary data-safe-style="cursor:pointer;color:var(--text-muted);font-size:11px">${esc(b.artifacts.length)} artifact(s)</summary>
+          <summary data-safe-style="cursor:pointer;color:var(--text-muted);font-size:11px">${esc(b.artifacts.length)} artifact${b.artifacts.length === 1 ? "" : "s"}</summary>
           <div data-safe-style="color:var(--text-dim);font-size:11px;margin-top:4px">${b.artifacts.map((a) => esc(a)).join(", ")}</div>
         </details>
         <div class="velo-run-form" data-id="${escAttr(b.id)}" data-safe-style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color)"></div>

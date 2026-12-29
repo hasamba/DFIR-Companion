@@ -44,7 +44,7 @@ describe("dashboard-velo-os.js", () => {
     const split = os.veloSplitForOs(["Windows.A", "Linux.B", "Generic.C"], "linux");
     expect([...split.keep]).toEqual(["Linux.B", "Generic.C"]);
     expect([...split.removed]).toEqual(["Windows.A"]);
-    expect(os.veloOsRemovedText(split.removed, "windows")).toBe("1 artifact(s) for Windows were removed");
+    expect(os.veloOsRemovedText(split.removed, "windows")).toBe("1 artifact for Windows was removed");
     expect(os.veloOsRemovedText([], "windows")).toBe("");
   });
 });

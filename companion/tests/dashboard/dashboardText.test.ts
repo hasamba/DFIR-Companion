@@ -306,6 +306,18 @@ describe("egShortHost", () => {
   });
 });
 
+describe("iocTypeLabel", () => {
+  it.each([
+    ["ip", "IP"],
+    ["url", "URL"],
+    ["ioc", "IOC"],
+    ["domain", "Domain"],
+    [null, ""],
+  ])("%s reads %s", (type, label) => {
+    expect(t.iocTypeLabel(type)).toBe(label);
+  });
+});
+
 describe("arrayBufferToBase64", () => {
   it("encodes a buffer", () => {
     expect(t.arrayBufferToBase64(new TextEncoder().encode("hello").buffer)).toBe("aGVsbG8=");

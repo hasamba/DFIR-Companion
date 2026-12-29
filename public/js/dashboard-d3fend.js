@@ -44,7 +44,7 @@
     const d = d3fendData;
     // This block is the SECONDARY layer (defensive techniques / sensors); the actionable ATT&CK
     // mitigations render above it in #mitigationsPanel.
-    const secHdr = `<div class="d3f-section-h">🛡 Defensive techniques &amp; sensors (D3FEND) — detection &amp; hardening categories</div>`;
+    const secHdr = `<div class="d3f-section-h">Defensive techniques &amp; sensors (D3FEND) — detection &amp; hardening categories</div>`;
     const note = secHdr + `<div class="d3f-note">${esc((d && d.note) || "Suggested D3FEND countermeasures — review for fit, not a complete or guaranteed list.")}</div>`;
     if (!d || !d.mappedTechniqueCount) {
       el.innerHTML = note + `<div class="d3f-empty">D3FEND mapping not available — run <code>npm run data:update-d3fend</code>.</div>`;
@@ -55,28 +55,28 @@
       return;
     }
     if (!d.coveredTechniqueCount) {
-      el.innerHTML = note + `<div class="d3f-empty">None of the case's ${esc(d.caseTechniqueCount)} identified technique(s) have a D3FEND countermeasure mapping.</div>`;
+      el.innerHTML = note + `<div class="d3f-empty">None of the case's ${esc(d.caseTechniqueCount)} identified technique${d.caseTechniqueCount === 1 ? "" : "s"} ${d.caseTechniqueCount === 1 ? "has" : "have"} a D3FEND countermeasure mapping.</div>`;
       return;
     }
     // Plain-language action label + meaning + concrete "what to do" + lifecycle tier per D3FEND
     // tactic (mirrors D3FEND_ACTION_INFO on the server) so the analyst doesn't decode raw jargon
     // and can see WHERE the actual hardening is.
     const ACTION = {
-      Harden:  { emoji: "🔒", label: "Prevent", blurb: "stop it happening again",        guidance: "Apply the config / credential / patch change that removes the weakness the attacker used (e.g. enable MFA, disable the abused feature, restrict permissions)." },
-      Detect:  { emoji: "🔍", label: "Detect",  blurb: "spot it if it recurs",            guidance: "Make sure logging or an EDR/SIEM rule will catch this behaviour next time, then verify the alert fires." },
-      Isolate: { emoji: "⛔", label: "Contain", blurb: "limit the blast radius",          guidance: "Segment the network, sandbox the app, or tighten privileges so this technique can't spread." },
-      Evict:   { emoji: "🧹", label: "Evict",   blurb: "remove the attacker's foothold",  guidance: "Do this during THIS incident: kill the malicious processes, delete persistence, reset compromised credentials." },
-      Restore: { emoji: "♻️", label: "Restore", blurb: "recover affected systems",        guidance: "Do this during THIS incident: restore affected data, configs, and accounts from a known-good state." },
-      Model:   { emoji: "🗺️", label: "Model",   blurb: "know your attack surface",        guidance: "Prerequisite hygiene, not a fix: keep asset/data/account inventories so you can find and scope what's affected." },
-      Deceive: { emoji: "🎭", label: "Deceive", blurb: "lure & mislead the attacker",     guidance: "Optional / advanced: deploy decoys or honeytokens to detect and study intruders — only if your program is mature." },
+      Harden:  { label: "Prevent", blurb: "stop it happening again",        guidance: "Apply the config / credential / patch change that removes the weakness the attacker used (e.g. enable MFA, disable the abused feature, restrict permissions)." },
+      Detect:  { label: "Detect",  blurb: "spot it if it recurs",            guidance: "Make sure logging or an EDR/SIEM rule will catch this behaviour next time, then verify the alert fires." },
+      Isolate: { label: "Contain", blurb: "limit the blast radius",          guidance: "Segment the network, sandbox the app, or tighten privileges so this technique can't spread." },
+      Evict:   { label: "Evict",   blurb: "remove the attacker's foothold",  guidance: "Do this during THIS incident: kill the malicious processes, delete persistence, reset compromised credentials." },
+      Restore: { label: "Restore", blurb: "recover affected systems",        guidance: "Do this during THIS incident: restore affected data, configs, and accounts from a known-good state." },
+      Model:   { label: "Model",   blurb: "know your attack surface",        guidance: "Prerequisite hygiene, not a fix: keep asset/data/account inventories so you can find and scope what's affected." },
+      Deceive: { label: "Deceive", blurb: "lure & mislead the attacker",     guidance: "Optional / advanced: deploy decoys or honeytokens to detect and study intruders — only if your program is mature." },
     };
     const totalCms = (d.byTactic || []).reduce((n, g) => n + ((g.countermeasures || []).length), 0);
-    const meta = `<div class="d3f-meta">${esc(totalCms)} countermeasure(s) covering ${esc(d.coveredTechniqueCount)} of ${esc(d.caseTechniqueCount)} identified ATT&CK technique(s) · MITRE D3FEND v${esc(d.d3fendVersion)} · <em>hover a countermeasure for its definition</em></div>`;
+    const meta = `<div class="d3f-meta">${esc(totalCms)} countermeasure${totalCms === 1 ? "" : "s"} covering ${esc(d.coveredTechniqueCount)} of ${esc(d.caseTechniqueCount)} identified ATT&CK technique${d.caseTechniqueCount === 1 ? "" : "s"} · MITRE D3FEND v${esc(d.d3fendVersion)} · <em>hover a countermeasure for its definition</em></div>`;
     // One section per defensive action: a header + a plain-English "what to do", then the
     // countermeasures (definition on hover) with the case technique(s) each addresses.
     const COVERS_CAP = 6; // keep each row compact even when a countermeasure covers many techniques
     const d3fGroup = g => {
-      const a = ACTION[g.tactic] || { emoji: "🛡", label: g.tactic, blurb: "", guidance: "" };
+      const a = ACTION[g.tactic] || { label: g.tactic, blurb: "", guidance: "" };
       const rows = (g.countermeasures || []).map(c => {
         const techs = c.techniques || [];
         const covers = techs.slice(0, COVERS_CAP).map(t => {
@@ -92,7 +92,7 @@
       }).join("");
       const guide = a.guidance ? `<div class="d3f-act-guide">→ ${esc(a.guidance)}</div>` : "";
       return `<div class="d3f-act">` +
-        `<div class="d3f-act-h"><span class="d3f-act-emoji">${a.emoji}</span><span class="d3f-act-label">${esc(a.label)}</span><span class="d3f-act-blurb">— ${esc(a.blurb)}</span><span class="d3f-act-count" title="countermeasures">${esc((g.countermeasures || []).length)}</span></div>` +
+        `<div class="d3f-act-h"><span class="d3f-act-label">${esc(a.label)}</span><span class="d3f-act-blurb">— ${esc(a.blurb)}</span><span class="d3f-act-count" title="countermeasures">${esc((g.countermeasures || []).length)}</span></div>` +
         guide +
         `<div class="d3f-act-list">${rows}</div>` +
       `</div>`;
@@ -105,8 +105,8 @@
     const band1 = groups.filter(g => BAND1.includes(g.tactic)).sort((a, b) => ordIdx(BAND1, a.tactic) - ordIdx(BAND1, b.tactic));
     const band2 = groups.filter(g => !BAND1.includes(g.tactic)).sort((a, b) => ordIdx(BAND2, a.tactic) - ordIdx(BAND2, b.tactic));
     let html = note + meta;
-    if (band1.length) html += `<div class="d3f-band"><div class="d3f-band-h">🛠 Harden now — implement these to prevent, detect and contain a recurrence</div><div class="d3f-actions">${band1.map(d3fGroup).join("")}</div></div>`;
-    if (band2.length) html += `<div class="d3f-band"><div class="d3f-band-h d3f-band-h2">🚑 This incident &amp; context — eviction/recovery steps for the live response, plus prerequisites</div><div class="d3f-actions">${band2.map(d3fGroup).join("")}</div></div>`;
+    if (band1.length) html += `<div class="d3f-band"><div class="d3f-band-h">Harden now — implement these to prevent, detect and contain a recurrence</div><div class="d3f-actions">${band1.map(d3fGroup).join("")}</div></div>`;
+    if (band2.length) html += `<div class="d3f-band"><div class="d3f-band-h d3f-band-h2">This incident &amp; context — eviction/recovery steps for the live response, plus prerequisites</div><div class="d3f-actions">${band2.map(d3fGroup).join("")}</div></div>`;
     el.innerHTML = html;
   }
 

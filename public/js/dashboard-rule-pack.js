@@ -78,7 +78,7 @@ function renderRulePackStatus(st) {
   box.appendChild(rpEl("strong", "Rule pack: ", ""));
   box.appendChild(rpEl("span", st.activeRules ? `in use — ${st.activeRules}` : "the rules bundled with the app", ""));
   if (st.installed) {
-    box.appendChild(rpEl("div", `Installed pack: ${st.installed.version}, ${st.installed.ruleCount} rule(s), ${rpOriginText(st.installed)}`, "font-size:11px;color:var(--text-muted)"));
+    box.appendChild(rpEl("div", `Installed pack: ${st.installed.version}, ${st.installed.ruleCount} rule${st.installed.ruleCount === 1 ? "" : "s"}, ${rpOriginText(st.installed)}`, "font-size:11px;color:var(--text-muted)"));
     const src = rpSourcesText(st.installed);
     if (src) box.appendChild(rpEl("div", src, "font-size:11px;color:var(--text-muted)"));
   }
@@ -156,7 +156,7 @@ function renderRulePackReview(review) {
   if (!pane) return;
   pane.textContent = "";
   const p = review.pack;
-  pane.appendChild(rpEl("div", `Rule pack ${p.version} — ${p.ruleCount} rule(s), ${rpOriginText(p)}`, "font-weight:600"));
+  pane.appendChild(rpEl("div", `Rule pack ${p.version} — ${p.ruleCount} rule${p.ruleCount === 1 ? "" : "s"}, ${rpOriginText(p)}`, "font-weight:600"));
   const src = rpSourcesText(p);
   if (src) pane.appendChild(rpEl("div", src, "font-size:11px;color:var(--text-muted)"));
   const c = review.counts || {};
@@ -194,7 +194,7 @@ async function measureRulePack() {
   if (!out) return;
   if (!ok) { out.textContent = "Measure failed: " + (d.error || "unknown error"); return; }
   out.textContent =
-    `Against ${d.comparedWith}, over ${d.scanned} row(s): ${d.raised} would be raised, ${d.intoForensic} would enter the forensic timeline, ` +
+    `Against ${d.comparedWith}, over ${d.scanned} row${d.scanned === 1 ? "" : "s"}: ${d.raised} would be raised, ${d.intoForensic} would enter the forensic timeline, ` +
     `${d.noLongerRaised} would no longer be raised, ${d.wouldStayOut} would stay out of the forensic timeline, ${d.tagsChanged} would be tagged differently. ` +
     d.note;
 }

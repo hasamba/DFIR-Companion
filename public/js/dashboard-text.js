@@ -25,6 +25,12 @@ function rowsToText(arr, keys) {
   return (arr || []).map(o => keys.map(k => o[k] || "").join(" | ")).join("\n");
 }
 
+// "ip" → "IP", "domain" → "Domain": an indicator type as the panels show it. The stored value stays lowercase.
+function iocTypeLabel(type) {
+  const t = String(type == null ? "" : type);
+  return /^(ip|url|ioc)$/i.test(t) ? t.toUpperCase() : t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 function linesToArray(text) { return text.split("\n").map(l => l.trim()).filter(Boolean); }
 
 function truncate(s, n) { s = String(s); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
@@ -236,6 +242,7 @@ window.DfirText = {
   parseRows,
   rowsToText,
   linesToArray,
+  iocTypeLabel,
   truncate,
   splitEventTitle,
   stripHostSuffix,

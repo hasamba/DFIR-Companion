@@ -92,7 +92,7 @@
   /** The Edit button on a key question, or its open editor. */
   function questionEditHtml(q) {
     if (!questionEditorOpen(q.id))
-      return `<button type="button" class="ae-btn ae-edit" data-act="editQuestionAnswer" data-id="${escAttr(q.id)}" title="Write or correct this answer yourself. Synthesis keeps your answer.">✏ Edit</button>`;
+      return `<button type="button" class="ae-btn ae-edit" data-act="editQuestionAnswer" data-id="${escAttr(q.id)}" title="Write or correct this answer yourself. Synthesis keeps your answer.">Edit</button>`;
     const opts = Object.keys(STATUS_LABEL)
       .map((s) => `<option value="${s}"${s === openQuestion.status ? " selected" : ""}>${esc(STATUS_LABEL[s])}</option>`)
       .join("");

@@ -163,7 +163,7 @@
         (c.windowStart && c.windowEnd ? `|${c.windowStart}|${c.windowEnd}` : "");
       const copy = `<button type="button" class="collect-copy-request" data-collect-key="${escAttr(key)}" title="Copy this request as plain text for someone outside the tool (claim, target, log or artifact, UTC window, importable format)">Copy request</button>`;
       const status = `<span class="collect-window-status" data-collect-key="${escAttr(key)}"></span>`;
-      return `<span class="collect-directive"><span class="collect-what">📥 ${summary}</span> ${btn} ${copy} ${status}</span>`;
+      return `<span class="collect-directive"><span class="collect-what">${summary}</span> ${btn} ${copy} ${status}</span>`;
     };
 
     const ns = state.nextSteps || [];
@@ -225,7 +225,9 @@
               `</div>` +
               (questionEditing(q)
                 ? questionEditHtml(q)
-                : `<span class="q-answer">${esc(q.answer || "unknown")}</span>`) +
+                : st === "unknown" && /^\s*(unknown)?\s*$/i.test(q.answer || "")
+                  ? "" // the status already says "Unknown"
+                  : `<span class="q-answer">${esc(q.answer || "unknown")}</span>`) +
               (typeof questionEditNoteHtml === "function" ? questionEditNoteHtml(q) : "") +
               identityRiskHtml(q) +
               // Contradiction badge (investigation-guidance #3): the negative answer conflicts with

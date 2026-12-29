@@ -658,7 +658,7 @@
         })
         .join("");
     }
-    el.innerHTML = `<div class="sm-line"><span>📥 Last import <strong>${esc(relTime(m.lastImportedAt))}</strong>${src}${kind}</span><span>${summary}</span></div>${yieldWarn}${fpProp}${detail}`;
+    el.innerHTML = `<div class="sm-line"><span>Last import <strong>${esc(relTime(m.lastImportedAt))}</strong>${src}${kind}</span><span>${summary}</span></div>${yieldWarn}${fpProp}${detail}`;
   }
   // #15b: bulk-mark every new event matching a propagated FP pattern (one confirm → batch endpoint).
   // #3233: the same cascade preview as the mark modal (in place of a bare confirm), then the batch call.
@@ -734,7 +734,7 @@
           : "";
       detail = `<details><summary>what this import added to the IOCs</summary>${items}${more}</details>`;
     }
-    el.innerHTML = `<div class="sm-line"><span>📥 Last import <strong>${esc(relTime(m.lastImportedAt))}</strong></span><span>${summary}</span></div>${detail}`;
+    el.innerHTML = `<div class="sm-line"><span>Last import <strong>${esc(relTime(m.lastImportedAt))}</strong></span><span>${summary}</span></div>${detail}`;
   }
 
   // Import undo / redo (#76) moved to js/dashboard-import-undo.js (#415 tier 3). The AI Ask box

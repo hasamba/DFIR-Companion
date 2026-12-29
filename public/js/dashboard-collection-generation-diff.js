@@ -116,7 +116,7 @@
       return `<div class="cgd-error">Could not load the persistence comparison — try again shortly.</div>`;
     }
     if (pStatus === "unconfigured" || !pCohorts.length) {
-      return `<div class="cgd-none">No host has two or more eligible, comparable persistence-collection generations yet.</div>`;
+      return `<div class="cgd-none">Collect the same host twice to see which persistence entries changed.</div>`;
     }
     const truncNote = pTruncatedCohorts
       ? `<div class="cgd-truncated">Some hosts were omitted — this case has more compared hosts than fit in one response.</div>`
@@ -270,7 +270,7 @@
     }
     if (mStatus === "unconfigured" || !mCohorts.length) {
       return (
-        `<div class="cgd-none">No device has two or more eligible, comparable app-presence generations yet.</div>` +
+        `<div class="cgd-none">Record two backups of the same device to see which apps changed.</div>` +
         form
       );
     }

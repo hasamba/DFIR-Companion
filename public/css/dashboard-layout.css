@@ -17,8 +17,7 @@ html.theme-anim .finding, html.theme-anim .kc-phase, html.theme-anim .ph-row {
 .theme-menu { position: fixed; right: 12px; top: 52px; z-index: 1000; width: 210px; max-height: 70vh;
   overflow-y: auto; background: var(--bg-secondary); border: 1px solid var(--border-color);
   border-radius: 8px; padding: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.55); }
-.theme-menu h3 { margin: 6px 6px 4px; font-size: 11px; color: var(--text-muted); font-weight: normal;
-  text-transform: uppercase; letter-spacing: .04em; }
+.theme-menu h3 { margin: 6px 6px 4px; font-size: 11px; color: var(--text-muted); font-weight: normal; }
 .theme-menu h3:first-child { margin-top: 2px; }
 /* justify-content is set explicitly: the global `button` rule centres its flex content,
    and this is a menu row, so it must start at the swatch. */
@@ -138,7 +137,7 @@ section { background: var(--bg-elevated); border-radius: 8px; padding: 12px; }
 main > section[data-height-reserved]:not(.collapsed) { box-sizing: border-box; min-height: var(--section-reserve, 0px); }
 section[data-height-reserved] .now-state.now-loading { min-height: 0; }
 /* Click a section's header to collapse/expand it; state persists across reloads. */
-h2 { margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted);
+h2 { margin: 0 0 8px; font-size: 14px; color: var(--text-muted);
   cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px; }
 /* Up to 1200px a header's controls wrap too, not only below 900px: the IOCs header's ~15 controls
    pushed a 1024px window ~130px wide (#3408). Not at every width: a wrapping row moves a long
@@ -146,6 +145,9 @@ h2 { margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing
 @media (max-width: 1200px) { h2 { flex-wrap: wrap; } }
 /* The query above reads the window; an open Watson panel takes its width from the page, so wrap then too. */
 body.watson-panel-open h2 { flex-wrap: wrap; }
+/* Stored lowercase words shown as a label start with a capital. Inline ones need inline-block for ::first-letter. */
+.nb-type-badge, .hyp-src, .pb-pri, .ioc-attr-chip, .fp-marker-kind, .job-kind, .hyp-ev-bearing, .so-kind, .rc-status, .hp-src { display: inline-block; }
+:is(.nb-type-badge, .hyp-src, .pb-pri, .ioc-attr-chip, .fp-marker-kind, .job-kind, .hyp-ev-bearing, .so-kind, .rc-status, .hp-src)::first-letter { text-transform: uppercase; }
 h2:hover { color: var(--text-primary); }
 /* Drag-to-reorder sections (grip in each header; order persists in localStorage). */
 .drag-grip { cursor: grab; color: var(--accent); margin-right: 2px; font-size: 13px; user-select: none; }
@@ -230,7 +232,7 @@ h2 .add-toggle:hover, h2 .add-toggle.active { color: var(--sev-medium); border-c
 .src-filter-menu .src-item-none span { font-style: italic; color: var(--text-muted); }
 .src-menu-actions { display: flex; gap: 10px; padding: 2px 4px 5px; border-bottom: 1px solid var(--border-color); margin-bottom: 3px; }
 .src-menu-link { background: transparent; border: none; color: var(--accent); font-size: 10px;
-  cursor: pointer; padding: 0; text-transform: uppercase; letter-spacing: 0.3px; }
+  cursor: pointer; padding: 0; }
 .src-menu-link:hover { text-decoration: underline; }
 /* Per-column sort arrows in the Forensic Timeline header (#104): ▲ asc / ▼ desc, on the
    Timestamp column (by date) and the Message column (by severity). The active direction lights up. */
@@ -242,7 +244,7 @@ h2 .add-toggle:hover, h2 .add-toggle.active { color: var(--sev-medium); border-c
   min-height: 24px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); }
 .tl-arrow:hover { color: var(--text-primary); }
 .tl-arrow.active { color: var(--accent); }
-.tl-sevsort-label { font-size: 10px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.3px; margin-left: 8px; }
+.tl-sevsort-label { font-size: 10px; color: var(--text-faint); margin-left: 8px; }
 #timelineCount, #findingsCount { font-size: 12px; font-weight: normal; color: var(--text-muted); margin: 0 6px; letter-spacing: 0; text-transform: none; }
 .conf-badge { display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 10px; font-weight: 600; margin-left: 4px; vertical-align: middle; }
 .conf-high { background: var(--success-bg); color: var(--sev-low); border: 1px solid var(--success-border); }
@@ -259,7 +261,7 @@ h2 .add-toggle:hover, h2 .add-toggle.active { color: var(--sev-medium); border-c
 .finding-header-row, .finding { grid-template-columns: 26px 22px 92px 92px minmax(0,1fr) 84px 348px; }
 .finding-header-row {
   display: grid; align-items: center; column-gap: 10px; padding: 0 10px 6px; font-size: 10px;
-  font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted);
+  font-weight: 700; color: var(--text-muted);
 }
 .finding {
   display: grid; grid-template-rows: auto auto; align-items: start; column-gap: 10px;
@@ -335,7 +337,7 @@ h2 .add-toggle:hover, h2 .add-toggle.active { color: var(--sev-medium); border-c
 .finding-evidence-body.open { display: block; }
 .finding-evidence-body .fev-row { display: flex; gap: 10px; padding: 3px 0; font-size: 12px; line-height: 1.5; }
 .finding-evidence-body .fev-k {
-  flex-shrink: 0; width: 104px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em;
+  flex-shrink: 0; width: 104px; font-size: 10.5px;
   color: var(--text-faint); padding-top: 2px;
 }
 .finding-evidence-body .fev-v { flex: 1; min-width: 0; color: var(--text-muted); }

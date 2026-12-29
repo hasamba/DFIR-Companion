@@ -167,12 +167,12 @@
   function cockpitContainmentHtml(c) {
     if (!c || !c.tracked) return "";
     const pick = (m, keys) => keys.filter((k) => Number(m[k]) > 0).map((k) => `${Number(m[k])} ${k.replace(/-/g, " ")}`).join(", ");
-    const hosts = `${c.tracked.hosts} host(s) tracked${c.tracked.hosts ? `: ${pick(c.hosts || {}, Object.keys(c.hosts || {}))}` : ""}`;
-    const accounts = `${c.tracked.accounts} account(s) tracked${c.tracked.accounts ? `: ${pick(c.accounts || {}, Object.keys(c.accounts || {}))}` : ""}`;
+    const hosts = `${c.tracked.hosts} host${Number(c.tracked.hosts) === 1 ? "" : "s"} tracked${c.tracked.hosts ? `: ${pick(c.hosts || {}, Object.keys(c.hosts || {}))}` : ""}`;
+    const accounts = `${c.tracked.accounts} account${Number(c.tracked.accounts) === 1 ? "" : "s"} tracked${c.tracked.accounts ? `: ${pick(c.accounts || {}, Object.keys(c.accounts || {}))}` : ""}`;
     const untracked = c.untracked && (c.untracked.hosts || c.untracked.accounts)
-      ? ` · not tracked with High/Critical activity: ${Number(c.untracked.hosts)} host(s), ${Number(c.untracked.accounts)} account(s)`
+      ? ` · not tracked with High/Critical activity: ${Number(c.untracked.hosts)} host${Number(c.untracked.hosts) === 1 ? "" : "s"}, ${Number(c.untracked.accounts)} account${Number(c.untracked.accounts) === 1 ? "" : "s"}`
       : "";
-    const recur = c.recurrences ? ` · <b>${Number(c.recurrences)} recurrence flag(s)</b>` : "";
+    const recur = c.recurrences ? ` · <b>${Number(c.recurrences)} recurrence flag${Number(c.recurrences) === 1 ? "" : "s"}</b>` : "";
     return `<div class="now-containment" data-safe-style="font-size:12px;margin:4px 0 8px">Containment (analyst-recorded): ${esc(hosts)} · ${esc(accounts)}${esc(untracked)}${recur}</div>`;
   }
 

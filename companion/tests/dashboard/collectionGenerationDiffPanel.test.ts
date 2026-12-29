@@ -135,8 +135,8 @@ describe("collection generation diff panel — persistence + mobile", () => {
     await p.loadCollectionGenerationDiff("c1");
     const html = p.renderCollectionGenerationDiff();
     expect(html).not.toContain("Could not load");
-    expect(html).toContain("No host has two or more");
-    expect(html).toContain("No device has two or more");
+    expect(html).toContain("Collect the same host twice");
+    expect(html).toContain("Record two backups of the same device");
   });
 
   it("shows the record-pairing button in the mobile section", async () => {
