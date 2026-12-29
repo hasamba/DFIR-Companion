@@ -102,7 +102,7 @@ export function fakeIris(version: FakeIris["version"]): FakeIris {
     if (!m) return page404();
     const [, cid, kind, id] = m;
     if (!kind) return json({ case_id: Number(cid), ...body });
-    const held = rows(cid!, kind);
+    const held = rows(cid, kind);
     if (method === "DELETE") {
       const at = held.findIndex((r) => r.id === Number(id));
       if (at < 0) return json({}, 404);

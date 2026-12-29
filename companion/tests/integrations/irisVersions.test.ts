@@ -34,7 +34,7 @@ function state(events = 3): InvestigationState {
       sourceScreenshots: [],
     })),
     nextSteps: [{ id: "n1", priority: "high", action: "Isolate ACME-DC01", rationale: "r", pointer: "" }],
-  } as InvestigationState;
+  };
 }
 
 const clientOf = (iris: FakeIris) => new IrisClient({ baseUrl, apiKey: "k", fetchFn: iris.fetchFn });
