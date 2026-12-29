@@ -42,13 +42,15 @@ export interface HuntDropInput {
 
 const posix = (relpath: string): string => relpath.replace(/\\/g, "/");
 
-// One drop-log line per refused file and version, not one per poll (#4357).
-const REFUSAL_MEMORY = 2000;
-const reportedRefusals = new Set<string>();
+// One drop-log line per file and version that could not be moved, not one per poll (#4357, #4366).
+const UNMOVED_MEMORY = 2000;
+const reportedUnmoved = new Set<string>();
 
-function refusedLine(relpath: string, why: string): DropLogEntry {
-  const reason = `could not be moved to ${DROP_SKIPPED}/ (${why}) — left in drop/; the hunt is not imported`;
-  return { status: "FAILED", relpath, reason };
+/** A copy left in place holds its whole hunt; metadata does not. */
+function unmovedLine(skip: HuntPlan["skips"][number], err: unknown): DropLogEntry {
+  const holds = skip.reason === "metadata" ? "" : "; the hunt waits until it can be moved";
+  const reason = `could not be moved to ${DROP_SKIPPED}/ (${(err as Error).message}) — left in drop/${holds}`;
+  return { status: err instanceof DropMoveRefusedError ? "FAILED" : "PENDING", relpath: skip.path, reason };
 }
 
 /**
@@ -67,15 +69,15 @@ export async function prepareHuntDrops(input: HuntDropInput): Promise<DropFileSt
   for (const plan of plans) {
     const live = plan.members.filter((m) => !stuck.has(m));
     if (!live.every((m) => readySet.has(m))) continue; // not settled as a whole yet
-    const refused = (path: string, why: string): void => {
-      const file = input.listing.find((f) => posix(f.relpath) === path);
-      const key = [input.dropDir, path, file?.size, file?.mtimeMs].join("\0");
-      if (reportedRefusals.has(key)) return;
-      if (reportedRefusals.size >= REFUSAL_MEMORY) reportedRefusals.clear();
-      reportedRefusals.add(key);
-      log.push(refusedLine(path, why));
+    const unmoved: OnUnmoved = (skip, err) => {
+      const file = input.listing.find((f) => posix(f.relpath) === skip.path);
+      const key = [input.dropDir, skip.path, file?.size, file?.mtimeMs].join("\0");
+      if (reportedUnmoved.has(key)) return;
+      if (reportedUnmoved.size >= UNMOVED_MEMORY) reportedUnmoved.clear();
+      reportedUnmoved.add(key);
+      log.push(unmovedLine(skip, err));
     };
-    const moved = await moveSkips(plan, stuck, native, input.skipMove, refused);
+    const moved = await moveSkips(plan, stuck, native, input.skipMove, unmoved);
     if (moved === null) continue; // a copy is still in place: hold the hunt
     const onHold = (await input.hold?.(plan)) ?? new Set<string>(); // after the copies moved (#2755)
     for (const imp of plan.imports) if (!stuck.has(imp.path) && !onHold.has(imp.path)) released.add(imp.path);
@@ -92,13 +94,15 @@ export async function prepareHuntDrops(input: HuntDropInput): Promise<DropFileSt
   });
 }
 
+type OnUnmoved = (skip: HuntPlan["skips"][number], err: unknown) => void;
+
 /** The skips moved (copies first, then metadata), or null when a copy could not be moved. */
 async function moveSkips(
   plan: HuntPlan,
   stuck: ReadonlySet<string>,
   native: ReadonlyMap<string, string>,
   skipMove: HuntDropInput["skipMove"],
-  onRefused: (path: string, why: string) => void,
+  onUnmoved: OnUnmoved,
 ): Promise<HuntPlan["skips"] | null> {
   const todo = plan.skips.filter((s) => !stuck.has(s.path));
   const copies = todo.filter((s) => s.reason !== "metadata");
@@ -111,7 +115,7 @@ async function moveSkips(
         moved.push(s);
       } catch (e) {
         logLine(`[drop] could not move ${s.path} to ${DROP_SKIPPED}/: ${(e as Error).message}`);
-        if (e instanceof DropMoveRefusedError) onRefused(s.path, e.message); // #4357: in the drop log too
+        onUnmoved(s, e);
         if (s.reason !== "metadata") return null; // never import beside a copy left in place
       }
     }

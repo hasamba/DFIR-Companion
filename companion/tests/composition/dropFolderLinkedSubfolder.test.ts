@@ -213,7 +213,7 @@ describe("a link planted where a handled file goes (#4357)", () => {
     expect(await readdir(outside)).toEqual([]);
     const lines = (await readLog(h.dropDir)).split("\n").filter((l) => l.includes(MOVE_OUT_REFUSED));
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/FAILED\s+Hunt1\/.*could not be moved to _skipped\/.*not imported/);
+    expect(lines[0]).toMatch(/FAILED\s+Hunt1\/.*could not be moved to _skipped\/.*the hunt waits/);
   });
 });
 
