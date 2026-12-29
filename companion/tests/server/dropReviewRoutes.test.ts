@@ -1,12 +1,14 @@
-import { mkdtemp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { DropStatusStore } from "../../src/analysis/dropStatus.js";
 import { dropReviewStoreFor, type ReviewFile } from "../../src/analysis/dropReviewStore.js";
+import { createConsoleLogger } from "../../src/logging/logger.js";
+import { getServerLogger, setServerLogger } from "../../src/logging/serverLogger.js";
 import { emptyReportMeta } from "../../src/reports/reportMeta.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { ReportWriter } from "../../src/reports/reportWriter.js";
@@ -156,6 +158,53 @@ describe("drop review routes (#4334)", () => {
     });
     const res = await request(app).post("/cases/c1/drop/run-pending").send({});
     expect(res.body).toMatchObject({ ran: 0, failed: 0, skipped: 1, withheld: 0 });
+  });
+});
+
+// #4346: a record of the choice that cannot be written is said in the server log; the request succeeds.
+describe("a choice that cannot be written down (#4346)", () => {
+  const was = getServerLogger();
+  afterEach(() => setServerLogger(was));
+  const LOG_FAILED = "[drop] c1: drop-log.txt could not be written — ";
+  const ACTIVITY_FAILED = "[drop] c1: activity log append failed for case c1: ";
+
+  /** A world whose server warnings are kept, with a directory where drop-log.txt should be. */
+  async function unwritable() {
+    const warnings: string[] = [];
+    // Before createApp: the route keeps the logger it was built with.
+    setServerLogger(
+      Object.assign(createConsoleLogger("error"), { warn: (m: string) => void warnings.push(m) }),
+    );
+    const w = await world();
+    await mkdir(join(w.store.caseDir("c1"), "drop", "drop-log.txt"));
+    const said = (prefix: string) => warnings.filter((m) => m.startsWith(prefix)).length;
+    return { ...w, said };
+  }
+
+  it("Start and Import from Later still succeed, and each logs the lost drop-log lines", async () => {
+    const { app, activityLogStore, said } = await unwritable();
+    const res = await request(app).post(`${URL}/start`).send({ id: "r1", choices: {}, actor: "alice" });
+    expect(res.status).toBe(200);
+    expect(said(LOG_FAILED)).toBe(1);
+    const log = await activityLogStore.load("c1");
+    expect(log.find((e) => e.action === "drop-review-start")).toMatchObject({ actor: "alice" });
+    const later = await request(app)
+      .post(`${URL}/later/import`)
+      .send({ types: ["pcap"] });
+    expect(later.body).toEqual({ importing: 1 });
+    expect(said(LOG_FAILED)).toBe(2);
+    expect(said(ACTIVITY_FAILED)).toBe(0);
+  });
+
+  it("says so too when the activity log cannot be written either", async () => {
+    const { app, store, said } = await unwritable();
+    const activity = join(store.metadataDir("c1"), "activity.jsonl");
+    await rm(activity, { force: true });
+    await mkdir(activity, { recursive: true });
+    const res = await request(app).post(`${URL}/start`).send({ id: "r1", choices: {} });
+    expect(res.status).toBe(200);
+    expect(said(LOG_FAILED)).toBe(1);
+    expect(said(ACTIVITY_FAILED)).toBe(1);
   });
 });
 

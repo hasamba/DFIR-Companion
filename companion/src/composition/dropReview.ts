@@ -29,9 +29,9 @@ import {
 import { huntHeldStoreFor } from "../analysis/huntHeldStore.js";
 import { planHuntExports } from "../analysis/veloHuntLayout.js";
 import { milestoneEvent, type NotificationEvent } from "../analysis/notifications.js";
-import { logActivity } from "../analysis/activityLog.js";
+import { logActivityWithWarning } from "../analysis/activityLog.js";
 import { appendDropLog, formatDropLogLines } from "../analysis/dropLog.js";
-import { logLine } from "../logging/serverLogger.js";
+import { logLine, warnLine } from "../logging/serverLogger.js";
 import { isSafeDropRelpath } from "../storage/dropRelpath.js";
 import { CaseKeyedMap } from "../storage/caseKeyedState.js";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -192,11 +192,14 @@ export function createDropReviewGate(deps: DropReviewDeps): DropReviewGate {
     await appendDropLog(
       dropDir,
       formatDropLogLines([{ status: "PENDING", relpath: "./", reason: `${what}: ${types.join(", ")}` }], at),
-    ).catch(() => undefined);
-    await logActivity(options.activityLogStore, options.onActivity, caseId, {
+    ).catch((e: unknown) =>
+      warnLine(`[drop] ${caseId}: drop-log.txt could not be written — ${(e as Error).message}`),
+    );
+    const lost = await logActivityWithWarning(options.activityLogStore, options.onActivity, caseId, {
       ...{ actor: "drop folder", category: "import", action: "drop-review-open" },
       detail: `${what} (${types.join(", ")})`,
     });
+    if (lost) warnLine(`[drop] ${caseId}: ${lost}`);
     options.onDropStatus?.(caseId);
   };
 

@@ -4,12 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { DropStatusStore } from "../../src/analysis/dropStatus.js";
 import { dropReviewStoreFor, DROP_REVIEW_FILE, reviewWithholds } from "../../src/analysis/dropReviewStore.js";
 import { huntHeldStoreFor } from "../../src/analysis/huntHeldStore.js";
 import { createDropFolder, dropDirOf } from "../../src/composition/dropFolder.js";
 import { COPY_WAIT_MS, dropReviewLimitBytes } from "../../src/composition/dropReview.js";
 import { sampleDropFile } from "../../src/composition/dropReviewRead.js";
+import { createConsoleLogger } from "../../src/logging/logger.js";
+import { getServerLogger, setServerLogger } from "../../src/logging/serverLogger.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
 
 // #4334: a large drop waits for the analyst's choice, by log type. The real sweep on invented files.
@@ -125,6 +128,26 @@ describe("a large drop", () => {
     expect((await review())!.files[0].from).toBe("2026-03-01T08:00:00Z");
     expect(notified).toHaveLength(1);
     expect(await readFile(join(dir, "drop-log.txt"), "utf8")).toContain("wait for a review");
+  });
+
+  it("opens the review and says so when it cannot write it down (#4346)", async () => {
+    const was = getServerLogger();
+    const warnings: string[] = [];
+    setServerLogger(
+      Object.assign(createConsoleLogger("error"), { warn: (m: string) => void warnings.push(m) }),
+    );
+    try {
+      await drop();
+      await mkdir(join(dir, "drop-log.txt"));
+      await mkdir(join(store.metadataDir("c1"), "activity.jsonl"), { recursive: true });
+      await sweep(world({ options: { activityLogStore: new ActivityLogStore(store) } }));
+    } finally {
+      setServerLogger(was);
+    }
+    expect((await review())!.files).toHaveLength(4);
+    const said = (prefix: string) => warnings.filter((m) => m.startsWith(prefix)).length;
+    expect(said("[drop] c1: drop-log.txt could not be written — ")).toBe(1);
+    expect(said("[drop] c1: activity log append failed for case c1: ")).toBe(1);
   });
 
   it("imports only the chosen files; Later stays in place, over a restart, and imports the same way", async () => {

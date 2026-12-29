@@ -3,7 +3,7 @@ import { statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { RouteContext } from "./context.js";
-import { logActivity } from "../analysis/activityLog.js";
+import { logActivityWithWarning } from "../analysis/activityLog.js";
 import { appendDropLog, formatDropLogLines, type DropLogEntry } from "../analysis/dropLog.js";
 import {
   choiceFor,
@@ -120,12 +120,15 @@ export function registerDropReviewRoutes(app: Express, ctx: RouteContext): void 
         return { status: "PENDING", relpath: d.relpath, reason };
       }),
     ];
+    // The decision is saved already, so a record that cannot be written is logged, never an error (#4346).
+    const warn = (what: string): void => ctx.serverLogger.warn(`[drop] ${caseId}: ${what}`);
     await appendDropLog(join(store.caseDir(caseId), "drop"), formatDropLogLines(lines, at)).catch(
-      () => undefined,
+      (e: unknown) => warn(`drop-log.txt could not be written — ${(e as Error).message}`),
     );
-    await logActivity(options.activityLogStore, options.onActivity, caseId, {
+    const lost = await logActivityWithWarning(options.activityLogStore, options.onActivity, caseId, {
       ...{ actor: who, category: "import", action, detail },
     });
+    if (lost) warn(lost);
     options.onDropStatus?.(caseId);
   };
 
