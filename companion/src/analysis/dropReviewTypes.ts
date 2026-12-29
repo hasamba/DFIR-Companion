@@ -60,7 +60,11 @@ export const DROP_REVIEW_TYPES = [
   ),
   { ...imp("velo-hunt", "Velociraptor hunt folder", "Often the main evidence of a host"), whole: true },
   imp("triage", "Host triage collections", "Often the main evidence of a host"),
-  imp("archives", "Archives (not opened)", "Not opened for this review. Triage collections often arrive so"),
+  imp(
+    "archives",
+    "Archives (not opened)",
+    "Not opened for this review. Triage collections often arrive as archives",
+  ),
   imp("tools", "Analysis tool output", "Results of a tool that already looked at the evidence"),
   imp("settings", "Security settings", "Can show how an attacker stays in"),
   imp("screenshots", "Screenshots", "Pictures that somebody chose to keep"),
