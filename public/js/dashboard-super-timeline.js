@@ -253,7 +253,7 @@
       const pages = superTotal ? Math.ceil(superTotal / ST_PAGE) : 0;
       const page = superTotal ? Math.floor(superOffset / ST_PAGE) + 1 : 0;
       const pageText = isFloor ? `page ${page}` : `page ${page} of ${pages}`;
-      badge.textContent = superTotal ? ` (${totalText} events — ${pageText})` : "";
+      badge.textContent = superTotal ? ` (${totalText} event${superTotal === 1 ? "" : "s"} — ${pageText})` : "";
       badge.title = isFloor ? `More than ${totalText.slice(0, -1)} events match — narrow the term for an exact count` : "";
     }
     renderSuperFilters(data);

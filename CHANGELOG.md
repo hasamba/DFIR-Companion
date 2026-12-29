@@ -43,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Replaced raw files with the drop review off** — Run tools works on the new version (closes #4361)
 - **Drop choices that could not be logged** — the server log says so when the drop log or activity log cannot be written (closes #4346)
 - **Report note on one unexamined file** — stays in the singular to its end (closes #4359)
+- **Dashboard on a phone** — the Watson bar no longer covers the right edge of every panel, and the graph View menus and the technique pop-up stay inside their panel
+- **Mode button icons** — the Enrich, Anon and AI icons stay readable when the mode is on in the light theme
+- **Leftover plurals** — Host Scope, the Later list of a large drop, Super-Timeline, Timeline Anomalies, Host & Account Ranking and the Investigation Log use real singulars and plurals
 - **Advice for archives in a large drop** — the sentence no longer reads as cut off (closes #4345)
 - **Large drop record** — an unchanged record is no longer checked again on every sweep, about 0.3 s less per sweep at 20,000 files (closes #4349)
 - **IOC list and the time window** — the list no longer shows IOCs from outside the case's time window after the last-import details load

@@ -42,6 +42,20 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 
 describe("containment block", () => {
+  // Found by /qa on 2026-12-29: "1 hosts with High/Critical activity not tracked".
+  it("writes one tracked or untracked subject in the singular", () => {
+    const html = panel.renderContainment({
+      hosts: [row()],
+      accounts: [],
+      counts: counts({ tracked: { hosts: 1, accounts: 1 }, untracked: { hosts: 1, accounts: 1 } }),
+      untracked: { hosts: ["ws-100"], accounts: ["alice"] },
+    });
+    expect(html).toContain("1 tracked host<");
+    expect(html).toContain("1 host with High/Critical activity not tracked");
+    expect(html).toContain("1 tracked account<");
+    expect(html).toContain("1 account with High/Critical activity not tracked");
+  });
+
   it("renders nothing without a summary", () => {
     expect(panel.renderContainment(null)).toBe("");
   });

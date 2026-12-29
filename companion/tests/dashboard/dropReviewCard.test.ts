@@ -44,6 +44,15 @@ describe("the review card (#4334)", () => {
     expect(el.innerHTML).toContain("3 files came after this list");
   });
 
+  // Found by /qa on 2026-12-29: "Later: 1 file … Import them when you need them."
+  it.each([
+    [1, "Import it when you need it."],
+    [2, "Import them when you need them."],
+  ])("the Later list speaks of %i file(s) in the right number", async (files, text) => {
+    const { el } = await card({ review: null, later: [{ ...type("eve", "later"), files }], late: 0 });
+    expect(el.innerHTML).toContain(text);
+  });
+
   it("sends every type as the card shows it", async () => {
     const { p, click } = await card();
     await click({ dr: "choice", type: "pcap", choice: "import" });

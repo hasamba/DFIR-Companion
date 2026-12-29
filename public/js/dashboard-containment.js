@@ -49,13 +49,13 @@
     const parts = order
       .filter((s) => Number(per[s] || 0) > 0)
       .map((s) => `${num(per[s])} of ${num(tracked)} ${esc(STATE_LABEL[s].toLowerCase())}`);
-    const noun = kind === "host" ? "hosts" : "accounts";
+    const noun = (n) => `${kind === "host" ? "host" : "account"}${Number(n) === 1 ? "" : "s"}`;
     const untracked = c.untracked ? Number(kind === "host" ? c.untracked.hosts : c.untracked.accounts) : 0;
     const gap = untracked
-      ? ` <span class="ct-untracked">${num(untracked)} ${noun} with High/Critical activity not tracked</span>`
+      ? ` <span class="ct-untracked">${num(untracked)} ${noun(untracked)} with High/Critical activity not tracked</span>`
       : "";
     return (
-      `<li><strong>${num(tracked)} tracked ${noun}</strong>` +
+      `<li><strong>${num(tracked)} tracked ${noun(tracked)}</strong>` +
       (parts.length ? ` — ${parts.join(", ")}` : "") +
       gap +
       `</li>`

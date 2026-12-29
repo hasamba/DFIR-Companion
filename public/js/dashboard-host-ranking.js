@@ -128,7 +128,7 @@
             ? `<span class="hr-tech">${esc(r.techniques)} tech</span>`
             : "",
           r.connectiveIocs
-            ? `<span class="hr-conn">⊕${esc(r.connectiveIocs)} IOC</span>`
+            ? `<span class="hr-conn">⊕${esc(r.connectiveIocs)} IOC${r.connectiveIocs === 1 ? "" : "s"}</span>`
             : "",
         ]
           .filter(Boolean)

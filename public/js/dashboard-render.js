@@ -556,7 +556,7 @@
       (typeof qaAuditMark === "function" ? qaAuditMark() : null) || "⚑";
     const _logRows = state.timeline.map((t) => ({
       ts: t.timestamp,
-      html: esc(t.description),
+      html: esc(countText(t.description)),
     }));
     eachCommentList((list) =>
       list.forEach((c) => {
