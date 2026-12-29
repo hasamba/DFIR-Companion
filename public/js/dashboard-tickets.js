@@ -539,7 +539,7 @@
             `IRIS case #${res.caseId} ${verb}: assets +${res.assets.added} (${res.assets.existing} existing), ` +
             `IOCs +${res.iocs.added} (${res.iocs.existing} existing), timeline +${res.timeline.added}, ` +
             `tasks +${res.tasks.added}, notes ${res.notes}` +
-            (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}` : "");
+            (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}: ${res.warnings.slice(0, 2).join("; ")}` : "");
           if (res.caseUrl) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.caseUrl)}" target="_blank" rel="noopener">Open in IRIS</a>`;
           if (res.warnings && res.warnings.length) console.warn("iris push warnings:", res.warnings);
           closeIrisPushModal();

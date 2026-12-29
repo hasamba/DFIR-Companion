@@ -677,7 +677,7 @@ import { RESPONSE_SIZE_LIMITS, ResponseTooLargeError } from "../../src/providers
 
 function fakeFetch(payload: unknown, urls: string[]): typeof fetch {
   return (async (url: string) => {
-    urls.push(String(url));
+    if (!/\/versions$/.test(String(url))) urls.push(String(url)); // the version question comes first
     return new Response(JSON.stringify({ status: "success", data: payload }), {
       status: 200,
       headers: { "content-type": "application/json" },

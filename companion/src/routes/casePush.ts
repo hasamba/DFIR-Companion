@@ -120,7 +120,8 @@ export function registerCasePushRoutes(app: Express, ctx: RouteContext): void {
         // First push under the new naming scheme — check whether this case was already pushed
         // under the OLD bare-case-id scheme (pre-dates the case-name override feature) so we
         // don't fork a duplicate IRIS case; only fall back to the computed default if not.
-        const legacy = await irisClient.findCaseByName(caseId).catch(() => null);
+        // A failed lookup is not "no such case": it ends the push, or this would fork one.
+        const legacy = await irisClient.findCaseByName(caseId);
         targetCaseName = legacy ? caseId : defaultIrisCaseName(caseId, caseMeta?.name);
       }
       logLine(`[iris] ${caseId} push START -> "${targetCaseName}"`);

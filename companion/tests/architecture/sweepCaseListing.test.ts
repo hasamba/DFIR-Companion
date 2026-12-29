@@ -37,7 +37,12 @@ const KEEPS_SWEEPS = new Set([
   "integrations/velociraptor/aiAgentRuns.ts", // the panel's own sweep list and retention
   "reports/aiAgentCaseRuns.ts", // #2721 sweeps filed into a case, for that case's report
 ]);
-const REMOTE = new Set(["integrations/iris/irisImportFetch.ts", "routes/reportsExport.ts"]); // IRIS's cases, not ours
+// IRIS's cases, not ours
+const REMOTE = new Set([
+  "integrations/iris/irisClient.ts",
+  "integrations/iris/irisImportFetch.ts",
+  "routes/reportsExport.ts",
+]);
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
