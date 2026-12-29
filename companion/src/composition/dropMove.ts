@@ -2,12 +2,13 @@
  * Move one handled file out of the watched area of drop/ (#416, #2281), lifted out of dropFolder.ts by #4334.
  * The caller holds the case-write admission (#1855).
  */
-import { dirname, extname, join } from "node:path";
-import { mkdir, rename, rm, stat, type FileHandle } from "node:fs/promises";
+import { dirname, extname, join, relative } from "node:path";
+import { lstat, mkdir, realpath, rename, rm, stat, type FileHandle } from "node:fs/promises";
 import { FileTooLargeError } from "../storage/boundedRead.js";
 import { copyHandleBounded } from "../storage/handleCopy.js";
 import { isSafeDropRelpath } from "../storage/dropRelpath.js";
-import { LinkGuardError, openNoFollow } from "../storage/noFollowRead.js";
+import { LinkGuardError, openNoFollow, withReadRoot } from "../storage/noFollowRead.js";
+import { leavesBase } from "../storage/pathContainment.js";
 
 // Find a non-colliding destination (a re-dropped same-name file shouldn't clobber an earlier one).
 async function uniqueDest(path: string): Promise<string> {
@@ -25,11 +26,32 @@ async function uniqueDest(path: string): Promise<string> {
   return candidate;
 }
 
-export async function moveDropFileAdmitted(
-  dropDir: string,
-  relpath: string,
-  destFolder: string,
-): Promise<void> {
+/** A move refused for where it would take the file, or what it would take: a security refusal. */
+export class DropMoveRefusedError extends Error {}
+
+/**
+ * Refuses a destination folder that a link places outside drop/ (#4357). Judged on its nearest existing
+ * part, so it can run before the mkdir; lstat finds a link that leads nowhere, and realpath refuses it.
+ */
+async function refuseOutsideDrop(dropDir: string, folder: string): Promise<void> {
+  const exists = (path: string): Promise<boolean> =>
+    lstat(path).then(
+      () => true,
+      () => false,
+    );
+  let nearest = folder;
+  while (!(await exists(nearest)) && dirname(nearest) !== nearest) nearest = dirname(nearest);
+  const real = await realpath(nearest).catch(() => null);
+  if (real === null || leavesBase(relative(await realpath(dropDir), real))) {
+    throw new DropMoveRefusedError("refused to move outside the drop folder (security)");
+  }
+}
+
+export function moveDropFileAdmitted(dropDir: string, relpath: string, destFolder: string): Promise<void> {
+  return withReadRoot(dropDir, () => moveWithinRoot(dropDir, relpath, destFolder));
+}
+
+async function moveWithinRoot(dropDir: string, relpath: string, destFolder: string): Promise<void> {
   // FIRST, before the mkdir below: this is the one function that renames a file, and its relpath
   // is not only the walk's — run-pending feeds it from state/drop-status.json, which an imported
   // archive restores verbatim (#919). The schema drops an escaping entry at load; this is the
@@ -40,7 +62,9 @@ export async function moveDropFileAdmitted(
   }
   const src = join(dropDir, relpath);
   const dest = await uniqueDest(join(dropDir, destFolder, relpath));
+  await refuseOutsideDrop(dropDir, dirname(dest)); // before the mkdir: no folder is made outside
   await mkdir(dirname(dest), { recursive: true });
+  await refuseOutsideDrop(dropDir, dirname(dest));
   try {
     // rename() operates on the directory entry itself, so it cannot follow a planted symlink to
     // somewhere else — but it must still refuse to FILE a link away as if it were evidence, and
@@ -63,7 +87,7 @@ export async function moveDropFileAdmitted(
     }
   } catch (e) {
     if (e instanceof LinkGuardError) {
-      throw new Error(`${e.kind} detected in drop folder — refused to move (security)`);
+      throw new DropMoveRefusedError(`${e.kind} detected in drop folder — refused to move (security)`);
     }
     throw e;
   }

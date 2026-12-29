@@ -1,5 +1,6 @@
 import { realpath } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
+import { leavesBase } from "./pathContainment.js";
 
 // A path relative to a case's drop/ folder, as the drop-folder machinery passes it around.
 //
@@ -45,7 +46,7 @@ export async function resolveInsideDropDir(dropDir: string, relpath: string): Pr
   const target = join(dropDir, relpath);
   const [realDrop, realParent] = await Promise.all([realpath(dropDir), realpath(dirname(target))]);
   const rel = relative(realDrop, realParent);
-  if (rel.startsWith("..") || isAbsolute(rel)) {
+  if (leavesBase(rel)) {
     throw new Error(`refused to read a path outside the drop folder (security): ${relpath}`);
   }
   return join(realParent, basename(target));

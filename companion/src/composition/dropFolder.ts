@@ -29,7 +29,7 @@ import { basename, extname, join, relative } from "node:path";
 import { readdir, stat, lstat, mkdir, writeFile } from "node:fs/promises";
 import { exportStagingRoot as stagingRoot } from "../storage/exportStaging.js"; // decrypted collections (#3336)
 import type { CaseStore } from "../storage/caseStore.js";
-import { readHeadNoFollow, LinkGuardError } from "../storage/noFollowRead.js";
+import { readHeadNoFollow, LinkGuardError, withReadRoot } from "../storage/noFollowRead.js";
 import type { AppOptions } from "./appOptions.js";
 import type { AiControl } from "../analysis/aiControl.js";
 import type { CaptureMetadata } from "../types.js";
@@ -534,7 +534,11 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
     }
   }
 
-  async function scanCaseDrops(caseId: string): Promise<void> {
+  // Every read of the sweep is held to the case's drop/ folder (#4357).
+  const scanCaseDrops = async (caseId: string): Promise<void> =>
+    withReadRoot(dropDirOf(store, caseId), () => sweepCaseDrops(caseId));
+
+  async function sweepCaseDrops(caseId: string): Promise<void> {
     if (scanning.has(caseId)) return; // a previous sweep of this case is still running
     // #1920: the sweep holds the case against an archive while it reads and imports; while an archive
     // holds the case, the files stay in drop/ and the next poll sweeps them.

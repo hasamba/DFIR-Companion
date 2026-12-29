@@ -40,14 +40,20 @@ async function procPath(handle: FileHandle): Promise<string | null> {
   return readlink(`/proc/self/fd/${handle.fd}`).catch(() => null);
 }
 
-/** The path of the open handle's inode, or null when it cannot be pinned (the caller refuses). */
+/**
+ * The path of the open handle's inode, or null when it cannot be pinned (the caller refuses). `target` is
+ * the realpath that was opened; a function is asked only when the handle's own path is unavailable.
+ */
 export async function openedPath(
   handle: FileHandle,
-  target: string,
+  target: string | (() => Promise<string | null>),
   st: BigIntStats,
 ): Promise<string | null> {
   const viaProc = await procPath(handle);
-  if (viaProc === null) return confirmedPath(target, st);
+  if (viaProc === null) {
+    const opened = typeof target === "string" ? target : await target();
+    return opened === null ? null : confirmedPath(opened, st);
+  }
   if (!isAbsolute(viaProc)) return null;
   if (!viaProc.endsWith(DELETED_SUFFIX)) return viaProc;
   return (await namesInode(viaProc, st)) ? viaProc : null;
