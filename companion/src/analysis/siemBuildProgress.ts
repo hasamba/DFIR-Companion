@@ -30,6 +30,7 @@ import { createUploadProbeHold, isUploadProbe } from "./uploadProbeBurst.js";
 import { createScriptPartsLedger, type HeldPart } from "./scriptSettingParts.js";
 import { createSiemDebugTally, type SiemDebugTally } from "./siemImportDebug.js";
 import { createClockDisputeTally } from "./siemFieldPick.js";
+import { hostSummary } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
 
@@ -182,7 +183,6 @@ export class WindowsEventBuilder {
     const { events, groups } = this.aggregator.finish();
     const all = withUploadsPassed(withBursts(events, this.burst, this.opts), this.uploads, this.opts);
     const represented = events.reduce((count, event) => count + (event.count ?? 1), 0);
-    const hostname = [...this.hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
     const dropped = Math.max(0, this.total - represented);
     this.tally.flush({ total: this.total, kept: events.length, groups, dropped });
     const clockDisputed = this.clock.summary();
@@ -194,7 +194,7 @@ export class WindowsEventBuilder {
       dropped,
       groups,
       format: this.format,
-      hostname,
+      ...hostSummary(this.hostTally),
       ...(clockDisputed ? { clockDisputed } : {}),
       ...(this.undatedTimes ? { undatedTimes: this.undatedTimes } : {}),
     };

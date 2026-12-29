@@ -50,6 +50,7 @@ import { loggedSecretSignal } from "./loggedSecrets.js";
 import { sprayPatternRows, SPRAY_PATTERNS_MAX, type SprayCandidate } from "./passwordSprayFanout.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { createCodeTally, createFieldTally, recordAggregation } from "./parseDebugTally.js";
+import { hostSummary } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
 
@@ -562,7 +563,6 @@ export function parseEcarJson(text: string, opts: EcarImportOptions = {}): EcarP
   recordAggregation(opts.debug, mapped.length, groups, events.length);
 
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
-  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
 
   return {
     events: finalEvents,
@@ -574,7 +574,7 @@ export function parseEcarJson(text: string, opts: EcarImportOptions = {}): EcarP
     dropped: Math.max(0, records.length - represented),
     groups,
     format,
-    hostname,
+    ...hostSummary(hostTally),
     sprayCandidates,
   };
 }

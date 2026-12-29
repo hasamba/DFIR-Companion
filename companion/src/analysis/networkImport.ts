@@ -79,6 +79,7 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
+import { hostSummary } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
 
@@ -198,6 +199,7 @@ export interface NetworkParseResult extends UngradedCounts {
   alerts: number; // detection records (Suricata alert + Zeek notice) seen
   format: string; // "suricata" | "zeek" | "mixed" | "empty"
   hostname: string;
+  hosts?: string[]; // every host name read, when more than one (#4374)
 }
 
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
@@ -667,7 +669,6 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
   const finalEvents = stampSourceArtifactHash(events, text);
 
   const represented = finalEvents.reduce((n, e) => n + (e.count ?? 1), 0);
-  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   const format = sawSuricata && sawZeek ? "mixed" : sawSuricata ? "suricata" : sawZeek ? "zeek" : "empty";
 
   return {
@@ -679,7 +680,7 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
     groups,
     alerts,
     format,
-    hostname,
+    ...hostSummary(hostTally),
     ...ungradedCounts({
       flowsUngraded: flows.ungraded,
       tlsRecordsUngraded: tlsObs.raiser?.ungraded,

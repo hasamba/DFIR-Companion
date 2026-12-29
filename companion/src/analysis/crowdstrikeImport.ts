@@ -36,6 +36,7 @@ import {
   crowdstrikePayload,
   crowdstrikeRecordId,
 } from "./providerRecordIdentity.js";
+import { hostSummary } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
 
@@ -211,7 +212,7 @@ function finishCrowdstrike(
     dropped: Math.max(0, read.records.length - duplicates - represented),
     groups,
     format: read.format,
-    hostname: [...s.hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
+    ...hostSummary(s.hostTally),
   };
 }
 

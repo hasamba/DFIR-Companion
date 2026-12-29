@@ -37,6 +37,7 @@ import {
   type BulkRunTotals,
 } from "./bulkRunFinish.js";
 import type { SectionMemoryCheck } from "../importMemoryGuard.js";
+import { hostNote, hostSummary } from "../importHosts.js";
 
 /**
  * The bounded Velociraptor import (#1439): rows in, one batch at a time; events out, one batch at a
@@ -218,6 +219,7 @@ export interface BulkImportResult {
   batches: number;
   dropped: number; // rows not represented (below floor / over the forensic cap)
   hostname: string;
+  hosts?: string[]; // every host name read, when more than one (#4374)
   format: string;
   iocs: SiemIoc[];
   eventIdByAggKey: Map<string, string>; // only keys an IOC references — bounded by the IOC sink
@@ -668,7 +670,7 @@ function bulkResult(
     superAppended: totals.superAppended,
     batches: totals.batches,
     dropped: totals.dropped,
-    hostname: [...vrCtx.hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
+    ...hostSummary(vrCtx.hostTally),
     hostRenames: mergeHostRenameRecords(vrCtx.aliases.records(), vrCtx.renames.records()),
     collectorHostnames: vrCtx.renames.collectorHostnames(),
     format,
@@ -730,7 +732,7 @@ export async function importVelociraptorBulk(
             `${result.superAppended} in the super-timeline` +
             (result.detections > 0 ? `, ${result.detections} detection(s)` : "") +
             (result.dropped > 0 ? `, ${result.dropped} graded row(s) omitted at the event cap` : "") +
-            (result.hostname ? ` (host ${result.hostname})` : ""),
+            hostNote(result),
           summary: "",
         });
         abortIfCancelled(opts.signal);

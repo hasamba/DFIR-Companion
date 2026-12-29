@@ -47,6 +47,7 @@ import { commitAndSettle } from "./siemLedgerIngest.js";
 import { settleCloudRecords } from "./cloudRecordIngest.js";
 import { recordFloorCounts } from "../rowDecisionDebug.js";
 import { undatedTimeNote } from "../undatedTime.js";
+import { hostNote } from "../importHosts.js";
 
 /**
  * Endpoint and host-triage collections: agent output, triage bundles and EDR exports.
@@ -95,7 +96,7 @@ export async function importThor(
     timelineNote:
       `THOR import: ${parsed.events.length} finding(s) kept, ${parsed.dropped} info/lifecycle row(s) dropped` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      hostNote(parsed),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);
@@ -174,7 +175,7 @@ export async function importChainsaw(
       (parsed.groups > parsed.kept && parsed.dropped > 0
         ? `, ${parsed.dropped} record(s) omitted at the event cap`
         : "") +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      hostNote(parsed) +
       clauses +
       undatedTimeNote(parsedRaw.undatedTimes),
     summary: "",
@@ -279,7 +280,7 @@ export async function importVelociraptor(
       (parsed.groups > parsed.kept && parsed.dropped > 0
         ? `, ${parsed.dropped} row(s) omitted at the event cap`
         : "") +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      hostNote(parsed),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);
@@ -502,7 +503,7 @@ export async function importCybertriage(
       (parsed.notable > 0 ? `, ${parsed.notable} scored item(s)` : "") +
       overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      hostNote(parsed),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);
