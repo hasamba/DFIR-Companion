@@ -156,7 +156,7 @@
     // the host's own provisioning rows aside before it grades anything.
     // DFIR_JEV_GRADING: say when the experimental style graded the rows, so a grade is never read
     // without knowing which method produced it. An older server sends no shape — nothing is said.
-    let line = `Graded ${num(graded)} archive row(s)${result.shape === "decomposed" ? " with narrow questions (experimental)" : ""}.`;
+    let line = `Graded ${num(graded)} archive row${graded === 1 ? "" : "s"}${result.shape === "decomposed" ? " with narrow questions (experimental)" : ""}.`;
     const skipped = [];
     if (analyzed > 0)
       skipped.push(`${num(analyzed)} were skipped because the case has already analysed them — the AI can see those`);
@@ -187,8 +187,8 @@
       line += ` Another ${skipped.join(". Another ")}.`;
       line +=
         unread > 0
-          ? ` That accounts for all ${num(read)} row(s) read.`
-          : ` That accounts for all ${num(matched)} row(s) that matched.`;
+          ? ` That accounts for all ${num(read)} row${read === 1 ? "" : "s"} read.`
+          : ` That accounts for all ${num(matched)} row${matched === 1 ? "" : "s"} that matched.`;
     } else {
       line += ` That is every row that matched, out of ${num(matched)}.`;
     }
@@ -198,13 +198,13 @@
       // The cap was not in force and rows are still missing. The panel does not know why, so it
       // reports the shortfall and stops there.
       line +=
-        ` <span class="jev-truncated">${num(unread)} matching row(s) were not read, ` +
+        ` <span class="jev-truncated">${num(unread)} matching row${unread === 1 ? " was not read," : "s were not read,"} ` +
         `so this is not full coverage of the case.</span>`;
     }
     if (result.capped === true && unread > 0) {
       line +=
         ` <span class="jev-truncated">The ${num(result.cap || 0)}-row cap stopped the read — ` +
-        `${num(unread)} matching row(s) were never read, so this is not full coverage of the case.</span>`;
+        `${num(unread)} matching row${unread === 1 ? " was never read," : "s were never read,"} so this is not full coverage of the case.</span>`;
     }
     if (graded === 0 && analyzed + buildWindow + collector > 0 && result.capped !== true) {
       line += " Nothing was left for this review to grade.";
@@ -221,10 +221,10 @@
     const drawn = counts.drawn;
     let second = "";
     if (hidden > 0) {
-      second += `${num(hidden)} of the ${num(total)} graded row(s) look like our own collection tooling and are hidden. `;
+      second += `${num(hidden)} of the ${num(total)} graded row${total === 1 ? "" : "s"} ${hidden === 1 ? "looks like our own collection tooling and is" : "look like our own collection tooling and are"} hidden. `;
       second += `Of the ${num(passing)} left, `;
     } else {
-      second += `Of the ${num(total)} graded row(s), `;
+      second += `Of the ${num(total)} graded row${total === 1 ? "" : "s"}, `;
     }
     if (byFilters > 0) second += `${num(byFilters)} are below the grade or confidence filter. Of the ${num(kept)} left, `;
     second +=
@@ -246,7 +246,7 @@
     } else {
       const est = costRangeText(plan);
       body =
-        `This reads all ${num(plan.matched)} matching super-timeline row(s), ` +
+        `This reads all ${num(plan.matched)} matching super-timeline row${plan.matched === 1 ? "" : "s"}, ` +
         `${num(plan.unread)} of which the last run never reached. ` +
         (est
           ? `Estimated cost ${est}, worked out from the last run's own cost per graded row — an estimate, not a quote.`

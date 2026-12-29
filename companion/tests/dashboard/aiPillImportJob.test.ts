@@ -45,7 +45,10 @@ function pillHarness(state: Record<string, unknown>) {
     loadPresidioPending: () => {},
     ws: null,
   };
-  return { pill, api: loadDashboardModule<AiStatusApi>("dashboard-ai-status.js", [], globals) };
+  return {
+    pill,
+    api: loadDashboardModule<AiStatusApi>("dashboard-ai-status.js", ["dashboard-text.js"], globals),
+  };
 }
 
 describe("the derived pill and a running import job (#1525)", () => {
@@ -60,7 +63,7 @@ describe("the derived pill and a running import job (#1525)", () => {
     });
     await api.refreshAiState("INC-1");
     expect(pill.className).toBe("ai-analyzing"); // still work in flight — still amber
-    expect(pill.textContent).toBe(label);
+    expect(pill.textContent).toBe("velociraptor: hunt H.X (328 rows, 0 uploads)");
     expect(pill.textContent).not.toMatch(/^AI:/);
     expect(pill.title).toContain("not AI");
   });
@@ -115,7 +118,12 @@ function jobsHarness() {
       return Promise.resolve();
     },
   };
-  const preload = ["dashboard-escape.js", "dashboard-values.js", "dashboard-fragments.js"];
+  const preload = [
+    "dashboard-escape.js",
+    "dashboard-text.js",
+    "dashboard-values.js",
+    "dashboard-fragments.js",
+  ];
   return { refreshed, api: loadDashboardModule<JobsApi>("dashboard-jobs.js", preload, globals) };
 }
 

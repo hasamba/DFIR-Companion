@@ -39,7 +39,7 @@
         <td data-safe-style="padding:4px 8px;white-space:nowrap;color:var(--text-muted)" title="${escAttr(e.timestamp)}">${activityTimeAgo(e.timestamp)}</td>
         <td data-safe-style="padding:4px 8px;white-space:nowrap">${esc(ACTIVITY_CATEGORY_LABELS[e.category] || e.category)}</td>
         <td data-safe-style="padding:4px 8px;white-space:nowrap;color:var(--text-muted)">${esc(e.actor)}</td>
-        <td data-safe-style="padding:4px 8px">${esc(e.detail)}</td>
+        <td data-safe-style="padding:4px 8px">${esc(countText(e.detail))}</td>
         <td data-safe-style="padding:4px 8px;white-space:nowrap">${e.outcome === "error" ? "<span data-safe-style='color:#e5484d'>error</span>" : ""}</td>
       </tr>`,
         )

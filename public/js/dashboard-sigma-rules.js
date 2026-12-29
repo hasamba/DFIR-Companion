@@ -313,9 +313,9 @@ function sigmaMeasureLines(r) {
   const n = (k) => Number(c[k]) || 0;
   const skipped = files.filter((f) => f.status === "skipped").length;
   const lines = [
-    `On this case, release ${r.release} would raise ${n("raised")} row(s), lower ${n("lowered")} and leave ${n("unchanged")} unchanged; ${n("entersForensic")} would join the forensic timeline and ${n("leavesForensic")} would leave it (scanned ${files.length - skipped} of ${files.length} Sigma-graded import(s)).`,
+    `On this case, release ${r.release} would raise ${n("raised")} row${n("raised") === 1 ? "" : "s"}, lower ${n("lowered")} and leave ${n("unchanged")} unchanged; ${n("entersForensic")} would join the forensic timeline and ${n("leavesForensic")} would leave it (scanned ${files.length - skipped} of ${files.length} Sigma-graded import${files.length === 1 ? "" : "s"}).`,
   ];
-  if (skipped) lines.push(`${skipped} import(s) were not scanned — the stored file is missing, changed, too large to re-read or unreadable — so their rows are not counted.`);
+  if (skipped) lines.push(`${skipped} import${skipped === 1 ? " was not scanned" : "s were not scanned"} — the stored file is missing, changed, too large to re-read or unreadable — so ${skipped === 1 ? "its" : "their"} rows are not counted.`);
   if (n("lowered")) lines.push("A lowered row loses only the Sigma grade: it never drops below the importer's own grade, and a row the analyst promoted stays in the forensic timeline.");
   return lines;
 }
@@ -339,7 +339,7 @@ function sigmaMainSentence(main) {
   if (main.error) return ` Could not check SigmaHQ's main branch: ${main.error}`;
   if (main.stale) return " The installed rules changed since SigmaHQ's main branch was checked — check again.";
   if (!main.gradedChanges) return " No newer changes on SigmaHQ's main branch touch the rules this companion grades.";
-  return ` SigmaHQ's main branch has ${main.gradedChanges} newer change(s) to the rules this companion grades (newest ${main.date}). They are unreleased; "Install SigmaHQ main-branch rules…" reviews them.`;
+  return ` SigmaHQ's main branch has ${main.gradedChanges} newer change${main.gradedChanges === 1 ? "" : "s"} to the rules this companion grades (newest ${main.date}). They are unreleased; "Install SigmaHQ main-branch rules…" reviews them.`;
 }
 
 // #2518: never just "up to date" — name the release, its date, and any unreleased changes. PURE.
@@ -475,8 +475,8 @@ function suzakuRenderPreview(p) {
   const d = p.diff || {};
   const m = p.measure || {};
   box.appendChild(sigmaEl("div", `Version: ${p.release.release} (commit ${String(p.release.commit).slice(0, 12)})`));
-  box.appendChild(sigmaEl("div", `${(d.added || []).length} rule(s) added, ${(d.changed || []).length} changed, ${(d.removed || []).length} removed.`));
-  box.appendChild(sigmaEl("div", `${m.loads || 0} rule(s) would load with the current settings; ${m.raises || 0} of them can raise severity at the current Suzaku minimum level.`));
+  box.appendChild(sigmaEl("div", `${(d.added || []).length} rule${((d.added || []).length) === 1 ? "" : "s"} added, ${(d.changed || []).length} changed, ${(d.removed || []).length} removed.`));
+  box.appendChild(sigmaEl("div", `${m.loads || 0} rule${(m.loads || 0) === 1 ? "" : "s"} would load with the current settings; ${m.raises || 0} of them can raise severity at the current Suzaku minimum level.`));
   if (!p.usable) {
     box.appendChild(sigmaEl("div", "None of these rules would load with the current settings, so this version cannot be installed."));
     return;
@@ -599,7 +599,7 @@ const SIGMA_REGRADE_STATUS = {
 };
 
 function sigmaRegradeCountsText(c) {
-  const parts = [`${Number(c.rows) || 0} row(s) graded by Sigma: ${Number(c.raised) || 0} raised, ${Number(c.lowered) || 0} lowered, ${Number(c.unchanged) || 0} unchanged`];
+  const parts = [`${Number(c.rows) || 0} row${(Number(c.rows) || 0) === 1 ? "" : "s"} graded by Sigma: ${Number(c.raised) || 0} raised, ${Number(c.lowered) || 0} lowered, ${Number(c.unchanged) || 0} unchanged`];
   if (c.tokenOnly) parts.push(`${c.tokenOnly} only re-stamped with the current release`);
   parts.push(`${Number(c.entersForensic) || 0} join the forensic timeline, ${Number(c.leavesForensic) || 0} leave it`);
   return `${parts.join("; ")}.`;
@@ -623,7 +623,7 @@ function sigmaRenderRegrade(r, caseId, applied) {
       : `A re-grade with ${rules} would change:`;
   box.appendChild(sigmaEl("div", head));
   box.appendChild(sigmaEl("div", sigmaRegradeCountsText(c)));
-  if (applied && r.demoted) box.appendChild(sigmaEl("div", `${r.demoted} row(s) left the forensic timeline; they stay in the super-timeline.`));
+  if (applied && r.demoted) box.appendChild(sigmaEl("div", `${r.demoted} row${r.demoted === 1 ? "" : "s"} left the forensic timeline; they stay in the super-timeline.`));
   for (const f of r.files || []) box.appendChild(sigmaEl("div", `${f.file} (${f.importer}): ${SIGMA_REGRADE_STATUS[f.status] || f.status}`, "sfield-hint"));
   for (const n of r.notes || []) box.appendChild(sigmaEl("div", n, "sfield-hint"));
   if (applied || !((Number(c.changed) || 0) + (Number(c.tokenOnly) || 0))) return;

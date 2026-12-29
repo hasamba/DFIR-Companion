@@ -329,7 +329,7 @@
         let ok = false;
         try {
           ok = await fpPreviewConfirm(caseId, { items, reason, note, markedBy },
-            `${items.length} item(s) will be marked false positive. This also changes:`);
+            `${items.length} item${items.length === 1 ? "" : "s"} will be marked false positive. This also changes:`);
         } catch (_err) {
           ok = false;
         }

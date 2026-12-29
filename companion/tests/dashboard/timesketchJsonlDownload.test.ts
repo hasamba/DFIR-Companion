@@ -62,7 +62,7 @@ describe("Timesketch JSONL download", () => {
     expect(h.fetched).toEqual(["/cases/case-1/timesketch-omitted?scope=forensic"]);
     expect(h.location.href).toBe("/cases/case-1/timeline.jsonl");
     expect(h.status.textContent).toBe(
-      "Timesketch JSONL downloading — 2 undated row(s) left out (Timesketch requires a time; they stay in the Companion)",
+      "Timesketch JSONL downloading — 2 undated rows left out (Timesketch requires a time; they stay in the Companion)",
     );
   });
 

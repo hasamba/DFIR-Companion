@@ -358,7 +358,7 @@
   function heldNote(rec) {
     const deltas = rec && Array.isArray(rec.deltas) ? rec.deltas : [];
     const n = deltas.filter((d) => d.status === "pending" && heldForAnalyst(d)).length;
-    return n ? ` ${n} dismissal(s) marked ⚠ stay pending for you to decide one by one.` : "";
+    return n ? ` ${n} dismissal${n === 1 ? " marked ⚠ stays pending" : "s marked ⚠ stay pending"} for you to decide one by one.` : "";
   }
   function applySecondOpinionDelta(caseId, deltaId, accept) {
     postSecondOpinionDecision(caseId, "apply", { deltaId, accept }, "Second-opinion apply");
@@ -476,7 +476,7 @@
     }
     if (r.status === 409 && body && body.error === "presidio_approval_required") {
       if (typeof setPresidioPending === "function") setPresidioPending(body.findings, caseId, ppg);
-      refereeStatus("referee held — Presidio found new value(s) to review (see Anonymization)");
+      refereeStatus("referee held — Presidio found new values to review (see Anonymization)");
       return;
     }
     // #2832: defensive — the route hands an analyst-decision gate to sendPipelineError
@@ -577,7 +577,7 @@
             if (typeof setPresidioPending === "function")
               setPresidioPending(body.findings, caseId, ppg);
             document.getElementById("status").textContent =
-              "second opinion held — Presidio found new value(s) to review (see Anonymization)";
+              "second opinion held — Presidio found new values to review (see Anonymization)";
             return null;
           }
           // #2828: the duplicate-host gate is a hold too — say what to do, never the raw code.
@@ -689,7 +689,7 @@
           const c = refereeCalls(lastSecondOpinionRec?.deltas || []);
           if (
             confirm(
-              `Follow the referee on ${c.accept + c.keep} pending delta(s)? ${c.accept} will be accepted (model B's call is applied to the case findings, severities and ATT&CK techniques) and ${c.keep} rejected. Deltas with no referee call stay pending.` +
+              `Follow the referee on ${c.accept + c.keep} pending delta${c.accept + c.keep === 1 ? "" : "s"}? ${c.accept} will be accepted (model B's call is applied to the case findings, severities and ATT&CK techniques) and ${c.keep} rejected. Deltas with no referee call stay pending.` +
                 heldNote(lastSecondOpinionRec),
             )
           )

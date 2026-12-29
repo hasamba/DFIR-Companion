@@ -161,7 +161,7 @@
         im.recentFailures
           .map(
             (f) =>
-              `<div data-safe-style="border-left:2px solid #5a2a2a;padding:2px 0 2px 8px;margin:3px 0;font-family:var(--font-code);font-size:11.5px">
+              `<div data-safe-style="padding:2px 0;margin:3px 0;font-family:var(--font-code);font-size:11.5px">
           <span data-safe-style="color:#7e8aa0">${esc((f.at || "").replace("T", " ").slice(0, 19))}</span>
           <span data-safe-style="color:#ff9f9f">${esc(f.kind)}</span> ${esc(f.caseId)}/${esc(f.filename)}<br>
           <span data-safe-style="color:#ffb0b0">${esc(f.error)}</span></div>`,

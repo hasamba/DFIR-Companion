@@ -52,7 +52,7 @@ function renderVqlRows(j, label) {
   const head = cols.map((col) => `<th>${esc(col)}</th>`).join("");
   const trs = rows.slice(0, 200).map((r) => `<tr>${cols.map((col) => `<td>${cell(r && r[col])}</td>`).join("")}</tr>`).join("");
   return `<div class="vql-result-wrap" tabindex="0" role="region" aria-label="${escAttr(label || "Query results")}"><table class="vql-result"><thead><tr>${head}</tr></thead><tbody>${trs}</tbody></table></div>`
-    + `<div data-safe-style="color:var(--text-muted);font-size:11px;margin-top:4px">${esc(j.total)} row(s)${j.truncated ? " (capped)" : ""}${cols.length === 12 ? " · first 12 columns" : ""}</div>`;
+    + `<div data-safe-style="color:var(--text-muted);font-size:11px;margin-top:4px">${esc(j.total)} row${j.total === 1 ? "" : "s"}${j.truncated ? " (capped)" : ""}${cols.length === 12 ? " · first 12 columns" : ""}</div>`;
 }
 
 function jobRowHtml(view) {

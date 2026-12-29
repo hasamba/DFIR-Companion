@@ -135,8 +135,8 @@
       : "";
     b.setAttribute(
       "data-tip",
-      `Stop trying to analyze the ${hold.count} screenshot(s) the AI could not analyze. They stay ` +
-        "saved as evidence, but the AI never reads them. The case activity log records this " +
+      `Stop trying to analyze the ${hold.count} screenshot${hold.count === 1 ? " the AI could not analyze. It stays" : "s the AI could not analyze. They stay"} ` +
+        "saved as evidence, but the AI never reads " + (hold.count === 1 ? "it" : "them") + ". The case activity log records this " +
         "choice." +
         why,
     );
@@ -183,7 +183,7 @@
       aiStateSeq++; // an ai-state read still in flight predates the skip
       hideHeldSkip();
       status.textContent =
-        `skipped AI analysis of ${body.skipped} screenshot(s) — kept as evidence` +
+        `skipped AI analysis of ${body.skipped} screenshot${body.skipped === 1 ? "" : "s"} — kept as evidence` +
         (body.remaining ? `; ${body.remaining} still queued behind a newer screenshot` : "") +
         (body.warning ? `. The activity log entry could not be written: ${body.warning}` : "");
       refreshAiState(caseId, { now: true });
@@ -334,7 +334,8 @@
   // Deterministic ingest on the pill: amber (it is work in flight) but no "AI:" prefix, and the
   // hover says so. Shared by the pushed path above and the derived path below so the two cannot
   // disagree about what an import is.
-  function paintIngest(label) {
+  function paintIngest(raw) {
+    const label = countText(raw);
     const el = document.getElementById("aiStatus");
     el.className = "ai-analyzing";
     el.textContent = label; // no "AI:" prefix — this is deterministic ingest

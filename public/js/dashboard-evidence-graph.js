@@ -545,7 +545,7 @@
           return (
             `<div class="ev-path-row" data-safe-style="margin-bottom:4px${dismissed ? ";opacity:.55" : ""}">` +
             `<span class="ev-leg-line ${confClass(rep.confidence)}"></span>` +
-            `<b${dismissed ? " data-safe-style='text-decoration:line-through'" : ""}>${routeOf(rep)}</b>${viaOf(paths)} <span class="ev-sub">${esc(rep.confidence)} confidence, ${rep.hops.length} hop(s)` +
+            `<b${dismissed ? " data-safe-style='text-decoration:line-through'" : ""}>${routeOf(rep)}</b>${viaOf(paths)} <span class="ev-sub">${esc(rep.confidence)} confidence, ${rep.hops.length} hop${rep.hops.length === 1 ? "" : "s"}` +
             (first ? `, ${esc(first.startTime)} → ${esc(last.endTime)}` : "") +
             (dismissed
               ? ` — dismissed${rep.dismissalNote ? ": " + esc(rep.dismissalNote) : ""}`

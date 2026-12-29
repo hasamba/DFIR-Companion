@@ -37,7 +37,7 @@ function aaFilterHits(hits, filter) {
 // "Showing 12 of 40 findings" while a filter hides some; "40 finding(s)" when none is set.
 function aaHitCountNote(shown, total) {
   const n = (x) => Number(x).toLocaleString("en-US");
-  return shown < total ? `Showing ${n(shown)} of ${n(total)} findings` : `${n(total)} finding(s)`;
+  return shown < total ? `Showing ${n(shown)} of ${n(total)} findings` : `${n(total)} finding${n(total) === 1 ? "" : "s"}`;
 }
 
 // A long path kept readable in a narrow column: the start (drive, user folder) and the end (the file

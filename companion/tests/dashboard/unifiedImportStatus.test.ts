@@ -87,7 +87,7 @@ describe("import status line names each failed file and its reason (#1786)", () 
   ])("a %i with a server sentence shows `file: sentence`", async (code, sentence) => {
     const h = harness({ fetch: vi.fn(async () => reply(code, { error: sentence })) });
     await h.pick([csv("oversize.csv")]);
-    expect(h.status.textContent).toContain("1 file(s) failed");
+    expect(h.status.textContent).toContain("1 file failed");
     expect(h.status.textContent).toContain(`oversize.csv: ${sentence}`);
   });
 
@@ -178,7 +178,7 @@ describe("a raw-tool-only batch writes its own status line (#3408)", () => {
     expect(asked).toEqual([["memory.bin"]]);
     expect(h.status.textContent).not.toContain("empty.csv");
     // The banner either offers a tool or says none is configured, so the line only points at it.
-    expect(h.status.textContent).toMatch(/^1 raw file\(s\): see the raw-evidence banner$/);
+    expect(h.status.textContent).toMatch(/^1 raw file: see the raw-evidence banner$/);
   });
 });
 

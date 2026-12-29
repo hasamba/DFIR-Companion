@@ -39,14 +39,14 @@ async function runTagger() {
     const hits = (d.perRule || []).filter(x => x.matched > 0).sort((a, b) => b.matched - a.matched);
     const top = hits.slice(0, 6).map(x => `${x.id}: ${x.matched}`).join(", ");
     msg.style.color = "var(--text-muted)";
-    msg.textContent = `Tagged ${d.totalMatched} event(s), +${d.tagsWritten} tag(s)`
-      + (d.mutatedCount ? `, ${d.mutatedCount} severity/MITRE update(s)` : "")
+    msg.textContent = `Tagged ${d.totalMatched} event${d.totalMatched === 1 ? "" : "s"}, +${d.tagsWritten} tag${d.tagsWritten === 1 ? "" : "s"}`
+      + (d.mutatedCount ? `, ${d.mutatedCount} severity/MITRE update${d.mutatedCount === 1 ? "" : "s"}` : "")
       + ` [scope: ${d.scope}]` + (top ? " — " + top + (hits.length > 6 ? ", …" : "") : "");
     // A rule whose regex ran out of time left those events ungraded (#3903): say so.
     const slow = (d.perRule || []).filter(x => x.timedOut > 0);
     if (slow.length) {
       msg.style.color = "var(--warning-bg-strong)";
-      msg.textContent += ". " + slow.map(x => `Rule "${x.id}" stopped on ${x.timedOut} long event(s) (regex too slow) — those events were not graded by it`).join("; ");
+      msg.textContent += ". " + slow.map(x => `Rule "${x.id}" stopped on ${x.timedOut} long event${x.timedOut === 1 ? "" : "s"} (regex too slow) — ${x.timedOut === 1 ? "that event was" : "those events were"} not graded by it`).join("; ");
     }
     if (typeof loadTags === "function") loadTags(caseId);
     if (typeof loadSuperTimeline === "function") loadSuperTimeline(caseId);
@@ -109,7 +109,7 @@ async function previewTaggerRule() {
     const d = await r.json();
     if (!r.ok || d.error) { msg.style.color = "var(--badge-danger-text)"; msg.textContent = "Invalid rule: " + (d.error || r.status); return; }
     msg.style.color = d.matched > 0 ? "var(--text-muted)" : "var(--warning-bg-strong)";
-    msg.textContent = `Would match ${d.matched} event(s) in this case${d.scope ? " (scope: " + d.scope + ")" : ""}.`;
+    msg.textContent = `Would match ${d.matched} event${d.matched === 1 ? "" : "s"} in this case${d.scope ? " (scope: " + d.scope + ")" : ""}.`;
     // A 0-match preview says WHY when the server can tell: e.g. no event fills "message" (#12).
     if (!d.matched && d.hint) msg.textContent += ` ${d.hint}.`;
     // A regex that ran out of time on long events did not grade them (#3903).
@@ -152,7 +152,7 @@ async function addSuggestedTaggerRule() {
     });
     const d = await r.json();
     if (!r.ok || d.error) { msg.style.color = "var(--badge-danger-text)"; msg.textContent = "Add error: " + (d.error || r.status); return; }
-    msg.style.color = "var(--success-bg)"; msg.textContent = `Added rule "${d.id}" — ${d.ruleCount} rule(s) total.`;
+    msg.style.color = "var(--success-bg)"; msg.textContent = `Added rule "${d.id}" — ${d.ruleCount} rule${d.ruleCount === 1 ? "" : "s"} total.`;
     discardSuggestedTaggerRule();
     refreshTaggerRuleList();
   } catch (e) { msg.style.color = "var(--badge-danger-text)"; msg.textContent = "Add failed: " + e.message; }
@@ -175,7 +175,7 @@ async function refreshTaggerRuleList() {
     const d = await r.json();
     if (!r.ok || d.error) { msg.style.color = "var(--badge-danger-text)"; msg.textContent = d.error || ("error " + r.status); return; }
     msg.style.color = "var(--text-muted)";
-    msg.textContent = `${d.ruleCount} rule(s) · source: ${d.source}`;
+    msg.textContent = `${d.ruleCount} rule${d.ruleCount === 1 ? "" : "s"} · source: ${d.source}`;
     // Any rule edit can change what the built-in set has that this copy lacks (#2344).
     if (typeof loadTaggerUpdates === "function") loadTaggerUpdates();
     const readonly = d.source === "env";
@@ -231,7 +231,7 @@ async function clearTaggerTags() {
     const d = await r.json();
     if (!r.ok) { msg.style.color = "var(--badge-danger-text)"; msg.textContent = "Clear error: " + (d.error || r.status); return; }
     msg.style.color = "var(--text-muted)";
-    msg.textContent = `Removed ${d.removed} tagger tag(s).`;
+    msg.textContent = `Removed ${d.removed} tagger tag${d.removed === 1 ? "" : "s"}.`;
     if (typeof loadTags === "function") loadTags(caseId);
     if (typeof loadSuperTimeline === "function") loadSuperTimeline(caseId);
   } catch (e) { msg.style.color = "var(--badge-danger-text)"; msg.textContent = "Clear failed: " + e.message; }
@@ -256,7 +256,7 @@ async function toggleTaggerRules() {
     document.getElementById("taggerRulesText").value = d.text || "";
     taggerRulesRevision = d.revision || "";
     document.getElementById("taggerRulesSource").textContent =
-      (d.source || "default") + (d.error ? ` (current file invalid: ${d.error})` : ` — ${d.ruleCount} rule(s)`);
+      (d.source || "default") + (d.error ? ` (current file invalid: ${d.error})` : ` — ${d.ruleCount} rule${d.ruleCount === 1 ? "" : "s"}`);
   } catch (e) { msg.style.color = "var(--badge-danger-text)"; msg.textContent = "Failed to load rules: " + e.message; }
   refreshTaggerRuleList();
 }
@@ -283,8 +283,8 @@ async function saveTaggerRules() {
     if (!r.ok) { msg.style.color = "var(--badge-danger-text)"; msg.textContent = "Rejected: " + (d.error || r.status); return; }
     taggerRulesRevision = d.revision || "";
     msg.style.color = "#6bcB77";
-    msg.textContent = `Saved — ${d.ruleCount} rule(s). Run tagger to apply.`;
-    document.getElementById("taggerRulesSource").textContent = `user — ${d.ruleCount} rule(s)`;
+    msg.textContent = `Saved — ${d.ruleCount} rule${d.ruleCount === 1 ? "" : "s"}. Run tagger to apply.`;
+    document.getElementById("taggerRulesSource").textContent = `user — ${d.ruleCount} rule${d.ruleCount === 1 ? "" : "s"}`;
     if (typeof loadTaggerUpdates === "function") loadTaggerUpdates(); // #2344: the copy may differ from the built-in set now
   } catch (e) { msg.style.color = "var(--badge-danger-text)"; msg.textContent = "Save failed: " + e.message; }
 }

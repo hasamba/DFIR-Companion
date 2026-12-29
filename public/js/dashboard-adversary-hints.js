@@ -129,7 +129,7 @@
     return (
       `<div class="adv-next">` +
       `<div class="adv-next-h">⌖ Gap leads from your attribution assertions</div>` +
-      `<div class="adv-next-sub">For each attribution assertion you recorded whose label is a known ATT&CK group, the techniques that group is documented to use that this case's graded evidence has <strong>not shown</strong> — not observed ≠ did not happen. Hunt leads from your own claim, never evidence of absence, never attribution.${g.unmatchedAssertions ? ` ${esc(g.unmatchedAssertions)} assertion(s) name no known group and are not listed.` : ""}</div>` +
+      `<div class="adv-next-sub">For each attribution assertion you recorded whose label is a known ATT&CK group, the techniques that group is documented to use that this case's graded evidence has <strong>not shown</strong> — not observed ≠ did not happen. Hunt leads from your own claim, never evidence of absence, never attribution.${g.unmatchedAssertions ? ` ${esc(g.unmatchedAssertions)} assertion${g.unmatchedAssertions === 1 ? " names no known group and is not" : "s name no known group and are not"} listed.` : ""}</div>` +
       cards +
       `</div>`
     );
@@ -167,11 +167,11 @@
     if (!d.hints || !d.hints.length) {
       el.innerHTML =
         caveat +
-        `<div class="adv-empty">No group reaches the ${esc(d.minOverlap)}-technique overlap threshold across the case's ${esc(d.caseTechniqueCount)} identified technique(s).</div>` +
+        `<div class="adv-empty">No group reaches the ${esc(d.minOverlap)}-technique overlap threshold across the case's ${esc(d.caseTechniqueCount)} identified technique${d.caseTechniqueCount === 1 ? "" : "s"}.</div>` +
         gapLeadsHtml();
       return;
     }
-    const meta = `<div class="adv-meta">Top ${esc(d.hints.length)} of ${esc(d.groupCount)} groups · scored over ${esc(d.caseTechniqueCount)} case technique(s) · MITRE ATT&CK v${esc(d.attackVersion)} · <strong>bold</strong> = exact sub-technique match (stronger), dim = base-technique match</div>`;
+    const meta = `<div class="adv-meta">Top ${esc(d.hints.length)} of ${esc(d.groupCount)} groups · scored over ${esc(d.caseTechniqueCount)} case technique${d.caseTechniqueCount === 1 ? "" : "s"} · MITRE ATT&CK v${esc(d.attackVersion)} · <strong>bold</strong> = exact sub-technique match (stronger), dim = base-technique match</div>`;
     const cards = d.hints
       .map((h) => {
         const aliases =
@@ -181,7 +181,7 @@
         const ratio = `${esc(h.overlapCount)} / ${esc(h.groupTechniqueCount)}`;
         const exactSet = new Set(h.exactTechniques || []);
         const exactBadge = h.exactCount
-          ? `<span class="adv-exact" title="${escAttr(h.exactCount)} exact sub-technique match(es) — the strong signal">${esc(h.exactCount)} exact</span>`
+          ? `<span class="adv-exact" title="${escAttr(h.exactCount)} exact sub-technique match${h.exactCount === 1 ? "" : "es"} — the strong signal">${esc(h.exactCount)} exact</span>`
           : "";
         const techs = (h.overlapTechniques || [])
           .map((t) => {
@@ -321,7 +321,7 @@
         renderVeloHuntSuggest(j.suggestions || []);
         if (msg)
           msg.textContent = (j.suggestions || []).length
-            ? `${j.suggestions.length} hunt(s) for ${techId} — review below ↓`
+            ? `${j.suggestions.length} hunt${j.suggestions.length === 1 ? "" : "s"} for ${techId} — review below ↓`
             : `no hunt generated for ${techId}`;
         revealHuntPanel();
       })

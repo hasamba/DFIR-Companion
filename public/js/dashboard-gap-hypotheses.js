@@ -63,7 +63,7 @@
         }
         renderGapHypotheses(j);
         const n = (j.hypotheses || []).length;
-        if (msg) msg.textContent = n ? `${n} gap(s) analysed` : "";
+        if (msg) msg.textContent = n ? `${n} gap${n === 1 ? "" : "s"} analysed` : "";
       })
       .catch((e) => {
         if (msg) msg.textContent = "";
@@ -139,7 +139,7 @@
               ? `<span class="gh-art-rec-badge" title="The AI judged this artifact most relevant to this gap">recommended</span>`
               : "";
             const deployBtn = veloEnabled
-              ? `<button class="gh-deploy" data-idx="${idx}" title="Collect this artifact across all enrolled Velociraptor clients (scope to the host(s) above as needed)">▶ Deploy collection</button>`
+              ? `<button class="gh-deploy" data-idx="${idx}" title="Collect this artifact across all enrolled Velociraptor clients (scope to the hosts above as needed)">▶ Deploy collection</button>`
               : `<button class="gh-deploy" disabled title="Velociraptor API not configured — set the API config path in Settings → Integrations, then restart the server">▶ Deploy collection</button>`;
             return (
               `<div class="gh-art${rec ? " gh-art-rec" : ""}">` +

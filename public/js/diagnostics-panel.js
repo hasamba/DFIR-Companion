@@ -53,12 +53,12 @@ function diagAiCostBucketRow(label, bucket) {
   const tokText = diagTokText(bucket, bucket.totalOutputTokens);
   const models = Object.entries(bucket.byModel);
   const modelRows = models.length
-    ? `<details data-safe-style="margin:2px 0 4px 12px"><summary data-safe-style="cursor:pointer;color:#6aa9ff;font-size:11.5px">${models.length} model(s)</summary>` +
+    ? `<details data-safe-style="margin:2px 0 4px 12px"><summary data-safe-style="cursor:pointer;color:#6aa9ff;font-size:11.5px">${models.length} model${models.length === 1 ? "" : "s"}</summary>` +
       models.map(([key, m]) => `<div data-safe-style="font-size:11.5px;color:#9aa4b2;margin:2px 0 2px 8px;font-family:var(--font-code)">
-        ${esc(key)} — ${m.calls} call(s), ${m.hasCost ? diagFmtCost(m.costUSD) : "n/a"}, ${m.hasTokens ? (m.hasCache ? `${diagCacheText(m.promptTokens, m.cacheReadTokens)} / ${m.outputTokens.toLocaleString()} out` : `${m.inputTokens.toLocaleString()}/${m.outputTokens.toLocaleString()} tok`) : "n/a tok"}
+        ${esc(key)} — ${m.calls} call${m.calls === 1 ? "" : "s"}, ${m.hasCost ? diagFmtCost(m.costUSD) : "n/a"}, ${m.hasTokens ? (m.hasCache ? `${diagCacheText(m.promptTokens, m.cacheReadTokens)} / ${m.outputTokens.toLocaleString()} out` : `${m.inputTokens.toLocaleString()}/${m.outputTokens.toLocaleString()} tok`) : "n/a tok"}
       </div>`).join("") + `</details>`
     : "";
-  return diagRow(esc(label), `${bucket.totalCalls} call(s) · ${costText} · ${tokText}`) + modelRows;
+  return diagRow(esc(label), `${bucket.totalCalls} call${bucket.totalCalls === 1 ? "" : "s"} · ${costText} · ${tokText}`) + modelRows;
 }
 function renderAiCostCard(cost) {
   if (!cost) return "";
@@ -91,7 +91,7 @@ function renderAiCostCard(cost) {
     ? `<div data-safe-style="font-size:11px;color:#7e8aa0;margin-top:2px">partial — not every bucket's provider reports cost</div>` : "";
   const rows = named.map(([label, b]) => diagAiCostBucketRow(label, b)).join("")
     + `<div data-safe-style="border-top:1px solid var(--border-color);margin-top:6px;padding-top:6px">`
-    + diagRow("Total", `${total.totalCalls} call(s) · ${total.hasCost ? diagFmtCost(total.totalCostUSD) : "n/a"} · ${diagTokText(total, total.totalOutputTokens)}`)
+    + diagRow("Total", `${total.totalCalls} call${total.totalCalls === 1 ? "" : "s"} · ${total.hasCost ? diagFmtCost(total.totalCostUSD) : "n/a"} · ${diagTokText(total, total.totalOutputTokens)}`)
     + totalNote
     + (total.hasCache && since
       ? `<div data-safe-style="font-size:11px;color:#7e8aa0;margin-top:2px">input and cache figures count calls since ${esc(String(since).slice(0, 10))}</div>`
@@ -121,12 +121,12 @@ function renderOperationalDiagnostics(o) {
     ? diagRow(label, `${esc(item.name)} · ${Math.round(item.durationMs).toLocaleString()} ms<div data-safe-style="font-size:11px;color:#7e8aa0">${esc(item.remediation)}</div>`)
     : "";
   return diagCard("Local performance & capacity", [
-    diagRow("Retention", `${o.sampleCount.toLocaleString()} sample(s) · ${Math.round(o.retentionDays)} days maximum`),
+    diagRow("Retention", `${o.sampleCount.toLocaleString()} sample${o.sampleCount === 1 ? "" : "s"} · ${Math.round(o.retentionDays)} days maximum`),
     diagRow("Importer yield", `${o.imports.accepted.toLocaleString()} accepted · ${o.imports.rejected.toLocaleString()} rejected · ${o.imports.promoted.toLocaleString()} promoted`),
     diagRow("Query latency", `p50 ${Math.round(o.queries.p50Ms)} ms · p95 ${Math.round(o.queries.p95Ms)} ms · ${o.queries.unindexed} unindexed`),
     diagRow("Jobs", `${o.jobs.queued} queued · ${o.jobs.running} running · ${o.jobs.retries} retries · ${o.jobs.stalled} stalled`, o.jobs.stalled ? "#ffb05a" : ""),
-    diagRow("AI", `${o.ai.calls} call(s) · p95 ${Math.round(o.ai.p95Ms)} ms · ${o.ai.retries} retries · ${o.ai.rateLimits} rate limits`),
-    diagRow("Exports", `${o.exports.count} run(s) · p95 ${Math.round(o.exports.p95Ms)} ms · ${diagFmtBytes(o.exports.outputBytes)}`),
+    diagRow("AI", `${o.ai.calls} call${o.ai.calls === 1 ? "" : "s"} · p95 ${Math.round(o.ai.p95Ms)} ms · ${o.ai.retries} retries · ${o.ai.rateLimits} rate limits`),
+    diagRow("Exports", `${o.exports.count} run${o.exports.count === 1 ? "" : "s"} · p95 ${Math.round(o.exports.p95Ms)} ms · ${diagFmtBytes(o.exports.outputBytes)}`),
     diagRow("Live connection", `${o.websocket.active} active · ${o.websocket.reconnects} reconnect · ${o.websocket.dropped} dropped · ${o.websocket.rejects} rejected`),
     diagRow("Case databases", diagFmtBytes(cap.databaseBytes || 0)),
     cap.growthBytesPerDay != null ? diagRow("Projected growth", `${diagFmtBytes(cap.growthBytesPerDay)}/day${cap.projectedDaysRemaining != null ? ` · ${cap.projectedDaysRemaining.toFixed(1)} days of free disk` : ""}`) : "",
@@ -152,7 +152,7 @@ function renderPerImporterHealth(im) {
       const statusText = p.lastStatus == null ? "never run" : ok ? "ok" : "failed";
       const age = p.lastRunAt ? diagFmtAge(Date.now() - Date.parse(p.lastRunAt)) + " ago" : "—";
       const rows = p.lastStatus != null ? `${p.kept ?? 0}/${p.total ?? 0} kept, ${p.dropped ?? 0} dropped` : "—";
-      return `<div data-safe-style="border-left:2px solid ${ok ? "#2a5a3a" : p.lastStatus ? "#5a2a2a" : "#3a3f4a"};padding:2px 0 2px 8px;margin:3px 0;font-family:var(--font-code);font-size:11.5px">
+      return `<div data-safe-style="padding:2px 0;margin:3px 0;font-family:var(--font-code);font-size:11.5px">
         <span data-safe-style="color:#cbd3df">${esc(p.label)}</span> <span data-safe-style="color:#7e8aa0">(${esc(p.id)})</span>
         — <span data-safe-style="color:${statusColor}">${statusText}</span> · ${age} · ${rows}
         ${p.lastError ? `<br><span data-safe-style="color:#ffb0b0">${esc(p.lastError)}</span>` : ""}</div>`;
@@ -161,7 +161,7 @@ function renderPerImporterHealth(im) {
   if (loadErrors.length) {
     html += `<div data-safe-style="margin-top:6px;color:#9aa4b2">Spec load errors (${loadErrors.length}):</div>`;
     html += `<div data-safe-style="max-height:160px;overflow:auto;margin-top:3px">` + loadErrors.map(e =>
-      `<div data-safe-style="border-left:2px solid #5a2a2a;padding:2px 0 2px 8px;margin:3px 0;font-family:var(--font-code);font-size:11.5px">
+      `<div data-safe-style="padding:2px 0;margin:3px 0;font-family:var(--font-code);font-size:11.5px">
         <span data-safe-style="color:#ff9f9f">${esc(e.file)}</span><br>
         ${e.errors.map(x => `<span data-safe-style="color:#ffb0b0">${esc(x.path)}: ${esc(x.message)}</span>`).join("<br>")}</div>`).join("") + `</div>`;
   }

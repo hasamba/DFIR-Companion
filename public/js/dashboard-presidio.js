@@ -274,9 +274,9 @@
     el.innerHTML =
       `<div data-safe-style="margin-top:10px;padding:8px;border-radius:6px;background:var(--warning-bg);color:var(--tag-orange-text);font-size:12px">` +
       (presidioNotShown
-        ? `<b>Presidio found ${presidioPending.length} new value(s) still to decide.</b> This stop found ${presidioNotShown} more ` +
+        ? `<b>Presidio found ${presidioPending.length} new value${presidioPending.length === 1 ? "" : "s"} still to decide.</b> This stop found ${presidioNotShown} more ` +
           `than the list can hold — resolve these, then re-run the same action to check the rest. `
-        : `<b>Presidio found ${presidioPending.length} new value(s) in this case.</b> `) +
+        : `<b>Presidio found ${presidioPending.length} new value${presidioPending.length === 1 ? "" : "s"} in this case.</b> `) +
       `Decide each one: hide it from the AI from now on, or leave it visible because it isn't PII. ` +
       `The AI call was not sent — re-run it once you have resolved these.` +
       // #1799: the NER model tags tool names, timestamps and ATT&CK ids as PERSON at the same score
@@ -411,7 +411,7 @@
     const tellSkipped = () => {
       if (skipped > 0)
         setAnonMsg(
-          `${skipped} value(s) not left visible: already hidden from the AI, or decided in another window. ` +
+          `${skipped} value${skipped === 1 ? "" : "s"} not left visible: already hidden from the AI, or decided in another window. ` +
             "Hidden values stay hidden.",
         );
     };
@@ -741,8 +741,8 @@
     anonCustom = x.merged;
     renderCustomEntities();
     document.getElementById("anonMsg").textContent =
-      `Nothing was saved: another window changed the hidden-values list. It is reloaded below with ${x.kept} unsaved change(s) of yours kept. ` +
-      (x.dropped ? `${x.dropped} addition(s) did not fit: the list is full. ` : "") +
+      `Nothing was saved: another window changed the hidden-values list. It is reloaded below with ${x.kept} unsaved change${x.kept === 1 ? "" : "s"} of yours kept. ` +
+      (x.dropped ? `${x.dropped} addition${x.dropped === 1 ? "" : "s"} did not fit: the list is full. ` : "") +
       (x.removed.length
         ? `You had removed ${x.removed.join(", ")}; still hidden — remove again if you meant it. `
         : "") +
@@ -758,7 +758,8 @@
       "Hidden values saved. The settings were NOT saved: another window changed them. The current settings are shown — make your change again, then press Save.";
   }
 
-  function setAi(kind, text) {
+  function setAi(kind, raw) {
+    const text = countText(raw);
     const el = document.getElementById("aiStatus");
     el.className = "ai-" + kind;
     el.textContent = "AI: " + text;

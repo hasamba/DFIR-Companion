@@ -131,7 +131,7 @@
       rvReleased = Array.isArray(releases) ? releases : [];
       const integrityEl = document.getElementById("rvReleaseIntegrity");
       integrityEl.textContent = integrity.ok
-        ? `✓ Released-report chain intact — ${integrity.releases} release(s)`
+        ? `✓ Released-report chain intact — ${integrity.releases} release${integrity.releases === 1 ? "" : "s"}`
         : `⚠ Released-report integrity FAILED — ${(integrity.problems || []).join("; ")}`;
       integrityEl.style.color = integrity.ok
         ? "var(--sev-low)"
@@ -158,7 +158,7 @@
           (v) => `
         <div data-safe-style="padding:6px 0; border-bottom:1px solid var(--border-color);">
           <div data-safe-style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><span><strong>${esc(v.version)}</strong>${v.manualVersion ? ` (rev ${esc(v.manualVersion)})` : ""} — ${esc(new Date(v.createdAt).toLocaleString())}
-            · ${v.findingsCount} finding(s), ${v.iocsCount} IOC(s), ${v.eventsCount} event(s)<br><span data-safe-style="color:var(--text-muted)">${esc(rvStatusLabel(v.workflow))}${v.workflow?.assignedReviewer ? ` · reviewer ${esc(v.workflow.assignedReviewer.displayName)}` : ""}${v.workflow?.approvals?.length ? ` · ${v.workflow.approvals.some((a) => a.independent) ? "independently reviewed" : "self-reviewed"}` : ""}</span></span>
+            · ${v.findingsCount} finding${v.findingsCount === 1 ? "" : "s"}, ${v.iocsCount} IOC${v.iocsCount === 1 ? "" : "s"}, ${v.eventsCount} event${v.eventsCount === 1 ? "" : "s"}<br><span data-safe-style="color:var(--text-muted)">${esc(rvStatusLabel(v.workflow))}${v.workflow?.assignedReviewer ? ` · reviewer ${esc(v.workflow.assignedReviewer.displayName)}` : ""}${v.workflow?.approvals?.length ? ` · ${v.workflow.approvals.some((a) => a.independent) ? "independently reviewed" : "self-reviewed"}` : ""}</span></span>
             <span data-safe-style="display:flex;gap:5px;align-items:center;justify-content:flex-end;flex-wrap:wrap">${rvVersionActions(v)}</span></div>
           ${rvAnnotationRows(v.workflow)}
         </div>`,

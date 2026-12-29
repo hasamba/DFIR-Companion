@@ -115,7 +115,7 @@ describe("import changes (#2937)", () => {
     again.api.loadImportMeta("CASE-A");
     again.p.requests[run2].answer({ addedEvents: 5 });
     await drainAll();
-    expect(status(again.p)).toContain("Ran 1 run(s)");
+    expect(status(again.p)).toContain("Ran 1 run");
   });
 
   it("raw-tool banner: a cancel hides it, and an old tools answer does not raise it again", async () => {

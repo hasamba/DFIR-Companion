@@ -193,11 +193,11 @@ function jobMenuView(j, opts = {}) {
   const speed = j.throughputPerSecond ? ` · ${Number(j.throughputPerSecond).toFixed(1)}/s` : "";
   const eta = j.etaAt ? etaText(j.etaAt, typeof opts.now === "number" ? opts.now : Date.now()) : "";
   const checkpoint = j.lastCheckpoint ? ` · durable checkpoint ${j.lastCheckpoint.progress.done}/${j.lastCheckpoint.progress.total}` : "";
-  const warnings = Array.isArray(j.warnings) && j.warnings.length ? ` · ${j.warnings.length} warning(s)` : "";
+  const warnings = Array.isArray(j.warnings) && j.warnings.length ? ` · ${j.warnings.length} warning${j.warnings.length === 1 ? "" : "s"}` : "";
   // A finished multi-file job's detail is only the LAST file it processed, and the file list already
   // names them all. While the job runs, the name says which file it is on, so it stays.
   const active = j.status === "running" || j.status === "queued";
-  const name = !active && Array.isArray(j.files) && j.files.length > 1 ? "" : j.detail;
+  const name = !active && Array.isArray(j.files) && j.files.length > 1 ? "" : countText(j.detail);
   const detail = name || progress || j.error ? `${name || j.error || ""}${progress}${speed}${eta}${checkpoint}${warnings}`.trim() : "";
   // #1801: a gate hold ends `cancelled`, but nobody pressed Cancel — the row says what happened.
   const held = j.status === "cancelled" && !!j.failure && j.failure.code === "held_for_analyst";

@@ -9,7 +9,7 @@ interface JobsApi {
   scheduleJobUiRefresh: (caseId: string, jobs?: unknown) => void;
 }
 
-const PRELOAD = ["dashboard-escape.js", "dashboard-values.js", "dashboard-fragments.js"];
+const PRELOAD = ["dashboard-escape.js", "dashboard-text.js", "dashboard-values.js", "dashboard-fragments.js"];
 
 function button() {
   return {

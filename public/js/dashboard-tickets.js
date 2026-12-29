@@ -44,7 +44,7 @@
     if (!caseId || !DfirSelection.findings.count()) return;
     const findingIds = DfirSelection.findings.ids();
     const label = ticketLabel(target);
-    showToast(`pushing ${findingIds.length} finding(s) to ${label}…`);
+    showToast(`pushing ${findingIds.length} finding${findingIds.length === 1 ? "" : "s"} to ${label}…`);
     fetch(`/cases/${encodeURIComponent(caseId)}/push/${target}/bulk`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ findingIds }),
     })
@@ -189,21 +189,21 @@
           if (target === "timesketch" || target === "timesketch-super") {
             const verb = res.created ? "created" : "updated";
             document.getElementById("status").textContent =
-              `Timesketch sketch #${res.sketchId} ${verb}: ${res.events} event(s) → "${res.timelineName}"` +
+              `Timesketch sketch #${res.sketchId} ${verb}: ${res.events} event${res.events === 1 ? "" : "s"} → "${res.timelineName}"` +
               (res.replacedTimeline ? " (replaced)" : "") +
               // Undated rows cannot be Timesketch events; say how many stayed behind (#957).
-              (res.omitted > 0 ? `, ${res.omitted} undated row(s) omitted` : "") +
-              (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning(s)` : "");
+              (res.omitted > 0 ? `, ${res.omitted} undated row${res.omitted === 1 ? "" : "s"} omitted` : "") +
+              (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}` : "");
             if (res.sketchUrl) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.sketchUrl)}" target="_blank" rel="noopener">Open in Timesketch</a>`;
           } else {
             const verb = res.created ? "created" : "updated";
             document.getElementById("status").textContent =
-              `MISP event #${res.eventId} ${verb}: ${res.attributes.added} attribute(s) added` +
+              `MISP event #${res.eventId} ${verb}: ${res.attributes.added} attribute${res.attributes.added === 1 ? "" : "s"} added` +
               (res.attributes.existing ? ` (${res.attributes.existing} existing)` : "") +
-              (res.timeline ? `, ${res.timeline.added} timeline event(s) added` : "") +
+              (res.timeline ? `, ${res.timeline.added} timeline event${res.timeline.added === 1 ? "" : "s"} added` : "") +
               (res.timeline && res.timeline.existing ? ` (${res.timeline.existing} existing)` : "") +
-              (res.tags ? `, ${res.tags} tag(s)` : "") +
-              (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning(s)` : "");
+              (res.tags ? `, ${res.tags} tag${res.tags === 1 ? "" : "s"}` : "") +
+              (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}` : "");
             if (res.eventUrl) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.eventUrl)}" target="_blank" rel="noopener">Open in MISP</a>`;
           }
           if (res.warnings && res.warnings.length) console.warn("push warnings:", res.warnings);
@@ -255,9 +255,9 @@
         .then((res) => {
           const verb = res.created ? "created" : "updated";
           document.getElementById("status").textContent =
-            `Notion page ${verb}: +${res.blocksAppended} block(s)` +
+            `Notion page ${verb}: +${res.blocksAppended} block${res.blocksAppended === 1 ? "" : "s"}` +
             (res.containerRecreated ? " (managed block recreated)" : "") +
-            (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning(s)` : "");
+            (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}` : "");
           if (res.pageUrl) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.pageUrl)}" target="_blank" rel="noopener">Open in Notion</a>`;
           if (res.warnings && res.warnings.length) console.warn("notion export warnings:", res.warnings);
           closeNotionModal();
@@ -322,7 +322,7 @@
         .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; })
         .then((res) => {
           document.getElementById("status").textContent =
-            `importing DFIR-IRIS case ${res.caseName || ("#" + res.irisCaseId)}: ${res.timeline} timeline + ${res.assets} asset(s), ${res.iocs} IOC(s) — analyzing…`;
+            `importing DFIR-IRIS case ${res.caseName || ("#" + res.irisCaseId)}: ${res.timeline} timeline + ${res.assets} asset${res.assets === 1 ? "" : "s"}, ${res.iocs} IOC${res.iocs === 1 ? "" : "s"} — analyzing…`;
           closeIrisImportModal();
         })
         .catch((err) => document.getElementById("irisImportMsg").textContent = "failed: " + err.message + " — restart the companion server if this 404s")
@@ -499,7 +499,7 @@
           document.getElementById("status").textContent =
             `ClickUp: +${res.created} created, ${res.updated} updated` +
             (res.skipped ? `, ${res.skipped} skipped` : "") +
-            (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning(s)` : "");
+            (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}` : "");
           if (res.taskUrl) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.taskUrl)}" target="_blank" rel="noopener">Open in ClickUp</a>`;
           if (res.warnings && res.warnings.length) console.warn("clickup push warnings:", res.warnings);
           closeClickupModal();
@@ -539,7 +539,7 @@
             `IRIS case #${res.caseId} ${verb}: assets +${res.assets.added} (${res.assets.existing} existing), ` +
             `IOCs +${res.iocs.added} (${res.iocs.existing} existing), timeline +${res.timeline.added}, ` +
             `tasks +${res.tasks.added}, notes ${res.notes}` +
-            (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning(s)` : "");
+            (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}` : "");
           if (res.caseUrl) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.caseUrl)}" target="_blank" rel="noopener">Open in IRIS</a>`;
           if (res.warnings && res.warnings.length) console.warn("iris push warnings:", res.warnings);
           closeIrisPushModal();

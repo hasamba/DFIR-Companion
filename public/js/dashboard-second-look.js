@@ -259,7 +259,7 @@
     if (!(promoted > 0)) return holdText;
     const lead = /[.!?]$/.test(holdText) ? holdText : `${holdText}.`;
     return (
-      `${lead} ${promoted} raw event(s) were already promoted and the conclusions are marked ` +
+      `${lead} ${promoted} raw event${promoted === 1 ? " was already promoted" : "s were already promoted"} and the conclusions are marked ` +
       "out of date — re-synthesise after you decide."
     );
   }
@@ -319,7 +319,7 @@
         }
         if (!r.ok && promoted > 0) {
           slRunError =
-            `The second look promoted ${promoted} raw event(s), but the re-synthesis did not finish: ` +
+            `The second look promoted ${promoted} raw event${promoted === 1 ? "" : "s"}, but the re-synthesis did not finish: ` +
             `${r.body && r.body.error ? String(r.body.error) : `HTTP ${r.code}`}. The conclusions are marked out of date.`;
           return;
         }

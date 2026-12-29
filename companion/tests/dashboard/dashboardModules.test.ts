@@ -286,10 +286,10 @@ describe("every moved function still resolves at its call sites", () => {
   // as text rather than a link (#3365); 152 with ageAgo, the one relative-time rule the six age
   // formatters now share (#3393); 153 with notCheckedLine, the providers that did not check an IOC;
   // 154 with isRuleFindingId, the findings a false-positive mark covers by exact title only (#4170); 155 with
-  // iocTypeLabel, "ip" shown as "IP" now that CSS no longer upper-cases it.
+  // iocTypeLabel, "ip" shown as "IP" now that CSS no longer upper-cases it; 156 with countText, real plurals for server text.
   // The number is a vacuity guard, not a budget.
-  it("moved 155 functions, so the check below is not vacuous", () => {
-    expect(MOVED.length).toBe(155);
+  it("moved 156 functions, so the check below is not vacuous", () => {
+    expect(MOVED.length).toBe(156);
   });
 
   it("provides every one of them as a global once the tagged scripts have run", async () => {

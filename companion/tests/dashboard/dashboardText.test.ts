@@ -318,6 +318,20 @@ describe("iocTypeLabel", () => {
   });
 });
 
+describe("countText", () => {
+  it.each([
+    ["forensic: 35 match(es), 1 row(s) scanned", "forensic: 35 matches, 1 row scanned"],
+    ["1 match(es), 0 row(s) scanned", "1 match, 0 rows scanned"],
+    ["1,001 raw forensic event(s) kept", "1,001 raw forensic events kept"],
+    ["2.1 event(s)", "2.1 event(s)"],
+    ["read file(s) from ACME-DC01", "read file(s) from ACME-DC01"],
+    ["ran print(s)", "ran print(s)"],
+    [undefined, ""],
+  ])("%s reads %s", (text, shown) => {
+    expect(t.countText(text)).toBe(shown);
+  });
+});
+
 describe("arrayBufferToBase64", () => {
   it("encodes a buffer", () => {
     expect(t.arrayBufferToBase64(new TextEncoder().encode("hello").buffer)).toBe("aGVsbG8=");

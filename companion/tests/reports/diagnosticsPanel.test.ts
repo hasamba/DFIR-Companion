@@ -130,7 +130,7 @@ describe("diagAiCostBucketRow", () => {
   it("summarises calls, cost and tokens on one row", () => {
     const html = diagAiCostBucketRow("synthesis", bucket());
     expect(html).toContain("synthesis");
-    expect(html).toContain("3 call(s)");
+    expect(html).toContain("3 calls");
     expect(html).toContain("$0.4200");
   });
 
@@ -140,7 +140,7 @@ describe("diagAiCostBucketRow", () => {
       byModel: { "gpt-x": { calls: 1, costUSD: 0.01, hasCost: true, hasTokens: false } },
     });
     expect(html).toContain("gpt-x");
-    expect(html).toContain("1 model(s)");
+    expect(html).toContain("1 model");
   });
 
   it("omits the breakdown entirely when no models are recorded", () => {
@@ -154,13 +154,13 @@ describe("renderAiCostCard", () => {
   it("totals the three buckets", () => {
     const html = renderAiCostCard(cost());
     expect(html).toContain("AI cost — this case");
-    expect(html).toContain("9 call(s)"); // 3 buckets x 3 calls
+    expect(html).toContain("9 calls"); // 3 buckets x 3 calls
   });
 
   it("adds Watson spend to the total and shows its own row", () => {
     const html = renderAiCostCard({ ...cost(), watson: bucket() });
     expect(html).toContain("Watson");
-    expect(html).toContain("12 call(s)"); // 4 buckets x 3 calls
+    expect(html).toContain("12 calls"); // 4 buckets x 3 calls
   });
 
   it("#2663: with cache figures, shows all input read and the share from cache, and since when", () => {

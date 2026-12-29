@@ -11,7 +11,7 @@ import { loadDashboardModule } from "../helpers/dashboardModule.js";
 
 type Fn = (...a: unknown[]) => unknown;
 type Api = Record<string, Fn>;
-const DEFAULT_TIP = "Presidio found value(s) this case hasn't seen before.";
+const DEFAULT_TIP = "Presidio found values this case hasn't seen before.";
 
 function load(opts: { helper?: boolean; painter?: boolean } = {}) {
   const { helper = true, painter = true } = opts;
