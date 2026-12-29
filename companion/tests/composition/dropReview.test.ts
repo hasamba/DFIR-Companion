@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import { dropReviewStoreFor, DROP_REVIEW_FILE, reviewWithholds } from "../../src
 import { huntHeldStoreFor } from "../../src/analysis/huntHeldStore.js";
 import { createDropFolder, dropDirOf } from "../../src/composition/dropFolder.js";
 import { COPY_WAIT_MS, dropReviewLimitBytes } from "../../src/composition/dropReview.js";
+import { sampleDropFile } from "../../src/composition/dropReviewRead.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
 
 // #4334: a large drop waits for the analyst's choice, by log type. The real sweep on invented files.
@@ -382,5 +383,36 @@ describe("an unzipped Velociraptor hunt", () => {
     await sweep(w, 4);
     expect(imported).toEqual([]);
     expect((await review())!.files).toHaveLength(3);
+  });
+});
+
+// #4348: a folder can be swapped for a link after the listing. The sample must not read through it.
+describe("what a sample reads", () => {
+  const sample = (relpath: string, from = dir) =>
+    sampleDropFile(from, { relpath, size: Buffer.byteLength(AUDIT), mtimeMs: 1 }, () => "siem");
+
+  it("a file in a real folder, by its content", async () => {
+    await put(join("day1", "sub", "out.json"), AUDIT);
+    const got = await sample(join("day1", "sub", "out.json"));
+    expect(got).toMatchObject({ type: "cloud-audit", from: "2026-03-01T08:00:00Z" });
+  });
+
+  it.each([
+    ["directly under drop/", "sub"],
+    ["nested below drop/", join("day1", "sub")],
+  ])("nothing through a folder link that leaves drop/, %s", async (_where, folder) => {
+    const outside = join(root, "outside");
+    await mkdir(outside);
+    await writeFile(join(outside, "out.json"), AUDIT);
+    await mkdir(join(dir, folder, ".."), { recursive: true });
+    await symlink(outside, join(dir, folder), "junction");
+    const relpath = join(folder, "out.json");
+    expect(await readFile(join(dir, relpath), "utf8")).toBe(AUDIT); // the link itself works
+    expect(await sample(relpath)).toMatchObject({ type: "mixed", from: "", to: "" });
+  });
+
+  it("nothing at all for a type that the name alone decides", async () => {
+    const got = await sample(join("sub", "net.pcap"), join(root, "no-such-folder"));
+    expect(got.type).toBe("pcap");
   });
 });

@@ -209,7 +209,7 @@ export function createDropReviewGate(deps: DropReviewDeps): DropReviewGate {
     const files = await inBatches(fresh, SAMPLE_AT_ONCE, async (f) => {
       const rel = posixRel(f.relpath);
       if (hunts.has(rel)) return { ...f, relpath: rel, type: "velo-hunt", from: "", to: "" };
-      return sampleDropFile(join(dropDir, f.relpath), f, deps.resolveImportKind);
+      return sampleDropFile(dropDir, f, deps.resolveImportKind);
     });
     await reviews.open(caseId, { id: randomUUID(), createdAt: new Date().toISOString(), files });
     await announce(caseId, dropDir, files);

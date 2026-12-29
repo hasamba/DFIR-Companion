@@ -1,7 +1,7 @@
 /**
  * Read the small samples a drop review classifies a file by (#4334): the start, and for a large plain file a
- * window from its middle and its end. Every read is from one descriptor that refuses links. A gzip gives a
- * bounded start only; no other archive is opened.
+ * window from its middle and its end. Every read is from one descriptor that refuses links, in a folder that is
+ * really inside drop/ (#4348). A gzip gives a bounded start only; no other archive is opened.
  */
 import { gunzipBufferHead, isGzipMagic } from "../analysis/cloudStreamReader.js";
 import { looksBinary } from "../analysis/dropScan.js";
@@ -9,6 +9,7 @@ import { classifySample, sampleTimes, typeFromName } from "../analysis/dropRevie
 import { sampleHead, sampleLater } from "../analysis/dropReviewSample.js";
 import { posixRel, type FileVersion, type ReviewFile } from "../analysis/dropReviewStore.js";
 import { decodeImportedText } from "../ingest/decodeText.js";
+import { resolveInsideDropDir } from "../storage/dropRelpath.js";
 import { openNoFollow } from "../storage/noFollowRead.js";
 
 export const REVIEW_WINDOW_BYTES = 64 * 1024;
@@ -35,7 +36,7 @@ async function readWindows(path: string, size: number): Promise<{ buffers: Buffe
 
 /** One file's type and times. A file that cannot be read is Mixed or unknown: the import names what is wrong. */
 export async function sampleDropFile(
-  path: string,
+  dropDir: string,
   file: FileVersion,
   detectKind: (filename: string, text: string) => string,
 ): Promise<ReviewFile> {
@@ -43,7 +44,7 @@ export async function sampleDropFile(
   const named = typeFromName(file.relpath);
   if (named) return { ...base, type: named, from: "", to: "" };
   try {
-    const { buffers, cut } = await readWindows(path, file.size);
+    const { buffers, cut } = await readWindows(await resolveInsideDropDir(dropDir, file.relpath), file.size);
     const wide = buffers[0][0] === 0xff || buffers[0][0] === 0xfe; // UTF-16 text: a NUL is no sign there
     if (!wide && looksBinary(buffers[0])) return { ...base, type: "mixed", from: "", to: "" };
     const head = sampleHead(decodeImportedText(buffers[0]), cut);
