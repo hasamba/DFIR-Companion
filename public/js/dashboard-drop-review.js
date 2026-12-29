@@ -197,7 +197,7 @@
       .join("");
     return (
       `<div class="rb-head">🕒 Later: ${plural(files, "file")} in the drop folder not examined</div>` +
-      `<div class="dr-line">The report says so too. Import them when you need them.</div>${rows}`
+      `<div class="dr-line">The report says so too. Import ${files === 1 ? "it when you need it" : "them when you need them"}.</div>${rows}`
     );
   }
   function paint() {

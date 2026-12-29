@@ -49,9 +49,6 @@ html.theme-anim .finding, html.theme-anim .kc-phase, html.theme-anim .ph-row {
 /* Light mode: the neutral toolbar icons are baked light-grey data-URIs — darken them so they
    read on the now-light control faces. The white-on-blue action icons keep their buttons, so
    they are left alone. */
-:root[data-theme="light"] #enrichToggle::before,
-:root[data-theme="light"] #anonToggle::before,
-:root[data-theme="light"] #aiToggle::before,
 :root[data-theme="light"] #captureCount::before { filter: brightness(.42) saturate(.6); }
 :root[data-theme="light"] #exportSelect { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23586271' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 21V10'/><path d='M8 6l4-4 4 4'/><path d='M4 14v6a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6'/></svg>"),
   url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path d='M2 4l4 4 4-4' fill='none' stroke='%23586271' stroke-width='1.6'/></svg>"); }

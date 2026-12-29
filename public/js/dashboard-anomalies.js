@@ -80,7 +80,7 @@
     if (!d.anomalies || !d.anomalies.length) {
       const sf = esc(String(d.spikeFactor)), self = esc(String(d.selfFactor != null ? d.selfFactor : d.spikeFactor));
       el.innerHTML = d.assetCount < 2
-        ? `<span data-safe-style='color:var(--text-muted)'>No event-rate spikes detected (only ${esc(String(d.assetCount))} asset; bucket ${esc(String(d.bucketMinutes))} min, peer ${sf}× / self ${self}×).</span>`
+        ? `<span data-safe-style='color:var(--text-muted)'>No event-rate spikes detected (only ${esc(String(d.assetCount))} asset${d.assetCount === 1 ? "" : "s"}; bucket ${esc(String(d.bucketMinutes))} min, peer ${sf}× / self ${self}×).</span>`
         : `<span data-safe-style='color:var(--text-muted)'>No event-rate spikes detected (bucket ${esc(String(d.bucketMinutes))} min, peer ${sf}× / self ${self}×).</span>`;
       return;
     }

@@ -74,4 +74,11 @@ describe("super-timeline count floor (#2069)", () => {
     expect(pager.textContent).toBe("1–100 of 100");
     expect(next.disabled).toBe(true);
   });
+
+  // Found by /qa on 2026-12-29: "(1 events — page 1 of 1)".
+  it("writes a single event in the singular", () => {
+    const { api, badge } = harness();
+    api.renderSuperTimeline(answer(1, 1, false), "INC-1");
+    expect(badge.textContent).toBe(" (1 event — page 1 of 1)");
+  });
 });
