@@ -177,7 +177,7 @@ describe("presidio approval: leave all visible (#1799)", () => {
     await api.suppressAllPresidioPending("INC-1");
     expect(posted).toEqual(["Suricata", "08:19:10Z"]);
     expect(dom.el.innerHTML).toBe("");
-    expect(dom.msg.textContent).toContain("1 value(s) not left visible");
+    expect(dom.msg.textContent).toContain("1 value not left visible");
     expect(dom.msg.textContent).toContain("already hidden from the AI");
     expect(events).toEqual(["refresh INC-1"]);
   });
@@ -185,7 +185,7 @@ describe("presidio approval: leave all visible (#1799)", () => {
   it("counts a value the server no longer lists as skipped", async () => {
     const { api, dom } = bulk([{ ok: true, pending: [] }]);
     await api.suppressAllPresidioPending("INC-1");
-    expect(dom.msg.textContent).toContain("1 value(s) not left visible");
+    expect(dom.msg.textContent).toContain("1 value not left visible");
   });
 
   it("says nothing when every value was left visible", async () => {

@@ -358,7 +358,7 @@
   }
   // Chip that opens the chain panel for one IOC (mirrors explainChip's button shape).
   function iocChainChip(iocId) {
-    return `<button class="ioc-chain-btn" data-iocchain="${escAttr(String(iocId))}" title="Show provenance chain — extraction event(s), enrichment lookups, and citing findings">${ICON_CHAIN}</button>`;
+    return `<button class="ioc-chain-btn" data-iocchain="${escAttr(String(iocId))}" title="Show provenance chain — extraction events, enrichment lookups, and citing findings">${ICON_CHAIN}</button>`;
   }
   // Opens the chain panel for one IOC: the chain already fetched for this case, else one request.
   // Read-only, no AI.
@@ -412,7 +412,7 @@
       : "<div data-safe-style='color:var(--text-muted);font-size:12px'>no matching event found</div>";
     const truncNote =
       chain.extractionTruncated > 0
-        ? `<div data-safe-style="color:var(--text-muted);font-size:11px;margin-top:3px">+${esc(chain.extractionTruncated)} more matching event(s) not shown</div>`
+        ? `<div data-safe-style="color:var(--text-muted);font-size:11px;margin-top:3px">+${esc(chain.extractionTruncated)} more matching event${chain.extractionTruncated === 1 ? "" : "s"} not shown</div>`
         : "";
     const enrichRows = chain.enrichment.length
       ? chain.enrichment
@@ -446,7 +446,7 @@
       ? `<div data-safe-style="color:var(--text-muted);font-size:11px;margin-top:3px">A timeline event can stand for many collapsed records and shows the first one's text; long records are also cut short when stored. Open the source artifact for the exact record.</div>`
       : "";
     bodyEl.innerHTML =
-      `<div class="explain-section"><strong>Extraction — event(s) this IOC was seen in ${extractionCaveat}</strong>${extractionRows}${truncNote}${gapNote}</div>` +
+      `<div class="explain-section"><strong>Extraction — events this IOC was seen in ${extractionCaveat}</strong>${extractionRows}${truncNote}${gapNote}</div>` +
       `<div class="explain-section"><strong>Enrichment — threat-intel lookups</strong>${enrichRows}</div>` +
       `<div class="explain-section"><strong>Findings citing this IOC</strong>${findingRows}</div>` +
       `<div data-safe-style="color:var(--text-muted);font-size:11px;margin-top:6px">Playbook references aren't tracked yet — playbook tasks don't carry IOC links.</div>`;

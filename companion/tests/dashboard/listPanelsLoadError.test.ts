@@ -15,7 +15,7 @@ type Fn = (...a: unknown[]) => unknown;
 type Api = Record<string, Fn> & { activeCaseId?: string | null };
 type Page = ReturnType<typeof fakePage>;
 
-const ESC = ["dashboard-escape.js", "dashboard-time.js", "dashboard-values.js"];
+const ESC = ["dashboard-escape.js", "dashboard-text.js", "dashboard-time.js", "dashboard-values.js"];
 const HELPER = "dashboard-load-error.js";
 const HOSTILE = { error: "<img src=x onerror=alert(1)>" };
 

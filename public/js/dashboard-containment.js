@@ -74,7 +74,7 @@
     }
     if (r.possible > 0) {
       bits.push(
-        `<span class="ct-possible">${num(r.possible)} possible name-only match(es) — the domain is recorded on one side only; not counted</span>`,
+        `<span class="ct-possible">${num(r.possible)} possible name-only match${r.possible === 1 ? "" : "es"} — the domain is recorded on one side only; not counted</span>`,
       );
     }
     return bits.join(" ");

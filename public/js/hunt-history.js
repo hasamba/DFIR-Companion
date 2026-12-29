@@ -36,7 +36,7 @@ function historyParams(entry) {
 
 function historyRow(entry) {
   const status = RUN_STATUSES.has(entry.status) ? ` hq-run-${entry.status}` : "";
-  return `<tr class="hq-history-run${status}"><td><time datetime="${escapeHtml(entry.executedAt)}">${escapeHtml(formatRunTime(entry.executedAt))}</time></td><td>${escapeHtml(entry.executedBy)}</td><td>${escapeHtml(entry.status)}</td><td title="${escapeHtml(entry.scanned)} row(s) scanned">${escapeHtml(entry.matched)}</td><td>${escapeHtml(formatDuration(entry.durationMs))}</td></tr>${historyParams(entry)}`;
+  return `<tr class="hq-history-run${status}"><td><time datetime="${escapeHtml(entry.executedAt)}">${escapeHtml(formatRunTime(entry.executedAt))}</time></td><td>${escapeHtml(entry.executedBy)}</td><td>${escapeHtml(entry.status)}</td><td title="${escapeHtml(entry.scanned)} row${entry.scanned === 1 ? "" : "s"} scanned">${escapeHtml(entry.matched)}</td><td>${escapeHtml(formatDuration(entry.durationMs))}</td></tr>${historyParams(entry)}`;
 }
 
 /**

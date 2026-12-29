@@ -47,7 +47,7 @@ describe("the Presidio panel says when a stop held more than the list keeps (#29
     h.m.loadPresidioPending("INC-1");
     await flush();
     expect(h.rows()).toBe(500);
-    expect(h.panel()).toContain("500 new value(s) still to decide");
+    expect(h.panel()).toContain("500 new values still to decide");
     expect(h.panel()).toContain("100 more");
     expect(h.panel()).toMatch(/re-run the same action/);
     expect(h.badge()).toBe("⚠ Presidio: 500+");

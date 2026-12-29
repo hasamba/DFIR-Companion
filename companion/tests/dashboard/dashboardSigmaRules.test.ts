@@ -321,7 +321,7 @@ describe("the Sigma rules settings tab", () => {
       const m = mod as unknown as { sigmaCheckSentence: (c: unknown) => string };
       const base = { latest: "r2026-07-01", publishedAt: "2026-07-09T14:51:34Z", installed: "r2026-07-01" };
       expect(m.sigmaCheckSentence({ ...base, main: { gradedChanges: 10, date: "2026-11-07" } })).toBe(
-        'The newest SigmaHQ release is r2026-07-01 (published 2026-07-09); you have r2026-07-01. SigmaHQ\'s main branch has 10 newer change(s) to the rules this companion grades (newest 2026-11-07). They are unreleased; "Install SigmaHQ main-branch rules…" reviews them.',
+        'The newest SigmaHQ release is r2026-07-01 (published 2026-07-09); you have r2026-07-01. SigmaHQ\'s main branch has 10 newer changes to the rules this companion grades (newest 2026-11-07). They are unreleased; "Install SigmaHQ main-branch rules…" reviews them.',
       );
       expect(m.sigmaCheckSentence({ ...base, main: { gradedChanges: 0 } })).toContain(
         "No newer changes on SigmaHQ's main branch",
@@ -530,11 +530,11 @@ describe("the Sigma rules settings tab", () => {
         ],
       });
       const all = texts(nodes.sigmaPreview);
-      expect(all.some((t) => t.startsWith("On this case, release <b>r-next</b> would raise 1 row(s)"))).toBe(
+      expect(all.some((t) => t.startsWith("On this case, release <b>r-next</b> would raise 1 row"))).toBe(
         true,
       );
-      expect(all.some((t) => t.includes("scanned 1 of 2 Sigma-graded import(s)"))).toBe(true);
-      expect(all.some((t) => t.includes("1 import(s) were not scanned"))).toBe(true);
+      expect(all.some((t) => t.includes("scanned 1 of 2 Sigma-graded import"))).toBe(true);
+      expect(all.some((t) => t.includes("1 import was not scanned"))).toBe(true);
       mod.sigmaRenderMeasure({ ...REGRADE, staged: true, files: [], counts: { rows: 0 } });
       expect(
         texts(nodes.sigmaPreview).some((t) => t.includes("has no CloudTrail, Entra, M365 or web log import")),

@@ -13,7 +13,7 @@ interface JobsApi {
 }
 
 const ABANDONED = "dfir:panel-requests-abandoned";
-const PRELOAD = ["dashboard-escape.js", "dashboard-values.js", "dashboard-fragments.js"];
+const PRELOAD = ["dashboard-escape.js", "dashboard-text.js", "dashboard-values.js", "dashboard-fragments.js"];
 const RUNNING = [{ id: "j1", kind: "synthesis", status: "running", cancellable: true }];
 
 function harness() {

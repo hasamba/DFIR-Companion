@@ -360,7 +360,7 @@
           if (body.error === "presidio_approval_required") {
             if (typeof setPresidioPending === "function")
               setPresidioPending(body.findings, caseId, ppg);
-            say("synthesis held — Presidio found new value(s) to review (see Anonymization)");
+            say("synthesis held — Presidio found new values to review (see Anonymization)");
             return null;
           }
           // #2828: the duplicate-host gate is a hold too — say what to do, never the raw code.

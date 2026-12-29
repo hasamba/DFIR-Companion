@@ -143,7 +143,9 @@ describe("AI Agent Forensics panel", () => {
     expect(js).toContain("differs: changed between hashing and preservation");
     expect(js).toContain("The bytes YARA read are not separately hashed");
     expect(js).not.toContain("the file changed after the scan");
-    expect(js).toContain('cell ? `${cell.status}, ${cell.hits} hit(s)` : "not recorded"');
+    expect(js).toContain(
+      'cell ? `${cell.status}, ${cell.hits} hit${cell.hits === 1 ? "" : "s"}` : "not recorded"',
+    );
     expect(js).toContain('["sigma-coverage.csv", "Download rule coverage (spreadsheet)"');
   });
 });

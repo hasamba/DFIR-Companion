@@ -173,12 +173,13 @@ test("US-238: a toolbar that cannot fit its labels collapses to reachable icons"
   // Collapsed is not gone: the buttons must survive as reachable icons. §8's rule that every
   // toolbar button needs a ::before icon exists because a text-only label gets font-size:0 here.
   // A visible button can still be blank, so read the icon itself off the ::before.
+  // The icon is a mask filled with the text colour, so it follows the theme.
   for (const id of ["#importBtn", "#newCaseBtn"]) {
     const btn = page.locator(id);
     await expect(btn).toBeVisible();
     const icon = await btn.evaluate((el) => {
       const cs = getComputedStyle(el, "::before");
-      return { image: cs.backgroundImage, width: parseFloat(cs.width) || 0 };
+      return { image: cs.maskImage, width: parseFloat(cs.width) || 0 };
     });
     expect(icon.image, `${id} must draw its ::before icon when collapsed`).not.toBe("none");
     expect(icon.width, `${id}'s ::before icon must take up space`).toBeGreaterThan(0);
@@ -187,7 +188,7 @@ test("US-238: a toolbar that cannot fit its labels collapses to reachable icons"
   // now — so read its declared icon without requiring it to be on screen.
   const demoIcon = await page
     .locator("#seedDemoBtn")
-    .evaluate((el) => getComputedStyle(el, "::before").backgroundImage);
+    .evaluate((el) => getComputedStyle(el, "::before").maskImage);
   expect(demoIcon, "#seedDemoBtn must carry a ::before icon for the collapsed toolbar").not.toBe("none");
 
   // And the labels come back when the room does — the fit measures current geometry on the grow,

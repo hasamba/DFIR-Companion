@@ -478,7 +478,7 @@
           msg.textContent =
             (total
               ? newN === 0
-                ? `${total} suggestion(s) — nothing new to generate`
+                ? `${total} suggestion${total === 1 ? "" : "s"} — nothing new to generate`
                 : `${newN != null ? newN + " new · " : ""}${total} total — shown under their tasks${more}`
               : "no endpoint-related tasks to hunt for (sync the playbook or add evidence)") +
             ((j.notes || []).length ? ` · ${j.notes.join(" ")}` : "");

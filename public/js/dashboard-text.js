@@ -31,6 +31,15 @@ function iocTypeLabel(type) {
   return /^(ip|url|ioc)$/i.test(t) ? t.toUpperCase() : t.charAt(0).toUpperCase() + t.slice(1);
 }
 
+// Server text such as "35 match(es), 1 row(s) scanned" → "35 matches, 1 row scanned". Display only: the stored
+// text, the reports and the AI prompts keep their wording.
+function countText(text) {
+  return String(text == null ? "" : text).replace(
+    /(^|[^\w.])(\d[\d,]*)((?: [\w/-]+){1,5}?)\((s|es)\)/g,
+    (_, lead, n, words, end) => `${lead}${n}${words}${n === "1" ? "" : end}`,
+  );
+}
+
 function linesToArray(text) { return text.split("\n").map(l => l.trim()).filter(Boolean); }
 
 function truncate(s, n) { s = String(s); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
@@ -243,6 +252,7 @@ window.DfirText = {
   rowsToText,
   linesToArray,
   iocTypeLabel,
+  countText,
   truncate,
   splitEventTitle,
   stripHostSuffix,

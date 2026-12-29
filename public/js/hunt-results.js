@@ -48,17 +48,17 @@ export function exportScope(run, result, caseId, rowCount) {
     return {
       fileName: `${base}-page${page}.csv`,
       label: result?.nextCursor
-        ? `Exported page ${page} (${rowCount} row(s)); more pages exist. Use Next page and export each page.`
-        : `Exported page ${page} (${rowCount} row(s)), the last page.`,
+        ? `Exported page ${page} (${rowCount} row${rowCount === 1 ? "" : "s"}); more pages exist. Use Next page and export each page.`
+        : `Exported page ${page} (${rowCount} row${rowCount === 1 ? "" : "s"}), the last page.`,
     };
   }
   if (result?.truncated) {
     return {
       fileName: `${base}-first${rowCount}.csv`,
-      label: `Exported the first ${rowCount} row(s) only; the sorted or grouped result has more. Narrow the query to see the rest.`,
+      label: `Exported the first ${rowCount} row${rowCount === 1 ? "" : "s"} only; the sorted or grouped result has more. Narrow the query to see the rest.`,
     };
   }
-  return { fileName: `${base}.csv`, label: `Exported all ${rowCount} row(s).` };
+  return { fileName: `${base}.csv`, label: `Exported all ${rowCount} row${rowCount === 1 ? "" : "s"}.` };
 }
 
 // A paged result's count is this page only; a sorted or grouped result has no cursor, stays on
@@ -67,8 +67,8 @@ export function notebookTextForRun(run, result) {
   const matched = result?.matched || 0;
   const paged = Boolean(result?.nextCursor) || run.page > 1;
   const count = paged
-    ? `page ${run.page}: ${matched} match(es) on this page, ${result?.nextCursor ? "more pages exist" : "last page"}`
-    : `${matched} match(es)`;
+    ? `page ${run.page}: ${matched} match${matched === 1 ? "" : "es"} on this page, ${result?.nextCursor ? "more pages exist" : "last page"}`
+    : `${matched} match${matched === 1 ? "" : "es"}`;
   const parameters = Object.keys(run.parameters || {}).length
     ? ` Parameters: ${JSON.stringify(run.parameters)}`
     : "";

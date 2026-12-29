@@ -124,7 +124,7 @@ describe("the modal's Save on a stale list (#1839)", () => {
     expect(posts.map((p) => p.url)).toEqual(["/cases/INC-1/anon-entities"]); // settings not sent
     expect(posts[0].body.version).toBe(1);
     expect(String(dom.els.anonMsg.textContent)).toContain("Nothing was saved");
-    expect(String(dom.els.anonMsg.textContent)).toContain("1 unsaved change(s) of yours kept");
+    expect(String(dom.els.anonMsg.textContent)).toContain("1 unsaved change of yours kept");
     const shown = String(dom.els.anonCustom.innerHTML);
     for (const v of ["DC9", "Jane Doe", "SRV1"]) expect(shown).toContain(v);
 

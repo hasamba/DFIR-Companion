@@ -444,7 +444,7 @@
     );
     if (!assets.length) {
       el.innerHTML =
-        "<div data-safe-style='padding:16px;color:var(--text-muted)'>No assets of the selected type(s).</div>";
+        "<div data-safe-style='padding:16px;color:var(--text-muted)'>No assets of the selected types.</div>";
       if (assetGV) assetGV.destroy();
       return;
     }

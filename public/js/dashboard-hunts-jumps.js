@@ -49,7 +49,7 @@
         if (typeof renderLanguageHunts === "function") renderLanguageHunts(el, lang, notes); // empty → renders nothing
         if (typeof loadMainSource === "function") loadMainSource(); // the line follows new evidence
         const n = (j.suggestions || []).length + lang.length;
-        if (msg) msg.textContent = n ? `${n} hunt(s) proposed` : "";
+        if (msg) msg.textContent = n ? `${n} hunt${n === 1 ? "" : "s"} proposed` : "";
       })
       .catch((e) => {
         if (msg) msg.textContent = "";

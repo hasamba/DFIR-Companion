@@ -378,7 +378,7 @@
     }
     return [...by.entries()].map(
       ([source, v]) =>
-        `${source}: ${v.pages} page(s), ${v.records} record(s), ${v.state}${v.status && v.state === "pending" ? ` — ${v.status}` : ""}`,
+        `${source}: ${v.pages} page${v.pages === 1 ? "" : "s"}, ${v.records} record${v.records === 1 ? "" : "s"}, ${v.state}${v.status && v.state === "pending" ? ` — ${v.status}` : ""}`,
     );
   }
 
@@ -408,7 +408,7 @@
     const lines = el("ul", null, "cc-lines");
     for (const line of perSource(cp)) lines.appendChild(el("li", line));
     for (const [text, cls] of regionScopeLines(c.header && c.header.filters)) lines.appendChild(el("li", text, cls));
-    lines.appendChild(el("li", `${c.pages} page(s) saved (${c.bytes} bytes, SHA-256 in the manifest); ${cp.imported.length} imported`));
+    lines.appendChild(el("li", `${c.pages} page${c.pages === 1 ? "" : "s"} saved (${c.bytes} bytes, SHA-256 in the manifest); ${cp.imported.length} imported`));
     for (const cov of cp.coverage || []) {
       const cut = cov.acquiredCutoff ? `acquired up to ${cov.acquiredCutoff}` : "end of window not acquired";
       lines.appendChild(el("li", `${cov.source}: ${cut}`));

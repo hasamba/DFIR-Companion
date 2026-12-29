@@ -117,7 +117,7 @@ describe("Client Baseline confirm list on a large hunt (#3427)", () => {
     await h.render();
     const p = h.panel();
     expect(p.textContent).toContain("Nothing is waiting for the client's confirmation yet.");
-    expect(p.textContent).toContain("0 item(s) waiting for the client");
+    expect(p.textContent).toContain("0 items waiting for the client");
     expect(byText(p, "button", "Import the client's filled CSV…")).toBeDefined();
   });
 
@@ -145,7 +145,7 @@ describe("Client Baseline confirm list on a large hunt (#3427)", () => {
     const h = harness({ body: { rows: [folded], total: 1 } });
     await h.render();
     const p = h.panel();
-    expect(p.textContent).toContain("1 item(s) waiting for the client");
+    expect(p.textContent).toContain("1 item waiting for the client");
     tick(tableRows(p)[0]);
     byText(p, "button", "Mark Not allowed")!.click();
     await flush();
@@ -190,7 +190,7 @@ describe("Client Baseline confirm list on a large hunt (#3427)", () => {
     ext.value = ".dll";
     ext.fire("change");
     expect(programs(p)).toEqual(["b.dll"]);
-    expect(p.textContent).toContain("1 program(s) ticked (1 hidden by the filter)");
+    expect(p.textContent).toContain("1 program ticked (1 hidden by the filter)");
     ext.value = "";
     ext.fire("change");
     const ev = h.doc.getElementById("cbFilterEvidence") as FakeEl;
@@ -222,13 +222,13 @@ describe("Client Baseline confirm list on a large hunt (#3427)", () => {
     group.fire("change");
     const headings = tableRows(p).filter((r) => r.classList.contains("cb-group"));
     expect(headings.map((r) => r.querySelectorAll("td")[1].textContent)).toEqual([
-      "scanner — 2 program(s), 2 host sighting(s)",
+      "scanner — 2 programs, 2 host sightings",
     ]);
     // A one-file group gets no heading: grouping must never add a row for it.
     expect(tableRows(p)).toHaveLength(4);
     expect(programs(p)).toEqual(["scanner_2.5.exe", "scanner (2).exe", "other.exe"]);
     tick(headings[0]);
-    expect(p.textContent).toContain("2 program(s) ticked");
+    expect(p.textContent).toContain("2 programs ticked");
     byText(p, "button", "Mark Not allowed")!.click();
     await flush();
     const post = h.net.calls.find((c) => c.method === "POST");
@@ -306,10 +306,10 @@ describe("Client Baseline confirm list on a large hunt (#3427)", () => {
     expect(programs(p)).toHaveLength(500);
     expect(p.textContent).toContain("Showing 500 of 501");
     byText(p, "button", "Select all shown")!.click();
-    expect(p.textContent).toContain("500 program(s) ticked");
+    expect(p.textContent).toContain("500 programs ticked");
     byText(p, "button", "Show 500 more")!.click();
     expect(programs(p)).toHaveLength(501);
-    expect(p.textContent).toContain("500 program(s) ticked");
+    expect(p.textContent).toContain("500 programs ticked");
   });
 
   it("sits in its own scroll box with set column widths, so it never runs off a small screen", async () => {

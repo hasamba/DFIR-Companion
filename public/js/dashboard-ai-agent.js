@@ -267,7 +267,7 @@
       const r = await post("/ai-agent/runs", body);
       run.disabled = false;
       msg.textContent = r.ok
-        ? `Started on ${r.body.run.endpoints.length} endpoint(s). Results are read after the hunt finishes (or press Refresh results).`
+        ? `Started on ${r.body.run.endpoints.length} endpoint${r.body.run.endpoints.length === 1 ? "" : "s"}. Results are read after the hunt finishes (or press Refresh results).`
         : r.body.error || `Not started (HTTP ${r.status}).`;
       msg.classList.toggle("aa-warn", !r.ok);
       if (r.ok) onStarted();
@@ -305,7 +305,7 @@
     const rules = report.sigmaRules || [];
     if (!rules.length) return null;
     const wrap = el("details", null, "aa-sigma");
-    wrap.appendChild(el("summary", `Sigma coverage per rule and endpoint (${rules.length} rule(s))`));
+    wrap.appendChild(el("summary", `Sigma coverage per rule and endpoint (${rules.length} rule${rules.length === 1 ? "" : "s"})`));
     const table = el("table", null, "aa-hits");
     const head = el("tr");
     for (const h of ["Rule", "Basis", ...report.endpoints.map((e) => e.host)]) head.appendChild(el("th", h));
@@ -315,7 +315,7 @@
       tr.append(el("td", r.rule), el("td", r.basis));
       for (const e of report.endpoints) {
         const cell = (e.sigma || []).find((c) => c.rule === r.rule);
-        tr.appendChild(el("td", cell ? `${cell.status}, ${cell.hits} hit(s)` : "not recorded", cell ? "" : "aa-muted"));
+        tr.appendChild(el("td", cell ? `${cell.status}, ${cell.hits} hit${cell.hits === 1 ? "" : "s"}` : "not recorded", cell ? "" : "aa-muted"));
       }
       table.appendChild(tr);
     }
@@ -404,8 +404,8 @@
     for (const e of endpoints) {
       const tools = e.tools.length ? e.tools.join(", ") : "no AI tools found";
       const cred = e.credentialStores ? ` · credential store present` : "";
-      const li = el("li", `${e.host} — ${tools} · ${e.mcpServers.length} MCP server(s) · ${e.hits} hit(s)${cred}`);
-      for (const m of e.mcpServers) li.appendChild(el("div", `MCP "${m.name}" in ${m.tool}: runs ${m.command || "?"} (${m.argCount} argument(s) not shown)`, "aa-muted"));
+      const li = el("li", `${e.host} — ${tools} · ${e.mcpServers.length} MCP server${e.mcpServers.length === 1 ? "" : "s"} · ${e.hits} hit${e.hits === 1 ? "" : "s"}${cred}`);
+      for (const m of e.mcpServers) li.appendChild(el("div", `MCP "${m.name}" in ${m.tool}: runs ${m.command || "?"} (${m.argCount} argument${m.argCount === 1 ? "" : "s"} not shown)`, "aa-muted"));
       for (const c of e.coverage) li.appendChild(el("div", `${c.source}: ${c.status}${c.detail ? ` — ${c.detail}` : ""}`, "aa-muted"));
       ul.appendChild(li);
     }
@@ -420,7 +420,7 @@
     const target = pick.split(" — ")[0].trim();
     msg.textContent = "Adding…";
     const r = await post(`${runsUrl(sweepId)}/${encodeURIComponent(run.runId)}/add-to-case`, { targetCaseId: target });
-    msg.textContent = r.ok ? `Added to ${target}: +${r.body.addedEvents} event(s).` : r.body.error || `Could not add (HTTP ${r.status}).`;
+    msg.textContent = r.ok ? `Added to ${target}: +${r.body.addedEvents} event${r.body.addedEvents === 1 ? "" : "s"}.` : r.body.error || `Could not add (HTTP ${r.status}).`;
   }
 
   // Warnings stored on runs launched before #2898 used tool wording; show them the way new runs say it.
@@ -433,7 +433,7 @@
     const m = /^could not read the server's artifact catalog \((.*)\): detection and inventory run/.exec(text);
     if (m) return `Could not read your Velociraptor server's artifact list (${m[1]}). ${STILL_RUNS}`;
     const left = /^(\d+) non-Windows endpoint\(s\) left out$/.exec(text);
-    if (left) return `${left[1]} endpoint(s) left out: this check runs on Windows only`;
+    if (left) return `${left[1]} endpoint${left[1] === "1" ? "" : "s"} left out: this check runs on Windows only`;
     return text;
   }
 
@@ -444,7 +444,7 @@
   function runCard(caseId, run, sweep, rerender, autoStatus, get = call) {
     const card = el("div", null, "aa-run");
     const head = el("div", null, "aa-run-head");
-    head.appendChild(el("strong", `Run ${run.launchedAt.replace("T", " ").slice(0, 16)} · ${run.endpoints.length} endpoint(s)`));
+    head.appendChild(el("strong", `Run ${run.launchedAt.replace("T", " ").slice(0, 16)} · ${run.endpoints.length} endpoint${run.endpoints.length === 1 ? "" : "s"}`));
     head.appendChild(el("span", " SENSITIVE", "aa-sensitive"));
     card.appendChild(head);
     // #2898: is the run still going? Read live from its Velociraptor hunt, never stored.
@@ -534,7 +534,7 @@
       add.type = "button";
       add.addEventListener("click", () => addToCase(caseId, run, msg));
       actions.appendChild(add);
-      for (const a of run.addedTo || []) card.appendChild(el("p", `Added to ${a.caseId} (${a.events} event(s))`, "aa-note"));
+      for (const a of run.addedTo || []) card.appendChild(el("p", `Added to ${a.caseId} (${a.events} event${a.events === 1 ? "" : "s"})`, "aa-note"));
     }
     actions.appendChild(msg);
     card.appendChild(actions);
@@ -553,8 +553,8 @@
     const sigma = sigmaTable(r);
     if (sigma) card.appendChild(sigma);
     card.appendChild(notRunBlock(r.notRun));
-    if (run.manifest) card.appendChild(el("p", `Preserved in Velociraptor: ${run.manifest.total} file(s), ${run.manifest.totalBytes} bytes (manifest only).`, "aa-note"));
-    if (r.unreadableRows) card.appendChild(el("p", `${r.unreadableRows} result row(s) could not be read.`, "aa-warn"));
+    if (run.manifest) card.appendChild(el("p", `Preserved in Velociraptor: ${run.manifest.total} file${run.manifest.total === 1 ? "" : "s"}, ${run.manifest.totalBytes} bytes (manifest only).`, "aa-note"));
+    if (r.unreadableRows) card.appendChild(el("p", `${r.unreadableRows} result row${r.unreadableRows === 1 ? "" : "s"} could not be read.`, "aa-warn"));
     return card;
   }
 

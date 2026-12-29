@@ -134,7 +134,7 @@ describe("2nd opinion — dismissals held for the analyst (#1596)", () => {
     h.press({ soAll: "referee" });
     h.press({ soAll: "accept" });
     expect(h.confirms).toHaveLength(2);
-    for (const msg of h.confirms) expect(msg).toContain("1 dismissal(s) marked ⚠ stay pending");
+    for (const msg of h.confirms) expect(msg).toContain("1 dismissal marked ⚠ stays pending");
   });
 
   it("offers reject all over every pending delta, held ones included", () => {

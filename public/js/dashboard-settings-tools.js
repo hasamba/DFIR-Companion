@@ -394,7 +394,7 @@
         if (j.job && j.job.status === "running") return watchCaseRescan(caseId, toolId, msg);
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.textContent = `Re-scan ${j.files} file(s) in this case with the updated rules`;
+        btn.textContent = `Re-scan ${j.files} file${j.files === 1 ? "" : "s"} in this case with the updated rules`;
         btn.title =
           "Runs the tool again on the files it scanned before in this case and imports only the matches it did not report before";
         btn.onclick = () => startCaseRescan(caseId, toolId, msg, btn);
@@ -422,9 +422,9 @@
     if (job.status === "failed") return `${toolId} re-scan failed: ${job.error || "unknown error"}`;
     const notScanned = (job.missing || []).length + (job.incomplete || []).length + (job.failed || []).length;
     return (
-      `${toolId} re-scan finished: ${job.newMatches} new match(es), ${job.newEvents} new forensic event(s), ` +
-      `${job.newIocs} new IOC(s) — tagged ${job.tag}` +
-      (notScanned ? ` · ${notScanned} file(s) not re-scanned (see the activity log)` : "")
+      `${toolId} re-scan finished: ${job.newMatches} new match${job.newMatches === 1 ? "" : "es"}, ${job.newEvents} new forensic event${job.newEvents === 1 ? "" : "s"}, ` +
+      `${job.newIocs} new IOC${job.newIocs === 1 ? "" : "s"} — tagged ${job.tag}` +
+      (notScanned ? ` · ${notScanned} file${notScanned === 1 ? "" : "s"} not re-scanned (see the activity log)` : "")
     );
   }
   function watchCaseRescan(caseId, toolId, msg) {
@@ -435,7 +435,7 @@
           const job = j && j.job;
           if (!job) return;
           if (job.status === "running") {
-            msg.textContent = `${toolId}: re-scanning this case… ${job.filesDone}/${job.filesTotal} file(s)`;
+            msg.textContent = `${toolId}: re-scanning this case… ${job.filesDone}/${job.filesTotal} file${job.filesTotal === 1 ? "" : "s"}`;
             setTimeout(tick, 3000);
             return;
           }
@@ -504,7 +504,7 @@
               // Claude Code being unavailable is an answer, not a failure — render it.
               if (msg)
                 msg.textContent = j.ok
-                  ? `${(j.servers || []).length} server(s) configured in Claude Code`
+                  ? `${(j.servers || []).length} server${((j.servers || []).length) === 1 ? "" : "s"} configured in Claude Code`
                   : j.error;
               loadMcpServers();
             })
@@ -540,7 +540,7 @@
           if (msg)
             msg.textContent =
               tools.ok && mcp.ok
-                ? `applied — ${(tools.configured || []).length} local tool(s), MCP settings refreshed`
+                ? `applied — ${(tools.configured || []).length} local tool${((tools.configured || []).length) === 1 ? "" : "s"}, MCP settings refreshed`
                 : tools.error || mcp.error || "reconnect failed";
           loadTools();
           loadMcpServers();

@@ -259,13 +259,13 @@
     }
     if (promoted > 0) {
       title +=
-        ` ${promoted} row(s) are shown although your severity filter excludes them: they carry a ` +
-        "promotion stamp, so they stay whatever their severity — the same rule the server applies.";
+        ` ${promoted} row${promoted === 1 ? " is shown although your severity filter excludes it: it carries a " : "s are shown although your severity filter excludes them: they carry a "}` +
+        `promotion stamp, so ${promoted === 1 ? "it stays whatever its" : "they stay whatever their"} severity — the same rule the server applies.`;
     }
     if (manual > 0) {
       title +=
-        ` ${manual} row(s) are shown although your severity filter excludes them: an analyst entered ` +
-        "them by hand, so they stay whatever their severity — the same rule the server applies.";
+        ` ${manual} row${manual === 1 ? " is shown although your severity filter excludes it: an analyst entered " : "s are shown although your severity filter excludes them: an analyst entered "}` +
+        `${manual === 1 ? "it by hand, so it stays whatever its" : "them by hand, so they stay whatever their"} severity — the same rule the server applies.`;
     }
     if (trustedShown > 0 || trustedHidden > 0) {
       title +=
@@ -275,7 +275,7 @@
     }
     if (oosHidden > 0) {
       title +=
-        `${/[.!?]$/.test(title) ? "" : "."} Out-of-scope: ${oosHidden} row(s) on hosts marked out of scope are hidden ` +
+        `${/[.!?]$/.test(title) ? "" : "."} Out-of-scope: ${oosHidden} row${oosHidden === 1 ? " on a host marked out of scope is hidden" : "s on hosts marked out of scope are hidden"} ` +
         "by Hide out-of-scope. Nothing is deleted; a host whose decision is stale or that a finding links to stays shown.";
     }
     return { text, title };

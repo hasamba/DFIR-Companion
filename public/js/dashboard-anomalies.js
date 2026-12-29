@@ -128,7 +128,7 @@
     const items = ids.map(id => ({ kind: "event", ref: id, reason: "detection-misfire" }));
     const body = { items, reason: "detection-misfire", note: `anomaly spike suppressed (${label})` };
     const ok = await fpPreviewConfirm(caseId, body,
-      `Mark all ${ids.length} event(s) in this spike (${label}) as false positive? This also changes:`);
+      `Mark all ${ids.length} event${ids.length === 1 ? "" : "s"} in this spike (${label}) as false positive? This also changes:`);
     if (!ok || document.getElementById("caseId").value.trim() !== caseId) return;
     fetch(`/cases/${caseId}/false-positive/batch`, {
       method: "POST", headers: { "content-type": "application/json" },

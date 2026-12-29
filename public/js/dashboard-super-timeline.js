@@ -469,7 +469,7 @@
     const panel = document.getElementById("stAiPanel");
     if (!panel) return;
     panel.hidden = false;
-    panel.innerHTML = `<div class="info-card" data-safe-style="border-left:3px solid var(--accent)">`
+    panel.innerHTML = `<div class="info-card">`
       + `<div data-safe-style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">`
       + `<strong data-safe-style="font-size:12px">${esc(title)}</strong>`
       + `<span data-safe-style="font-size:11px;color:var(--text-muted)">${esc(meta || "")}</span>`

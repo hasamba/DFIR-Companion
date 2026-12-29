@@ -66,12 +66,12 @@ describe("the Threat Hunt panel coverage line (#2732)", () => {
       partialArtifactNames: ["Windows.Forensics.Amcache", "Windows.System.TaskScheduler"],
     });
     expect(line).toBe(
-      "Coverage: 30 host(s) of 30 targeted answered cleanly; 2 partial artifact collection(s) (rarity not graded for the kinds of item they report: Windows.Forensics.Amcache, Windows.System.TaskScheduler).",
+      "Coverage: 30 hosts of 30 targeted answered cleanly; 2 partial artifact collections (rarity not graded for the kinds of item they report: Windows.Forensics.Amcache, Windows.System.TaskScheduler).",
     );
   });
 
   it("says nothing extra when every artifact was read in full", async () => {
     const line = await coverageLine({ ...known, partialArtifacts: 0, partialArtifactNames: [] });
-    expect(line).toBe("Coverage: 30 host(s) of 30 targeted answered cleanly.");
+    expect(line).toBe("Coverage: 30 hosts of 30 targeted answered cleanly.");
   });
 });

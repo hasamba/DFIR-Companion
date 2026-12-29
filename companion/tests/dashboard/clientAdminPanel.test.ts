@@ -171,7 +171,7 @@ describe("client management buttons (#2941)", () => {
     await flush();
     const said = h.status();
     expect(said).toContain(
-      "Cannot delete “Client A”: it is linked to 2 case(s): Hunt one (c1), Hunt two (c2, link file unreadable).",
+      "Cannot delete “Client A”: it is linked to 2 cases: Hunt one (c1), Hunt two (c2, link file unreadable).",
     );
     expect(said).toContain("Archive the client instead.");
   });

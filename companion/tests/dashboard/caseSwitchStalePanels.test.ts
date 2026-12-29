@@ -369,7 +369,7 @@ describe("light case-open loaders: the previous case's content is not kept (#290
     const p = fakePage();
     const api = loadDashboardModule<{ loadActivityLog(c: string): void }>(
       "dashboard-activity-log.js",
-      ["dashboard-escape.js", "dashboard-time.js"],
+      ["dashboard-escape.js", "dashboard-text.js", "dashboard-time.js"],
       p.globals,
     );
     const row = (detail: string) => [{ ts: "2026-01-01T00:00:00Z", category: "import", actor: "x", detail }];

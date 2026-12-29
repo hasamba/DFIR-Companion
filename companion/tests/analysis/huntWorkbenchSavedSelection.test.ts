@@ -289,7 +289,7 @@ describe("hunt workbench — a late validate reply (#1777)", () => {
     held.release();
     await h.settle();
 
-    expect(h.el("hqStatus").textContent).toMatch(/10 match\(es\)/);
+    expect(h.el("hqStatus").textContent).toMatch(/10 matches/);
   });
 
   it("does not overwrite the Saved message it raced", async () => {

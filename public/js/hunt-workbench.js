@@ -385,7 +385,7 @@ function initialize() {
       lastCursor = body.nextCursor;
       resultCase = forCase;
       setStatus(
-        `${body.matched} match(es) on this result, ${body.scanned} row(s) scanned in ${body.durationMs} ms.\n${body.explanation}`,
+        `${body.matched} match${body.matched === 1 ? "" : "es"} on this result, ${body.scanned} row${body.scanned === 1 ? "" : "s"} scanned in ${body.durationMs} ms.\n${body.explanation}`,
       );
       renderResults();
       updateActionState();
@@ -561,7 +561,7 @@ function initialize() {
         eventIds: selectedIds(),
       }),
     });
-    setStatus(`Attached ${body.addedEventIds.length} forensic event(s) to ${findingId}.`);
+    setStatus(`Attached ${body.addedEventIds.length} forensic event${body.addedEventIds.length === 1 ? "" : "s"} to ${findingId}.`);
   }
 
   query.addEventListener("input", () => {

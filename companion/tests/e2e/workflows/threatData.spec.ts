@@ -76,7 +76,7 @@ test.describe.serial("the global NSRL set", () => {
       // events matched, and the marks were made. This is the story — known-good files stop being
       // reported — visible where the analyst clicked.
       const msg = page.locator("#nsrlApplyMsg");
-      await expect(msg).toContainText(/1 IOC\(s\) \+ 2 event\(s\) matched/, { timeout: 15_000 });
+      await expect(msg).toContainText(/1 IOC \+ 2 events matched/, { timeout: 15_000 });
       await expect(msg).toContainText(/3 newly marked false positive/);
     } finally {
       // Restore the fresh-install state whatever happened above — the suite-level contract other

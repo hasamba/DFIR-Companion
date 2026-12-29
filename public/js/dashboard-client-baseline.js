@@ -156,7 +156,7 @@
     const box = el("div", null, "cb-summary");
     const c = info.client;
     const head = el("p", `${optionLabel(c)} · baseline version ${info.currentVersion}${info.pinnedVersion !== null ? ` · this case graded against version ${info.pinnedVersion}` : ""} · `);
-    head.appendChild(el("span", info.pending === null || info.pending === undefined ? "counting items waiting for the client…" : `${info.pending} item(s) waiting for the client`, "cb-pending"));
+    head.appendChild(el("span", info.pending === null || info.pending === undefined ? "counting items waiting for the client…" : `${info.pending} item${info.pending === 1 ? "" : "s"} waiting for the client`, "cb-pending"));
     box.appendChild(head);
     if (info.pinnedVersion !== null && info.currentVersion !== info.pinnedVersion)
       box.appendChild(el("p", "The baseline changed since this case was graded. Use “Re-grade with current baseline” in the Threat Hunt panel to apply it here.", "ev-sub"));
@@ -193,7 +193,7 @@
         // An approval with no path could never match and the server refuses it (#2747): leave those out and say why.
         const chosen = verdict === "approved" ? all.filter((c) => c.pathPattern) : all;
         const left = all.length - chosen.length;
-        const why = left ? `${left} item(s) have no file path or hash and cannot be approved; mark them Not allowed or approve their files instead.` : "";
+        const why = left ? `${left} item${left === 1 ? " has no file path or hash and cannot be approved; mark it Not allowed or approve its file instead." : "s have no file path or hash and cannot be approved; mark them Not allowed or approve their files instead."}` : "";
         if (!chosen.length) return void (status.textContent = why);
         if (chosen.length > MAX_MARKS_PER_SAVE)
           return void (status.textContent = `${chosen.length} items are ticked; one save takes at most ${MAX_MARKS_PER_SAVE}. Tick fewer, or use the client's CSV.`);
@@ -229,9 +229,9 @@
       if (!source) return;
       const r = await send("POST", profileUrl(pid, "marks/import"), { csv, source });
       // Name why rows were skipped (e.g. an Approved row with no path, #2747), on success and on a refusal alike.
-      const said = r.ok ? `Imported ${r.body.imported} answer(s); ${r.body.skipped.length} row(s) skipped.` : `Import failed: ${failText(r)}.`;
+      const said = r.ok ? `Imported ${r.body.imported} answer${r.body.imported === 1 ? "" : "s"}; ${r.body.skipped.length} row${r.body.skipped.length === 1 ? "" : "s"} skipped.` : `Import failed: ${failText(r)}.`;
       // #3430: answered rows past the read limit are named on their own, never hidden in the skipped preview.
-      const notRead = r.body.notRead ? ` ${r.body.notRead} answered row(s) past the CSV read limit were not imported — split the file.` : "";
+      const notRead = r.body.notRead ? ` ${r.body.notRead} answered row${r.body.notRead === 1 ? " past the CSV read limit was not" : "s past the CSV read limit were not"} imported — split the file.` : "";
       const text = `${said}${notRead}${skippedText(r.body.skipped)}`;
       status.textContent = text;
       if (r.ok) loadClientBaseline(caseId, text);
@@ -400,7 +400,7 @@
     }
     const rows = Array.isArray(cands.body.rows) ? cands.body.rows : [];
     const total = typeof cands.body.total === "number" ? cands.body.total : rows.length;
-    if (pending) pending.textContent = `${total} item(s) waiting for the client`;
+    if (pending) pending.textContent = `${total} item${total === 1 ? "" : "s"} waiting for the client`;
     byKey = new Map(rows.map((r) => [r.key, r]));
     if (!rows.length) {
       tableBox.replaceChildren(el("p", "Nothing is waiting for the client's confirmation yet. Items appear here after a hunt imports program, autorun or download evidence (for example the Threat Hunt Starter bundle).", "ev-sub"));

@@ -103,6 +103,7 @@ export interface TextApi {
   rowsToText(arr: Array<Record<string, string>> | null, keys: string[]): string;
   linesToArray(text: string): string[];
   iocTypeLabel(type: unknown): string;
+  countText(text: unknown): string;
   /** `String(s)` first, so anything goes in. */
   truncate(s: unknown, n: number): string;
   splitEventTitle(desc: string, sigmaMatches?: unknown): { title: string; rest: string };

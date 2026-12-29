@@ -227,7 +227,7 @@
     const sl = m.secondLook;
     if (sl && (sl.promoted > 0 || (sl.leads && sl.leads.length))) {
       if (sl.promoted > 0) {
-        secondLook = `<div data-safe-style="margin-top:5px;color:var(--sev-low);font-size:11px" title="The tool re-queried the complete raw record for the open questions and folded new matches into the conclusions">🔁 ${esc(sl.summary || sl.promoted + " raw event(s) promoted")}</div>`;
+        secondLook = `<div data-safe-style="margin-top:5px;color:var(--sev-low);font-size:11px" title="The tool re-queried the complete raw record for the open questions and folded new matches into the conclusions">🔁 ${esc(countText(sl.summary || sl.promoted + " raw event(s) promoted"))}</div>`;
       } else {
         const leads = sl.leads.slice(0, 4).map(esc).join("; ");
         secondLook = `<div data-safe-style="margin-top:5px;color:var(--text-muted);font-size:11px" title="Second-look requests that matched nothing in the raw record — collect these to close the gap">🔎 Second look found no new evidence; collection leads: ${leads}${sl.leads.length > 4 ? ` +${sl.leads.length - 4} more` : ""}</div>`;
@@ -318,7 +318,7 @@
     if (m.synthModel) {
       const bits = [`🤖 <strong>${esc(m.synthModel)}</strong>`];
       if (m.findingsCount !== undefined)
-        bits.push(`${m.findingsCount.toLocaleString()} finding(s)`);
+        bits.push(`${m.findingsCount.toLocaleString()} finding${m.findingsCount === 1 ? "" : "s"}`);
       if (m.highSeverityBackfillCount)
         bits.push(
           `<span data-safe-style="color:var(--sev-medium)">${m.highSeverityBackfillCount} backfilled by safety net</span>`,
