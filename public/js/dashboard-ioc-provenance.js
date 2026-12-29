@@ -471,6 +471,29 @@
       )
       .join(" ");
   }
+  // Lookup tables for findingEvidenceDetails, built once per list instead of once per finding: a case
+  // with 80 findings rebuilt them 80 times on every redraw. Keyed on the array itself, which the page
+  // replaces and never edits in place. Two rows can share an IOC id; the first one wins, as before.
+  const iocLookups = new WeakMap();
+  function iocLookup(iocs) {
+    const list = iocs || [];
+    const known = iocLookups.get(list);
+    if (known) return known;
+    const byId = new Map();
+    for (const i of list) if (!byId.has(i.id)) byId.set(i.id, i);
+    const made = { byVal: new Map(list.map((i) => [String(i.value).trim().toLowerCase(), i.value])), byId };
+    iocLookups.set(list, made);
+    return made;
+  }
+  const eventLookups = new WeakMap();
+  function eventLookup(events) {
+    const list = events || [];
+    const known = eventLookups.get(list);
+    if (known) return known;
+    const made = new Map(list.map((e) => [String(e.id), e]));
+    eventLookups.set(list, made);
+    return made;
+  }
   // Builds the inner rows for a finding's evidence panel: confidence reasoning, supporting
   // IOCs, evidence files, and the cited-event timeline (each cited event's own timestamp +
   // description, not just a bare "[1][2][3]" footnote list — the footnote still appears, but
@@ -538,12 +561,10 @@
         `<div class="fev-row"><span class="fev-k">Corroboration</span><span class="fev-v"${warn ? ' data-safe-style="color:var(--badge-warning-text)"' : ""}>${esc(parts.join(" / "))}${badgeHtml}${esc(suffix)}</span></div>`,
       );
     }
-    const byVal = new Map(
-      (iocs || []).map((i) => [String(i.value).trim().toLowerCase(), i.value]),
-    );
+    const { byVal, byId: iocById } = iocLookup(iocs);
     const vals = new Set();
     for (const id of f.relatedIocs || []) {
-      const ioc = (iocs || []).find((x) => x.id === id);
+      const ioc = iocById.get(id);
       if (ioc) vals.add(ioc.value);
     }
     for (const e of events)
@@ -571,9 +592,7 @@
       new Set((citeIds || []).map(String).filter(Boolean)),
     );
     if (ids.length) {
-      const byId = new Map(
-        (DfirState.lastFt() || []).map((e) => [String(e.id), e]),
-      );
+      const byId = eventLookup(DfirState.lastFt());
       const items = ids
         .map((id, i) => {
           const e = byId.get(id);

@@ -197,15 +197,23 @@ function clientPatternKey(e) {
   return shape ? "desc:" + shape : "";
 }
 
+// One answer per event list. Every redraw asks for the same loaded timeline, and fingerprinting 10,000
+// commands takes ~80 ms. Safe because the page never edits a timeline in place: new or older events
+// always arrive as a NEW array (render(), dashboard-timeline-search.js), which is a new key here.
+const prevalenceByList = new WeakMap();
 function buildClientPrevalence(events) {
+  const list = events || [];
+  const known = prevalenceByList.get(list);
+  if (known) return known;
   const idx = new Map();
-  for (const e of (events || [])) {
+  for (const e of list) {
     const k = clientPatternKey(e);
     if (!k) continue;
     let st = idx.get(k);
     if (!st) { st = { count: 0, hosts: new Set() }; idx.set(k, st); }
     st.count++; if (e.asset) st.hosts.add(String(e.asset).toLowerCase());
   }
+  prevalenceByList.set(list, idx);
   return idx;
 }
 

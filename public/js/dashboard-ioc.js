@@ -198,9 +198,13 @@ function dedupeIocsById(iocs) {
 
 // Deterministic display order — grouped by type, then alphabetical by value — instead of raw
 // insertion/id order (which is meaningless to an analyst and buries duplicates at the tail).
+// The two comparers are built once: localeCompare() with options builds a new one on EVERY call, which
+// cost over 100 ms per redraw on a few thousand IOCs. The order they give is the same.
+const iocTypeOrder = new Intl.Collator();
+const iocValueOrder = new Intl.Collator(undefined, { sensitivity: "base" });
 function sortIocsForDisplay(iocs) {
   return [...iocs].sort((a, b) =>
-    (a.type || "").localeCompare(b.type || "") || (a.value || "").localeCompare(b.value || "", undefined, { sensitivity: "base" }));
+    iocTypeOrder.compare(a.type || "", b.type || "") || iocValueOrder.compare(a.value || "", b.value || ""));
 }
 
 // The IOC panel's three "noise" lenses, applied in two layers so that the lenses which depend on

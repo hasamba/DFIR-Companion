@@ -392,6 +392,15 @@ describe("buildClientPrevalence", () => {
     expect(t.buildClientPrevalence(null).size).toBe(0);
   });
 
+  it("answers a repeated list from memory and a new list afresh", () => {
+    const events = [{ description: "cmd /c 1", asset: "H1" }];
+    const first = t.buildClientPrevalence(events);
+    expect(t.buildClientPrevalence(events)).toBe(first);
+    const grown = t.buildClientPrevalence([...events, { description: "cmd /c 2", asset: "H2" }]);
+    expect(grown.get("desc:cmd /c <n>")?.count).toBe(2);
+    expect(first.get("desc:cmd /c <n>")?.count).toBe(1);
+  });
+
   it("records a hashed event with no asset as a host-less occurrence", () => {
     const entry = t.buildClientPrevalence([{ sha256: "ab" }]).get("hash:ab");
     expect(entry?.count).toBe(1);

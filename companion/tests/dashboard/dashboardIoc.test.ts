@@ -80,6 +80,32 @@ describe("sortIocsForDisplay", () => {
     expect(sorted.map((i) => `${i.type}:${i.value}`)).toEqual(["domain:z", "ip:A", "ip:b"]);
   });
 
+  it("orders exactly as localeCompare does, including case, accents and missing fields", () => {
+    const values = [
+      "b",
+      "B",
+      "a",
+      "\u00c1",
+      "a10",
+      "a2",
+      "",
+      undefined,
+      "_x",
+      "C:\\a",
+      "192.0.2.10",
+      "192.0.2.9",
+    ];
+    const rows = values.flatMap((value, i) =>
+      ["ip", "IP", undefined].map((type) => ({ type, value, id: `${i}` })),
+    );
+    const expected = [...rows].sort(
+      (a, b) =>
+        (a.type || "").localeCompare(b.type || "") ||
+        (a.value || "").localeCompare(b.value || "", undefined, { sensitivity: "base" }),
+    );
+    expect(ioc.sortIocsForDisplay(rows)).toEqual(expected);
+  });
+
   it("does not mutate its input", () => {
     const input = [{ type: "b" }, { type: "a" }];
     expect(ioc.sortIocsForDisplay(input)).not.toBe(input);

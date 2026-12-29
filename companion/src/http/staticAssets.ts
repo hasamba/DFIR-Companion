@@ -1,5 +1,5 @@
 import type { Express } from "express";
-import { readPublicAsset } from "../serverAssets.js";
+import { loadVersionedAsset } from "./assetVersions.js";
 import { sendMaybeGzipped } from "./compressibleResponse.js";
 
 /**
@@ -446,6 +446,12 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/css/mitre-matrix.css": "text/css; charset=utf-8",
 };
 
+/** Every whitelisted asset path, for the dashboard document's versioned URLs (assetVersions.ts). */
+export const STATIC_ASSET_ROUTES: ReadonlySet<string> = new Set(Object.keys(STATIC_ASSETS));
+
+/** One year: the longest age browsers honour. Only ever sent for a URL that names its own content. */
+const IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable";
+
 /**
  * Register one GET route per whitelisted asset.
  *
@@ -455,7 +461,7 @@ export function registerStaticAssets(app: Express): void {
   for (const [route, type] of Object.entries(STATIC_ASSETS)) {
     app.get(route, async (req, res) => {
       try {
-        const buf = await readPublicAsset(route.slice(1)); // strip leading "/"
+        const asset = await loadVersionedAsset(route);
         // "no-cache" means STORE IT, BUT ASK FIRST — not "do not cache". Express already computes
         // an ETag over this buffer, so an unchanged asset costs one conditional request and a
         // bodiless 304; nothing is re-downloaded.
@@ -468,8 +474,13 @@ export function registerStaticAssets(app: Express): void {
         // not only on whoever edited the file.
         // Compressed when the client allows it (#882): these are ~140 first-party JS files plus
         // the stylesheet, and they were all going out as identity bytes.
-        res.set("Cache-Control", "no-cache");
-        await sendMaybeGzipped(req, res, type, buf);
+        //
+        // The one exception names its own bytes: `?v=<hash>` equal to the file's current hash can
+        // never go stale, because a changed file gets a new URL (assetVersions.ts). An old or made-up
+        // hash falls back to no-cache, so a page opened during an upgrade never pins the wrong file.
+        const pinned = req.query.v === asset.version;
+        res.set("Cache-Control", pinned ? IMMUTABLE_CACHE_CONTROL : "no-cache");
+        await sendMaybeGzipped(req, res, type, asset.body, asset.gzipped);
       } catch {
         res.status(404).end();
       }
