@@ -38,25 +38,25 @@ async function statusAfterRun(answer: Record<string, number>) {
 describe("drop banner: the status line after Run (#4350)", () => {
   it("names held files apart, with no 'no tool' part", async () => {
     expect(await statusAfterRun({ ran: 0, failed: 0, skipped: 1, withheld: 1 })).toBe(
-      `Ran 0 tool run(s), 1 ${HELD}`,
+      `Ran 0 tool runs, 1 ${HELD}`,
     );
   });
 
   it("counts held files and files with no tool separately", async () => {
     expect(await statusAfterRun({ ran: 2, failed: 0, skipped: 5, withheld: 3 })).toBe(
-      `Ran 2 tool run(s), 2 skipped (no tool), 3 ${HELD}`,
+      `Ran 2 tool runs, 2 skipped (no tool), 3 ${HELD}`,
     );
   });
 
   it("reads as before when no file is held", async () => {
     expect(await statusAfterRun({ ran: 1, failed: 0, skipped: 2, withheld: 0 })).toBe(
-      "Ran 1 tool run(s), 2 skipped (no tool)",
+      "Ran 1 tool run, 2 skipped (no tool)",
     );
   });
 
   it("still shows the failed files", async () => {
     expect(await statusAfterRun({ ran: 1, failed: 2, skipped: 3, withheld: 1 })).toBe(
-      `Ran 1 tool run(s), 2 failed, 2 skipped (no tool), 1 ${HELD}`,
+      `Ran 1 tool run, 2 failed, 2 skipped (no tool), 1 ${HELD}`,
     );
   });
 });
