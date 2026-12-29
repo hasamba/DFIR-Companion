@@ -90,7 +90,7 @@
         const reread = scopeLoad.known === caseId;
         scopeLoad.known = caseId;
         DfirScope.receive(s.start, s.end);
-        if (changed) redraw();
+        if (changed) typeof renderSoon === "function" ? renderSoon() : redraw();
         if (changed && reread) reloadHostScope(caseId);
       })
       .catch(() => {

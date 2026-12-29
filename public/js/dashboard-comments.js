@@ -75,7 +75,7 @@
           });
         });
         if (DfirState.lastState())
-          typeof render === "function" && render(DfirState.lastState()); // refresh chip counts
+          typeof renderSoon === "function" ? renderSoon() : typeof render === "function" && render(DfirState.lastState()); // refresh chip counts
         refreshSuperRows(); // super-timeline rows share the comment chips
         if (commentTarget) renderCommentModal(); // refresh an open thread (live collaboration)
       })

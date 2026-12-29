@@ -290,7 +290,9 @@
     }
     // FP events are hidden from the timeline — re-render it with the new set. `redraw === false`
     // is DfirTimelineView's painter, whose action asks for `all` itself; see that module.
-    if (redraw !== false && DfirState.lastState())
+    // "soon": the case's own load, which shares one redraw with the other lists landing beside it.
+    if (redraw === "soon" && typeof renderSoon === "function") renderSoon();
+    else if (redraw !== false && DfirState.lastState())
       render(DfirState.lastState());
   }
   // Event ids the client confirmed as a false positive (hidden from the forensic timeline view).
@@ -352,10 +354,10 @@
   // hidden, rather than hidden by another case's judgement.
   // #2933: a caller in another module passes the generation its request started in (falsePositiveGen()),
   // so an answer from before a cancel and a reopen of the same case installs nothing.
-  function commitFalsePositives(caseId, markers, gen) {
+  function commitFalsePositives(caseId, markers, gen, redrawMode) {
     if (caseId !== activeCaseId) return; // a response for a case that is no longer on screen
     if (gen !== undefined && gen !== fpGen) return;
-    renderFalsePositives(markers);
+    renderFalsePositives(markers, redrawMode);
   }
   let fpLoadSeq = 0;
   let fpLoadedCaseId = null;
@@ -411,7 +413,7 @@
       .then((r) => r.json())
       .then((markers) => {
         if (seq !== fpLoadSeq) return; // superseded by a newer load — ignore entirely
-        commitFalsePositives(caseId, markers);
+        commitFalsePositives(caseId, markers, undefined, "soon");
       })
       .catch(() => {});
   }
