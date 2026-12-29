@@ -1,3 +1,4 @@
+  #sec-now{border-color:color-mix(in oklab,var(--accent) 38%,var(--border-color))}
   #sec-now h2{display:flex;align-items:center;gap:8px}
   #sec-now h2 button{margin-left:0;padding:2px 9px;font-size:11px;text-transform:none;letter-spacing:0;font-weight:400}
   #sec-now h2 #cockpitReviewBtn{margin-left:auto}

@@ -26,7 +26,7 @@
       r.exposedData && r.exposedData.length ? `<small>${esc(r.exposedData.slice(0, 6).join(", "))}</small>` : "",
     ].filter(Boolean);
     return (
-      `<tr><td>${esc(r.provider)}</td><td>${esc(r.targetType)} ${esc(r.target)}${email}</td><td>${head}</td>` +
+      `<tr><td>${esc(r.provider)}</td><td>${esc(r.targetType)}: ${esc(r.target)}${email}</td><td>${head}</td>` +
       `<td>${esc(r.breachDate || "")}</td><td>${details.join("<br>")}</td></tr>`
     );
   }

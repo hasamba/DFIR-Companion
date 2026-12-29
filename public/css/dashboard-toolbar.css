@@ -7,19 +7,21 @@
 .toggle-btn.on:hover { background: var(--brand-teal); }
 .toggle-btn.na { color: var(--text-faint); box-shadow: inset 0 0 0 1px var(--border-color); cursor: default; }
 /* One solid blue button per panel: the toolbar and every other button in these panels are outlined. :where() keeps
-   the rule at the weight of the base `button` rule, so a button with its own class keeps its own look. The outline
-   is an inset shadow, like .toggle-btn, so no button changes size. */
+   the rule at the weight of the base `button` rule, so a button with its own fill keeps it. The outline is an
+   inset shadow, so no button changes size; the :not() lists name buttons whose own look has no outline. */
 button:where(#connect, #newCaseBtn, #seedDemoBtn, #importCaseBtn, #watsonToggle, #synthesize, #jevReviewBtn, #secondLookBtn, #secondOpinion, #deepPassBtn, #importBtn,
   #cloudCollectBtn, #aiAgentBtn, #importUndoBtn, #importRedoBtn, #presentBtn, #dashViewBtn, #toggleAll, #toggleSearchBar, #presidioRetryBtn, #presidioContinueBtn,
   #heldSkipBtn, #applyScope, #clearScope, #applyCorrProfile,
-  #cockpitRefreshBtn, #hypReviewBtn, #custodyRefreshBtn, #sec-hunt-workbench *:not(#hqRun), #sec-fleet-collection *,
-  #sec-attack-path *, .swimlane-controls *, #sec-assets *, .mm-ctl-btn) {
+  #cockpitRefreshBtn, #hypReviewBtn, #custodyRefreshBtn, #sec-hunt-workbench *:not(#hqRun, .q-tip), #sec-fleet-collection *:not(.q-tip),
+  #sec-attack-path *:not(.ap-tab, .ap-jump, .ae-btn), .swimlane-controls *,
+  #sec-assets *:not(.q-tip, .add-toggle, .asset-rename-btn, .asset-merge-btn, .asset-del-btn, .hq-pivot), .mm-ctl-btn) {
   background: var(--bg-primary); color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border-color); }
 button:where(#connect, #newCaseBtn, #seedDemoBtn, #importCaseBtn, #watsonToggle, #synthesize, #jevReviewBtn, #secondLookBtn, #secondOpinion, #deepPassBtn, #importBtn,
   #cloudCollectBtn, #aiAgentBtn, #importUndoBtn, #importRedoBtn, #presentBtn, #dashViewBtn, #toggleAll, #toggleSearchBar, #presidioRetryBtn, #presidioContinueBtn,
   #heldSkipBtn, #applyScope, #clearScope, #applyCorrProfile,
-  #cockpitRefreshBtn, #hypReviewBtn, #custodyRefreshBtn, #sec-hunt-workbench *:not(#hqRun), #sec-fleet-collection *,
-  #sec-attack-path *, .swimlane-controls *, #sec-assets *, .mm-ctl-btn):where(:hover) { box-shadow: inset 0 0 0 1px var(--border-strong); }
+  #cockpitRefreshBtn, #hypReviewBtn, #custodyRefreshBtn, #sec-hunt-workbench *:not(#hqRun, .q-tip), #sec-fleet-collection *:not(.q-tip),
+  #sec-attack-path *:not(.ap-tab, .ap-jump, .ae-btn), .swimlane-controls *,
+  #sec-assets *:not(.q-tip, .add-toggle, .asset-rename-btn, .asset-merge-btn, .asset-del-btn, .hq-pivot), .mm-ctl-btn):where(:hover) { box-shadow: inset 0 0 0 1px var(--border-strong); }
 /* Toolbar dropdowns (Export / Push) — styled to match the buttons (the native select chrome
    looked out of place), with a custom chevron and matching height/border. */
 .toolbar-select { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 6px;

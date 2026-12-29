@@ -35,7 +35,7 @@ describe("dashboard-velo-collector.js", () => {
   it("warns that hunt filters do not apply offline, and counts other-OS artifacts", () => {
     const notes = col.veloCollectorNotesText({ filtersNotApplied: ["Windows.A"], osExcludedCount: 2 });
     expect(notes[0]).toMatch(/Hunt filters are not applied by an offline collector .*Windows\.A/);
-    expect(notes[1]).toBe("2 artifact(s) for another OS are left out of this collector.");
+    expect(notes[1]).toBe("2 artifacts for another OS are left out of this collector.");
     expect(col.veloCollectorNotesText({ filtersNotApplied: [], osExcludedCount: 0 })).toEqual([]);
   });
 

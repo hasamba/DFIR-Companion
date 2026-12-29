@@ -111,6 +111,10 @@ describe("faded text no longer drops below contrast (#2492)", () => {
   );
 });
 
+it("an unmatched playbook step is never faded (#2492)", () => {
+  for (const b of rules("#sec-playbook-match .pm-step.pm-missing")) expect(b).not.toMatch(/opacity\s*:/);
+});
+
 describe("setup wizard (#2492)", () => {
   it.each(["wizProvider", "wizSynthProvider"])("the %s select has a label", (id) => {
     expect(html).toMatch(new RegExp(`<label[^>]*for="${id}"`));

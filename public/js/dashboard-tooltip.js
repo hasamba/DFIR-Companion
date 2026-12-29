@@ -24,6 +24,7 @@
         if (!t) return;
         tip.textContent = t;
         tip.style.display = "block";
+        el.setAttribute("aria-describedby", tip.id); // read out with the control
         const z = window.pageZoom ? window.pageZoom() : 1; // text-size zoom (js/dashboard-theme.js)
         const r = el.getBoundingClientRect();
         const tw = tip.offsetWidth * z,
@@ -37,11 +38,13 @@
       }
       function hide() {
         tip.style.display = "none";
+        if (cur) cur.removeAttribute("aria-describedby");
         cur = null;
       }
       document.addEventListener("mouseover", (e) => {
         const el = e.target.closest && e.target.closest("[data-tip]");
         if (el && el !== cur) {
+          hide();
           cur = el;
           show(el);
         }
@@ -53,6 +56,7 @@
       document.addEventListener("focusin", (e) => {
         const el = e.target.closest && e.target.closest("[data-tip]");
         if (el) {
+          hide();
           cur = el;
           show(el);
         }
