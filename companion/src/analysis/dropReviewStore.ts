@@ -319,7 +319,7 @@ export function unexaminedNote(s: DropReviewState): string {
   return (
     `${files.length} collected ${one ? "file was" : "files were"} not examined when this report was made. ` +
     `${one ? "It waits" : "They wait"} in the drop folder, sampled as: ${types}. ` +
-    "That nothing was found in them is not evidence that nothing is there."
+    `That nothing was found in ${one ? "it" : "them"} is not evidence that nothing is there.`
   );
 }
 

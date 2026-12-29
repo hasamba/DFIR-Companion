@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdir, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DROP_REVIEW_FILE, DropReviewStore } from "../../src/analysis/dropReviewStore.js";
+import { DROP_REVIEW_FILE, DropReviewStore, unexaminedNote } from "../../src/analysis/dropReviewStore.js";
 
 const AT = new Date("2026-01-01T00:00:00Z");
 const fileOf = (relpath: string) => ({ relpath, size: 10, mtimeMs: 1000, type: "mixed", from: "", to: "" });
@@ -81,5 +81,25 @@ describe("DropReviewStore: the record is parsed again only when its bytes change
       ["alfa.log", "later"],
       ["beta.log", "import"],
     ]);
+  });
+});
+
+describe("unexaminedNote: singular and plural (#4359)", () => {
+  const waiting = (...names: string[]) =>
+    unexaminedNote({
+      review: null,
+      decisions: names.map((n) => ({ ...fileOf(n), state: "later" as const, at: "" })),
+    });
+
+  it("speaks of one file in the singular to the end", () => {
+    expect(waiting("a.log")).toMatch(
+      /^1 collected file was .* It waits .* That nothing was found in it is not/,
+    );
+  });
+
+  it("speaks of two files in the plural to the end", () => {
+    expect(waiting("a.log", "b.log")).toMatch(
+      /^2 collected files were .* They wait .* That nothing was found in them is not/,
+    );
   });
 });
