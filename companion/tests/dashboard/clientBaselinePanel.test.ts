@@ -264,7 +264,7 @@ describe("Client Baseline panel layout (#2736)", () => {
       "updater.exe",
     ]);
     expect(p.textContent).toContain(
-      "1 item(s) have no file path or hash and cannot be approved; mark them Not allowed or approve their files instead.",
+      "1 item has no file path or hash and cannot be approved; mark it Not allowed or approve its file instead.",
     );
   });
 
@@ -282,7 +282,7 @@ describe("Client Baseline panel layout (#2736)", () => {
     await flush();
     expect(h.net.calls.filter((c) => c.url === `/cases/${CASE}/hunt/status`).length).toBeGreaterThan(1);
     expect(h.panel().textContent).toContain("Saved as baseline version 5.");
-    expect(h.panel().textContent).toContain("1 item(s) have no file path or hash and cannot be approved");
+    expect(h.panel().textContent).toContain("1 item has no file path or hash and cannot be approved");
   });
 
   it("a CSV import names why rows were skipped, also when nothing could be imported (#2747)", async () => {
@@ -312,7 +312,7 @@ describe("Client Baseline panel layout (#2736)", () => {
     byText(p, "button", "Mark Approved").click();
     await flush();
     expect(h.net.calls.find((c) => c.method === "POST")).toBeUndefined();
-    expect(p.textContent).toContain("1 item(s) have no file path or hash and cannot be approved");
+    expect(p.textContent).toContain("1 item has no file path or hash and cannot be approved");
   });
 
   it("Mark Not allowed still saves an item with no path (#2747)", async () => {
@@ -365,7 +365,7 @@ describe("Client Baseline panel layout (#2736)", () => {
     file.fire("change");
     await flush();
     expect(p.textContent).toContain(
-      "Imported 3 answer(s); 6 row(s) skipped. 40 answered row(s) past the CSV read limit were not imported — split the file.",
+      "Imported 3 answers; 6 rows skipped. 40 answered rows past the CSV read limit were not imported — split the file.",
     );
   });
 

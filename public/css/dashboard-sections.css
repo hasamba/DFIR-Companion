@@ -84,7 +84,7 @@
   #sec-kev-entry-points .kep-caveat{color:var(--text-muted);font-size:12px;padding:4px 8px 8px}
   #sec-kev-entry-points .kep-row{display:flex;flex-direction:column;gap:3px;padding:8px;border-bottom:1px solid var(--border-subtle)} #sec-kev-entry-points .kep-row:last-child{border-bottom:none}
   #sec-kev-entry-points .kep-tag,#sec-kev-entry-points .kep-task{color:var(--text-muted);font-size:12px}
-  .ev-details-panel .kep-note{color:var(--text-muted)} .ev-details-panel .kev-match-note{border-left:3px solid var(--info-border);padding-left:6px} /* #3601: a KEV match, distinct from the muted candidate note */
+  .ev-details-panel .kep-note{color:var(--text-muted)} /* #3601: only the candidate note is muted; a KEV match keeps the normal text colour */
   #sec-collection-plan .cp-mark{width:16px;flex:0 0 16px;text-align:center}
   #sec-collection-plan .cp-label{font-weight:600}
   #sec-collection-plan .cp-next{color:var(--badge-warning-text)}
@@ -605,7 +605,7 @@
   #sec-playbook .pbh-regen:disabled{opacity:.6;cursor:default}
   #sec-playbook .pbh-res{margin-top:6px}
   #sec-playbook .pbh-caveat{color:var(--badge-warning-text);font-size:11px;margin:8px 0 0}
-/* #415: a tier-3 feature whose file failed to load. Loud, but in warning ROLES — var(--sev-high) is a TEXT colour and was 2.04:1 behind white. */ .feature-warnings{display:flex;flex-direction:column;gap:4px;padding:6px 10px 0}.feature-warn{background:var(--warning-bg-strong);border-left:3px solid var(--sev-high);color:var(--text-bright);border-radius:4px;padding:6px 10px;font-size:12px}
+/* #415: a tier-3 feature whose file failed to load. Loud, but in warning ROLES — var(--sev-high) is a TEXT colour and was 2.04:1 behind white. */ .feature-warnings{display:flex;flex-direction:column;gap:4px;padding:6px 10px 0}.feature-warn{background:var(--warning-bg-strong);border:1px solid var(--warning-border);color:var(--text-bright);border-radius:4px;padding:6px 10px;font-size:12px}
   /* AI PROSE PANELS: Executive Summary, Attack Path, Narrative Timeline.
      All three span the full grid (`grid-column:1/-1`) and all three render one block of model-written
      prose, so on a wide screen a sentence ran the whole 1900px between line breaks — around 230

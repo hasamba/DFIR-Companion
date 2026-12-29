@@ -24,7 +24,7 @@ type Api = Record<string, Fn> & {
 type Page = ReturnType<typeof fakePage>;
 
 const HOSTILE = { error: "<img src=x onerror=alert(1)>" };
-const ESC = ["dashboard-escape.js", "dashboard-values.js", "dashboard-time.js"];
+const ESC = ["dashboard-escape.js", "dashboard-text.js", "dashboard-values.js", "dashboard-time.js"];
 const HELPER = "dashboard-load-error.js";
 
 interface Panel {

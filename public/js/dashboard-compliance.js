@@ -109,7 +109,7 @@
     }
 
     const clocks = d.results.reduce((n, r) => n + r.frameworks.filter(f => f.notification).length, 0);
-    const meta = `<div class="cmp-meta">${esc(d.results.length)} technique instance(s) with mapped obligations · ${esc(clocks)} notification obligation(s)${d.discoveredAt ? "" : " (no deadlines computed — no discovery date set)"}</div>`;
+    const meta = `<div class="cmp-meta">${esc(d.results.length)} technique instance${d.results.length === 1 ? "" : "s"} with mapped obligations · ${esc(clocks)} notification obligation${clocks === 1 ? "" : "s"}${d.discoveredAt ? "" : " (no deadlines computed — no discovery date set)"}</div>`;
 
     const cards = d.results.map(r => {
       const u = attackUrl(r.technique);

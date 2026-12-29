@@ -121,7 +121,7 @@ describe("Hide out-of-scope (#3344)", () => {
     const { api, btn } = load();
     api.setOutOfScopeHosts("c1", ledger(["ws-3"], 3, 2));
     expect(btn.textContent).toBe("Hide out-of-scope (1)");
-    expect(btn.title).toMatch(/2 out-of-scope host\(s\) stay shown because they need review/);
+    expect(btn.title).toMatch(/2 out-of-scope hosts stay shown because they need review/);
   });
 
   it("never applies another case's data, and reads each case's remembered toggle", async () => {
@@ -236,7 +236,7 @@ describe("timeline count label and filter key for Hide out-of-scope (#3344)", ()
     expect(label.text).toBe(
       "(40 of 52 events, 12 hidden by filters, 2 trusted hidden, 10 out-of-scope hidden)",
     );
-    expect(label.title).toMatch(/Out-of-scope: 10 row\(s\) on hosts marked out of scope are hidden/);
+    expect(label.title).toMatch(/Out-of-scope: 10 rows on hosts marked out of scope are hidden/);
     expect(api.timelineCountLabel(base).text).toBe("(52 events)");
   });
 

@@ -25,7 +25,7 @@ describe("the review caption and the build window (#1700)", () => {
     expect(line).toMatch(/Graded 24 archive row/);
     expect(line).toMatch(/216 were set aside because they sit inside the host's own build window/);
     expect(line).toMatch(/60 were skipped because the case has already analysed them/);
-    expect(line).toMatch(/accounts for all 300 row\(s\) that matched/);
+    expect(line).toMatch(/accounts for all 300 rows that matched/);
   });
 
   it("closes the sum on the rows READ when the cap held rows back", () => {
@@ -44,9 +44,9 @@ describe("the review caption and the build window (#1700)", () => {
         counts,
       ),
     );
-    expect(line).toMatch(/accounts for all 300 row\(s\) read/);
+    expect(line).toMatch(/accounts for all 300 rows read/);
     expect(line).not.toMatch(/accounts for all 500/);
-    expect(line).toMatch(/200 matching row\(s\) were never read/);
+    expect(line).toMatch(/200 matching rows were never read/);
   });
 
   it("says nothing was left to grade when every candidate was build-window activity", () => {

@@ -224,7 +224,7 @@
       })
       .then((j) => {
         if (!live()) return; // #2933
-        msg.textContent = `checked: ${j.results.length} hit(s), ${j.errors.length} error(s)`;
+        msg.textContent = `checked: ${j.results.length} hit${j.results.length === 1 ? "" : "s"}, ${j.errors.length} error${j.errors.length === 1 ? "" : "s"}`;
         loadCustomerExposure(caseId);
       })
       .catch((e) => {

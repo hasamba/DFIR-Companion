@@ -413,7 +413,7 @@ describe("a run that stopped part-way (#2425)", () => {
     await run;
     await settle();
     const text = h.el("secondLookStatus").textContent;
-    expect(text).toContain("promoted 3 raw event(s)");
+    expect(text).toContain("promoted 3 raw events");
     expect(text).toContain("provider down");
     expect(text).not.toContain("did not run");
     expect(h.synthMetaCalls).toContain("case-1");
@@ -421,7 +421,7 @@ describe("a run that stopped part-way (#2425)", () => {
     remeasure.resolve(FULL_PREVIEW);
     await settle();
     expect(h.el("secondLookStatus").textContent, "the re-measure keeps the message").toContain(
-      "promoted 3 raw event(s)",
+      "promoted 3 raw events",
     );
   });
 });
@@ -458,7 +458,7 @@ describe("a run held for an analyst decision after it promoted rows (#2833)", ()
     const h = await held({ error: HOST_CODE, pairs: PAIRS, promoted: 3 });
     const text = h.el("secondLookStatus").textContent;
     expect(text.startsWith(HOST_HOLD)).toBe(true);
-    expect(text).toContain("3 raw event(s) were already promoted");
+    expect(text).toContain("3 raw events were already promoted");
     expect(text).toContain("out of date");
     expect(text).toMatch(/re-synthesise after you decide/i);
     expect(text).not.toContain(HOST_CODE);
@@ -489,7 +489,7 @@ describe("a run held for an analyst decision after it promoted rows (#2833)", ()
     const h = await held({ error: PRESIDIO_CODE, findings: [], promoted: 3 });
     const text = h.el("secondLookStatus").textContent;
     expect(text.startsWith(`${PRESIDIO_HOLD}. `)).toBe(true);
-    expect(text).toContain("3 raw event(s) were already promoted");
+    expect(text).toContain("3 raw events were already promoted");
     expect(text).toMatch(/re-synthesise after you decide/i);
     expect(text).not.toContain(PRESIDIO_CODE);
     expect(h.synthMetaCalls).toContain("case-1");

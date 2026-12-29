@@ -121,7 +121,8 @@
 .comment-modal h3 { margin: 0 0 4px; font-size: 14px; color: var(--text-primary); }
 /* #3486: a disabled dialog button (the FP preview's Apply while it works out the changes) must look it. */
 .comment-modal button:disabled { opacity: .45; cursor: not-allowed; }
-.comment-item { border-left: 2px solid var(--border-color); padding: 6px 10px; margin: 8px 0; }
+.comment-item { padding: 8px 0; }
+.comment-item + .comment-item { border-top: 1px solid var(--border-color); }
 .comment-item .meta { color: var(--text-muted); font-size: 11px; }
 .comment-item .body { white-space: pre-wrap; margin-top: 2px; }
 .mention-chip { background: var(--surface-selected); color: var(--accent); border: 1px solid var(--border-strong);
@@ -166,7 +167,7 @@
   border: 1px solid var(--border-color); border-radius: 12px; padding: 22px 24px; box-shadow: 0 10px 40px rgba(0,0,0,.6); }
 .wiz-modal h2 { margin: 0 0 4px; font-size: 18px; color: var(--text-bright); }
 .wiz-modal .wiz-sub { color: var(--text-muted); font-size: 12.5px; margin: 0 0 14px; line-height: 1.5; }
-.wiz-note { background: var(--bg-primary); border: 1px solid var(--border-color); border-left: 3px solid #5ad17a;
+.wiz-note { background: var(--bg-primary); border: 1px solid var(--border-color);
   border-radius: 6px; padding: 8px 11px; font-size: 12px; color: var(--text-primary); margin: 0 0 16px; line-height: 1.5; }
 .wiz-field { margin: 0 0 12px; }
 .wiz-field label { display: block; font-size: 12px; color: var(--text-primary); margin: 0 0 4px; font-weight: 600; }
@@ -209,9 +210,9 @@
 .wiz-rail { width: 210px; flex: 0 0 210px; border-right: 1px solid var(--border-color); padding: 10px 0;
   overflow-y: auto; max-height: calc(92vh - 130px); }
 .wiz-rail-item { display: flex; align-items: center; gap: 8px; padding: 7px 16px; font-size: 12.5px;
-  color: var(--text-primary); cursor: pointer; border-left: 2px solid transparent; }
+  color: var(--text-primary); cursor: pointer; }
 .wiz-rail-item:hover { background: var(--bg-tertiary); }
-.wiz-rail-item.active { background: var(--bg-tertiary); border-left-color: var(--accent-solid); color: var(--text-bright); }
+.wiz-rail-item.active { background: var(--bg-tertiary); color: var(--text-bright); }
 .wiz-rail-item .wiz-rail-dot { font-size: 12px; width: 16px; text-align: center; }
 .wiz-rail-item.done .wiz-rail-dot { color: #5ad17a; }
 .wiz-rail-item.optional .wiz-rail-label small { color: var(--text-muted); font-size: 10px; display: block; }
@@ -641,7 +642,7 @@ section#sec-sessions.ses-collapsed .ses-body { display: none; }
 /* #2391: super-timeline Group repeats — the ×N badge that opens a run of identical rows. */
 .st-group-badge { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 10px; padding: 0 7px; font-size: 11px; cursor: pointer; }
 .st-group-badge:hover { border-color: var(--border-strong); }
-.st-group-members { border-left: 2px solid var(--border-color); margin-left: 8px; }
+.st-group-members { margin-left: 16px; }
 /* #2389: Content tagger → Detection rules — collapsed to one line per rule set. */
 .detection-rules { margin-bottom: 6px; padding: 4px 6px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 12px; }
 .detection-rules > summary { cursor: pointer; list-style-position: outside; }

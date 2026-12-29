@@ -70,7 +70,7 @@
       : `<button type="button" data-act="kepAddTask" data-case="${escAttr(caseId)}" data-row="${escAttr(r.id)}">Add as task</button>`;
     return (
       `<div class="kep-row">` +
-      `<div><strong>${esc(r.host)}</strong> — ${esc(r.productLabel)} · ${r.candidateTotal} KEV CVE(s)` +
+      `<div><strong>${esc(r.host)}</strong> — ${esc(r.productLabel)} · ${r.candidateTotal} KEV CVE${r.candidateTotal === 1 ? "" : "s"}` +
       `${r.ransomwareTotal ? `, ${r.ransomwareTotal} with known ransomware use` : ""}</div>` +
       `<div>Candidates: ${cves}</div>` +
       `<div>Evidence: ${ev}${evMore}</div>` +

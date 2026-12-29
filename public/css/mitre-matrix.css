@@ -43,7 +43,7 @@
 
 /* A hit: the severity colour, plus a count badge and a severity letter so colour is never the
    only signal. */
-.mm-hit { color: var(--text-bright); border-left-width: 4px; font-weight: 600; }
+.mm-hit { color: var(--text-bright); font-weight: 600; }
 .mm-badge, .mm-sevl {
   flex: 0 0 auto; padding: 0 4px; border-radius: 8px; font-size: 10px; font-weight: 700;
   background: var(--bg-primary); color: var(--text-bright);

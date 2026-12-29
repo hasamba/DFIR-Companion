@@ -164,7 +164,7 @@
     const td = el("td");
     td.appendChild(tickBox(shownRows.length > 0 && shownRows.every((r) => picked.has(r.key)), (on) => onPick(shownRows, on)));
     tr.appendChild(td);
-    const title = el("td", `${s.title} — ${s.rows.length} program(s), ${s.hosts} host sighting(s)`);
+    const title = el("td", `${s.title} — ${s.rows.length} program${s.rows.length === 1 ? "" : "s"}, ${s.hosts} host sighting${s.hosts === 1 ? "" : "s"}`);
     title.colSpan = COLUMNS.length - 1;
     tr.appendChild(title);
     return tr;
@@ -213,7 +213,7 @@
     function countText(filtered) {
       const visible = new Set(filtered.map((r) => r.key));
       const hidden = [...picked].filter((k) => !visible.has(k)).length;
-      return `${picked.size} program(s) ticked${hidden ? ` (${hidden} hidden by the filter)` : ""}`;
+      return `${picked.size} program${picked.size === 1 ? "" : "s"} ticked${hidden ? ` (${hidden} hidden by the filter)` : ""}`;
     }
 
     function draw() {

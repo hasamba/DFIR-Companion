@@ -59,7 +59,7 @@ async function renderResult(result: Record<string, unknown>): Promise<string> {
 describe("deep-pass result names the fallback model (#2076)", () => {
   it("says how many batches the fallback model read after a safety stop", async () => {
     const html = await renderResult({ ...BASE, batchesOnFallback: 2, fallbackModel: "gpt-6-sol" });
-    expect(html).toContain("2 batch(es) read by the fallback model");
+    expect(html).toContain("2 batches read by the fallback model");
     expect(html).toContain("gpt-6-sol");
     expect(html).toContain("safety stop");
   });

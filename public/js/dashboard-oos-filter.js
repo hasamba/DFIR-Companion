@@ -129,7 +129,7 @@
     let title =
       "Hide the events of hosts marked out of scope in Host Scope & Clearance. Nothing is deleted; synthesis, reports and the super-timeline still include them.";
     if (shownForReview > 0) {
-      title += ` ${shownForReview} out-of-scope host(s) stay shown because they need review (the decision is stale, or a finding links to the host).`;
+      title += ` ${shownForReview} out-of-scope host${shownForReview === 1 ? " stays shown because it needs review" : "s stay shown because they need review"} (the decision is stale, or a finding links to the host).`;
     }
     return {
       show: on || hiddenHosts > 0 || shownForReview > 0,

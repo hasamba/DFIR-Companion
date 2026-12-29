@@ -42,7 +42,7 @@ describe("aaFilterHits", () => {
 describe("shortened cells", () => {
   it("says how many findings a filter shows", () => {
     expect(hitsApi.aaHitCountNote(2, 40)).toBe("Showing 2 of 40 findings");
-    expect(hitsApi.aaHitCountNote(40, 40)).toBe("40 finding(s)");
+    expect(hitsApi.aaHitCountNote(40, 40)).toBe("40 findings");
   });
 
   it("cuts the middle of a long path and keeps the file name", () => {

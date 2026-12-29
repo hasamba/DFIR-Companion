@@ -79,7 +79,13 @@ function setup(jobs: StubJob[]) {
   const runDeepPass = vi.fn();
   const api = loadDashboardModule<JobsApi>(
     "dashboard-jobs.js",
-    ["dashboard-escape.js", "dashboard-time.js", "dashboard-values.js", "dashboard-fragments.js"],
+    [
+      "dashboard-escape.js",
+      "dashboard-text.js",
+      "dashboard-time.js",
+      "dashboard-values.js",
+      "dashboard-fragments.js",
+    ],
     {
       document: { getElementById: (id: string) => elements[id] ?? null, addEventListener: () => {} },
       fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({ jobs }) }),

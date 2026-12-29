@@ -63,7 +63,13 @@ function pageStubs(jobs: StubJob[]) {
   };
 }
 
-const PRELOAD = ["dashboard-escape.js", "dashboard-time.js", "dashboard-values.js", "dashboard-fragments.js"];
+const PRELOAD = [
+  "dashboard-escape.js",
+  "dashboard-text.js",
+  "dashboard-time.js",
+  "dashboard-values.js",
+  "dashboard-fragments.js",
+];
 
 async function renderedRows(jobs: StubJob[]): Promise<{ ids: string[]; badge: string; html: string }> {
   const stubs = pageStubs(jobs);

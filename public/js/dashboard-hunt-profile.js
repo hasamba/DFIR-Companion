@@ -196,7 +196,7 @@
           // These rows are read LIVE from Velociraptor — they are NOT in the case until collected. When the
           // hunt is still pending, say so + offer an inline Collect so the live preview ≠ "imported" is clear.
           const note = (pending && n)
-            ? `<div class="hp-preview-note">⚠ Live preview from Velociraptor — these ${n} result(s) are <b>not imported into the case yet</b>. <button class="hp-collect-inline" data-hid="${escAttr(hid)}">↻ Collect now to import</button></div>`
+            ? `<div class="hp-preview-note">⚠ Live preview from Velociraptor — ${n === 1 ? "this" : "these"} ${n} result${n === 1 ? " is <b>not" : "s are <b>not"} imported into the case yet</b>. <button class="hp-collect-inline" data-hid="${escAttr(hid)}">↻ Collect now to import</button></div>`
             : "";
           // #1645: a read not done in full, cut short or failed is named, and never called "returned nothing".
           const gaps = veloReadGapsHtml({ unread: j.unread, truncated: j.truncated, failed: j.skipped }, "Open the results again once the server answers.");

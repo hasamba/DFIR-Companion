@@ -110,7 +110,7 @@
           ? '<div class="wiz-note">🛡️ ' + esc(step.note) + "</div>"
           : "") +
         wizRenderFields(step.fields) +
-        '<div id="wizPresidioWarn" class="wiz-note" data-safe-style="display:none;border-left-color:#e0a458"></div>' +
+        '<div id="wizPresidioWarn" class="wiz-note" data-safe-style="display:none;border-color:#e0a458"></div>' +
         '<div class="wiz-actions"><button class="wiz-btn" id="wizPresidioSaveBtn">Save</button>' +
         '<button class="wiz-btn secondary" id="wizPresidioTestBtn">Test connection</button>' +
         '<span data-safe-style="font-size:11px;color:var(--text-muted)">Saved to your local .env (gitignored), and read at startup.</span></div>' +

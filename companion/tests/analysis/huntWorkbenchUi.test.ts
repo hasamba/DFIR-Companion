@@ -93,7 +93,7 @@ describe("hunt workbench UI helpers", () => {
     it("records the query and parameters that ran, never an edited box", () => {
       const editedBox = "severity=Critical";
       const text = notebookTextForRun(runA, { matched: 7, nextCursor: null });
-      expect(text).toBe('Hunt query (forensic): 7 match(es): host.name=$host Parameters: {"host":"WS-A"}');
+      expect(text).toBe('Hunt query (forensic): 7 matches: host.name=$host Parameters: {"host":"WS-A"}');
       expect(text).not.toContain(editedBox);
     });
 
@@ -112,13 +112,13 @@ describe("hunt workbench UI helpers", () => {
     it("says which page and whether more pages exist for a paged result", () => {
       const page2 = snapshotRun(runA, runA, "cursor-1");
       expect(notebookTextForRun(page2, { matched: 100, nextCursor: "cursor-2" })).toContain(
-        "page 2: 100 match(es) on this page, more pages exist",
+        "page 2: 100 matches on this page, more pages exist",
       );
       expect(notebookTextForRun(page2, { matched: 12, nextCursor: null })).toContain(
-        "page 2: 12 match(es) on this page, last page",
+        "page 2: 12 matches on this page, last page",
       );
       expect(notebookTextForRun(runA, { matched: 100, nextCursor: "cursor-1" })).toContain(
-        "page 1: 100 match(es) on this page, more pages exist",
+        "page 1: 100 matches on this page, more pages exist",
       );
     });
 
@@ -129,7 +129,7 @@ describe("hunt workbench UI helpers", () => {
         parameters: {},
       });
       expect(notebookTextForRun(grouped, { matched: 4200, nextCursor: null })).toBe(
-        "Hunt query (forensic): 4200 match(es): severity>=Low | group by host.name",
+        "Hunt query (forensic): 4200 matches: severity>=Low | group by host.name",
       );
     });
 
@@ -148,25 +148,25 @@ describe("hunt workbench UI helpers", () => {
     it("keeps the plain name for a complete single-page result", () => {
       const scope = exportScope(fresh, { nextCursor: null, truncated: false }, "case-1", 42);
       expect(scope.fileName).toBe("case-1-hunt-results.csv");
-      expect(scope.label).toBe("Exported all 42 row(s).");
+      expect(scope.label).toBe("Exported all 42 rows.");
     });
 
     it("names page 1 of a multi-page result by page and says more pages exist", () => {
       const scope = exportScope(fresh, { nextCursor: "c1", truncated: true }, "case-1", 100);
       expect(scope.fileName).toBe("case-1-hunt-results-page1.csv");
-      expect(scope.label).toContain("Exported page 1 (100 row(s)); more pages exist");
+      expect(scope.label).toContain("Exported page 1 (100 rows); more pages exist");
     });
 
     it("names a later last page by page", () => {
       const scope = exportScope(page(3), { nextCursor: null, truncated: false }, "case-1", 7);
       expect(scope.fileName).toBe("case-1-hunt-results-page3.csv");
-      expect(scope.label).toBe("Exported page 3 (7 row(s)), the last page.");
+      expect(scope.label).toBe("Exported page 3 (7 rows), the last page.");
     });
 
     it("names a cut sorted or grouped result by its first N rows", () => {
       const scope = exportScope(fresh, { nextCursor: null, truncated: true }, "case-1", 100);
       expect(scope.fileName).toBe("case-1-hunt-results-first100.csv");
-      expect(scope.label).toContain("Exported the first 100 row(s) only");
+      expect(scope.label).toContain("Exported the first 100 rows only");
     });
 
     it("makes a safe file name from a case id with spaces or slashes", () => {

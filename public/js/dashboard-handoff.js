@@ -125,7 +125,7 @@
             (n, i) =>
               `<div class="nb-entry handoff" data-safe-style="${i ? "opacity:.8" : ""}"><div class="nb-entry-header"><span class="nb-type-badge handoff">handoff</span><span data-safe-style="font-weight:600;color:var(--text-primary)">${esc(n.author)}</span><span data-safe-style="margin-left:auto;color:var(--text-faint)">${esc(when(n.timestamp))}</span></div><div class="nb-entry-text">${esc(n.text)}</div></div>`,
           )
-          .join("") + (b.handoffNotesNotShown ? `<div data-safe-style="font-size:11px;color:var(--text-muted)">… and ${num(b.handoffNotesNotShown)} earlier note(s) in the notebook.</div>` : "")
+          .join("") + (b.handoffNotesNotShown ? `<div data-safe-style="font-size:11px;color:var(--text-muted)">… and ${num(b.handoffNotesNotShown)} earlier note${b.handoffNotesNotShown === 1 ? "" : "s"} in the notebook.</div>` : "")
       : `<div data-safe-style="color:var(--text-muted);font-size:12px">No handoff note recorded yet — write one below.</div>`;
     el.innerHTML = (view && frozen ? checkpointHeaderHtml() : "") + `
       <div data-safe-style="font-size:11px;color:var(--text-muted);margin-bottom:6px">Derived from the case as of ${esc(when(b.stateUpdatedAt))}${b.lastImport ? `; last import ${esc(when(b.lastImport.at))} (${esc(b.lastImport.kind)}${b.lastImport.source ? `, ${esc(b.lastImport.source)}` : ""})` : "; no import recorded"}; a count is not a conclusion.</div>

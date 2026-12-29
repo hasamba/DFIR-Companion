@@ -377,7 +377,7 @@
     if (prog && job) {
       // The detail already names the batch ("reading batch 2 of 3"); a done/total count beside
       // it differs by one and reads as a second, conflicting number.
-      prog.textContent = job.detail || "running";
+      prog.textContent = countText(job.detail) || "running";
     }
     if (synth && !dp) {
       const run = document.getElementById("deepPassRun");

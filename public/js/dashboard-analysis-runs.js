@@ -91,7 +91,7 @@
           (res.ok ? check.ok : res.status === 409 && !check.ok && Array.isArray(check.problems));
         if (!verified) throw new Error((check && check.error) || "HTTP " + res.status);
         integrity.textContent = check.ok
-          ? `✓ Ledger intact — ${check.manifests} manifest(s), hash chain verified`
+          ? `✓ Ledger intact — ${check.manifests} manifest${check.manifests === 1 ? "" : "s"}, hash chain verified`
           : `⚠ Ledger integrity FAILED — ${(check.problems || []).join("; ")}`;
         integrity.style.color = check.ok ? "var(--sev-low)" : "var(--badge-danger-text)";
       })
@@ -123,12 +123,12 @@
           ? `<span title="${escAttr(run.parentRunId)}"> · child of ${esc(run.parentRunId.slice(0, 12))}…</span>`
           : "";
         const artifacts = run.input?.artifacts?.length
-          ? ` · ${run.input.artifacts.length} artifact(s)`
+          ? ` · ${run.input.artifacts.length} artifact${run.input.artifacts.length === 1 ? "" : "s"}`
           : "";
         return `<div data-safe-style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border-color)">
         <div><strong>${esc(run.kind)}</strong>${parent} · ${esc(new Date(run.startedAt).toLocaleString())}
           · ${(run.durationMs / 1000).toFixed(1)}s${artifacts}
-          · ${run.input?.eventCount || 0} evidence event(s) → ${run.output?.claimCount || 0} claim(s)
+          · ${run.input?.eventCount || 0} evidence event${(run.input?.eventCount || 0) === 1 ? "" : "s"} → ${run.output?.claimCount || 0} claim${(run.output?.claimCount || 0) === 1 ? "" : "s"}
           ${run.configuration?.provider ? `<div data-safe-style="color:var(--text-muted)">${esc(run.configuration.provider)}${run.configuration.model ? "/" + esc(run.configuration.model) : ""} · app ${esc(run.versions.application)}</div>` : ""}
           ${warnings}</div>
         <div data-safe-style="display:flex;gap:5px;align-items:flex-start;flex:none">

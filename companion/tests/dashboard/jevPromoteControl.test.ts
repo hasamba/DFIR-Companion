@@ -388,7 +388,7 @@ describe("the confirmation, before anything is written", () => {
     selectAll(h);
     h.inPanel("#jevPromoteBtn")!.fire("click");
     const html = h.panel().innerHTML;
-    expect(html).toContain("Promote 3 row(s) into the forensic timeline?");
+    expect(html).toContain("Promote 3 rows into the forensic timeline?");
     expect(html).toContain("typesafe/jev-1.13 gave it as its severity");
     expect(html).toContain("decides whether the analysis AI ever reads a row");
     expect(html).toContain("cannot undo it");
@@ -431,7 +431,7 @@ describe("after a promote", () => {
   it("reports the server's own numbers and reasons", async () => {
     const h = await promoted({ promoted: 2, skipped: 1, reasons: ["e-med is already in the timeline"] });
     const html = h.panel().innerHTML;
-    expect(html).toContain("2 row(s) are now in the forensic timeline");
+    expect(html).toContain("2 rows are now in the forensic timeline");
     expect(html).toContain("1 were skipped");
     expect(html).toContain("e-med is already in the timeline");
   });
@@ -455,7 +455,7 @@ describe("after a promote", () => {
     promote(h)!.resolve({ promoted: 2, skipped: 0, reasons: [] });
     await settle();
     const html = h.panel().innerHTML;
-    expect(html).toContain("1 of the row(s) you sent were graded Info");
+    expect(html).toContain("1 of the rows you sent was graded Info");
     expect(html).toContain("the analysis AI never sees it");
     expect(html).toContain("only rows above Info reach synthesis");
     expect(html).toContain("changed what you can see, not what the AI reads");
@@ -651,7 +651,7 @@ describe("which model graded each row (#2236)", () => {
     selectAll(h);
     h.inPanel("#jevPromoteBtn")!.fire("click");
     const html = h.panel().innerHTML;
-    expect(html).toContain("Promote 2 row(s) into the forensic timeline?");
+    expect(html).toContain("Promote 2 rows into the forensic timeline?");
     expect(html).not.toContain(`${HEADLINE} gave it as its severity`);
     expect(html).toContain("2 models");
   });
@@ -664,7 +664,7 @@ describe("which model graded each row (#2236)", () => {
     setTick(h, "e-b", true);
     h.inPanel("#jevPromoteBtn")!.fire("click");
     const html = h.panel().innerHTML;
-    expect(html).toContain("Promote 1 row(s) into the forensic timeline?");
+    expect(html).toContain("Promote 1 row into the forensic timeline?");
     expect(html).toContain(`${OTHER} gave it as its severity`);
     expect(html).not.toContain(`${HEADLINE} gave it`);
   });

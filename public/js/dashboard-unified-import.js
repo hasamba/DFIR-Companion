@@ -104,7 +104,7 @@
           // Raw files only: write a line of THIS batch's, or the previous upload's message stays
           // under it (#3408). A collection imported in the same batch already wrote a current one.
           if (rawTool.length && !collections.length)
-            statusEl.textContent = `${rawTool.length} raw file(s): see the raw-evidence banner`;
+            statusEl.textContent = `${rawTool.length} raw file${rawTool.length === 1 ? "" : "s"}: see the raw-evidence banner`;
           e.target.value = "";
           return;
         }
@@ -375,15 +375,15 @@
           );
         if (imgOk || imgDup || imgFail)
           parts.push(
-            `${imgOk} screenshot(s)` +
+            `${imgOk} screenshot${imgOk === 1 ? "" : "s"}` +
               (imgDup ? `, ${imgDup} dup` : "") +
               (imgFail ? `, ${imgFail} failed` : ""),
           );
         if (imgAiOff)
           parts.push(
-            `${imgAiOff} screenshot(s) saved but NOT analyzed — AI is off (turn AI on, then run: npm run reanalyze -- ${caseId})`,
+            `${imgAiOff} screenshot${imgAiOff === 1 ? "" : "s"} saved but NOT analyzed — AI is off (turn AI on, then run: npm run reanalyze -- ${caseId})`,
           );
-        if (dataFail) parts.push(`${dataFail} file(s) failed / unrecognized`);
+        if (dataFail) parts.push(`${dataFail} file${dataFail === 1 ? "" : "s"} failed / unrecognized`);
         parts.push(...refused);
         statusEl.textContent = parts.join(" · ") || "nothing imported";
         e.target.value = ""; // allow re-selecting the same files

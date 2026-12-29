@@ -227,7 +227,7 @@
             const held = j.withheld || 0; // held by the drop review, part of skipped (#4350)
             const noTool = (j.skipped || 0) - held;
             document.getElementById("status").textContent =
-              `Ran ${j.ran || 0} tool run(s)` +
+              `Ran ${j.ran || 0} tool run${(j.ran || 0) === 1 ? "" : "s"}` +
               (j.failed ? `, ${j.failed} failed` : "") +
               (noTool > 0 ? `, ${noTool} skipped (no tool)` : "") +
               (held
@@ -361,7 +361,7 @@
             rows +=
               '<div class="rb-files">' +
               notCfg.length +
-              " file(s) have no configured tool and will be skipped — " +
+              " file" + (notCfg.length === 1 ? " has" : "s have") + " no configured tool and will be skipped — " +
               '<a href="#" id="rawCfgLink">configure in Settings → Tools</a>.</div>';
           }
           el.innerHTML =
@@ -476,14 +476,14 @@
       if (el && live()) el.style.display = "none";
       say("Ran " +
         ran +
-        " run(s): +" +
+        " run" + (ran === 1 ? "" : "s") + ": +" +
         ev +
-        " event(s), +" +
+        " event" + (ev === 1 ? "" : "s") + ", +" +
         ioc +
-        " IOC(s)" +
+        " IOC" + (ioc === 1 ? "" : "s") +
         (failed ? ", " + failed + " failed/skipped" : "") +
         (jobIds.length
-          ? " — " + jobIds.length + " SO-CRATES analysis/es running…"
+          ? " — " + jobIds.length + " SO-CRATES " + (jobIds.length === 1 ? "analysis" : "analyses") + " running…"
           : ""));
       if (jobIds.length && live()) pollSocratesJobs(caseId, jobIds, live);
       loadImportMeta(caseId);
@@ -535,7 +535,7 @@
           statusEl.textContent =
             "SO-CRATES finished: +" +
             ev +
-            " event(s)" +
+            " event" + (ev === 1 ? "" : "s") +
             (errs.length
               ? ", " + errs.length + " failed — " + (errs[0].error || "")
               : "");
@@ -683,7 +683,7 @@
     const ok = await fpPreviewConfirm(
       caseId,
       body,
-      `Mark all ${ids.length} new event(s) matching the “${label}” pattern as false positive? This also changes:`,
+      `Mark all ${ids.length} new event${ids.length === 1 ? "" : "s"} matching the “${label}” pattern as false positive? This also changes:`,
     );
     if (!ok || document.getElementById("caseId").value.trim() !== caseId) return;
     fetch(`/cases/${caseId}/false-positive/batch`, {

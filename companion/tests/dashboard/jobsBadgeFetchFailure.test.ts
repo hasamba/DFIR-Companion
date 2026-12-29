@@ -20,7 +20,7 @@ interface JobsApi {
 
 const RUNNING = [{ id: "synth-1", kind: "synthesis", status: "running", cancellable: true }];
 
-const PRELOAD = ["dashboard-escape.js", "dashboard-values.js", "dashboard-fragments.js"];
+const PRELOAD = ["dashboard-escape.js", "dashboard-text.js", "dashboard-values.js", "dashboard-fragments.js"];
 
 /** The page, plus a fetch whose answer the test swaps between calls. */
 function harness(answers: { ok: boolean; jobs?: unknown[] }[]) {

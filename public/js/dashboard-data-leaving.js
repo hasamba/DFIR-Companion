@@ -67,7 +67,7 @@
           }</td></tr>`,
       )
       .join("");
-    const more = e.count > e.refs.length ? `<div data-safe-style="color:var(--text-muted)">Showing ${e.refs.length} of ${e.count} event(s).</div>` : "";
+    const more = e.count > e.refs.length ? `<div data-safe-style="color:var(--text-muted)">Showing ${e.refs.length} of ${e.count} event${e.count === 1 ? "" : "s"}.</div>` : "";
     return `<tr class="dl-evidence"><td colspan="${colspan}" data-safe-style="background:var(--bg-secondary, rgba(127,127,127,.06));padding:6px 10px">
       <div data-safe-style="font-size:12px;margin-bottom:4px"><b>Events behind ${esc(e.label)}</b></div>
       <table data-safe-style="font-size:11px;width:100%"><thead><tr><th>Time</th><th>Source</th><th>Bytes</th><th>Event</th><th></th></tr></thead><tbody>${rows}</tbody></table>${more}</td></tr>`;
@@ -111,7 +111,7 @@
       })
       .join("");
     return `<h3 data-safe-style="font-size:13px;margin:12px 0 4px">By host, process and destination</h3>
-      <table data-safe-style="font-size:12px;width:100%"><thead><tr><th>Host</th><th>Process / application</th><th>Destination</th><th>Bytes out</th><th>Source(s)</th><th>First</th><th>Last</th></tr></thead><tbody>${body}</tbody></table>`;
+      <table data-safe-style="font-size:12px;width:100%"><thead><tr><th>Host</th><th>Process / application</th><th>Destination</th><th>Bytes out</th><th>Sources</th><th>First</th><th>Last</th></tr></thead><tbody>${body}</tbody></table>`;
   }
 
   function undirectedTable(s) {
@@ -162,7 +162,7 @@
     const s = summary;
     evidence = new Map();
     const head = s.destinations.length
-      ? `<div data-safe-style="font-size:14px"><b>${esc(fmtBytes(s.totalOut))}${s.estimate ? " ~" : ""}</b> left for ${esc(String(s.destinationCount))} external destination(s) ${muted(esc(exact(s.totalOut)))}</div>`
+      ? `<div data-safe-style="font-size:14px"><b>${esc(fmtBytes(s.totalOut))}${s.estimate ? " ~" : ""}</b> left for ${esc(String(s.destinationCount))} external destination${s.destinationCount === 1 ? "" : "s"} ${muted(esc(exact(s.totalOut)))}</div>`
       : `<div data-safe-style="font-size:14px">${s.counts.byteRows ? "No bytes to an external destination are recorded." : "No byte telemetry in this case yet: import Zeek conn logs, flow logs (AWS, Azure, GCP), VMConnection, nfdump, SRUM or an rclone log."}</div>`;
     const notes = s.notes.length ? `<ul data-safe-style="font-size:12px;color:var(--text-muted);margin:6px 0 0 18px">${s.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : "";
     el.innerHTML = head + notes + destinationsTable(s) + rowsTable(s) + undirectedTable(s) + stagingTable(s) + hostsTable(s);

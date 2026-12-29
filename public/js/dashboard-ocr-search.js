@@ -64,7 +64,7 @@
         }
         const data = await r.json();
         const hits = data.hits || [];
-        info.textContent = `${hits.length} hit(s) · ${data.indexed || 0} screenshot(s) indexed${data.enabled === false ? " · OCR search OFF" : ""}`;
+        info.textContent = `${hits.length} hit${hits.length === 1 ? "" : "s"} · ${data.indexed || 0} screenshot${(data.indexed || 0) === 1 ? "" : "s"} indexed${data.enabled === false ? " · OCR search OFF" : ""}`;
         if (hits.length === 0) {
           results.innerHTML = `<div class="ocr-empty">No screenshot text matches "${esc(q)}".</div>`;
         } else {
