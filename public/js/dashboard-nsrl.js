@@ -152,7 +152,7 @@
         msg.textContent =
           `loaded ${(j.added || 0).toLocaleString()} new hash${j.added !== 1 ? "es" : ""} (${(j.total || 0).toLocaleString()} total)` +
           (errs.length
-            ? ` · ${errs.length} file(s) failed: ${errs.map((f) => f.error).join("; ")}`
+            ? ` · ${errs.length} file${errs.length === 1 ? "" : "s"} failed: ${errs.map((f) => f.error).join("; ")}`
             : "");
         if (!errs.length) document.getElementById("nsrlFilePath").value = "";
         loadNsrl();
@@ -229,7 +229,7 @@
       })
       .then((j) => {
         if (!live()) return;
-        msg.textContent = `${j.matchedIocs} IOC(s) + ${j.matchedEvents} event(s) matched · ${j.added} newly marked false positive`;
+        msg.textContent = `${j.matchedIocs} IOC${j.matchedIocs === 1 ? "" : "s"} + ${j.matchedEvents} event${j.matchedEvents === 1 ? "" : "s"} matched · ${j.added} newly marked false positive`;
         if (j.legitimate) commitFalsePositives(caseId, j.legitimate, fpg);
       })
       .catch((e) => {

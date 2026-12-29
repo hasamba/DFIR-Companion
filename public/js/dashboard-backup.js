@@ -75,7 +75,7 @@
         return r.json();
       })
       .then(j => {
-        if (msg) { msg.style.color = "#5ad17a"; msg.textContent = `✓ Restored ${(j.restored || []).length} file(s) — reload the page to reflect changes`; }
+        if (msg) { msg.style.color = "#5ad17a"; msg.textContent = `✓ Restored ${(j.restored || []).length} file${(j.restored || []).length === 1 ? "" : "s"} — reload the page to reflect changes`; }
       })
       .catch(e => {
         if (msg) { msg.style.color = "#ff9f9f"; msg.textContent = "Restore failed: " + e.message; }

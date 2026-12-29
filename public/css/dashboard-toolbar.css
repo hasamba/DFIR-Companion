@@ -13,14 +13,14 @@ button:where(#connect, #newCaseBtn, #seedDemoBtn, #importCaseBtn, #watsonToggle,
   #cloudCollectBtn, #aiAgentBtn, #importUndoBtn, #importRedoBtn, #presentBtn, #dashViewBtn, #toggleAll, #toggleSearchBar, #presidioRetryBtn, #presidioContinueBtn,
   #heldSkipBtn, #applyScope, #clearScope, #applyCorrProfile,
   #cockpitRefreshBtn, #hypReviewBtn, #custodyRefreshBtn, #sec-hunt-workbench *:not(#hqRun, .q-tip), #sec-fleet-collection *:not(.q-tip),
-  #sec-attack-path *:not(.ap-tab, .ap-jump, .ae-btn), .swimlane-controls *,
+  #sec-attack-path *:not(.ap-tab, .ap-jump, .ae-btn), .swimlane-controls *, .lg-toolbar *,
   #sec-assets *:not(.q-tip, .add-toggle, .asset-rename-btn, .asset-merge-btn, .asset-del-btn, .hq-pivot), .mm-ctl-btn) {
   background: var(--bg-primary); color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border-color); }
 button:where(#connect, #newCaseBtn, #seedDemoBtn, #importCaseBtn, #watsonToggle, #synthesize, #jevReviewBtn, #secondLookBtn, #secondOpinion, #deepPassBtn, #importBtn,
   #cloudCollectBtn, #aiAgentBtn, #importUndoBtn, #importRedoBtn, #presentBtn, #dashViewBtn, #toggleAll, #toggleSearchBar, #presidioRetryBtn, #presidioContinueBtn,
   #heldSkipBtn, #applyScope, #clearScope, #applyCorrProfile,
   #cockpitRefreshBtn, #hypReviewBtn, #custodyRefreshBtn, #sec-hunt-workbench *:not(#hqRun, .q-tip), #sec-fleet-collection *:not(.q-tip),
-  #sec-attack-path *:not(.ap-tab, .ap-jump, .ae-btn), .swimlane-controls *,
+  #sec-attack-path *:not(.ap-tab, .ap-jump, .ae-btn), .swimlane-controls *, .lg-toolbar *,
   #sec-assets *:not(.q-tip, .add-toggle, .asset-rename-btn, .asset-merge-btn, .asset-del-btn, .hq-pivot), .mm-ctl-btn):where(:hover) { box-shadow: inset 0 0 0 1px var(--border-strong); }
 /* Toolbar dropdowns (Export / Push) — styled to match the buttons (the native select chrome
    looked out of place), with a custom chevron and matching height/border. */
@@ -170,8 +170,7 @@ button:where(#connect, #newCaseBtn, #seedDemoBtn, #importCaseBtn, #watsonToggle,
 .toolbar-main.icons-only .tb-group { gap: 8px 6px; }
 /* Decorative grouping, never a control: aria-hidden in the markup, and no pointer target here. */
 .tb-group-label { position: absolute; left: 0; right: 0; top: calc(50% + 17px);
-  text-align: center; text-transform: uppercase; font-size: 8px; font-weight: 600;
-  letter-spacing: .14em; line-height: 1; white-space: nowrap; color: var(--text-faint);
+  text-align: center; font-size: 8px; font-weight: 600; line-height: 1; white-space: nowrap; color: var(--text-faint);
   pointer-events: none; user-select: none; }
 /* A group left with nothing but its own label draws that label over empty space. This catches
    the structural case — a later edit that moves every control out. It cannot catch a group

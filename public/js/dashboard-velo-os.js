@@ -69,7 +69,7 @@ function veloSplitForOs(selected, os) {
 function veloOsRemovedText(removed, oldOs) {
   if (!removed || !removed.length) return "";
   const from = veloOsName(oldOs) || "another OS";
-  return `${removed.length} artifact(s) for ${from} were removed`;
+  return `${removed.length} artifact${removed.length === 1 ? "" : "s"} for ${from} ${removed.length === 1 ? "was" : "were"} removed`;
 }
 
 window.veloArtifactOs = veloArtifactOs;

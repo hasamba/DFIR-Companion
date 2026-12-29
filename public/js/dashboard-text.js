@@ -28,7 +28,7 @@ function rowsToText(arr, keys) {
 // "ip" → "IP", "domain" → "Domain": an indicator type as the panels show it. The stored value stays lowercase.
 function iocTypeLabel(type) {
   const t = String(type == null ? "" : type);
-  return /^(ip|url)$/i.test(t) ? t.toUpperCase() : t.charAt(0).toUpperCase() + t.slice(1);
+  return /^(ip|url|ioc)$/i.test(t) ? t.toUpperCase() : t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 function linesToArray(text) { return text.split("\n").map(l => l.trim()).filter(Boolean); }

@@ -260,7 +260,7 @@
             const shown = m.kind === "event" && m.label ? m.label : m.ref;
             return (
               `<div class="fp-marker-row">` +
-              `<span class="fp-marker-kind">${esc(m.kind)}</span>` +
+              `<span class="fp-marker-kind">${esc(iocTypeLabel(m.kind))}</span>` +
               `<span class="fp-marker-ref">${esc(shown)}</span>` +
               // Two rule findings can have one title: the id says which one this mark is on (#4192).
               (m.findingId

@@ -350,7 +350,7 @@
       el.innerHTML = caveat + `<div class="pm-empty">No published playbook matches this case's ${esc(observed.length)}-technique sequence at or above ${esc(d.minScore)}%.</div>`;
       return;
     }
-    const meta = `<div class="pm-meta">Top ${esc(matches.length)} of the catalog · matched over ${esc(observed.length)} chronological technique(s) · ${esc(d.source || "")}${d.generated ? ` (${esc(d.generated)})` : ""} · a step matches when it appears IN ORDER, allowing unrelated activity in between</div>`;
+    const meta = `<div class="pm-meta">Top ${esc(matches.length)} of the catalog · matched over ${esc(observed.length)} chronological technique${observed.length === 1 ? "" : "s"} · ${esc(d.source || "")}${d.generated ? ` (${esc(d.generated)})` : ""} · a step matches when it appears IN ORDER, allowing unrelated activity in between</div>`;
     const cards = matches.map(m => {
       const scope = m.scope === "host" && m.host
         ? `<span class="pm-scope" title="This chain holds together on one host's slice of the timeline">on ${esc(m.host)}</span>`
@@ -383,7 +383,7 @@
       }).join("");
       const missing = (m.steps || []).filter(s => s.status === "missing");
       const gaps = missing.length
-        ? `<div class="pm-gaps">${esc(missing.length)} step(s) of this chain were never evidenced — either they did not happen, or the evidence was not collected. <a class="pm-gaplink" data-act="playbookJumpToGaps">See Evidence Gaps for what to collect →</a></div>`
+        ? `<div class="pm-gaps">${esc(missing.length)} step${missing.length === 1 ? "" : "s"} of this chain ${missing.length === 1 ? "was" : "were"} never evidenced — either they did not happen, or the evidence was not collected. <a class="pm-gaplink" data-act="playbookJumpToGaps">See Evidence Gaps for what to collect →</a></div>`
         : "";
       return `<div class="pm-card">` +
         `<div class="pm-card-head">` +

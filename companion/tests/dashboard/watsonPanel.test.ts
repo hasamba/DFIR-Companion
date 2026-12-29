@@ -1208,7 +1208,7 @@ describe("a free-form answer in the Watson log", () => {
     expect(view).toContain('class="watson-icon-btn watson-send"');
   });
 
-  it("a card carries its kind and status, so the chat can colour each kind", () => {
+  it("a card names its kind and status in words, and only a waiting card is coloured", () => {
     const cards = readFileSync(
       new URL("../../../public/js/dashboard-watson-cards.js", import.meta.url),
       "utf8",
@@ -1216,19 +1216,13 @@ describe("a free-form answer in the Watson log", () => {
     expect(cards).toContain(
       'class="watson-prop watson-prop-${escAttr(p.kind)} watson-prop-${escAttr(p.status)}"',
     );
+    expect(cards).toContain('<div class="watson-lbl">${esc(titleOf(p))} · ${esc(p.status)}</div>');
     const css = readFileSync(
       new URL("../../../public/css/dashboard-watson.css", import.meta.url),
       "utf8",
     ).replace(/\r\n/g, "\n");
-    for (const cls of [
-      "watson-prop-next_step",
-      "watson-prop-question_new",
-      "watson-prop-finding_new",
-      "watson-prop-pending",
-      "watson-velo",
-    ]) {
-      expect(css).toContain(`.${cls}`);
-    }
+    expect(css).toMatch(/\.watson-prop-pending \{ border-color:/);
+    expect(css).not.toMatch(/border-left(-color|-width|: ?[2-9]px)/);
   });
 
   it("each pending card's Apply button says what it adds, and the card says nothing changes on the host", () => {

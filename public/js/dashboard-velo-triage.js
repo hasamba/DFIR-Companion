@@ -171,7 +171,7 @@
           return;
         }
         if (msg)
-          msg.textContent = `✓ connected — ${j.clients || 0} enrolled client(s)${j.setName ? ` in server set '${j.setName}'` : ""}`;
+          msg.textContent = `✓ connected — ${j.clients || 0} enrolled client${j.clients === 1 ? "" : "s"}${j.setName ? ` in server set '${j.setName}'` : ""}`;
         loadVeloClients();
         _veloMonAutoBrowsed = false; // re-populate the event-artifact picker against the (re)connected server
         loadVeloMonitors(veloCaseId());
@@ -221,7 +221,7 @@
           (tuned ? ` · ${tuned} tuned` : "");
         return `<div class="velo-bundle" data-safe-style="border:1px solid var(--border-color);border-radius:6px;padding:8px 10px;margin-bottom:8px">
         <div data-safe-style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-          <div><strong>${esc(b.name)}</strong>${badge} <span data-safe-style="color:var(--text-muted);font-size:11px">${esc(b.artifacts.length)} artifact(s)${meta}</span></div>
+          <div><strong>${esc(b.name)}</strong>${badge} <span data-safe-style="color:var(--text-muted);font-size:11px">${esc(b.artifacts.length)} artifact${b.artifacts.length === 1 ? "" : "s"}${meta}</span></div>
           <div data-safe-style="display:flex;gap:6px;flex-wrap:wrap">${editBtn}${dupBtn}${tailBtn}</div>
         </div>
         ${b.description ? `<div data-safe-style="color:var(--text-muted);font-size:12px;margin-top:4px">${esc(b.description)}</div>` : ""}

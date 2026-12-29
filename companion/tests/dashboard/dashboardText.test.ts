@@ -310,6 +310,7 @@ describe("iocTypeLabel", () => {
   it.each([
     ["ip", "IP"],
     ["url", "URL"],
+    ["ioc", "IOC"],
     ["domain", "Domain"],
     [null, ""],
   ])("%s reads %s", (type, label) => {
