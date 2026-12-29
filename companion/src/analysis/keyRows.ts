@@ -185,19 +185,33 @@ const isUtf16Text = (run: string): boolean => {
   return high.filter((byte) => byte === 0).length >= high.length * 0.9;
 };
 
+const THEN_END = new RegExp(`\\s*(?:${END_MARK}|Private-MAC:)`, "y");
+
+/** The runs a row holds right before the END mark of a key: the last line of it, word-shaped or not. */
+const runsBeforeEnd = (rows: readonly ForensicEvent[]): Set<string> =>
+  new Set(
+    rows.flatMap((e) =>
+      [...e.description.matchAll(RUN)].flatMap((match) => {
+        THEN_END.lastIndex = match.index + match[0].length;
+        return THEN_END.test(e.description) ? [match[0]] : [];
+      }),
+    ),
+  );
+
 /**
  * The key lines of promoted rows that no BEGIN row explains (#4291): a row moved alone from the
  * super-timeline has only its own shape to say what it is. Rows that were not promoted are left, and so
- * are a digest, a path or a name, and an encoded command.
+ * are a digest, a path or a name, and an encoded command. A run right before an END mark is the last
+ * line of a key, so its shape is not judged (#4368).
  */
 export function promotedKeyLines(rows: readonly ForensicEvent[]): string[] {
   const promoted = rows
     .filter((e) => e.promotedAt)
     .map((e) => ({ ...e, description: e.description.replace(DIGEST, "") }));
   if (!promoted.length) return [];
-  return keyShapedLines(rowsWithoutKeyStart(promoted, rows)).filter(
-    (run) => !readsAsWords(run) && !isUtf16Text(run),
-  );
+  const open = rowsWithoutKeyStart(promoted, rows);
+  const last = runsBeforeEnd(open);
+  return keyShapedLines(open).filter((run) => last.has(run) || (!readsAsWords(run) && !isUtf16Text(run)));
 }
 
 /** Replaces each full-width value inside a run that has more text glued to it. */
