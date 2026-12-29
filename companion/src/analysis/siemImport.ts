@@ -168,6 +168,7 @@ export interface SiemParseResult {
   groups: number; // distinct event groups before the cap
   format: string; // detected container shape (elastic-data / elastic-hits / ndjson / array / events:<key> / single)
   hostname: string; // best-effort dominant host
+  hosts?: string[]; // every host name read, when more than one (#4374)
   clockDisputed?: ClockDisputeSummary; // Sysmon rows re-dated by the record time (#2089)
   undatedTimes?: number; // records kept with an unreadable time, left undated (#3858)
 }
@@ -229,6 +230,7 @@ const RECORD_ARRAY_KEYS = [
 
 // Parse the file and extract the flat array of event records + a label for the shape.
 import { parseConcatenatedJson } from "./concatenatedJson.js";
+import { hostSummary } from "./importHosts.js";
 export { parseConcatenatedJson };
 
 export function extractRecords(text: string): { records: Row[]; format: string } {
@@ -1399,7 +1401,6 @@ export function buildSiemResult(
 
   const all = addUploadsPassed(withBursts(events, burst, opts), records, mapped, opts); // #4110, #4158
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
-  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   tally.floored(mapped);
   tally.flush({ total, kept: events.length, groups, dropped: Math.max(0, total - represented) });
   const clockDisputed = clock.summary();
@@ -1411,7 +1412,7 @@ export function buildSiemResult(
     dropped: Math.max(0, total - represented),
     groups,
     format,
-    hostname,
+    ...hostSummary(hostTally),
     ...(clockDisputed ? { clockDisputed } : {}),
     ...(undatedTimes ? { undatedTimes } : {}),
   };

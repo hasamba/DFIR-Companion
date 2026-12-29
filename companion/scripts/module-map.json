@@ -139,6 +139,7 @@
     "cloudStreamLimits.ts": "analysis/ingest",
     "cloudStreamPreGrade.ts": "analysis/ingest",
     "cloudStreamReader.ts": "analysis/ingest",
+    "importHosts.ts": "analysis/ingest",
     "importPreGrade.ts": "analysis/ingest",
     "importPreGradeScope.ts": "analysis/ingest",
     "importRecordPlaces.ts": "analysis/ingest",

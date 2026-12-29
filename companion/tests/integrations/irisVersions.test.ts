@@ -33,7 +33,7 @@ function state(events = 3): InvestigationState {
       relatedFindingIds: [],
       sourceScreenshots: [],
     })),
-    nextSteps: [{ id: "n1", priority: "high", action: "Isolate ACME-DC01", rationale: "r" }],
+    nextSteps: [{ id: "n1", priority: "high", action: "Isolate ACME-DC01", rationale: "r", pointer: "" }],
   } as InvestigationState;
 }
 

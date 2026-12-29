@@ -19,6 +19,7 @@ import { recordFloor } from "../parseDebugTally.js";
 import { describeFloor } from "./floorNote.js";
 import { noteEmptyImport } from "./importState.js";
 import type { ImportContext } from "./importContext.js";
+import { hostNote } from "../importHosts.js";
 
 // Import CrowdStrike Falcon sensor exports (#2592) — Event Search / LogScale / NG-SIEM
 // (`#event_simpleName`) or FDR (`event_simpleName`) rows as JSON, NDJSON or CSV. Deterministic (no
@@ -70,7 +71,7 @@ export async function importCrowdstrike(
       `CrowdStrike Falcon import (${parsed.format}): ${parsed.kept} event(s) from ${parsed.total} row(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       overCapNote(parsed, opts.debug) +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      hostNote(parsed) +
       clauses,
     summary: "",
   };

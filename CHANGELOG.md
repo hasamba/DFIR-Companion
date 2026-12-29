@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **IRIS v3** — push, import and the connection test work with DFIR-IRIS v3 as well as v2.4 (closes #4376)
 - **Pushing to IRIS again** — a second push updates the same IRIS case instead of making a new one, and import by name finds the case (part of #4376)
+- **Import line of a file with many hosts** — it says how many hosts the file holds instead of naming only the busiest one (closes #4374)
 - **Dropped files stay in the drop folder** — a subfolder replaced by a link is no longer read or moved, and a file no longer leaves through a link in `_processed/` or `_failed/`; a `_processed/` that is itself a link to another disk is refused (closes #4357)
 - **Unlocked collection that cannot be moved** — logged and shown as imported, with a warning not to unlock it again (closes #4365)
 - **Hunts that wait in the drop folder** — the drop log names the file that could not be moved to `_skipped/` and why (closes #4366)

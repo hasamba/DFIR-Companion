@@ -71,6 +71,7 @@ import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createLineIdentifier } from "./logRecordIdentity.js";
 import { evtxDetectionIdentity, recordContent } from "./siemRecordIdentity.js";
+import { hostSummary } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
 
@@ -105,6 +106,7 @@ export interface ChainsawParseResult {
   detections: number; // Chainsaw rule detections seen (0 ⇒ a pure raw-EVTX dump)
   format: string; // "chainsaw" | "evtx" | "mixed" | "empty"
   hostname: string; // best-effort dominant host
+  hosts?: string[]; // every host name read, when more than one (#4374)
   // What this file taught the case (#1495): every rename edge it found and every collector it saw.
   hostRenames: HostRenameRecord[];
   collectorHostnames: string[];
@@ -578,7 +580,6 @@ function aggregateChainsaw(
   });
 
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
-  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   // A file with any rule detection is reported as Chainsaw hunt output; otherwise, if we
   // mapped bare EVTX records, it's a raw evtx_dump.
   const format = detections > 0 ? "chainsaw" : sawEvtx ? "evtx" : "empty";
@@ -592,7 +593,7 @@ function aggregateChainsaw(
     groups,
     detections,
     format,
-    hostname,
+    ...hostSummary(hostTally),
     hostRenames: mergeHostRenameRecords(aliases.records(), renames.records()),
     collectorHostnames: renames.collectorHostnames(),
     undatedTimes: gate.undatedTimes ?? run.undated.filter(Boolean).length,

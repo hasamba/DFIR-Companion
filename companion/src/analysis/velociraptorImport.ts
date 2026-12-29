@@ -118,6 +118,7 @@ import { isAutorunsRow, mapStartupRow, mapTaskScheduler } from "./veloAutorunsMa
 import { amcacheFileIdentity } from "./veloAmcacheIdentity.js";
 import { mapNetstat } from "./veloNetstat.js";
 import { historyClock, withTypedHistory, type HistoryClock } from "./typedHistoryRow.js";
+import { hostSummary } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
 
@@ -145,6 +146,7 @@ export interface VelociraptorParseResult {
   detections: number; // Sigma + YARA detection rows seen
   format: string; // "array" | "jsonl" | "artifact-map" | "single" | …
   hostname: string;
+  hosts?: string[]; // every host name read, when more than one (#4374)
   hostRenames: HostRenameRecord[]; // what this file taught the case (#1495)
   collectorHostnames: string[];
 }
@@ -1589,7 +1591,6 @@ function finalizeVrParse(
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
   });
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
-  const hostname = [...ctx.hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   return {
     events,
     iocs: rankedIocs(ctx.iocSink, ctx.iocRank, maxIocs), // the most severe rows' IOCs first (#3432)
@@ -1599,7 +1600,7 @@ function finalizeVrParse(
     groups,
     detections,
     format,
-    hostname,
+    ...hostSummary(ctx.hostTally),
     hostRenames: mergeHostRenameRecords(ctx.aliases.records(), ctx.renames.records()),
     collectorHostnames: ctx.renames.collectorHostnames(),
   };

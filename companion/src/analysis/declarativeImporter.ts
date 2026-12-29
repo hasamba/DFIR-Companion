@@ -22,6 +22,7 @@ import type { ImporterSpec } from "./importerSpec.js";
 import { checkRegexSafety } from "./regexSafety.js";
 import type { DebugTarget, ImportDebugRecorder } from "./importDebug.js";
 import { createSiemDebugTally } from "./siemImportDebug.js";
+import { hostNames } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
 
@@ -226,6 +227,7 @@ function buildParse(spec: ImporterSpec): ExternalImporter["parse"] {
     const iocSink = new Map<string, SiemIoc>();
     const mapped: MappedEvent[] = [];
     let host = "";
+    const hosts = new Set<string>();
     const debug = opts?.debug;
     const keys = createKeyTally(debug);
     let [noDescription, emptyTimestamp] = [0, 0];
@@ -246,6 +248,7 @@ function buildParse(spec: ImporterSpec): ExternalImporter["parse"] {
       const severity = resolveSeverity(rec, m.severity);
       const asset = m.asset ? bindStr(rec, m.asset) : "";
       if (asset && !host) host = asset;
+      hosts.add(asset);
 
       const opt = (key: keyof typeof m, name: string): Record<string, string> => {
         const b = m[key] as { from: string[]; transform?: string } | undefined;
@@ -322,6 +325,7 @@ function buildParse(spec: ImporterSpec): ExternalImporter["parse"] {
       groups,
       format,
       hostname: host,
+      ...hostNames(hosts),
     };
   };
 }

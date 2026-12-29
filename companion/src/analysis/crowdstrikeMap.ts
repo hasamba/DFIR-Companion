@@ -296,6 +296,10 @@ function mapByName(c: CsCtx): CsMapped {
   }
 }
 
+/** The machine a sensor row came from: its name, else the sensor id; "" for a row that is no event. */
+export const sensorHost = (rec: Row): string =>
+  eventName(rec) ? field(rec, "ComputerName") || field(rec, "aid") : "";
+
 /** Map one Falcon row (already dated) to a forensic event, or null when it has no event name. */
 export function mapCrowdstrikeRecord(
   rec: Row,
@@ -305,7 +309,7 @@ export function mapCrowdstrikeRecord(
 ): MappedEvent | null {
   const name = eventName(rec);
   if (!name) return null;
-  const host = field(rec, "ComputerName") || field(rec, "aid");
+  const host = sensorHost(rec);
   const c: CsCtx = { rec, name, host, at: host ? ` @ ${host}` : "", sink };
   const { user, logonType, ...m } = mapByName(c);
   const mapped: MappedEvent = {

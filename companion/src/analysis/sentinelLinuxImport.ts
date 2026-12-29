@@ -23,6 +23,7 @@ import { withCallerRows } from "./signInCallerRows.js";
 import { mapSyslogLine } from "./syslogImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { byteCounter, flowTransfer, type TransferVolume } from "./transferVolume.js";
+import { hostSummary } from "./importHosts.js";
 
 // Deterministic adapter for Linux telemetry exported from Microsoft Sentinel / Log Analytics (#2098).
 // Two table shapes, one per row, and a file may mix them:
@@ -285,10 +286,6 @@ function parseAuditByHost(
   });
 }
 
-function dominantHost(hosts: Map<string, number>): string {
-  return [...hosts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
-}
-
 // The inner parsers number their own events; give the merged list one id sequence and fill a
 // missing host from the export's dominant HostName.
 function finalize(events: SiemEvent[], host: string): SiemEvent[] {
@@ -333,9 +330,9 @@ export function parseSentinelLinux(input: string, opts: SentinelLinuxImportOptio
   for (const m of mapped) rows.add(m);
   const agg = rows.finish();
 
-  const host = dominantHost(b.hosts);
+  const host = hostSummary(b.hosts);
   // Each part was capped alone; re-cap the merged list so the result honours maxEvents (#2108).
-  const merged = finalize(capEvents([...parts.flatMap((p) => p.events), ...agg.events], capN), host);
+  const merged = finalize(capEvents([...parts.flatMap((p) => p.events), ...agg.events], capN), host.hostname);
   // The parts hashed the text rebuilt for them, which is no file in the case: name the export (#4228).
   const events = stampSourceArtifactHash(merged, input);
   // The parts recorded their own cuts; this is what the merged list and the VMConnection rows lost.
@@ -354,6 +351,6 @@ export function parseSentinelLinux(input: string, opts: SentinelLinuxImportOptio
     dropped: Math.max(0, total - represented),
     groups: parts.reduce((n, p) => n + p.groups, agg.groups),
     format: events.length ? "sentinel-linux" : "empty",
-    hostname: host,
+    ...host,
   };
 }

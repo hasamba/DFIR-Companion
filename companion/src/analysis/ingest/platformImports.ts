@@ -26,6 +26,7 @@ import { commitAndSettle } from "./siemLedgerIngest.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import type { ForensicEvent } from "../stateTypes.js";
 import { undatedTimeNote } from "../undatedTime.js";
+import { hostNote } from "../importHosts.js";
 
 /**
  * Security platforms, case trackers and analysis tooling that already produced findings.
@@ -95,7 +96,7 @@ export async function commitSiemParsed(
       `SIEM import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       overCapNote(parsed, opts.debug) +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      hostNote(parsed) +
       (parsed.clockDisputed ? `; ${clockDisputeText(parsed.clockDisputed)}` : "") + // #2089
       undatedTimeNote(parsed.undatedTimes), // #3858
     summary: "",
@@ -148,7 +149,7 @@ export async function importDeclarative(
     timelineNote:
       `${opts.importer.label} import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : ""),
+      hostNote(parsed),
     summary: "",
   };
   const delta = deltaSchema.parse(raw);
@@ -496,7 +497,7 @@ export async function importWazuh(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       overCapNote(parsed, opts.debug) +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      hostNote(parsed) +
       clauses,
     summary: "",
   };
@@ -671,7 +672,7 @@ export async function commitEvtxXmlParsed(
       `Windows Event Log (XML) import: ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       overCapNote(parsed, opts.debug) +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      hostNote(parsed) +
       (parsed.clockDisputed ? `; ${clockDisputeText(parsed.clockDisputed)}` : "") + // #2089
       undatedTimeNote(parsed.undatedTimes), // #3858
     summary: "",

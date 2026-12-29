@@ -27,6 +27,7 @@ import {
 import type { ImportDebugRecorder } from "../importDebug.js";
 import { commitAndSettle } from "./siemLedgerIngest.js";
 import { undatedTimeNote } from "../undatedTime.js";
+import { hostNote } from "../importHosts.js";
 
 /**
  * Network sensors and captures.
@@ -173,7 +174,7 @@ export async function importNetwork(
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       (parsed.alerts > 0 ? `, ${parsed.alerts} alert/notice(s)` : "") +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      hostNote(parsed) +
       (dedupNote ? `, ${dedupNote}` : "") +
       (ungradedNote(parsedRaw) ? `; ${ungradedNote(parsedRaw)}` : "") +
       (overlapNote ? `; ${overlapNote}` : ""),
@@ -250,7 +251,7 @@ export async function importSecurityOnion(
       `Security Onion import: ${parsed.events.length} event(s) from ${parsed.total} record(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       `, ${parsed.iocs.length} IOC(s)` +
-      (parsed.hostname ? ` (host ${parsed.hostname})` : "") +
+      hostNote(parsed) +
       clauses +
       undatedTimeNote(parsedRaw.undatedTimes),
     summary: "",

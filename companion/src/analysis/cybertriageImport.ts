@@ -45,6 +45,7 @@ import {
   maxEventsDefault,
 } from "./siemImport.js";
 import { createDecisionTally, firstPresentKey, type ImportDebugRecorder } from "./rowDecisionDebug.js";
+import { hostSummary } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
 
@@ -67,6 +68,7 @@ export interface CybertriageParseResult {
   notable: number; // scored (Bad/Suspicious) rows seen
   format: string; // "jsonl" | "array" | "csv" | "single" | "empty"
   hostname: string;
+  hosts?: string[]; // every host name read, when more than one (#4374)
 }
 
 type Verdict = "bad" | "suspicious" | "none";
@@ -420,7 +422,6 @@ export function parseCybertriage(text: string, opts: CybertriageImportOptions = 
   });
 
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
-  const hostname = [...hostTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
 
   return {
     events,
@@ -431,6 +432,6 @@ export function parseCybertriage(text: string, opts: CybertriageImportOptions = 
     groups,
     notable,
     format,
-    hostname,
+    ...hostSummary(hostTally),
   };
 }
