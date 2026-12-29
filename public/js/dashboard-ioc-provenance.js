@@ -89,7 +89,8 @@
   }
   function repaintIocs(caseId) {
     if (!iocStateIsCase(caseId)) return;
-    renderIocs(DfirScope.project(DfirState.lastState()).iocs || []);
+    if (typeof renderIocsSoon === "function") renderIocsSoon();
+    else renderIocs(DfirScope.project(DfirState.lastState()).iocs || []);
   }
   // Every reader goes through this: a map whose owner is not the active case answers empty. After a
   // cancelled switch (activeCaseId null) a re-render of the rows still on screen must not read the

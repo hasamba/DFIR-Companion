@@ -105,6 +105,73 @@ describe("createRedrawCoalescer", () => {
   });
 });
 
+describe("createRedrawCoalescer: the IOC list and the timeline on their own", () => {
+  it("repaints each part once for a burst", () => {
+    const { c } = opening();
+    const iocs = vi.fn();
+    const timeline = vi.fn();
+    for (let i = 0; i < 4; i++) c.request(iocs, "iocs");
+    c.request(timeline, "timeline");
+    vi.advanceTimersByTime(REDRAW_QUIET_MS);
+    expect(iocs).toHaveBeenCalledTimes(1);
+    expect(timeline).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the parts to a full redraw waiting beside them, whichever was asked for first", () => {
+    const { c, draw } = opening();
+    const iocs = vi.fn();
+    const timeline = vi.fn();
+    c.request(iocs, "iocs");
+    c.request(draw);
+    c.request(timeline, "timeline");
+    vi.advanceTimersByTime(REDRAW_QUIET_MS);
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(iocs).not.toHaveBeenCalled();
+    expect(timeline).not.toHaveBeenCalled();
+  });
+
+  it("still repaints the second part when the first one throws", () => {
+    const { c } = opening();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const timeline = vi.fn();
+    c.request(() => {
+      throw new Error("boom");
+    }, "iocs");
+    c.request(timeline, "timeline");
+    vi.advanceTimersByTime(REDRAW_QUIET_MS);
+    expect(timeline).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
+
+  it("repaints a part at once when no case is opening", () => {
+    const iocs = vi.fn();
+    createRedrawCoalescer().request(iocs, "iocs");
+    expect(iocs).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the case-open order", () => {
+  it("reads the lists that redraw the whole page first, so the first paint already has them", () => {
+    const src = readFileSync(
+      new URL("../../../public/js/dashboard-case-connect.js", import.meta.url),
+      "utf8",
+    );
+    const table = src.slice(src.indexOf("const CASE_PANEL_LOADERS = ["));
+    const names = [...table.matchAll(/\["(\w+)", \(\) =>/g)].map((m) => m[1]);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.slice(0, 8).sort()).toEqual([
+      "comments",
+      "confidenceControl",
+      "falsePositives",
+      "findingOutcome",
+      "findingWorkflow",
+      "pins",
+      "scope",
+      "tags",
+    ]);
+  });
+});
+
 describe("window.renderSoon", () => {
   const src = readFileSync(new URL("../../../public/js/dashboard-render.js", import.meta.url), "utf8");
   // render() itself needs the whole page; stop it at its first act, where it stores the state.
@@ -144,5 +211,28 @@ describe("window.renderSoon", () => {
   it("draws at once when the progress module is missing", () => {
     const p = page();
     expect(p.renderSoon).toThrow("drawn");
+  });
+});
+
+describe("window.renderIocsSoon", () => {
+  const read = (f: string) => readFileSync(new URL(`../../../public/js/${f}`, import.meta.url), "utf8");
+
+  it("draws only the IOCs inside the time window after the last-import answer", () => {
+    const all = [{ id: "in" }, { id: "out" }];
+    const drawn: unknown[] = [];
+    const win: Record<string, unknown> = {};
+    const page: Record<string, unknown> = {
+      window: win,
+      document: { getElementById: () => null },
+      DfirState: { lastState: () => ({ iocs: all }), lastFt: () => null },
+      DfirScope: { project: (s: { iocs: unknown[] }) => ({ iocs: s.iocs.slice(0, 1) }) },
+      renderIocs: (list: unknown) => drawn.push(list),
+      activeCaseId: "C1",
+    };
+    runInNewContext(read("dashboard-render.js"), page);
+    (win.renderIocsSoon as () => void)();
+    expect(drawn).toEqual([[{ id: "in" }]]);
+    // The last-import painter must go through it, never straight to the unfiltered list.
+    expect(read("dashboard-import-changes.js")).not.toContain("renderIocs(DfirState.lastState().iocs");
   });
 });

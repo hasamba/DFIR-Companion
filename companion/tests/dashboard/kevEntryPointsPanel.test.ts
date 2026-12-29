@@ -44,7 +44,12 @@ const ROW = {
   taskId: null,
 };
 
-function load(rows: unknown[], fetchImpl?: () => Promise<unknown>, sigmaMatches: unknown[] = []) {
+function load(
+  rows: unknown[],
+  fetchImpl?: () => Promise<unknown>,
+  sigmaMatches: unknown[] = [],
+  extra: Record<string, unknown> = {},
+) {
   const win: Record<string, unknown> = {};
   const els: Record<string, { innerHTML: string; dataset: Record<string, string>; value?: string }> = {
     caseId: { innerHTML: "", dataset: {}, value: "c1" },
@@ -61,6 +66,7 @@ function load(rows: unknown[], fetchImpl?: () => Promise<unknown>, sigmaMatches:
     encodeURIComponent,
     JSON,
     Map,
+    ...extra,
   };
   runInNewContext(`${ESC}\nwindow.esc = esc; window.escAttr = escAttr;`, sandbox);
   sandbox.esc = win.esc;
@@ -68,6 +74,52 @@ function load(rows: unknown[], fetchImpl?: () => Promise<unknown>, sigmaMatches:
   runInNewContext(SRC, sandbox);
   return { win, els };
 }
+
+describe("the page redraw after the KEV rows arrive", () => {
+  const MATCH = { eventId: "e9", cves: [{ cveID: "CVE-2021-26855", knownRansomware: true, note: "n" }] };
+  function redraws() {
+    let rows: unknown[] = [];
+    let sigmaMatches: unknown[] = [];
+    const answer = async () => ({
+      ok: true,
+      json: async () => ({ catalogLoaded: true, rows, sigmaMatches }),
+    });
+    let count = 0;
+    const page = load([], answer, [], {
+      DfirState: { lastState: () => ({ caseId: "c1" }) },
+      render: () => (count += 1),
+    });
+    return async (r: unknown[], m: unknown[] = [], caseId = "c1") => {
+      rows = r;
+      sigmaMatches = m;
+      page.els.caseId.value = caseId;
+      const before = count;
+      await (page.win.renderKevEntryPoints as () => Promise<void>)();
+      return count - before;
+    };
+  }
+
+  it("does not redraw a case that has no KEV note to show", async () => {
+    const read = redraws();
+    expect(await read([])).toBe(0);
+    expect(await read([], [], "c2")).toBe(0);
+  });
+
+  it("redraws when notes appear, change or go away", async () => {
+    const read = redraws();
+    expect(await read([ROW])).toBe(1);
+    expect(await read([ROW])).toBe(0);
+    expect(await read([ROW], [MATCH])).toBe(1);
+    expect(await read([])).toBe(1);
+    expect(await read([], [MATCH])).toBe(1);
+  });
+
+  it("does not redraw an empty case opened after one with notes, whose rows never showed them", async () => {
+    const read = redraws();
+    expect(await read([ROW])).toBe(1);
+    expect(await read([], [], "c2")).toBe(0);
+  });
+});
 
 describe("Possible Entry Points (KEV) panel", () => {
   it("opens the section and renders the row escaped, with the caveat and the task button", async () => {

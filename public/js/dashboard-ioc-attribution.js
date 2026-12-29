@@ -36,6 +36,7 @@
     return null;
   }
   function repaint() {
+    if (typeof renderIocsSoon === "function") return renderIocsSoon();
     if (typeof renderIocs === "function" && typeof DfirState !== "undefined" && DfirState.lastState())
       renderIocs(DfirScope.project(DfirState.lastState()).iocs || []);
   }

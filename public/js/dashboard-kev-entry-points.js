@@ -113,6 +113,7 @@
     const rows = data && Array.isArray(data.rows) ? data.rows : [];
     const matches =
       data && Array.isArray(data.sigmaMatches) ? data.sigmaMatches : [];
+    const noted = indexedCase === caseId && byEvent.size + kevByEvent.size > 0; // notes on screen now
     byEvent = indexByEvent(rows);
     kevByEvent = new Map(matches.map((m) => [m.eventId, m.cves || []]));
     indexedCase = caseId;
@@ -134,6 +135,7 @@
     ]);
     if (signature !== lastSignature) {
       lastSignature = signature;
+      if (!noted && byEvent.size + kevByEvent.size === 0) return; // no note to add, none to take away
       const st =
         typeof DfirState !== "undefined" ? DfirState.lastState() : null;
       if (st && typeof renderSoon === "function") renderSoon();

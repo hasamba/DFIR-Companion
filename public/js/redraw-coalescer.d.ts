@@ -13,5 +13,6 @@ export declare function createRedrawCoalescer(): {
   settled(): void;
   /** A full redraw just ran, so a waiting one has nothing left to show. */
   painted(): void;
-  request(draw: () => void): void;
+  /** `part` names a panel repainted on its own; left out, `draw` is a full redraw, which covers them. */
+  request(draw: () => void, part?: "iocs" | "timeline"): void;
 };

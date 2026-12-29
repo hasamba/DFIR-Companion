@@ -105,7 +105,8 @@
         rows = next;
         if (owner !== caseId) hide = false; // a case switch never carries the toggle over
         owner = caseId;
-        if (changed) repaintTimeline();
+        if (changed && typeof renderTimelineSoon === "function") paintButton(), renderTimelineSoon();
+        else if (changed) repaintTimeline();
         else paintButton();
       })
       .catch((err) => console.warn(`[DFIR] trusted-activity rows failed to load: ${err && err.message}`));

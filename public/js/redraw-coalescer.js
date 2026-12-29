@@ -5,6 +5,8 @@
 export const REDRAW_QUIET_MS = 100;
 export const REDRAW_MAX_WAIT_MS = 400;
 
+const WHOLE_PAGE = "page";
+
 /**
  * One full redraw for a burst of arrivals while a case opens.
  *
@@ -14,26 +16,33 @@ export const REDRAW_MAX_WAIT_MS = 400;
  * never answers must not hold back the ones that came.
  *
  * Only between `open()` and `settled()`. The same loaders run after an analyst's own change, and that
- * redraw stays immediate. `painted()` says a full redraw just ran, so a waiting one has nothing left
+ * redraw stays immediate. A list that changes only the IOC list or the timeline asks for that `part`: a
+ * part is repainted once per burst, and not at all when a full redraw is waiting beside it, because
+ * the full redraw paints both from the same data. `painted()` says a full redraw just ran, so a waiting one has nothing left
  * to show. Timers, not animation frames: a hidden tab runs no frames.
  */
 export function createRedrawCoalescer() {
   let opening = false;
-  let waiting = null; // { draw, since, timer }
+  let waiting = null; // { draws: Map(part -> draw), since, timer }
 
   const drop = () => {
     if (waiting) clearTimeout(waiting.timer);
     waiting = null;
   };
 
-  const flush = () => {
-    const { draw } = waiting;
-    waiting = null;
+  const run = (draw) => {
     try {
       draw();
     } catch (err) {
       console.error("dashboard redraw failed", err); // its loader's own catch used to contain this
     }
+  };
+
+  const flush = () => {
+    const { draws } = waiting;
+    waiting = null;
+    if (draws.has(WHOLE_PAGE)) run(draws.get(WHOLE_PAGE));
+    else draws.forEach(run);
   };
 
   return {
@@ -49,13 +58,14 @@ export function createRedrawCoalescer() {
       opening = false;
     },
     painted: drop,
-    request(draw) {
+    request(draw, part = WHOLE_PAGE) {
       if (!opening && !waiting) return void draw();
       const now = Date.now();
       const since = waiting ? waiting.since : now;
+      const draws = new Map(waiting ? waiting.draws : []).set(part, draw);
       drop();
       const wait = Math.max(0, Math.min(REDRAW_QUIET_MS, since + REDRAW_MAX_WAIT_MS - now));
-      waiting = { draw, since, timer: setTimeout(flush, wait) };
+      waiting = { draws, since, timer: setTimeout(flush, wait) };
     },
   };
 }
