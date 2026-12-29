@@ -3,6 +3,7 @@
 // 40,000-event case. The coalescer turns a burst of arrivals into one redraw while a case is
 // opening, and is out of the way the rest of the time.
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createRedrawCoalescer,
@@ -118,7 +119,7 @@ describe("window.renderSoon", () => {
         throw new Error("drawn");
       },
     };
-    new Function("window", "document", "DfirState", "activeCaseId", src)(win, {}, DfirState, "C1");
+    runInNewContext(src, { window: win, document: {}, DfirState, activeCaseId: "C1" });
     return { renderSoon: win.renderSoon as () => void, drawn, setState: (s: unknown) => (state = s) };
   }
 
