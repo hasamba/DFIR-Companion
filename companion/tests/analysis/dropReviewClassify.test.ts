@@ -159,6 +159,17 @@ describe("the log type of a dropped file", () => {
   it("never says that a file has no value", () => {
     for (const t of DROP_REVIEW_TYPES) expect(t.reason).not.toMatch(/useless|worthless|no value|noise/i);
   });
+
+  it("says that an unopened file is an archive (#4345)", () => {
+    expect(dropReviewType("archives").reason).toBe(
+      "Not opened for this review. Triage collections often arrive as archives",
+    );
+  });
+
+  // The card appends ". <first>" to a reason on "part" rows.
+  it("ends no reason with a period", () => {
+    for (const t of DROP_REVIEW_TYPES) expect(t.reason.endsWith("."), t.id).toBe(false);
+  });
 });
 
 // #4340: one importer reads every Google Cloud log, so its name does not make a file an audit log.

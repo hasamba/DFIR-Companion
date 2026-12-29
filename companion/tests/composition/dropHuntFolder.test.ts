@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { join } from "node:path";
-import { writeFile, mkdir } from "node:fs/promises";
+import { writeFile, mkdir, rm } from "node:fs/promises";
 import { expectedRowKeys, huntTree, writeTree, type HuntLayout } from "../helpers/huntExportFixture.js";
 import { dropLog, exists, listFiles, makeHarness } from "../helpers/dropHuntHarness.js";
 import { pollFor, POLL_TIMEOUT_MS } from "../helpers/poll.js";
@@ -67,6 +67,37 @@ describe("drop folder — unzipped Velociraptor hunt export (#2714)", () => {
     expect(skipped).toHaveLength(1);
     expect(skipped[0]).toContain("Hunt1/");
     expect(skipped[0]).toContain("34 moved to _skipped/");
+  });
+
+  it("says once in the drop log why a hunt waits when a copy cannot be moved, then imports (#4366)", async () => {
+    const h = await makeHarness();
+    const blocker = join(h.dropDir, "_skipped"); // a file where the folder must be
+    await writeFile(blocker, "");
+    await writeTree(h.dropDir, huntTree("full", "Hunt1"));
+    for (let i = 0; i < 4; i++) await h.sweep();
+    expect(h.calls).toEqual([]);
+    const waiting = (await dropLog(h.dropDir))
+      .split("\n")
+      .filter((l) => l.includes("could not be moved to _skipped/"));
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]).toMatch(/PENDING\s+Hunt1\/.*the hunt waits until it can be moved/);
+
+    await rm(blocker);
+    await h.sweep();
+    expect(h.calls.length).toBeGreaterThan(0);
+  });
+
+  it("writes that line once the drop log can be written again (#4366)", async () => {
+    const h = await makeHarness();
+    await writeFile(join(h.dropDir, "_skipped"), "");
+    await writeTree(h.dropDir, huntTree("full", "Hunt1"));
+    const logPath = join(h.dropDir, "drop-log.txt");
+    await rm(logPath, { force: true });
+    await mkdir(logPath); // a folder where the log file must be
+    for (let i = 0; i < 3; i++) await h.sweep();
+    await rm(logPath, { recursive: true });
+    await h.sweep();
+    expect(await dropLog(h.dropDir)).toContain("the hunt waits until it can be moved");
   });
 
   it("waits while any member of the hunt has not settled", async () => {

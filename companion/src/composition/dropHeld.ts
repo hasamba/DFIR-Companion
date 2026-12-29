@@ -11,7 +11,7 @@ import type { HuntPlan } from "../analysis/veloHuntLayout.js";
 import { isApproved, type HeldMeta, type HuntHeldStore } from "../analysis/huntHeldStore.js";
 import { readHeadNoFollow } from "../storage/noFollowRead.js";
 import { severalPcs } from "./dropResultClients.js";
-import { logLine } from "../logging/serverLogger.js";
+import { logLine, warnLine } from "../logging/serverLogger.js";
 
 /**
  * Held hunt results as drop-folder files (#2755). A result over the hunt artifact size limits waits as
@@ -109,7 +109,9 @@ export async function applyDropHolds(
   }
   if (done.length) await d.store.setPending(d.caseId, [], done);
   if (log.length)
-    await appendDropLog(d.dropDir, formatDropLogLines(log, new Date().toISOString())).catch(() => undefined);
+    await appendDropLog(d.dropDir, formatDropLogLines(log, new Date().toISOString())).catch((e: unknown) =>
+      warnLine(`[drop] ${d.caseId}: drop-log.txt could not be written — ${(e as Error).message}`),
+    );
   return ready.filter((f) => !held.has(f.relpath));
 }
 

@@ -4691,6 +4691,10 @@ poll and finishes it once the block is gone. If you change the file while it wai
 treats it as new evidence and imports it again. This memory does not survive a server restart: after
 a restart, a file still left in `drop/` is imported one more time.
 
+The watcher never reads or moves a file through a link that leads out of `drop/`. Do not replace
+`_processed/`, `_failed/` or a subfolder with a link to another disk: the move is refused and the
+file stays in `drop/`. To keep evidence on another disk, move the whole cases folder there.
+
 A subfolder named `asset=<HOST>` at the top of `drop/` (for example `drop/asset=DESKTOP-01/`)
 declares the host every file under it came from — the drop-folder form of the Import button's
 *Which host did this file come from?* prompt (above). It applies to Windows log exports with no

@@ -1,5 +1,9 @@
-import { open, lstat, type FileHandle } from "node:fs/promises";
-import { constants } from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { open, lstat, realpath, type FileHandle } from "node:fs/promises";
+import { constants, type BigIntStats } from "node:fs";
+import { relative, resolve } from "node:path";
+import { openedPath } from "./handlePath.js";
+import { leavesBase } from "./pathContainment.js";
 
 // Reading a file that a symlink check has just approved is two syscalls, and the gap between them
 // belongs to whoever controls the directory. Every path-based guard in this codebase had the same
@@ -51,6 +55,29 @@ export class LinkGuardError extends Error {
   }
 }
 
+const readRoot = new AsyncLocalStorage<string>();
+
+/**
+ * Run `fn` with openNoFollow held to `root` (#4357): a path named below it must also BE below it on disk.
+ * O_NOFOLLOW judges only the last component, so a subfolder swapped for a link would be followed. A path
+ * named outside `root` is not checked, which keeps the scope harmless to work that inherits it.
+ */
+export function withReadRoot<T>(root: string, fn: () => T): T {
+  return readRoot.run(resolve(root), fn);
+}
+
+type Placement = "ok" | "outside" | "unpinned";
+
+/** Where the open handle really is, against the read root that `path` is named under. */
+async function placement(handle: FileHandle, path: string, st: BigIntStats): Promise<Placement> {
+  const root = readRoot.getStore();
+  if (root === undefined || leavesBase(relative(root, resolve(path)))) return "ok";
+  const where = await openedPath(handle, () => realpath(path).catch(() => null), st);
+  if (where === null) return "unpinned";
+  // Real paths on both sides: the root may be a link, or be reached through one.
+  return leavesBase(relative(await realpath(root), where)) ? "outside" : "ok";
+}
+
 /**
  * Open `path` for reading, guaranteeing the descriptor refers to a plain file that no symlink was
  * followed to reach and that no other directory entry aliases.
@@ -60,6 +87,9 @@ export class LinkGuardError extends Error {
  * device, socket or directory). A hardlink is invisible to a symlink check and to readdir alike —
  * only the link count reveals that some other path, anywhere on the same filesystem, names this
  * exact inode. Every file this application writes into a case is nlink === 1.
+ *
+ * Under withReadRoot it also throws LinkGuardError("symlink") for a file that a linked folder placed
+ * outside the root.
  *
  * The caller owns the returned handle and must close it.
  */
@@ -101,7 +131,11 @@ export async function openNoFollow(path: string): Promise<FileHandle> {
       if (opened.nlink > 1n) throw new LinkGuardError("hardlink", path);
       // Windows fallback: the file the descriptor points at must be the file that was checked.
       // Inode and device are the identity a rename or relink cannot preserve.
-      if (before && (before.ino !== opened.ino || before.dev !== opened.dev)) {
+      const swapped = before !== null && (before.ino !== opened.ino || before.dev !== opened.dev);
+      const where = swapped ? "unpinned" : await placement(handle, path, opened);
+      if (where === "outside") throw new LinkGuardError("symlink", path);
+      // "unpinned": the file was replaced while its place was checked, which is the same retry.
+      if (where === "unpinned") {
         await handle.close().catch(() => {
           /* replaced under us; the retry re-opens from scratch */
         });

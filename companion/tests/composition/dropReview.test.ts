@@ -1,14 +1,19 @@
-import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { DropStatusStore } from "../../src/analysis/dropStatus.js";
 import { dropReviewStoreFor, DROP_REVIEW_FILE, reviewWithholds } from "../../src/analysis/dropReviewStore.js";
 import { huntHeldStoreFor } from "../../src/analysis/huntHeldStore.js";
 import { createDropFolder, dropDirOf } from "../../src/composition/dropFolder.js";
 import { COPY_WAIT_MS, dropReviewLimitBytes } from "../../src/composition/dropReview.js";
+import { sampleDropFile } from "../../src/composition/dropReviewRead.js";
+import { withoutHeldRows } from "../../src/routes/dropHeldRows.js";
+import { createConsoleLogger } from "../../src/logging/logger.js";
+import { getServerLogger, setServerLogger } from "../../src/logging/serverLogger.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
 
 // #4334: a large drop waits for the analyst's choice, by log type. The real sweep on invented files.
@@ -124,6 +129,26 @@ describe("a large drop", () => {
     expect((await review())!.files[0].from).toBe("2026-03-01T08:00:00Z");
     expect(notified).toHaveLength(1);
     expect(await readFile(join(dir, "drop-log.txt"), "utf8")).toContain("wait for a review");
+  });
+
+  it("opens the review and says so when it cannot write it down (#4346)", async () => {
+    const was = getServerLogger();
+    const warnings: string[] = [];
+    setServerLogger(
+      Object.assign(createConsoleLogger("error"), { warn: (m: string) => void warnings.push(m) }),
+    );
+    try {
+      await drop();
+      await mkdir(join(dir, "drop-log.txt"));
+      await mkdir(join(store.metadataDir("c1"), "activity.jsonl"), { recursive: true });
+      await sweep(world({ options: { activityLogStore: new ActivityLogStore(store) } }));
+    } finally {
+      setServerLogger(was);
+    }
+    expect((await review())!.files).toHaveLength(4);
+    const said = (prefix: string) => warnings.filter((m) => m.startsWith(prefix)).length;
+    expect(said("[drop] c1: drop-log.txt could not be written — ")).toBe(1);
+    expect(said("[drop] c1: activity log append failed for case c1: ")).toBe(1);
   });
 
   it("imports only the chosen files; Later stays in place, over a restart, and imports the same way", async () => {
@@ -280,6 +305,55 @@ describe("a large drop", () => {
   });
 });
 
+// #4358: the stored row stays; only what the banner reads changes.
+describe("a waiting raw file that the review takes back", () => {
+  const status = () => new DropStatusStore(store).load("c1");
+  const names = (s: { pendingRawInputs: { relpath: string }[] }) => s.pendingRawInputs.map((p) => p.relpath);
+  const shown = async () =>
+    names(await withoutHeldRows(store, "c1", await status(), (rel) => stat(join(dir, rel))));
+  it("is not offered while held, and is listed again when let in, also after a restart", async () => {
+    const w = world();
+    await put("net.pcap", Buffer.alloc(50, 1));
+    await sweep(w, 2);
+    expect(await shown()).toEqual(["net.pcap"]);
+    await put("net.pcap", Buffer.alloc(20_000, 1)); // over the limit: it goes to the review
+    await sweep(w);
+    expect((await review())!.files.map((f) => f.relpath)).toEqual(["net.pcap"]);
+    expect(await shown()).toEqual([]);
+    await start({ pcap: { choice: "later", picked: [] } });
+    await sweep(w);
+    await sweep(world());
+    expect(await shown()).toEqual([]);
+    expect(names(await status())).toEqual(["net.pcap"]); // the stored row is not removed
+    await reviews().importLater("c1", () => true);
+    expect(await shown()).toEqual(["net.pcap"]);
+    await sweep(world(), 2);
+    expect(await shown()).toEqual(["net.pcap"]);
+  });
+
+  it("comes back when let in after another file's sweep dropped its row", async () => {
+    const w = world();
+    await put("net.pcap", Buffer.alloc(20_000, 1));
+    await put("other.pcap", Buffer.alloc(50, 1));
+    await sweep(w);
+    await start({ pcap: { choice: "choose", picked: ["other.pcap"] } });
+    await sweep(w, 2);
+    await reviews().importLater("c1", () => true);
+    await sweep(w, 2);
+    expect(await shown()).toEqual(["net.pcap", "other.pcap"]);
+    await put("net.pcap", Buffer.alloc(21_000, 1));
+    await sweep(w);
+    await start({ pcap: { choice: "later", picked: [] } });
+    await put("a.json", line("stdout"));
+    await sweep(w);
+    expect(imported).toEqual(["a.json"]);
+    expect(names(await status())).toEqual(["other.pcap"]); // that sweep wrote the list without net.pcap
+    await reviews().importLater("c1", () => true);
+    await sweep(w, 2);
+    expect(await shown()).toEqual(["net.pcap", "other.pcap"]);
+  });
+});
+
 describe("while the copy runs", () => {
   it("holds the finished files until the last one has settled", async () => {
     await put("a.json", line("stdout"));
@@ -382,5 +456,48 @@ describe("an unzipped Velociraptor hunt", () => {
     await sweep(w, 4);
     expect(imported).toEqual([]);
     expect((await review())!.files).toHaveLength(3);
+  });
+});
+
+// #4348: a folder can be swapped for a link after the listing. The sample must not read through it.
+describe("what a sample reads", () => {
+  const sample = (relpath: string, from = dir) =>
+    sampleDropFile(from, { relpath, size: Buffer.byteLength(AUDIT), mtimeMs: 1 }, () => "siem");
+
+  it("a file in a real folder, by its content", async () => {
+    await put(join("day1", "sub", "out.json"), AUDIT);
+    const got = await sample(join("day1", "sub", "out.json"));
+    expect(got).toMatchObject({ type: "cloud-audit", from: "2026-03-01T08:00:00Z" });
+  });
+
+  it.each([
+    ["directly under drop/", "sub"],
+    ["nested below drop/", join("day1", "sub")],
+  ])("nothing through a folder link that leaves drop/, %s", async (_where, folder) => {
+    const outside = join(root, "outside");
+    await mkdir(outside);
+    await writeFile(join(outside, "out.json"), AUDIT);
+    await mkdir(join(dir, folder, ".."), { recursive: true });
+    await symlink(outside, join(dir, folder), "junction");
+    const relpath = join(folder, "out.json");
+    expect(await readFile(join(dir, relpath), "utf8")).toBe(AUDIT); // the link itself works
+    expect(await sample(relpath)).toMatchObject({ type: "mixed", from: "", to: "" });
+  });
+
+  it("the same when drop/ itself is reached through a link", async () => {
+    const linked = join(root, "linked-drop");
+    await symlink(dir, linked, "junction");
+    await put(join("day1", "out.json"), AUDIT);
+    expect(await sample(join("day1", "out.json"), linked)).toMatchObject({ type: "cloud-audit" });
+    const outside = join(root, "outside");
+    await mkdir(outside);
+    await writeFile(join(outside, "out.json"), AUDIT);
+    await symlink(outside, join(dir, "sub"), "junction");
+    expect(await sample(join("sub", "out.json"), linked)).toMatchObject({ type: "mixed" });
+  });
+
+  it("nothing at all for a type that the name alone decides", async () => {
+    const got = await sample(join("sub", "net.pcap"), join(root, "no-such-folder"));
+    expect(got.type).toBe("pcap");
   });
 });

@@ -18,6 +18,14 @@ import { adviceFor, DROP_REVIEW_TYPES, dropReviewType, type DropAdvice } from ".
  */
 
 export const DROP_REVIEW_FILE = "drop-review.json";
+export const DEFAULT_DROP_REVIEW_MB = 2048;
+
+/** DFIR_DROP_REVIEW_MB in bytes; 0 turns the review off. */
+export function dropReviewLimitBytes(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = (env.DFIR_DROP_REVIEW_MB ?? "").trim();
+  const mb = raw === "" ? DEFAULT_DROP_REVIEW_MB : Number(raw);
+  return (Number.isFinite(mb) && mb >= 0 ? mb : DEFAULT_DROP_REVIEW_MB) * 1024 * 1024;
+}
 
 const version = { size: z.number(), mtimeMs: z.number() };
 const relpath = z.string();
@@ -104,6 +112,13 @@ function decide(review: DropReview, choices: Choices, at: string): DropDecision[
 
 const EMPTY: DropReviewState = { review: null, decisions: [] };
 
+/** Every caller gets the same parsed record, so none may change it in place. */
+function deepFreeze<T>(value: T): T {
+  if (typeof value !== "object" || value === null) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
+}
+
 const withDecisions = (s: DropReviewState, add: readonly DropDecision[]): DropDecision[] => {
   const paths = new Set(add.map((d) => d.relpath));
   return [...s.decisions.filter((d) => !paths.has(d.relpath)), ...add];
@@ -118,6 +133,11 @@ export interface DropReviewProgress {
 export class DropReviewStore {
   private readonly progresses = new Map<string, DropReviewProgress>();
   private readonly queues = new Map<string, Promise<unknown>>();
+  /**
+   * The last record parsed, with the bytes it came from. Compared by bytes, not modification time: an
+   * analyst, a case import or another process can replace the file and keep its size and time.
+   */
+  private readonly parsed = new Map<string, { bytes: Buffer; state: DropReviewState }>();
 
   constructor(private readonly stateDir: (caseId: string) => string) {}
 
@@ -127,20 +147,27 @@ export class DropReviewStore {
 
   /** A record that cannot be read throws: the caller must not import files whose decision is unknown. */
   private async read(caseId: string): Promise<DropReviewState> {
-    let text: string;
+    const key = this.stateDir(caseId);
+    let bytes: Buffer;
     try {
-      text = await readFile(this.path(caseId), "utf8");
+      bytes = await readFile(this.path(caseId));
     } catch (err) {
+      this.parsed.delete(key);
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return EMPTY;
       throw err;
     }
-    const { review, decisions } = stateSchema.parse(JSON.parse(text));
+    const last = this.parsed.get(key);
+    if (last?.bytes.equals(bytes)) return last.state;
+    this.parsed.delete(key); // a record that does not parse leaves nothing behind
+    const { review, decisions } = stateSchema.parse(JSON.parse(bytes.toString("utf8")));
     // The record travels in a case archive: a path that could leave drop/ is never looked up.
     const safe = (f: { relpath: string }): boolean => isSafeDropRelpath(f.relpath);
-    return {
+    const state = deepFreeze({
       review: review && { ...review, files: review.files.filter(safe) },
       decisions: decisions.filter(safe),
-    };
+    });
+    this.parsed.set(key, { bytes, state });
+    return state;
   }
 
   /** One read-modify-write for a case after every earlier one; no `next`, no write. */
@@ -266,6 +293,22 @@ export function dropReviewStoreFor(cases: { stateDir: (caseId: string) => string
 }
 
 /**
+ * What the record holds against one path: "held" whatever is on disk (in the open review, or Later), or
+ * the decision a file on disk must still match. A changed version counts only while the review is on:
+ * with it off no sweep takes the new one, so the file would be held for good (#4361).
+ */
+export function holdRule(s: DropReviewState): (relpath: string) => "held" | DropDecision | undefined {
+  const open = new Set(s.review?.files.map((f) => f.relpath));
+  const decided = new Map(s.decisions.map((d) => [d.relpath, d]));
+  const reviewOn = dropReviewLimitBytes() > 0;
+  return (relpath) => {
+    const d = decided.get(posixRel(relpath));
+    if (open.has(posixRel(relpath)) || d?.state === "later") return "held";
+    return reviewOn ? d : undefined;
+  };
+}
+
+/**
  * Which files no other action may import: under review, set to Later, or no longer the version that was let
  * in. `onDisk` null: the file is not there. Throws when the record is unreadable.
  */
@@ -273,13 +316,11 @@ export async function reviewWithholds(
   cases: { stateDir: (caseId: string) => string },
   caseId: string,
 ): Promise<(relpath: string, onDisk: Omit<FileVersion, "relpath"> | null) => boolean> {
-  const s = await dropReviewStoreFor(cases).load(caseId);
-  const open = new Set(s.review?.files.map((f) => f.relpath));
-  const decided = new Map(s.decisions.map((d) => [d.relpath, d]));
+  const rule = holdRule(await dropReviewStoreFor(cases).load(caseId));
   return (relpath, onDisk) => {
-    const d = decided.get(posixRel(relpath));
-    if (open.has(posixRel(relpath)) || d?.state === "later") return true;
-    return !!d && !!onDisk && !sameVersion(d, onDisk);
+    const held = rule(relpath);
+    if (held === "held") return true;
+    return !!held && !!onDisk && !sameVersion(held, onDisk);
   };
 }
 
@@ -300,7 +341,7 @@ export function unexaminedNote(s: DropReviewState): string {
   return (
     `${files.length} collected ${one ? "file was" : "files were"} not examined when this report was made. ` +
     `${one ? "It waits" : "They wait"} in the drop folder, sampled as: ${types}. ` +
-    "That nothing was found in them is not evidence that nothing is there."
+    `That nothing was found in ${one ? "it" : "them"} is not evidence that nothing is there.`
   );
 }
 

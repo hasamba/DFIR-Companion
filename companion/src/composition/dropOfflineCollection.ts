@@ -15,7 +15,7 @@ import { DROP_ENCRYPTED, DROP_FAILED, DROP_PROCESSED } from "../analysis/dropSca
 import { moveWithinDrop } from "../analysis/dropHeldFiles.js";
 import { assetHostFromDropRelpath } from "../analysis/assetHost.js";
 import { logLine } from "../logging/serverLogger.js";
-import { openNoFollow } from "../storage/noFollowRead.js";
+import { LinkGuardError, openNoFollow, withReadRoot } from "../storage/noFollowRead.js";
 import type { DropOutcome } from "./dropBatch.js";
 import type { HandleHuntZip, HuntZipArgs } from "./dropHuntZip.js";
 import {
@@ -125,12 +125,37 @@ export type UnlockResult =
  * the case's build passwords, used once and never stored. Done → moved to `_processed/` or `_failed/`
  * under its original path; a wrong password leaves it parked.
  */
-export async function unlockParkedCollection(
-  deps: OfflineDropDeps,
-  a: { caseId: string; dropDir: string; rel: string; password: string },
-): Promise<UnlockResult> {
+export function unlockParkedCollection(deps: OfflineDropDeps, a: UnlockRequest): Promise<UnlockResult> {
+  return withReadRoot(a.dropDir, () => unlockWithinRoot(deps, a)); // #4357
+}
+
+type UnlockRequest = { caseId: string; dropDir: string; rel: string; password: string };
+
+/** The import is over either way: a move that fails afterwards is told, never reported as its failure (#4365). */
+function withMoveFailure(outcome: DropOutcome, folder: string, why: string): DropOutcome {
+  const left = `could not be moved to ${folder}/ (${why}) — left in ${DROP_ENCRYPTED}/`;
+  return outcome.ok
+    ? {
+        ...outcome,
+        warning: [outcome.warning, left, "it is imported, so do not unlock it again"]
+          .filter(Boolean)
+          .join("; "),
+      }
+    : { ...outcome, reason: `${outcome.reason ?? "import failed"}; ${left}` };
+}
+
+async function unlockWithinRoot(deps: OfflineDropDeps, a: UnlockRequest): Promise<UnlockResult> {
   if (!a.rel.startsWith(`${DROP_ENCRYPTED}/`)) throw new Error("not a parked collection");
-  const handle = await openNoFollow(join(a.dropDir, ...a.rel.split("/")));
+  let handle: Awaited<ReturnType<typeof openNoFollow>>;
+  try {
+    handle = await openNoFollow(join(a.dropDir, ...a.rel.split("/")));
+  } catch (err) {
+    if (!(err instanceof LinkGuardError)) throw err;
+    // Reported here: this read never reaches the sweep's catch, and the error names a server path.
+    const reason = `${err.kind} detected in drop folder — refused to read (security)`;
+    await log(a.dropDir, [{ status: "FAILED", relpath: a.rel, reason }]);
+    return { status: "done", outcome: { ok: false, reason }, movedTo: a.rel };
+  }
   let outcome: DropOutcome;
   try {
     const size = (await handle.stat()).size;
@@ -148,11 +173,15 @@ export async function unlockParkedCollection(
   }
   if (outcome.deferred) return { status: "done", outcome, movedTo: a.rel }; // stays parked; try again
   const original = a.rel.slice(DROP_ENCRYPTED.length + 1);
-  const movedTo = await moveWithinDrop(
-    a.dropDir,
-    a.rel,
-    `${outcome.ok ? DROP_PROCESSED : DROP_FAILED}/${original}`,
-  );
+  const folder = outcome.ok ? DROP_PROCESSED : DROP_FAILED;
+  let movedTo = a.rel;
+  try {
+    movedTo = await moveWithinDrop(a.dropDir, a.rel, `${folder}/${original}`);
+  } catch (err) {
+    // A file system error names a server path, and this text reaches the browser: its code only.
+    const { code, message } = err as NodeJS.ErrnoException;
+    outcome = withMoveFailure(outcome, folder, code ?? message);
+  }
   await log(a.dropDir, [
     outcome.ok
       ? { status: "IMPORTED", relpath: original, ...(outcome.warning ? { reason: outcome.warning } : {}) }

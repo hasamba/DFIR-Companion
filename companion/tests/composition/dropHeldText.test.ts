@@ -2,7 +2,11 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { writeHeldText } from "../../src/composition/dropHeld.js";
+import { huntHeldStoreFor } from "../../src/analysis/huntHeldStore.js";
+import { applyDropHolds, writeHeldText } from "../../src/composition/dropHeld.js";
+import { createConsoleLogger } from "../../src/logging/logger.js";
+import { getServerLogger, setServerLogger } from "../../src/logging/serverLogger.js";
+import { CaseStore } from "../../src/storage/caseStore.js";
 
 // #2764: a temp file left by a crashed save must not make the next held-text save fail.
 // Synthetic data only.
@@ -57,5 +61,36 @@ describe("writeHeldText (#2764)", () => {
   it("still refuses a path outside drop/_held/", async () => {
     await expect(writeHeldText(dropDir, "../escape.json", "x")).rejects.toThrow("unsafe held path");
     await expect(writeHeldText(dropDir, "results/x.json", "x")).rejects.toThrow("unsafe held path");
+  });
+});
+
+// #4346: the drop-log line for a held file that cannot be written is said in the server log.
+describe("a hold that cannot be written to drop-log.txt (#4346)", () => {
+  it("logs the failure, and the file is still held", async () => {
+    const cases = new CaseStore(join(root, "cases"));
+    await cases.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
+    const drop = join(cases.caseDir("c1"), "drop");
+    await mkdir(join(drop, "drop-log.txt"), { recursive: true });
+    await writeFile(join(drop, NAME), "{}\n");
+    const store = huntHeldStoreFor(cases);
+    const meta = {
+      ...{ origin: "file" as const, source: NAME, artifact: "Windows.System.Pslist", host: "" },
+      ...{ bytes: 3, groupBytes: 3, reason: "host" as const, limitMb: 1 },
+    };
+    await store.setPending("c1", [{ relpath: NAME, meta }]);
+    const was = getServerLogger();
+    const warnings: string[] = [];
+    setServerLogger(
+      Object.assign(createConsoleLogger("error"), { warn: (m: string) => void warnings.push(m) }),
+    );
+    const deps = { store, caseId: "c1", dropDir: drop, resolveImportKind: () => "velociraptor" };
+    const left = await applyDropHolds(deps, [{ relpath: NAME, size: 3, mtimeMs: 1 }]).finally(() =>
+      setServerLogger(was),
+    );
+    expect(left).toEqual([]);
+    expect(await readFile(join(drop, "_held", NAME), "utf8")).toBe("{}\n");
+    expect(
+      warnings.filter((m) => m.startsWith("[drop] c1: drop-log.txt could not be written — ")),
+    ).toHaveLength(1);
   });
 });

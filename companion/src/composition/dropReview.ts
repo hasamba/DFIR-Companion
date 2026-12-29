@@ -17,6 +17,7 @@ import type { DropFileStat, StuckDropFile } from "../analysis/dropScan.js";
 import { goneDropRows } from "./dropPendingGone.js";
 import { dropReviewType } from "../analysis/dropReviewTypes.js";
 import {
+  dropReviewLimitBytes,
   dropReviewStoreFor,
   filesByType,
   posixRel,
@@ -29,9 +30,9 @@ import {
 import { huntHeldStoreFor } from "../analysis/huntHeldStore.js";
 import { planHuntExports } from "../analysis/veloHuntLayout.js";
 import { milestoneEvent, type NotificationEvent } from "../analysis/notifications.js";
-import { logActivity } from "../analysis/activityLog.js";
+import { logActivityWithWarning } from "../analysis/activityLog.js";
 import { appendDropLog, formatDropLogLines } from "../analysis/dropLog.js";
-import { logLine } from "../logging/serverLogger.js";
+import { logLine, warnLine } from "../logging/serverLogger.js";
 import { isSafeDropRelpath } from "../storage/dropRelpath.js";
 import { CaseKeyedMap } from "../storage/caseKeyedState.js";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -41,18 +42,12 @@ import type { DropInFlight } from "./dropInFlight.js";
 import { sampleDropFile } from "./dropReviewRead.js";
 import type { DiskBatchIngest, IngestDiskBatch } from "./importIngestBatch.js";
 
+export { DEFAULT_DROP_REVIEW_MB, dropReviewLimitBytes } from "../analysis/dropReviewStore.js";
+
 const MB = 1024 * 1024;
-export const DEFAULT_DROP_REVIEW_MB = 2048;
 export const COPY_WAIT_MS = 10 * 60 * 1000;
 const SAMPLE_AT_ONCE = 8;
 const CHANGED = "the file changed after it was reviewed; it goes back to the review";
-
-/** DFIR_DROP_REVIEW_MB in bytes; 0 turns the review off. */
-export function dropReviewLimitBytes(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = (env.DFIR_DROP_REVIEW_MB ?? "").trim();
-  const mb = raw === "" ? DEFAULT_DROP_REVIEW_MB : Number(raw);
-  return (Number.isFinite(mb) && mb >= 0 ? mb : DEFAULT_DROP_REVIEW_MB) * MB;
-}
 
 interface CaseMemory {
   /** When settled files started to wait for the rest of the copy. */
@@ -192,11 +187,14 @@ export function createDropReviewGate(deps: DropReviewDeps): DropReviewGate {
     await appendDropLog(
       dropDir,
       formatDropLogLines([{ status: "PENDING", relpath: "./", reason: `${what}: ${types.join(", ")}` }], at),
-    ).catch(() => undefined);
-    await logActivity(options.activityLogStore, options.onActivity, caseId, {
+    ).catch((e: unknown) =>
+      warnLine(`[drop] ${caseId}: drop-log.txt could not be written — ${(e as Error).message}`),
+    );
+    const lost = await logActivityWithWarning(options.activityLogStore, options.onActivity, caseId, {
       ...{ actor: "drop folder", category: "import", action: "drop-review-open" },
       detail: `${what} (${types.join(", ")})`,
     });
+    if (lost) warnLine(`[drop] ${caseId}: ${lost}`);
     options.onDropStatus?.(caseId);
   };
 
@@ -209,7 +207,7 @@ export function createDropReviewGate(deps: DropReviewDeps): DropReviewGate {
     const files = await inBatches(fresh, SAMPLE_AT_ONCE, async (f) => {
       const rel = posixRel(f.relpath);
       if (hunts.has(rel)) return { ...f, relpath: rel, type: "velo-hunt", from: "", to: "" };
-      return sampleDropFile(join(dropDir, f.relpath), f, deps.resolveImportKind);
+      return sampleDropFile(dropDir, f, deps.resolveImportKind);
     });
     await reviews.open(caseId, { id: randomUUID(), createdAt: new Date().toISOString(), files });
     await announce(caseId, dropDir, files);
