@@ -87,6 +87,19 @@ describe("drop folder — unzipped Velociraptor hunt export (#2714)", () => {
     expect(h.calls.length).toBeGreaterThan(0);
   });
 
+  it("writes that line once the drop log can be written again (#4366)", async () => {
+    const h = await makeHarness();
+    await writeFile(join(h.dropDir, "_skipped"), "");
+    await writeTree(h.dropDir, huntTree("full", "Hunt1"));
+    const logPath = join(h.dropDir, "drop-log.txt");
+    await rm(logPath, { force: true });
+    await mkdir(logPath); // a folder where the log file must be
+    for (let i = 0; i < 3; i++) await h.sweep();
+    await rm(logPath, { recursive: true });
+    await h.sweep();
+    expect(await dropLog(h.dropDir)).toContain("the hunt waits until it can be moved");
+  });
+
   it("waits while any member of the hunt has not settled", async () => {
     const h2 = await makeHarness();
     await writeTree(h2.dropDir, huntTree("full", "Hunt1"));

@@ -46,6 +46,11 @@ const posix = (relpath: string): string => relpath.replace(/\\/g, "/");
 const UNMOVED_MEMORY = 2000;
 const reportedUnmoved = new Set<string>();
 
+function rememberUnmoved(keys: readonly string[]): void {
+  if (reportedUnmoved.size + keys.length > UNMOVED_MEMORY) reportedUnmoved.clear();
+  for (const key of keys) reportedUnmoved.add(key);
+}
+
 /** A copy left in place holds its whole hunt; metadata does not. */
 function unmovedLine(skip: HuntPlan["skips"][number], err: unknown): DropLogEntry {
   const holds = skip.reason === "metadata" ? "" : "; the hunt waits until it can be moved";
@@ -66,6 +71,7 @@ export async function prepareHuntDrops(input: HuntDropInput): Promise<DropFileSt
   const members = new Set(plans.flatMap((p) => p.members));
   const released = new Set<string>();
   const log: DropLogEntry[] = [];
+  const unmovedKeys: string[] = [];
   for (const plan of plans) {
     const live = plan.members.filter((m) => !stuck.has(m));
     if (!live.every((m) => readySet.has(m))) continue; // not settled as a whole yet
@@ -73,8 +79,7 @@ export async function prepareHuntDrops(input: HuntDropInput): Promise<DropFileSt
       const file = input.listing.find((f) => posix(f.relpath) === skip.path);
       const key = [input.dropDir, skip.path, file?.size, file?.mtimeMs].join("\0");
       if (reportedUnmoved.has(key)) return;
-      if (reportedUnmoved.size >= UNMOVED_MEMORY) reportedUnmoved.clear();
-      reportedUnmoved.add(key);
+      unmovedKeys.push(key);
       log.push(unmovedLine(skip, err));
     };
     const moved = await moveSkips(plan, stuck, native, input.skipMove, unmoved);
@@ -84,8 +89,9 @@ export async function prepareHuntDrops(input: HuntDropInput): Promise<DropFileSt
     if (moved.length) log.push(skippedLine(plan, moved));
   }
   if (log.length) {
-    await appendDropLog(input.dropDir, formatDropLogLines(log, new Date().toISOString())).catch((e) =>
-      logLine(`[drop] log append failed: ${(e as Error).message}`),
+    await appendDropLog(input.dropDir, formatDropLogLines(log, new Date().toISOString())).then(
+      () => rememberUnmoved(unmovedKeys), // only what was written: a failed append is tried again
+      (e: unknown) => logLine(`[drop] log append failed: ${(e as Error).message}`),
     );
   }
   return input.ready.filter((f) => {
