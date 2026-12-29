@@ -1,6 +1,7 @@
 import { mkdir, readdir, stat, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { atomicWrite } from "./atomicWrite.js";
+import { caseStateMark } from "./backupChangeMark.js";
 import { SNAPSHOT_BINARY_STATE_FILES, SNAPSHOT_STATE_FILES } from "../analysis/investigationStateFiles.js";
 import { caseSqliteWorker } from "../analysis/caseSqliteWorker.js";
 import { INVESTIGATION_DB_FILENAME } from "../analysis/stateStore.js";
@@ -125,6 +126,8 @@ interface BackupBundle {
   // state filename -> sibling backup filename. Binary payloads stay out of this JSON so a large
   // database never crosses V8's string limit during backup or restore.
   binaryFiles?: Record<string, string>;
+  /** What the state looked like when this backup started (backupChangeMark.ts); absent before #4351. */
+  stateMark?: string;
 }
 
 function binaryBackupEntries(manifestFilename: string, bundle: BackupBundle): Array<[string, string]> {
@@ -225,6 +228,8 @@ export class BackupManager {
     await this.deps.mkdir(dir, { recursive: true });
 
     const stateDir = this.cases.stateDir(caseId);
+    // Before the copy, never after it: a write that lands meanwhile must count as a change (#4351).
+    const stateMark = await caseStateMark(stateDir);
     const filename = backupFilename(now, trigger);
     const binaryFiles: Record<string, string> = {};
     const writtenBinary: string[] = [];
@@ -264,6 +269,7 @@ export class BackupManager {
         trigger,
         files: await this.readStateFilesForBackup(stateDir, hasDatabase),
         ...(Object.keys(binaryFiles).length ? { binaryFiles } : {}),
+        ...(stateMark ? { stateMark } : {}),
       };
       json = JSON.stringify(bundle);
       await this.deps.atomicWrite(join(dir, filename), json);
@@ -384,6 +390,29 @@ export class BackupManager {
       return false;
     } catch (err) {
       return (err as NodeJS.ErrnoException).code === "ENOENT";
+    }
+  }
+
+  /**
+   * Whether the case holds state its newest backup does not (#4351). A backup of any trigger counts: a
+   * pre-synthesis copy of the same state is the same copy. False when there is nothing to back up;
+   * true when the newest backup cannot be read, lost its database copy, or predates the mark.
+   */
+  async hasChangedSinceBackup(caseId: string): Promise<boolean> {
+    const mark = await caseStateMark(this.cases.stateDir(caseId));
+    if (mark === undefined) return false;
+    const dir = this.backupDir(caseId);
+    try {
+      // The names start with the backup's time, so they sort by age.
+      const newest = (await this.deps.readdir(dir)).filter(parseBackupFilename).sort().at(-1);
+      if (!newest) return true;
+      const bundle = JSON.parse(await this.deps.readFile(join(dir, newest), "utf8")) as BackupBundle;
+      for (const [, sidecar] of binaryBackupEntries(newest, bundle)) {
+        await this.deps.stat(join(dir, sidecar));
+      }
+      return bundle.stateMark !== mark;
+    } catch {
+      return true; // no backup folder yet, or a newest backup nobody could restore: make a good one
     }
   }
 

@@ -15,7 +15,6 @@
 import { startupSigmaUpdateCheck } from "./sigmaRules.js";
 import { startupRulePackCheck } from "./rulePack.js";
 import { join } from "node:path";
-import { stat } from "node:fs/promises";
 import type { CaseStore } from "../storage/caseStore.js";
 import { reconcileArchiveLabels } from "../storage/caseArchiveReconcile.js";
 import { finishInterruptedDeletes, findLegacyOrphanFolders } from "../storage/caseDeleteRecovery.js";
@@ -44,8 +43,7 @@ import {
 } from "../storage/exportStaging.js";
 import { sweepStaleAtomicTemps } from "../storage/staleTempSweep.js";
 import { keepChatRosterDurable } from "../analysis/ai/watson/rosterRead.js";
-import { generationOf, runInCaseScope } from "../storage/caseIncarnation.js";
-import { CaseKeyedMap } from "../storage/caseKeyedState.js";
+import { startScheduledBackups } from "./scheduledBackups.js";
 import {
   startCloudCollectRecovery,
   type CloudCollectRecoverer,
@@ -152,50 +150,7 @@ export function startMaintenanceTasks({
   const backupConfig = resolveBackupConfig(process.env);
   // A restore rewinds watson-chat.json: Watson's mask roster is folded into its sidecar first.
   const backupManager = new BackupManager(store, backupConfig, { beforeRestore: keepChatRosterDurable });
-  if (backupConfig.intervalMs > 0) {
-    // Time-based: only back up cases that have changed since the last scheduled backup.
-    const lastScheduledBackupAt = new CaseKeyedMap<number>(() => store.casesRoot); // #1866
-    const runScheduledBackups = async (): Promise<void> => {
-      const cases = await store.listCases().catch(() => []);
-      for (const c of cases) {
-        const invPath = join(store.stateDir(c.caseId), "investigation.json");
-        let mtime: number;
-        try {
-          mtime = (await stat(invPath)).mtimeMs;
-        } catch {
-          continue; // case has no investigation.json yet
-        }
-        const lastAt = lastScheduledBackupAt.get(c.caseId) ?? 0;
-        if (mtime > lastAt) {
-          try {
-            // #1855: the backup is work of the incarnation just listed — refused if it is gone.
-            const backup = () => backupManager.createBackup(c.caseId, "scheduled");
-            const { prune } = await runInCaseScope(store.casesRoot, c.caseId, backup, generationOf(c));
-            lastScheduledBackupAt.set(c.caseId, Date.now());
-            // The byte cap holds everything it is allowed to delete; when the survivors are all
-            // exempt (newest backup, newest pre-synthesis) it cannot be met. Say so rather than
-            // silently overrunning — deleting the last recovery point would be the worse bug (#295).
-            if (prune.overBudget) {
-              logLine(
-                `[backup] ${c.caseId} is over the ${backupConfig.maxBytes}-byte budget ` +
-                  `(${prune.totalBytes} bytes in backups that cannot be pruned further)`,
-              );
-            }
-          } catch (e) {
-            logLine(`[backup] scheduled backup for ${c.caseId} failed: ${(e as Error).message}`);
-          }
-        }
-      }
-    };
-    const backupTimer = setInterval(() => {
-      void runScheduledBackups();
-    }, backupConfig.intervalMs);
-    backupTimer.unref();
-    logLine(
-      `[backup] automatic backups every ${backupConfig.intervalMs / 1000}s (retain ${backupConfig.retain}` +
-        `${backupConfig.maxBytes > 0 ? `, max ${backupConfig.maxBytes} bytes per case` : ", no byte cap"})`,
-    );
-  }
+  startScheduledBackups({ store, backupManager, log: logLine });
 
   // Periodic evidence re-verification (#231 item 3). Scheduled here beside the backup timer rather
   // than inside BackupManager: it reuses that scheduling PATTERN, but state backups and custody
