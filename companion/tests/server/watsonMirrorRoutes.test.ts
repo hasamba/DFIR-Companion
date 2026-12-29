@@ -427,7 +427,9 @@ describe("plain-text questions", () => {
     expect((await deliver(delivery(67, "lost in a batch?"))).body).toEqual({});
     await settle();
     expect(asked).toEqual([{ caseId: "c1", text: "lost in a batch?" }]);
+    await vi.waitFor(async () => expect(await mirrors.acceptedInbound()).toEqual([])); // the round ended
     const answered = (await chatStore.load("c1")).turns.length;
+    expect(answered).toBe(4); // question + lost note, then question + answer
     await recoverWatsonLaunches(store, chatStore, () => undefined, {
       acceptedQuestions: new WatsonMirrorStore(mirrors.file),
     });

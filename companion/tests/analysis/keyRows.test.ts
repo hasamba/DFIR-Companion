@@ -215,14 +215,50 @@ const cut = (part: string, width: number): string => part.repeat(width).slice(0,
 const utf16 = (text: string): string => Buffer.from(text, "utf16le").toString("base64");
 
 describe("a promoted row (#4291)", () => {
-  it("hides a lone key line at each width, and the short line beside its END mark", async () => {
+  /** A line the word check leaves alone: its pieces are one or two characters. */
+  const mixed = (width: number): string => cut("aB3+xY7/qR9k", width);
+  /** A line the word check reads as words. */
+  const wordy = (width: number): string => `${cut("Synthetic/Fixed/Key/Line/", width - 4)}Zz12`;
+
+  it("hides a lone key line at each width", async () => {
     for (const width of [64, 70, 76]) {
-      const line = keyLine(width);
-      expect(await masked(line, PROMOTED)).not.toContain(line);
-      expect(await masked(line, {})).toContain(line);
+      expect(await masked(mixed(width), PROMOTED)).not.toContain(mixed(width));
+      expect(await masked(mixed(width), {})).toContain(mixed(width));
     }
-    const last = keyLine(32);
+  });
+
+  it.each([
+    ["a mixed", mixed(32)],
+    ["a word-shaped", wordy(32)],
+    ["a word-shaped 16", wordy(16)],
+  ])("hides %s short line right before its END mark (#4368)", async (_name, last) => {
     expect(await masked(`${last} ${END_LINE}`, PROMOTED)).not.toContain(last);
+    expect(await masked(`${last} ${END_LINE}`, {})).toContain(last);
+  });
+
+  it.each([
+    ["a written line break", "\\n", END_LINE],
+    ["a JSON line break written twice", "\\\\r\\\\n", END_LINE],
+    ["a syslog line break", "#012", END_LINE],
+    ["an indented END mark", `\n${" ".repeat(12)}`, END_LINE],
+    ["a PuTTY key's MAC line", "\n", `Private-MAC: ${"0f".repeat(20)}`],
+  ])("hides a word-shaped last line before %s (#4368)", async (_name, gap, mark) => {
+    expect(await masked(`${wordy(32)}${gap}${mark}`, PROMOTED)).not.toContain(wordy(32));
+  });
+
+  it.each(["\\n", "\\r\\n", "`n", "#012", "#015#012"])(
+    "hides a full and a last line between written line breaks %s (#4368)",
+    async (br) => {
+      const out = await masked(["chunk 2: ", mixed(64), wordy(32), END_LINE].join(br), PROMOTED);
+      expect(out).not.toContain(mixed(64));
+      expect(out).not.toContain(wordy(32));
+    },
+  );
+
+  it("leaves a word that does not stand right before the END mark (#4368)", async () => {
+    const word = "KeyMaterialDetection2024";
+    const text = `rule ${word} matched ${END_LINE}`;
+    expect(await masked(text, PROMOTED)).toContain(word);
   });
 
   it.each([
