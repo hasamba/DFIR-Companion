@@ -131,7 +131,14 @@ export function fakeIris(version: FakeIris["version"]): FakeIris {
     switch (url.pathname) {
       case "/manage/cases/filter": {
         const { data, ...rest } = paged(named(url), url);
-        return ok({ ...rest, cases: data.map((c) => ({ case_id: c.case_id, name: c.case_name })) });
+        return ok({
+          ...rest,
+          cases: data.map((c) => ({
+            case_id: c.case_id,
+            name: c.case_name,
+            client: { customer_id: c.case_customer },
+          })),
+        });
       }
       case "/manage/cases/list":
         return ok(cases);

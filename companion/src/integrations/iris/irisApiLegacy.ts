@@ -36,7 +36,7 @@ export class IrisApiLegacy implements IrisApi {
   // ---- cases ---------------------------------------------------------------
 
   // The filter is a substring match, ten cases a page. It names the case in `name`, not `case_name`.
-  async findCaseByName(name: string): Promise<IrisCaseRef | null> {
+  async findCaseByName(name: string, customerId?: number): Promise<IrisCaseRef | null> {
     const found: IrisRow[] = [];
     for (let page = 1; ; page += 1) {
       const query = new URLSearchParams({
@@ -51,7 +51,7 @@ export class IrisApiLegacy implements IrisApi {
       );
       // Read as "no such case", an answer without its list would make the push create one more.
       found.push(...rowsOf(data.cases, "/manage/cases/filter"));
-      if (page >= Number(data.last_page ?? 1)) return matchCaseByName(found, name);
+      if (page >= Number(data.last_page ?? 1)) return matchCaseByName(found, name, customerId);
       if (page >= CASE_MAX_PAGES) throw tooManyPages("the case search");
     }
   }

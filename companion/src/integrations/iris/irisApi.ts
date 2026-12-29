@@ -52,7 +52,7 @@ export interface IrisApi {
   casePath(caseId: number): string;
   /** True when an open summary editor can write its older copy over a pushed summary. */
   readonly summaryCanBeOverwritten: boolean;
-  findCaseByName(name: string): Promise<IrisCaseRef | null>;
+  findCaseByName(name: string, customerId?: number): Promise<IrisCaseRef | null>;
   createCase(body: IrisCaseCreate): Promise<IrisCaseRef>;
   listCases(): Promise<IrisCaseRef[]>;
   setSummary(caseId: number, markdown: string): Promise<void>;

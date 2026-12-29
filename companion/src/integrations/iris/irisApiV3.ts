@@ -84,8 +84,8 @@ export class IrisApiV3 implements IrisApi {
 
   // ---- cases ---------------------------------------------------------------
 
-  async findCaseByName(name: string): Promise<IrisCaseRef | null> {
-    return matchCaseByName(await this.list(CASES, { case_name: name }), name);
+  async findCaseByName(name: string, customerId?: number): Promise<IrisCaseRef | null> {
+    return matchCaseByName(await this.list(CASES, { case_name: name }), name, customerId);
   }
 
   async createCase({ case_customer, ...body }: IrisCaseCreate): Promise<IrisCaseRef> {

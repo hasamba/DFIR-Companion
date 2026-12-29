@@ -40,7 +40,7 @@ import type {
 // Structural subset of IrisClient used here — lets tests pass a lightweight mock.
 export interface IrisClientLike {
   ping(): Promise<void>;
-  findCaseByName(name: string): Promise<IrisCaseRef | null>;
+  findCaseByName(name: string, customerId?: number): Promise<IrisCaseRef | null>;
   createCase(body: IrisCaseCreate): Promise<IrisCaseRef>;
   setSummary(caseId: number, markdown: string): Promise<void>;
   iocTypeMap(): Promise<Map<string, number>>;
@@ -119,8 +119,9 @@ export async function pushCaseToIris(
   // 1. Connectivity / auth (fatal).
   await client.ping();
 
+  const customerId = options.customerId ?? 1;
   // 2. Find-or-create the case by name (fatal — we need a case id to write into).
-  const found = await client.findCaseByName(input.caseName);
+  const found = await client.findCaseByName(input.caseName, customerId);
   let ref: IrisCaseRef;
   let created = false;
   if (found) {
@@ -129,7 +130,7 @@ export async function pushCaseToIris(
     ref = await client.createCase({
       case_name: input.caseName,
       case_description: "Imported from DFIR Companion.",
-      case_customer: options.customerId ?? 1,
+      case_customer: customerId,
       classification_id: options.classificationId ?? 1,
       case_soc_id: "",
     });

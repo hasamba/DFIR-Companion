@@ -38,8 +38,8 @@ function state(events = 3): InvestigationState {
 }
 
 const clientOf = (iris: FakeIris) => new IrisClient({ baseUrl, apiKey: "k", fetchFn: iris.fetchFn });
-const send = (iris: FakeIris, s = state()) =>
-  pushCaseToIris(clientOf(iris), { caseName: CASE, state: s }, { baseUrl });
+const send = (iris: FakeIris, s = state(), caseName = CASE) =>
+  pushCaseToIris(clientOf(iris), { caseName, state: s }, { baseUrl });
 
 describe.each(["v2.4.29", "v3.0.0"] as const)("IRIS %s", (version) => {
   it("sends a case, and a second send adds nothing", async () => {
@@ -95,6 +95,20 @@ describe.each(["v2.4.29", "v3.0.0"] as const)("IRIS %s", (version) => {
     const got = await send(iris);
     expect(got.caseId).toBe(3);
     expect(got.warnings).toEqual([expect.stringContaining("updated #3, not #2, #1")]);
+  });
+
+  it("never writes to a same-name case of another customer, unless its number is given", async () => {
+    const iris = fakeIris(version);
+    await clientOf(iris).createCase({ ...NEW_CASE, case_name: CASE, case_customer: 2 });
+    iris.calls.length = 0;
+    await expect(send(iris)).rejects.toThrow(/belongs to another customer.*Nothing was sent/);
+    expect(iris.calls.filter((c) => !c.startsWith("GET"))).toEqual([]);
+
+    const chosen = await send(iris, state(), `#1 - ${CASE}`);
+    expect(chosen).toMatchObject({ caseId: 1, created: false, timeline: { added: 3 } });
+
+    await clientOf(iris).createCase({ ...NEW_CASE, case_name: CASE });
+    expect(await send(iris)).toMatchObject({ caseId: 2, created: false, warnings: [] });
   });
 
   it("fails the connection test when the case list is refused", async () => {

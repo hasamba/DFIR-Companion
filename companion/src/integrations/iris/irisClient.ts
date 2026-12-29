@@ -70,8 +70,8 @@ export class IrisClient {
     await (await this.detect()).probe();
   }
 
-  async findCaseByName(name: string): Promise<IrisCaseRef | null> {
-    return (await this.detect()).findCaseByName(name);
+  async findCaseByName(name: string, customerId?: number): Promise<IrisCaseRef | null> {
+    return (await this.detect()).findCaseByName(name, customerId);
   }
 
   async listCases(): Promise<IrisCaseRef[]> {

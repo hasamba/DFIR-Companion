@@ -159,7 +159,7 @@ events you marked false positive stay out, because IRIS never removes a pushed e
 
 **Connection test:** it reads the IRIS case list, which a push and an import need first. It does not check that the API key may create or change cases.
 
-**Pushing again:** a push updates the IRIS case with the same name; IRIS shows it as `#<number> - <name>`. Before this was fixed, each push made a new IRIS case. If several cases have the name, the newest one is updated and the push result names the others. The Companion does not delete them.
+**Pushing again:** a push updates the IRIS case with the same name; IRIS shows it as `#<number> - <name>`. Before this was fixed, each push made a new IRIS case. If several cases have the name, the newest one is updated and the push result names the others. The Companion does not delete them. A case with the same name that belongs to another IRIS customer is never updated: the push stops before it sends anything. To use that case, enter its full name with the number.
 
 **Summary on IRIS v3:** if the case summary is open in an IRIS editor, IRIS can put the older text back over a pushed one. The push also writes the summary as the note "Executive Summary" in the "DFIR Companion" notes folder, which always has the current text.
 
