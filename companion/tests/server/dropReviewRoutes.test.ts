@@ -295,6 +295,24 @@ describe("the raw-file banner and the drop review (#4358)", () => {
     expect(await shown()).toEqual(BOTH);
   });
 
+  // #4361: with the review off no sweep takes a new version, so it must not hold the file back.
+  it.each([
+    ["off", "0", "import", 0],
+    ["off", "0", "later", 1],
+    ["on", "", "import", 1],
+  ] as const)(
+    "Run, review %s (limit %j), replaced file set to %s: withheld %i",
+    async (_n, mb, set, held) => {
+      const { app, reviews, hold, replace } = await waiting();
+      await hold();
+      await reviews.start("c1", "r2", set === "later" ? LATER : IMPORT);
+      await replace();
+      process.env.DFIR_DROP_REVIEW_MB = mb;
+      const res = await request(app).post("/cases/c1/drop/run-pending").send({});
+      expect(res.body).toMatchObject({ skipped: 2, withheld: held });
+    },
+  );
+
   it("shows the rows unchanged when the review record cannot be read", async () => {
     const { reviews, store, hold, shown } = await waiting();
     await hold();

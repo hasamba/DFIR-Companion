@@ -1,10 +1,4 @@
-import {
-  dropReviewLimitBytes,
-  dropReviewStoreFor,
-  posixRel,
-  sameVersion,
-} from "../analysis/dropReviewStore.js";
-import type { FileVersion } from "../analysis/dropReviewStore.js";
+import { dropReviewStoreFor, holdRule, sameVersion, type FileVersion } from "../analysis/dropReviewStore.js";
 import type { DropStatus } from "../analysis/dropStatus.js";
 
 /**
@@ -28,13 +22,11 @@ export async function withoutHeldRows(
     .load(caseId)
     .catch(() => null);
   if (!state) return status;
-  const open = new Set(state.review?.files.map((f) => f.relpath));
-  const decided = new Map(state.decisions.map((d) => [d.relpath, d]));
-  const reviewOn = dropReviewLimitBytes() > 0;
+  const rule = holdRule(state);
   const held = async (relpath: string): Promise<boolean> => {
-    const d = decided.get(posixRel(relpath));
-    if (open.has(posixRel(relpath)) || d?.state === "later") return true;
-    if (!reviewOn || !d || d.auto) return false;
+    const d = rule(relpath);
+    if (d === "held") return true;
+    if (!d || d.auto) return false; // `auto`: Run refuses it now, the next sweep takes the new version
     const now = await onDisk(relpath);
     return !!now && !sameVersion(d, now);
   };

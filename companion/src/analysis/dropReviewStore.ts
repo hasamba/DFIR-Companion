@@ -293,6 +293,22 @@ export function dropReviewStoreFor(cases: { stateDir: (caseId: string) => string
 }
 
 /**
+ * What the record holds against one path: "held" whatever is on disk (in the open review, or Later), or
+ * the decision a file on disk must still match. A changed version counts only while the review is on:
+ * with it off no sweep takes the new one, so the file would be held for good (#4361).
+ */
+export function holdRule(s: DropReviewState): (relpath: string) => "held" | DropDecision | undefined {
+  const open = new Set(s.review?.files.map((f) => f.relpath));
+  const decided = new Map(s.decisions.map((d) => [d.relpath, d]));
+  const reviewOn = dropReviewLimitBytes() > 0;
+  return (relpath) => {
+    const d = decided.get(posixRel(relpath));
+    if (open.has(posixRel(relpath)) || d?.state === "later") return "held";
+    return reviewOn ? d : undefined;
+  };
+}
+
+/**
  * Which files no other action may import: under review, set to Later, or no longer the version that was let
  * in. `onDisk` null: the file is not there. Throws when the record is unreadable.
  */
@@ -300,13 +316,11 @@ export async function reviewWithholds(
   cases: { stateDir: (caseId: string) => string },
   caseId: string,
 ): Promise<(relpath: string, onDisk: Omit<FileVersion, "relpath"> | null) => boolean> {
-  const s = await dropReviewStoreFor(cases).load(caseId);
-  const open = new Set(s.review?.files.map((f) => f.relpath));
-  const decided = new Map(s.decisions.map((d) => [d.relpath, d]));
+  const rule = holdRule(await dropReviewStoreFor(cases).load(caseId));
   return (relpath, onDisk) => {
-    const d = decided.get(posixRel(relpath));
-    if (open.has(posixRel(relpath)) || d?.state === "later") return true;
-    return !!d && !!onDisk && !sameVersion(d, onDisk);
+    const held = rule(relpath);
+    if (held === "held") return true;
+    return !!held && !!onDisk && !sameVersion(held, onDisk);
   };
 }
 
