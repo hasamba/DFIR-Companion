@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Dropped files stay in the drop folder** — a subfolder replaced by a link is no longer read or moved, and a file no longer leaves through a link in `_processed/` or `_failed/`; a `_processed/` that is itself a link to another disk is refused (closes #4357)
+- **Unlocked collection that cannot be moved** — logged and shown as imported, with a warning not to unlock it again (closes #4365)
+- **Hunts that wait in the drop folder** — the drop log names the file that could not be moved to `_skipped/` and why (closes #4366)
 - **Large drop samples and links** — the review of a large drop no longer reads through a subfolder that was replaced by a link (closes #4348)
 - **Run tools on a held file** — the status line says a file waits in the drop review, not "skipped (no tool)" (closes #4350)
 - **Raw-file banner and the drop review** — the banner no longer offers to run a tool on a file that waits in the review or in Later (closes #4358)
