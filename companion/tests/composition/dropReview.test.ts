@@ -11,6 +11,7 @@ import { huntHeldStoreFor } from "../../src/analysis/huntHeldStore.js";
 import { createDropFolder, dropDirOf } from "../../src/composition/dropFolder.js";
 import { COPY_WAIT_MS, dropReviewLimitBytes } from "../../src/composition/dropReview.js";
 import { sampleDropFile } from "../../src/composition/dropReviewRead.js";
+import { withoutHeldRows } from "../../src/routes/dropHeldRows.js";
 import { createConsoleLogger } from "../../src/logging/logger.js";
 import { getServerLogger, setServerLogger } from "../../src/logging/serverLogger.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -301,6 +302,55 @@ describe("a large drop", () => {
     const later = (await reviews().load("c1")).decisions.filter((d) => d.state === "later");
     expect(later).toHaveLength(2);
     expect(existsSync(join(dir, "Hunt1/results/All Windows.System.Pslist.json"))).toBe(true);
+  });
+});
+
+// #4358: the stored row stays; only what the banner reads changes.
+describe("a waiting raw file that the review takes back", () => {
+  const status = () => new DropStatusStore(store).load("c1");
+  const names = (s: { pendingRawInputs: { relpath: string }[] }) => s.pendingRawInputs.map((p) => p.relpath);
+  const shown = async () =>
+    names(await withoutHeldRows(store, "c1", await status(), (rel) => stat(join(dir, rel))));
+  it("is not offered while held, and is listed again when let in, also after a restart", async () => {
+    const w = world();
+    await put("net.pcap", Buffer.alloc(50, 1));
+    await sweep(w, 2);
+    expect(await shown()).toEqual(["net.pcap"]);
+    await put("net.pcap", Buffer.alloc(20_000, 1)); // over the limit: it goes to the review
+    await sweep(w);
+    expect((await review())!.files.map((f) => f.relpath)).toEqual(["net.pcap"]);
+    expect(await shown()).toEqual([]);
+    await start({ pcap: { choice: "later", picked: [] } });
+    await sweep(w);
+    await sweep(world());
+    expect(await shown()).toEqual([]);
+    expect(names(await status())).toEqual(["net.pcap"]); // the stored row is not removed
+    await reviews().importLater("c1", () => true);
+    expect(await shown()).toEqual(["net.pcap"]);
+    await sweep(world(), 2);
+    expect(await shown()).toEqual(["net.pcap"]);
+  });
+
+  it("comes back when let in after another file's sweep dropped its row", async () => {
+    const w = world();
+    await put("net.pcap", Buffer.alloc(20_000, 1));
+    await put("other.pcap", Buffer.alloc(50, 1));
+    await sweep(w);
+    await start({ pcap: { choice: "choose", picked: ["other.pcap"] } });
+    await sweep(w, 2);
+    await reviews().importLater("c1", () => true);
+    await sweep(w, 2);
+    expect(await shown()).toEqual(["net.pcap", "other.pcap"]);
+    await put("net.pcap", Buffer.alloc(21_000, 1));
+    await sweep(w);
+    await start({ pcap: { choice: "later", picked: [] } });
+    await put("a.json", line("stdout"));
+    await sweep(w);
+    expect(imported).toEqual(["a.json"]);
+    expect(names(await status())).toEqual(["other.pcap"]); // that sweep wrote the list without net.pcap
+    await reviews().importLater("c1", () => true);
+    await sweep(w, 2);
+    expect(await shown()).toEqual(["net.pcap", "other.pcap"]);
   });
 });
 

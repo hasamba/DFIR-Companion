@@ -17,6 +17,7 @@ import type { DropFileStat, StuckDropFile } from "../analysis/dropScan.js";
 import { goneDropRows } from "./dropPendingGone.js";
 import { dropReviewType } from "../analysis/dropReviewTypes.js";
 import {
+  dropReviewLimitBytes,
   dropReviewStoreFor,
   filesByType,
   posixRel,
@@ -41,18 +42,12 @@ import type { DropInFlight } from "./dropInFlight.js";
 import { sampleDropFile } from "./dropReviewRead.js";
 import type { DiskBatchIngest, IngestDiskBatch } from "./importIngestBatch.js";
 
+export { DEFAULT_DROP_REVIEW_MB, dropReviewLimitBytes } from "../analysis/dropReviewStore.js";
+
 const MB = 1024 * 1024;
-export const DEFAULT_DROP_REVIEW_MB = 2048;
 export const COPY_WAIT_MS = 10 * 60 * 1000;
 const SAMPLE_AT_ONCE = 8;
 const CHANGED = "the file changed after it was reviewed; it goes back to the review";
-
-/** DFIR_DROP_REVIEW_MB in bytes; 0 turns the review off. */
-export function dropReviewLimitBytes(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = (env.DFIR_DROP_REVIEW_MB ?? "").trim();
-  const mb = raw === "" ? DEFAULT_DROP_REVIEW_MB : Number(raw);
-  return (Number.isFinite(mb) && mb >= 0 ? mb : DEFAULT_DROP_REVIEW_MB) * MB;
-}
 
 interface CaseMemory {
   /** When settled files started to wait for the rest of the copy. */

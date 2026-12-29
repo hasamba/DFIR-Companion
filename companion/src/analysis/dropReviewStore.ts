@@ -18,6 +18,14 @@ import { adviceFor, DROP_REVIEW_TYPES, dropReviewType, type DropAdvice } from ".
  */
 
 export const DROP_REVIEW_FILE = "drop-review.json";
+export const DEFAULT_DROP_REVIEW_MB = 2048;
+
+/** DFIR_DROP_REVIEW_MB in bytes; 0 turns the review off. */
+export function dropReviewLimitBytes(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = (env.DFIR_DROP_REVIEW_MB ?? "").trim();
+  const mb = raw === "" ? DEFAULT_DROP_REVIEW_MB : Number(raw);
+  return (Number.isFinite(mb) && mb >= 0 ? mb : DEFAULT_DROP_REVIEW_MB) * 1024 * 1024;
+}
 
 const version = { size: z.number(), mtimeMs: z.number() };
 const relpath = z.string();

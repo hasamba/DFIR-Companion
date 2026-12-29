@@ -53,6 +53,7 @@ import { importLedgerChanged } from "../analysis/importUndo.js";
 import type { Severity, InvestigationState } from "../analysis/stateTypes.js";
 import type { PendingRawInput } from "../analysis/dropStatus.js";
 import { reviewWithholds } from "../analysis/dropReviewStore.js";
+import { withoutHeldRows } from "./dropHeldRows.js";
 import { closedCaseDropNote } from "./dropClosedCase.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
@@ -2524,7 +2525,10 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
       if (!(await store.caseExists(req.params.id))) {
         return res.status(404).json({ error: `case ${req.params.id} does not exist` });
       }
-      const status = await options.dropStatusStore.load(req.params.id);
+      const stored = await options.dropStatusStore.load(req.params.id);
+      const status = await withoutHeldRows(store, req.params.id, stored, (relpath) =>
+        fingerprintDropFile(dropDirOf(req.params.id), relpath),
+      ); // #4358: no banner row for a file the drop review holds
       const dropPath = status.dropPath || dropDirOf(req.params.id);
       // A closed case's drop files wait, never imported: say so (#3957).
       const meta = await store.getCaseMeta(req.params.id).catch(() => null);

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { DropStatusStore } from "../../src/analysis/dropStatus.js";
 import { dropReviewStoreFor, type ReviewFile } from "../../src/analysis/dropReviewStore.js";
@@ -205,6 +205,117 @@ describe("a choice that cannot be written down (#4346)", () => {
     expect(res.status).toBe(200);
     expect(said(LOG_FAILED)).toBe(1);
     expect(said(ACTIVITY_FAILED)).toBe(1);
+  });
+});
+
+// #4358: the raw-file banner does not offer a file the drop review holds. The stored rows stay.
+describe("the raw-file banner and the drop review (#4358)", () => {
+  let limit: string | undefined;
+  beforeEach(() => {
+    limit = process.env.DFIR_DROP_REVIEW_MB;
+    delete process.env.DFIR_DROP_REVIEW_MB; // the default: the review is on
+  });
+  afterEach(() => {
+    if (limit === undefined) delete process.env.DFIR_DROP_REVIEW_MB;
+    else process.env.DFIR_DROP_REVIEW_MB = limit;
+  });
+
+  const NET = "day1/net.pcap"; // as the status and the record keep it
+  const row = (relpath: string) => ({ relpath, ext: ".pcap", bytes: 1, configured: true });
+  const LATER = { pcap: { choice: "later" as const, picked: [] } };
+  const IMPORT = { pcap: { choice: "import" as const, picked: [] } };
+
+  /** Two raw files that wait for a tool, with their real versions. */
+  async function waiting() {
+    const w = await world([]);
+    const drop = join(w.store.caseDir("c1"), "drop");
+    await mkdir(join(drop, "day1"));
+    const version = async (relpath: string) => {
+      await writeFile(join(drop, relpath), "x");
+      const { size, mtimeMs } = await stat(join(drop, relpath));
+      return { relpath, size, mtimeMs };
+    };
+    const net = await version(NET);
+    await version("web.pcap");
+    const stored = { dropPath: "", imported: [], failed: [] };
+    await w.dropStatusStore.record("c1", {
+      ...stored,
+      pendingRawInputs: [row(NET), row("web.pcap")] as never,
+    });
+    const hold = () =>
+      w.reviews.open("c1", {
+        ...{ id: "r2", createdAt: "2026-03-02T00:00:00Z" },
+        files: [{ ...net, type: "pcap", from: "", to: "" }],
+      });
+    const replace = () => writeFile(join(drop, NET), "a newer version");
+    const shown = async () => {
+      const { status } = (await request(w.app).get("/cases/c1/drop-status")).body;
+      const names = status.pendingRawInputs.map((p: { relpath: string }) => p.relpath);
+      return { names, count: status.pendingCount as number };
+    };
+    return { ...w, net, hold, replace, shown };
+  }
+  const BOTH = { names: [NET, "web.pcap"], count: 2 };
+  const HELD = { names: ["web.pcap"], count: 1 };
+
+  it("hides a file in review and in Later, and lists it again when it is let in", async () => {
+    const { reviews, dropStatusStore, hold, shown } = await waiting();
+    expect(await shown()).toEqual(BOTH);
+    const stored = await dropStatusStore.load("c1");
+    await hold();
+    expect(await shown()).toEqual(HELD);
+    await reviews.start("c1", "r2", LATER);
+    expect(await shown()).toEqual(HELD);
+    expect(await dropStatusStore.load("c1")).toEqual(stored); // read only
+    await reviews.importLater("c1", () => true);
+    expect(await shown()).toEqual(BOTH);
+  });
+
+  it("lists a file again when Start imports it", async () => {
+    const { reviews, hold, shown } = await waiting();
+    await hold();
+    await reviews.start("c1", "r2", IMPORT);
+    expect(await shown()).toEqual(BOTH);
+  });
+
+  it("hides a reviewed file that was replaced, unless the review is off", async () => {
+    const { reviews, hold, replace, shown } = await waiting();
+    await hold();
+    await reviews.start("c1", "r2", IMPORT);
+    await replace();
+    expect(await shown()).toEqual(HELD);
+    process.env.DFIR_DROP_REVIEW_MB = "0"; // no sweep would take the new version: hidden for good
+    expect(await shown()).toEqual(BOTH);
+  });
+
+  it("keeps a replaced file that was let in without a review: the next sweep decides", async () => {
+    const { reviews, net, replace, shown } = await waiting();
+    await reviews.admit("c1", [net]);
+    await replace();
+    expect(await shown()).toEqual(BOTH);
+  });
+
+  it("shows the rows unchanged when the review record cannot be read", async () => {
+    const { reviews, store, hold, shown } = await waiting();
+    await hold();
+    await reviews.start("c1", "r2", LATER);
+    await writeFile(join(store.stateDir("c1"), "drop-review.json"), "{ broken");
+    expect(await shown()).toEqual(BOTH);
+  });
+
+  it("keeps the banner when every listed file is held and more wait unlisted", async () => {
+    const { reviews, dropStatusStore, shown } = await waiting();
+    const names = Array.from({ length: 201 }, (_, i) => `f${i}.pcap`);
+    const files = names.map((relpath) => ({ ...file(relpath, "pcap"), relpath }));
+    await reviews.open("c1", { id: "r3", createdAt: "2026-03-02T00:00:00Z", files });
+    const stored = { dropPath: "", imported: [], failed: [] };
+    await dropStatusStore.record("c1", { ...stored, pendingRawInputs: names.map(row) as never });
+    const { names: listed, count } = await shown();
+    expect([listed.length, count]).toEqual([200, 201]);
+    await reviews.start("c1", "r3", IMPORT);
+    await reviews.open("c1", { id: "r4", createdAt: "2026-03-02T00:00:00Z", files: files.slice(0, 1) });
+    const one = await shown();
+    expect([one.names.length, one.count]).toEqual([199, 200]);
   });
 });
 
