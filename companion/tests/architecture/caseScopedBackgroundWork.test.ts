@@ -64,11 +64,16 @@ const INTERVALS: Record<string, { count: number; kind: "global" | "per-case"; wh
     why: "health poller: each pending case resumes in runInGenerationScope",
   },
   "composition/maintenanceTasks.ts": {
-    count: 6,
-    kind: "per-case",
+    count: 5,
+    kind: "global",
     why:
-      "session sweep, delivery-staging sweep, update check: global; integrity sweep: reads only; " +
-      "backup: runInCaseScope with the listed generation; demo reseed: CaseStore.withSeedSlot",
+      "session sweep, delivery-staging sweep, update check; integrity sweep: reads only; " +
+      "demo reseed: CaseStore.withSeedSlot",
+  },
+  "composition/scheduledBackups.ts": {
+    count: 1,
+    kind: "per-case",
+    why: "interval backup: runInCaseScope with the listed generation (#4351)",
   },
   "http/rateLimiter.ts": { count: 11, kind: "global", why: "in-memory limiter sweeps" },
   "http/httpsStartup.ts": { count: 1, kind: "global", why: "daily HTTPS certificate renewal check (#2285)" },
@@ -96,7 +101,7 @@ const LIST_SWEEPS: Record<string, string> = {
   "composition/dropFolder.ts": "scanCaseDrops per case, in scope with generationOf(listed)",
   "composition/watsonVeloRecovery.ts":
     "Watson phase 3 startup: stranded launching proposals marked uncertain per case, in scope with generationOf(listed)",
-  "composition/maintenanceTasks.ts": "scheduled backup per case, in scope with generationOf(listed)",
+  "composition/scheduledBackups.ts": "scheduled backup per case, in scope with generationOf(listed)",
   "composition/ungradedRecovery.ts":
     "#2891 startup: rows waiting for the content tagger re-graded per case, in scope with generationOf(listed)",
   "composition/socratesJobRunner.ts":

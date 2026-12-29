@@ -243,6 +243,8 @@ A burst that repeats one command gets no question, because no different lines ar
 
 The server automatically backs up the case's investigation state (findings, timeline, IOCs, playbook, analyst decisions, etc.) before each synthesis run and every hour.
 
+The hourly backup copies only cases that changed since their newest backup, and it stays in the background: the server spends at most about a tenth of its time on it. If a case is so large that one copy takes 18 minutes, its hourly backup runs about every three hours instead. Changes to any case wait while a copy is running.
+
 The [analysis-run ledger](dashboard.md#analysis-run-ledger) is not in these backups, and a restore does not roll it back. The ledger is an append-only audit record, so it keeps the record of every run — including the one you are rolling back.
 
 View and restore backups in **Settings → Diagnostics → Per-case backup list**. One click restores to any saved state.

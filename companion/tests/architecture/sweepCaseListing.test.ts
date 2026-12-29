@@ -28,7 +28,7 @@ const KEEPS_SWEEPS = new Set([
   "composition/cloudCollectRecovery.ts",
   "composition/veloHuntStatusTimers.ts", // a sweep's hunt must keep being polled and collected
   "composition/dropFolder.ts",
-  "composition/maintenanceTasks.ts",
+  "composition/scheduledBackups.ts",
   "composition/ungradedRecovery.ts", // #2891 a sweep case's own import rows are graded like any case's
   "composition/veloMonitors.ts",
   "analysis/operationalCapacity.ts",

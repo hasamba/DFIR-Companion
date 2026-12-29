@@ -64,7 +64,12 @@ function openDatabase(path) {
   const db = guardRunResults(new DatabaseSync(path, { enableForeignKeyConstraints: true })); // #2445
   db.exec("PRAGMA busy_timeout=10000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; " +
     "PRAGMA journal_size_limit=" + JOURNAL_SIZE_LIMIT + "; PRAGMA cache_size=-" + WRITER_CACHE_KIB + ";");
-  db.exec(${JSON.stringify(CASE_SQLITE_SCHEMA_SQL)} + "PRAGMA user_version=" + SCHEMA_VERSION + ";");
+  db.exec(${JSON.stringify(CASE_SQLITE_SCHEMA_SQL)});
+  // #4351: only when it differs. Setting it commits a page even for the same value, so every open
+  // changed the file, and the interval backup could not tell an unchanged case.
+  if (Number(db.prepare("PRAGMA user_version").get().user_version) !== SCHEMA_VERSION) {
+    db.exec("PRAGMA user_version=" + SCHEMA_VERSION);
+  }
   stampEventTermsOnNewDatabase(db); // #1452: a new file never backfills the term index
   stampEventIocTextOnNewDatabase(db); // #3456: nor the text half of the ioc index
   stampEventHuntFieldsOnNewDatabase(db); // #3470: nor the Hunt host/source entries
