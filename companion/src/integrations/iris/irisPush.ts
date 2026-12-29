@@ -34,6 +34,7 @@ import type {
   IrisIocBody,
   IrisEventBody,
   IrisTaskBody,
+  IrisServerTraits,
 } from "./irisClient.js";
 
 // Structural subset of IrisClient used here — lets tests pass a lightweight mock.
@@ -58,6 +59,7 @@ export interface IrisClientLike {
   addDirectory(cid: number, name: string): Promise<number>;
   deleteDirectory(cid: number, directoryId: number): Promise<void>;
   addNote(cid: number, directoryId: number, title: string, content: string): Promise<number>;
+  serverTraits?(caseId: number): Promise<IrisServerTraits>;
 }
 
 export interface IrisPushInput {
@@ -134,11 +136,17 @@ export async function pushCaseToIris(
     created = true;
   }
   const cid = ref.caseId;
+  if (ref.sameName?.length)
+    warnings.push(
+      `${ref.sameName.length + 1} IRIS cases are named "${input.caseName}" — updated #${cid}, not ${ref.sameName.map((id) => `#${id}`).join(", ")}`,
+    );
+  const traits = await client.serverTraits?.(cid);
 
   // 3. Executive summary → collaborative case summary (non-fatal).
+  const summary = executiveSummaryMarkdown(input.state, meta);
   let summaryUpdated = false;
   try {
-    await client.setSummary(cid, executiveSummaryMarkdown(input.state, meta));
+    await client.setSummary(cid, summary);
     summaryUpdated = true;
   } catch (err) {
     warnings.push(`summary: ${(err as Error).message}`);
@@ -199,11 +207,16 @@ export async function pushCaseToIris(
 
   // 7. Timeline (dedupe by title+date; best-effort listing). Events are auto-categorized by
   // MITRE tactic (categoryByName) and linked to the IOCs referenced via their findings.
+  // Without the list of what is there, a re-push would add every event again and IRIS never takes one
+  // back, so the section is left out. A case created a moment ago has nothing to repeat.
+  let sendEvents = true;
   const seenEvents = new Set<string>();
   try {
     for (const e of await client.listEvents(cid)) seenEvents.add(`${e.title}|${e.date}`);
-  } catch {
-    warnings.push("timeline: could not list existing events — re-push may duplicate events");
+  } catch (err) {
+    sendEvents = created;
+    if (!created)
+      warnings.push(`timeline not sent, could not list the events in IRIS: ${(err as Error).message}`);
   }
   let categoryByName = new Map<string, number>();
   try {
@@ -226,7 +239,7 @@ export async function pushCaseToIris(
     return out;
   };
   const ctx = { assetByName, iocByValue, categoryByName, findingIocValues };
-  for (const event of input.state.forensicTimeline) {
+  for (const event of sendEvents ? input.state.forensicTimeline : []) {
     const body = mapEvent(event, ctx);
     if (!body) {
       timeline.skipped += 1;
@@ -267,11 +280,14 @@ export async function pushCaseToIris(
       }
       return fallbackStatus;
     };
+    let sendTasks = true;
     const seenTasks = new Set<string>();
     try {
       for (const t of await client.listTasks(cid)) seenTasks.add(t.title);
-    } catch {
-      warnings.push("tasks: could not list existing tasks — re-push may duplicate");
+    } catch (err) {
+      sendTasks = created;
+      if (!created)
+        warnings.push(`tasks not sent, could not list the tasks in IRIS: ${(err as Error).message}`);
     }
 
     const items: { body: IrisTaskBody; statusId: number }[] = usePlaybook
@@ -281,7 +297,7 @@ export async function pushCaseToIris(
         }))
       : input.state.nextSteps.map((s) => ({ body: mapNextStepTask(s), statusId: fallbackStatus }));
 
-    for (const { body, statusId } of items) {
+    for (const { body, statusId } of sendTasks ? items : []) {
       const title = String(body.task_title);
       if (seenTasks.has(title)) {
         tasks.existing += 1;
@@ -305,7 +321,11 @@ export async function pushCaseToIris(
     const existingDir = (await client.listDirectories(cid)).find((d) => d.name === dirName);
     if (existingDir) await client.deleteDirectory(cid, existingDir.id);
     const dirId = await client.addDirectory(cid, dirName);
-    for (const note of buildNotes(input.state, meta)) {
+    // On v3 an open summary editor can put its older text back; the note always has the current one.
+    const summaryNote = traits?.summaryCanBeOverwritten
+      ? [{ title: "Executive Summary", content: summary }]
+      : [];
+    for (const note of [...summaryNote, ...buildNotes(input.state, meta)]) {
       try {
         await client.addNote(cid, dirId, note.title, note.content);
         notes += 1;
@@ -327,7 +347,9 @@ export async function pushCaseToIris(
     tasks,
     notes,
     summaryUpdated,
-    caseUrl: options.baseUrl ? `${options.baseUrl.replace(/\/+$/, "")}/case?cid=${cid}` : undefined,
+    caseUrl: options.baseUrl
+      ? `${options.baseUrl.replace(/\/+$/, "")}${traits?.casePath ?? `/case?cid=${cid}`}`
+      : undefined,
     warnings,
   };
 }

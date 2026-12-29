@@ -77,8 +77,8 @@ describe("server set TLS trust", () => {
 describe("IRIS 401", () => {
   it("points at the IRIS API key in the server set", async () => {
     const iris = buildIrisClientFrom({ url: "https://iris.example.org", apiKey: "k" });
-    const client = iris as unknown as { fetchFn: unknown };
-    client.fetchFn = async () => new Response("{}", { status: 401 });
+    const client = iris as unknown as { http: { fetchFn: unknown } };
+    client.http.fetchFn = async () => new Response("{}", { status: 401 });
     await expect(iris.ping()).rejects.toThrow("IRIS auth failed (check the IRIS API key in this server set)");
   });
 });
