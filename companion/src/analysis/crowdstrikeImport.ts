@@ -22,7 +22,7 @@ import {
 } from "./siemImport.js";
 import { parseCsv } from "./csvImport.js";
 import { CROWDSTRIKE_SOURCE, eventName, field } from "./crowdstrikeFields.js";
-import { mapCrowdstrikeRecord } from "./crowdstrikeMap.js";
+import { mapCrowdstrikeRecord, sensorHost } from "./crowdstrikeMap.js";
 import { alertRecords, isCrowdstrikeAlert, mapCrowdstrikeAlert } from "./crowdstrikeAlert.js";
 import { crowdstrikeTime } from "./crowdstrikeTime.js";
 export { crowdstrikeTime };
@@ -150,6 +150,7 @@ function mapAlert(s: ParseState, rec: Row, recordIndex: number): MappedEvent[] {
   return rows;
 }
 
+// The host is counted by the caller, before the ledger can skip a row already imported (#4374).
 function mapSensor(s: ParseState, rec: Row, recordIndex: number): MappedEvent | null {
   const time = crowdstrikeTime(rec);
   const m = mapCrowdstrikeRecord(rec, time?.iso ?? "", recordIndex, s.sink);
@@ -161,7 +162,6 @@ function mapSensor(s: ParseState, rec: Row, recordIndex: number): MappedEvent | 
   else s.noted.add("empty_timestamp");
   if (m.asset) {
     s.fields.add("host", field(rec, "ComputerName") ? "ComputerName" : "aid");
-    countHost(s, m.asset);
   } else s.noted.add("missing_host");
   return m;
 }
@@ -225,6 +225,7 @@ export function parseCrowdstrikeExport(text: string, opts: CrowdstrikeImportOpti
     if (!rec || typeof rec !== "object") s.skipped.add("not_an_object");
     else if (isCrowdstrikeAlert(rec)) mapped.push(...mapAlert(s, rec, recordIndex));
     else {
+      countHost(s, sensorHost(rec));
       const m = mapSensor(s, rec, recordIndex);
       if (m) mapped.push(m);
     }
@@ -246,6 +247,7 @@ export async function parseCrowdstrikeExportGated(
   const read = readCrowdstrikeRecords(text);
   const s = createParseState();
   const { alerts, sensor } = splitRecords(s, read.records, opts);
+  sensor.forEach(({ rec }) => countHost(s, sensorHost(rec)));
   const identify = createProviderIdentifier("crowdstrike");
   const { rows, duplicates } = await gateMappedRecords(
     opts.recordLedger,

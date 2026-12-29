@@ -69,6 +69,15 @@ const wazuhAlert = (host: string, n: number, level = 10): Row => ({
   rule: { level, description: `synthetic alert ${n}`, id: `57${n}0`, groups: ["pam"] },
   agent: { id: "001", name: host },
 });
+const falconRow = (ComputerName: string, n: number): Row => ({
+  "#event_simpleName": "ProcessRollup2",
+  "@id": `synthetic-event-${n}`,
+  aid: "0123456789abcdef0123456789abcdef",
+  ComputerName,
+  timestamp: `173140000000${n}`,
+  ImageFileName: "\\Device\\HarddiskVolume2\\Windows\\System32\\cmd.exe",
+  CommandLine: `cmd.exe /c step${n}`,
+});
 const mftRow = (host: string, n: number): Row => ({
   _Source: "Windows.NTFS.MFT",
   Fqdn: host,
@@ -236,18 +245,7 @@ const ROUTES: Route[] = [
     })),
     (t, text) => t.pipeline.importSecurityOnion("c1", text, opts),
   ],
-  [
-    "CrowdStrike",
-    lines((ComputerName, n) => ({
-      "#event_simpleName": "ProcessRollup2",
-      aid: "0123456789abcdef0123456789abcdef",
-      ComputerName,
-      timestamp: `173140000000${n}`,
-      ImageFileName: "\\Device\\HarddiskVolume2\\Windows\\System32\\cmd.exe",
-      CommandLine: `cmd.exe /c step${n}`,
-    })),
-    (t, text) => t.pipeline.importCrowdstrike("c1", text, opts),
-  ],
+  ["CrowdStrike", lines(falconRow), (t, text) => t.pipeline.importCrowdstrike("c1", text, opts)],
   [
     "ECAR",
     lines((hostname, n) => ({
@@ -330,6 +328,19 @@ describe("the hosts of the whole file", () => {
     await t.pipeline.importWazuh("c1", ndjson([wazuhAlert(B, 1)]), opts);
     const text = ndjson([wazuhAlert(B, 1), wazuhAlert(A, 2)]);
     const s = await t.pipeline.importWazuh("c1", text, { ...opts, label: "second.json", idPrefix: "hn2" });
+    expect(s.timeline.map((e) => e.description).filter((d) => d.includes("(2 hosts)"))).toHaveLength(1);
+  });
+
+  it("CrowdStrike: counts a host whose event an earlier export already brought in", async () => {
+    const t = await tempCase();
+    await t.pipeline.importCrowdstrike("c1", ndjson([falconRow(B, 1)]), opts);
+    const text = ndjson([falconRow(B, 1), falconRow(A, 2)]);
+    const s = await t.pipeline.importCrowdstrike("c1", text, {
+      ...opts,
+      label: "second.json",
+      idPrefix: "hn2",
+    });
+    expect(s.forensicTimeline).toHaveLength(2); // the overlap is still counted once
     expect(s.timeline.map((e) => e.description).filter((d) => d.includes("(2 hosts)"))).toHaveLength(1);
   });
 
