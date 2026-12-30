@@ -1112,6 +1112,9 @@ notebook, or attached to a finding. Super-timeline results remain analyst-only: 
 finding-evidence actions stay disabled until the analyst promotes the individual rows.
 Switching case clears the result on screen; run the hunt again in the new case.
 
+**Check an indicator list** checks a pasted list of addresses, domains, hashes or file names against every row
+of the case in one pass.
+
 See [Hunt Workbench and Query Language](hunt-workbench.md) for the full grammar, typed field
 catalogue, error codes, safety limits, and examples.
 

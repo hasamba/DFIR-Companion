@@ -83,6 +83,8 @@ const EXPECTED_ALLOWED = [
   "POST /translate-query",
   "POST /hunt-query/validate",
   "POST /hunt-query/execute",
+  "POST /indicator-check/parse", // #4385: a closed case is checked, never saved
+  "POST /indicator-check",
   "POST /timeline-gaps/hypothesize",
   "POST /sessions/:sid/summary",
   "POST /custody/verify",
@@ -99,6 +101,7 @@ const EXPECTED_ALLOWED = [
   "POST /tools/:toolId/update-rules",
   // stopping or finishing work that is already running
   "POST /hunt-query/executions/:executionId/cancel",
+  "POST /indicator-check/cancel",
   "DELETE /mcp/preview/:jobId",
   "POST /velociraptor/monitors/:mid/stop",
   "DELETE /velociraptor/monitors/:mid",

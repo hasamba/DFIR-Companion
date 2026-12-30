@@ -1692,6 +1692,43 @@ describe("the count before an attacker label reads the raw record for the analys
   });
 });
 
+describe("the indicator list check reads the raw record for the analyst only (#4385)", () => {
+  const source = (name: string): string =>
+    readFileSync(fileURLToPath(new URL(`../../src/${name}`, import.meta.url)), "utf8");
+  const FILES = [
+    "analysis/indicatorCheckRun.ts",
+    "analysis/indicatorCheckScan.ts",
+    "analysis/indicatorCheckStale.ts",
+    "analysis/indicatorCheckStamp.ts",
+    "analysis/indicatorMatcher.ts",
+    "routes/indicatorCheck.ts",
+    "routes/indicatorCheckJob.ts",
+  ];
+
+  it("calls only the super-timeline's page, meta and by-id reads", () => {
+    for (const file of FILES) {
+      const calls = [...source(file).matchAll(/superTimelineStore\??\.(\w+)\(/g)].map((m) => m[1]);
+      for (const call of calls) expect(["eventBatches", "meta", "getMany"]).toContain(call);
+    }
+  });
+
+  it("imports no AI module and promotes nothing", () => {
+    for (const file of FILES) {
+      const text = source(file);
+      expect(text).not.toMatch(/from "[^"]*(?:\/ai\/|providers\/|pipeline)/);
+      expect(text).not.toMatch(/promoteSuperTimeline\(|synthesize\(|\.append\(/);
+    }
+  });
+
+  it("keeps the checked list out of synthesis and Watson", () => {
+    const root = fileURLToPath(new URL("../../src/analysis/ai", import.meta.url));
+    const readers = readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter((f) => f.endsWith(".ts"))
+      .filter((f) => source(`analysis/ai/${f}`).includes("indicatorCheck"));
+    expect(readers).toEqual([]);
+  });
+});
+
 describe("ordered hunts stay an analyst-only read (#4387)", () => {
   const source = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 

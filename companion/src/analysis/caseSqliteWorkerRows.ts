@@ -190,6 +190,51 @@ function distinctHosts(dbPath, kind) {
   }
 }
 
+// #4385 (analysis/indicatorCheckStamp.ts): the counter the schema's triggers raise on every forensic
+// or IOC write, and the mark of the last digest. A file with no counter yet answers -1.
+function indicatorGate(db) {
+  const table = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='merge_generation'").get();
+  const count = table ? db.prepare("SELECT n FROM merge_generation WHERE id=1").get() : undefined;
+  const mark = db.prepare("SELECT value FROM storage_meta WHERE key='indicator_check_mark'").get();
+  return { generation: count ? Number(count.n) : -1, mark: mark ? String(mark.value) : "" };
+}
+
+function forensicGate(dbPath) {
+  if (!existsSync(dbPath)) return { generation: -1, mark: "" };
+  const db = openDatabase(dbPath);
+  try { return indicatorGate(db); } finally { db.close(); }
+}
+
+// Every forensic row's stored content, one row at a time, and the gate read in the same snapshot.
+function forensicDigest(dbPath) {
+  if (!existsSync(dbPath)) return { digest: "", generation: -1, mark: "" };
+  const db = openDatabase(dbPath);
+  try {
+    const digest = require("node:crypto").createHash("sha256");
+    const rows = db.prepare("SELECT row_id, payload FROM entities WHERE +kind='forensicTimeline' ORDER BY row_id");
+    for (const row of rows.iterate()) digest.update(row.row_id + ":" + row.payload.length + ":").update(row.payload);
+    return { digest: digest.digest("hex"), ...indicatorGate(db) };
+  } finally {
+    db.close();
+  }
+}
+
+// Writes the mark and returns the counter it was written at. It moves no counter itself.
+function markIndicatorCheck(dbPath, mark) {
+  if (!existsSync(dbPath)) return -1;
+  const db = openDatabase(dbPath);
+  try {
+    return withTransaction(db, () => {
+      db.prepare(
+        "INSERT INTO storage_meta(key, value) VALUES('indicator_check_mark', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+      ).run(mark);
+      return indicatorGate(db).generation;
+    });
+  } finally {
+    db.close();
+  }
+}
+
 // Each distinct forensic host with the ordinal of its first row, in that order (#1874): what the
 // host-duplicate check needs, from the (kind, host, ordinal) index instead of every row.
 function forensicHostsInOrder(dbPath) {
@@ -427,6 +472,9 @@ function dispatchRows(message) {
     case "forensicRowsOutsideSeverities": return forensicRowsOutsideSeverities(message.dbPath, message.keep);
     case "forensicRowsGradePending": return forensicRowsGradePending(message.dbPath);
     case "distinctHosts": return distinctHosts(message.dbPath, message.kind);
+    case "forensicGate": return forensicGate(message.dbPath);
+    case "forensicDigest": return forensicDigest(message.dbPath);
+    case "markIndicatorCheck": return markIndicatorCheck(message.dbPath, message.mark);
     case "forensicHostsInOrder": return forensicHostsInOrder(message.dbPath);
     case "forensicFindingLinks": return forensicFindingLinks(message.dbPath);
     case "forensicLogonRows": return forensicLogonRows(message.dbPath, message.trustedVersion);

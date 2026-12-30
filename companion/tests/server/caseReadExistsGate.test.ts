@@ -36,7 +36,13 @@ const LISTED_IN_ISSUE = [
 // scans the super-timeline for host names (the same list as the Scope & Clearance banner). The
 // Data leaving panel scans it for byte counters (#3235). The duplicate-host blocking pairs read the
 // same host list without the whole-case load (#3531).
-const ADDED_LATER = ["/host-duplicates", "/host-duplicates/blocking", "/data-leaving"];
+const ADDED_LATER = [
+  "/host-duplicates",
+  "/host-duplicates/blocking",
+  "/data-leaving",
+  "/indicator-check", // #4385
+  "/indicator-check/rows",
+];
 const GATED_READS = [...LISTED_IN_ISSUE, ...ADDED_LATER];
 
 const roots: string[] = [];

@@ -58,6 +58,7 @@ const READS_AS_POST: Entry[] = [
   ["POST", re("/sigma/(compile|dry-run)")],
   ["POST", re("/translate-query")],
   ["POST", re("/hunt-query/(validate|execute)")],
+  ["POST", re("/indicator-check(/parse)?")], // #4385: a closed case is checked, never saved
   ["POST", re("/timeline-gaps/hypothesize")],
   ["POST", re("/sessions/:seg/summary")],
   ["POST", re("/custody/verify")],
@@ -80,6 +81,7 @@ const READS_AS_POST: Entry[] = [
  */
 const RUNNING_WORK: Entry[] = [
   ["POST", re("/hunt-query/executions/:seg/cancel")],
+  ["POST", re("/indicator-check/cancel")],
   ["DELETE", re("/mcp/preview/:seg")],
   ["POST", re("/velociraptor/monitors/:seg/stop")],
   ["DELETE", re("/velociraptor/monitors/:seg")],

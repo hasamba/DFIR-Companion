@@ -341,6 +341,47 @@ Results can be:
 Notebook and finding-evidence actions are disabled for super-timeline results. Select and promote
 the individual raw rows first; the promoted forensic copies can then be queried and used normally.
 
+## Check an indicator list
+
+A client or a vendor sends a list of bad addresses, domains, hashes or file names. Open **Check an indicator
+list** in the Hunt Workbench, paste the list (or upload a text or CSV file), and press **Check**. Companion reads
+every forensic row and every super-timeline row once, whatever the list size. No AI is used.
+
+It recognises IP addresses, network ranges (`198.51.100.0/24`), domains, MD5/SHA1/SHA256/SHA512 hashes, file
+names and paths, and URLs. Defanged values (`203[.]0[.]113[.]5`, `hxxp`) are accepted. A URL line is checked as
+two values: the URL and its host. A URL matches only the complete URL, with or without a trailing slash: a
+longer path, a port, a query string or a fragment is another URL, which the host value still finds. A listed
+domain also matches its subdomains, and the result says "subdomain". **Preview** shows what was recognised and the lines that could not be read. Limits: 1 MB,
+5,000 values, 512 characters for one value.
+
+Each value gets one result: the number of rows (forensic and super-timeline only), hosts, first and last time.
+**Show rows** opens them. Common values (private addresses, public DNS servers, known vendor ranges, IOC
+whitelist matches, very frequent values) are tagged and listed last. A value seen only in sandbox reports says
+**Seen only in lab (sandbox) rows**.
+
+Nothing is promoted and no IOC is added by the check. Tick super-only rows and press **Promote ticked rows**, or
+tick values and press **Add ticked values to case IOCs**. If auto-enrichment is on, adding an IOC sends it to the
+configured lookup services. The confirmation names the values. Ticks and open rows belong to one check: when a
+newer check replaces the result, they are cleared and an older add or promote is refused.
+
+The check is a background job in the Jobs panel. While it runs, imports and synthesis of the same case wait for
+it, as they wait for each other. **Cancel** stops it.
+
+The list and the result are kept with the case. Press **Check** again after a new import; the card says when the
+case changed. On a large case that look can take a few seconds: the result opens at once and the notice follows. A closed case can be checked, but the result is not kept. The list is part of an exported case
+archive, not of backups or reports.
+
+### What "Not found" means
+
+- **Not found in N rows** - every row the case holds was read and none matched.
+- **This is not a clean result** - the same, but some rows were never there to read: rows removed by the
+  super-timeline limit, groups cut at the import row limit, or files that are waiting or failed to import. Not
+  every importer records its cuts, so this list can be incomplete. An import status file that cannot be read is
+  reported here too.
+- **Not fully checked** - the check was stopped or failed, the server stopped, or the case changed while it ran.
+
+An aggregated row keeps the text of one sample, so a value held only by another of its occurrences is not seen.
+
 ## Hunt library
 
 A saved hunt belongs to one case. The **hunt library** holds hunts that every case can use. Only the
