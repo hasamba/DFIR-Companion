@@ -218,6 +218,33 @@ describe("a partial artifact blocks rarity only for the kinds of item it reports
     expect(rare(stateStore.events())).toEqual(["rclone.exe"]);
   });
 
+  // #4384: the raw record may hold millions of rows, so the re-grade folds each batch and drops it.
+  it("a re-grade folds a large raw record in parts and gives what the import recorded", async () => {
+    const batches = (rows: ForensicEvent[], size: number) => ({
+      async *forensicTimelineBatches() {
+        yield rows.slice(0, 40);
+      },
+      async *eventBatches() {
+        for (let at = 0; at < rows.length; at += size) yield rows.slice(at, at + size); // the first 40 again
+      },
+    });
+    const run = async (size: number) => {
+      const { d, stateStore } = await deps([reachedJob(300)]);
+      const rows = Array.from({ length: 20 }, (_, n) =>
+        sweep(300, 2).map((e) => ({ ...e, id: `${n}-${e.id}` })),
+      ).flat(); // 6,040 observations: one full part and a rest
+      await huntSettle(d, "c1", [...rows, prefetchRow("gone", 5, "evicted.exe", "C:\\Tools")]);
+      const source = batches(rows, size);
+      const { rowsRead, evicted } = await regradeHuntCase({ ...d, rows: source, raw: source }, "c1");
+      const { items } = (await d.inventoryStore.load("c1")).inventory;
+      return { rowsRead, evicted, items, rare: rare(stateStore.events()) };
+    };
+    const small = await run(7);
+    expect(small).toEqual(await run(10_000));
+    expect(small).toMatchObject({ rowsRead: 6_040, evicted: 1 });
+    expect(small.rare.sort()).toEqual(["evicted.exe", "rclone.exe"]);
+  });
+
   it("a row naming an artifact the hunts did not collect is not graded while any artifact is partial", async () => {
     const { d, stateStore } = await deps([
       reachedJob(300, { artifacts: HUNT_ARTIFACTS, truncatedArtifacts: [cut(TASKS)] }),

@@ -17,7 +17,13 @@ import type { ForensicEvent } from "./stateTypes.js";
  * lose rows before a re-grade. Inventory observations recorded at import are KEPT (they are facts the
  * import saw), and the result discloses how many host observations the raw record no longer holds:
  * re-importing the hunt is the only way to read those rows again.
+ *
+ * The raw record may have no cap (#4384), so memory must not grow with it: observations are folded into
+ * the (capped) inventory every FOLD_SIZE and dropped, and only forensic row IDs are kept, to skip the
+ * raw copy of a row already read. The raw record stores an ID once, so its own IDs need no check.
  */
+const FOLD_SIZE = 5_000;
+
 export interface RowBatches {
   forensicTimelineBatches(caseId: string): AsyncIterable<ForensicEvent[]>;
 }
@@ -32,8 +38,15 @@ export interface HuntRegradeResult extends HuntSettleResult {
   evicted: number;
 }
 
-const pairKeys = (inv: HuntInventory): Set<string> =>
-  new Set(Object.values(inv.items).flatMap((i) => Object.keys(i.hosts).map((h) => `${i.key}@${h}`)));
+/** How many of `before`'s item × host pairs `now` does not hold. */
+function missingPairs(before: HuntInventory, now: HuntInventory): number {
+  let missing = 0;
+  for (const item of Object.values(before.items)) {
+    const hosts = now.items[item.key]?.hosts ?? {};
+    for (const host of Object.keys(item.hosts)) if (!Object.hasOwn(hosts, host)) missing++;
+  }
+  return missing;
+}
 
 export async function regradeHuntCase(
   deps: HuntSettleDeps & { rows: RowBatches; raw?: RawBatches },
@@ -42,28 +55,35 @@ export async function regradeHuntCase(
   const jobs = await loadHuntJobsSafe(deps, caseId);
   const index = buildHostKeyIndex(jobs, deps.serverSetId?.(caseId) ?? "");
   const renames = (await deps.stateStore.loadOverview(caseId)).hostRenames ?? [];
-  const seen = new Set<string>();
-  const obs: InventoryObservation[] = [];
+  const before = (await deps.inventoryStore.load(caseId)).inventory;
+  const now = new Date().toISOString();
+  let reread: HuntInventory = { ...before, items: {} };
+  let merged = before;
+  let obs: InventoryObservation[] = [];
+  const fold = () => {
+    reread = recordObservations(reread, obs, "");
+    merged = recordObservations(merged, obs, now);
+    obs = [];
+  };
+  const forensicIds = new Set<string>();
   let rowsRead = 0;
-  const take = (batch: readonly ForensicEvent[]) => {
+  const take = (batch: readonly ForensicEvent[], forensic: boolean) => {
     for (const e of batch) {
-      if (seen.has(e.id) || e.id.startsWith(HUNT_ENTRY_PREFIX)) continue;
-      seen.add(e.id);
+      if (forensicIds.has(e.id) || e.id.startsWith(HUNT_ENTRY_PREFIX)) continue;
+      if (forensic) forensicIds.add(e.id);
       rowsRead++;
       const fields = huntFieldsOf(e);
       const host = fields ? resolveHostKey(index, fields.host, renames) : null;
       const artifact = e.artifactName ? { artifact: e.artifactName } : {}; // #2732
       if (fields && host) obs.push({ fields, host, at: e.timestamp, ...artifact });
+      if (obs.length >= FOLD_SIZE) fold();
     }
   };
-  for await (const b of deps.rows.forensicTimelineBatches(caseId)) take(b);
-  if (deps.raw) for await (const b of deps.raw.eventBatches(caseId)) take(b);
+  for await (const b of deps.rows.forensicTimelineBatches(caseId)) take(b, true);
+  if (deps.raw) for await (const b of deps.raw.eventBatches(caseId)) take(b, false);
+  fold();
 
-  const before = (await deps.inventoryStore.load(caseId)).inventory;
-  const reread = recordObservations({ ...before, items: {} }, obs, "");
-  const still = pairKeys(reread);
-  const evicted = [...pairKeys(before)].filter((k) => !still.has(k)).length;
-  const merged = recordObservations(before, obs, new Date().toISOString());
+  const evicted = missingPairs(before, reread);
   const result = await huntSettle(deps, caseId, [], { useCurrentBaseline: true, replaceInventory: merged });
   const after = await deps.inventoryStore.load(caseId);
   return {

@@ -9,11 +9,7 @@ import {
 } from "./huntQueryCursor.js";
 import { readHuntField, resolveHuntField } from "./huntQueryFields.js";
 import { compileHuntRegex, HuntRegexTimeoutError, testHuntRegex } from "./huntRegexGuard.js";
-import {
-  DEFAULT_HUNT_QUERY_TIMEOUT_MS,
-  HUNT_QUERY_NARROWING_HINT,
-  HUNT_QUERY_TIMEOUT_HINT,
-} from "./huntQueryTimeout.js";
+import { DEFAULT_HUNT_QUERY_TIMEOUT_MS, HUNT_QUERY_TIMEOUT_HINT } from "./huntQueryTimeout.js";
 import type {
   HuntDataset,
   HuntExpression,
@@ -72,12 +68,11 @@ export interface HuntEventSource {
   ): Promise<{ ids: Record<string, readonly string[]>; ordinals: Record<string, readonly number[]> }>;
 }
 
+// No row limit (#4384): a hunt reads every kept row, and the time limit is what stops a slow one.
 export interface HuntExecutionLimits {
-  maxScannedRows: number;
   maxDurationMs: number;
   maxGroups: number;
   maxMaterializedRows: number;
-  maxRegexEvaluations: number;
   scanPageSize: number;
 }
 
@@ -111,7 +106,6 @@ export interface HuntExecutionResult {
 }
 
 interface EvaluationContext {
-  regexEvaluations: number;
   limits: HuntExecutionLimits;
   anchorTime: Date;
   // Per-execution caches: a `matches` pattern/flags pair and a `during` window string are query
@@ -127,11 +121,9 @@ interface EvaluationContext {
 }
 
 const DEFAULT_LIMITS: HuntExecutionLimits = {
-  maxScannedRows: 100_000,
   maxDurationMs: DEFAULT_HUNT_QUERY_TIMEOUT_MS,
   maxGroups: 5_000,
   maxMaterializedRows: 10_000,
-  maxRegexEvaluations: 50_000,
   scanPageSize: 250,
 };
 const DEFAULT_RESULT_LIMIT = 100;
@@ -299,10 +291,6 @@ function compareScalar(
     return Number.isFinite(time) && time >= window.fromMs && time <= window.toMs;
   }
   if (predicate.operator === "matches") {
-    context.regexEvaluations++;
-    if (context.regexEvaluations > context.limits.maxRegexEvaluations) {
-      throw new HuntQueryLimitError("regex evaluations", context.limits.maxRegexEvaluations);
-    }
     const pattern = String(expected ?? "");
     // NUL-joined so a pattern that itself ends in a flag letter can never collide with another
     // pattern+flags pair (a regex pattern cannot contain a raw NUL).
@@ -539,13 +527,6 @@ async function executeAnalytical(
     checkRuntime(options.startedAt, options.limits, options.signal);
     for (const event of page.events) {
       scanned++;
-      if (scanned > options.limits.maxScannedRows) {
-        throw new HuntQueryLimitError(
-          "scanned rows",
-          options.limits.maxScannedRows,
-          HUNT_QUERY_NARROWING_HINT,
-        );
-      }
       if (!evaluate(options.parsed.filter, event, options.parameters, options.evaluation)) {
         continue;
       }
@@ -645,13 +626,6 @@ async function executeRaw(
     checkRuntime(options.startedAt, options.limits, options.signal);
     for (let index = skip; index < page.events.length; index++) {
       scanned++;
-      if (scanned > options.limits.maxScannedRows) {
-        throw new HuntQueryLimitError(
-          "scanned rows",
-          options.limits.maxScannedRows,
-          HUNT_QUERY_NARROWING_HINT,
-        );
-      }
       const event = page.events[index];
       if (evaluate(options.parsed.filter, event, options.parameters, options.evaluation)) {
         events.push(event);
@@ -757,7 +731,6 @@ export async function executeHuntQuery(input: HuntExecutionOptions): Promise<Hun
     startedAt: scanStartedAt,
     signal: input.signal,
     evaluation: {
-      regexEvaluations: 0,
       limits,
       anchorTime,
       regexCache: new Map(),

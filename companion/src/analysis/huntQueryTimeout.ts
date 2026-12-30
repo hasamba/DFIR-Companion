@@ -33,7 +33,7 @@ export function resolveHuntQueryTimeoutMs(raw: string | undefined): number {
  * evaluator exactly. host.name and event.source joined the list once their index held every value
  * the evaluator reads — the canonical host fallback and every source (#3470).
  */
-export const HUNT_QUERY_NARROWING_HINT =
+const HUNT_QUERY_NARROWING_HINT =
   "Narrow the query with an indexed condition joined by AND: a timestamp range, host.name=, " +
   "event.source=, severity= or mitre.technique=. Put an OR search in parentheses first and the condition before any | stage, " +
   'e.g. (description contains "x" OR message contains "x") AND timestamp >= "2026-01-01T00:00:00Z". ' +

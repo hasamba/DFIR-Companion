@@ -76,7 +76,7 @@ const ERROR_CATALOGUE = [
   },
   {
     code: "resource_limit",
-    meaning: "The query exceeded its time, scan, regex, group or memory budget.",
+    meaning: "The query exceeded its time, group or sorted-row budget.",
   },
   { code: "cancelled", meaning: "The analyst cancelled execution." },
 ];

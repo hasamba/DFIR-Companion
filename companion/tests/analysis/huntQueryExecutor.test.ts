@@ -282,20 +282,10 @@ describe("hunt query executor", () => {
     });
   });
 
-  it("enforces scanned-row and group limits", async () => {
+  it("enforces the group limit", async () => {
     const { source } = sourceFor(
       Array.from({ length: 20 }, (_, index) => event(`e${index}`, { asset: `HOST-${index}` })),
     );
-    await expect(
-      executeHuntQuery({
-        caseId: "c1",
-        dataset: "forensic",
-        parsed: parseHuntQuery("description exists"),
-        source,
-        limits: { maxScannedRows: 5 },
-      }),
-    ).rejects.toBeInstanceOf(HuntQueryLimitError);
-
     await expect(
       executeHuntQuery({
         caseId: "c1",
@@ -352,20 +342,30 @@ describe("hunt query executor", () => {
     }
   });
 
-  it("a scanned-row limit also explains how to narrow, without suggesting a longer time limit (#3457)", async () => {
-    const { source } = sourceFor(Array.from({ length: 20 }, (_, index) => event(`e${index}`)));
-    for (const query of ["description exists", "description exists | group by host.name | count"]) {
-      const error = await executeHuntQuery({
-        caseId: "c1",
-        dataset: "forensic",
-        parsed: parseHuntQuery(query),
-        source,
-        limits: { maxScannedRows: 5 },
-      }).catch((caught: unknown) => caught);
-      expect(error).toBeInstanceOf(HuntQueryLimitError);
-      expect((error as Error).message).toContain("timestamp");
-      expect((error as Error).message).not.toContain("DFIR_HUNT_QUERY_TIMEOUT_MS");
-    }
+  // #4384: a case may keep every row, so a hunt reads them all; only the time limit stops it.
+  it.each([
+    'description contains "needle"',
+    "description matches /needle/",
+    "description matches /needle/ | group by severity | count",
+  ])("reads past 100,000 rows: %s", async (query) => {
+    const rows = 100_500;
+    const filler = Array.from({ length: 500 }, (_, index) => event(`e${index}`));
+    const source: HuntEventSource = {
+      readPage: async ({ cursor }) => {
+        const start = cursor ?? 0;
+        const last = start + 500 >= rows;
+        const events = last ? [...filler.slice(1), event("hit", { description: "the needle" })] : filler;
+        return { events, nextCursor: last ? null : start + 500 };
+      },
+    };
+    const result = await executeHuntQuery({
+      caseId: "c1",
+      dataset: "super",
+      parsed: parseHuntQuery(query),
+      source,
+      limits: { maxDurationMs: 60_000, scanPageSize: 500 },
+    });
+    expect(result).toMatchObject({ scanned: rows, matched: 1, truncated: false });
   });
 
   it("performance: scans 20,000 events in bounded pages within five seconds", async () => {

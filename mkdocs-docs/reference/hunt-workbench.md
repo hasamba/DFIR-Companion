@@ -195,13 +195,18 @@ Errors identify the line and column and use stable codes:
 | `missing_parameter` | A `$parameter` was not supplied |
 | `invalid_time_window` | A relative or absolute time window could not be parsed |
 | `invalid_cursor` | Cursor is malformed or belongs to different query text, parameters, or dataset |
-| `resource_limit` | Execution exceeded its bounded time, scan, regex, group, or materialized-row budget |
+| `resource_limit` | Execution exceeded its time, group, or sorted-row budget |
 | `cancelled` | The analyst pressed **Cancel** or closed the request |
 
-Default server limits are 100,000 scanned rows, 5 seconds, 50,000 regex evaluations, 5,000 groups,
-10,000 materialized rows for a raw global sort, and 250 rows per storage page. A single response is
-limited to 1,000 rows. These limits make an expensive query fail visibly instead of degrading the
-case server.
+A hunt has no row limit: it can read every row the case keeps, also when the super-timeline event
+cap is `0`. The time limit is what stops a slow query: 5 seconds by default. A query with no indexed
+condition has to read every row. In a test with short file records that was about 24,000 rows per
+second, so about 100,000 rows in 5 seconds and about 1.4 million at the 60-second maximum; your disk
+and row size change this. For a larger case, narrow the query as shown below.
+
+The other server limits are 5,000 groups, 10,000 rows for a sort without groups, and 250 rows per
+storage page. A single response is limited to 1,000 rows. These limits make an expensive query fail
+visibly instead of degrading the case server.
 
 The time limit is checked between storage pages and after every regex test, so a query can run
 slightly past it. A regex test on a long field (over 2,000 characters, such as a PowerShell script
@@ -210,7 +215,7 @@ cannot freeze the companion. A leading or trailing `.*` adds nothing to a `match
 ignored, so `/.*\\temp\\.*evil\.exe/i` runs as fast as `/\\temp\\.*evil\.exe/i`. Change the time limit with
 `DFIR_HUNT_QUERY_TIMEOUT_MS` (Settings → Hunt Workbench → Query time limit): whole milliseconds from
 1000 to 60000, larger values are capped at 60000, and anything else uses the 5000 default. Restart
-the companion to apply it. When a query runs out of time or scanned rows, the message tells you how
+the companion to apply it. When a query runs out of time, the message tells you how
 to narrow it: add an indexed condition joined with `AND` — a `timestamp` range, `host.name =`,
 `event.source =`, `severity =`, or `mitre.technique =`. Put an `OR` search in parentheses first, and put the condition before any `|`
 stage:

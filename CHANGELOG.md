@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Keep every super-timeline row** — set the super-timeline event cap to 0 to remove the limit; the default stays 100,000 (part of #4384)
 - **Rows over the import limit are kept** — with the super-timeline event cap at 0 they go to the super-timeline; the AI does not read them (part of #4384)
+- **Hunts read every kept row** — a Hunt Workbench query no longer stops at 100,000 rows or 50,000 pattern tests; the time limit stays (part of #4384)
 - **Switch for the backup before synthesis** — turn it off in Settings → Diagnostics to start a synthesis sooner on a large case
 - **Certificate name rules for Shodan data** — server fingerprints that need the full certificate name, such as Tuoni, Pantegana and DcRat, now match (part of #4336)
 - **Newer attacker-server and AI-tool rules** — 71 more server fingerprints for Shodan data, and the AI Agent Forensics scan covers Amazon Q, Trae and Zed's saved conversations (closes #4336)
