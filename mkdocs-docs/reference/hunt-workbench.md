@@ -313,6 +313,9 @@ Each executed run adds its time, analyst, status, parameters, match/scan counts,
 history keeps the newest 50 runs. Saved hunts travel with investigation snapshots and survive
 synthesis.
 
+A new name always saves a new hunt. To update the selected hunt, keep its name; if the query or
+dataset changed, the workbench asks before it replaces the saved one.
+
 Select a saved hunt to see its **Execution history** under the saved-hunt list. Each row shows one
 run, newest first: time (UTC), analyst, status (completed, cancelled, limited, or failed), match
 count, and duration. Hover the match count to see how many rows the run scanned. Open
