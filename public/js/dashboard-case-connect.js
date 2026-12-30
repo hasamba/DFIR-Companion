@@ -469,7 +469,7 @@
       ["caseTemplatePicker", () => loadCaseTemplatePicker(caseId)],
       ["cockpit", () => loadCockpit(caseId)],
       ["assetGraph", () => loadAssetGraph(caseId)],
-      ["loginGraph", () => loadLoginGraph(caseId)],
+      ["loginGraph", () => loadLoginGraph(caseId)], ["signinLeads", () => loadSigninLeads(caseId)], // #4386
       ["assetOverrides", () => loadAssetOverrides(caseId)],
       ["evidenceGraph", () => loadEvidenceGraph(caseId)],
       ["phases", () => loadPhases(caseId)],
@@ -594,7 +594,7 @@
       schedulePhasesReload();
       scheduleTimelineGapsReload();
       scheduleEvidenceGapsReload();
-      scheduleCloudCoverageReload();
+      scheduleCloudCoverageReload(); scheduleSigninLeadsReload();
       scheduleBeaconsReload();
       scheduleAnomaliesReload();
       scheduleSessionsReload();

@@ -439,6 +439,16 @@ event id. `GET /cases/<id>/tags` lists analyst tags only (stars, hand labels, IO
 To list the tagger's tags, page through them:
 `GET /cases/<id>/tags?scope=tagger&offset=0&limit=500` (maximum 5000 per page; follow `nextOffset`).
 
+### Unusual sign-ins
+
+`GET /cases/<id>/sign-in-leads` returns the [Unusual Sign-ins](dashboard.md#unusual-sign-ins) leads:
+`leads` (newest first, at most 500), `omitted`, `people`, `peopleWithShortHistory`, `cappedPeople`,
+`signIns`, `withoutCountry`, `hiddenTrusted` and `notChecked`. It is read-only.
+
+```bash
+curl -s http://127.0.0.1:4773/cases/IR-2026-001/sign-in-leads | jq '.leads[] | {account, kind, reasons}'
+```
+
 ### Reports
 
 Generate the report first. The downloads return `404` until you do.

@@ -451,6 +451,9 @@
     "scheduleLoginGraphReload",
     "renderLoginGraph",
     "lgEl",
+    // Unusual Sign-ins (#4386). No initializer.
+    "loadSigninLeads",
+    "scheduleSigninLeadsReload",
     // Notifications. No sentinel — the block has no initializer.
     "loadNotifications",
     "ntfAddChannel",

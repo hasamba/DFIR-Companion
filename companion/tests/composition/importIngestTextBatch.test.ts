@@ -1,3 +1,7 @@
+import { AuthObservationStore } from "../../src/analysis/authObservationStore.js";
+import { releaseInterruptedSignIns } from "../../src/analysis/ingest/signInAttempt.js";
+import { INVESTIGATION_DB_FILENAME } from "../../src/analysis/stateStore.js";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -145,6 +149,7 @@ async function harness(opts: { trigger: boolean; holdMs?: number }) {
     importMetaStore: new ImportMetaStore(store),
     analysisRunStore: new AnalysisRunStore(store, { appVersion: "test" }),
     importUndoStore: new ImportUndoStore(store),
+    authObservationStore: new AuthObservationStore(store),
   } as unknown as AppOptions;
   const demote = createImportDemote({ options, runStateExclusive });
   const autoTagImported = importTagger({ options, store, runStateExclusive, logLine: () => {} });
@@ -499,5 +504,47 @@ describe("a text batch that fails after it started (#3715)", () => {
     expect(r.rest).toEqual([]);
     expect((await h.stateStore.load("c1")).forensicTimeline.length).toBe(60 + 4 * 12);
     expect(await createDropBatchMarker(h.store).read("c1")).toBeNull();
+  });
+});
+
+/** An older case: its logs are imported, the person sign-in record (#4386) does not exist yet. */
+function forgetPeople(h: Harness): void {
+  const db = new DatabaseSync(join(h.store.stateDir("c1"), INVESTIGATION_DB_FILENAME));
+  db.exec("DELETE FROM entities WHERE kind IN ('personSignIn', 'personSignInHold')");
+  db.close();
+}
+
+/** What a restart does, then the record as the panel reads it. */
+async function peopleAfterRestart(h: Harness): Promise<number> {
+  const authObservationStore = new AuthObservationStore(h.store);
+  await releaseInterruptedSignIns({ opts: { authObservationStore, stateStore: h.stateStore } }, "c1");
+  return (await authObservationStore.personSignInPage("c1")).signIns.length;
+}
+
+describe("drop-folder text batch and the person sign-in record (#4386)", () => {
+  const file = (n: number) =>
+    [1, 2]
+      .map((i) =>
+        JSON.stringify({
+          Timestamp: `2026-12-0${n}T0${i}:00:00Z`,
+          AccountUpn: "alice@acme.example",
+          Application: "Office 365",
+          LogonType: '["interactiveUser"]',
+          IPAddress: "192.0.2.10",
+          ErrorCode: 0,
+          ReportId: `p-${n}-${i}`,
+        }),
+      )
+      .join("\n") + "\n";
+
+  it("a batch of files the case already holds still fills the record, and a restart keeps it", async () => {
+    const h = await harness({ trigger: false });
+    const files = { "mde_a.jsonl": file(1), "mde_b.jsonl": file(2) };
+    await runBatch(h, "mdehunting", await h.put(files));
+    expect(await peopleAfterRestart(h)).toBe(4);
+    forgetPeople(h);
+    const again = await runBatch(h, "mdehunting", await h.put(files));
+    expect(again.r.results.every((r) => r.ok)).toBe(true);
+    expect(await peopleAfterRestart(h)).toBe(4);
   });
 });

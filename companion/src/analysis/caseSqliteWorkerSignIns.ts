@@ -269,7 +269,7 @@ function dispatchSignIns(message) {
     case "signInSettle": return signInSettle(message.dbPath, message.batch);
     case "authObservationsPage": return authObservationsPage(message.dbPath, message.query);
     case "pruneEntitiesBeforeNewest": return pruneEntitiesBeforeNewest(message.dbPath, message.spanMs);
-    default: throw new Error("unknown SQLite worker operation: " + message.op);
+    default: return dispatchPersonSignIns(message); // #4386
   }
 }
 `;

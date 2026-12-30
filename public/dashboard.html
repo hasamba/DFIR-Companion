@@ -491,6 +491,7 @@
   <script src="/js/dashboard-wizard-steps.js"></script>
   <script src="/js/dashboard-asset-graph.js"></script>
   <script src="/js/dashboard-login-graph.js"></script>
+  <script src="/js/dashboard-signin-leads.js"></script>
   <script src="/js/dashboard-notifications.js"></script>
   <script src="/js/dashboard-audit-export.js"></script>
   <script src="/js/dashboard-starred.js"></script>
@@ -4477,6 +4478,8 @@
       </div>
     </section>
 
+    <section id="sec-signin-leads" data-safe-style="grid-column: 1 / -1"><h2>Unusual Sign-ins<button type="button" class="q-tip" aria-label="About Unusual Sign-ins" data-tip="people signing in from a new country or network, or too far apart for the time between — leads from imported sign-in logs (derived, no AI, no lookups), not findings"></button></h2><div id="signinLeadsLoadErr" role="status" data-safe-style="display:none;margin-bottom:8px;font-size:12px;color:var(--sev-high)"></div><div id="signinLeads">—</div></section>
+
     <section id="sec-geomap" data-safe-style="grid-column: 1 / -1">
       <h2>Geographic Map<button type="button" class="q-tip" aria-label="About Geographic Map" data-tip="imported IPs geolocated from GeoIP enrichment — markers colored by severity (derived; the companion fetches the basemap tiles on demand and serves them itself — your browser never contacts the tile server)"></button></h2>
       <div id="geoMapLoadErr" role="status" data-safe-style="display:none;margin:6px 0;font-size:12px;color:var(--sev-high)"></div>
@@ -5261,6 +5264,7 @@
       { id: "sec-swimlane",     label: "Timeline Swimlane" },
       { id: "sec-assets",       label: "Compromised Assets & IoC Graph" },
       { id: "sec-login-graph",  label: "Login Graph" },
+      { id: "sec-signin-leads", label: "Unusual Sign-ins" },
       { id: "sec-evidence",     label: "Evidence Chain" },
       { id: "sec-beacons",      label: "Beacon Candidates" },
       { id: "sec-anomalies",    label: "Timeline Anomalies" },

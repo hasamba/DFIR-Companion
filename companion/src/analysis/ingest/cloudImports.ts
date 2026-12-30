@@ -1,4 +1,6 @@
 import { withSignInAttempt } from "./signInAttempt.js";
+import { withPersonSignIns, type PersonSignInAttempt } from "./personSignInRows.js";
+import { gwsPersonSignIns, m365PersonSignIns, oktaPersonSignIns } from "../personSignInRead.js";
 import { addsRecords } from "../cloudRecordGate.js";
 import { overCapNote } from "./overCapNote.js";
 import { stampLabelAddresses } from "../labelAddressStamp.js";
@@ -85,6 +87,7 @@ async function importM365Rows(
     signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
   },
   signIns: string, // this attempt's hold on the sign-ins it stores (#4063)
+  people: PersonSignInAttempt, // the successful person sign-ins (#4386)
 ): Promise<ImportWithCoverage> {
   // One Sigma snapshot for this whole import, taken before parsing (#2204).
   const sigma = ctx.opts.sigmaGrader?.snapshot();
@@ -95,6 +98,7 @@ async function importM365Rows(
   );
   recordCloudRecordDebug(plan, opts.debug);
   const dedupNote = cloudRecordNote(plan);
+  await people.add(prepared.normalized, m365PersonSignIns); // duplicates too: fills an older case
   const parsedRaw = parseM365Audit(text, {
     ...opts.m365,
     debug: opts.debug,
@@ -214,12 +218,17 @@ async function importM365Rows(
   return { state, coverage: parsed.coverage };
 }
 
-export const importM365 = withSignInAttempt(importM365Rows);
+export const importM365 = withPersonSignIns<Parameters<typeof importM365Rows>[3], ImportWithCoverage>(
+  (ctx, caseId, text, opts, people) =>
+    withSignInAttempt<typeof opts, ImportWithCoverage>((c, id, t, o, batch) =>
+      importM365Rows(c, id, t, o, batch, people),
+    )(ctx, caseId, text, opts),
+);
 
 // Import an Okta System Log export. Deterministic (no AI call): severity is derived from the
 // eventType, never from Okta's own INFO/WARN field, which grades operational importance to an admin
 // rather than maliciousness to an investigator. Sibling of importM365 — same shape, other IdP.
-export async function importOkta(
+async function importOktaRows(
   ctx: ImportContext,
   caseId: string,
   text: string,
@@ -232,15 +241,19 @@ export async function importOkta(
     debug?: ImportDebugRecorder;
     onProgress?: (done: number, total: number) => void;
   },
+  people: PersonSignInAttempt,
 ): Promise<InvestigationState> {
   // Classified against the case's record ledger before aggregation (#3361): an overlapping export adds
   // only the records the case does not hold yet. The ledger is settled after the save.
   const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  let records: readonly unknown[] = [];
   const parsedRaw = await parseOktaSystemLogGated(text, {
     ...opts.okta,
     debug: opts.debug,
     ...ledgerOpt(ledgerPlan),
+    onRecords: (read) => (records = read),
   });
+  await people.add(records, oktaPersonSignIns);
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
   const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
@@ -271,6 +284,8 @@ export async function importOkta(
   };
   return saveAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
 }
+
+export const importOkta = withPersonSignIns(importOktaRows);
 
 export { importMdeHunting } from "./mdeHuntingImports.js";
 
@@ -330,7 +345,7 @@ export async function importAzureStorageLog(
 // Import a Google Workspace Admin SDK Reports export. Deterministic (no AI call). One activity
 // record can carry several events, so the parser fans them out — `total` counts records read while
 // the timeline gets one row per event.
-export async function importGoogleWorkspace(
+async function importGoogleWorkspaceRows(
   ctx: ImportContext,
   caseId: string,
   text: string,
@@ -343,17 +358,21 @@ export async function importGoogleWorkspace(
     debug?: ImportDebugRecorder;
     onProgress?: (done: number, total: number) => void;
   },
+  people: PersonSignInAttempt,
 ): Promise<ImportWithCoverage> {
   // One Sigma snapshot for this whole import, taken before parsing (#2204, #2522).
   const sigma = ctx.opts.sigmaGrader?.snapshot();
   // Classified against the case's record ledger before aggregation (#3361), settled after the save.
   const ledgerPlan = planLogRecords(ctx, caseId, opts.idPrefix);
+  let records: readonly unknown[] = [];
   const parsedRaw = await parseGoogleWorkspaceReportGated(text, {
     ...opts.gws,
     debug: opts.debug,
     sigma,
     ...ledgerOpt(ledgerPlan),
+    onRecords: (read) => (records = read),
   });
+  await people.add(records, gwsPersonSignIns);
   const parsed = { ...parsedRaw, events: applySeverityFloor(parsedRaw.events, opts.minSeverity) };
   recordParsedImport(opts.debug, parsedRaw, parsedRaw.events.length, parsed.events.length);
   const { result: plan, dedupNote } = finishLedgerPlan(ledgerPlan, opts.debug);
@@ -395,6 +414,8 @@ export async function importGoogleWorkspace(
   const state = await saveAndSettle(ctx, caseId, deltaSchema.parse(raw), plan, parsed.events, opts);
   return { state, coverage: parsed.coverage };
 }
+
+export const importGoogleWorkspace = withPersonSignIns(importGoogleWorkspaceRows);
 
 // Import Hindsight browser-artifact output. Deterministic (no AI call). Every row lands at Info —
 // browser artifacts are evidence, not verdicts; see hindsightImport.ts for why grading them here

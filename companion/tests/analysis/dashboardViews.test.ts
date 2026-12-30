@@ -122,6 +122,7 @@ describe("dashboardViews — seed integrity", () => {
       "sec-swimlane",
       "sec-assets",
       "sec-login-graph",
+      "sec-signin-leads",
       "sec-geomap",
       "sec-evidence",
       "sec-beacons",

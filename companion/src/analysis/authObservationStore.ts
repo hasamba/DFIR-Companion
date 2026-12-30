@@ -11,7 +11,10 @@
 // Each upload that holds an observation is recorded (#4063, caseSqliteWorkerSignIns.ts), so Undo of
 // an upload hides what only it brought.
 //
-// Internal bookkeeping only — never surfaced to AI, the dashboard, or any report (same status as
+// The person sign-in record (#4386, kind personSignIn) lives here too. It alone is shown on the
+// dashboard (the Unusual Sign-ins panel); nothing here reaches the AI or a report.
+//
+// The observations are internal bookkeeping only — never surfaced to AI, the dashboard, or any report (same status as
 // jobLedgerStore.ts). It is a THIRD, purely internal store; it only ever feeds the existing
 // deterministic passwordSprayPatterns(), whose OUTPUT goes through the same import -> merge ->
 // tagger -> forensic-timeline path the within-upload rows already use. No forensic/super-timeline
@@ -32,6 +35,7 @@ import { SIGN_IN_BATCH_PREFIX } from "./caseSqliteWorkerSignIns.js";
 import { INVESTIGATION_DB_FILENAME } from "./stateStore.js";
 import { sprayObservationKey, type SprayOutcome } from "./passwordSprayFanout.js";
 import type { OperationalMetricsStore } from "./operationalMetrics.js";
+import { personSignInId, type PersonSignIn } from "./personSignInRow.js";
 
 // What one stored sign-in established (#2301): the spray pair (failed / success), an MFA
 // interruption (required, denied or timed out — kept for MFA-fatigue detection, #2306), or any
@@ -117,6 +121,12 @@ export const DEFAULT_AUTH_OBSERVATION_RETENTION_HOURS = 168; // 7 days
 // (DEFAULT_SUPER_MAX = 100_000) rather than a narrower figure, since a real tenant can produce
 // tens of thousands of sign-in records inside a 7-day window on its own.
 export const AUTH_OBSERVATION_QUERY_MAX = 100_000;
+/** One page of the person sign-in record, oldest first (#4386). */
+export interface PersonSignInPage {
+  signIns: PersonSignIn[];
+  next: AuthObservationCursor | null;
+}
+
 // hasEntityIds builds one JSON array for its whole `ids` list — chunked so one M365 export with
 // hundreds of thousands of candidates never builds a single multi-hundred-thousand-entry array.
 const APPEND_CHUNK_SIZE = 5_000;
@@ -209,7 +219,52 @@ export class AuthObservationStore {
     return added;
   }
 
+  /**
+   * Stores one upload's successful person sign-ins (#4386), never pruned. `batch` holds them for
+   * Undo/Redo, release and settle, as append()'s does. Returns the number of new rows.
+   */
+  async appendPersonSignIns(
+    caseId: string,
+    signIns: readonly PersonSignIn[],
+    upload: { batch: string; label: string },
+  ): Promise<number> {
+    if (!signIns.length) return 0;
+    return caseSqliteWorker.request<number>({
+      op: "personSignInsAppend",
+      dbPath: this.databasePath(caseId),
+      entities: signIns.map((s) => ({ ...s, id: personSignInId(s) })),
+      batch: upload.batch,
+      label: upload.label,
+      pending: true,
+    });
+  }
+
+  async personSignInPage(
+    caseId: string,
+    after?: AuthObservationCursor,
+    limit = APPEND_CHUNK_SIZE,
+  ): Promise<PersonSignInPage> {
+    return caseSqliteWorker.request<PersonSignInPage>({
+      op: "personSignInPage",
+      dbPath: this.databasePath(caseId),
+      after,
+      limit,
+    });
+  }
+
+  async personSignInCount(caseId: string): Promise<number> {
+    return caseSqliteWorker.request<number>({ op: "personSignInCount", dbPath: this.databasePath(caseId) });
+  }
+
   /** Switches off one upload attempt's holds: it left nothing in the case (#4063). */
+  async forgetPersonSignIns(caseId: string, batch: string): Promise<void> {
+    await caseSqliteWorker.request<number>({
+      op: "personSignInsForget",
+      dbPath: this.databasePath(caseId),
+      batch,
+    });
+  }
+
   async release(caseId: string, batch: string): Promise<void> {
     await caseSqliteWorker.request<number>({
       op: "cloudBatchesSetInactive",

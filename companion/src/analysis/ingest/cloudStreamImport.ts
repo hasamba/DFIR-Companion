@@ -17,6 +17,7 @@
 // them. Nothing here reads the super-timeline back.
 
 import { releaseIfNotLanded } from "./signInAttempt.js";
+import { personSignInAttempt } from "./personSignInRows.js";
 import { signInBatch } from "../authObservationStore.js";
 import { randomUUID } from "node:crypto";
 import { deltaSchema } from "../responseSchema.js";
@@ -205,6 +206,7 @@ export async function importCloudFile(
   const acc = newAccumulator(windowMax, opts.iocsMax);
   const ledgerBatch = `${opts.idPrefix}.${randomUUID().slice(0, 8)}`;
   const signIns = signInBatch(ledgerBatch);
+  const people = personSignInAttempt(ctx, caseId, { label: opts.label, idPrefix: ledgerBatch });
   try {
     // What the provider reads of the case first (App Gateway's WAF join seed, #3718): forensic only.
     const seed = provider.seed ? await provider.seed(ctx.opts.stateStore, caseId) : {};
@@ -224,6 +226,7 @@ export async function importCloudFile(
       sigma: ctx.opts.sigmaGrader?.snapshot(),
       ledgerBatch,
       signInBatch: signIns,
+      people,
       opts,
     };
     let stats: () => CloudStreamStats = () => {
@@ -238,6 +241,7 @@ export async function importCloudFile(
     const result = await finish(ctx, caseId, provider, pre, deps, acc, stats(), opts);
     // A pure re-upload adds nothing, so it holds no sign-ins either (#4063).
     if (!acc.addedRecords) await ctx.opts.authObservationStore?.release(caseId, signIns);
+    await people.landed(); // kept even for a pure re-upload: it fills an older case (#4386)
     return result;
   } catch (err) {
     // A failed or cancelled import leaves none of its records "seen" (cloudStreamBatch.ts).
@@ -246,6 +250,7 @@ export async function importCloudFile(
         ?.forgetFailedAttempt(caseId, [ledgerBatch])
         .catch((e: unknown) => opts.onForgetFailed?.([ledgerBatch], (e as Error)?.message ?? String(e)));
     await releaseIfNotLanded(ctx, caseId, opts.label, signIns);
+    await people.failed();
     throw err;
   }
 }
