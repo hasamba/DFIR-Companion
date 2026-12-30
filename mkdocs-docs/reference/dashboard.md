@@ -1103,8 +1103,9 @@ The languages offered follow the **Hunt platforms** setting (`DFIR_HUNT_PLATFORM
 
 The Hunt Workbench searches structured event fields inside either the forensic timeline or the
 super-timeline. It supports Boolean conditions, ranges, field existence, safe regex, relative time
-windows, grouping, statistics, rare-value detection, saved parameterized hunts, and cursor-paged
-results. Event, IOC, finding, and asset rows expose a one-click pivot into it.
+windows, grouping, statistics, rare-value detection, ordered hunts (A, then B, within a time limit),
+saved parameterized hunts, and cursor-paged results. Event, IOC, finding, and asset rows expose a
+one-click pivot into it.
 
 Results can be viewed as a table, timeline, or chart, exported as formula-safe CSV, added to the
 notebook, or attached to a finding. Super-timeline results remain analyst-only: notebook and

@@ -2,11 +2,11 @@ import { checkRegexSafety, longestCompetingLoopRun } from "./regexSafety.js";
 import { canonicalHuntFieldName, resolveHuntField, suggestHuntFields } from "./huntQueryFields.js";
 import type {
   HuntExpression,
-  HuntParameter,
   HuntPipelineStage,
   HuntPredicate,
   HuntPredicateOperator,
   HuntQueryErrorShape,
+  HuntSequence,
   HuntStatistic,
   HuntStatisticFunction,
   HuntValue,
@@ -47,6 +47,9 @@ const COMPETING_LOOPS_HINT =
   "instead of .* between path parts";
 const MAX_PIPELINE_STAGES = 20;
 const MAX_AST_DEPTH = 64;
+const MAX_SEQUENCE_STEPS = 5;
+const MAX_SEQUENCE_WITHIN_MS = 30 * 86_400_000;
+const DURATION_MS: Readonly<Record<string, number>> = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 };
 const STAT_FUNCTIONS: readonly HuntStatisticFunction[] = ["count", "min", "max", "sum", "avg"];
 
 export class HuntQuerySyntaxError extends Error implements HuntQueryErrorShape {
@@ -284,10 +287,6 @@ function tokenize(text: string): Token[] {
   return tokens;
 }
 
-function isParameter(value: HuntValue): value is HuntParameter {
-  return value != null && typeof value === "object" && value.kind === "parameter";
-}
-
 export function validateHuntRegex(
   pattern: string,
   flags = "",
@@ -339,6 +338,7 @@ class Parser {
   ) {}
 
   parse(): ParsedHuntQuery {
+    if (this.startsSequence()) return this.parseSequence();
     const filter = this.parseOr();
     const pipeline: HuntPipelineStage[] = [];
     while (this.match("pipe")) {
@@ -565,6 +565,71 @@ class Parser {
     return { kind: "predicate", field: field.name, operator, value };
   }
 
+  private startsSequence(): boolean {
+    const [first, second] = [this.peek(), this.peek(1)];
+    return (
+      first.kind === "word" &&
+      second.kind === "word" &&
+      first.value.toLowerCase() === "sequence" &&
+      second.value.toLowerCase() === "by"
+    );
+  }
+
+  private parseSequence(): ParsedHuntQuery {
+    this.index += 2;
+    const field = this.parseField().name;
+    this.expect("word", "within");
+    const withinMs = this.parseWithin();
+    const steps = [this.parseStep()];
+    const without: (HuntExpression | null)[] = [];
+    while (this.peek().kind !== "eof") {
+      this.refusePipe();
+      const excluded = this.match("word", "without") ? this.parseStep() : null;
+      this.refusePipe();
+      const then = this.expect("word", "then");
+      if (steps.length >= MAX_SEQUENCE_STEPS) {
+        this.fail(then, "too_many_steps", `A sequence may have at most ${MAX_SEQUENCE_STEPS} steps`);
+      }
+      without.push(excluded);
+      steps.push(this.parseStep());
+    }
+    if (steps.length < 2) {
+      this.fail(this.peek(), "expected_token", "A sequence needs at least two steps", ["then"]);
+    }
+    const sequence: HuntSequence = { field, withinMs, steps, without };
+    return {
+      text: this.text,
+      filter: anyOf([...steps, ...without.filter((item): item is HuntExpression => item !== null)]),
+      pipeline: [],
+      parameters: [...this.parameters].sort(),
+      sequence,
+    };
+  }
+
+  private parseStep(): HuntExpression {
+    this.expect("lparen");
+    const expression = this.parseOr();
+    this.expect("rparen");
+    return expression;
+  }
+
+  private refusePipe(): void {
+    if (this.peek().kind !== "pipe") return;
+    this.fail(this.peek(), "sequence_stage", "A sequence takes no | stages (group, sort, limit, …)");
+  }
+
+  private parseWithin(): number {
+    const token = this.take();
+    const match = /^(\d+)([smhd])$/i.exec(token.value);
+    const value = match ? Number(match[1]) * DURATION_MS[match[2].toLowerCase()] : 0;
+    if (value <= 0 || value > MAX_SEQUENCE_WITHIN_MS) {
+      this.fail(token, "invalid_duration", "within takes a time such as 90s, 15m, 1h or 2d, at most 30d", [
+        "1h",
+      ]);
+    }
+    return value;
+  }
+
   private parseStage(): HuntPipelineStage {
     const stage = this.expect("word");
     switch (stage.value.toLowerCase()) {
@@ -649,6 +714,17 @@ class Parser {
   }
 }
 
+function anyOf(expressions: readonly HuntExpression[]): HuntExpression {
+  return expressions.reduce((left, right) => ({ kind: "boolean", operator: "or", left, right }));
+}
+
+/** Every filter a parsed query applies: the one filter, or each step and excluded filter of a sequence. */
+export function huntExpressions(parsed: ParsedHuntQuery): HuntExpression[] {
+  if (!parsed.sequence) return [parsed.filter];
+  const { steps, without } = parsed.sequence;
+  return [...steps, ...without.filter((item): item is HuntExpression => item !== null)];
+}
+
 export function parseHuntQuery(text: string): ParsedHuntQuery {
   if (typeof text !== "string") {
     throw new HuntQuerySyntaxError("invalid_query", "Query text must be a string", 1, 1, 1);
@@ -673,34 +749,4 @@ export function parseHuntQuery(text: string): ParsedHuntQuery {
   }
 }
 
-function renderValue(value: HuntValue | undefined): string {
-  if (value === undefined) return "";
-  if (isParameter(value)) return `$${value.name}`;
-  return JSON.stringify(value);
-}
-
-function explainExpression(expression: HuntExpression): string {
-  if (expression.kind === "boolean") {
-    return `(${explainExpression(expression.left)} ${expression.operator.toUpperCase()} ${explainExpression(expression.right)})`;
-  }
-  if (expression.kind === "not") {
-    return `NOT ${explainExpression(expression.operand)}`;
-  }
-  if (expression.operator === "exists") {
-    return `requires ${expression.field} to exist`;
-  }
-  if (expression.operator === "between") {
-    return `${expression.field} is between ${renderValue(expression.value)} and ${renderValue(expression.upper)}`;
-  }
-  return `${expression.field} ${expression.operator} ${renderValue(expression.value)}`;
-}
-
-export function explainHuntQuery(parsed: ParsedHuntQuery): string {
-  const stages = parsed.pipeline.length
-    ? ` Then ${parsed.pipeline.map((stage) => stage.kind).join(", ")}.`
-    : "";
-  const parameters = parsed.parameters.length
-    ? ` Required ${parsed.parameters.map((name) => `parameter $${name}`).join(", ")}.`
-    : "";
-  return `Filter: ${explainExpression(parsed.filter)}.${stages}${parameters}`;
-}
+export { explainHuntQuery } from "./huntQueryExplain.js";
