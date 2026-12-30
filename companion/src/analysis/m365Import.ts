@@ -88,6 +88,7 @@ import { gateRecords, gateRows, isDuplicateRecord, type RecordGate } from "./clo
 import type { AggregateProvenance } from "./eventAggregate.js";
 import { entraSignInEvidence, signInOutcome } from "./entraSignInObservation.js";
 import type { StoredAuthObservation } from "./authObservationStore.js";
+import { viewFieldsOf } from "./viewFields.js";
 
 type Row = Record<string, unknown>;
 
@@ -469,6 +470,7 @@ export function mapSignIn(
       `entra-signin|${upn}|${ip}|${app}|${outcome}|${code ?? "?"}|${risk}|${isRopc ? "ropc" : ""}|${userAgent}|${category}`.toLowerCase(),
     ),
     sources: ["Entra ID"],
+    ...viewFieldsOf({ application: app }), // #4389
     // Minimal canonical envelope (931.3, #1086, #1100 item 1): just enough structure for a
     // correlator to group on `account.name` / `event.outcome` without parsing `description`.
     // `event.outcome` carries the raw outcome string verbatim (no enum in the schema, so nothing

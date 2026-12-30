@@ -1865,6 +1865,18 @@ Requires GeoIP enrichment to be configured and enabled.
 
 ---
 
+## Timeline Columns
+
+**Columns** in the Forensic Timeline and Super-Timeline toolbars puts fields next to each other. Without a choice the timeline looks as it always did (**Default layout**). Your choice is remembered in this browser, separately for each timeline.
+
+- **Ready-made sets** — **Firewall** (source, destination, destination port, protocol, action), **Sign-in** (user, source, result, application) and **Process** (host, user, process, command line, parent). You can also tick single columns. Time and severity always show; **Description** is the last column and you can untick it.
+- **Blank cells** — a blank cell means the row does not have that field. Values are never read out of the description text.
+- **Older imports** — protocol, action and application are written at import time, so rows imported before this feature stay blank in those columns. Do not rely on importing the same file into the same case again to fill them. A new case shows them.
+- **Sort** — the ▲ ▼ buttons on a column, or the **Sort by** list on a narrow screen. Blank cells come last. Addresses sort in numeric order. The forensic timeline sorts the loaded rows, and its count line says so while the case holds more. The super-timeline sorts every row that matches the filters, up to 1,000,000; above that, narrow the filter. Each sorted page reads all of those rows: about 0.6 seconds for 100,000 rows (1 second for an address column) and, estimated from that, 6 to 10 seconds for 1,000,000. Time order stays fast.
+- **Paging a sorted super-timeline** — if rows are added or removed while you page, the list goes back to page 1 and says so. A CSV download that runs while rows change fails; download it again.
+- **CSV (these columns)** — at the bottom of the **Columns** menu. The super-timeline file has the rows that match the current filters, in time order. The forensic file has the rows of the forensic timeline export (scope and false positives apply, the toolbar filters do not).
+- **Limit** — Action and Protocol from a firewall log can be shown, sorted and exported, but the search box and the Hunt Workbench do not search them as fields.
+
 ## Super-Timeline
 
 A Timesketch-style complete record of **every** imported event, kept separately from the forensic timeline so the AI never synthesizes it — the forensic timeline stays detections-focused while nothing is ever lost.

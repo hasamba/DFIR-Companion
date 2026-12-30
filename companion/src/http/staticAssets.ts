@@ -229,6 +229,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-zip-archive.js": "application/javascript; charset=utf-8",
   // Timeline row display toggles — which columns and badges each timeline row shows.
   "/js/dashboard-timeline-display.js": "application/javascript; charset=utf-8",
+  "/js/dashboard-columns.js": "application/javascript; charset=utf-8",
   // Setup wizard AI step (#181) — choosing and testing the AI provider during first-run setup.
   "/js/dashboard-wizard-ai-step.js": "application/javascript; charset=utf-8",
   // Disk-space warning (#1) — the banner when the case volume is running out of room.

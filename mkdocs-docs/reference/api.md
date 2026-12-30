@@ -481,6 +481,8 @@ The report template is a case setting, not a query parameter:
 | Forensic timeline, for a spreadsheet | `GET /cases/<id>/incident-timeline.csv` | CSV |
 | Forensic timeline, for Timesketch | `GET /cases/<id>/timeline.jsonl` | NDJSON |
 | Super-timeline, every imported row | `GET /cases/<id>/super-timeline.jsonl` | NDJSON, streamed |
+| Super-timeline, chosen columns | `GET /cases/<id>/super-timeline.csv?columns=time,source.ip,action` | CSV, streamed |
+| Forensic timeline, chosen columns | `GET /cases/<id>/incident-timeline.csv?columns=time,source.ip,action` | CSV |
 
 Search the super-timeline without downloading all of it:
 
@@ -491,6 +493,12 @@ curl -s 'http://127.0.0.1:4773/cases/IR-2026-001/super-timeline?q=powershell&fro
 
 Filters: `from`, `to`, `q`, `origins`, `exclude`, `excludeHosts`, `labels`, `excludeText`
 (comma-separated), `tagged=1`, `starred=1`, and `offset` / `limit` (default 500, maximum 10000).
+`sort=<column>` with `dir=asc|desc` orders the rows by a timeline column; above 1,000,000 matching
+rows the answer stays in time order and carries `sortRefused: true`. The `super-timeline.csv` export
+takes the same filters and always writes in time order.
+Each page carries `version`. Send it back as `version=` with a later sorted page: if rows changed, the
+answer is `sortStale: true` with no rows. `super-timeline.csv` answers 409, or ends the download with an
+error, when rows change during the export.
 Each page carries `eventTaggerTags`, the content tagger's labels for its rows.
 
 ### IOC blocklist

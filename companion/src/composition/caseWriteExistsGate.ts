@@ -68,6 +68,7 @@ export const STORE_OPENING_READS: ReadonlySet<string> = new Set([
   "/static-report-attestations",
   "/super-timeline",
   "/super-timeline.jsonl",
+  "/super-timeline.csv",
   "/tls-graph",
 ]);
 /** Sub-paths of /cases/:id that keep their own ordering. Compared lowercased, trailing slash off. */

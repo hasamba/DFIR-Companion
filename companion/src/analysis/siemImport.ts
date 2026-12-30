@@ -111,7 +111,13 @@ export interface SiemImportOptions {
 // A delta-shaped forensic event (matches deltaSchema.forensicEvents), produced deterministically.
 export interface SiemEvent extends Pick<
   ForensicEvent,
-  "origin" | "assetRecord" | "partlyReadArtifact" | "sourceRecords" | "fileIdentity" | "transfer"
+  | "origin"
+  | "assetRecord"
+  | "partlyReadArtifact"
+  | "sourceRecords"
+  | "fileIdentity"
+  | "transfer"
+  | "viewFields"
 > {
   taggerRaisedFrom?: Severity; // the import-time pre-grade raised it from this grade (#3727)
   id: string;
@@ -512,7 +518,10 @@ export function isSuspiciousCmd(image: string, cmd: string): "strong" | "weak" |
 export interface MappedEvent
   extends
     AzureCallRow,
-    Pick<ForensicEvent, "origin" | "assetRecord" | "partlyReadArtifact" | "fileIdentity" | "transfer"> {
+    Pick<
+      ForensicEvent,
+      "origin" | "assetRecord" | "partlyReadArtifact" | "fileIdentity" | "transfer" | "viewFields"
+    > {
   taggerRaisedFrom?: Severity; // the import-time pre-grade raised it from this grade (#3727)
   timestamp: string;
   description: string;

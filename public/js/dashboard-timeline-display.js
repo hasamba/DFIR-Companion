@@ -20,6 +20,18 @@
     ["findings", "Related findings"],
     ["evidence", "Evidence links"],
   ];
+  // The ▲ (asc) / ▼ (desc) sort buttons for one column, with the active direction highlighted.
+  function sortArrows(key) {
+    const active = timelineSort.key === key;
+    const titles = key === "date"
+      ? { asc: "Sort by date — oldest first", desc: "Sort by date — newest first" }
+      : { asc: "Sort by severity — least severe first", desc: "Sort by severity — most severe first" };
+    const btn = dir => `<button type="button" class="tl-arrow${active && timelineSort.dir === dir ? " active" : ""}"`
+      + ` data-sortkey="${key}" data-sortdir="${dir}" title="${escAttr(titles[dir])}" aria-label="${escAttr(titles[dir])}">`
+      + `${dir === "asc" ? "▲" : "▼"}</button>`;
+    return `<span class="tl-sortarrows">${btn("asc")}${btn("desc")}</span>`;
+  }
+
   function loadTlDisplay() {
     try {
       return JSON.parse(localStorage.getItem(TL_DISPLAY_KEY) || "{}");
@@ -309,8 +321,15 @@
   function renderTimelineCount(el, o) {
     if (!el) return;
     const lbl = timelineCountLabel(o);
-    el.textContent = lbl.text;
+    el.textContent = lbl.text + columnSortNote();
     el.title = lbl.title;
+  }
+
+  // #4389: a column sort orders the loaded rows only, so say so while the case holds more.
+  function columnSortNote() {
+    const more = timelineLoadState();
+    const on = typeof timelineColumnSorted === "function" && timelineColumnSorted([]);
+    return more && on ? ` · sorted the ${more.loaded} loaded rows of ${more.total}` : "";
   }
 
   // ── Which page a render lands on (#1652, the timeline twin of #1649's IOC rule) ─────────
@@ -361,6 +380,7 @@
     return pageSize > 0 ? Math.floor(idx / pageSize) : 0;
   }
 
+  window.sortArrows = sortArrows;
   window.isPromotedEvent = isPromotedEvent;
   window.isManualEvent = isManualEvent;
   window.keepsAnySeverity = keepsAnySeverity;

@@ -28,6 +28,7 @@ const LISTED_IN_ISSUE = [
   "/static-report-attestations",
   "/super-timeline",
   "/super-timeline.jsonl",
+  "/super-timeline.csv",
   "/tls-graph",
 ];
 
