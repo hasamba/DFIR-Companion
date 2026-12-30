@@ -1,4 +1,5 @@
 import { overCapNote } from "./overCapNote.js";
+import { writeOverCapRows } from "./overCapWrite.js";
 import type { PlasoParseResult } from "../plasoImport.js";
 import { deltaSchema } from "../responseSchema.js";
 import { applySeverityFloor } from "../severityFloor.js";
@@ -116,7 +117,8 @@ export async function mergeAndSaveDelta(
   // No hooks of the caller's own: "saved" is still the commit point (#3587).
   // Pointers move to the uploaded file here, once: the inner call gets the placed delta (#4191).
   if (!hooks) {
-    const placed = placeDelta(delta);
+    const at = { label: windowCtx.sourceScreenshots[0] ?? "import", importedAt: windowCtx.timestamp };
+    const placed = placeDelta(await writeOverCapRows(ctx, caseId, delta, at)); // #4384
     return saveAsCommitPoint(caseId, windowCtx, (h) => mergeAndSaveDelta(ctx, caseId, placed, windowCtx, h));
   }
   if (ctx.mergeIntoCase) return (await ctx.mergeIntoCase(caseId, delta, windowCtx, hooks)).state;

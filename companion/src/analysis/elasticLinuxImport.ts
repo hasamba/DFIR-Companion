@@ -25,7 +25,7 @@ import { auditCall, eventPaths, type AuditPath } from "./auditPaths.js";
 import { foldPortTests, isPortTestRow } from "./auditPortTests.js";
 import { azureEventTableRow } from "./azureEventTableRow.js";
 import { createCanonicalEvent, stampSourceArtifactHash } from "./canonicalEvent.js";
-import { capEvents, createEventAggregator } from "./eventAggregate.js";
+import { capSourceEvents, createEventAggregator } from "./eventAggregate.js";
 import { showToken } from "./recordIdentity.js";
 import {
   buildSiemResult,
@@ -412,7 +412,7 @@ export function joinElasticLinux(
   // The burst summaries come after the limit and outside it, so they never push out a row.
   const summaries = new Set(rest.events.slice(rest.kept));
   const offered = [...rest.events, ...part.events];
-  const events = capEvents(offered, max + summaries.size);
+  const events = capSourceEvents(offered, max + summaries.size);
   opts.debug?.omitted("over_event_cap", offered.length - events.length);
   const rows = events.filter((e) => !summaries.has(e));
   const total = rest.total + part.records;

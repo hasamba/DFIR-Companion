@@ -368,7 +368,7 @@ export function mapTlsGraphRows(g: TlsGraph, budget: number): MappedEvent[] {
 export function tlsFamilies(
   store: TlsObservations,
   budget: number,
-): [MappedEvent[], MappedEvent[], MappedEvent[], number] {
+): [MappedEvent[], MappedEvent[], MappedEvent[], number, () => MappedEvent[]] {
   const joined = joinSessionsToCertificates(store);
   for (const o of joined) tallyTls(o, store.sessionTally, store.raiser);
   mergeLateTally(store);
@@ -376,7 +376,13 @@ export function tlsFamilies(
   const grader = currentImportPreGrader();
   if (!grader) {
     const graph = buildTlsGraph(store, joined);
-    return [mapTlsRows(tally, budget), mapTlsGraphRows(graph, budget), [], 0];
+    return [
+      mapTlsRows(tally, budget),
+      mapTlsGraphRows(graph, budget),
+      [],
+      0,
+      () => [...mapTlsRows(tally, Infinity), ...mapTlsGraphRows(graph, Infinity)],
+    ];
   }
   // Retained-position nodes are graded uncapped (part A); those past the bound up to the cap.
   const nodeRaiser = createShapeRaiser(grader, TLS_GRADES_MAX);
@@ -404,5 +410,7 @@ export function tlsFamilies(
       ...overflows.filter((o) => o.raise).map((o) => mapOverflow(o, graph)),
     ],
     nodeRaiser.ungraded,
+    // Every row the budget may have cut (#4384); the raised ones above are never cut here.
+    () => [...mapTlsRows(rest, Infinity), ...restNodes.map((n) => mapNode(n, graph))],
   ];
 }

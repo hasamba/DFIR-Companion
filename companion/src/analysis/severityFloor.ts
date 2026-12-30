@@ -18,6 +18,7 @@
 // unscored) is correctly treated as graded and floored. The gate is computed at runtime from the
 // produced events, so it stays correct for mixed importers and any importer added later.
 
+import { noteImportFloor } from "./importFloorNote.js";
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 
 // True when at least one event carries a real (above-Info) severity verdict — i.e. the import
@@ -33,13 +34,15 @@ export function hasGradedSeverity(
 
 // Apply the minimum-severity floor with the gate above. Returns the input unchanged when there is
 // no meaningful floor to apply (no/Info floor, or an ungraded import); otherwise keeps only events
-// at or above `minSeverity`. Pure — never mutates the input array.
+// at or above `minSeverity`. Never mutates the input array; the floor is noted for the import's cut rows (#4384).
 export function applySeverityFloor<T extends { severity: Severity; taggerRaisedFrom?: Severity }>(
   events: T[],
   minSeverity?: Severity,
 ): T[] {
   if (!minSeverity || minSeverity === "Info") return events; // no floor / "import everything"
-  if (!hasGradedSeverity(events)) return events; // no severities → import everything
+  const graded = hasGradedSeverity(events);
+  noteImportFloor(minSeverity, graded);
+  if (!graded) return events; // no severities → import everything
   const floor = SEVERITY_RANK[minSeverity];
   return events.filter((e) => SEVERITY_RANK[e.severity] <= floor);
 }

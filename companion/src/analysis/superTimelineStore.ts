@@ -6,6 +6,7 @@ import type { ForensicEvent } from "./stateTypes.js";
 import { caseSqliteWorker, entityFieldFilters, entityIndexName } from "./caseSqliteWorker.js";
 import { INVESTIGATION_DB_FILENAME, type EntityPage, type EntityQuery } from "./stateStore.js";
 import { superMigrateDue } from "./superMigrateGate.js";
+import { DEFAULT_SUPER_MAX } from "./superTimelineCap.js";
 import { SuperScanMemo } from "./superTimelineMemo.js";
 import { readSuperWindowPage, type SuperWindowPage, type SuperWindowPageQuery } from "./superWindowPage.js";
 import { abortError } from "./abortable.js";
@@ -108,7 +109,7 @@ interface MigrateSuperResult {
 // (a restore, a crash between the two writes, a case indexed before #958) the worker re-derives
 // the exact set from it. Releasing a row — by unstar or by that sync — enforces the cap at once,
 // unless a batched import holds the case's evictions (#3572): then its commit pass does.
-export const DEFAULT_SUPER_MAX = 100_000;
+export { DEFAULT_SUPER_MAX };
 export const DEFAULT_SUPER_QUERY_LIMIT = 500;
 const SCAN_BATCH_SIZE = 1_000;
 // A whole-store scan row, its event upgraded on read.

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { appendOverBudget, overBudgetRows } from "./bulkOverBudget.js";
 import type { ForensicEvent, InvestigationState, Severity } from "../stateTypes.js";
 import { demoteBelowSeverity } from "../forensicGate.js";
 import { downgradeFirstPartyEgress } from "../firstPartyEgress.js";
@@ -338,6 +339,8 @@ interface BatchOutcome {
   rowsIn: number;
   detections: number;
   belowFloor: number; // grouped events the analyst's severity floor removed (#1736)
+  /** Rows under a spent hunt budget's floor, for the super-timeline alone (#4384). */
+  overBudget: ForensicEvent[];
 }
 
 // Normalize + consolidate + map + aggregate ONE batch of rows into forensic-shaped events with ids
@@ -350,7 +353,7 @@ async function mapBatch(
   vrCtx: ReturnType<typeof vrBulkInternals.newVrCtx>,
   opts: BulkImportOpts,
   mode: "forensic" | "super-only",
-  nextIndex: { n: number },
+  nextIndex: { n: number; batch: number },
   stamp: { importedAt: string; importBatchId: string },
   batchIdByAggKey: Map<string, string>,
 ): Promise<BatchOutcome> {
@@ -381,7 +384,17 @@ async function mapBatch(
     if (e.aggKey) batchIdByAggKey.set(e.aggKey, id);
     events.push(toForensicEvent(e, id, opts, stamp));
   }
-  return { events, rowsIn: rows.length, detections, belowFloor: grouped.length - floored.length };
+  const overBudget = overBudgetRows(grouped, opts.minSeverity).map((e, i) =>
+    toForensicEvent(e, `${opts.idPrefix}b${nextIndex.batch}-${i + 1}`, opts, stamp),
+  );
+  nextIndex.batch++;
+  return {
+    events,
+    rowsIn: rows.length,
+    detections,
+    belowFloor: grouped.length - floored.length,
+    overBudget,
+  };
 }
 
 /**
@@ -436,7 +449,7 @@ async function runBulk(
   const tagger = await sink.openTagger(caseId, mode);
   // The tool-folder check needs a kit's Info file rows, which each batch demotes (#1970 review).
   const toolStores = mode === "forensic" && gate ? createToolStoreCollector() : null;
-  const nextIndex = { n: 0 };
+  const nextIndex = { n: 0, batch: 1 };
   const resolvedLinks = new Map<string, string>();
   const totals: BulkRunTotals = {
     rows: 0,
@@ -510,6 +523,12 @@ async function runBulk(
       totals.superEvicted = mergeEvictions(totals.superEvicted, appended.evicted);
       sink.onSuperTimeline?.(caseId);
     }
+    superAdded += await appendOverBudget(
+      sink,
+      caseId,
+      out.overBudget,
+      sink.commitSuperCap ? run.fence : undefined,
+    );
     resolveBatchIocLinks(vrCtx.iocSink, batchIdByAggKey, resolvedLinks);
     compactIocLinks(vrCtx.iocSink, resolvedLinks);
     trimRankedIocSink(vrCtx.iocSink, vrCtx.iocRank, maxIocs); // the most severe rows' IOCs stay (#3432)

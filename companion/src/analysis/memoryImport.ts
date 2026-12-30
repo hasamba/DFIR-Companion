@@ -27,6 +27,7 @@
 // the artifact's own time (a process CreateTime, a connection Created time) is read — never the
 // import time. The same forensic timeline the screenshot pipeline feeds.
 
+import { keepWorst } from "./importOverCapScope.js";
 import type { Severity } from "./stateTypes.js";
 import { createCanonicalEvent, stampSourceArtifactHash } from "./canonicalEvent.js";
 import {
@@ -1387,10 +1388,7 @@ function parseMemoryRunBundle(root: unknown, text: string, opts: MemoryImportOpt
     maxEvents,
   });
   const groups = runs.groups + exports.reduce((n, e) => n + e.groups, 0);
-  const rank: Record<Severity, number> = { Critical: 4, High: 3, Medium: 2, Low: 1, Info: 0 };
-  const ranked = [...runs.events, ...exports.flatMap((e) => e.events)]
-    .sort((a, b) => rank[b.severity] - rank[a.severity] || (b.count ?? 1) - (a.count ?? 1))
-    .slice(0, maxEvents);
+  const ranked = keepWorst([...runs.events, ...exports.flatMap((e) => e.events)], maxEvents);
   const finalEvents = stampSourceArtifactHash(ranked, text);
   const sum = (k: "total" | "tables") => exports.reduce((n, e) => n + e[k], 0);
   const total = sum("total") + runRows.length;

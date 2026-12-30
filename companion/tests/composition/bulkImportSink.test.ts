@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { withOverCapRows } from "../../src/analysis/importOverCapScope.js";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -129,6 +130,44 @@ describe("buildBulkImportSink", () => {
 });
 
 describe("importVelociraptor on the bulk path with real stores", () => {
+  // #4384: a hunt whose row budget is spent imports Medium and above only; with every super-timeline row
+  // kept, the rest goes there, and the forensic rows are the ones the budget's floor always left.
+  it("keeps a spent hunt budget's low rows in the super-timeline only", async () => {
+    // Low rows in the first batches, a Critical one in the last: its id must not move.
+    const rows = ["low", "low", "low", "low", "critical"].map((level, n) => ({
+      EventTime: new Date(Date.UTC(2026, 2, 1, 8, n)).toISOString(),
+      Computer: "ACME-DC01",
+      Message: `${name(n + 40)} message`,
+      Level: level,
+      Title: `rule ${name(n + 40)}`,
+    }));
+    const text = JSON.stringify({ "Windows.Custom.Sample": rows });
+    const collect = async (caseId: string, superMax: string) => {
+      vi.stubEnv("DFIR_SUPERTIMELINE_MAX", superMax);
+      if (caseId !== "c1") await cases.createCase({ caseId, name: "n", investigator: "i", aiProvider: null });
+      const sink = sinkWith({ DFIR_IMPORT_BULK_MIN_MB: "0", DFIR_IMPORT_BATCH_ROWS: "2" })!;
+      const run = () =>
+        pipelineWith(sink).importVelociraptor(caseId, text, {
+          label: "0018_velo-flow_Windows.NTFS.MFT.json",
+          idPrefix: "18",
+          importedAt: IMPORTED_AT,
+          velociraptor: { minSeverity: "Medium" },
+        });
+      await withOverCapRows(run, { belowFloor: true });
+      vi.unstubAllEnvs();
+      const superRows = (await superStore.query(caseId, { limit: 50 })).events;
+      return { forensic: (await stateStore.load(caseId)).forensicTimeline, superRows };
+    };
+    const before = await collect("c1", "");
+    const after = await collect("c2", "0");
+    expect(before.superRows).toHaveLength(1);
+    expect(after.superRows).toHaveLength(5);
+    expect(before.forensic).toHaveLength(1);
+    expect(after.superRows.some((e) => e.severity === "Low")).toBe(true); // graded, yet not in the forensic one
+    const comparable = (rows: typeof before.forensic) => rows.map((e) => ({ ...e, importBatchId: "" }));
+    expect(comparable(after.forensic)).toEqual(comparable(before.forensic));
+  });
+
   it("keeps only tagger-promoted rows in the forensic table, everything in the super-timeline, and survives settle", async () => {
     const sink = sinkWith({ DFIR_IMPORT_BULK_MIN_MB: "0", DFIR_IMPORT_BATCH_ROWS: "25" })!;
     const pipeline = pipelineWith(sink);

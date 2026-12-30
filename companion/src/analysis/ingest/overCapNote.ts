@@ -1,4 +1,5 @@
 import type { ImportDebugRecorder } from "../importDebug.js";
+import { collectingOverCap } from "../importOverCapScope.js";
 
 /**
  * The import note's clause for groups the DFIR_MAX_EVENTS cap cut (#3727). Those rows reach neither
@@ -12,5 +13,10 @@ export function overCapNote(parsed: { groups: number; kept: number }, debug?: Im
   const over = parsed.groups - parsed.kept;
   const missing = debug ? over - (debug.summary().omitted.over_event_cap ?? 0) : 0;
   if (missing > 0) debug?.omitted("over_event_cap", missing);
-  return over > 0 ? `, ${over} group(s) over the cap (raise DFIR_MAX_EVENTS or search the raw file)` : "";
+  if (over <= 0) return "";
+  // #4384: collected rows are in the super-timeline; the save adds where they went (overCapWrite.ts).
+  const where = collectingOverCap()
+    ? "raise DFIR_MAX_EVENTS to keep them in the forensic timeline"
+    : "raise DFIR_MAX_EVENTS or search the raw file";
+  return `, ${over} group(s) over the cap (${where})`;
 }

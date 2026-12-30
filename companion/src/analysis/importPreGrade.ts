@@ -5,6 +5,9 @@ import { hashManifestValue } from "./analysisRunHash.js";
 import { noteRulesRead } from "./importRulesRead.js";
 import type { CompiledRuleset } from "./taggerRules.js";
 import type { TaggerStore } from "./taggerStore.js";
+import type { ImportDebugRecorder } from "./importDebug.js";
+import { withOverCapRows, type OverCapOptions } from "./importOverCapScope.js";
+import { isSuperCapUnlimited, superTimelineCap } from "./superTimelineCap.js";
 
 /**
  * Where an import gets the content tagger's severity rules before its cut (#2303, #3727).
@@ -45,11 +48,18 @@ export async function loadPreGradeRules(taggerStore: RulesSource): Promise<PreGr
 /**
  * Run one whole-file import with the tagger's severity rules applied in its aggregator. Inside an
  * import that already has a scope, `fn` just runs: the outer import's read (or its opt-out) stands.
+ * What the import's row limit cuts is collected too, when the analyst keeps every row (#4384).
  */
-export async function withImportPreGrade<T>(taggerStore: RulesSource, fn: () => Promise<T>): Promise<T> {
-  if (inImportPreGradeScope()) return fn();
-  const rules = await loadPreGradeRules(taggerStore);
-  return rules ? preGraded(rules, fn) : fn();
+export function withImportPreGrade<T>(
+  taggerStore: RulesSource,
+  fn: () => Promise<T>,
+  overCap?: OverCapOptions,
+): Promise<T> {
+  return withOverCapRows(async () => {
+    if (inImportPreGradeScope()) return fn();
+    const rules = await loadPreGradeRules(taggerStore);
+    return rules ? preGraded(rules, fn) : fn();
+  }, overCap);
 }
 
 /** `fn` under a fresh pre-grader; its regex timeouts are logged when the import ends (#3903). */
@@ -83,24 +93,32 @@ const STREAMED_IMPORTS: ReadonlySet<string> = new Set([
   "importWindowsLogFile",
 ]);
 
+/** The recorder among an import method's arguments: its options object carries it as `debug`. */
+const debugOf = (args: readonly unknown[]): ImportDebugRecorder | undefined =>
+  args
+    .map((a) => (a && typeof a === "object" ? (a as { debug?: ImportDebugRecorder }).debug : undefined))
+    .find(Boolean);
+
 /**
  * `pipeline`, with every whole-file `import*` method run under withImportPreGrade. The entry points
  * that call the pipeline directly (the dispatch table, the hunt collect, the external Velociraptor
  * map, the NG-SIEM search) take their pipeline from here, so a new importer is covered on day one.
- * Every other member is passed through, bound to the real pipeline. No tagger store: unchanged.
+ * Every other member is passed through, bound to the real pipeline. No tagger store and a super-timeline
+ * limit set: unchanged.
  */
 export function preGradedPipeline<P extends object>(
   pipeline: P | undefined,
   taggerStore: RulesSource,
 ): P | undefined {
-  if (!pipeline || !taggerStore) return pipeline;
+  if (!pipeline || (!taggerStore && !isSuperCapUnlimited(superTimelineCap()))) return pipeline;
   return new Proxy(pipeline, {
     get(target, prop) {
       const value: unknown = Reflect.get(target, prop, target);
       if (typeof value !== "function") return value;
       const bound = (...args: unknown[]): unknown => Reflect.apply(value, target, args);
       if (typeof prop !== "string" || !prop.startsWith("import") || STREAMED_IMPORTS.has(prop)) return bound;
-      return (...args: unknown[]) => withImportPreGrade(taggerStore, async () => bound(...args));
+      return (...args: unknown[]) =>
+        withImportPreGrade(taggerStore, async () => bound(...args), { debug: debugOf(args) });
     },
   });
 }

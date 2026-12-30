@@ -27,6 +27,7 @@ import { breakHashRuns, identityMark, showToken } from "./recordIdentity.js";
 import { siemRecordFromLine } from "./siemJsonLinesFile.js";
 import { readDecodedText } from "./streamedTextFile.js";
 import { readAzureDnsRow, type AzureDnsRow } from "./azureDnsRecord.js";
+import { collectingOverCap, collectOverCapLazily } from "./importOverCapScope.js";
 import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
 import type { Severity } from "./stateTypes.js";
 import { SEVERITY_RANK } from "./stateTypes.js";
@@ -442,6 +443,11 @@ export function createAzureDnsAggregator(opts: { maxEvents?: number } = {}): Azu
       const keep = selectKept(ordered, opts.maxEvents ?? maxEventsDefault());
       const capped = ordered.filter((g) => keep.has(g.key)).map(toEvent);
       const events = hash || text !== undefined ? stampSourceArtifactHash(capped, text ?? "", hash) : capped;
+      if (collectingOverCap())
+        collectOverCapLazily(
+          ordered.filter((g) => !keep.has(g.key)),
+          (cut) => cut.map(toEvent),
+        ); // #4384: envelopes built as they are written
       const iocs = domainIocs(groups, new Set(events.map((e) => e.aggKey ?? "")));
       return {
         events,

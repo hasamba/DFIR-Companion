@@ -24,6 +24,7 @@
 // unchanged. Only the YARA half is new, because memory-resident YARA hits are graded differently
 // from file-based ones. See yaraImport.ts for the file-based path.
 
+import { keepFirst } from "./importOverCapScope.js";
 import { boundedAggKey } from "./aggKey.js";
 import { stampSourceArtifactHash } from "./canonicalEvent.js";
 import { parseMemory, type MemoryImportOptions, type MemoryParseResult } from "./memoryImport.js";
@@ -485,7 +486,7 @@ export function parseIntact(text: string, opts: MemoryImportOptions = {}): Intac
   // configured maximum. Re-stamp against the ORIGINAL text — the plugin half was parsed from a
   // rewritten copy, and the artifact hash must point at the file the analyst actually stored.
   const events = stampSourceArtifactHash(
-    tagged.sort(bySeverityThenCount).slice(0, opts.maxEvents ?? maxEventsDefault()),
+    keepFirst(tagged.sort(bySeverityThenCount), opts.maxEvents ?? maxEventsDefault()),
     text,
   );
   recordAggregation(opts.debug, yaraMapped.length, yaraGroups, yaraEvents.length);
