@@ -103,7 +103,9 @@ sequence   := sequence by field within N(s|m|h|d) "(" expression ")"
 ```
 
 `NOT` binds more tightly than `AND`, and `AND` binds more tightly than `OR`. Parentheses override
-that order. Equality and ordering are typed: severity uses
+that order. Inside quotes, a Windows path is written as it is: `file.path contains "C:\temp\tool.exe"`. Type a
+backslash twice only at the end of a value (`"C:\Temp\\"`) and for each of the two that start a network path
+(`"\\\\server\share"`). Doubled backslashes elsewhere mean one. Equality and ordering are typed: severity uses
 `Info < Low < Medium < High < Critical`, numbers compare numerically, and timestamps compare as
 time. `contains` is case-insensitive. Equality is exact.
 
