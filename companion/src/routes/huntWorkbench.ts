@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { logActivity } from "../analysis/activityLog.js";
+import { loadDistinctBareHosts } from "../analysis/hostDuplicateDismissals.js";
+import type { HuntSequenceClock } from "../analysis/huntSequenceRun.js";
 import { HUNT_FIELD_CATALOGUE } from "../analysis/huntQueryFields.js";
 import {
   assertHuntParameters,
@@ -55,6 +57,7 @@ const GRAMMAR = [
   "predicate := field (= | != | > | >= | < | <= | contains | matches | exists | between | during) value",
   "value := quoted string | number | boolean | null | $parameter | bare keyword | /safe-regex/flags",
   "stage := group by field | count | stats fn(field) [by field] | rare field [limit N] | sort field [asc|desc] | limit N",
+  "sequence := sequence by field within N(s|m|h|d) '(' expression ')' ([without '(' expression ')'] then '(' expression ')')+   (2 to 5 steps, no | stages)",
 ].join("\n");
 
 const ERROR_CATALOGUE = [
@@ -76,7 +79,7 @@ const ERROR_CATALOGUE = [
   },
   {
     code: "resource_limit",
-    meaning: "The query exceeded its time, group or sorted-row budget.",
+    meaning: "The query exceeded its time, group, sorted-row or matching-row budget.",
   },
   { code: "cancelled", meaning: "The analyst cancelled execution." },
 ];
@@ -108,6 +111,16 @@ function executionHttpStatus(error: unknown): number {
   if (error instanceof HuntQueryLimitError) return 429;
   if (error instanceof HuntQueryExecutionError) return 400;
   return 500;
+}
+
+/** The case's clock corrections for an ordered hunt, which compares times across hosts (#4387). */
+async function sequenceClock(ctx: RouteContext, caseId: string): Promise<HuntSequenceClock | undefined> {
+  const { clockSkewStore, stateStore, hostDuplicateDismissalStore } = ctx.options;
+  if (!clockSkewStore || !stateStore) return undefined;
+  const record = await clockSkewStore.load(caseId);
+  const hosts = await stateStore.forensicHosts(caseId);
+  const distinctBareHosts = await loadDistinctBareHosts(hostDuplicateDismissalStore, caseId);
+  return { ...record, hosts, distinctBareHosts };
 }
 
 export function registerHuntWorkbenchRoutes(app: Express, ctx: RouteContext): void {
@@ -174,6 +187,7 @@ export function registerHuntWorkbenchRoutes(app: Express, ctx: RouteContext): vo
     const startedAt = Date.now();
     try {
       const parsed = parseHuntQuery(body.data.query);
+      const clock = parsed.sequence ? await sequenceClock(ctx, req.params.id) : undefined;
       const result = await executeHuntQuery({
         caseId: req.params.id,
         dataset: body.data.dataset,
@@ -184,6 +198,7 @@ export function registerHuntWorkbenchRoutes(app: Express, ctx: RouteContext): vo
         limit: body.data.limit,
         signal: controller.signal,
         executionId,
+        clock,
         limits: { maxDurationMs: options.huntQueryTimeoutMs ?? DEFAULT_HUNT_QUERY_TIMEOUT_MS },
       });
       if (body.data.savedHuntId) {
@@ -200,7 +215,7 @@ export function registerHuntWorkbenchRoutes(app: Express, ctx: RouteContext): vo
         category: "hunt",
         action: "hunt-query",
         actor: body.data.author,
-        detail: `${body.data.dataset}: ${result.matched} match(es), ${result.scanned} row(s) scanned`,
+        detail: `${body.data.dataset}: ${result.matched} ${result.chains ? "chain(s)" : "match(es)"}, ${result.scanned} row(s) scanned`,
       });
       return res.status(200).json(result);
     } catch (error) {

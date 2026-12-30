@@ -66,6 +66,8 @@ interface Harness {
   /** Hold the next POST /execute reply until release() is called. */
   holdExecute: () => { release: () => void };
   settle: () => Promise<void>;
+  /** Answer every later POST /execute with this status and body. */
+  answerExecute: (status: number, value: unknown) => void;
 }
 
 const RESULT = {
@@ -104,6 +106,7 @@ async function mount(): Promise<Harness> {
   const calls: Call[] = [];
   const links: FakeElement[] = [];
   let executeGate: Promise<void> | null = null;
+  let answer: { status: number; value: unknown } = { status: 200, value: RESULT };
   let observerCallback: () => void = () => {};
 
   vi.stubGlobal("document", {
@@ -143,7 +146,8 @@ async function mount(): Promise<Harness> {
       const gate = executeGate;
       executeGate = null;
       if (gate) await abortable(gate, init.signal);
-      return reply(RESULT);
+      const { status, value } = answer;
+      return { ok: status < 400, status, json: async () => value };
     }
     if (url.endsWith("/saved")) return reply([]);
     if (url.endsWith("/notebook")) return reply({ ok: true });
@@ -163,6 +167,7 @@ async function mount(): Promise<Harness> {
     calls,
     links,
     settle,
+    answerExecute: (status, value) => void (answer = { status, value }),
     rerender: async () => {
       observerCallback();
       await settle();
@@ -290,5 +295,60 @@ describe("hunt workbench — a replaced run keeps the newer run cancellable (#32
     expect(postsTo(h, `/executions/${secondId}/cancel`)).toHaveLength(1);
     second.release();
     await h.settle();
+  });
+});
+
+describe("hunt workbench — a stopped ordered hunt leaves no result on screen (#4387)", () => {
+  const CHAIN = "sequence by host.name within 1h (id=a) then (id=b)";
+  const INCOMPLETE = 'Hunt incomplete: Query exceeded the execution time limit. This is not "no match".';
+
+  async function afterAResult(): Promise<Harness> {
+    const h = await mount();
+    await click(h, "hqRun");
+    h.el("hqQuery").value = CHAIN;
+    return h;
+  }
+
+  function expectStopped(h: Harness): void {
+    expect(h.el("hqResults").innerHTML).toContain("Hunt incomplete");
+    expect(h.el("hqResults").innerHTML).not.toContain("ev-a1");
+    expect(h.el("hqStatus").textContent).toContain("Hunt incomplete");
+    expect(h.el("hqNotebook").disabled).toBe(true);
+    expect(h.el("hqNext").disabled).toBe(true);
+  }
+
+  it("a time stop clears the previous result and says incomplete", async () => {
+    const h = await afterAResult();
+    h.answerExecute(429, { error: { code: "resource_limit", message: INCOMPLETE } });
+    await click(h, "hqRun");
+    expectStopped(h);
+    await click(h, "hqExport");
+    expect(h.links.filter((link) => link.clicks > 0)).toHaveLength(0);
+  });
+
+  it("Cancel does the same", async () => {
+    const h = await afterAResult();
+    h.holdExecute();
+    void h.el("hqRun").fire("click");
+    await h.settle();
+    await click(h, "hqCancel");
+    expectStopped(h);
+  });
+
+  it("a case switch during the run writes no message into the new case", async () => {
+    const h = await afterAResult();
+    h.holdExecute();
+    void h.el("hqRun").fire("click");
+    await h.settle();
+    await switchByChange(h, "case-b");
+    expectCleared(h);
+  });
+
+  it("a stopped plain hunt keeps its result, as before", async () => {
+    const h = await mount();
+    await click(h, "hqRun");
+    h.answerExecute(429, { error: { code: "resource_limit", message: "Query exceeded the limit" } });
+    await click(h, "hqRun");
+    expect(h.el("hqResults").innerHTML).toContain("ev-a1");
   });
 });

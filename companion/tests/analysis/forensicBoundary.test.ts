@@ -1691,3 +1691,25 @@ describe("the count before an attacker label reads the raw record for the analys
     }
   });
 });
+
+describe("ordered hunts stay an analyst-only read (#4387)", () => {
+  const source = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+
+  it("no AI module imports the ordered-hunt run or matcher", () => {
+    const dir = fileURLToPath(new URL("../../src/analysis/ai", import.meta.url));
+    const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      expect(source(`../../src/analysis/ai/${file}`), file).not.toMatch(/huntSequence|huntQueryExecutor/);
+    }
+  });
+
+  it("the ordered-hunt modules promote nothing and import nothing AI-related", () => {
+    for (const rel of ["../../src/analysis/huntSequenceRun.ts", "../../src/analysis/huntSequenceMatch.ts"]) {
+      const src = source(rel);
+      for (const [, spec] of src.matchAll(/from "([^"]+)"/g))
+        expect(spec, `${rel} imports ${spec}`).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev/i);
+      expect(src, rel).not.toMatch(/promoteSuperTimeline\(|promotedAt\s*[:=](?!=)/);
+    }
+  });
+});

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   HuntQuerySyntaxError,
   explainHuntQuery,
+  huntExpressions,
   parseHuntQuery,
   validateHuntRegex,
 } from "../../src/analysis/huntQueryParser.js";
@@ -210,5 +211,51 @@ describe("hunt query regex safety", () => {
     expect(() => validateHuntRegex("(a)\\1")).toThrow(HuntQuerySyntaxError); // backreference
     expect(() => validateHuntRegex("a", "gg")).toThrow(HuntQuerySyntaxError); // duplicate flag
     expect(() => validateHuntRegex("a", "g")).toThrow(HuntQuerySyntaxError); // disallowed flag
+  });
+});
+
+describe("ordered hunts (#4387)", () => {
+  const three =
+    "sequence by user.name within 1h (event.action=UserLoginFailed) then (event.action=UserLoggedIn) then (event.action=$rule)";
+
+  it("parses the steps, the shared field and the time limit", () => {
+    const parsed = parseHuntQuery(three);
+    expect(parsed.sequence).toMatchObject({ field: "user.name", withinMs: 3_600_000, without: [null, null] });
+    expect(parsed.sequence?.steps).toHaveLength(3);
+    expect(parsed.parameters).toEqual(["rule"]);
+    expect(parsed.pipeline).toEqual([]);
+    expect(huntExpressions(parsed)).toHaveLength(3);
+    expect(explainHuntQuery(parsed)).toContain("user.name");
+  });
+
+  it("keeps the filter as the OR of every step and excluded filter", () => {
+    const parsed = parseHuntQuery(
+      "sequence by host.name within 15m (id=a) without (id=x) then (id=b OR id=c)",
+    );
+    expect(parsed.sequence?.without).toHaveLength(1);
+    expect(huntExpressions(parsed)).toHaveLength(3);
+    expect(parsed.filter).toMatchObject({ kind: "boolean", operator: "or" });
+  });
+
+  it.each([
+    ["one step only", "sequence by user.name within 1h (id=a)"],
+    ["six steps", `sequence by user.name within 1h (id=a)${" then (id=a)".repeat(5)}`],
+    ["without after the last step", "sequence by user.name within 1h (id=a) then (id=b) without (id=x)"],
+    [
+      "two without in one gap",
+      "sequence by user.name within 1h (id=a) without (id=x) without (id=y) then (id=b)",
+    ],
+    ["a pipeline stage", "sequence by user.name within 1h (id=a) then (id=b) | count"],
+    ["a duration with no unit", "sequence by user.name within 60 (id=a) then (id=b)"],
+    ["a zero duration", "sequence by user.name within 0m (id=a) then (id=b)"],
+    ["a duration over 30 days", "sequence by user.name within 31d (id=a) then (id=b)"],
+    ["a step without brackets", "sequence by user.name within 1h id=a then (id=b)"],
+  ])("refuses %s", (_name, query) => {
+    expect(() => parseHuntQuery(query)).toThrow(HuntQuerySyntaxError);
+  });
+
+  it("leaves a plain query with no sequence key", () => {
+    expect("sequence" in parseHuntQuery("severity=High")).toBe(false);
+    expect(huntExpressions(parseHuntQuery("severity=High"))).toHaveLength(1);
   });
 });
