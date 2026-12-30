@@ -2000,7 +2000,7 @@ inside the window. It reports these facts:
     - The read was truncated.
     - The window is still open.
     - The check skipped undated rows.
-    - The super-timeline is at its retention cap.
+    - The super-timeline is at its retention cap, or removed rows at the cap earlier (the number is shown).
     - The stores changed during the read.
     - Clock alignment moved a row to the other side of the boundary.
 

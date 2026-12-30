@@ -341,6 +341,13 @@ describe("verifyBoundary — facts, never a verdict", () => {
     expect(clustered.families.find((f) => f.family === "process")!.state).toBe("partial");
     expect(covered.coverageGapped).toBe(true); // file-listing and defender still absent for a path
   });
+  it("rows lost to the cap earlier are still said after the cap is raised or removed (#4384)", () => {
+    const meta = { rows: 40, generation: 1, hosts: [], hostsTruncated: false, atCap: false };
+    expect(verifyBoundary(input({ superMeta: { ...meta, evictedTotal: 1_200 } })).retentionNote).toContain(
+      "removed 1,200 row(s)",
+    );
+    expect(verifyBoundary(input({ superMeta: { ...meta, evictedTotal: 0 } })).retentionNote).toBeUndefined();
+  });
   it("the forensic copy wins the union; super rows count as super; truncation, cap, inconsistency and the late-import note are said", () => {
     const superCopy = start({ id: "s1", timestamp: at(5), description: "raw copy" });
     const forensicCopy = start({ id: "s1", timestamp: at(5), description: "curated copy" });

@@ -86,6 +86,8 @@ export interface VerifyInput {
     hosts: string[];
     hostsTruncated: boolean;
     atCap: boolean;
+    /** Rows the case has lost to the cap so far: still missing after the cap is raised or removed (#4384). */
+    evictedTotal?: number;
   };
   superMetaAfter: { rows: number; generation: number };
   forensicMeta: { rows: number; updatedAt: string };
@@ -264,6 +266,17 @@ const ms = (iso: string | undefined): number | null => {
   return Number.isFinite(t) ? t : null;
 };
 
+function retentionNoteOf(meta: VerifyInput["superMeta"]): { retentionNote?: string } {
+  const lost = meta.evictedTotal ?? 0;
+  if (lost > 0)
+    return {
+      retentionNote: `the super-timeline removed ${lost.toLocaleString("en-US")} row(s) at its retention cap: this check can miss them`,
+    };
+  return meta.atCap
+    ? { retentionNote: "the super-timeline is at its retention cap: older rows may have been evicted" }
+    : {};
+}
+
 export function verifyBoundary(input: VerifyInput): VerifyFacts {
   const { boundary, now } = input;
   const win = boundaryWindow(boundary, now);
@@ -432,9 +445,7 @@ export function verifyBoundary(input: VerifyInput): VerifyFacts {
       : {}),
     undated,
     coverageGapped,
-    ...(input.superMeta.atCap
-      ? { retentionNote: "the super-timeline is at its retention cap: older rows may have been evicted" }
-      : {}),
+    ...retentionNoteOf(input.superMeta),
     lateImportNote,
     clock: { alignment: input.offsets ? "on" : "off", ...(offsetMs !== undefined ? { offsetMs } : {}) },
     highWater: {
