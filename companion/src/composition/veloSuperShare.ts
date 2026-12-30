@@ -28,13 +28,6 @@ import type { SuperTimelineStore, SuperEviction } from "../analysis/superTimelin
 import type { SuperCappedArtifact } from "../analysis/veloHuntStore.js";
 import { getServerLogger, logLine } from "../logging/serverLogger.js";
 
-export const DEFAULT_SUPERTIMELINE_MAX = 100000;
-
-/** The case-wide super-timeline cap, which one super-only hunt also uses as its budget. */
-export function superTimelineCap(env: NodeJS.ProcessEnv = process.env): number {
-  return Number(env.DFIR_SUPERTIMELINE_MAX) || DEFAULT_SUPERTIMELINE_MAX;
-}
-
 /**
  * Water-fill `cap` across artifacts by row count, smallest first: each gets min(its rows, an equal
  * share of what is left). Returned in INPUT order. No share exceeds its rows; the sum never exceeds

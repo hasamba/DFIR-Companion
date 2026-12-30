@@ -157,6 +157,8 @@
         `Super-timeline: ${plural(r.superRows, "row")} of ${Number(r.superCap).toLocaleString("en-US")} (${pct}% full). ` +
           `When it is full, new rows push out older ones, so a very large import can remove rows you need.`,
       );
+    } else if (r.superCap === null && Number.isFinite(r.superRows)) {
+      out.push(`Super-timeline: ${plural(r.superRows, "row")}, no row limit. Watch the free disk space.`);
     }
     return out.length ? `<div class="dr-line">${out.join(" ")}</div>` : "";
   }

@@ -38,7 +38,7 @@ import type { ImporterRegistry } from "../analysis/importerStore.js";
 import { streamProvider, type StreamKind } from "../analysis/ingest/cloudStreamProviders.js";
 import type { CloudBatchHooks } from "../analysis/ingest/cloudStreamImport.js";
 import { SUPER_ROWS_PER_IMPORT_MAX } from "../analysis/cloudStreamLimits.js";
-import { DEFAULT_SUPER_MAX } from "../analysis/superTimelineStore.js";
+import { superTimelineCap } from "../analysis/superTimelineCap.js";
 import { describeCloudStreamDisclosure } from "../analysis/cloudStreamDisclosure.js";
 import { gradeStampedRows } from "../routes/importRowRecovery.js";
 import { catchUpCallers, catchUpHostsAndLocations } from "../routes/importNameCatchUp.js";
@@ -303,7 +303,7 @@ export function createDiskBatchIngest(deps: DiskBatchDeps): DiskBatchIngest {
   async function roomFor(caseId: string, reserve: number): Promise<boolean> {
     const superStore = options.superTimelineStore;
     if (!superStore) return true;
-    const cap = Number(process.env.DFIR_SUPERTIMELINE_MAX) || DEFAULT_SUPER_MAX;
+    const cap = superTimelineCap();
     // Unreadable room is no room: the batch ends here and the rest import one at a time.
     const rows = await superStore.meta(caseId).then(
       (m) => m.rows,

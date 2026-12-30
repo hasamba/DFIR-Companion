@@ -415,6 +415,24 @@ describe("drop-folder batch ≡ one at a time (#2540)", () => {
     ).rejects.toThrow();
   });
 
+  it("never runs out of super-timeline room when the limit is 0 (#4384)", async () => {
+    const saved = process.env.DFIR_SUPERTIMELINE_MAX;
+    process.env.DFIR_SUPERTIMELINE_MAX = "0";
+    try {
+      const h = await harness();
+      const r = await h.batch.ingestDiskBatch(
+        "c1",
+        { kind: "aws", assetHost: "", files: h.files, bytes: 1 },
+        () => {},
+      );
+      expect(r.stop).toBeUndefined();
+      expect(r.rest).toEqual([]);
+    } finally {
+      if (saved === undefined) delete process.env.DFIR_SUPERTIMELINE_MAX;
+      else process.env.DFIR_SUPERTIMELINE_MAX = saved;
+    }
+  });
+
   it("stops batching when the super-timeline is within one import budget of its cap", async () => {
     const saved = process.env.DFIR_SUPERTIMELINE_MAX;
     process.env.DFIR_SUPERTIMELINE_MAX = "49999"; // under one per-import budget (50,000): no room at all

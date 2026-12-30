@@ -42,7 +42,7 @@ import { withRulesReadFor } from "../analysis/importRulesRead.js";
 import { MergeFlushError, type MergeSession } from "../analysis/mergeSession.js";
 import { runMergeHold, type MergeHoldDeps } from "../analysis/pipelineMergeSession.js";
 import { SUPER_ROWS_PER_IMPORT_MAX } from "../analysis/cloudStreamLimits.js";
-import { DEFAULT_SUPER_MAX } from "../analysis/superTimelineStore.js";
+import { superTimelineCap } from "../analysis/superTimelineCap.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 import { decodeImportedText } from "../ingest/decodeText.js";
 import type { ImportBase } from "../routes/context.js";
@@ -387,7 +387,7 @@ export function createTextBatchIngest(deps: TextBatchDeps): IngestDiskBatch {
   async function roomFor(caseId: string, reserve: number): Promise<boolean> {
     const superStore = options.superTimelineStore;
     if (!superStore) return true;
-    const cap = Number(process.env.DFIR_SUPERTIMELINE_MAX) || DEFAULT_SUPER_MAX;
+    const cap = superTimelineCap();
     const rows = await superStore.meta(caseId).then(
       (m) => m.rows,
       () => Infinity,

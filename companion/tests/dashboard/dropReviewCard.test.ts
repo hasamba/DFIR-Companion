@@ -44,6 +44,15 @@ describe("the review card (#4334)", () => {
     expect(el.innerHTML).toContain("3 files came after this list");
   });
 
+  it.each([
+    [{ superRows: 50_000, superCap: 100_000 }, "(50% full)", "no row limit"],
+    [{ superRows: 50_000, superCap: null }, "no row limit", "% full"], // #4384
+  ])("says how full the super-timeline is, or that it has no limit", async (room, shown, absent) => {
+    const { el } = await card({ ...REVIEW, review: { ...REVIEW.review, ...room } });
+    expect(el.innerHTML).toContain(shown);
+    expect(el.innerHTML).not.toContain(absent);
+  });
+
   // Found by /qa on 2026-12-29: "Later: 1 file … Import them when you need them."
   it.each([
     [1, "Import it when you need it."],

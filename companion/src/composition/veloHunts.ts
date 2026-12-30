@@ -77,12 +77,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as ev from "./veloEvidenceFirst.js"; // store evidence before the import section (#1874)
 import { collectFailed, completeness, ownOutcome, regradeAfterCollect } from "./veloHuntCompleteness.js";
-import {
-  createSuperShareLedger,
-  importSuperOnlyArtifact,
-  scopeTagOf,
-  superTimelineCap,
-} from "./veloSuperShare.js";
+import { createSuperShareLedger, importSuperOnlyArtifact, scopeTagOf } from "./veloSuperShare.js";
+import { superTimelineCap } from "../analysis/superTimelineCap.js";
 import { notifyHuntCollect } from "./veloImportNotify.js";
 import { startVeloTempArtifactSweep, type VeloTempArtifactSweep } from "./veloTempArtifactSweep.js";
 

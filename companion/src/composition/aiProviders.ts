@@ -61,6 +61,7 @@ import { TagsStore } from "../analysis/tags.js";
 import { CommentsStore } from "../analysis/comments.js";
 import { HostScopeStore } from "../analysis/hostScopeStore.js";
 import { DwellWindowStore } from "../analysis/dwellWindowStore.js";
+import { superTimelineCap } from "../analysis/superTimelineCap.js";
 import { SuperTimelineStore } from "../analysis/superTimelineStore.js";
 import type { BulkImportSink } from "../analysis/ingest/velociraptorBulk.js";
 import { AuthObservationStore } from "../analysis/authObservationStore.js";
@@ -462,11 +463,7 @@ export function buildRuntimePipeline(params: RuntimePipelineParams): AnalysisPip
     commentsStore: new CommentsStore(params.store),
     hostScopeStore: new HostScopeStore(params.store),
     dwellWindowStore: new DwellWindowStore(params.store),
-    superTimelineStore: new SuperTimelineStore(
-      params.store,
-      Number(process.env.DFIR_SUPERTIMELINE_MAX) || undefined,
-      params.operationalMetrics,
-    ), // explainEvent falls back here for raw super-only events
+    superTimelineStore: new SuperTimelineStore(params.store, superTimelineCap(), params.operationalMetrics), // explainEvent falls back here for raw super-only events
     authObservationStore: new AuthObservationStore(
       params.store,
       Number(process.env.DFIR_SPRAY_OBSERVATION_RETENTION_HOURS) || undefined,

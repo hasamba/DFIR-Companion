@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest";
 import type { BulkImportSink } from "../../src/analysis/ingest/velociraptorBulk.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { superTimelineCap } from "../../src/analysis/superTimelineCap.js";
 import type { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import {
   createSuperShareLedger,
   importSuperOnlyArtifact,
   scopeTagOf,
-  superTimelineCap,
   superTimelineShares,
 } from "../../src/composition/veloSuperShare.js";
 
@@ -44,14 +44,6 @@ describe("superTimelineShares — water-fill by row count", () => {
   });
 });
 
-describe("superTimelineCap", () => {
-  it("reads DFIR_SUPERTIMELINE_MAX and defaults to 100,000", () => {
-    expect(superTimelineCap({})).toBe(100_000);
-    expect(superTimelineCap({ DFIR_SUPERTIMELINE_MAX: "250" })).toBe(250);
-    expect(superTimelineCap({ DFIR_SUPERTIMELINE_MAX: "nope" })).toBe(100_000);
-  });
-});
-
 describe("createSuperShareLedger — the per-artifact limit in loop order", () => {
   it("an artifact read FIRST cannot eat the shares reserved for the artifacts after it", () => {
     const ledger = createSuperShareLedger([100, 100, 10], 100);
@@ -62,6 +54,16 @@ describe("createSuperShareLedger — the per-artifact limit in loop order", () =
     expect(second).toBe(45);
     ledger.charge(second);
     expect(ledger.limit(2)).toBe(10);
+  });
+
+  it("with no limit (#4384) no artifact is cut, even when a row maps to several events", () => {
+    const ledger = createSuperShareLedger(
+      [100_000, 100_000],
+      superTimelineCap({ DFIR_SUPERTIMELINE_MAX: "0" }),
+    );
+    expect(ledger.limit(0)).toBeGreaterThan(8 * 100_000);
+    ledger.charge(800_000);
+    expect(ledger.limit(1)).toBeGreaterThan(8 * 100_000);
   });
 
   it("slack an earlier artifact did not use goes to a later one, never past the cap", () => {

@@ -29,6 +29,7 @@ import { bulkPathApplies, runVelociraptorBulk } from "../analysis/ingest/velocir
 import { fileRowSource } from "../analysis/ingest/velociraptorFileImport.js";
 import { probeNdjsonFileHead, UTF16_REFUSAL } from "../analysis/velociraptorFileRowStream.js";
 import { applySeverityFloor } from "../analysis/severityFloor.js";
+import { superTimelineCap } from "../analysis/superTimelineCap.js";
 import { networkFields, stampAndLabelForWrite } from "../analysis/superWriteLabel.js";
 import { settleImportOrRecover } from "../routes/importRowRecovery.js";
 import { createSuperEvictionTally, type SuperEviction } from "../analysis/superTimelineStore.js";
@@ -388,7 +389,7 @@ export function createVeloExternalIngest(deps: VeloExternalIngestDeps): VeloExte
           hostFallback: opts.hostFallback,
           ...knownHostIdentityOf(stateBefore), // the case's rename ledger seeds this parse too (#1495)
           aggregate: false,
-          maxEvents: Number(process.env.DFIR_SUPERTIMELINE_MAX) || 100000,
+          maxEvents: superTimelineCap(),
           partlyReadArtifact: opts.partlyReadArtifact,
           aiAgentHostClients: opts.aiAgentHostClients,
         });

@@ -1362,6 +1362,7 @@
     "superWriteLabel.ts": "analysis/ingest",
     "superMigrateGate.ts": "analysis/timeline",
     "superTimeline.ts": "analysis/timeline",
+    "superTimelineCap.ts": "analysis/timeline",
     "superTimelineMemo.ts": "analysis/timeline",
     "superTimelineScan.ts": "analysis/timeline",
     "superTimelineStore.ts": "analysis/timeline",
