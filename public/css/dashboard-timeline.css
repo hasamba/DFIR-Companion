@@ -604,11 +604,13 @@
 .tlc-head .tlc-cell { font-size: 10px; }
 .tlc-sortsel { display: none; }
 #superTimelineList .tlc-superhead .ev-header-ctrl { width: 178px; }
-/* The forensic header ends in the page-size picker: the rows leave the same room. */
-#forensicTimeline .tlc-head { margin-right: 8px; }
+/* The forensic header ends in the page-size picker: the rows leave the same room, plus 20px for
+   their hunt button. */
+#forensicTimeline .tlc-head { margin-right: 28px; }
 #forensicTimeline .tlc-head ~ .tl-pagesize-wrap { width: 60px; }
 #forensicTimeline .ev-row .ev-col-content:has(> .tlc-cells) { padding-right: 68px; }
-#superTimelineList .tlc-superhead { padding-left: 0; padding-right: 0; }
+/* 20px: the rows end in the hunt button. */
+#superTimelineList .tlc-superhead { padding-left: 0; padding-right: 20px; }
 @container (max-width: 700px) {
   .tlc-head > .tlc-cell, .ev-header-row.tlc-superhead > .ev-header-ctrl, .ev-header-row.tlc-superhead > .ev-header-time { display: none; }
   .tlc-sortsel { display: inline-block; }
