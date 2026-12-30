@@ -1,6 +1,6 @@
 // Super-Timeline → Content tagger → Detection rules (#2389): one collapsible box with a line each
 // for the tagger rules (rule pack, #2349) and the Sigma rules (#2204), and an update button on a
-// line only when a newer release was found. Collapsed by default; the browser remembers the choice.
+// line only when a newer release was found. Collapsed by default, to the title only; the browser remembers the choice.
 //
 // It installs nothing. "Review update…" opens the review that already exists: the rule pack review
 // in this box, or Settings → Sigma rules with its preview. Install is still the analyst's click.
@@ -68,12 +68,7 @@ function drButton(line) {
   b.type = "button";
   b.className = "ev-bulk-btn";
   b.textContent = line.button;
-  b.onclick = (ev) => {
-    // The button sits in <summary>: without this a click would also fold the box.
-    ev.preventDefault();
-    ev.stopPropagation();
-    drRunAction(line.action);
-  };
+  b.onclick = () => drRunAction(line.action);
   return b;
 }
 
