@@ -62,6 +62,8 @@ import {
   mapSpSignIn,
   type Resolver,
 } from "./entraAuditImport.js";
+import { DEVICE_CODE_MARKER, deviceCodeUse } from "./entraDeviceCode.js";
+import { isSiteAdminAdd, newSiteAdmin, siteOfAdminAdd } from "./m365SiteAdmin.js";
 import { dropSharedChangeIds, singleReadings, stampCountedChanges } from "./entraChangeIdentity.js";
 import { principalNamesFromRecords } from "./principalNameHarvest.js";
 import type { PrincipalNameRecord } from "./principalNames.js";
@@ -201,6 +203,7 @@ const M365_OPS: Record<string, OpDef> = {
   filedownloaded: { severity: "Low", mitre: ["T1530"] },
   filesyncdownloadedfull: { severity: "Low", mitre: ["T1530"] },
   anonymouslinkcreated: { severity: "Low" }, // anyone-with-the-link sharing (#2550)
+  sitecollectionadminadded: { severity: "Medium", mitre: ["T1098"] }, // full control of a site's files
   harddelete: { severity: "Low", mitre: ["T1070.008"] },
   softdelete: { severity: "Low", mitre: ["T1070.008"] },
   "disable-antiphishrule": { severity: "High", mitre: ["T1562"] },
@@ -314,7 +317,9 @@ function mapUal(
       debug?.field("source_ip", k),
     ),
   );
-  const target = pickStr(rec, ["ObjectId", "MailboxOwnerUPN", "SiteUrl", "TargetUserOrGroupName"]);
+  const target =
+    siteOfAdminAdd(op, rec) ||
+    pickStr(rec, ["ObjectId", "MailboxOwnerUPN", "SiteUrl", "TargetUserOrGroupName"]);
   const result = pickStr(rec, ["ResultStatus", "ResultStatusDetail"]);
   const failed = /fail/i.test(result);
   // A failed sign-in names its error, and a different error is a different row (#2553).
@@ -338,6 +343,8 @@ function mapUal(
   // description once aggKey is gone), so each clip keeps a digest of what it removed (#940).
   if (target && target !== user) description += ` → ${boundedTextTo(oneLine(target), 120)}`;
   if (failed) description += failure ? ` [FAILED ${failure}]` : " [FAILED]";
+  const newAdmin = newSiteAdmin(op, rec);
+  if (newAdmin) description += ` [new administrator: ${newAdmin}]`;
   if (ua) description += ` [ua: ${ua}]`;
   description = boundedTextTo(description, 600);
 
@@ -359,7 +366,7 @@ function mapUal(
     // reads carry it: a hundred management calls by one principal genuinely are one thing, and
     // adding the resource everywhere would undo the aggregation this importer exists to do.
     aggKey: boundedAggKey(
-      `m365|${workload}|${op}|${user}|${ip}${isFileRead(op) && target ? `|${target}` : ""}${failure ? `|${failure}` : ""}${ua ? `|${ua}` : ""}${alert ? `|${alert.alertId}|${alert.name}` : ""}`.toLowerCase(),
+      `m365|${workload}|${op}|${user}|${ip}${(isFileRead(op) || isSiteAdminAdd(op)) && target ? `|${target}` : ""}${newAdmin ? `|${newAdmin}` : ""}${failure ? `|${failure}` : ""}${ua ? `|${ua}` : ""}${alert ? `|${alert.alertId}|${alert.name}` : ""}`.toLowerCase(),
     ),
     sources: ["Microsoft 365"],
     // The row cites its own record (#2485) instead of the legacy upgrade's `event:<id>`.
@@ -422,6 +429,8 @@ export function mapSignIn(
   // Brackets are swapped for parentheses: a user agent must never forge a "[risk: …]"-style marker.
   const userAgent = shownUserAgent(pickStr(rec, ["userAgent", "UserAgent"]));
 
+  const device = deviceCodeUse(rec);
+
   let severity: Severity;
   const mitre = ["T1078.004"];
   if (/high|confirmedcompromised|atrisk/.test(risk)) severity = "High";
@@ -429,7 +438,7 @@ export function mapSignIn(
   else if (outcome === "credential-failure") {
     severity = "Medium";
     mitre.push("T1110");
-  } else if (outcome === "success" && isRopc) severity = "Medium";
+  } else if (outcome === "success" && (isRopc || device === "sign-in")) severity = "Medium";
   // A failure that is not a credential failure, and a record whose status could not be read, are
   // both worth seeing and neither is evidence of an attack.
   else if (outcome !== "success") severity = "Low";
@@ -453,6 +462,7 @@ export function mapSignIn(
   if (risk === "hidden") description += ` ${ENTRA_RISK_HIDDEN_MARKER}`;
   else if (risk && risk !== "none") description += ` [risk: ${risk}]`;
   if (isRopc) description += " [legacy-auth ROPC — no interactive MFA prompt]";
+  if (device) description += ` ${DEVICE_CODE_MARKER[device]}`;
   if (userAgent) description += ` [ua: ${userAgent}]`;
   description = boundedTextTo(description, 600); // an identity downstream — see mapUal
   const recordId = str(getCI(rec, "id")).trim(); // the Graph id, as the SP sign-in mapper cites it
@@ -467,7 +477,7 @@ export function mapSignIn(
     // merge with an ordinary sign-in by the same user (aggregation keeps ONE description). The
     // category too (#2483): the shown marker is what the HTTP-library rule grades on.
     aggKey: boundedAggKey(
-      `entra-signin|${upn}|${ip}|${app}|${outcome}|${code ?? "?"}|${risk}|${isRopc ? "ropc" : ""}|${userAgent}|${category}`.toLowerCase(),
+      `entra-signin|${upn}|${ip}|${app}|${outcome}|${code ?? "?"}|${risk}|${isRopc ? "ropc" : ""}|${userAgent}|${category}${device ? `|device-code ${device}` : ""}`.toLowerCase(),
     ),
     sources: ["Entra ID"],
     ...viewFieldsOf({ application: app }), // #4389

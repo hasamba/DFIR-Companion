@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Entra trust changes reach the AI** — domain federation, a user's sync identity, security defaults and cross-tenant access are Medium instead of Info; a known backdoor issuer is High
+- **Device code sign-ins** — a successful one is Medium and labelled, when the export holds the sign-in protocol (Graph beta)
+- **New SharePoint site administrators** — Medium instead of Info, with the site and the new administrator
+- **AWS quarantine policy explained** — the row says that AWS attaches it when it finds an access key exposed
 - **Label for AI attack tools by their User-Agent** — web and cloud rows whose User-Agent names a known tool, such as HexStrike, RedAmon or ARTEX, get the label `aof-user-agent`; no grade changes
 - **Keep every super-timeline row** — set the super-timeline event cap to 0 to remove the limit; the default stays 100,000 (part of #4384)
 - **Rows over the import limit are kept** — with the super-timeline event cap at 0 they go to the super-timeline; the AI does not read them (part of #4384)
