@@ -20,6 +20,7 @@ export const JOB_KINDS = [
   "jev-review", // analyst-pressed missed-evidence (Jev) review, paid (#2425)
   "containment-check", // analyst-pressed per-finding containment check, one paid Jev call (#2425)
   "siem-search", // analyst-approved CrowdStrike Next-Gen SIEM search, imported as evidence (#2666)
+  "indicator-check", // analyst-pressed check of a pasted indicator list against every row (#4385)
 ] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 

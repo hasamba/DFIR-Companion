@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Label for AI attack tools by their User-Agent** — web and cloud rows whose User-Agent names a known tool, such as HexStrike, RedAmon or ARTEX, get the label `aof-user-agent`; no grade changes
 - **Keep every super-timeline row** — set the super-timeline event cap to 0 to remove the limit; the default stays 100,000 (part of #4384)
 - **Rows over the import limit are kept** — with the super-timeline event cap at 0 they go to the super-timeline; the AI does not read them (part of #4384)
+- **Check an indicator list** — check pasted IPs, ranges, domains, hashes and file names against every row of a case (closes #4385)
 - **Choose the timeline columns** — ready-made Firewall, Sign-in and Process sets or your own, with sorting and a CSV of the same columns, on both timelines (closes #4389)
 - **Hunt library** — save a hunt once and run it in every case; client names are marked and replaced by variables before they leave the case (closes #4388)
 - **Ordered hunts** — a hunt can ask for A, then B, within a time limit, for the same user, host or other field, with an optional "no X in between" (closes #4387)
@@ -42,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Quoted Windows paths in hunts** — a hunt for "C:\temp\tool.exe" keeps its backslashes and finds the rows; before, it found nothing without a warning (closes #4396)
 - **Detection rules box collapses fully** — collapsed, it hides the rule versions and update buttons too
 - **Import from DFIR-IRIS** — events are graded like in every other import, with the text of the event body, and Info events move to the super-timeline instead of staying where the AI reads them (closes #4379)
 - **IRIS v3** — push, import and the connection test work with DFIR-IRIS v3 as well as v2.4 (closes #4376)

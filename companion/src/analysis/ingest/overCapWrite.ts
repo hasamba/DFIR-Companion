@@ -11,6 +11,7 @@ import { SEVERITY_RANK, type ForensicEvent, type Severity } from "../stateTypes.
 import { deltaSchema } from "../responseSchema.js";
 import { stampSourceArtifactHash } from "../canonicalArtifactHash.js";
 import { takeOverCap } from "../importOverCapScope.js";
+import { overCapKeptClause } from "../overCapClause.js";
 import { placeDelta } from "../importRecordPlaces.js";
 import { stampAndLabelForWrite } from "../superWriteLabel.js";
 import type { SiemEvent } from "../siemImport.js";
@@ -104,7 +105,7 @@ export async function writeOverCapRows(
   return {
     ...delta,
     timelineNote:
-      `${delta.timelineNote}; ${written} row(s) over the import row limit are in the super-timeline only ` +
+      `${delta.timelineNote}; ${overCapKeptClause(written)} ` +
       `(searchable, not read by the AI): ${describeCounts(counts)}`,
   };
 }

@@ -613,6 +613,13 @@ position 117 of 265 where chance is 132. A relevance floor kept 17 rows and drop
 findings used. The model does separate one question from another; that is not the same as knowing
 which rows will matter, and only the first was true when the work was proposed.
 
+### The indicator list check reads the raw record, without AI
+
+The indicator list check (#4385) is analyst-pressed and deterministic. It reads every super-timeline
+row, calls no AI, and writes to neither timeline. It promotes only the rows the analyst ticks, through
+the existing promote route. Its list and result (`state/indicator-check.json`) are not part of the
+investigation state, so synthesis never sees them.
+
 ### `viewSummary` is one of several exceptions
 
 It is one of several exceptions that let a model read the raw record. The others are below, including

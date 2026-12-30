@@ -111,22 +111,29 @@ export function syntaxError(
   );
 }
 
+// A backslash is dropped only before a quote or another backslash (#4396). Before anything else it is
+// text: analysts paste Windows paths, and `\temp`, `\ntds.dit` or `\rundll32.exe` must not lose it.
 function decodeQuoted(text: string, start: number): { value: string; end: number } {
   const quote = text[start];
   let value = "";
   for (let index = start + 1; index < text.length; index++) {
     const char = text[index];
     if (char === quote) return { value, end: index + 1 };
-    if (char === "\\") {
+    if (char === "\\" && ["\\", '"', "'"].includes(text[index + 1])) {
       index++;
-      if (index >= text.length) break;
-      const escaped = text[index];
-      value += escaped === "n" ? "\n" : escaped === "r" ? "\r" : escaped === "t" ? "\t" : escaped;
+      value += text[index];
     } else {
       value += char;
     }
   }
-  throw syntaxError(text, start, 1, "unterminated_string", "Quoted value is not terminated", [quote]);
+  throw syntaxError(
+    text,
+    start,
+    1,
+    "unterminated_string",
+    "Quoted value is not terminated. If the value ends with a backslash, type that backslash twice.",
+    [quote],
+  );
 }
 
 function decodeRegex(text: string, start: number): { value: string; flags: string; end: number } {

@@ -2916,8 +2916,8 @@ app and service-principal columns. A large or gzipped export is read in batches,
 CloudTrail export.
 
 Each request becomes **one event**: `Graph API POST /applications/{id}/addpassword — credential
-added to application or service principal by <user or service principal> via app <app id> from
-<address>`. Ids in the path are shown as `{id}`; the full path is in the event detail, with the
+added to application or service principal by <user or service principal> via app <app id>
+from <address>`. Ids in the path are shown as `{id}`; the full path is in the event detail, with the
 status, the table, the scopes and roles, the user agent, and the token, sign-in, session and
 request ids, so a request can be tied to the sign-in that issued its token. The **query string is
 not kept**: the detail lists only the parameter names (`$filter`, `$search`). Its values are in the

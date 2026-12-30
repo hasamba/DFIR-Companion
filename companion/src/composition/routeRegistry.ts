@@ -74,6 +74,7 @@ import { registerSigmaRulesRoutes } from "../routes/sigmaRules.js";
 import { registerSigmaSuzakuRoutes } from "../routes/sigmaSuzaku.js";
 import { registerRulePackRoutes } from "../routes/rulePack.js";
 import { registerSigmaRegradeRoutes } from "../routes/sigmaRegrade.js";
+import { registerIndicatorCheckRoutes } from "../routes/indicatorCheck.js";
 import { registerCustodyRoutes } from "../routes/custody.js";
 import { registerMcpRoutes } from "../routes/mcp.js";
 import { registerPlaybookHuntsRoutes } from "../routes/playbookHunts.js";
@@ -215,6 +216,8 @@ export function registerAllRoutes(app: Express, ctx: RouteContext): OutboundTran
   registerVeloCollectorRoutes(app, ctx); // offline collector from a bundle (#3336)
   registerAiAgentForensicsRoutes(app, ctx); // AI Agent Forensics panel (#2690)
   registerAiAgentPackRoutes(app, ctx); // its separate rule pack (#2690)
+  // #4385: first, so an add or promote from a replaced indicator check is refused before it writes.
+  registerIndicatorCheckRoutes(app, ctx); // check a pasted indicator list against every row
   registerThreatIntelRoutes(app, ctx);
   registerEnrichmentTestRoutes(app, ctx);
   registerAnonymizationRoutes(app, ctx);

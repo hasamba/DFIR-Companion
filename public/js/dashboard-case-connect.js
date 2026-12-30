@@ -504,7 +504,7 @@
       ["hypotheses", () => loadHypotheses(caseId)],
       ["savedTimeframes", () => loadSavedTimeframes(caseId)],
       ["superTimeline", () => loadSuperTimeline(caseId)],
-      ["sigmaCoverage", () => loadSigmaCoverage(caseId)], // #2217 Hunt Workbench → Sigma coverage
+      ["sigmaCoverage", () => loadSigmaCoverage(caseId)], ["indicatorCheck", () => loadIndicatorCheck(caseId)], // #2217 #4385 Hunt Workbench cards
       ["savedStarredReport", () => loadSavedStarredReport(caseId)],
       ["playbook", () => loadPlaybook(caseId)],
       ["synthMeta", () => loadSynthMeta(caseId)],
