@@ -749,3 +749,28 @@ section#sec-sessions.ses-collapsed .ses-body { display: none; }
 .hunt-items-table tr[hidden] { display: none; }
 .hunt-items-cut { margin: 4px 0 6px; padding: 6px 10px; font-size: 12px; border-radius: 6px;
   color: var(--badge-warning-text); background: var(--warning-bg); border: 1px solid var(--warning-border); }
+
+/* ── Unusual Sign-ins (#4386): one table per person, one row per lead; stacked cards when narrow. ── */
+#signinLeads { container-type: inline-size; }
+.sl-person { margin: 14px 0 4px; font-size: 13px; overflow-wrap: anywhere; }
+.sl-person span, .sl-sub { color: var(--text-muted); font-size: 12px; font-weight: normal; }
+.sl-person span { margin-left: 6px; }
+.sl-sub, .sl-ip, .sl-table td b { display: block; }
+.sl-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.sl-table th { padding: 5px 8px; border-bottom: 1px solid var(--border-color); text-align: left; font-size: 12px; color: var(--text-muted); }
+.sl-table td { padding: 9px 8px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; overflow-wrap: anywhere; }
+.sl-table tbody tr:last-child td { border-bottom: 0; }
+.sl-table tbody tr:hover td { background: var(--hover-wash); }
+.sl-why { width: 24%; } .sl-side { width: 27%; } .sl-gap { width: 9%; }
+.sl-table .sl-act { width: 13%; text-align: right; }
+.sl-table button { padding: 6px 10px; font-size: 12px; }
+@container (max-width: 700px) {
+  .sl-table thead { display: none; }
+  .sl-table, .sl-table tbody, .sl-table tr, .sl-table td { display: block; }
+  .sl-table tr { margin-bottom: 10px; padding: 6px 4px; border: 1px solid var(--border-color); border-radius: 6px; }
+  .sl-table td { padding: 5px 8px; border: 0; }
+  .sl-table td:empty { display: none; }
+  .sl-table td[data-label]::before { content: attr(data-label); display: block; color: var(--text-muted); font-size: 12px; }
+  .sl-table .sl-act { width: auto; text-align: left; }
+  .sl-table button { width: 100%; min-height: 44px; }
+}

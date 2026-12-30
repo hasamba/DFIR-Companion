@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Label for AI attack tools by their User-Agent** — web and cloud rows whose User-Agent names a known tool, such as HexStrike, RedAmon or ARTEX, get the label `aof-user-agent`; no grade changes
 - **Keep every super-timeline row** — set the super-timeline event cap to 0 to remove the limit; the default stays 100,000 (part of #4384)
 - **Rows over the import limit are kept** — with the super-timeline event cap at 0 they go to the super-timeline; the AI does not read them (part of #4384)
-- **Unusual sign-ins** — a panel shows people who signed in from a new country or network, or from two places too far apart for the time between them (closes #4386)
+- **Unusual sign-ins** — a panel shows people who signed in from a new country or network, or from two places too far apart for the time between them, in one table per person (closes #4386)
 - **Check an indicator list** — check pasted IPs, ranges, domains, hashes and file names against every row of a case (closes #4385)
 - **Choose the timeline columns** — ready-made Firewall, Sign-in and Process sets or your own, with sorting and a CSV of the same columns, on both timelines (closes #4389)
 - **Hunt library** — save a hunt once and run it in every case; client names are marked and replaced by variables before they leave the case (closes #4388)

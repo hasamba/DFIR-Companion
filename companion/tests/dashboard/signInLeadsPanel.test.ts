@@ -93,7 +93,7 @@ describe("Unusual Sign-ins panel (#4386)", () => {
     const { el } = await open(report({ leads: [lead()] }));
     for (const text of [
       "alice@acme.example",
-      "First sign-in from Germany for this person.",
+      "<b>New country</b>Germany",
       "Earlier history: 6 successful sign-ins over 5 days.",
       "192.0.2.10",
       "203.0.113.20",
@@ -104,6 +104,65 @@ describe("Unusual Sign-ins panel (#4386)", () => {
       "Not read: generic SIEM or Elastic exports",
     ])
       expect(el.innerHTML).toContain(text);
+  });
+
+  it("gives each person one table, with one row for each lead", async () => {
+    const travel = lead({
+      kind: "travel",
+      reasons: ["Two sign-ins about 6,400 km apart in 60 minutes (about 6,400 km/h)."],
+      repeats: 3,
+    });
+    const network = lead({
+      account: "bob@acme.example",
+      reasons: ["First sign-in from a new network (AS64497) for this person."],
+    });
+    const { el } = await open(report({ leads: [lead(), network, travel] }));
+    expect(el.innerHTML.match(/<table/g)).toHaveLength(2);
+    expect(el.innerHTML.match(/<tbody>.*?<\/tbody>/g)!.map((t) => t.split("<tr>").length - 1)).toEqual([
+      2, 1,
+    ]);
+    for (const text of [
+      "<b>Impossible travel</b>6,400 km, about 6,400 km/h",
+      "<b>New network</b>AS64497",
+      "Seen 3 times.",
+    ])
+      expect(el.innerHTML).toContain(text);
+    // The button still names the lead of the report, not the row of the table.
+    expect([...el.innerHTML.matchAll(/data-signin-lead="(\d)"/g)].map((m) => m[1])).toEqual(["0", "2", "1"]);
+  });
+
+  it("shows the history on the row when a person's leads differ, and an unknown reason whole", async () => {
+    const same = (await open(report({ leads: [lead(), lead()] }))).el.innerHTML;
+    expect(same.match(/Earlier history/g)).toHaveLength(1);
+    const later = lead({ reasons: ["Some later rule."], history: { signIns: 9, days: 8 } });
+    const html = (await open(report({ leads: [lead(), later] }))).el.innerHTML;
+    expect(html).toContain("Earlier history: 6 successful sign-ins over 5 days.");
+    expect(html).toContain("Earlier history: 9 successful sign-ins over 8 days.");
+    expect(html).toContain("<b>Some later rule.</b>");
+  });
+
+  it("does not call a gap of some seconds zero", async () => {
+    const html = (await open(report({ leads: [lead({ gapMinutes: 0 })] }))).el.innerHTML;
+    expect(html).toContain("under 1 minute");
+    expect(html).not.toContain("0 minutes<");
+  });
+
+  it("marks a GeoIP place, a trusted location, a background sign-in and a missing place", async () => {
+    const marked = lead({
+      previous: side({ placeFrom: "geoip", namedLocation: "Office", trusted: true }),
+      current: side({ city: "", country: "", asn: "", interactive: false }),
+    });
+    const html = (await open(report({ leads: [marked] }))).el.innerHTML;
+    for (const text of [
+      "from a GeoIP lookup",
+      "named location Office (trusted)",
+      "background (non-interactive)",
+      "No place recorded",
+    ])
+      expect(html).toContain(text);
+    expect((await open(report({ leads: [lead({ previous: undefined })] }))).el.innerHTML).toContain(
+      "none recorded",
+    );
   });
 
   it("escapes hostile values", async () => {
