@@ -155,7 +155,7 @@
     showRun((data.run && data.run.id) || "");
     if (view.run && view.list && !ui.list.value) ui.list.value = view.list;
     paint();
-    if (view.run && view.run.status === "running") schedule();
+    if (view.verifying || (view.run && view.run.status === "running")) schedule();
   }
 
   const rank = (r) => {
@@ -171,6 +171,7 @@
       out.push(`Not fully checked (${why}${run.error ? `: ${run.error}` : ""}).`);
     }
     if (view.stale) out.push("The case changed since this check. Check again.");
+    if (view.verifying) out.push("Checking whether the case changed since this check…");
     if (view.losses.length) out.push(`Not every row could be searched: ${view.losses.join("; ")}.`);
     if (!run.saved) out.push("The case is closed: this result is not kept with it.");
     return out;

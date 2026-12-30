@@ -6,7 +6,12 @@ import { randomUUID } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import { logActivity } from "../analysis/activityLog.js";
 import { runIndicatorCheck, type CheckDeps, type CheckOutcome } from "../analysis/indicatorCheckRun.js";
-import { IndicatorCheckStore, type IndicatorCheckRecord } from "../analysis/indicatorCheckStore.js";
+import {
+  IndicatorCheckStore,
+  type ForensicSeen,
+  type IndicatorCheckRecord,
+} from "../analysis/indicatorCheckStore.js";
+import { ChangeLook } from "../analysis/indicatorCheckStale.js";
 import { NO_LOSSES } from "../analysis/indicatorCheckLosses.js";
 import type { ParsedIndicatorList } from "../analysis/indicatorList.js";
 import { huntHeldStoreFor } from "../analysis/huntHeldStore.js";
@@ -72,7 +77,7 @@ function startRecord(list: string, parsed: ParsedIndicatorList, author: string):
       rowsSuperOnly: 0,
       changedDuringRun: false,
       superVersion: "",
-      forensicRevision: "",
+      forensic: { digest: "", generation: -1, mark: "", changed: false },
       losses: NO_LOSSES,
     },
     results: [],
@@ -88,8 +93,8 @@ function finishedRecord(record: IndicatorCheckRecord, out: CheckOutcome): Indica
       rowsForensic: out.scan.rowsForensic,
       rowsSuperOnly: out.scan.rowsSuperOnly,
       changedDuringRun: out.changedDuringRun,
-      superVersion: out.stamp.superVersion,
-      forensicRevision: out.stamp.forensicRevision,
+      superVersion: out.superVersion,
+      forensic: out.forensic,
       losses: out.losses,
     },
     results: out.results,
@@ -99,6 +104,7 @@ function finishedRecord(record: IndicatorCheckRecord, out: CheckOutcome): Indica
 export class IndicatorCheckJobs {
   readonly store: IndicatorCheckStore;
   private readonly live: CaseKeyedMap<LiveCheck>;
+  readonly changes: ChangeLook;
 
   constructor(private readonly ctx: RouteContext) {
     this.store = new IndicatorCheckStore(ctx.store);
@@ -106,10 +112,26 @@ export class IndicatorCheckJobs {
       () => ctx.store.casesRoot,
       (check) => check.controller.abort(),
     );
+    this.changes = new ChangeLook({
+      casesRoot: () => ctx.store.casesRoot,
+      mayWrite: async (caseId) => !(await isFrozenCase(ctx.store, caseId)),
+      keep: (caseId, runId, forensic) => this.keepSeen(caseId, runId, forensic),
+    });
   }
 
   get(caseId: string): LiveCheck | undefined {
     return this.live.get(caseId);
+  }
+
+  private async keepSeen(caseId: string, runId: string, forensic: ForensicSeen): Promise<void> {
+    const record = this.live.get(caseId)?.record ?? (await this.store.load(caseId));
+    if (record?.run.id !== runId) return;
+    const next = { ...record, run: { ...record.run, forensic } };
+    // Read again with no wait before the save: a check started meanwhile owns the file.
+    const live = this.live.get(caseId);
+    if (live && live.record.run.id !== runId) return;
+    live?.keep(next);
+    await this.store.save(caseId, next);
   }
 
   /** The run in progress or last finished here; after a restart, the saved one. */
@@ -176,6 +198,7 @@ export class IndicatorCheckJobs {
       await job?.ready;
       await this.save(caseId, check);
       const out = await runIndicatorCheck(deps, {
+        mayWrite: !(await isFrozenCase(this.ctx.store, caseId)),
         caseId,
         values: check.record.values,
         signal,

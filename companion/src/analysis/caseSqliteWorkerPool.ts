@@ -69,7 +69,8 @@ export const READ_OPS: ReadonlySet<string> = new Set([
   "forensicRowsGradePending", // #2891: start-up recovery's query (analysis/gradeMark.ts)
   "distinctHosts",
   "forensicHostsInOrder",
-  "forensicRevision", // #4385: caseSqliteWorkerRows.ts
+  "forensicGate", // #4385: caseSqliteWorkerRows.ts
+  "forensicDigest", // #4385: its own reader, see runRead
   "forensicFindingLinks", // #3832: forensic row ids + finding links, for the auto-finding follow pass
   "forensicLogonRows", // #3546: the network-identity duplicate check's logon rows
   // #1874: the tag list (caseSqliteWorkerTags.ts); it asks the writer to migrate tags.json first when needed
@@ -232,6 +233,8 @@ export class CaseSqliteWorkerPool {
   private readonly writer: WorkerLane;
   private readonly readers: WorkerLane[];
   private readonly quickReader: WorkerLane;
+  // #4385: a whole-timeline digest takes seconds; on its own thread it holds up no other read.
+  private readonly digestReader: WorkerLane;
   // Per file: the last write posted (settled either way), so a later read can wait for it.
   private readonly writeTails = new Map<string, Promise<undefined>>();
   // Per file: an initialisation in flight on the writer, shared by concurrent reads that need it.
@@ -250,6 +253,7 @@ export class CaseSqliteWorkerPool {
     this.writer = new WorkerLane(source, "write");
     this.readers = Array.from({ length: READ_WORKER_COUNT }, () => new WorkerLane(source, "read"));
     this.quickReader = new WorkerLane(source, "read");
+    this.digestReader = new WorkerLane(source, "read");
   }
 
   /** Writes submitted for `path` since this process started (monotonic; never moved by a read). */
@@ -331,7 +335,10 @@ export class CaseSqliteWorkerPool {
     await this.held;
     await tail;
     // The lane is chosen at dispatch, for the retry too; everything above applies to both lanes.
-    const lane = (): WorkerLane => (isQuickRead(message) ? this.quickReader : this.leastBusyReader());
+    const lane = (): WorkerLane => {
+      if (message.op === "forensicDigest") return this.digestReader;
+      return isQuickRead(message) ? this.quickReader : this.leastBusyReader();
+    };
     try {
       return await lane().request<T>(message);
     } catch (error) {

@@ -17,8 +17,9 @@ import {
   type ParsedIndicatorList,
 } from "../analysis/indicatorList.js";
 import { fullyChecked, lossClauses, notFoundText } from "../analysis/indicatorCheckLosses.js";
-import { caseStamp, resultOf, sameStamp, type CheckDeps } from "../analysis/indicatorCheckRun.js";
+import { resultOf, type CheckDeps } from "../analysis/indicatorCheckRun.js";
 import type { IndicatorCheckRecord, IndicatorResult } from "../analysis/indicatorCheckStore.js";
+import type { Staleness } from "../analysis/indicatorCheckStale.js";
 import { isLabProduced } from "../analysis/labIntel.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
 import type { RouteContext } from "./context.js";
@@ -69,7 +70,12 @@ const EMPTY_TALLY = {
   superIds: [],
 };
 
-function resultView(record: IndicatorCheckRecord, index: number, stale: boolean) {
+function absentText(record: IndicatorCheckRecord, change: Staleness): string {
+  const text = notFoundText(record.run, change.stale);
+  return change.verifying ? `${text} Still checking whether the case changed since this check.` : text;
+}
+
+function resultView(record: IndicatorCheckRecord, index: number, change: Staleness) {
   const value = record.values[index];
   const result: IndicatorResult = record.results[index] ?? resultOf({ ...EMPTY_TALLY }, [], undefined);
   const { forensicIds, superIds, ...counts } = result;
@@ -82,7 +88,7 @@ function resultView(record: IndicatorCheckRecord, index: number, stale: boolean)
     type: value.type,
     ambiguous: value.ambiguous === true,
     state,
-    text: state === "found" || state === "lab-only" ? text[state] : notFoundText(record.run, stale),
+    text: state === "found" || state === "lab-only" ? text[state] : absentText(record, change),
     listedRows: forensicIds.length + superIds.length,
     ...counts,
   };
@@ -106,15 +112,16 @@ async function view(jobs: IndicatorCheckJobs, deps: CheckDeps, caseId: string) {
   // A record still "running" with no run in this server is one the server never finished.
   const record: IndicatorCheckRecord =
     kept.run.status === "running" ? { ...kept, run: { ...kept.run, status: "interrupted" } } : kept;
-  const stale = record.run.status === "done" && !sameStamp(record.run, await caseStamp(deps, caseId));
+  const change =
+    record.run.status === "done" ? await jobs.changes.of(deps, caseId, record) : { stale: false };
   return {
     run: { ...record.run, saved: live ? live.saved : true },
-    stale,
+    ...change,
     losses: lossClauses(record.run.losses),
     list: record.listText,
     unread: record.unread,
     unreadTotal: record.unreadTotal,
-    results: record.values.map((_, i) => resultView(record, i, stale)),
+    results: record.values.map((_, i) => resultView(record, i, change)),
   };
 }
 

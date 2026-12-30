@@ -196,6 +196,33 @@ async function card(results: unknown[]) {
   return { box, server, rows, confirm, reload, boxes, press, check };
 }
 
+describe("a result whose case is still being looked at", () => {
+  it("shows the result at once, says so, and asks again", async () => {
+    const box = fakeEl("div");
+    const setTimeoutSpy = vi.fn(() => 0);
+    const body = { ...view("run-a", [result({})]), verifying: true };
+    const api = loadDashboardModule<{ loadIndicatorCheck: (id: string) => void }>(
+      "dashboard-indicator-check.js",
+      [],
+      {
+        document: {
+          getElementById: (id: string) => (id === "indicatorCheck" ? box : null),
+          createElement: fakeEl,
+        },
+        fetch: async () => ({ ok: true, status: 200, json: async () => body }),
+        setTimeout: setTimeoutSpy,
+        clearTimeout: () => undefined,
+        confirm: vi.fn(),
+      },
+    );
+    api.loadIndicatorCheck("c1");
+    await tick();
+    expect(box.textContent).toContain("192.0.2.44");
+    expect(box.textContent).toContain("Checking whether the case changed since this check");
+    expect(setTimeoutSpy).toHaveBeenCalled();
+  });
+});
+
 describe("ticks belong to one run", () => {
   const many = Array.from({ length: 8 }, (_, i) => result({ index: i, value: `192.0.2.${i + 1}` }));
 

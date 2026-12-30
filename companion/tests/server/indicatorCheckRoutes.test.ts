@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -12,6 +12,7 @@ import { buildRuntimePipeline, createApp } from "../../src/server.js";
 import { DropStatusStore } from "../../src/analysis/dropStatus.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import { pollFor } from "../helpers/poll.js";
+import { loadDatabaseSync } from "../../src/analysis/sqliteRuntime.js";
 
 const event = (id: string, description: string, over: Partial<ForensicEvent> = {}): ForensicEvent => ({
   id,
@@ -69,6 +70,22 @@ const finished = (): Promise<View> =>
     const body = res.body as View;
     return body.run && body.run.status !== "running" ? body : undefined;
   });
+
+/** The finished result once a "has the case changed" look, if one was needed, has ended. */
+const settled = (): Promise<View & { stale: boolean; verifying?: boolean }> =>
+  pollFor("the changed-case look to end", async () => {
+    const res = await request(app).get("/cases/c1/indicator-check").expect(200);
+    const body = res.body as View & { stale: boolean; verifying?: boolean };
+    return body.run.status !== "running" && !body.verifying ? body : undefined;
+  });
+
+const digests = () => {
+  const spy = vi.spyOn(caseSqliteWorker, "request");
+  return {
+    count: () => spy.mock.calls.filter(([message]) => message.op === "forensicDigest").length,
+    restore: () => spy.mockRestore(),
+  };
+};
 
 const start = () => request(app).post("/cases/c1/indicator-check").send({ list: LIST, author: "alice" });
 
@@ -197,9 +214,12 @@ describe("indicator check routes (#4385)", () => {
     await start().expect(202);
     await finished();
     await editForensicRow();
-    const after = await request(app).get("/cases/c1/indicator-check").expect(200);
-    expect(after.body.stale).toBe(true);
-    expect(after.body.results[2].text).toContain("The case changed since this check.");
+    const first = await request(app).get("/cases/c1/indicator-check").expect(200);
+    expect(first.body).toMatchObject({ verifying: true, stale: false });
+    expect(first.body.results[2].text).toContain("Still checking whether the case changed");
+    const after = await settled();
+    expect(after.stale).toBe(true);
+    expect(after.results[2].text).toContain("The case changed since this check.");
   });
 
   it("is not fully checked when a forensic row is edited while the check reads", async () => {
@@ -227,8 +247,50 @@ describe("indicator check routes (#4385)", () => {
     });
     await append("f3");
     expect((await stateStore.forensicRowsById("c1", ["f3"]))[0].rowId).toBe(old.rowId);
-    const after = await request(app).get("/cases/c1/indicator-check").expect(200);
-    expect(after.body.stale).toBe(true);
+    expect((await settled()).stale).toBe(true);
+  });
+
+  it("computes no digest when the case has not changed", async () => {
+    await start().expect(202);
+    await finished();
+    const seen = digests();
+    for (let i = 0; i < 3; i++) {
+      const res = await request(app).get("/cases/c1/indicator-check").expect(200);
+      expect(res.body).toMatchObject({ stale: false });
+      expect(res.body.verifying).toBeUndefined();
+    }
+    await build(); // a restart reads the gate from the kept result
+    expect((await settled()).stale).toBe(false);
+    expect(seen.count()).toBe(0);
+    seen.restore();
+  });
+
+  it("takes one digest during a check of a case that holds still", async () => {
+    const seen = digests();
+    await start().expect(202);
+    await finished();
+    expect(seen.count()).toBe(1);
+    seen.restore();
+  });
+
+  it("is not fooled by an older database put back with a counter that reaches the same number", async () => {
+    const db = stateStore.databasePath("c1");
+    const backup = `${db}.older`;
+    const DatabaseSync = loadDatabaseSync();
+    const connection = new DatabaseSync(db);
+    connection.exec(`VACUUM INTO '${backup}'`);
+    connection.close();
+    const edit = async (description: string) => {
+      const [row] = await stateStore.forensicRowsById("c1", ["f1"]);
+      await stateStore.updateForensicRows("c1", [{ ...row, event: { ...row.event, description } }]);
+    };
+    await edit("what the check read");
+    await start().expect(202);
+    await finished();
+    for (const side of ["-wal", "-shm"]) await rm(`${db}${side}`, { force: true });
+    await copyFile(backup, db);
+    await edit("something else at the same counter");
+    expect((await settled()).stale).toBe(true);
   });
 
   it("does not call the case changed when only an IOC is added", async () => {
@@ -237,8 +299,14 @@ describe("indicator check routes (#4385)", () => {
     const state = await stateStore.loadOverview("c1");
     state.iocs = [...state.iocs, { id: "i9", type: "ip", value: "192.0.2.44", firstSeen: "2026-07-31" }];
     await stateStore.saveOverview(state);
-    const after = await request(app).get("/cases/c1/indicator-check").expect(200);
-    expect(after.body.stale).toBe(false);
+    const seen = digests();
+    expect((await settled()).stale).toBe(false);
+    expect(seen.count()).toBe(1);
+    expect((await settled()).stale).toBe(false);
+    await build(); // the new counter value was kept with the result
+    expect((await settled()).stale).toBe(false);
+    expect(seen.count()).toBe(1);
+    seen.restore();
   });
 
   it("refuses to add or promote from a run that is no longer the current one", async () => {

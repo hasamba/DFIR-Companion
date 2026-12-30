@@ -296,7 +296,7 @@ The check is a background job in the Jobs panel. While it runs, imports and synt
 it, as they wait for each other. **Cancel** stops it.
 
 The list and the result are kept with the case. Press **Check** again after a new import; the card says when the
-case changed. A closed case can be checked, but the result is not kept. The list is part of an exported case
+case changed. On a large case that look can take a few seconds: the result opens at once and the notice follows. A closed case can be checked, but the result is not kept. The list is part of an exported case
 archive, not of backups or reports.
 
 ### What "Not found" means

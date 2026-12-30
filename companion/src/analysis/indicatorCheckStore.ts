@@ -38,6 +38,16 @@ const resultSchema = z.object({
   common: z.array(z.string()),
   ioc: z.object({ id: z.string(), verdict: z.string().optional() }).optional(),
 });
+// What was last seen of the forensic rows: the checked rows' digest, and whether the case's rows
+// still matched it at this gate (analysis/indicatorCheckStamp.ts).
+const seenSchema = z.object({
+  digest: z.string(),
+  generation: z.number().int(),
+  mark: z.string(),
+  changed: z.boolean(),
+});
+export type ForensicSeen = z.infer<typeof seenSchema>;
+
 const lossesSchema = z.object({
   evictedRows: count,
   evictedFrom: z.string(),
@@ -63,7 +73,7 @@ const recordSchema = z.object({
     rowsSuperOnly: count,
     changedDuringRun: z.boolean(),
     superVersion: z.string(),
-    forensicRevision: z.string(),
+    forensic: seenSchema,
     losses: lossesSchema,
     error: z.string().optional(),
   }),

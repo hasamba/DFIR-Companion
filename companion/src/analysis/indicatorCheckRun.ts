@@ -8,7 +8,7 @@ import type { DropStatusStore } from "./dropStatus.js";
 import type { IocWhitelistStore } from "./iocWhitelistStore.js";
 import type { IndicatorValue } from "./indicatorList.js";
 import { readIocLinks } from "./iocTextIndexRequest.js";
-import { caseSqliteWorker } from "./caseSqliteWorker.js";
+import { forensicGate, forensicSnapshot, sameGate, type ForensicSnapshot } from "./indicatorCheckStamp.js";
 import { refangIocValue } from "./iocValue.js";
 import { commonReasons } from "./indicatorCheckCommon.js";
 import { NO_LOSSES, cutsFromNotes, type CheckLosses } from "./indicatorCheckLosses.js";
@@ -18,7 +18,7 @@ import {
   type ScanOutcome,
   type ValueTally,
 } from "./indicatorCheckScan.js";
-import type { IndicatorResult } from "./indicatorCheckStore.js";
+import type { ForensicSeen, IndicatorResult } from "./indicatorCheckStore.js";
 
 export interface CheckDeps {
   stateStore: StateStore;
@@ -29,35 +29,24 @@ export interface CheckDeps {
   heldFiles(caseId: string): Promise<number>;
 }
 
-/** Where the case's rows stood: a check whose stamp moved did not read one fixed case. */
-export interface CaseStamp {
-  superVersion: string;
-  superRows: number;
-  forensicCount: number;
-  /** A digest of the forensic rows: moves on any add, removal or edit, not when only an IOC changes. */
-  forensicRevision: string;
-}
-
-export async function caseStamp(deps: CheckDeps, caseId: string): Promise<CaseStamp> {
+/** Both timelines' sizes; the query also moves a legacy case into the database. */
+async function caseSize(deps: CheckDeps, caseId: string) {
   const meta = await deps.superTimelineStore?.meta(caseId);
   const page = await deps.stateStore.queryForensicTimeline(caseId, { limit: 1, includeTotal: true });
-  // Asked after the query above, which has moved a legacy case into the database.
-  const forensicRevision = await caseSqliteWorker.request<string>({
-    op: "forensicRevision",
-    dbPath: deps.stateStore.databasePath(caseId),
-  });
-  return {
-    superVersion: meta?.version ?? "",
-    superRows: meta?.rows ?? 0,
-    forensicCount: page.total,
-    forensicRevision,
-  };
+  return { superVersion: meta?.version ?? "", superRows: meta?.rows ?? 0, forensicRows: page.total };
 }
 
-export const sameStamp = (
-  a: Pick<CaseStamp, "superVersion" | "forensicRevision">,
-  b: Pick<CaseStamp, "superVersion" | "forensicRevision">,
-): boolean => a.superVersion === b.superVersion && a.forensicRevision === b.forensicRevision;
+/** Did the rows a check read stay the case's rows while it read them? */
+async function lookAgain(deps: CheckDeps, input: CheckInput, start: ForensicSnapshot, superVersion: string) {
+  const { caseId, mayWrite } = input;
+  const superNow = (await deps.superTimelineStore?.meta(caseId))?.version ?? "";
+  let seen: ForensicSeen = { digest: start.digest, ...start.gate, changed: false };
+  if (!sameGate(await forensicGate(deps.stateStore, caseId), start.gate)) {
+    const now = await forensicSnapshot(deps.stateStore, caseId, mayWrite);
+    seen = { digest: start.digest, ...now.gate, changed: now.digest !== start.digest };
+  }
+  return { seen, changedDuringRun: seen.changed || superNow !== superVersion };
+}
 
 function indicatorRows(deps: CheckDeps): IndicatorRows {
   const { stateStore, superTimelineStore } = deps;
@@ -141,13 +130,16 @@ export interface CheckOutcome {
   results: IndicatorResult[];
   losses: CheckLosses;
   changedDuringRun: boolean;
-  stamp: CaseStamp;
+  superVersion: string;
+  forensic: ForensicSeen;
 }
 
 export interface CheckInput {
   caseId: string;
   values: readonly IndicatorValue[];
   signal: AbortSignal;
+  /** False for a closed case. */
+  mayWrite: boolean;
   onProgress: (rowsRead: number, rowsTotal: number) => void;
 }
 
@@ -157,10 +149,11 @@ export function resultOf(tally: ValueTally, common: string[], ioc: IndicatorResu
 
 export async function runIndicatorCheck(deps: CheckDeps, input: CheckInput): Promise<CheckOutcome> {
   const { caseId, values } = input;
-  const before = await caseStamp(deps, caseId);
+  const before = await caseSize(deps, caseId);
+  const start = await forensicSnapshot(deps.stateStore, caseId, input.mayWrite);
   const overview = await deps.stateStore.loadOverview(caseId);
   const known = await knownIocs(deps, caseId, values, overview.iocs);
-  const total = before.forensicCount + before.superRows;
+  const total = before.forensicRows + before.superRows;
   const scan = await scanIndicators({
     caseId,
     values,
@@ -174,7 +167,14 @@ export async function runIndicatorCheck(deps: CheckDeps, input: CheckInput): Pro
   const results = scan.tallies.map((tally, i) =>
     resultOf(tally, commonReasons(values[i], tally.rows, searched, whitelist), known.marks.get(i)),
   );
-  const changedDuringRun = !sameStamp(before, await caseStamp(deps, caseId));
+  const after = await lookAgain(deps, input, start, before.superVersion);
   const losses = await lossesOf(deps, caseId, overview.timeline);
-  return { scan, results, losses, changedDuringRun, stamp: before };
+  return {
+    scan,
+    results,
+    losses,
+    changedDuringRun: after.changedDuringRun,
+    superVersion: before.superVersion,
+    forensic: after.seen,
+  };
 }
