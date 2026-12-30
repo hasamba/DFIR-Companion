@@ -424,6 +424,35 @@ export const M365_SAMPLES: readonly DetectionSample[] = [
       { ID: "dana@example.test", Type: 5 },
     ],
   }),
+  m("ual.SetFederationSettings", "entraTrustSignals", aad("Set federation settings on domain.")),
+  m("signin.deviceCode", "entraDeviceCode", signInBase({ authenticationProtocol: "deviceCode" })),
+  m(
+    "ual.SiteCollectionAdminAdded",
+    "m365SiteAdmin",
+    ual("SharePoint", "SiteCollectionAdminAdded", { TargetUserOrGroupName: "bob@example.com" }),
+  ),
+  ...[
+    "Set domain authentication",
+    "Set federation settings on domain",
+    "Update security defaults",
+    "Add a partner to cross-tenant access setting",
+  ].map((activityDisplayName) =>
+    m(`audit.${activityDisplayName}`, "entraTrustSignals", auditBase({ activityDisplayName })),
+  ),
+  m(
+    "audit.UpdateUser.syncIdentity",
+    "entraTrustSignals",
+    auditBase({
+      targetResources: [
+        {
+          id: "t1",
+          type: "User",
+          userPrincipalName: "dana@example.test",
+          modifiedProperties: [{ displayName: "SourceAnchor", oldValue: "[]", newValue: '["QUJD"]' }],
+        },
+      ],
+    }),
+  ),
   m("ual.UpdateAuthorizationPolicy.selfConsent", "entraSettingSignals (#2604)", {
     ...aad("Update authorization policy."),
     ModifiedProperties: [

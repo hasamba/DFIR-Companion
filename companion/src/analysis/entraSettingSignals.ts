@@ -3,6 +3,8 @@ import type { Severity } from "./stateTypes.js";
 import type { EntraAuditRecord, EntraProp, EntraTarget } from "./entraAuditRecord.js";
 import { additionalDetailUpdates, parseLicence, type Licence } from "./entraLicenceDetail.js";
 import { gradeNamedLocationChange, namedLocationChange } from "./entraNamedLocation.js";
+import type { SettingReading } from "./entraSettingReading.js";
+import { syncIdentityReading, trustReading } from "./entraTrustSignals.js";
 
 // Entra directory changes graded by the property delta the record itself holds (#2604). The
 // operation name says nothing ("Update user" is the most common change in any tenant), so only a
@@ -16,6 +18,7 @@ import { gradeNamedLocationChange, namedLocationChange } from "./entraNamedLocat
 //     (entraLicenceDetail.ts). A licence with no parsed prior value proves no change.
 //   - Update authorization policy: PermissionGrantPolicyIdsAssignedToDefaultUserRole gaining a
 //     `ManagePermissionGrantsForSelf.*` policy lets every user consent to apps — Medium, T1528.
+// Federation, sync identity, security defaults and cross-tenant access are in entraTrustSignals.ts.
 // Each target is read against its own properties (Graph), and each signal is its own row whose key
 // holds the property and the delta, so it never folds with a routine change. A result that is not
 // a success is an attempt: Medium, no technique, never the completed verb. Pure.
@@ -45,16 +48,6 @@ export interface EntraSettingSignal {
   target: { kind: "account" | "cloud_principal" | "other"; id: string; name: string };
 }
 
-interface Reading {
-  property: string;
-  verb: string;
-  infinitive: string;
-  words: string;
-  severity: Severity;
-  mitre: string[];
-  delta: string;
-}
-
 interface Group {
   target: EntraTarget | undefined;
   props: EntraProp[];
@@ -81,7 +74,7 @@ const asStrings = (v: unknown): string[] | null => {
 const propNamed = (g: Group, name: string): EntraProp | undefined =>
   g.props.find((p) => p.name.toLowerCase() === name.toLowerCase() && !p.unreadable);
 
-function mfaCleared(g: Group): Reading | null {
+function mfaCleared(g: Group): SettingReading | null {
   const p = propNamed(g, MFA);
   const before = p ? asList(p.oldValue) : null;
   const after = p ? asList(p.newValue) : null;
@@ -98,7 +91,7 @@ function mfaCleared(g: Group): Reading | null {
   };
 }
 
-function consentOpened(g: Group): Reading | null {
+function consentOpened(g: Group): SettingReading | null {
   const p = propNamed(g, CONSENT);
   const before = p ? asStrings(p.oldValue) : null;
   const after = p ? asStrings(p.newValue) : null;
@@ -124,7 +117,7 @@ const licences = (v: unknown): Licence[] | null => {
   return parsed.every((l): l is Licence => l !== null) ? parsed : null;
 };
 
-function auditPlanDisabled(updates: { oldValue: unknown; newValue: unknown }[]): Reading | null {
+function auditPlanDisabled(updates: { oldValue: unknown; newValue: unknown }[]): SettingReading | null {
   for (const u of updates) {
     const before = licences(u.oldValue);
     const after = licences(u.newValue);
@@ -156,16 +149,24 @@ function groupsOf(r: EntraAuditRecord): Group[] {
   return [{ target: r.targets[0], props: r.props }];
 }
 
-function readingsOf(op: string, g: Group, details: { oldValue: unknown; newValue: unknown }[]): Reading[] {
-  if (op === "update authorization policy") return [consentOpened(g)].filter((x): x is Reading => !!x);
+function readingsOf(
+  r: EntraAuditRecord,
+  op: string,
+  g: Group,
+  details: { oldValue: unknown; newValue: unknown }[],
+): SettingReading[] {
+  if (op === "update authorization policy") return [consentOpened(g)].filter((x): x is SettingReading => !!x);
   const licence = propNamed(g, "AssignedLicense");
   const updates = [...(licence ? [licence] : []), ...details];
-  if (op === "change user license") return [auditPlanDisabled(updates)].filter((x): x is Reading => !!x);
+  if (op === "change user license")
+    return [auditPlanDisabled(updates)].filter((x): x is SettingReading => !!x);
   if (op !== "update user") return [];
-  return [mfaCleared(g), auditPlanDisabled(updates)].filter((x): x is Reading => !!x);
+  return [mfaCleared(g), auditPlanDisabled(updates), syncIdentityReading(g.props, r.initiator)].filter(
+    (x): x is SettingReading => !!x,
+  );
 }
 
-function signal(r: EntraAuditRecord, g: Group, x: Reading): EntraSettingSignal {
+function signal(r: EntraAuditRecord, g: Group, x: SettingReading): EntraSettingSignal {
   const attempted = r.outcome !== "success";
   const who = label(g.target);
   const targetId = g.target?.id || g.target?.upn || g.target?.name || "-";
@@ -216,6 +217,14 @@ function namedLocationSignal(
   };
 }
 
+/** The changed object. A unified-log record can name it only in `ObjectId`, not in its Target list. */
+function trustTarget(r: EntraAuditRecord, rec: Record<string, unknown>): EntraTarget | undefined {
+  const target = r.targets[0];
+  const named = typeof rec.ObjectId === "string" ? rec.ObjectId.trim() : "";
+  if (r.shape !== "ual" || !named || target?.name || target?.upn) return target;
+  return { type: target?.type ?? "", id: target?.id ?? "", name: named, upn: "" };
+}
+
 /** Every graded setting change one Entra audit record establishes; empty when none does. */
 export function decodeEntraSettingSignals(
   r: EntraAuditRecord,
@@ -224,11 +233,16 @@ export function decodeEntraSettingSignals(
   const op = r.operation.toLowerCase();
   const location = namedLocationChange(r, rec);
   if (location) return [namedLocationSignal(r, gradeNamedLocationChange(location))];
+  // The operation itself is the signal: one row per record, whatever it lists as targets.
+  const trust = trustReading(r);
+  if (trust) return [signal(r, { target: trustTarget(r, rec), props: r.props }, trust)];
   if (!["update user", "change user license", "update authorization policy"].includes(op)) return [];
   // The additionalDetails licence detail is record-level: a UAL record names one target.
   const details =
     r.shape === "ual" && op !== "update authorization policy"
       ? additionalDetailUpdates(rec).filter((d) => d.name.toLowerCase() === "assignedlicense")
       : [];
-  return groupsOf(r).flatMap((g, i) => readingsOf(op, g, i === 0 ? details : []).map((x) => signal(r, g, x)));
+  return groupsOf(r).flatMap((g, i) =>
+    readingsOf(r, op, g, i === 0 ? details : []).map((x) => signal(r, g, x)),
+  );
 }

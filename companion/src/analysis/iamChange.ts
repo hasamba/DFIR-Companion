@@ -130,6 +130,14 @@ function objectTuple(
   };
 }
 
+// AWS's own policy for a leaked key. The account in the ARN is `aws`, so a customer's policy of the
+// same name does not match.
+const QUARANTINE_POLICY = /^arn:aws[^:]*:iam::aws:policy\/AWSCompromisedKeyQuarantine(?:V\d+)?$/i;
+const quarantineNote = (nameLower: string, req: Obj): string =>
+  nameLower === "attachuserpolicy" && QUARANTINE_POLICY.test(raw(getCI(req, "policyArn")))
+    ? "; AWS attaches this policy when it finds the user's access key exposed"
+    : "";
+
 // ───────────────────────────── trust ─────────────────────────────
 
 function accountOf(principal: string): string | null {
@@ -386,7 +394,7 @@ export function decodeIamChange(
 
   const code = errorCode.trim().slice(0, 30);
   const outcome = attempted ? `${DENIAL_CODES.test(code) ? "denied" : "failed"} (${code})` : "";
-  const note = posture && !attempted ? (posture.note ?? "") : "";
+  const note = posture && !attempted ? `${posture.note ?? ""}${quarantineNote(nameLower, req)}` : "";
   // A binding-only row has no IAM posture; a failed one still needs a verb before its outcome.
   if (!posture && attempted) verb = deniedRole ? "attempted to pass a role" : "attempted a role binding";
   const summary = [verb, object.display, outcome ? `— ${outcome}` : "", note, reading, trust, bindingsText]

@@ -3275,6 +3275,28 @@ Unified Audit Log's AzureActiveDirectory record) now read the same way, one row 
   Each user in a record is read against its own properties, and each graded change is its own row,
   so it never merges with a routine `Update user`. A failed or unknown result reads `attempted to …`
   and is Medium with no technique. Other `Update user` records keep their plain Info row.
+- **Changes to who the tenant trusts.** These are rare, and all can be ordinary administration, so
+  they are **Medium** leads:
+  - `changes how a domain signs in` — `Set domain authentication` or `Set federation settings on
+    domain` (T1484.002). The new issuer is shown when the record holds it. An issuer on the host
+    `any.sts`, the value a known federation backdoor tool writes, is **High**.
+  - `sets the sync identity a federated sign-in is matched to` — `Update user` gives a user a new
+    `SourceAnchor` / `ImmutableId` (T1098). Directory sync does this for every user, so the accounts
+    and the application that Microsoft's sync tools create are left out. They are known by name only,
+    so check for a newly created account or application with such a name.
+  - `changes security defaults` — `turns security defaults off` when the record says so (T1556.006).
+    Turning them on is not graded.
+  - `changes which outside tenants are trusted` — cross-tenant access or identity sync settings added
+    or changed (T1484.002). Removing one is not graded.
+- **Device code sign-ins.** A successful sign-in with a device code is **Medium** and shows `[device
+  code sign-in]`: a phished code gives the attacker a session that passed MFA. Azure CLI and
+  PowerShell use the same flow, so check who signed in and from where. Later sign-ins of that session
+  show `[session started by device code]` and keep their grade. Only exports that hold
+  `authenticationProtocol` / `originalTransferMethod` can show this: Microsoft Graph **beta** does,
+  Graph v1.0 and the Unified Audit Log do not. A row without the label does not prove that no device
+  code was used.
+- **SharePoint site administrator added** (`SiteCollectionAdminAdded`) is **Medium** (T1098) and names
+  the site and the new administrator.
 
 Every grant and role row ends `assigned, not yet observed in use`: the row says what was given,
 never that it was used. A sign-in after a credential was added is a separate row, not a link — the
