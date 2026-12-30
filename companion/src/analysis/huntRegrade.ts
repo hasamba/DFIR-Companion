@@ -1,4 +1,4 @@
-import { huntFieldsOf } from "./huntArtifactFields.js";
+import { huntFieldsOf, huntItemKey } from "./huntArtifactFields.js";
 import { HUNT_ENTRY_PREFIX } from "./huntEntries.js";
 import { buildHostKeyIndex, resolveHostKey } from "./huntHostKey.js";
 import { loadHuntJobsSafe } from "./huntFramingLoad.js";
@@ -38,14 +38,25 @@ export interface HuntRegradeResult extends HuntSettleResult {
   evicted: number;
 }
 
-/** How many of `before`'s item × host pairs `now` does not hold. */
-function missingPairs(before: HuntInventory, now: HuntInventory): number {
-  let missing = 0;
-  for (const item of Object.values(before.items)) {
-    const hosts = now.items[item.key]?.hosts ?? {};
-    for (const host of Object.keys(item.hosts)) if (!Object.hasOwn(hosts, host)) missing++;
+/** Counts the saved item × host pairs a scan did not meet. Bounded by the saved inventory, whatever the scan reads. */
+class SavedPairs {
+  private readonly met = new Map<string, Set<string>>();
+  constructor(private readonly saved: HuntInventory) {}
+
+  meet(itemKey: string, host: string): void {
+    const item = this.saved.items[itemKey];
+    if (!item || !Object.hasOwn(item.hosts, host)) return;
+    const hosts = this.met.get(itemKey);
+    if (hosts) hosts.add(host);
+    else this.met.set(itemKey, new Set([host]));
   }
-  return missing;
+
+  missing(): number {
+    return Object.entries(this.saved.items).reduce(
+      (n, [key, item]) => n + Object.keys(item.hosts).length - (this.met.get(key)?.size ?? 0),
+      0,
+    );
+  }
 }
 
 export async function regradeHuntCase(
@@ -57,11 +68,10 @@ export async function regradeHuntCase(
   const renames = (await deps.stateStore.loadOverview(caseId)).hostRenames ?? [];
   const before = (await deps.inventoryStore.load(caseId)).inventory;
   const now = new Date().toISOString();
-  let reread: HuntInventory = { ...before, items: {} };
+  const saved = new SavedPairs(before);
   let merged = before;
   let obs: InventoryObservation[] = [];
   const fold = () => {
-    reread = recordObservations(reread, obs, "");
     merged = recordObservations(merged, obs, now);
     obs = [];
   };
@@ -75,7 +85,9 @@ export async function regradeHuntCase(
       const fields = huntFieldsOf(e);
       const host = fields ? resolveHostKey(index, fields.host, renames) : null;
       const artifact = e.artifactName ? { artifact: e.artifactName } : {}; // #2732
-      if (fields && host) obs.push({ fields, host, at: e.timestamp, ...artifact });
+      if (!fields || !host) continue;
+      saved.meet(huntItemKey(fields), host.key);
+      obs.push({ fields, host, at: e.timestamp, ...artifact });
       if (obs.length >= FOLD_SIZE) fold();
     }
   };
@@ -83,7 +95,7 @@ export async function regradeHuntCase(
   if (deps.raw) for await (const b of deps.raw.eventBatches(caseId)) take(b, false);
   fold();
 
-  const evicted = missingPairs(before, reread);
+  const evicted = saved.missing();
   const result = await huntSettle(deps, caseId, [], { useCurrentBaseline: true, replaceInventory: merged });
   const after = await deps.inventoryStore.load(caseId);
   return {

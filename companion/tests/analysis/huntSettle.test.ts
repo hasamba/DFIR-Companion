@@ -245,6 +245,21 @@ describe("a partial artifact blocks rarity only for the kinds of item it reports
     expect(small.rare.sort()).toEqual(["evicted.exe", "rclone.exe"]);
   });
 
+  it("a re-grade reports nothing evicted when every row is still held, whatever the read order (#4384)", async () => {
+    const n = 20_001; // one program more than the inventory holds
+    const rows = Array.from({ length: n }, (_, i) => prefetchRow(`t${i}`, 0, `p${i}.exe`));
+    const { d } = await deps([reachedJob(300)]);
+    await huntSettle(d, "c1", rows);
+    const source = {
+      async *forensicTimelineBatches() {},
+      async *eventBatches() {
+        yield [...rows].reverse();
+      },
+    };
+    const result = await regradeHuntCase({ ...d, rows: source, raw: source }, "c1");
+    expect(result).toMatchObject({ rowsRead: n, evicted: 0 });
+  });
+
   it("a row naming an artifact the hunts did not collect is not graded while any artifact is partial", async () => {
     const { d, stateStore } = await deps([
       reachedJob(300, { artifacts: HUNT_ARTIFACTS, truncatedArtifacts: [cut(TASKS)] }),
