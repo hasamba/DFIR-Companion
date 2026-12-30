@@ -519,6 +519,23 @@ curl -s 'http://127.0.0.1:4773/global/iocs?q=evil.example&type=domain,url&minCas
 
 The results include only the cases the caller can read.
 
+### Check an indicator list
+
+Check a list against every row of a case. The check runs in the background; poll until `run.status` is not
+`running`. Nothing is promoted and no AI is used.
+
+| Method and path | What it does |
+|---|---|
+| `POST /cases/:id/indicator-check/parse` | `{"list": "..."}` - the recognised values and unread lines |
+| `POST /cases/:id/indicator-check` | `{"list": "...", "author": "..."}` - start (202; 409 while one runs) |
+| `GET /cases/:id/indicator-check` | progress, then one result per value |
+| `POST /cases/:id/indicator-check/cancel` | stop the running check |
+| `GET /cases/:id/indicator-check/rows?value=0&offset=0` | the matching rows of one value, 100 at a time |
+
+`run.id` names one check, and the rows answer carries it as `runId`. `POST /cases/:id/iocs` and
+`POST /cases/:id/super-timeline/promote` accept it as `indicatorRunId` and answer 409 when a newer check has
+replaced that one.
+
 ### Chain of custody
 
 ```bash

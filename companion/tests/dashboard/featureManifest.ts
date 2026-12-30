@@ -177,6 +177,11 @@ export const FEATURES: Feature[] = [
     private: ["reading", "currentCaseId", "loadGen", "status", "mutationError"],
   },
   {
+    file: "dashboard-indicator-check.js",
+    publish: ["loadIndicatorCheck"],
+    private: ["currentCaseId", "loadGen", "timer", "view", "runId", "ui", "tickedValues", "openRows"],
+  },
+  {
     file: "dashboard-data-leaving.js",
     publish: ["loadDataLeaving"],
     private: ["summary", "currentCaseId", "loadGen", "status", "errorText", "openLists", "evidence"],

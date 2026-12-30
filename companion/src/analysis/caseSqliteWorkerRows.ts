@@ -190,6 +190,22 @@ function distinctHosts(dbPath, kind) {
   }
 }
 
+// What the forensic rows hold now (#4385): a digest of every row's stored content. Counts, row ids
+// and versions are not enough: without AUTOINCREMENT a new row takes a deleted newest row's id at
+// version 1. IOC writes do not move it. One row at a time, so memory does not grow with the case.
+function forensicRevision(dbPath) {
+  if (!existsSync(dbPath)) return "";
+  const db = openDatabase(dbPath);
+  try {
+    const digest = require("node:crypto").createHash("sha256");
+    const rows = db.prepare("SELECT row_id, payload FROM entities WHERE +kind='forensicTimeline' ORDER BY row_id");
+    for (const row of rows.iterate()) digest.update(row.row_id + ":" + row.payload.length + ":").update(row.payload);
+    return digest.digest("hex");
+  } finally {
+    db.close();
+  }
+}
+
 // Each distinct forensic host with the ordinal of its first row, in that order (#1874): what the
 // host-duplicate check needs, from the (kind, host, ordinal) index instead of every row.
 function forensicHostsInOrder(dbPath) {
@@ -427,6 +443,7 @@ function dispatchRows(message) {
     case "forensicRowsOutsideSeverities": return forensicRowsOutsideSeverities(message.dbPath, message.keep);
     case "forensicRowsGradePending": return forensicRowsGradePending(message.dbPath);
     case "distinctHosts": return distinctHosts(message.dbPath, message.kind);
+    case "forensicRevision": return forensicRevision(message.dbPath);
     case "forensicHostsInOrder": return forensicHostsInOrder(message.dbPath);
     case "forensicFindingLinks": return forensicFindingLinks(message.dbPath);
     case "forensicLogonRows": return forensicLogonRows(message.dbPath, message.trustedVersion);

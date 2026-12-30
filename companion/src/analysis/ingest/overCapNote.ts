@@ -1,5 +1,6 @@
 import type { ImportDebugRecorder } from "../importDebug.js";
 import { collectingOverCap } from "../importOverCapScope.js";
+import { overCapClause } from "../overCapClause.js";
 
 /**
  * The import note's clause for groups the DFIR_MAX_EVENTS cap cut (#3727). Those rows reach neither
@@ -18,5 +19,5 @@ export function overCapNote(parsed: { groups: number; kept: number }, debug?: Im
   const where = collectingOverCap()
     ? "raise DFIR_MAX_EVENTS to keep them in the forensic timeline"
     : "raise DFIR_MAX_EVENTS or search the raw file";
-  return `, ${over} group(s) over the cap (${where})`;
+  return overCapClause(over, where);
 }

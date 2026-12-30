@@ -76,4 +76,6 @@ export const NEVER_SNAPSHOT_STATE_FILES = [
   // their auto passwords (a secret, never copied into a backup — see caseSecretPaths.ts).
   "collector-builds.json",
   "collector-build-secrets.json",
+  // #4385: the indicator list the analyst checked and what it found. A rollback must not rewind it.
+  "indicator-check.json",
 ] as const;

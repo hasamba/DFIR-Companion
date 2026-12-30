@@ -60,6 +60,8 @@ export const STORE_OPENING_READS: ReadonlySet<string> = new Set([
   "/host-duplicates", // scans the super-timeline for host names, like /host-scope
   "/host-duplicates/blocking", // #3531: the same host-name scan, without the whole-case load
   "/host-scope",
+  "/indicator-check", // #4385: reads the case stamp to say when the case changed
+  "/indicator-check/rows",
   "/login-graph",
   "/proxy-host-identity-matches",
   "/remediation",
