@@ -200,9 +200,9 @@ Errors identify the line and column and use stable codes:
 
 A hunt has no row limit: it can read every row the case keeps, also when the super-timeline event
 cap is `0`. The time limit is what stops a slow query: 5 seconds by default. A query with no indexed
-condition has to read every row. In a test with short file records that was about 24,000 rows per
-second, so about 100,000 rows in 5 seconds and about 1.4 million at the 60-second maximum; your disk
-and row size change this. For a larger case, narrow the query as shown below.
+condition has to read every row. In a test with 110,000 short alerts the server read about 12,500
+rows per second: about 60,000 rows in 5 seconds and about 750,000 at the 60-second maximum. Your
+disk and row size change this. For a larger case, narrow the query as shown below.
 
 The other server limits are 5,000 groups, 10,000 rows for a sort without groups, and 250 rows per
 storage page. A single response is limited to 1,000 rows. These limits make an expensive query fail
