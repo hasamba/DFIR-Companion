@@ -60,7 +60,6 @@ const copySchema = z.object({
 });
 
 type PublishBody = z.infer<typeof publishSchema>;
-type KnownValues = Awaited<ReturnType<typeof huntCaseKnownValues>>;
 
 class Refused extends Error {
   constructor(

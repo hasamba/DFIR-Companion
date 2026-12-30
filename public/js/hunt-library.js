@@ -47,14 +47,14 @@ const json = (body) => ({
   body: JSON.stringify(body),
 });
 
-const byId = (id) => document.getElementById(id);
-const openCase = () => (byId("caseId")?.value || "").trim();
-const say = (text) => (byId("hqLibraryStatus").textContent = text);
+const libEl = (id) => document.getElementById(id);
+const openCase = () => (libEl("caseId")?.value || "").trim();
+const say = (text) => (libEl("hqLibraryStatus").textContent = text);
 const fail = (error) => say(error instanceof Error ? error.message : "The action failed.");
 let entries = [];
 
 async function load() {
-  const list = byId("hqLibraryList");
+  const list = libEl("hqLibraryList");
   try {
     const reply = await request("/hunt-library");
     entries = Array.isArray(reply) ? reply : [];
@@ -80,20 +80,20 @@ function run(entry, typed) {
     if (values[name] === null) return say(`Enter a value for $${name}.`);
   }
   // "Unsaved query" first: otherwise the run is recorded on whatever saved hunt is selected.
-  byId("hqSaved").value = "";
-  byId("hqSaved").dispatchEvent(new Event("change"));
-  byId("hqDataset").value = entry.dataset;
-  byId("hqQuery").value = entry.query;
-  byId("hqParameters").value = formatParameters(values);
+  libEl("hqSaved").value = "";
+  libEl("hqSaved").dispatchEvent(new Event("change"));
+  libEl("hqDataset").value = entry.dataset;
+  libEl("hqQuery").value = entry.query;
+  libEl("hqParameters").value = formatParameters(values);
   say("");
-  byId("hqRun").click();
+  libEl("hqRun").click();
 }
 
 async function copy(entry, typed) {
   if (!openCase()) return say("Open a case first.");
   const url = `/cases/${encodeURIComponent(openCase())}/hunt-library/${encodeURIComponent(entry.id)}/copy`;
-  await request(url, json({ values: typed, author: byId("hqAuthor").value || "anonymous" }));
-  byId("sec-hunt-workbench").dispatchEvent(new Event("hq:saved-changed"));
+  await request(url, json({ values: typed, author: libEl("hqAuthor").value || "anonymous" }));
+  libEl("sec-hunt-workbench").dispatchEvent(new Event("hq:saved-changed"));
   say(`Copied “${entry.name}” into this case's saved hunts.`);
 }
 
@@ -139,10 +139,10 @@ function onListClick(event) {
 }
 
 function saveSelected() {
-  const huntId = byId("hqSaved").value;
+  const huntId = libEl("hqSaved").value;
   if (!openCase() || !huntId) return say("Select a saved hunt first.");
   const onSaved = () => {
-    byId("hqLibrary").open = true;
+    libEl("hqLibrary").open = true;
     say("Saved to the library.");
     void load();
   };
@@ -150,18 +150,18 @@ function saveSelected() {
 }
 
 function initialize() {
-  const list = byId("hqLibraryList");
+  const list = libEl("hqLibraryList");
   if (!list) return;
   list.addEventListener("click", onListClick);
-  byId("hqToLibrary").addEventListener("click", saveSelected);
-  byId("hqLibraryExport").addEventListener("click", () => window.location.assign("/hunt-library/export"));
-  byId("hqLibraryImport").addEventListener("click", () => byId("hqLibraryFile").click());
-  byId("hqLibraryFile").addEventListener("change", () => void importFile(byId("hqLibraryFile")).catch(fail));
-  byId("hqLibrary").addEventListener("toggle", () => {
-    if (byId("hqLibrary").open) void load();
+  libEl("hqToLibrary").addEventListener("click", saveSelected);
+  libEl("hqLibraryExport").addEventListener("click", () => window.location.assign("/hunt-library/export"));
+  libEl("hqLibraryImport").addEventListener("click", () => libEl("hqLibraryFile").click());
+  libEl("hqLibraryFile").addEventListener("change", () => void importFile(libEl("hqLibraryFile")).catch(fail));
+  libEl("hqLibrary").addEventListener("toggle", () => {
+    if (libEl("hqLibrary").open) void load();
   });
-  byId("caseId")?.addEventListener("change", () => {
-    byId("hqReview")?.close?.();
+  libEl("caseId")?.addEventListener("change", () => {
+    libEl("hqReview")?.close?.();
     say("");
   });
   // #3620: a read the page sends by itself takes the background lane.
