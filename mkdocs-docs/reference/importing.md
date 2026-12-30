@@ -216,6 +216,14 @@ XDR advanced-hunting export, a row whose `Timestamp` cell is present but blank (
 kept undated and counted, and a blank time on the first row no longer stops the file being
 recognised as Defender XDR.
 
+### Sign-in logs and Unusual Sign-ins
+
+Successful sign-ins of people from these imports feed the
+[Unusual Sign-ins](dashboard.md#unusual-sign-ins) panel: Entra sign-in logs, the Microsoft 365 audit
+log, Defender hunting sign-in tables, Okta System Log, Google Workspace login activity and AWS
+CloudTrail console sign-ins. Every success is kept, however old, and Undo of an import removes what
+only that import brought. For a case imported before the panel existed, import the logs again.
+
 ### Overlapping exports of the same log
 
 You often import two exports of one log that share a time window: two firewall exports that share an

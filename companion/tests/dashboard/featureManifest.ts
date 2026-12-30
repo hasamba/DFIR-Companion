@@ -1898,6 +1898,22 @@ export const FEATURES: Feature[] = [
     private: ["lgData", "lgTimer", "lgGV", "LG_STYLE"],
   },
   {
+    // Unusual Sign-ins (#4386). No initializer: its one click handler is set on each render.
+    file: "dashboard-signin-leads.js",
+    publish: ["loadSigninLeads", "scheduleSigninLeadsReload"],
+    private: [
+      "slReport",
+      "slCase",
+      "slSeq",
+      "slTimer",
+      "slAdded",
+      "slBusy",
+      "slRetry",
+      "PROVIDER",
+      "CHANGING",
+    ],
+  },
+  {
     // Notifications (#58). No initializer. Zero state escapes — it sat off the queue only because
     // the queue was filtered on sharedMachinery, which is an argument about what to publish rather
     // than a blocker. loadCaseList, the one entry, is page machinery below this block and stays.

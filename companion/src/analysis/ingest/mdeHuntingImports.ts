@@ -1,6 +1,9 @@
 // Defender advanced hunting import (#3688, #3713). Deterministic (no AI call).
 
 import { withSignInAttempt } from "./signInAttempt.js";
+import { withPersonSignIns, type PersonSignInAttempt } from "./personSignInRows.js";
+import { mdePersonSignIns } from "../personSignInRead.js";
+import { ahTableOf } from "../mdeHuntingTables.js";
 import { addsRecords } from "../cloudRecordGate.js";
 import { overCapNote } from "./overCapNote.js";
 import { stampLabelAddresses } from "../labelAddressStamp.js";
@@ -50,6 +53,7 @@ async function importMdeHuntingRows(
     onProgress?: (done: number, total: number) => void;
   },
   signIns: string, // this attempt's hold on the sign-ins it stores (#4063)
+  people: PersonSignInAttempt, // the successful person sign-ins (#4386)
 ): Promise<InvestigationState> {
   // Sign-in rows (#3688) dedupe against the case's record ledger BEFORE aggregation, so the old and
   // new names of one sign-in table — in one file or two — never put the same sign-in in twice.
@@ -65,6 +69,7 @@ async function importMdeHuntingRows(
   });
   recordCloudRecordDebug(plan, opts.debug);
   const dedupNote = cloudRecordNote(plan);
+  await people.add(records, (row) => (ahTableOf(row) === "signin" ? mdePersonSignIns(row) : []));
   const parsedRaw = parseMdeHunting(text, {
     ...opts.mdehunting,
     debug: opts.debug,
@@ -155,4 +160,11 @@ async function importMdeHuntingRows(
   return state;
 }
 
-export const importMdeHunting = withSignInAttempt(importMdeHuntingRows);
+export const importMdeHunting = withPersonSignIns<
+  Parameters<typeof importMdeHuntingRows>[3],
+  InvestigationState
+>((ctx, caseId, text, opts, people) =>
+  withSignInAttempt<typeof opts, InvestigationState>((c, id, t, o, batch) =>
+    importMdeHuntingRows(c, id, t, o, batch, people),
+  )(ctx, caseId, text, opts),
+);

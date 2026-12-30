@@ -380,6 +380,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-wizard-steps.js": "application/javascript; charset=utf-8",
   "/js/dashboard-asset-graph.js": "application/javascript; charset=utf-8",
   "/js/dashboard-login-graph.js": "application/javascript; charset=utf-8",
+  "/js/dashboard-signin-leads.js": "application/javascript; charset=utf-8",
   "/js/dashboard-notifications.js": "application/javascript; charset=utf-8",
   "/js/dashboard-audit-export.js": "application/javascript; charset=utf-8",
   "/js/dashboard-starred.js": "application/javascript; charset=utf-8",

@@ -86,6 +86,7 @@ function readWorkspace(input: string, opts: GoogleWorkspaceImportOptions): ReadW
     else if (!isWorkspaceActivity(raw)) opts.debug?.skipped("unrecognized_record");
     else activities.push({ rec: raw, recordIndex });
   });
+  opts.onRecords?.(activities.map((a) => a.rec));
   return { records, coverage, activities };
 }
 

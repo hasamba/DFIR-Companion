@@ -9,6 +9,8 @@
 // the mailbox-audit date order) are learned by a preliminary pass over the whole file first.
 
 import type { MappedEvent, SiemEvent, SiemIoc } from "../siemImport.js";
+import { awsPersonSignIns, m365PersonSignIns } from "../personSignInRead.js";
+import type { PersonSignInReader } from "./personSignInRows.js";
 import { getCI, getPath, isObject, str } from "../siemFieldPick.js";
 import type { CloudCoverageDraft } from "../cloudCoverage.js";
 import type { WeaknessFile } from "../awsAccountWeakness.js";
@@ -169,6 +171,8 @@ export interface StreamProvider {
   identities(records: Row[]): CloudRecordIdentity[];
   map(records: Row[], ctx: BatchContext, pre: Preliminary): BatchMapping;
   facts(rec: Row): RowFacts;
+  /** The successful person sign-ins one prepared record states (#4386); absent for other sources. */
+  personSignIns?: PersonSignInReader;
   /** The whole-export summary rows over the summary window (fresh records, duplicates blanked). */
   summaries(window: Row[], pre: Preliminary): SiemEvent[];
   /**
@@ -249,6 +253,7 @@ const m365: StreamProvider = {
   }),
   prepare: (raw, pre) => raw.map((r) => normalizeRecord(adaptM365ExportRow(r, pre.dateOrder?.order ?? null))),
   identities: (records) => m365RecordIdentities(records),
+  personSignIns: m365PersonSignIns,
   map(records, ctx, pre) {
     const r = parseM365Audit("", {
       prepared: { normalized: records, undated: { rows: 0, mixedOrders: false } },
@@ -307,6 +312,7 @@ const aws: StreamProvider = {
   kind: "aws",
   source: "AWS CloudTrail",
   csvAdapt: cloudTrailConsoleRow,
+  personSignIns: awsPersonSignIns,
   prepare: (raw) => raw,
   identities: (records) => records.map((rec) => cloudRecordIdentity("cloudtrail", rec)),
   map(records, ctx) {

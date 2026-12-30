@@ -104,7 +104,7 @@ function colorFor(sev: Severity, legit: boolean): GeoColor {
 }
 
 // Extract a country signal from a GeoIP-ish enrichment (handles old data without structured country).
-function enrichmentCountry(i: IOC): string | undefined {
+export function enrichmentCountry(i: IOC): string | undefined {
   const geo = (i.enrichments ?? []).filter((e) => /geoip/i.test(e.source) || /geoip/i.test(e.provider ?? ""));
   for (const e of geo) if (e.country && e.country.trim()) return e.country.trim(); // structured field (code or name)
   for (const e of geo) {

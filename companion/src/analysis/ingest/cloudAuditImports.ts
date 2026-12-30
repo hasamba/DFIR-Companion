@@ -32,11 +32,13 @@ import {
   withPrecursorRows,
 } from "./cloudPrecursorPromote.js";
 import { undatedTimeNote } from "../undatedTime.js";
+import { awsPersonSignIns } from "../personSignInRead.js";
+import { withPersonSignIns, type PersonSignInAttempt } from "./personSignInRows.js";
 
 // Import AWS CloudTrail logs. Deterministic (no AI call): each API-call record is mapped,
 // severity derived from the action (IAM persistence, logging/detection tampering, S3
 // exposure, secrets access) + denied/root/console-failure bumps; the caller IP → IOC.
-export async function importAws(
+async function importAwsRows(
   ctx: ImportContext,
   caseId: string,
   text: string,
@@ -50,6 +52,7 @@ export async function importAws(
     onProgress?: (done: number, total: number) => void;
     signal?: AbortSignal; // #2425: the import job's Cancel — checked right before the merge
   },
+  people: PersonSignInAttempt, // the successful console sign-ins (#4386)
 ): Promise<ImportWithCoverage> {
   // One Sigma snapshot for this whole import, taken before parsing (#2204).
   const sigma = ctx.opts.sigmaGrader?.snapshot();
@@ -59,6 +62,7 @@ export async function importAws(
   );
   recordCloudRecordDebug(plan, opts.debug);
   const dedupNote = cloudRecordNote(plan);
+  await people.add(records, awsPersonSignIns);
   const parsedRaw = parseCloudTrail(text, {
     ...opts.aws,
     debug: opts.debug,
@@ -138,6 +142,8 @@ export async function importAws(
   await settleCloudRecords(ctx, caseId, plan, opts, parsed.events, opts.debug);
   return { state, coverage: parsed.coverage, weaknesses: parsed.weaknesses };
 }
+
+export const importAws = withPersonSignIns(importAwsRows);
 
 // Import GCP Cloud Audit Logs + Azure Activity Log. Deterministic (no AI call): each record
 // is routed (GCP / Azure) and mapped, severity derived from the action (+ denied bump); the

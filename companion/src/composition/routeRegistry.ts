@@ -57,6 +57,7 @@ import { registerFalsePositivePreviewRoutes } from "../routes/falsePositivePrevi
 import { registerCaseMainSourceRoutes } from "../routes/caseMainSource.js";
 import { registerIocAttributionRoutes } from "../routes/iocAttribution.js";
 import { registerCloudWeaknessRoutes } from "../routes/cloudWeaknesses.js";
+import { registerSignInLeadRoutes } from "../routes/signInLeads.js";
 import { registerEntityAnnotationRoutes } from "../routes/entityAnnotations.js";
 import { registerFindingOutcomeRoutes } from "../routes/findingOutcome.js";
 import { registerFindingSeverityRestoreRoutes } from "../routes/findingSeverityRestore.js";
@@ -232,6 +233,7 @@ export function registerAllRoutes(app: Express, ctx: RouteContext): OutboundTran
   registerFindingOutcomeRoutes(app, ctx);
   registerIocAttributionRoutes(app, ctx); // #2543 analyst IOC labels
   registerCloudWeaknessRoutes(app, ctx); // #2560 AWS account weaknesses
+  registerSignInLeadRoutes(app, ctx); // #4386 unusual sign-ins for people
   registerFindingSeverityRestoreRoutes(app, ctx); // #1973
   registerRemediationRoutes(app, ctx);
   registerCampaignScopeRoutes(app, ctx);

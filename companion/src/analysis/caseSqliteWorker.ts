@@ -21,6 +21,7 @@ import { TAGS_WORKER_SOURCE } from "./caseSqliteWorkerTags.js";
 import { SEARCH_WORKER_SOURCE } from "./caseSqliteWorkerSearch.js";
 import { CLOUD_WORKER_SOURCE } from "./caseSqliteWorkerCloud.js";
 import { SIGN_IN_WORKER_SOURCE } from "./caseSqliteWorkerSignIns.js";
+import { PERSON_SIGN_IN_WORKER_SOURCE } from "./caseSqliteWorkerPersonSignIns.js";
 import { RUN_GUARD_WORKER_SOURCE } from "./caseSqliteWorkerRunGuard.js";
 import { GRADE_WORKER_SOURCE } from "./caseSqliteWorkerGrade.js";
 import { MIGRATE_WORKER_SOURCE } from "./caseSqliteWorkerMigrate.js";
@@ -582,6 +583,7 @@ function rollbackImportBatch(dbPath, kinds, afterRowId, importBatchId) {
   SEARCH_WORKER_SOURCE +
   CLOUD_WORKER_SOURCE +
   SIGN_IN_WORKER_SOURCE +
+  PERSON_SIGN_IN_WORKER_SOURCE +
   RUN_GUARD_WORKER_SOURCE +
   GRADE_WORKER_SOURCE +
   MIGRATE_WORKER_SOURCE +

@@ -46,6 +46,8 @@ export interface OktaImportOptions {
   maxIocs?: number;
   /** This attempt's import debug recorder (#1736): decisions and counts only, never row content. */
   debug?: ImportDebugRecorder;
+  /** Every Okta record read, duplicates included (the person sign-in record, #4386). */
+  onRecords?: (records: readonly Row[]) => void;
 }
 
 export interface OktaParseResult {
@@ -276,7 +278,10 @@ const EMPTY: OktaParseResult = {
 };
 
 /** The upload's Okta records (anything else is skipped, with its reason on the debug record). */
-function readOkta(input: string, debug?: ImportDebugRecorder): { total: number; records: OktaRecord[] } {
+function readOkta(
+  input: string,
+  { debug, onRecords }: OktaImportOptions,
+): { total: number; records: OktaRecord[] } {
   const trimmed = input.trim();
   if (!trimmed) return { total: 0, records: [] };
   const all = extractRecords(trimmed).records;
@@ -286,6 +291,7 @@ function readOkta(input: string, debug?: ImportDebugRecorder): { total: number; 
     else if (!isOktaEvent(raw)) debug?.skipped("unrecognized_record");
     else records.push({ rec: raw, index });
   }
+  onRecords?.(records.map((r) => r.rec));
   return { total: all.length, records };
 }
 
@@ -317,7 +323,7 @@ function finishOkta(
 }
 
 export function parseOktaSystemLog(input: string, opts: OktaImportOptions = {}): OktaParseResult {
-  const { total, records } = readOkta(input, opts.debug);
+  const { total, records } = readOkta(input, opts);
   if (total === 0) return EMPTY;
   const iocSink = new Map<string, SiemIoc>();
   const mapped = records.map((record) => mapEvent(record, iocSink, opts.debug));
@@ -334,7 +340,7 @@ export async function parseOktaSystemLogGated(
   opts: OktaImportOptions & { recordLedger?: LineRecordLedger } = {},
 ): Promise<OktaParseResult> {
   if (!opts.recordLedger) return parseOktaSystemLog(input, opts);
-  const { total, records } = readOkta(input, opts.debug);
+  const { total, records } = readOkta(input, opts);
   if (total === 0) return EMPTY;
   const iocSink = new Map<string, SiemIoc>();
   const identify = createProviderIdentifier("okta");

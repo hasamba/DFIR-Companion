@@ -55,6 +55,8 @@ export interface GoogleWorkspaceImportOptions {
   debug?: ImportDebugRecorder;
   /** The Sigma snapshot this import is graded with (#2522): admin, login, Drive and calendar events. */
   sigma?: SigmaGradingSnapshot;
+  /** Every activity record read, duplicates included (the person sign-in record, #4386). */
+  onRecords?: (records: readonly Record<string, unknown>[]) => void;
 }
 
 export interface GoogleWorkspaceParseResult {

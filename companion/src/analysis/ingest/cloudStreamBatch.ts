@@ -22,6 +22,7 @@ import type { PreGrader } from "../cloudStreamPreGrade.js";
 import type { SigmaGradingSnapshot } from "../sigmaImportGrade.js";
 import type { ImportDebugRecorder } from "../importDebug.js";
 import type { ImportContext } from "./importContext.js";
+import type { PersonSignInAttempt } from "./personSignInRows.js";
 import type { Preliminary, StreamProvider } from "./cloudStreamProviders.js";
 import { STREAM_IOCS_MAX } from "../cloudStreamLimits.js";
 import { mergePrincipalNames, type PrincipalNameRecord } from "../principalNames.js";
@@ -122,6 +123,8 @@ export interface BatchDeps {
   ledgerBatch: string;
   /** This attempt's hold on the sign-ins it stores (#4063); never a ledger batch's id. */
   signInBatch: string;
+  /** This attempt's person sign-in record (#4386), with its own hold. */
+  people: PersonSignInAttempt;
   opts: {
     label: string;
     idPrefix: string;
@@ -257,6 +260,8 @@ export async function processBatch(
   }
   const gate = verdicts ? { identities, verdicts: verdicts.verdicts } : undefined;
   noteWindow(records, verdicts?.verdicts, acc);
+  // Duplicates too: a re-import fills the person sign-in record of an older case (#4386).
+  if (provider.personSignIns) await deps.people.add(records, provider.personSignIns);
   const mapping = provider.map(records, { gate, base, sigma: deps.sigma, debug: deps.opts.debug }, deps.pre);
   noteMapping(mapping, acc);
   const graded = deps.grader.grade(mapping.mapped);

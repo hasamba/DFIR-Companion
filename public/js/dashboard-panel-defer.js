@@ -54,6 +54,7 @@
     hostScope: ["sec-host-scope", "loadHostScope"],
     collectionGenerationDiff: ["sec-collection-generation-diff", "loadCollectionGenerationDiff"],
     loginGraph: ["sec-login-graph", "loadLoginGraph"],
+    signinLeads: ["sec-signin-leads", "loadSigninLeads"],
     evidenceGraph: ["sec-evidence", "loadEvidenceGraph"],
     phases: ["sec-phases", "loadPhases"],
     timelineGaps: ["sec-gaps", "loadTimelineGaps"],

@@ -1,3 +1,7 @@
+import { AuthObservationStore } from "../../src/analysis/authObservationStore.js";
+import { releaseInterruptedSignIns } from "../../src/analysis/ingest/signInAttempt.js";
+import { INVESTIGATION_DB_FILENAME } from "../../src/analysis/stateStore.js";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -113,6 +117,7 @@ async function harness(
     importMetaStore: new ImportMetaStore(store),
     analysisRunStore: new AnalysisRunStore(store, { appVersion: "test" }),
     importUndoStore: new ImportUndoStore(store),
+    authObservationStore: new AuthObservationStore(store),
   } as unknown as AppOptions;
   const demote = createImportDemote({ options, runStateExclusive });
   const tagger = importTagger({ options, store, runStateExclusive, logLine: () => {} });
@@ -601,5 +606,49 @@ describe("drop-folder batch ≡ one at a time (#2540)", () => {
     expect(forensic.every((e) => afterIds.has(e.id))).toBe(true);
     await expect(marker.read("c1")).resolves.toBeNull();
     await h.batch.recoverDropBatch("c1"); // nothing pending: a no-op
+  });
+});
+
+/** An older case: its logs are imported, the person sign-in record (#4386) does not exist yet. */
+function forgetPeople(h: Harness): void {
+  const db = new DatabaseSync(join(h.store.stateDir("c1"), INVESTIGATION_DB_FILENAME));
+  db.exec("DELETE FROM entities WHERE kind IN ('personSignIn', 'personSignInHold')");
+  db.close();
+}
+
+/** What a restart does, then the record as the panel reads it. */
+async function peopleAfterRestart(h: Harness): Promise<number> {
+  const authObservationStore = new AuthObservationStore(h.store);
+  await releaseInterruptedSignIns({ opts: { authObservationStore, stateStore: h.stateStore } }, "c1");
+  return (await authObservationStore.personSignInPage("c1")).signIns.length;
+}
+
+describe("drop-folder CloudTrail batch and the person sign-in record (#4386)", () => {
+  const login = (n: number) => ({
+    eventID: `login-${n}`,
+    eventTime: `2026-12-0${n}T09:00:00Z`,
+    eventSource: "signin.amazonaws.com",
+    eventName: "ConsoleLogin",
+    sourceIPAddress: "192.0.2.11",
+    userIdentity: { type: "IAMUser", arn: "arn:aws:iam::111122223333:user/alice" },
+    responseElements: { ConsoleLogin: "Success" },
+  });
+
+  it("a batch of files the case already holds still fills the record, and a restart keeps it", async () => {
+    const h = await harness();
+    const files: BatchFile[] = [];
+    for (const n of [1, 2]) {
+      const fullPath = join(h.root, "inbox", `login_${n}.json.gz`);
+      await writeFile(fullPath, gzipSync(JSON.stringify({ Records: [login(n)] })));
+      files.push({ relpath: `login_${n}.json.gz`, fullPath });
+    }
+    const run = () =>
+      h.batch.ingestDiskBatch("c1", { kind: "aws", assetHost: "", files, bytes: 1 }, () => {});
+    await run();
+    expect(await peopleAfterRestart(h)).toBe(2);
+    forgetPeople(h);
+    const again = await run();
+    expect(again.results.every((r) => r.ok)).toBe(true);
+    expect(await peopleAfterRestart(h)).toBe(2);
   });
 });

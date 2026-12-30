@@ -755,6 +755,66 @@ Edges turn orange for **medium risk** when a backing logon looks risky — exter
 
 ---
 
+## Unusual Sign-ins
+
+A list of **leads** about people who signed in from somewhere new. It is worked out from the imported
+sign-in logs when you open the panel. It gives no severity, adds no timeline event and no finding, the
+AI does not read it, and no address is sent to a lookup service.
+
+**What is listed**
+
+- **A new country or network** for a person: a successful sign-in from a country or network that the
+  person did not use earlier in the case. Nothing is called new until the person has at least 5 earlier
+  successful sign-ins of that kind (with a country, or from a public address), the first of them at
+  least 24 hours before. A network is a public IPv4 /24 or IPv6 /64. It is not new when its AS number
+  was seen before. Without an AS number a new address block is listed, and the lead says so.
+- **Travel**: two successful interactive sign-ins more than 500 km apart that need more than 900 km/h.
+  A sign-in without coordinates between them does not break the pair.
+  Sign-ins from the same address or network are never paired. Repeats between the same two places are
+  one lead with a count.
+
+Each lead shows both sign-ins: time, address, place and whether it came from the log or a GeoIP result,
+network, named location, application and source. A background (non-interactive) sign-in counts for a
+new country or network, but never for travel. A failed sign-in is not counted at all.
+
+**Copies of one sign-in.** When two imports state the same sign-in differently, the row shows both
+together, from the imports that are not undone.
+
+**What was checked.** The panel counts the people each check could run for, and the sign-ins with no
+country or coordinates. It says "No unusual sign-ins" only when nothing was left unchecked. While an
+import or Undo is writing, it says the case is changing and tries again.
+
+**Trusted named locations.** A sign-in from a trusted named location in force at that time gives no
+country or network lead. A travel lead is hidden only when both sign-ins are trusted. The panel counts
+what it hid. Country-type named locations from Entra are not read.
+
+**What each source can show**
+
+| Source | Country | AS number | Travel |
+|---|---|---|---|
+| Entra sign-in logs (Graph, portal JSON, Azure diagnostic) | yes, when the record has it | when the record has it | when the record has coordinates |
+| Defender hunting sign-in tables | yes | no | when the row has coordinates |
+| Okta `user.session.start` | yes | yes | yes |
+| Google Workspace `login_success` | yes | yes | no |
+| Microsoft 365 audit log `UserLoggedIn` | no | no | no |
+| AWS CloudTrail `ConsoleLogin` | no | no | no |
+
+Where the log states no place, a GeoIP result you already ran on that address is used. Without one, the
+Microsoft 365 audit log and AWS show new address blocks only. Generic SIEM or Elastic exports,
+Velociraptor and endpoint logons and ECAR records are not read.
+
+**Add to timeline** adds one manual event with severity Low, with the person as the asset, so it can
+reach the AI and the report. A lead already in the timeline is not added twice; delete that event to
+take it back, and the button adds it again.
+
+Cases imported before this panel existed have no record: import the sign-in logs again. That adds no
+duplicate events. At most 500 leads are shown, newest first, and at most 2,000,000 sign-ins are read.
+
+**False alarms** are normal: VPNs, mobile networks, cloud proxies and wrong address locations. These
+are leads, not findings.
+
+---
+
 ## Evidence Chain
 
 A causal graph showing:
