@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Label for AI attack tools by their User-Agent** — web and cloud rows whose User-Agent names a known tool, such as HexStrike, RedAmon or ARTEX, get the label `aof-user-agent`; no grade changes
 - **Keep every super-timeline row** — set the super-timeline event cap to 0 to remove the limit; the default stays 100,000 (part of #4384)
 - **Rows over the import limit are kept** — with the super-timeline event cap at 0 they go to the super-timeline; the AI does not read them (part of #4384)
 - **Hunt library** — save a hunt once and run it in every case; client names are marked and replaced by variables before they leave the case (closes #4388)
@@ -34,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Six cloud actions graded Medium instead of Low** — Azure storage SAS tokens, web app credentials and SQL firewall rules; AWS S3 public access block removed, role attached to a running server, and DynamoDB table export
 - **Calmer dashboard** — normal-case headings, fewer emoji, stripes and blue buttons, long explanations moved into "?" tooltips, panel titles that show only the name and "?" with filters and buttons on the line below, real plurals instead of "(s)", and long session and phase lists start with 10 rows
 - **Faster dashboard** — repeat visits reuse the browser's copy of every unchanged file, redrawing a large case takes less time, and opening a case redraws the page far less often and no longer asks for the case summary twice
 

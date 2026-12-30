@@ -590,13 +590,8 @@ describe("decodeIamChange — the key carries every identity", () => {
 });
 
 describe("decodeIamChange — table invariants", () => {
-  const IAM_API = new Set(
-    Object.keys(AWS_ACTIONS).filter((k) =>
-      /^(create|delete|update|attach|detach|put|add|remove|set|deactivate|enable|resync|tag|untag|change|get|list)(user|role|group|policy|accesskey|loginprofile|mfa|virtualmfa|assumerole|default|instanceprofile|permissionsboundary|servicespecific|saml|openid|account|virtual|useraccess|accountpassword)/i.test(
-        k,
-      ),
-    ),
-  );
+  // By the service each entry states, not by its name: S3 has a DeleteAccountPublicAccessBlock too.
+  const IAM_API = new Set(Object.keys(AWS_ACTIONS).filter((k) => AWS_ACTIONS[k].sources.includes("iam")));
   it("every IAM entry of AWS_ACTIONS has a posture (a new table entry without one fails here)", () => {
     expect(IAM_API.size).toBeGreaterThan(10);
     for (const name of IAM_API) {

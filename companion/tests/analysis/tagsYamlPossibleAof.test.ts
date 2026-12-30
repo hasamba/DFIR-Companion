@@ -136,6 +136,7 @@ describe("the possible-aof label", () => {
       "database_server_shell_child",
       "possible_aof_aws_sweep",
       "possible_aof_command_burst",
+      "possible_aof_user_agent",
     ]);
   });
 });
