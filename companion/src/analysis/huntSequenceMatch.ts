@@ -41,6 +41,8 @@ export interface SequenceMatchOptions {
   /** How many chains to keep (all are counted). */
   limit: number;
   checkRuntime: () => void;
+  /** Stops the run: more open chains for one key than are kept, so a result could miss one. */
+  tooManyOpen: () => never;
 }
 
 export const ORDER_UNKNOWN = "order unknown";
@@ -48,7 +50,8 @@ const RANGE_ROW = "row covers a time range; gap not exact";
 const YEAR_GUESSED = "year guessed";
 const BLOCKED_RANGE = "a grouped excluded row covers this gap";
 
-const MAX_PARTIALS = 24;
+/** Open chains kept per key and step. Ordinary rows need a handful; only nested grouped rows need more. */
+export const MAX_OPEN_CHAINS = 200;
 const CHECK_EVERY = 5_000;
 
 interface Node {
@@ -168,14 +171,15 @@ function redundant(candidate: Partial, kept: readonly Partial[], left: number): 
 }
 
 /** Best partials first, without the ones a later row can never need. */
-function prune(partials: readonly Partial[], steps: number): Partial[] {
+function prune(partials: readonly Partial[], options: SequenceMatchOptions): Partial[] {
   const sorted = [...partials].sort(
     (a, b) => b.first - a.first || b.node.row.endMs - a.node.row.endMs || b.node.at - a.node.at,
   );
   const kept: Partial[] = [];
   for (const candidate of sorted) {
-    if (!redundant(candidate, kept, steps - candidate.ids.length)) kept.push(candidate);
-    if (kept.length >= MAX_PARTIALS) break;
+    if (redundant(candidate, kept, options.steps - candidate.ids.length)) continue;
+    if (kept.length >= MAX_OPEN_CHAINS) options.tooManyOpen();
+    kept.push(candidate);
   }
   return kept;
 }
@@ -218,7 +222,7 @@ function advance(
       if (step === 0) {
         const node: Node = { row, at, marks: [], prev: null };
         const live = state.partials[0].filter((p) => p.first >= at - options.withinMs);
-        state.partials[0] = prune([...live, { first: row.endMs, ids: [row.id], node }], options.steps);
+        state.partials[0] = prune([...live, { first: row.endMs, ids: [row.id], node }], options);
         continue;
       }
       if (last && state.emitted.has(row.id)) continue;
@@ -232,11 +236,21 @@ function advance(
         state.emitted.add(row.id);
         completed.push(toChain(key, found[0]));
       } else {
-        state.partials[step] = prune([...state.partials[step], ...found], options.steps);
+        const open = state.partials[step].filter((p) => p.first >= at - options.withinMs);
+        state.partials[step] = prune([...open, ...found], options);
       }
     }
   }
   return completed;
+}
+
+/**
+ * Adds a range that starts now. A chain gap can own at most two of these rows, so a range is of no use
+ * once three others that started no later also end no earlier.
+ */
+function addRange(ranges: readonly SequenceRow[], row: SequenceRow, at: number): SequenceRow[] {
+  const live = ranges.filter((range) => range.endMs >= at);
+  return live.filter((range) => range.endMs >= row.endMs).length >= 3 ? live : [...live, row];
 }
 
 /** Note this instant's excluded-filter rows, so a chain can see one that sits on its edge. */
@@ -249,8 +263,7 @@ function openBlockers(states: Map<string, KeyState>, group: readonly Arrival[], 
       state.blockers.forEach((blockers, gap) => {
         if (!(row.gapBits & (1 << gap))) return;
         blockers.now.push({ id: row.id, at });
-        if (start && row.endMs > at)
-          blockers.ranges = [...blockers.ranges.filter((r) => r.endMs >= at), row].slice(-8);
+        if (start && row.endMs > at) blockers.ranges = addRange(blockers.ranges, row, at);
         touched.push(blockers);
       });
     }

@@ -8,6 +8,7 @@ export interface HuntChainView {
     recordedTime?: string;
     gapMs?: number;
     count?: number;
+    startTime?: string;
     endTime?: string;
   }>;
 }

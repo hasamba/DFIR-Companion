@@ -32,6 +32,7 @@ import type {
 } from "./huntQueryTypes.js";
 import type { ForensicEvent } from "./stateTypes.js";
 import { huntExpressions } from "./huntQueryParser.js";
+import { MAX_OPEN_CHAINS } from "./huntSequenceMatch.js";
 import { runHuntSequence, type HuntChain, type HuntSequenceClock } from "./huntSequenceRun.js";
 export { HuntQueryCancelledError, HuntQueryExecutionError, HuntQueryLimitError };
 export type { HuntExecutionLimits };
@@ -446,6 +447,13 @@ async function executeSequence(
         "matching rows",
         state.limits.maxSequenceCandidates,
         `Narrow step ${step}, which matched the most rows`,
+      );
+    },
+    tooManyOpen: () => {
+      throw new HuntQueryLimitError(
+        "open chains",
+        MAX_OPEN_CHAINS,
+        "Too many grouped rows overlap for one value. Use a shorter time limit or narrower steps",
       );
     },
     maxCandidates: state.limits.maxSequenceCandidates,

@@ -177,14 +177,16 @@ no value, or with no usable time, are left out, and the status line says how man
 | year guessed | The source wrote no year |
 
 A grouped row still counts when the next step happens inside its time range: failed sign-ins grouped
-from 08:00 to 12:00, then a success at 10:00, is a chain.
+from 08:00 to 12:00, then a success at 10:00, is a chain. The time on each line is the time the chain
+used; a grouped row also shows the first and last times it covers.
 
 **Clock corrections.** When timeline alignment is on for the case, rows are ordered by the corrected
 host clocks, and a moved row shows both times. When it is off, recorded times are used and the status
 line says so. A `timestamp` condition inside a step still tests the recorded time.
 
 **A stopped hunt is not "no match".** When the time limit, the matching-row limit (200,000 rows that
-match any step or `without` filter) or **Cancel** stops the run, the results box is cleared and says
+match any step or `without` filter), the open-chain limit (200 overlapping chains for one value) or
+**Cancel** stops the run, the results box is cleared and says
 **Hunt incomplete**. No partial chains are shown, because a partial read cannot prove them. Narrow
 the steps and run again. A finished run with nothing to show says **No chain found**.
 

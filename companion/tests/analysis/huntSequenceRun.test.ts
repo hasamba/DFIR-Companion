@@ -130,6 +130,22 @@ describe("ordered hunt run (#4387)", () => {
     expect(shifted[0].timestamp).toBe(result.chains?.[0].steps[1].time);
   });
 
+  it("gives the matched time of a grouped later row, with the times the row covers", async () => {
+    const events = [
+      event("a", "10:10"),
+      event("b", "10:00", { endTimestamp: "2026-07-31T10:20:00.000Z", count: 7 }),
+    ];
+    const result = await run(events, TWO);
+    expect(result.chains?.[0].steps[1]).toEqual({
+      eventId: "b",
+      time: "2026-07-31T10:20:00.000Z",
+      gapMs: 600_000,
+      count: 7,
+      startTime: "2026-07-31T10:00:00.000Z",
+      endTime: "2026-07-31T10:20:00.000Z",
+    });
+  });
+
   async function stopped(extra: Partial<HuntExecutionOptions>, query = TWO): Promise<Error> {
     const events = [event("a", "10:00"), event("b", "10:05")];
     return run(events, query, extra).then(

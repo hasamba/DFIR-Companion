@@ -25,7 +25,13 @@ const RESULT = {
       spanMs: 1_200_000,
       flags: ["order unknown"],
       steps: [
-        { eventId: 'e"1', time: "2026-07-31T10:00:00.000Z", count: 3, endTime: "2026-07-31T10:01:00.000Z" },
+        {
+          eventId: 'e"1',
+          time: "2026-07-31T10:00:00.000Z",
+          count: 3,
+          startTime: "2026-07-31T09:59:00.000Z",
+          endTime: "2026-07-31T10:01:00.000Z",
+        },
         {
           eventId: "e2",
           time: "2026-07-31T10:05:00.000Z",
@@ -58,7 +64,7 @@ describe("ordered hunt cards (#4387)", () => {
     expect(html).toContain('data-hq-select="e2" checked');
     expect(html).toContain("+4m 10s");
     expect(html).toContain("order unknown");
-    expect(html).toContain("3 occurrences, until 2026-07-31T10:01:00.000Z");
+    expect(html).toContain("3 occurrences, 2026-07-31T09:59:00.000Z to 2026-07-31T10:01:00.000Z");
     expect(html).toContain("recorded 2026-07-31T09:55:00.000Z");
     expect(html).toContain('data-hq-promote-chain="0"');
     expect(renderChains({ ...RESULT, dataset: "forensic" })).not.toContain("data-hq-promote-chain");
@@ -69,6 +75,7 @@ describe("ordered hunt cards (#4387)", () => {
     const exported = chainExport(null, RESULT, "case-a");
     expect(exported.fileName).toBe("case-a-hunt-chains-first1.csv");
     expect(exported.csv.split("\r\n")[1]).toContain("\"'=cmd|'/C calc'!A0\"");
+    expect(exported.csv).toContain("2026-07-31T09:59:00.000Z,2026-07-31T10:01:00.000Z");
     expect(exported.csv.split("\r\n")).toHaveLength(4);
   });
 

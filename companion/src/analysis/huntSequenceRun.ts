@@ -18,11 +18,14 @@ export interface HuntSequenceClock extends AlignmentState {
 
 export interface HuntChainStep {
   eventId: string;
+  /** The instant the chain used: for a grouped later row this can be its end. */
   time: string;
   /** The time the row recorded, when a clock correction moved it. */
   recordedTime?: string;
   gapMs?: number;
   count?: number;
+  /** What a grouped row covers. */
+  startTime?: string;
   endTime?: string;
 }
 
@@ -42,6 +45,7 @@ export interface HuntSequenceDeps {
   checkRuntime(): void;
   rowsRead(): number;
   tooMany(step: number): never;
+  tooManyOpen(): never;
   maxCandidates: number;
   chainLimit: number;
   clock?: HuntSequenceClock;
@@ -206,15 +210,16 @@ function chainStep(
   if (!event) throw new Error(`hunt row ${step.id} disappeared during the run; run the hunt again`);
   const shift = (time: string): string => (offset ? new Date(Date.parse(time) - offset).toISOString() : time);
   const count = event.count ?? 1;
+  const recorded = new Date(step.atMs + offset).toISOString();
   const grouped = count > 1 || (event.endTimestamp !== undefined && event.endTimestamp !== event.timestamp);
   return {
     eventId: step.id,
-    time: shift(event.timestamp),
-    ...(offset ? { recordedTime: event.timestamp } : {}),
+    time: new Date(step.atMs).toISOString(),
+    ...(offset ? { recordedTime: recorded } : {}),
     ...(step.gapMs === undefined ? {} : { gapMs: step.gapMs }),
     ...(grouped && count > 1 ? { count } : {}),
     ...(grouped && Number.isFinite(Date.parse(event.endTimestamp ?? ""))
-      ? { endTime: shift(event.endTimestamp!) }
+      ? { startTime: shift(event.timestamp), endTime: shift(event.endTimestamp!) }
       : {}),
   };
 }
@@ -256,6 +261,7 @@ export async function runHuntSequence(
     withinMs: sequence.withinMs,
     limit: deps.chainLimit,
     checkRuntime: () => deps.checkRuntime(),
+    tooManyOpen: () => deps.tooManyOpen(),
   });
   const events = await hydrateRows(matched.chains, deps);
   const chains = matched.chains.map((chain) => ({

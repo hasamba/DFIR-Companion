@@ -45,7 +45,7 @@ function stepRow(step, event, selected) {
   const gap = step.gapMs === undefined ? "start" : `+${formatGap(step.gapMs)}`;
   const recorded = step.recordedTime ? ` (recorded ${step.recordedTime})` : "";
   const grouped = step.endTime
-    ? ` (${step.count ? `${step.count} occurrences, ` : ""}until ${step.endTime})`
+    ? ` (${step.count ? `${step.count} occurrences, ` : ""}${step.startTime} to ${step.endTime})`
     : "";
   return `<div class="hq-timeline-row"><input type="checkbox" data-hq-select="${escapeHtml(step.eventId)}"${checked}><span>${escapeHtml(step.time + recorded + grouped)}</span><span class="sev-${escapeHtml(event.severity)}">${escapeHtml(event.severity)}</span><span><em>${escapeHtml(gap)}</em> <strong>${escapeHtml(event.asset || "")}</strong> ${escapeHtml(event.description)}</span></div>`;
 }
@@ -80,6 +80,8 @@ const CSV_COLUMNS = [
   "recorded_time",
   "gap",
   "count",
+  "row_start",
+  "row_end",
   "severity",
   "host.name",
   "id",
@@ -100,6 +102,8 @@ export function chainRows(result) {
         recorded_time: step.recordedTime || "",
         gap: step.gapMs === undefined ? "" : formatGap(step.gapMs),
         count: step.count ?? "",
+        row_start: step.startTime || "",
+        row_end: step.endTime || "",
         severity: event.severity,
         "host.name": event.asset || "",
         id: step.eventId,

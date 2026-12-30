@@ -19,8 +19,12 @@ function row(id: string, at: number, steps: number[], extra: Partial<SequenceRow
 const blocker = (id: string, at: number, gap = 0): SequenceRow => row(id, at, [], { gapBits: 1 << gap });
 
 function match(rows: readonly SequenceRow[], steps: number, within = 60, limit = 100) {
-  return matchSequence(rows, { steps, withinMs: within * MIN, limit, checkRuntime: () => {} });
+  return matchSequence(rows, { steps, withinMs: within * MIN, limit, checkRuntime: () => {}, tooManyOpen });
 }
+
+const tooManyOpen = (): never => {
+  throw new Error("too many open chains");
+};
 
 const ids = (result: ReturnType<typeof match>): string[] =>
   result.chains.map((chain) => chain.steps.map((step) => step.id).join(">"));
@@ -117,6 +121,35 @@ describe("ordered hunt matching (#4387)", () => {
     expect(match(rows, 2).total).toBe(0);
     const many = match([row("a", 0, [0]), row("b", 1, [1]), row("c", 2, [1])], 2, 60, 1);
     expect([many.total, many.chains.length]).toEqual([2, 1]);
+  });
+
+  // Pair i starts later and ends its grouped second row earlier than pair i - 1, so none can stand in
+  // for another; the first blocker stops a later first row from using an older pair's second row.
+  const nestedPairs = (pairs: number): SequenceRow[] => [
+    ...Array.from({ length: pairs }, (_, i) => [
+      row(`a${i}`, 2 * i, [0]),
+      row(`b${i}`, 2 * i + 1, [1], { endMs: (10 * pairs - i) * MIN }),
+    ]).flat(),
+    blocker("w", 5 * pairs, 0),
+    blocker("x", 10 * pairs - 0.5, 1),
+    row("c", 10 * pairs + 1, [2]),
+  ];
+
+  it("keeps an old open chain that only it can complete", () => {
+    expect(ids(match(nestedPairs(25), 3, 10_000))).toEqual(["a0>b0>c"]);
+  });
+
+  it("stops instead of dropping an open chain when there are too many", () => {
+    expect(() => match(nestedPairs(400), 3, 100_000)).toThrow("too many open chains");
+  });
+
+  it("still marks a long excluded row after many short ones", () => {
+    const short = Array.from({ length: 12 }, (_, i) =>
+      row(`x${i}`, 1 + i / 10, [], { gapBits: 1, endMs: (3 + i / 10) * MIN }),
+    );
+    const long = row("x", 0, [], { gapBits: 1, endMs: 50 * MIN });
+    const found = match([long, ...short, row("a", 10, [0]), row("b", 20, [1])], 2);
+    expect(found.chains[0].flags).toEqual(["a grouped excluded row covers this gap"]);
   });
 
   it("agrees with an exhaustive search on random small inputs", () => {
