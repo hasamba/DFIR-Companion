@@ -70,6 +70,7 @@ nav:
     - Dashboard Panels: reference/dashboard.md
     - IOC Enrichment: reference/ioc-enrichment.md
     - Threat Hunting: reference/threat-hunting.md
+    - Detection Rules: reference/detection-rules.md
     - Hunt Workbench & Query Language: reference/hunt-workbench.md
     - Reports & Exports: reference/reports.md
     - Chain of Custody: reference/chain-of-custody.md
