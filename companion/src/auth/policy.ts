@@ -32,6 +32,9 @@ const AUTHENTICATED_GLOBAL_READ_PREFIXES = [
   "/templates",
   "/report-templates",
   "/dashboard-views",
+  // The shared hunt library (#4388): every signed-in user lists and exports it. Import and delete
+  // stay with the instance administrator (the default).
+  "/hunt-library",
   "/incident-types",
   "/bundles",
   "/tools/status",
@@ -272,6 +275,10 @@ function casePolicy(method: string, path: string, caseId: string): RequestPolicy
   // the case administrator's. GET /cases/:id/hunt/client (read) is not affected.
   if (method === "POST" && matchSuffix === "/hunt/client")
     return { kind: "case", permission: "admin", caseId };
+  // Replacing a shared library hunt from this case (#4388) is the instance administrator's. Adding
+  // one and copying one into the case are POSTs and stay in the case "write" bucket.
+  if (method === "PUT" && /^\/hunt-library\/[^/]+$/.test(matchSuffix))
+    return { kind: "global", permission: "admin" };
   if (CASE_ADMIN_SEGMENTS.some((segment) => pathStarts(lowerSuffix, segment))) {
     return { kind: "case", permission: "admin", caseId };
   }

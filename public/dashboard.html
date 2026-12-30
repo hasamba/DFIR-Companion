@@ -549,6 +549,7 @@
   <script type="module" src="/js/command-palette.js"></script>
   <script type="module" src="/js/settings-search.js"></script>
   <script type="module" src="/js/hunt-workbench.js"></script>
+  <script type="module" src="/js/hunt-library.js"></script>
     <script type="module" src="/js/diagnostics-panel.js"></script>
   <script type="module" src="/js/case-load-progress.js"></script>
   <!-- Dialog semantics, focus trap, Escape and focus restoration for every modal (#386). Watches
@@ -4733,14 +4734,26 @@
             <select id="hqSaved" aria-label="Saved hunts"><option value="">Unsaved query</option></select>
             <button id="hqSave" type="button">Save hunt</button>
             <button id="hqDelete" type="button">Delete</button>
+            <button id="hqToLibrary" type="button">Save to library</button>
           </div>
           <div id="hqHistory" class="hq-history"></div>
+          <details id="hqLibrary">
+            <summary data-safe-style="font-size:12px;cursor:pointer;margin-top:8px">Hunt library (every case)</summary>
+            <div id="hqLibraryList" class="hq-library"></div>
+            <div class="hq-row">
+              <button id="hqLibraryExport" type="button">Export library</button>
+              <button id="hqLibraryImport" type="button">Import library</button>
+              <input id="hqLibraryFile" type="file" accept=".json,application/json" aria-label="Hunt library file" hidden />
+            </div>
+          </details>
+          <div id="hqLibraryStatus" class="hq-status" role="status"></div>
           <details>
             <summary data-safe-style="font-size:12px;cursor:pointer;margin-top:8px">Grammar reference</summary>
             <pre id="hqGrammar" class="hq-help" data-safe-style="white-space:pre-wrap">Open a case to load the typed grammar and field catalogue.</pre>
           </details>
         </div>
       </div>
+      <dialog id="hqReview" class="hq-review" aria-label="Review before saving to the hunt library"></dialog>
       <div id="hqStatus" class="hq-status"></div>
       <div id="hqResultActions" class="hq-row" hidden>
         <button type="button" data-hq-mode="table">Table</button>

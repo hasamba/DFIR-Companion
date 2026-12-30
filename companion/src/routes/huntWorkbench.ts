@@ -19,6 +19,7 @@ import { SqliteHuntEventSource } from "../analysis/huntQuerySource.js";
 import { DEFAULT_HUNT_QUERY_TIMEOUT_MS } from "../analysis/huntQueryTimeout.js";
 import { SavedHuntStore, type SavedHuntExecutionStatus } from "../analysis/savedHuntStore.js";
 import type { RouteContext } from "./context.js";
+import { registerHuntLibraryRoutes } from "./huntLibrary.js";
 import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 
 const parameterValueSchema = z.union([z.string(), z.number().finite(), z.boolean(), z.null()]);
@@ -126,6 +127,7 @@ async function sequenceClock(ctx: RouteContext, caseId: string): Promise<HuntSeq
 export function registerHuntWorkbenchRoutes(app: Express, ctx: RouteContext): void {
   const { options, store } = ctx;
   const savedHunts = new SavedHuntStore(store);
+  registerHuntLibraryRoutes(app, ctx, savedHunts);
   const active = new Map<string, AbortController>();
   const activeKey = (caseId: string, executionId: string): string => `${caseId}:${executionId}`;
 
