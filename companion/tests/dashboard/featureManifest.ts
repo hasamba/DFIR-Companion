@@ -1901,7 +1901,17 @@ export const FEATURES: Feature[] = [
     // Unusual Sign-ins (#4386). No initializer: its one click handler is set on each render.
     file: "dashboard-signin-leads.js",
     publish: ["loadSigninLeads", "scheduleSigninLeadsReload"],
-    private: ["slReport", "slCase", "slSeq", "slTimer", "slAdded", "PROVIDER"],
+    private: [
+      "slReport",
+      "slCase",
+      "slSeq",
+      "slTimer",
+      "slAdded",
+      "slBusy",
+      "slRetry",
+      "PROVIDER",
+      "CHANGING",
+    ],
   },
   {
     // Notifications (#58). No initializer. Zero state escapes — it sat off the queue only because

@@ -215,3 +215,46 @@ describe("person sign-in record through import (#4386)", () => {
     expect((await h.rows()).map((r) => r.provider)).toEqual(["okta", "gws", "mde"]);
   });
 });
+
+// Two exports of one sign-in that differ: what a row shows comes from the uploads still on.
+describe("two differing copies of one sign-in (#4386)", () => {
+  const rich = { ...signIn(1, 1), autonomousSystemNumber: 64496 };
+  const sparse = { ...signIn(1, 1), location: undefined };
+  const load = async (order: unknown[]) => {
+    const h = await harness();
+    for (const [i, record] of order.entries())
+      await h.pipeline.importM365("c1", JSON.stringify([record]), opts(`m${i + 1}`));
+    return h;
+  };
+
+  it("shows the same merged row whichever upload came first", async () => {
+    const a = await (await load([sparse, rich])).rows();
+    const b = await (await load([rich, sparse])).rows();
+    expect(a).toEqual(b);
+    expect(a).toHaveLength(1);
+    expect([a[0].country, a[0].asn]).toEqual(["US", "AS64496"]);
+  });
+
+  it.each([
+    ["sparse, then rich", [sparse, rich], 0],
+    ["rich, then sparse", [rich, sparse], 1],
+  ])("%s: Undo of either upload leaves only the other's fields", async (_name, order, sparseAt) => {
+    const h = await load(order);
+    const sparseFile = `m${sparseAt + 1}.json`;
+    const richFile = `m${2 - sparseAt}.json`;
+    const off = await h.switchUpload(richFile, false);
+    expect((await h.rows()).map((r) => r.country)).toEqual([undefined]);
+    await h.switchUpload(richFile, true, off);
+    expect((await h.rows())[0].country).toBe("US");
+    const offSparse = await h.switchUpload(sparseFile, false);
+    expect((await h.rows())[0].asn).toBe("AS64496");
+    await h.switchUpload(sparseFile, true, offSparse);
+    expect(await h.rows()).toHaveLength(1);
+  });
+
+  it("merges two differing copies inside one file", async () => {
+    const h = await harness();
+    await h.pipeline.importM365("c1", JSON.stringify([sparse, rich]), opts("m1"));
+    expect((await h.rows()).map((r) => r.country)).toEqual(["US"]);
+  });
+});

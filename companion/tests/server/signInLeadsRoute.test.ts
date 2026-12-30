@@ -41,7 +41,7 @@ async function harness(wired = true) {
       idPrefix: label.replace(/\W/g, ""),
       importedAt: "2026-12-30T00:00:00Z",
     });
-  return { app, cases, stateStore, records, get, importM365 };
+  return { app, cases, stateStore, records, authObservationStore, get, importM365 };
 }
 
 let n = 0;
@@ -137,5 +137,72 @@ describe("GET /cases/:id/sign-in-leads (#4386)", () => {
     expect((await request(h.app).patch("/cases/c1/status").send({ status: "closed" })).status).toBe(200);
     expect((await h.get()).body.leads).toHaveLength(2);
     expect((await (await harness(false)).get()).status).toBe(501);
+  });
+});
+
+describe("a case that changes while it is read (#4386)", () => {
+  async function changing(times: number) {
+    const h = await harness();
+    await h.importM365("u1.json", scenario());
+    const page = h.authObservationStore.personSignInPage.bind(h.authObservationStore);
+    let left = times;
+    vi.spyOn(h.authObservationStore, "personSignInPage").mockImplementation(async (id, after) => {
+      const read = await page(id, after);
+      if (left-- > 0) await h.stateStore.save(await h.stateStore.load("c1"));
+      return read;
+    });
+    return h;
+  }
+
+  it("drops a reading at the first page a write crossed", async () => {
+    const h = await harness();
+    await h.importM365("u1.json", scenario());
+    let pages = 0;
+    vi.spyOn(h.authObservationStore, "personSignInPage").mockImplementation(async () => {
+      pages++;
+      await h.stateStore.save(await h.stateStore.load("c1"));
+      return { signIns: [], next: pages % 5 ? { ms: 0, rowId: pages } : null };
+    });
+    expect((await h.get()).status).toBe(503);
+    expect(pages).toBe(3); // one page an attempt, not five
+  });
+
+  it("reads again after one change", async () => {
+    const { status, body } = await (await changing(1)).get();
+    expect(status).toBe(200);
+    expect(body.signIns).toBeGreaterThan(0);
+  });
+
+  it("answers 'try again', and keeps nothing, while the case keeps changing", async () => {
+    const h = await changing(3);
+    const first = await h.get();
+    expect(first.status).toBe(503);
+    expect(first.body).toMatchObject({ changing: true });
+    expect((await h.get()).status).toBe(200);
+  });
+});
+
+// The panel's "already added" check: the event it posts is found again by its whole description.
+describe("Add to timeline (#4386)", () => {
+  it("is found by the state search, at the same time and with the same text", async () => {
+    const h = await harness();
+    const event = {
+      timestamp: "2026-12-06T10:00:00.000Z",
+      description:
+        "Unusual sign-in (lead, not a finding): alice@acme.example. Two sign-ins about 6,400 km apart " +
+        "in 60 minutes (about 6,400 km/h). This sign-in from 203.0.113.20. Earlier history: 6 successful " +
+        "sign-ins over 5 days.",
+      severity: "Low",
+      asset: "alice@acme.example",
+    };
+    expect((await request(h.app).post("/cases/c1/events").send(event)).status).toBe(201);
+    const res = await request(h.app).get(
+      `/cases/c1/state?timelineLimit=100&q=${encodeURIComponent(event.description)}`,
+    );
+    const found = (res.body as { forensicTimeline: { timestamp: string; description: string }[] })
+      .forensicTimeline;
+    expect(found.map((e) => [Date.parse(e.timestamp), e.description])).toEqual([
+      [Date.parse(event.timestamp), event.description],
+    ]);
   });
 });

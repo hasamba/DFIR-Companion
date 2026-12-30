@@ -293,6 +293,7 @@
     "caseSqliteWorkerPersonSignIns.ts": "storage",
     "personSignInRead.ts": "analysis/ingest",
     "personSignInRow.ts": "analysis/ingest",
+    "signInCopyWindow.ts": "analysis/ingest",
     "signInLeadState.ts": "analysis/ingest",
     "signInLeads.ts": "analysis/ingest",
     "cloudRecordIdentity.ts": "analysis/ingest",

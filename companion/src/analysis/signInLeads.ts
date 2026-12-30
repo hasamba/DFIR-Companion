@@ -8,6 +8,7 @@ import { isIP } from "node:net";
 import { addressNetwork } from "./azureCallerNetwork.js";
 import { countryCentroid } from "./countryCentroids.js";
 import { isInternalIpv4 } from "./internalIp.js";
+import { CopyWindow } from "./signInCopyWindow.js";
 import type { NamedLocationHit } from "./namedLocations.js";
 import type { PersonSignIn, PersonSignInProvider } from "./personSignInRow.js";
 import {
@@ -24,7 +25,6 @@ export const TRAVEL_KM_MIN = 500;
 export const TRAVEL_KMH_MIN = 900;
 /** A sign-in exported twice (Entra, Unified Audit Log, Defender) counts once inside this span. */
 export const COPY_SPAN_MS = 5_000;
-const COPY_PROVIDERS: ReadonlySet<PersonSignInProvider> = new Set(["entra", "mde", "m365-ual"]);
 const DAY_MS = 86_400_000;
 
 export interface StoredGeo {
@@ -79,6 +79,10 @@ export interface SignInLeadReport {
   cappedPeople: number;
   signIns: number;
   withoutCountry: number;
+  /** Interactive sign-ins with no coordinates: travel cannot use them. */
+  withoutCoordinates: number;
+  /** People each check could run for at least once. */
+  coverage: { country: number; network: number; travel: number };
   hiddenTrusted: number;
   /** Sign-ins past the computation budget, the newest ones. */
   notChecked: number;
@@ -93,15 +97,10 @@ interface Person {
   asns: Set<string>;
   judged: boolean;
   previous?: SignInSide;
+  checked: { country: boolean; network: boolean; located: number };
   /** The last interactive sign-in with coordinates. */
   located?: SignInSide;
   travel: Map<string, SignInLead>;
-}
-
-interface Pending {
-  row: PersonSignIn;
-  ms: number;
-  providers: Set<PersonSignInProvider>;
 }
 
 const km = (a: SignInSide, b: SignInSide): number => {
@@ -195,12 +194,12 @@ function newPlaceReasons(
 
 export class SignInLeadBuilder {
   private readonly persons = new Map<string, Person>();
-  private readonly pending: Pending[] = [];
-  private readonly copies = new Map<string, Pending[]>();
+  private readonly copies = new CopyWindow();
   private leads: SignInLead[] = [];
   private dropped = 0;
   private rows = 0;
   private withoutCountry = 0;
+  private withoutCoordinates = 0;
   private hiddenTrusted = 0;
 
   constructor(private readonly lookups: LeadLookups) {}
@@ -210,44 +209,8 @@ export class SignInLeadBuilder {
     for (const row of page) {
       const ms = Date.parse(row.timestamp);
       this.rows++;
-      this.flush(ms - COPY_SPAN_MS);
-      this.queue(row, ms);
-    }
-  }
-
-  private copyKey(row: PersonSignIn): string {
-    return `${row.account.toLowerCase()}|${row.ip}`;
-  }
-
-  // A second export of one sign-in joins the pending row; the copy with a place is kept.
-  private queue(row: PersonSignIn, ms: number): void {
-    const copyable = COPY_PROVIDERS.has(row.provider);
-    const key = this.copyKey(row);
-    const same = copyable ? this.copies.get(key)?.find((p) => !p.providers.has(row.provider)) : undefined;
-    if (!same) {
-      const entry = { row, ms, providers: new Set([row.provider]) };
-      this.pending.push(entry);
-      if (copyable) this.copies.set(key, [...(this.copies.get(key) ?? []), entry]);
-      return;
-    }
-    same.providers.add(row.provider);
-    const rank = (r: PersonSignIn) =>
-      (r.lat !== undefined ? 4 : 0) + (r.country ? 2 : 0) + (r.provider === "entra" ? 1 : 0);
-    if (rank(row) > rank(same.row)) same.row = row;
-  }
-
-  private flush(before: number): void {
-    let n = 0;
-    while (n < this.pending.length && this.pending[n].ms < before) n++;
-    if (!n) return;
-    const order = (p: Pending) => `${p.row.account.toLowerCase()}|${p.row.ip}|${p.row.provider}`;
-    const ready = this.pending.splice(0, n).sort((a, b) => a.ms - b.ms || order(a).localeCompare(order(b)));
-    for (const entry of ready) {
-      const key = this.copyKey(entry.row);
-      const rest = this.copies.get(key)?.filter((p) => p !== entry) ?? [];
-      if (rest.length) this.copies.set(key, rest);
-      else this.copies.delete(key);
-      this.judge(entry.row, entry.ms);
+      for (const ready of this.copies.expire(ms - COPY_SPAN_MS)) this.judge(ready.row, ready.ms);
+      this.copies.add(row, ms);
     }
   }
 
@@ -263,6 +226,7 @@ export class SignInLeadBuilder {
         networks: newAttribute(),
         asns: new Set(),
         judged: false,
+        checked: { country: false, network: false, located: 0 },
         travel: new Map(),
       };
       this.persons.set(key, p);
@@ -281,6 +245,10 @@ export class SignInLeadBuilder {
     const p = this.person(row, ms);
     const side = sideOf(row, this.lookups);
     if (!side.country) this.withoutCountry++;
+    if (row.interactive !== false) {
+      if (side.lat === undefined) this.withoutCoordinates++;
+      else p.checked.located++;
+    }
     this.judgePlace(p, side, ms);
     if (row.interactive !== false && side.lat !== undefined) {
       this.judgeTravel(p, side, ms);
@@ -290,6 +258,8 @@ export class SignInLeadBuilder {
   }
 
   private judgePlace(p: Person, side: SignInSide, ms: number): void {
+    if (side.country && enoughHistory(p.countries, ms)) p.checked.country = true;
+    if (publicNetwork(side.ip) && !p.networks.full && enoughHistory(p.networks, ms)) p.checked.network = true;
     if (enoughHistory(p.countries, ms) || enoughHistory(p.networks, ms)) p.judged = true;
     const { kind, reasons } = newPlaceReasons(p, side, ms);
     if (!reasons.length) return;
@@ -349,7 +319,7 @@ export class SignInLeadBuilder {
   }
 
   finish(notChecked = 0): SignInLeadReport {
-    this.flush(Infinity);
+    for (const ready of this.copies.expire(Infinity)) this.judge(ready.row, ready.ms);
     const persons = [...this.persons.values()];
     const newest = [...this.leads].sort((a, b) => b.current.time.localeCompare(a.current.time));
     return {
@@ -360,6 +330,12 @@ export class SignInLeadBuilder {
       cappedPeople: persons.filter((p) => p.networks.full).length,
       signIns: this.rows,
       withoutCountry: this.withoutCountry,
+      withoutCoordinates: this.withoutCoordinates,
+      coverage: {
+        country: persons.filter((p) => p.checked.country).length,
+        network: persons.filter((p) => p.checked.network).length,
+        travel: persons.filter((p) => p.checked.located >= 2).length,
+      },
       hiddenTrusted: this.hiddenTrusted,
       notChecked,
     };

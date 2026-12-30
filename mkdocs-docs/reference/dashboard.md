@@ -769,12 +769,20 @@ AI does not read it, and no address is sent to a lookup service.
   least 24 hours before. A network is a public IPv4 /24 or IPv6 /64. It is not new when its AS number
   was seen before. Without an AS number a new address block is listed, and the lead says so.
 - **Travel**: two successful interactive sign-ins more than 500 km apart that need more than 900 km/h.
+  A sign-in without coordinates between them does not break the pair.
   Sign-ins from the same address or network are never paired. Repeats between the same two places are
   one lead with a count.
 
 Each lead shows both sign-ins: time, address, place and whether it came from the log or a GeoIP result,
 network, named location, application and source. A background (non-interactive) sign-in counts for a
 new country or network, but never for travel. A failed sign-in is not counted at all.
+
+**Copies of one sign-in.** When two imports state the same sign-in differently, the row shows both
+together, from the imports that are not undone.
+
+**What was checked.** The panel counts the people each check could run for, and the sign-ins with no
+country or coordinates. It says "No unusual sign-ins" only when nothing was left unchecked. While an
+import or Undo is writing, it says the case is changing and tries again.
 
 **Trusted named locations.** A sign-in from a trusted named location in force at that time gives no
 country or network lead. A travel lead is hidden only when both sign-ins are trusted. The panel counts
@@ -796,7 +804,8 @@ Microsoft 365 audit log and AWS show new address blocks only. Generic SIEM or El
 Velociraptor and endpoint logons and ECAR records are not read.
 
 **Add to timeline** adds one manual event with severity Low, with the person as the asset, so it can
-reach the AI and the report. Delete that event to take it back.
+reach the AI and the report. A lead already in the timeline is not added twice; delete that event to
+take it back, and the button adds it again.
 
 Cases imported before this panel existed have no record: import the sign-in logs again. That adds no
 duplicate events. At most 500 leads are shown, newest first, and at most 2,000,000 sign-ins are read.

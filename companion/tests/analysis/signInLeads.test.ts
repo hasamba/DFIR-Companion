@@ -184,3 +184,32 @@ describe("unusual sign-in leads (#4386)", () => {
     expect(publicNetwork("2001:db8:1:2:3::4")).toBe("2001:db8:1:2::/64");
   });
 });
+
+describe("review of the unusual sign-in leads (#4386)", () => {
+  it("handles 20,000 same-provider rows inside the copy window in linear time", () => {
+    const rows = Array.from({ length: 20_000 }, (_, i) =>
+      signIn(new Date(Date.parse(at(9)) + Math.floor(i / 5)).toISOString()),
+    );
+    const builder = new SignInLeadBuilder(NONE);
+    const started = performance.now();
+    builder.add(rows);
+    expect(builder.finish().signIns).toBe(20_000);
+    const took = performance.now() - started;
+    console.log(`copy window, 20,000 rows: ${Math.round(took)} ms`);
+    expect(took).toBeLessThan(5_000);
+  });
+
+  // Pinned on purpose: Microsoft 365 audit rows never carry coordinates.
+  it("pairs two located sign-ins across one without coordinates", () => {
+    const between = signIn(at(6, "09:30"), { provider: "m365-ual", lat: undefined, lon: undefined });
+    expect(kinds([...home(), between, berlin(at(6, "10:00"))])).toContain("travel");
+  });
+
+  it("says how many people each check could run for", () => {
+    const bare = { country: undefined, lat: undefined, lon: undefined };
+    const report = run(home(7, bare));
+    expect(report.coverage).toEqual({ country: 0, network: 1, travel: 0 });
+    expect([report.withoutCountry, report.withoutCoordinates]).toEqual([7, 7]);
+    expect(run(home(7)).coverage).toEqual({ country: 1, network: 1, travel: 1 });
+  });
+});

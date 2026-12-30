@@ -11,23 +11,45 @@ interface Api {
 }
 const HOSTILE = '"><img src=x onerror=alert(1)><script>alert(1)</script>';
 // Every stubbed answer is an already-resolved promise: one macrotask drains the whole chain.
+interface Extra {
+  status?: number;
+  /** The timeline the dashboard already holds, and what a search of the server's finds. */
+  loaded?: unknown[];
+  stored?: unknown[];
+}
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-async function open(report: object, postStatus = 201) {
+async function open(report: object, postStatus = 201, extra: Extra = {}) {
   const el = { innerHTML: "", onclick: null as null | ((e: unknown) => void) };
   const posts: { url: string; body: Record<string, unknown> }[] = [];
+  const timers: number[] = [];
   const other = { value: "c1", innerHTML: "", style: {}, textContent: "" };
-  const api = loadDashboardModule<Api>("dashboard-signin-leads.js", ["dashboard-escape.js"], {
-    document: { getElementById: (id: string) => (id === "signinLeads" ? el : other) },
-    fetch: (url: string, init?: { body: string }) => {
-      if (init) posts.push({ url, body: JSON.parse(init.body) as Record<string, unknown> });
-      const status = init ? postStatus : 200;
-      return Promise.resolve({ ok: status < 300, status, json: () => Promise.resolve(report) });
+  const error = { innerHTML: "", style: {} };
+  const api = loadDashboardModule<Api>(
+    "dashboard-signin-leads.js",
+    ["dashboard-escape.js", "dashboard-load-error.js"],
+    {
+      document: {
+        getElementById: (id: string) =>
+          id === "signinLeads" ? el : id === "signinLeadsLoadErr" ? error : other,
+      },
+      setTimeout: (_run: () => void, ms: number) => timers.push(ms),
+      clearTimeout: () => {},
+      DfirState: { lastState: () => ({ forensicTimeline: extra.loaded ?? [] }) },
+      fetch: (url: string, init?: { body: string }) => {
+        if (init) posts.push({ url, body: JSON.parse(init.body) as Record<string, unknown> });
+        const search = url.includes("/state?");
+        const status = init ? postStatus : search ? 200 : (extra.status ?? 200);
+        // Unless a test says otherwise, the server holds what was posted to it.
+        const held = extra.stored ?? (postStatus < 300 ? posts.map((p) => p.body) : []);
+        const answer = search ? { forensicTimeline: held } : report;
+        return Promise.resolve({ ok: status < 300, status, json: () => Promise.resolve(answer) });
+      },
     },
-  });
+  );
   api.loadSigninLeads("c1");
   await settle();
-  return { el, posts };
+  return { el, posts, error, timers };
 }
 
 const side = (over: object = {}) => ({
@@ -47,6 +69,8 @@ const report = (over: object = {}) => ({
   peopleWithShortHistory: 0,
   cappedPeople: 0,
   signIns: 7,
+  coverage: { country: 1, network: 1, travel: 1 },
+  withoutCoordinates: 0,
   withoutCountry: 0,
   hiddenTrusted: 0,
   notChecked: 0,
@@ -98,7 +122,9 @@ describe("Unusual Sign-ins panel (#4386)", () => {
     expect((await open(report({ signIns: 0, people: 0 }))).el.innerHTML).toContain(
       "import the sign-in logs again",
     );
-    expect((await open(report({ peopleWithShortHistory: 1 }))).el.innerHTML).toContain("Not enough history");
+    const none = { country: 0, network: 0, travel: 0 };
+    const short = await open(report({ peopleWithShortHistory: 1, coverage: none }));
+    expect(short.el.innerHTML).toContain("Not enough history");
     expect((await open(report())).el.innerHTML).toContain("No unusual sign-ins");
   });
 
@@ -106,6 +132,7 @@ describe("Unusual Sign-ins panel (#4386)", () => {
     const { el, posts } = await open(report({ leads: [lead()] }));
     const button = { getAttribute: () => "0", disabled: false, textContent: "" };
     el.onclick!({ target: { closest: () => button } });
+    await settle();
     await settle();
     el.onclick!({ target: { closest: () => button } });
     await settle();
@@ -119,6 +146,65 @@ describe("Unusual Sign-ins panel (#4386)", () => {
     expect(posts[0].body.description).toContain("First sign-in from Germany");
   });
 
+  it("does not call a partly checked case clear", async () => {
+    const cut = (await open(report({ notChecked: 12 }))).el.innerHTML;
+    expect(cut).not.toContain("No unusual sign-ins");
+    expect(cut).toContain("No leads in what could be checked.");
+    expect(cut).toContain("The newest 12 sign-ins were not checked.");
+    const addresses = report({
+      people: 3,
+      coverage: { country: 0, network: 3, travel: 0 },
+      withoutCountry: 7,
+      withoutCoordinates: 7,
+    });
+    const html = (await open(addresses)).el.innerHTML;
+    expect(html).not.toContain("No unusual sign-ins");
+    for (const text of [
+      "of 3 people",
+      "new country 0 of 3 people, new network 3 of 3, travel 0 of 3",
+      "7 sign-ins have no country.",
+      "7 interactive sign-ins have no coordinates.",
+    ])
+      expect(html).toContain(text);
+  });
+
+  it("says the case is changing, with a retry", async () => {
+    const { el, error, timers } = await open({ error: "x", changing: true }, 201, { status: 503 });
+    expect(el.innerHTML).toBe("");
+    expect(error.innerHTML).toContain("the case is changing, try again");
+    expect(error.innerHTML).toContain("Retry");
+    expect(timers).toEqual([5000]); // and it tries again by itself
+  });
+
+  const press = async (el: { onclick: null | ((e: unknown) => void) }) => {
+    const button = { getAttribute: () => "0", disabled: false, textContent: "" };
+    el.onclick!({ target: { closest: () => button } });
+    await settle();
+    await settle();
+    return button;
+  };
+  const manualEvent = async () => {
+    const first = await open(report({ leads: [lead()] }));
+    await press(first.el);
+    return { ...first.posts[0].body, sources: ["manual"] };
+  };
+
+  it("shows a lead whose event is in the loaded timeline as added", async () => {
+    const event = await manualEvent();
+    const { el } = await open(report({ leads: [lead()] }), 201, { loaded: [event], stored: [event] });
+    expect(el.innerHTML).toContain("Added to timeline");
+  });
+
+  it("does not add twice an event only the server still holds, and adds again once it is deleted", async () => {
+    const event = await manualEvent();
+    const held = await open(report({ leads: [lead()] }), 201, { stored: [event] });
+    expect((await press(held.el)).textContent).toBe("Added to timeline");
+    expect(held.posts).toHaveLength(0);
+    const deleted = await open(report({ leads: [lead()] }), 201, { stored: [] });
+    await press(deleted.el);
+    expect(deleted.posts).toHaveLength(1);
+  });
+
   it("says when the case refuses the event, and lets the analyst try again", async () => {
     const { el, posts } = await open(report({ leads: [lead()] }), 409);
     const button = { getAttribute: () => "0", disabled: false, textContent: "" };
@@ -129,6 +215,14 @@ describe("Unusual Sign-ins panel (#4386)", () => {
     el.onclick!({ target: { closest: () => button } });
     await settle();
     expect(posts).toHaveLength(2);
+  });
+
+  it("reloads after an import that adds no row, and once the case state has landed", () => {
+    const connect = dashboardClientSource();
+    expect(connect).toMatch(
+      /"import_meta_changed"\) \{\s*loadImportMeta\(caseId\); scheduleSigninLeadsReload\(\);/,
+    );
+    expect(connect).toMatch(/render\(state\); scheduleSigninLeadsReload\(\);/);
   });
 
   it("is a section of the page, the built-in views and the static files", () => {

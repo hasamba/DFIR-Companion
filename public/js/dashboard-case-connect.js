@@ -295,7 +295,7 @@
         );
         stage("parse");
         await clpAfterPaint();
-        typeof render === "function" && render(state);
+        typeof render === "function" && render(state); scheduleSigninLeadsReload(); // #4386 the panel may have painted first
       } catch (e) {
         // Aborted (#174) by a newer switch or a Cancel: nothing to do. Anything else — an error
         // answer, offline, an unreadable body — must not leave the old case on screen while every
@@ -672,7 +672,7 @@
       once("assetGraph", () => loadAssetGraph(caseId));
       loadAssetOverrides(caseId); if (typeof outOfScopeLiveChange === "function") outOfScopeLiveChange(caseId); // #3344 a merge moves spellings
     } else if (msg.type === "import_meta_changed") {
-      loadImportMeta(caseId);
+      loadImportMeta(caseId); scheduleSigninLeadsReload(); // #4386 an import with no new row pushes no state
       cockpit();
     } else if (msg.type === "drop_status_changed") loadDropStatus(caseId);
     else if (msg.type === "host_duplicates_changed") { loadHostDuplicates(caseId); refreshAiState(caseId); } // import-time pairs; AI off never sends "on hold"
