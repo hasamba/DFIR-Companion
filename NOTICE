@@ -209,6 +209,24 @@ program.
 
 
 ================================================================================
+LOLRMM — MagicSword
+================================================================================
+
+Used in: companion/src/analysis/attackToolNames.ts (REMOTE_ACCESS_NAMES) and
+         companion/data/tags.yaml (rule amcache_remote_access_tool)
+
+LOLRMM (https://github.com/magicsword-io/LOLRMM) is a catalogue of remote
+monitoring and management tools that attackers abuse. Licensed under the Apache
+License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+
+Material used: from yaml/*.yaml at upstream commit
+080b33950dfcbb52fcbcc107d3db60cd392326f0, a selection of executable names.
+Changes made: names that other software shares, wildcards and names of single
+malware samples were left out. The grade and the matching are this program's own.
+LOLRMM's authors do not endorse this program.
+
+
+================================================================================
 Suzaku Sigma rules — Yamato Security
 ================================================================================
 
