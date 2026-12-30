@@ -57,7 +57,7 @@ const GRAMMAR = [
   "expression := NOT expression | '(' expression ')' | expression AND expression | expression OR expression | predicate",
   "predicate := field (= | != | > | >= | < | <= | contains | matches | exists | between | during) value",
   "value := quoted string | number | boolean | null | $parameter | bare keyword | /safe-regex/flags",
-  "stage := group by field | count | stats fn(field) [by field] | rare field [limit N] | sort field [asc|desc] | limit N",
+  "stage := group by field | count | stats fn(field) [by field] | rare field [limit N] | prevalence field [limit N] | sort field [asc|desc] | limit N",
   "sequence := sequence by field within N(s|m|h|d) '(' expression ')' ([without '(' expression ')'] then '(' expression ')')+   (2 to 5 steps, no | stages)",
 ].join("\n");
 

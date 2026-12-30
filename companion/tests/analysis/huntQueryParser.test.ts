@@ -259,3 +259,30 @@ describe("ordered hunts (#4387)", () => {
     expect(huntExpressions(parseHuntQuery("severity=High"))).toHaveLength(1);
   });
 });
+
+describe("backslashes in a quoted value (#4396)", () => {
+  const valueOf = (query: string): unknown => {
+    const { filter } = parseHuntQuery(query);
+    return filter?.kind === "predicate" ? filter.value : undefined;
+  };
+
+  it.each([
+    ["a user folder", String.raw`file.path contains "C:\Users\alice"`, String.raw`C:\Users\alice`],
+    [
+      "\\t, \\r and \\n are path text",
+      String.raw`file.path contains "C:\temp\rundll32.exe\ntds.dit"`,
+      String.raw`C:\temp\rundll32.exe\ntds.dit`,
+    ],
+    ["single quotes", String.raw`file.path contains 'C:\Users\alice'`, String.raw`C:\Users\alice`],
+    ["doubled backslashes", String.raw`file.path contains "C:\\Users\\alice"`, String.raw`C:\Users\alice`],
+    ["an escaped quote", String.raw`description contains "say \"hi\""`, 'say "hi"'],
+    ["a network path", String.raw`file.path = "\\\\srv\share"`, String.raw`\\srv\share`],
+    ["a trailing backslash", String.raw`file.path contains "C:\Temp\\"`, "C:\\Temp\\"],
+  ])("keeps %s", (_name, query, expected) => {
+    expect(valueOf(query)).toBe(expected);
+  });
+
+  it("says how to end a value with a backslash", () => {
+    expect(() => parseHuntQuery(String.raw`file.path contains "C:\Temp\"`)).toThrow(/backslash twice/);
+  });
+});
