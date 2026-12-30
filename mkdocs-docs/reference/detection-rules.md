@@ -1,6 +1,6 @@
 # Detection Rules
 
-The Companion uses several rule sets. This page lists all of them: what each one checks, whether it can
+The Companion uses its own detections and several outside rule sets. This page lists them: what each one checks, whether it can
 change a grade, where it comes from, and how it is updated. Each entry links to the full description.
 
 All of these rules work without AI. The same file and the same rules always give the same result.
@@ -10,17 +10,14 @@ All of these rules work without AI. The same file and the same rules always give
 | Rule set | Checks | Can raise a grade? | How it is updated |
 |---|---|---|---|
 | [Tagger rules](#tagger-rules) | Every imported event | Yes | New app version, or a rule pack |
+| [Built-in detections](#built-in-detections) | Imported evidence, also across several events | Yes | New app version |
 | [SigmaHQ](#sigmahq-rules) | Cloud audit logs, web server and proxy logs | Yes, high and critical rules | Settings → Sigma rules |
 | [Suzaku](#suzaku-rules) | AWS, Microsoft 365, Azure Activity, Google Workspace | Only critical rules; the others label | Settings → Sigma rules |
 | [Athar](#athar-rules) | Shodan data about an IP address | Yes, on events linked to a suspicious IP | New app version |
 | [AI Agent Forensics](#ai-agent-forensics-rules) | AI coding tools on the endpoints you pick | Adds graded events | Its own rule pack |
 
-Two more points:
-
-- **The importers also grade events themselves**, for example a deleted CloudTrail trail. That grading is part
-  of the app. It is not a rule set, so only a new app version changes it.
-- **During an import, a matching rule never lowers a grade.** Only **Re-grade this case** can lower one, when the
-  Sigma rules or their settings changed since the import.
+**During an import, a matching rule never lowers a grade.** Only **Re-grade this case** can lower one, when the
+Sigma rules or their settings changed since the import.
 
 ## Tagger rules
 
@@ -28,8 +25,29 @@ The main rule set. It runs after every import, and on demand with **Super-Timeli
 rule can add a label, add MITRE ATT&CK techniques and raise the grade. Many rules only add a label, so
 that you can find the event in the super-timeline.
 
-Most of these rules are written for the Companion. Others are based on public projects, adapted to the way
-the Companion shows an event:
+The rules come from two places: the Companion's own rules, and rules based on public projects.
+
+### The Companion's own rules
+
+About 80 of the roughly 200 tagger rules are our own, based on our own DFIR knowledge. Almost all of them
+raise the grade. They cover:
+
+| Group | Examples |
+|---|---|
+| Persistence | New services and scheduled tasks, Run keys, WMI subscriptions, Startup folder files, registry hijacks |
+| Credential theft | LSASS dumps, copies of `NTDS.dit` and the SAM hive, passwords in Group Policy files |
+| Known attack tools | Mimikatz, Rubeus, Certify, SharpHound, secretsdump |
+| Lateral movement and remote access | Remote logons, RDP sessions, admin shares, PsExec-style services |
+| Suspicious execution | Encoded PowerShell, Office or a script host that starts a shell, ClickFix downloads |
+| Attacks on servers | A web or database server that starts a shell, web shell uploads, web scanners |
+| Defence evasion | AMSI bypass, firewall switched off, audit policy cleared, Defender switched off in the registry |
+| Privilege escalation | Token manipulation, Potato-family tools, PrintSpoofer |
+| Staging and ransomware preparation | Programs in temp folders, bulk-transfer and remote-access tools, deleted shadow copies |
+| Possible AI-agent attacks | Bursts of commands, AWS sweeps, names of known AI attack tools |
+
+### Rules based on public projects
+
+These are adapted to the way the Companion shows an event:
 
 | Source | Used for | Licence |
 |---|---|---|
@@ -53,6 +71,31 @@ without a new app version. You can also edit the rules or use your own file.
 
 **Details:** [Content-Based Event Tagger](advanced.md#content-based-event-tagger) ·
 [Settings](settings.md#content-tagger)
+
+## Built-in detections
+
+These detections are also our own, based on our own DFIR knowledge. They are part of the app, not of a rules
+file. Many of them do what one rule on one event cannot: they count events, compare times, or connect records
+from different sources.
+
+| Group | Examples | Details |
+|---|---|---|
+| Sign-in attacks | SSH brute force that succeeded, MFA fatigue, a sign-in after many failures | [Detection Passes](advanced.md#detection-passes) |
+| Scans and bursts | Port scans, many commands in a short time under a server or in containers | [Detection Passes](advanced.md#detection-passes) |
+| AWS sweeps | Refused actions, role guessing, mass reading of secrets or startup data | [Detection Passes](advanced.md#detection-passes) |
+| Cloud activity | Remote commands on cloud servers, logging switched off, mailbox access and forwarding | [Remote execution](importing.md#cloud-remote-execution-aws-systems-manager-azure-run-command), [logging changes](importing.md#cloud-logging-changes-the-state-the-request-establishes), [mailboxes](importing.md#mailbox-access-and-forwarding-what-one-record-says) |
+| Process injection | One process that opens or starts a thread in another | [Process access and remote threads](importing.md#process-access-and-remote-threads-what-the-record-establishes) |
+| File evidence | Changed file times (timestomping), ransom notes and renamed files, hidden data streams | [Detection Passes](advanced.md#detection-passes), [data streams](importing.md#ntfs-alternate-data-streams-a-download-mark-is-not-a-hidden-payload) |
+| Theft of data | Files packed into an archive and then uploaded | [Exfiltration Correlation](advanced.md#exfiltration-correlation) |
+| Kerberos | What happens to a service account after a ticket request | [Kerberoast Chain](dashboard.md#kerberoast-chain) |
+| Beacons | Connections that are too regular to be a person | [Beacon Candidates](dashboard.md#beacon-candidates) |
+| Web attacks | Attack patterns in web server logs, Log4Shell | [Web access logs](importing.md#web-access-logs-decoded-requests-and-attack-shapes), [Log4Shell](advanced.md#jndi-injection-log4shell-correlation) |
+| macOS | A downloaded file that later starts by itself | [Download → persistence](importing.md#macos-quarantine-the-download-persistence-link-across-uploads) |
+
+This table shows the main groups, not every detection. Some of them, such as beacon candidates, are leads for
+you to check and do not change a grade.
+
+**Updates.** Only with a new app version. You cannot edit them in the rule editor.
 
 ## SigmaHQ rules
 
