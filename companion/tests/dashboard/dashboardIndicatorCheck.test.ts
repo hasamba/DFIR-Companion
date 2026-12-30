@@ -128,6 +128,15 @@ describe("the indicator list card", () => {
     expect(text).not.toContain("Not found");
   });
 
+  it("sums up the results above the list, and never counts an unchecked value as not found", async () => {
+    const { text } = await shown({ status: "cancelled" }, [
+      result({ state: "found", rows: 1 }),
+      result({ index: 1 }),
+      result({ index: 2, state: "not-checked", text: "Not fully checked: the check was stopped." }),
+    ]);
+    expect(text).toContain("1 found, 1 not found, 1 not fully checked.");
+  });
+
   it("is loaded, served, reloads with the case, and sits inside the Hunt Workbench", async () => {
     const read = (path: string) => readFile(new URL(`../../../public/${path}`, import.meta.url), "utf8");
     const html = await read("dashboard.html");

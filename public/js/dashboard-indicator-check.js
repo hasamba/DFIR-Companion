@@ -177,6 +177,22 @@
     return out;
   }
 
+  const SUMMARY = [
+    ["found", "found"],
+    ["lab-only", "only in lab results"],
+    ["not-found", "not found"],
+  ];
+
+  // The list scrolls, so what was not found and what was not read is also said above it. A state
+  // that is not one of the three above was not fully checked, and never counts as "not found".
+  function summaryText() {
+    const count = (state) => view.results.filter((r) => r.state === state).length;
+    const counts = SUMMARY.map(([state, label]) => [count(state), label]);
+    counts.push([view.results.length - counts.reduce((sum, [n]) => sum + n, 0), "not fully checked"]);
+    if (view.unreadTotal) counts.push([view.unreadTotal, "line(s) not read, listed below the results"]);
+    return `${counts.filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(", ")}.`;
+  }
+
   function resultText(r) {
     const tags = [];
     if (r.common.length) tags.push(`common: ${r.common.join(", ")}`);
@@ -319,6 +335,7 @@
     }
     for (const text of notices()) ui.results.appendChild(el("div", text, "hq-status"));
     ui.results.appendChild(el("div", `Checked ${when(view.run.at)} UTC by ${view.run.author}.`, "hq-help"));
+    ui.results.appendChild(el("div", summaryText(), "hq-status"));
     paintResults();
   }
 

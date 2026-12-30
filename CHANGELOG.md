@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Keep every super-timeline row** — set the super-timeline event cap to 0 to remove the limit; the default stays 100,000 (part of #4384)
 - **Rows over the import limit are kept** — with the super-timeline event cap at 0 they go to the super-timeline; the AI does not read them (part of #4384)
+- **Check an indicator list** — check pasted IPs, ranges, domains, hashes and file names against every row of a case (closes #4385)
 - **Ordered hunts** — a hunt can ask for A, then B, within a time limit, for the same user, host or other field, with an optional "no X in between" (closes #4387)
 - **Hunts read every kept row** — a Hunt Workbench query no longer stops at 100,000 rows or 50,000 pattern tests; the time limit stays (part of #4384)
 - **Switch for the backup before synthesis** — turn it off in Settings → Diagnostics to start a synthesis sooner on a large case
