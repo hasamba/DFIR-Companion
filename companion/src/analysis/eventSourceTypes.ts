@@ -3,6 +3,7 @@
 import type { AiRowFields } from "./aiRowTypes.js";
 import type { FileIdentity } from "./fileIdentity.js";
 import type { TransferVolumeFields } from "./transferVolume.js";
+import type { EventViewFields } from "./viewFields.js";
 
 // Where an aggregated cloud event came from (#2301). `group` keys its member records in the case's
 // provenance relation (analysis/cloudRecordStore.ts; GET /cases/:id/source-records/:group pages them);
@@ -61,4 +62,5 @@ export interface EventSourceFields
     FileIdentityFields,
     PathVolumeFields,
     RecordLineageFields,
-    TransferVolumeFields {} // #3235 byte counters, importer-only
+    TransferVolumeFields, // #3235 byte counters, importer-only
+    EventViewFields {} // #4389 timeline column values, importer-only

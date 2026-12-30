@@ -162,6 +162,7 @@ const EXPECTED: Record<string, [number, boolean]> = {
   "GET incident-timeline.csv": [200, false],
   "GET timeline.jsonl": [200, true], // an empty case has no forensic events
   "GET super-timeline.jsonl": [501, false], // known: no super-timeline store in the test app
+  "GET super-timeline.csv?columns=host": [501, false], // known: the same
   "GET handoff": [200, false],
   "GET activity-log": [200, false],
   "GET export/redacted": [200, false],
@@ -399,6 +400,7 @@ describe("no key ever leaves the server set store", () => {
       "incident-timeline.csv",
       "timeline.jsonl",
       "super-timeline.jsonl",
+      "super-timeline.csv?columns=host",
       "handoff",
       "activity-log",
     ]) {

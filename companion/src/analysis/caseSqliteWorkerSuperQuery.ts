@@ -335,10 +335,19 @@ function querySuper(dbPath, query) {
   const db = openDatabase(dbPath);
   try {
     const fromTags = !!(query && query.labelsFromTags === true);
+    let sort = superSortOf(query && query.sort);
+    const version = superContentVersion(db);
+    const moved = (now) => !!sort && !!query.version && query.version !== now;
+    if (moved(version)) return superStaleAnswer(version);
     if (fromTags && !superTagTableReady(db, query)) {
       return { events: [], total: 0, origins: [], hosts: [], labelsAvailable: [], tagTableMissing: true };
     }
     const { where, params, map, mapIds } = superFilterClauses(query || {}, fromTags);
+    // #4389: the matches of a text search, already filtered in JS, ordered here like every other page.
+    if (Array.isArray(query.sortIds)) {
+      where.push("e.kind='superTimeline' AND e.entity_id IN (SELECT value FROM json_each(?))");
+      params.push(superJsonList(query.sortIds));
+    }
     const filterSql = where.join(" AND ");
     const count = (extra) => Number(db.prepare(
       "SELECT count(*) AS n FROM entities e WHERE " + filterSql + " AND " + extra
@@ -347,25 +356,36 @@ function querySuper(dbPath, query) {
     const undated = count("e.timestamp_ms IS NULL");
     const offset = Math.max(0, Math.floor(Number(query && query.offset) || 0));
     const limit = Math.max(0, Math.min(10000, Math.floor(Number(query && query.limit) || 0)));
+    const sortRefused = !!sort && sort.key !== null && dated + undated > Number(query.sortMax);
+    const column = !!sort && sort.key !== null && !sortRefused;
+    const order = SUPER_TIME_ORDER[sort && sort.key === null ? "desc" : "asc"];
     // The store's order across the two kinds of row: every dated row (timestamp, then row_id)
     // before every undated one (row_id). One page can straddle the boundary.
     const payloads = [];
-    if (limit > 0 && offset < dated) {
+    if (column && limit > 0) payloads.push(...superSortedPayloads(db, filterSql, params, sort, limit, offset));
+    if (!column && limit > 0 && offset < dated) {
       payloads.push(...db.prepare(
         "SELECT e.payload FROM entities e WHERE " + filterSql +
-        " AND e.timestamp_ms IS NOT NULL ORDER BY e.timestamp_ms, e.row_id LIMIT ? OFFSET ?"
+        " AND " + order.dated + " LIMIT ? OFFSET ?"
       ).all(...params, limit, offset).map((row) => row.payload));
     }
-    if (limit > payloads.length && offset + payloads.length >= dated) {
+    if (!column && limit > payloads.length && offset + payloads.length >= dated) {
       payloads.push(...db.prepare(
         "SELECT e.payload FROM entities e WHERE " + filterSql +
-        " AND e.timestamp_ms IS NULL ORDER BY e.row_id LIMIT ? OFFSET ?"
+        " AND " + order.undated + " LIMIT ? OFFSET ?"
       ).all(...params, limit - payloads.length, Math.max(0, offset - dated)).map((row) => row.payload));
     }
     const facets = superFacets(db, query || {}, map, mapIds, fromTags);
+    // A write during this read: the rows may belong to two versions.
+    if (query.version) {
+      const now = superContentVersion(db);
+      if (moved(now)) return superStaleAnswer(now);
+    }
     return {
+      version,
       events: payloads.map((payload) => JSON.parse(payload)),
       total: dated + undated,
+      ...(sortRefused ? { sortRefused } : {}),
       origins: facets.origins,
       hosts: facets.hosts,
       labelsAvailable: facets.labelsAvailable,

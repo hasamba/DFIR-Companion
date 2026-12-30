@@ -3,7 +3,7 @@ import { AI_EXTRACTIONS } from "./aiRowTypes.js";
 import { canonicalEventEnvelopeSchema } from "./canonicalEvent.js";
 import { tagNaiveAsUtc } from "./naiveTimestamp.js";
 import { fileIdentitySchema } from "./fileIdentity.js";
-import { transferVolumeSchema } from "./transferVolume.js";
+import { importerDisplaySchema } from "./viewFields.js";
 import { withoutPostureClaim } from "./postureRows.js";
 
 // Shared parser for a key-question status; junk falls back to "unknown".
@@ -300,7 +300,7 @@ export const deltaSchema = z.object({
         // Importer-only (#2731): the Amcache SHA1 + size and the Autoruns signer verdict a client
         // approval can match. Stripped from model deltas by stripAiExtractedFrom.
         fileIdentity: fileIdentitySchema.optional().catch(undefined),
-        transfer: transferVolumeSchema.optional().catch(undefined), // #3235 importer-only byte counters
+        ...importerDisplaySchema, // #3235, #4389: importer-only byte counters and column values
         chainSignature: z.string().optional(), // time-independent process-creation identity (#68)
         // Set only by an importer whose source carries a distribution marking (theHiveImport.ts). A
         // fabricated value REMOVES a safety gate (a made-up GREEN/CLEAR clears the analyst
@@ -682,10 +682,9 @@ export function stripAiExtractedFrom(delta: AnalysisDelta): AnalysisDelta {
     // `partlyReadArtifact` (#1651) likewise: a model claiming a read was incomplete would trigger
     // collection steps; one clearing it cannot happen, because the merge never clears it on absence.
     // `sourceRecords` (#2301) is provenance too: a model must never point an event at source records.
-    // `timeBasis` (#2684) likewise: a model claiming "scan time" would mute a gap's tampering grade.
-    // `fileIdentity` (#2731) likewise: a model-asserted signer or hash could match a client approval.
-    // `transfer` (#3235) likewise: a byte count is the importer's reading, never the model's claim.
-    // `taggerRaisedFrom` (#3727) likewise: a model claiming it would hold a grade against a re-import.
+    // `timeBasis` (#2684): a model claiming "scan time" would mute a gap's tampering grade.
+    // `fileIdentity` (#2731): a model-asserted signer or hash could match a client approval.
+    // `transfer` (#3235), `viewFields` (#4389), `taggerRaisedFrom` (#3727): the importer's, not a model's.
     forensicEvents: (delta.forensicEvents ?? []).map(
       ({
         origin,
@@ -695,6 +694,7 @@ export function stripAiExtractedFrom(delta: AnalysisDelta): AnalysisDelta {
         timeBasis,
         fileIdentity,
         transfer,
+        viewFields,
         taggerRaisedFrom,
         aiExtraction,
         ...rest

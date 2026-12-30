@@ -32,6 +32,7 @@ import {
   type MappedLine,
 } from "./firewallVpn.js";
 import { createFirewallAccumulator, feedLines, feedLinesProgress } from "./firewallAccumulator.js";
+import { protocolName, viewFieldsOf } from "./viewFields.js";
 
 export const PANOS_SOURCE = "PAN-OS";
 export type PanosImportOptions = FirewallImportOptions;
@@ -151,6 +152,7 @@ function trafficRow(r: Rec, gw: string, ts: string, sink: Map<string, SiemIoc>):
     ...(flow.srcIp ? { srcIp: flow.srcIp } : {}),
     ...(flow.dstIp ? { dstIp: flow.dstIp } : {}),
     ...(flow.dstPort ? { port: flow.dstPort } : {}),
+    ...viewFieldsOf({ protocol: protocolName(r.proto), action: r.action }),
   };
 }
 
@@ -169,6 +171,7 @@ function threatRow(r: Rec, gw: string, ts: string, sink: Map<string, SiemIoc>): 
     ...(flow.srcIp ? { srcIp: flow.srcIp } : {}),
     ...(flow.dstIp ? { dstIp: flow.dstIp } : {}),
     ...(flow.dstPort ? { port: flow.dstPort } : {}),
+    ...viewFieldsOf({ protocol: protocolName(r.proto), action: r.action }),
   };
 }
 

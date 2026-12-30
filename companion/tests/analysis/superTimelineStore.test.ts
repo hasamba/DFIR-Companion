@@ -39,7 +39,8 @@ describe("SuperTimelineStore", () => {
 
   it("query on an empty case returns an empty result", async () => {
     const r = await store.query("c1", {});
-    expect(r).toEqual({ events: [], total: 0, origins: [], hosts: [], labelsAvailable: [] });
+    const nothing = { events: [], total: 0, origins: [], hosts: [], labelsAvailable: [] };
+    expect(r).toEqual({ ...nothing, version: expect.any(String) }); // #4389: the store stamp
   });
 
   // #2217: the Sigma coverage card's origin counts, from one GROUP BY over the super rows only.

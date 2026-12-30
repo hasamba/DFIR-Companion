@@ -185,6 +185,10 @@ const READERS: Record<string, { kind: ReaderKind; why: string }> = {
     kind: "agnostic",
     why: "prompt-only: reads whether an Azure Activity record carries an address at all, to tell a call's start record from its completion record; the value is not compared or attributed (#4009)",
   },
+  "timelineColumns.ts": {
+    kind: "agnostic",
+    why: "display, sort and CSV of the Source column (#4389): the address the row already states, never a host claim; a value only guessed from the description is left blank",
+  },
   "azureCallFold.ts": {
     kind: "agnostic",
     why: "display text: the address one record of an Azure Run Command states, shown on that command's joined row (#4136); the network block is carried whole, stamp included, and never becomes a host claim",
