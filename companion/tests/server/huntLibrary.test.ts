@@ -76,7 +76,10 @@ describe("hunt library routes (#4388)", () => {
       { name: "host", default: null },
       { name: "user", default: null },
     ]);
-    expect(JSON.stringify(entry)).not.toMatch(/ACME-DC01|acme\.example|c1|bob|history/);
+    // The id is random hex, which can hold "c1" by chance.
+    const { id, ...shared } = entry;
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(JSON.stringify(shared)).not.toMatch(/ACME-DC01|acme\.example|c1|bob|history/);
   });
 
   it("refuses a client value the analyst has not seen", async () => {
