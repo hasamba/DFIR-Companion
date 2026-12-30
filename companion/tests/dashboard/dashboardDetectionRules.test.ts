@@ -24,7 +24,7 @@ class FakeEl {
   open = false;
   className = "";
   type = "";
-  onclick: ((ev: { preventDefault(): void; stopPropagation(): void }) => unknown) | null = null;
+  onclick: (() => unknown) | null = null;
   private text = "";
   constructor(readonly tag: string) {}
   get textContent(): string {
@@ -159,6 +159,12 @@ describe("the Detection rules box (#2389)", () => {
   it("is mounted around the rule pack panel, collapsed, and served before the rule pack script", async () => {
     const html = await readFile(DASHBOARD, "utf8");
     expect(html).toMatch(/<details id="detectionRulesBox"[^>]*>\s*<summary>/);
+    // Collapsed means the title only: the version lines are in the body, not in the <summary>.
+    const box = html.slice(html.indexOf('<details id="detectionRulesBox"'));
+    const summaryEnd = box.indexOf("</summary>");
+    expect(box.slice(0, summaryEnd)).not.toContain("detectionRulesLines");
+    expect(box.indexOf('id="detectionRulesLines"')).toBeGreaterThan(summaryEnd);
+    expect(box.indexOf('id="detectionRulesLines"')).toBeLessThan(box.indexOf("</details>"));
     expect(html.indexOf("detectionRulesBox")).toBeLessThan(html.indexOf('id="rulePackPanel"'));
     expect(html.indexOf("/js/dashboard-detection-rules.js")).toBeLessThan(
       html.indexOf("/js/dashboard-rule-pack.js"),
@@ -250,17 +256,14 @@ describe("the Detection rules box (#2389)", () => {
     expect(els.detectionRulesBox.hidden).toBe(true);
   });
 
-  it("a button runs the existing review and does not fold the box", () => {
+  it("a button runs the existing review and leaves the box open", () => {
     const { api, els, did, buttons } = harness();
     api.drSetTagger({ ...PACK_STATUS, lastCheck: { status: "update", latest: "rules-2026.11.09" } });
     api.drSetSigma({ ...SIGMA, lastCheck: { latest: "r2026-10-01", updateAvailable: true } });
-    const stops: string[] = [];
-    const ev = { preventDefault: () => stops.push("p"), stopPropagation: () => stops.push("s") };
     const [tagger, sigma] = buttons();
-    tagger.onclick!(ev);
+    tagger.onclick!();
     expect(els.detectionRulesBox.open).toBe(true);
-    sigma.onclick!(ev);
+    sigma.onclick!();
     expect(did).toEqual(["tagger-check", "settings:sigma", "sigma-check"]);
-    expect(stops).toEqual(["p", "s", "p", "s"]);
   });
 });
