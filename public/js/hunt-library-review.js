@@ -57,7 +57,7 @@ function choice(mark, first) {
     const hint = mark.canBeVariable ? "" : "<div class='hq-help'>The value cannot be a variable on its own.</div>";
     return `<label><input type="checkbox" data-hq-pick="${escapeHtml(mark.start)}"${mark.preticked ? " checked" : ""}> ${label}</label> $<input type="text" class="hq-var" data-hq-varname="${escapeHtml(mark.start)}" aria-label="Variable name">${hint}`;
   }
-  return mark.where === "query" ? "Cannot be a variable: edit the hunt, or keep it" : "Edit the text above, or keep it";
+  return mark.where === "query" ? "Cannot be a variable: edit the hunt, or keep it" : "Edit it below, or keep it";
 }
 
 function markRows(marks) {
