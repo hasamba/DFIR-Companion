@@ -1,10 +1,14 @@
 // One SUCCESSFUL sign-in of a person, as the unusual-sign-in record keeps it (#4386). Its own store
 // kind: the spray and MFA checks never read it, it is never pruned, and it never reaches the AI, a
-// report or either timeline. Every string is bounded and stripped here, whatever the source. Pure.
+// report or either timeline; only a long-unused account that registers MFA becomes a timeline row
+// (dormantMfa.ts), which is what `mark` rows are for. Every string is bounded and stripped here, whatever the source. Pure.
 
 import { createHash } from "node:crypto";
 
 export type PersonSignInProvider = "entra" | "m365-ual" | "mde" | "okta" | "gws" | "aws";
+
+/** Set on a row that is not a sign-in (mfaRegistration.ts). The Unusual Sign-ins panel skips these. */
+export type PersonSignInMark = "mfa-registered" | "account-created";
 
 export interface PersonSignIn {
   timestamp: string; // ISO
@@ -20,6 +24,8 @@ export interface PersonSignIn {
   interactive?: boolean; // false only when the record says non-interactive
   app?: string;
   recordId?: string; // the record's own id in its source
+  mark?: PersonSignInMark;
+  by?: string; // a mark only: who made the change, when it was not the account itself
 }
 
 /** What a reader hands over: any value, checked here. */
@@ -37,6 +43,8 @@ export interface PersonSignInInput {
   interactive?: boolean;
   app?: unknown;
   recordId?: unknown;
+  mark?: PersonSignInMark;
+  by?: string;
 }
 
 const ACCOUNT_MAX = 254;
@@ -90,6 +98,7 @@ export function personSignIn(input: PersonSignInInput): PersonSignIn | undefined
     ...(input.interactive === false ? { interactive: false } : {}),
     ...optional("app", text(input.app, APP_MAX)),
     ...optional("recordId", text(input.recordId, ACCOUNT_MAX)),
+    ...(input.mark ? { mark: input.mark, ...optional("by", text(input.by, ACCOUNT_MAX)) } : {}),
   };
 }
 
@@ -98,5 +107,8 @@ export function personSignInId(s: PersonSignIn): string {
   const key = s.recordId
     ? [s.provider, s.recordId, s.account.toLowerCase(), s.timestamp]
     : [s.provider, s.account.toLowerCase(), s.ip, s.timestamp];
-  return createHash("sha256").update(JSON.stringify(key)).digest("hex").slice(0, 24);
+  return createHash("sha256")
+    .update(JSON.stringify(s.mark ? [...key, s.mark] : key))
+    .digest("hex")
+    .slice(0, 24);
 }

@@ -5,8 +5,10 @@
 import { randomUUID } from "node:crypto";
 import { SIGN_IN_BATCH_PREFIX } from "../caseSqliteWorkerSignIns.js";
 import { currentMergeSession } from "../mergeSession.js";
+import { dormantAccountKey } from "../dormantMfa.js";
 import type { PersonSignIn } from "../personSignInRow.js";
 import type { ImportContext } from "./importContext.js";
+import { reviewDormantMfa } from "./dormantMfaRows.js";
 import { releaseIfNotLanded } from "./signInAttempt.js";
 
 type Row = Record<string, unknown>;
@@ -14,7 +16,23 @@ export type PersonSignInReader = (rec: Row) => PersonSignIn[];
 
 const CHUNK = 5_000;
 
+/** The evidence times one import brought: over everyone, and per account. */
+export interface PersonEvidence {
+  span?: EvidenceSpan;
+  accounts: ReadonlyMap<string, EvidenceSpan>;
+}
+
+export interface EvidenceSpan {
+  lo: number;
+  hi: number;
+}
+
+const widened = (s: EvidenceSpan | undefined, ms: number): EvidenceSpan =>
+  s ? { lo: Math.min(s.lo, ms), hi: Math.max(s.hi, ms) } : { lo: ms, hi: ms };
+
 export interface PersonSignInAttempt {
+  /** What `add` stored so far. */
+  evidence(): PersonEvidence;
   /** Stores what `read` finds in `records`, a bounded chunk at a time. */
   add(records: readonly unknown[], read: PersonSignInReader): Promise<void>;
   /** After a successful import: confirms the hold, unless a drop batch still holds its merge. */
@@ -32,12 +50,21 @@ export function personSignInAttempt(
   const store = ctx.opts.authObservationStore;
   let stored = false;
   let brought = 0;
+  let span: EvidenceSpan | undefined;
+  const accounts = new Map<string, EvidenceSpan>();
   const append = async (rows: PersonSignIn[]) => {
     if (!store || !rows.length) return;
     stored = true;
+    for (const row of rows) {
+      const ms = Date.parse(row.timestamp);
+      const key = dormantAccountKey(row.account);
+      span = widened(span, ms);
+      accounts.set(key, widened(accounts.get(key), ms));
+    }
     brought += await store.appendPersonSignIns(caseId, rows, { batch, label: opts.label });
   };
   return {
+    evidence: () => ({ span, accounts }),
     async add(records, read) {
       let rows: PersonSignIn[] = [];
       for (const rec of records) {
@@ -52,8 +79,8 @@ export function personSignInAttempt(
     async landed() {
       if (!stored) return;
       if (!brought) return void (await store?.forgetPersonSignIns(caseId, batch));
-      if (currentMergeSession(caseId)?.heldLabels.includes(opts.label)) return;
-      await store?.settle(caseId, batch);
+      if (!currentMergeSession(caseId)?.heldLabels.includes(opts.label)) await store?.settle(caseId, batch);
+      await reviewDormantMfa(ctx, caseId); // new sign-ins can show an account was in use
     },
     async failed() {
       if (stored) await releaseIfNotLanded(ctx, caseId, opts.label, batch);

@@ -623,8 +623,9 @@ investigation state, so synthesis never sees them.
 ### Unusual sign-ins stay in their own panel
 
 The person sign-in record (#4386) is a separate per-case list of successful sign-ins, filled at import.
-Only the "Unusual Sign-ins" panel reads it. It is not part of either timeline, and no AI pass or report
-reads it (`signInLeadsBoundary.test.ts`). A lead reaches the forensic timeline only when the analyst
+The "Unusual Sign-ins" panel reads it, and one import check: an account that registers an MFA method after
+30 days without a sign-in becomes one Medium forensic row (`dormantMfa.ts`). The record itself is not part
+of either timeline, and no AI pass or report reads it (`signInLeadsBoundary.test.ts`). A lead reaches the forensic timeline only when the analyst
 presses "Add to timeline", as one Low manual event.
 
 ### `viewSummary` is one of several exceptions

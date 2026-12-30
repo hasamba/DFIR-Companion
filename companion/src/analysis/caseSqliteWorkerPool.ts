@@ -41,6 +41,7 @@ export const READ_OPS: ReadonlySet<string> = new Set([
   "signInPendingBatches", // #4063
   "personSignInPage", // #4386: caseSqliteWorkerPersonSignIns.ts
   "personSignInCount",
+  "personSignInMarks",
   "cloudMembersPage", // #2301: an aggregated event's source records
   "cloudBatchesForLabels", // #2301: the ledger batches an undo checkpoint claims
   "cloudInactiveBatches", // #2301: the batches an Undo forgot

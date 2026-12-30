@@ -292,6 +292,8 @@
     "authObservationStore.ts": "analysis/ingest",
     "caseSqliteWorkerPersonSignIns.ts": "storage",
     "personSignInRead.ts": "analysis/ingest",
+    "dormantMfa.ts": "analysis/ingest",
+    "mfaRegistration.ts": "analysis/ingest",
     "personSignInRow.ts": "analysis/ingest",
     "signInCopyWindow.ts": "analysis/ingest",
     "signInLeadState.ts": "analysis/ingest",

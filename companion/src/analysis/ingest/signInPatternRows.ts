@@ -10,6 +10,8 @@ import type { ImportContext } from "./importContext.js";
 import type { SiemEvent } from "../siemImport.js";
 import type { FatigueSpan } from "../mfaFatigue.js";
 import { fatigueSpan, mfaFatigueRows } from "./mfaFatigueRows.js";
+import { dormantMfaPass } from "./dormantMfaRows.js";
+import type { PersonEvidence } from "./personSignInRows.js";
 import { mfaSkipRows, type MfaSkipInput } from "./mfaSkipRows.js";
 import { signInAfterFailuresRows } from "./signInAfterFailuresRows.js";
 
@@ -19,12 +21,17 @@ export interface SignInPatternInput {
   stated: MfaSkipInput["stated"];
   /** A streamed import's evidence-time span; omitted, each pass takes it from `own`. */
   span?: FatigueSpan | null;
+  /** What this import put in the person sign-in record. */
+  people: PersonEvidence;
 }
 
 export interface SignInPatternRows {
   fatigue: SiemEvent[];
   skips: SiemEvent[];
   takeover: SiemEvent[];
+  /** Long-unused accounts that registered MFA (dormantMfa.ts). */
+  dormant: SiemEvent[];
+  dormantNote: string;
   cut: string[];
 }
 
@@ -47,5 +54,13 @@ export async function signInPatternRows(
     ...(skips.truncated ? ["MFA-skip"] : []),
     ...(takeover.truncated ? ["sign-in-after-failures"] : []),
   ];
-  return { fatigue: fatigue.events, skips: skips.events, takeover: takeover.events, cut };
+  const dormant = await dormantMfaPass(ctx, caseId, input.people);
+  return {
+    fatigue: fatigue.events,
+    skips: skips.events,
+    takeover: takeover.events,
+    dormant: dormant.events,
+    dormantNote: dormant.note,
+    cut,
+  };
 }
