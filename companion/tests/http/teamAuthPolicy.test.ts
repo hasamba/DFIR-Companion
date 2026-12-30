@@ -401,6 +401,7 @@ describe("case permission buckets are chosen by route, not by path content", () 
       "/cases/c1/report.docx",
       "/cases/c1/report/interactive",
       "/cases/c1/super-timeline.jsonl",
+      "/cases/c1/super-timeline.csv",
       "/cases/c1/timeline.jsonl",
     ]) {
       expect(permission("GET", path), path).toBe("export");

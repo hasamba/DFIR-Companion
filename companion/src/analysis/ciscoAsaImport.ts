@@ -41,6 +41,7 @@ import {
   type SiemParseResult,
   maxEventsDefault,
 } from "./siemImport.js";
+import { viewFieldsOf } from "./viewFields.js";
 
 export interface CiscoAsaImportOptions {
   aggregate?: boolean;
@@ -166,6 +167,7 @@ export function mapCiscoAsaLine(line: string, year: number, sink: Map<string, Si
     ...(flow?.srcIp ? { srcIp: flow.srcIp } : {}),
     ...(flow?.dstIp ? { dstIp: flow.dstIp } : {}),
     ...(port ? { port } : {}),
+    ...viewFieldsOf({ protocol: proto, action: action === "other" ? undefined : action }),
   };
 }
 

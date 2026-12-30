@@ -9,25 +9,18 @@ import { bodyTextList } from "./bodyTextList.js";
 import { storedEventResolver } from "../analysis/eventAliasLookup.js";
 import { eventAliasSource } from "../analysis/eventAliasRead.js";
 import { taggerTagsForRows } from "../analysis/taggerRowTags.js";
-import { tagTableLabels, type SuperLabelMap } from "../analysis/superTimeline.js";
+import { tagTableLabels } from "../analysis/superTimeline.js";
 import { SEARCH_TOTAL_CEILING } from "../analysis/forensicSearch.js";
-import type { TagsStore } from "../analysis/tags.js";
 import type { RouteContext } from "./context.js";
 import { caseOpenStateOf, loadCaseOpenState } from "./caseOpenState.js";
 import { collectRequestsView } from "../analysis/collectRequests.js";
 
-// The pre-#2070 label map, { eventId: labels[] } over every event tag: now only the fallback for a
-// case whose tag table cannot answer yet (tags.json not migrated).
-async function eventTagLabelMap(tagsStore: Pick<TagsStore, "load">, caseId: string): Promise<SuperLabelMap> {
-  const map: SuperLabelMap = {};
-  for (const t of await tagsStore.load(caseId)) {
-    if (t.targetType === "event") (map[t.targetId] ??= []).push(t.label);
-  }
-  return map;
-}
 import { registerHuntWorkbenchRoutes } from "./huntWorkbench.js";
 import { registerSigmaCompileRoutes } from "./sigmaCompile.js";
 import { answerCaseFailure } from "./archiveFailure.js";
+import { registerTimelineColumnCsvRoutes } from "./timelineColumnCsv.js";
+import { eventTagLabelMap, superFilterParams, superSortParam } from "./superTimelineQueryParams.js";
+import { parseColumnIds } from "../analysis/timelineColumns.js";
 
 /**
  * Timeline domain: the timeline VIEWS + EXPORTS derived from a case's state.
@@ -39,6 +32,7 @@ import { answerCaseFailure } from "./archiveFailure.js";
  *   - GET  /cases/:id/timeline.jsonl              — forensic timeline as Timesketch JSONL (filtered).
  *   - GET  /cases/:id/super-timeline              — the complete raw record, filter/paginate.
  *   - GET  /cases/:id/super-timeline.jsonl        — the complete raw record as Timesketch JSONL.
+ *   - GET  /cases/:id/super-timeline.csv          — the filtered rows with chosen columns (#4389).
  *   - POST /cases/:id/super-timeline/label        — set analyst labels on a super-timeline row.
  *   - POST /cases/:id/super-timeline/promote      — pull raw events up into the analyzed timeline.
  *
@@ -57,6 +51,7 @@ import { answerCaseFailure } from "./archiveFailure.js";
 export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
   registerHuntWorkbenchRoutes(app, ctx);
   registerSigmaCompileRoutes(app, ctx);
+  registerTimelineColumnCsvRoutes(app, ctx);
   const { options, markConclusionsOutOfDate } = ctx;
   // Module-private wrapper mirroring createApp's logLine (serverLogger.info), so the moved handler
   // bodies keep their original `logLine(...)` calls verbatim.
@@ -168,8 +163,12 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
   // current state (same scope/legitimate filtering as the report) — no full report needed.
   app.get("/cases/:id/incident-timeline.csv", async (req: Request, res: Response) => {
     if (!options.reportWriter) return res.status(501).json({ error: "report writer not configured" });
+    const asked = req.query.columns;
+    const columns = asked === undefined ? undefined : parseColumnIds(String(asked));
+    if (columns === null) return res.status(400).json({ error: "columns must name timeline columns" });
     try {
-      const csv = await options.reportWriter.incidentTimelineCsv(req.params.id, requestAbortSignal(res));
+      const { reportWriter } = options;
+      const csv = await reportWriter.incidentTimelineCsv(req.params.id, requestAbortSignal(res), columns);
       if (clientGone(res)) return; // #2119
       res.type("text/csv; charset=utf-8");
       res.setHeader("Content-Disposition", 'attachment; filename="incident-timeline.csv"');
@@ -201,17 +200,14 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
   // raw host-triage artifacts routed here exclusively). Filter by time/origin/label + paginate.
   app.get("/cases/:id/super-timeline", async (req: Request, res: Response) => {
     if (!options.superTimelineStore) return res.status(501).json({ error: "super-timeline not configured" });
-    const csv = (v: unknown): string[] =>
-      String(v ?? "")
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
     // Capped at the safe-integer range: a larger offset reached SQLite's OFFSET as a non-integer and
     // the page answered 500 "datatype mismatch" (#3954). Past the end is an empty page.
     const num = (v: unknown): number | undefined => {
       const n = Number(v);
       return Number.isFinite(n) ? Math.min(n, Number.MAX_SAFE_INTEGER) : undefined;
     };
+    const sort = superSortParam(req.query);
+    if (sort === null) return res.status(400).json({ error: "sort must name a timeline column" });
     try {
       // The Labels filter + labelsAvailable facet come from the case's event TAGS (unifying the
       // super-timeline's per-row labelling with the forensic timeline's tags), not the legacy per-event
@@ -225,17 +221,8 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
       const result = await options.superTimelineStore.query(
         req.params.id,
         {
-          from: typeof req.query.from === "string" && req.query.from ? req.query.from : undefined,
-          to: typeof req.query.to === "string" && req.query.to ? req.query.to : undefined,
-          origins: csv(req.query.origins),
-          exclude: csv(req.query.exclude),
-          excludeHosts: csv(req.query.excludeHosts),
-          labels: csv(req.query.labels),
-          excludeLabels: csv(req.query.excludeLabels),
-          taggedOnly: req.query.tagged === "1" || req.query.tagged === "true",
-          starred: req.query.starred === "1" || req.query.starred === "true",
-          search: typeof req.query.q === "string" ? req.query.q : undefined,
-          excludeText: csv(req.query.excludeText),
+          ...superFilterParams(req.query),
+          sort,
           offset: num(req.query.offset),
           limit: num(req.query.limit),
           // The analyst's page only: a broad term stops counting at the forensic search's ceiling

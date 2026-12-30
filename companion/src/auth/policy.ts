@@ -215,6 +215,7 @@ const CASE_EXPORT_PATTERNS = [
   /^\/incident-timeline\.csv$/,
   /^\/timeline\.jsonl$/,
   /^\/super-timeline\.jsonl$/,
+  /^\/super-timeline\.csv$/, // #4389: rows with chosen columns
   /^\/attack-layer\.json$/,
   /^\/geo-map\.csv$/,
   /^\/custody\/manifest$/,

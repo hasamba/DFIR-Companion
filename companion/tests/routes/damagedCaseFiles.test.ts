@@ -180,6 +180,7 @@ async function superTimelineHarness() {
 const SUPER_TIMELINE_READS = [
   "/cases/INC-1/super-timeline",
   "/cases/INC-1/super-timeline.jsonl",
+  "/cases/INC-1/super-timeline.csv?columns=host",
   "/cases/INC-1/timesketch-omitted?scope=super",
   "/cases/INC-1/host-scope",
   "/cases/INC-1/login-graph",

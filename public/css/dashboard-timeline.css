@@ -591,3 +591,34 @@
 #reportMeta .rm-check { display: flex; align-items: center; gap: 6px; margin: 4px 0 12px; }
 #reportMeta .rm-check input { width: auto; margin: 0; }
 #reportMeta code { color: var(--accent); background: var(--bg-secondary); padding: 1px 4px; border-radius: 3px; }
+
+/* Timeline columns (#4389): chosen by the analyst; the default layout uses none of these. */
+#superTimelineList { container-type: inline-size; }
+.tlc-menu { max-height: 340px; overflow-y: auto; min-width: 210px; }
+.tlc-csv { border-top: 1px solid var(--border-color); margin-top: 4px; padding-top: 4px; }
+.tlc-note { font-size: 11px; color: var(--text-muted); max-width: 260px; }
+.tlc-cells { display: flex; gap: 8px; align-items: flex-start; min-width: 0; flex: 1; }
+.tlc-cell { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.tlc-cell.tlc-c-description, .tlc-cell.tlc-c-command_line { flex-grow: 3; }
+.tlc-cell.tlc-c-severity { flex: 0 0 82px; }
+.tlc-head .tlc-cell { font-size: 10px; }
+.tlc-sortsel { display: none; }
+#superTimelineList .tlc-superhead .ev-header-ctrl { width: 178px; }
+/* The forensic header ends in the page-size picker: the rows leave the same room. */
+#forensicTimeline .tlc-head { margin-right: 8px; }
+#forensicTimeline .tlc-head ~ .tl-pagesize-wrap { width: 60px; }
+#forensicTimeline .ev-row .ev-col-content:has(> .tlc-cells) { padding-right: 68px; }
+#superTimelineList .tlc-superhead { padding-left: 0; padding-right: 0; }
+@container (max-width: 700px) {
+  .tlc-head > .tlc-cell, .ev-header-row.tlc-superhead > .ev-header-ctrl, .ev-header-row.tlc-superhead > .ev-header-time { display: none; }
+  .tlc-sortsel { display: inline-block; }
+  .ev-header-row:has(.tlc-head) > .ev-header-sev, #forensicTimeline .ev-header-row:has(.tlc-head) > .ev-header-time { display: none; }
+  #forensicTimeline .ev-header-row:has(.tlc-head) > .ev-header-ctrl { width: auto; }
+  .ev-row:has(.tlc-cells) { flex-wrap: wrap; }
+  .ev-row:has(.tlc-cells) .ev-col-content { flex-basis: 100%; }
+  #forensicTimeline .ev-row .ev-col-content:has(> .tlc-cells) { min-width: 0; padding-right: 0; }
+  .ev-col-content > .tlc-cells { flex-direction: column; gap: 2px; }
+  .ev-col-content .tlc-cell { flex: none; display: flex; gap: 8px; width: 100%; }
+  .ev-col-content .tlc-cell::before { content: attr(data-label); flex: 0 0 88px; color: var(--text-muted); font-size: 11px; }
+  .ev-col-content .tlc-cell:empty::after { content: "–"; color: var(--text-faint); }
+}

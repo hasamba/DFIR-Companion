@@ -42,6 +42,13 @@ export const STARRED_LABEL = "starred";
 // only analyst tags exempt a row from the cap) without importing the tagger, which sits above it.
 export const TAGGER_AUTHOR_PREFIX = "tagger:";
 
+export interface SuperSort {
+  column: string;
+  dir: "asc" | "desc";
+}
+
+export const SUPER_SORT_MAX_ROWS = 1_000_000;
+
 export interface SuperQuery {
   from?: string; // ISO lower bound (inclusive)
   to?: string; // ISO upper bound (inclusive)
@@ -60,6 +67,10 @@ export interface SuperQuery {
   // the total as a floor (#2069). The dashboard route passes it; internal callers (Jev review/build
   // window, viewSummary) must not — they page or disclose truncation by the exact total.
   countCeiling?: number;
+  // #4389: order by one column (analysis/timelineColumns.ts). Absent = time order. The AI reads never
+  // pass it. Above `sortCap` matching rows the answer stays in time order with `sortRefused`.
+  sort?: SuperSort;
+  sortCap?: number;
   // The client's abort signal (#3551): a text search stops between worker pages once it fires. Not
   // part of the question — the answer for a caller that stays is unchanged.
   signal?: AbortSignal;
@@ -69,6 +80,7 @@ export interface SuperQueryResult {
   events: ForensicEvent[];
   total: number; // full match count before pagination (a floor when totalIsLowerBound)
   totalIsLowerBound?: boolean; // set only when a countCeiling stopped the count early
+  sortRefused?: boolean; // #4389: too many matching rows to sort by a column
   origins: string[]; // distinct origins across the matched set (facet, sorted)
   hosts: string[]; // distinct hosts across the time window (facet, sorted; incl. NO_HOST_FACET)
   labelsAvailable: string[]; // distinct labels across the matched set (facet, sorted)

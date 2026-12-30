@@ -5,6 +5,7 @@ import { SUPER_KEY_WORKER_SOURCE } from "./caseSqliteWorkerSuperKey.js";
 import { SUPER_RELINK_WORKER_SOURCE } from "./caseSqliteWorkerSuperRelink.js";
 import { SUPER_ADOPT_WORKER_SOURCE } from "./caseSqliteWorkerSuperAdopt.js";
 import { SUPER_QUERY_WORKER_SOURCE } from "./caseSqliteWorkerSuperQuery.js";
+import { SUPER_SORT_WORKER_SOURCE } from "./caseSqliteWorkerSuperSort.js";
 import { TERMS_WORKER_SOURCE } from "./caseSqliteWorkerTerms.js";
 import { IOC_CHAIN_WORKER_SOURCE } from "./caseSqliteWorkerIocChain.js";
 import { TEXT_IOC_WORKER_SOURCE } from "./caseSqliteWorkerTextIoc.js";
@@ -566,6 +567,7 @@ function rollbackImportBatch(dbPath, kinds, afterRowId, importBatchId) {
   SUPER_WORKER_SOURCE +
   SUPER_RELINK_WORKER_SOURCE +
   SUPER_ADOPT_WORKER_SOURCE +
+  SUPER_SORT_WORKER_SOURCE +
   SUPER_QUERY_WORKER_SOURCE +
   TERMS_WORKER_SOURCE +
   IOC_CHAIN_WORKER_SOURCE +

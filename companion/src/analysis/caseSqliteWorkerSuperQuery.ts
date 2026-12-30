@@ -339,6 +339,11 @@ function querySuper(dbPath, query) {
       return { events: [], total: 0, origins: [], hosts: [], labelsAvailable: [], tagTableMissing: true };
     }
     const { where, params, map, mapIds } = superFilterClauses(query || {}, fromTags);
+    // #4389: the matches of a text search, already filtered in JS, ordered here like every other page.
+    if (Array.isArray(query.sortIds)) {
+      where.push("e.kind='superTimeline' AND e.entity_id IN (SELECT value FROM json_each(?))");
+      params.push(superJsonList(query.sortIds));
+    }
     const filterSql = where.join(" AND ");
     const count = (extra) => Number(db.prepare(
       "SELECT count(*) AS n FROM entities e WHERE " + filterSql + " AND " + extra
@@ -347,16 +352,20 @@ function querySuper(dbPath, query) {
     const undated = count("e.timestamp_ms IS NULL");
     const offset = Math.max(0, Math.floor(Number(query && query.offset) || 0));
     const limit = Math.max(0, Math.min(10000, Math.floor(Number(query && query.limit) || 0)));
+    let sort = superSortOf(query && query.sort);
+    const sortRefused = !!sort && dated + undated > Number(query.sortMax);
+    if (sortRefused) sort = null;
     // The store's order across the two kinds of row: every dated row (timestamp, then row_id)
     // before every undated one (row_id). One page can straddle the boundary.
     const payloads = [];
-    if (limit > 0 && offset < dated) {
+    if (sort && limit > 0) payloads.push(...superSortedPayloads(db, filterSql, params, sort, limit, offset));
+    if (!sort && limit > 0 && offset < dated) {
       payloads.push(...db.prepare(
         "SELECT e.payload FROM entities e WHERE " + filterSql +
         " AND e.timestamp_ms IS NOT NULL ORDER BY e.timestamp_ms, e.row_id LIMIT ? OFFSET ?"
       ).all(...params, limit, offset).map((row) => row.payload));
     }
-    if (limit > payloads.length && offset + payloads.length >= dated) {
+    if (!sort && limit > payloads.length && offset + payloads.length >= dated) {
       payloads.push(...db.prepare(
         "SELECT e.payload FROM entities e WHERE " + filterSql +
         " AND e.timestamp_ms IS NULL ORDER BY e.row_id LIMIT ? OFFSET ?"
@@ -366,6 +375,7 @@ function querySuper(dbPath, query) {
     return {
       events: payloads.map((payload) => JSON.parse(payload)),
       total: dated + undated,
+      ...(sortRefused ? { sortRefused } : {}),
       origins: facets.origins,
       hosts: facets.hosts,
       labelsAvailable: facets.labelsAvailable,

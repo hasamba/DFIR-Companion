@@ -19,7 +19,7 @@
   // dashboard view that declares a starting sort (#3811). The caller re-renders.
   function setTimelineSort(key, dir) {
     timelineSort = {
-      key: key === "severity" ? "severity" : "date",
+      key: typeof timelineSortKey === "function" ? timelineSortKey(key) : key === "severity" ? "severity" : "date",
       dir: dir === "desc" ? "desc" : "asc",
     };
     try {
