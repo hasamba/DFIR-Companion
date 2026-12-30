@@ -536,7 +536,11 @@ function buildResult(
   const cap = opts.maxEvents ?? maxEventsDefault();
   const agg = { aggregate: opts.aggregate, minSeverity: opts.minSeverity };
   const ran = aggregateEvents(ranMapped, { ...agg, maxEvents: cap });
-  const out = aggregateEvents(outMapped, { ...agg, maxEvents: Math.max(0, cap - ran.events.length) });
+  const out = aggregateEvents(outMapped, {
+    ...agg,
+    maxEvents: Math.max(0, cap - ran.events.length),
+    sourceCap: true,
+  });
   const events = [...ran.events, ...out.events];
   const groups = ran.groups + out.groups;
   recordMappedAggregation(opts.debug, mapped, opts.minSeverity, { groups, kept: events.length });

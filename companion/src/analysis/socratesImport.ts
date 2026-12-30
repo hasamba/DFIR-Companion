@@ -9,7 +9,8 @@
 
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
-import { capEvents } from "./eventAggregate.js";
+import { capSourceEvents } from "./eventAggregate.js";
+import { amendOverCap } from "./importOverCapScope.js";
 import { recordMappedAggregation } from "./siemImportDebug.js";
 import {
   extractRecords,
@@ -308,7 +309,12 @@ export function parseSocrates(text: string, opts: SocratesImportOptions = {}): S
     alerts = net.alerts;
     ungraded = ungradedCounts(net);
     netGroups = net.groups;
-    netEvents = net.events.map((e) => ({ ...e, sources: ["SO-CRATES", ...(e.sources ?? [])] }));
+    const fromSocrates = (e: SiemEvent): SiemEvent => ({
+      ...e,
+      sources: ["SO-CRATES", ...(e.sources ?? [])],
+    });
+    netEvents = net.events.map(fromSocrates);
+    amendOverCap(fromSocrates); // #4384: what the network half cut
     for (const c of net.iocs) addIoc(iocSink, c.type, c.value);
   }
 
@@ -323,7 +329,7 @@ export function parseSocrates(text: string, opts: SocratesImportOptions = {}): S
   });
 
   // Combine (network events are already aggregated/sorted), sort worst-first, cap.
-  const combined = [...capEvents([...netEvents, ...fileEvents], maxEvents)].sort(
+  const combined = [...capSourceEvents([...netEvents, ...fileEvents], maxEvents)].sort(
     (a, b) =>
       SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
       (b.count ?? 1) - (a.count ?? 1) ||

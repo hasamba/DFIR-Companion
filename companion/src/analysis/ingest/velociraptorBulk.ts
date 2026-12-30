@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { collectingBelowFloor } from "../importOverCapScope.js";
 import type { ForensicEvent, InvestigationState, Severity } from "../stateTypes.js";
 import { demoteBelowSeverity } from "../forensicGate.js";
 import { downgradeFirstPartyEgress } from "../firstPartyEgress.js";
@@ -370,7 +371,8 @@ async function mapBatch(
   // in each batch apart; a batch holds thousands of rows, so a DetectRaptor hit list sits in one.
   const { events: grouped } = aggregateEvents(vrBulkInternals.markSharedSourceMtime(mapped), {
     aggregate: mode === "super-only" ? false : vr.aggregate,
-    minSeverity: vr.minSeverity,
+    // #4384: a spent hunt budget's floor then bounds the forensic write alone (flush, below).
+    minSeverity: collectingBelowFloor() ? undefined : vr.minSeverity,
     maxEvents: Number.MAX_SAFE_INTEGER,
   });
   const floored = applySeverityFloor(grouped, opts.minSeverity);
@@ -485,7 +487,9 @@ async function runBulk(
       const room = forensicBudget - totals.forensicKept;
       const shown = await raiseRows(events); // #4029: gate and budget read the grade a label gives the row
       const ownOf = new Map(shown.map((e, i) => [e, events[i]]));
-      const { kept: graded } = demoteBelowSeverity(shown, gate); // the demote pass's own cut
+      const { kept: overGate } = demoteBelowSeverity(shown, gate); // the demote pass's own cut
+      const budgetFloor = collectingBelowFloor() ? vr.minSeverity : undefined;
+      const graded = budgetFloor ? demoteBelowSeverity(overGate, budgetFloor).kept : overGate;
       totals.gateDemoted += events.length - graded.length;
       const keep = room > 0 ? graded.slice(0, room) : [];
       totals.dropped += graded.length - keep.length;

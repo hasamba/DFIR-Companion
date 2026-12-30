@@ -1,4 +1,5 @@
 import { stat } from "node:fs/promises";
+import { withOverCapRows } from "../analysis/importOverCapScope.js";
 import type { InvestigationState } from "../analysis/stateTypes.js";
 import { formatImportCancelled, formatImportMerged, formatImportStart } from "../logging/importLog.js";
 import type { ImportBase } from "./context.js";
@@ -29,7 +30,11 @@ export async function importPlasoFileLogged(
   log.info(formatImportStart({ caseId, label: storedName, kind: "plaso", bytes }), { caseId });
   const startedAt = Date.now();
   try {
-    const state = await options.pipeline.importPlasoFile(caseId, storedPath, base);
+    const pipeline = options.pipeline;
+    // What the row limit cuts goes to the super-timeline when the analyst keeps every row (#4384).
+    const state = await withOverCapRows(() => pipeline.importPlasoFile(caseId, storedPath, base), {
+      debug: base.debug,
+    });
     log.info(formatImportMerged(caseId, storedName, Date.now() - startedAt), { caseId });
     emitImportDebug(caseId, base.debug, "succeeded");
     return state;

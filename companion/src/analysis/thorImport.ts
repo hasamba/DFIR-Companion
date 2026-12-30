@@ -10,6 +10,7 @@
 
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import { maxEventsDefault } from "./siemImport.js";
+import { keepFirst } from "./importOverCapScope.js";
 import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
 import { isDetectionToolLocation } from "./veloDetectionNoise.js";
 import { compareTimes, earliestTime, latestTime } from "./timeOrder.js";
@@ -417,7 +418,7 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
   });
   // Most-severe first, then keep input order; cap for safety.
   events.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
-  const capped = events.slice(0, maxEvents);
+  const capped = keepFirst(events, maxEvents);
   tally?.omitted.add("over_event_cap", events.length - capped.length);
   tally?.flush(opts.debug);
 

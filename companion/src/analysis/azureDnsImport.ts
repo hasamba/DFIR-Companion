@@ -27,6 +27,7 @@ import { breakHashRuns, identityMark, showToken } from "./recordIdentity.js";
 import { siemRecordFromLine } from "./siemJsonLinesFile.js";
 import { readDecodedText } from "./streamedTextFile.js";
 import { readAzureDnsRow, type AzureDnsRow } from "./azureDnsRecord.js";
+import { collectingOverCap, collectOverCap } from "./importOverCapScope.js";
 import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
 import type { Severity } from "./stateTypes.js";
 import { SEVERITY_RANK } from "./stateTypes.js";
@@ -441,6 +442,7 @@ export function createAzureDnsAggregator(opts: { maxEvents?: number } = {}): Azu
       // description and envelope for the kept rows alone: 90,000 envelopes cost tens of seconds.
       const keep = selectKept(ordered, opts.maxEvents ?? maxEventsDefault());
       const capped = ordered.filter((g) => keep.has(g.key)).map(toEvent);
+      if (collectingOverCap()) collectOverCap(ordered.filter((g) => !keep.has(g.key)).map(toEvent)); // #4384
       const events = hash || text !== undefined ? stampSourceArtifactHash(capped, text ?? "", hash) : capped;
       const iocs = domainIocs(groups, new Set(events.map((e) => e.aggKey ?? "")));
       return {

@@ -75,6 +75,7 @@ import {
 } from "./azureTrafficGrade.js";
 import { addThreatLabel, AZURE_TRAFFIC_IMPORTER } from "./azureThreatMerge.js";
 import { FleetTally } from "./azureTrafficFleet.js";
+import { collectOverCap } from "./importOverCapScope.js";
 import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
 
 type Row = Record<string, unknown>;
@@ -468,6 +469,8 @@ export class AzureTrafficBuilder {
     const overCap: Partial<Record<Severity, number>> = {};
     const overflow = graded.filter((e) => !keptSet.has(e));
     for (const e of overflow) overCap[e.severity] = (overCap[e.severity] ?? 0) + 1;
+    // #4384: the Info ones already go to the super-timeline (ingest/azureTrafficOverflow.ts).
+    collectOverCap(overflow.filter((e) => e.severity !== "Info"));
     kept.sort(
       (a, b) =>
         SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||

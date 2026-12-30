@@ -1,5 +1,3 @@
-import { DEFAULT_SUPER_MAX } from "./superTimelineStore.js";
-
 // How many rows a case's super-timeline keeps: DFIR_SUPERTIMELINE_MAX, read in one place (#4384).
 //
 // 0 means "keep every row". That must never reach the store as a cap of zero, which would evict every
@@ -7,6 +5,8 @@ import { DEFAULT_SUPER_MAX } from "./superTimelineStore.js";
 // non-finite cap as the default. An EMPTY value is the default, not 0 — Number("") is 0, and clearing
 // the Settings field must not remove the limit. Neither may a negative or fractional value become a
 // cap of zero.
+
+export const DEFAULT_SUPER_MAX = 100_000;
 
 /** The cap that evicts nothing. */
 export const SUPER_CAP_UNLIMITED = Number.MAX_SAFE_INTEGER;

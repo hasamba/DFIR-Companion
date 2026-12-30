@@ -123,7 +123,7 @@ export async function importWindowsLogFileLogged(
       });
     // Every disk kind grades with the tagger's rules before its cut, as its whole-text import does
     // (#3746 Azure DNS, #3752 the rest): the file never passes preGradedPipeline (importPreGrade.ts).
-    const state = await withImportPreGrade(options.taggerStore, run);
+    const state = await withImportPreGrade(options.taggerStore, run, { debug: base.debug });
     log.info(formatImportMerged(caseId, storedName, Date.now() - startedAt), { caseId });
     emitImportDebug(caseId, base.debug, "parsed"); // as dispatchImport: the caller still settles
     return state;

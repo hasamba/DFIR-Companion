@@ -14,6 +14,12 @@ import { carryNoteMark, neutraliseRowNotes } from "./derivedNote.js";
 import { mergeFileIdentity } from "./fileIdentity.js";
 import { foldTransfer } from "./transferVolume.js";
 import { currentImportPreGrader } from "./importPreGradeScope.js";
+import {
+  collectingBelowFloor,
+  collectOverCap,
+  collectingOverCap,
+  keepAndCollect,
+} from "./importOverCapScope.js";
 import { earliestTime, latestTime } from "./timeOrder.js";
 
 /**
@@ -106,6 +112,11 @@ export function capEvents(events: SiemEvent[], max: number): SiemEvent[] {
   return events.filter((e) => keep.has(e));
 }
 
+/** capEvents over an import's own rows: what it cuts is collected when the import keeps every row (#4384). */
+export function capSourceEvents(events: SiemEvent[], max: number): SiemEvent[] {
+  return keepAndCollect(events, capEvents(events, max));
+}
+
 // ───────────────────────────── aggregation (shared) ─────────────────────────────
 
 // Incremental accumulator behind aggregateEvents — collapse mapped events by aggKey into counted
@@ -196,6 +207,12 @@ export interface AggregateOptions {
    * groups itself before its own cut (Azure traffic analytics, #3753). Default true.
    */
   preGrade?: boolean;
+  /**
+   * true: rows this cap cuts are source rows even though the cap is under the import row limit (what is
+   * left of a shared budget), so an import that keeps every row collects them (#4384). By default only a
+   * cap of at least the import row limit is one; a smaller one bounds derived summary rows.
+   */
+  sourceCap?: boolean;
 }
 
 // How many record references one event carries inline; the relation holds the rest.
@@ -264,6 +281,12 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
   const collector = loadCollectorInfrastructure();
   // The import's pre-grader, when an import entry point opened one (importPreGradeScope.ts, #3727).
   const preGrader = opts.preGrade === false ? undefined : currentImportPreGrader();
+  // #4384: cut rows are collected for the super-timeline instead of dropped, when this import does that.
+  const collects = collectingOverCap() && (opts.sourceCap === true || maxEvents >= maxEventsDefault());
+  const below =
+    collects && opts.minSeverity && collectingBelowFloor()
+      ? createEventAggregator({ aggregate, maxEvents: Infinity, preGrade: false })
+      : undefined;
 
   return {
     add(row: MappedEvent, ordinal: number = arrivals): void {
@@ -272,7 +295,10 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
       // The tagger's severity rules, AFTER the annotators (a collector row is held at its grade) and
       // BEFORE the floor and the cap, so neither cuts a row a rule would raise (#3727, CLAUDE.md §7).
       const m = preGrader ? preGrader.gradeOne(row) : row;
-      if (SEVERITY_RANK[m.severity] > floorRank) return; // below the severity floor
+      if (SEVERITY_RANK[m.severity] > floorRank) {
+        below?.add(m); // below the severity floor
+        return;
+      }
       const key = aggregate ? m.aggKey : `${order.length}`; // no-agg ⇒ unique key per row
       const existing = byKey.get(key);
       if (existing) {
@@ -369,6 +395,7 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
       // cross-parser correlation keys on it (#688). Only a singleton keeps it.
       for (const e of events) if ((e.count ?? 1) > 1) delete e.sourceRecordId;
       const groups = events.length;
+      if (below) collectOverCap(below.finish().events);
 
       // Most-severe first, then noisiest, then earliest — then cap.
       const byOrder = (a: SiemEvent, b: SiemEvent): number =>
@@ -383,7 +410,9 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
       // the importers' own summary rows (an overflow count, a skipped-file note) carry no time and
       // must survive the cut. The kept rows are still returned in the order above.
       const byKeep = keepComparator(events, (e) => firstOrdinal.get(e)!, alertTimes);
-      return { events: events.sort(byKeep).slice(0, maxEvents).sort(byOrder), groups };
+      events.sort(byKeep);
+      if (collects) collectOverCap(events.slice(maxEvents));
+      return { events: events.slice(0, maxEvents).sort(byOrder), groups };
     },
   };
 }

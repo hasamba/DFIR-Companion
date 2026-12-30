@@ -1,4 +1,6 @@
 import type { ImportDebugRecorder } from "./importDebug.js";
+import { aggregateEvents, type AggregateOptions } from "./eventAggregate.js";
+import { collectingOverCap, collectOverCap } from "./importOverCapScope.js";
 import { currentImportPreGrader, type RowPreGrader } from "./importPreGradeScope.js";
 import { createRowRaiser, worstRaisedFirst, type Raise } from "./rowRaiser.js";
 import type { MappedEvent } from "./siemImport.js";
@@ -78,6 +80,8 @@ export interface FlowSelection {
   ungraded: number;
   /** Flows neither list kept. */
   omitted: number;
+  /** Those flows, built only when asked for (#4384). */
+  cut: () => MappedEvent[];
 }
 
 /**
@@ -110,20 +114,35 @@ export function selectFlows(
     if (raise) raised.push({ f, raise });
     else rest.push(f);
   }
-  const ranked = rest
-    .sort((a, b) => flowBytes(b) - flowBytes(a))
-    .slice(0, budget)
-    .map((f) => mapFlow(f, host));
-  const kept = worstRaisedFirst(
+  rest.sort((a, b) => flowBytes(b) - flowBytes(a));
+  const ranked = rest.slice(0, budget).map((f) => mapFlow(f, host));
+  const worst = worstRaisedFirst(
     raised.sort((a, b) => flowBytes(b.f) - flowBytes(a.f)),
-    budget,
-  ).map((x) => mapFlow(x.f, host));
+    raised.length,
+  );
+  const kept = worst.slice(0, budget).map((x) => mapFlow(x.f, host));
   return {
     raised: kept,
     ranked,
     ungraded: raiseOf ? sink.size - graded : 0,
     omitted: sink.size - ranked.length - kept.length,
+    cut: () => [...worst.slice(budget).map((x) => x.f), ...rest.slice(budget)].map((f) => mapFlow(f, host)),
   };
+}
+
+/**
+ * The telemetry rows the families' shared budget left out of `offered`, for an import that keeps every
+ * row (#4384). `all` builds every family's rows; it runs only then.
+ */
+export function collectTelemetryCut(
+  offered: readonly MappedEvent[],
+  all: () => readonly MappedEvent[],
+  opts: Pick<AggregateOptions, "aggregate" | "minSeverity">,
+): void {
+  if (!collectingOverCap()) return;
+  const keys = new Set(offered.map((r) => r.aggKey));
+  const cut = all().filter((r) => !keys.has(r.aggKey));
+  collectOverCap(aggregateEvents(cut, { ...opts, maxEvents: Infinity }).events);
 }
 
 /**

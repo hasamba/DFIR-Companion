@@ -206,8 +206,10 @@ export function commitDedicatedImport(
       // The tagger's severity rules grade the rows before the importer's floor and cap (#3727); the
       // run record names that read, not the rules active when it is written (#3747).
       await withRulesReadFor(caseId, storedName, () =>
-        withImportPreGrade(options.taggerStore, () =>
-          commit.run({ debug, onSuperEvicted: capDropped.add, ...(signal ? { signal } : {}) }),
+        withImportPreGrade(
+          options.taggerStore,
+          () => commit.run({ debug, onSuperEvicted: capDropped.add, ...(signal ? { signal } : {}) }),
+          { debug },
         ),
       );
     } catch (err) {

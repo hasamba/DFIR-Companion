@@ -55,6 +55,7 @@ import type { HuntUpload, SkippedArtifact } from "../integrations/velociraptor/v
 import { maxEventsDefault } from "../analysis/siemImport.js";
 import { diffTimeline } from "../analysis/timelineDiff.js";
 import { resolveForensicMinSeverity } from "../analysis/forensicGate.js";
+import { withOverCapRows } from "../analysis/importOverCapScope.js";
 import { createHuntEventBudget, huntImportPipeline } from "./huntEventBudget.js";
 import { midFailureMessage, notImportedRecords, settleHuntCollect, settleWarning } from "./veloHuntSettle.js";
 import { createHuntEvictions } from "./veloHuntSettle.js"; // what the cap dropped, per collect (#2831)
@@ -78,7 +79,7 @@ import path from "node:path";
 import * as ev from "./veloEvidenceFirst.js"; // store evidence before the import section (#1874)
 import { collectFailed, completeness, ownOutcome, regradeAfterCollect } from "./veloHuntCompleteness.js";
 import { createSuperShareLedger, importSuperOnlyArtifact, scopeTagOf } from "./veloSuperShare.js";
-import { superTimelineCap } from "../analysis/superTimelineCap.js";
+import { isSuperCapUnlimited, superTimelineCap } from "../analysis/superTimelineCap.js";
 import { notifyHuntCollect } from "./veloImportNotify.js";
 import { startVeloTempArtifactSweep, type VeloTempArtifactSweep } from "./veloTempArtifactSweep.js";
 
@@ -509,20 +510,23 @@ export function createVeloHunts(deps: VeloHuntsDeps): VeloHunts {
             if (eventBudget.exhausted && !budgetExhaustedLogged) {
               budgetExhaustedLogged = true;
               logLine(
-                `[velociraptor] hunt ${job.huntId}: hunt-wide event cap (${maxEventsDefault()}) reached — remaining artifacts import Medium and above only; their other rows are persisted as evidence (raise DFIR_MAX_EVENTS to lift it)`,
+                `[velociraptor] hunt ${job.huntId}: hunt-wide event cap (${maxEventsDefault()}) reached — remaining artifacts import Medium and above only; their other rows are ${isSuperCapUnlimited(superTimelineCap()) ? "in the super-timeline only" : "persisted as evidence"} (raise DFIR_MAX_EVENTS to lift it)`,
               );
             }
-            await pipeline.importVelociraptorArtifact(caseId, json, {
-              label: storedName,
-              idPrefix: `${seq}`,
-              importedAt,
-              minSeverity,
-              veloUrl,
-              velociraptor: { ...eventBudget.nextImport(), partlyReadArtifact: partly },
-              debug,
-              // A batched artifact's own cap report (#2816), counted once for the collect (#2831).
-              onRunEvicted: capDropped.addRun,
-            });
+            const importArtifact = () =>
+              pipeline.importVelociraptorArtifact(caseId, json, {
+                label: storedName,
+                idPrefix: `${seq}`,
+                importedAt,
+                minSeverity,
+                veloUrl,
+                velociraptor: { ...eventBudget.nextImport(), partlyReadArtifact: partly },
+                debug,
+                // A batched artifact's own cap report (#2816), counted once for the collect (#2831).
+                onRunEvicted: capDropped.addRun,
+              });
+            // #4384: once the budget is spent, the rows under its floor are over the hunt's row limit too.
+            await withOverCapRows(importArtifact, { debug, belowFloor: eventBudget.exhausted });
             importedNames.push(name);
             if (options.stateStore && budgetBaseline) {
               try {

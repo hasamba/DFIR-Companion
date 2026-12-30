@@ -22,6 +22,7 @@
 import type { Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import {
+  collectTelemetryCut,
   selectTelemetry,
   noteNetworkStream,
   selectFlows,
@@ -633,31 +634,51 @@ export function parseNetworkLogs(text: string, opts: NetworkImportOptions = {}):
   if (flows.omitted > 0) opts.debug?.omitted("over_flow_budget", flows.omitted);
   // TLS session rows (the retained sessions joined to their x509 records first) and the
   // relationship rows one upload establishes (#997) are two families.
-  const [tlsRows, tlsGraphRows, tlsRaised, tlsNodesUngraded] = tlsFamilies(tlsObs, flowBudget);
+  const [tlsRows, tlsGraphRows, tlsRaised, tlsNodesUngraded, allTlsRows] = tlsFamilies(tlsObs, flowBudget);
   admitLateRecords(late);
   pairSuricataQueries(dnsObs.dns, dnsObs.suricataQueries); // #996 — before the join reads dnsObs.dns
   // Request and transfer rows: joined through the identifiers both records carry, each chain's
   // indicators minted against its row key so the hash IOC's provenance names the transfer row.
   // Tallied before DNS: both mint into iocSink, and its order is the IOC list's order.
-  const webRows = mapWebRows(tallyWebChains(webObs, joinWebChain(webObs), iocSink), flowBudget);
+  const webTally = tallyWebChains(webObs, joinWebChain(webObs), iocSink);
+  const webRows = mapWebRows(webTally, flowBudget);
   // DNS exchange rows with the leads the upload's connection records establish (#996).
-  const dnsRows = mapDnsRows(tallyDnsChains(dnsObs, joinDnsLeads(dnsObs), iocSink), flowBudget);
+  const dnsTally = tallyDnsChains(dnsObs, joinDnsLeads(dnsObs), iocSink);
+  const dnsRows = mapDnsRows(dnsTally, flowBudget);
   // SMB operation rows, joined by file identity (not share context) and to a matching fileinfo
   // transfer where one exists (#1085, importer half of #933 item 4).
-  const smbRows = selectSmbRows(
-    joinSmbChains(smbOps),
-    webObs.transfers,
-    smbOps.overflow,
-    flowBudget,
-    smbOps.late?.overflowRaise.get("smb"),
-    smbOps.late?.keptRaises((o) => o.locator),
-  );
+  const smbChains = joinSmbChains(smbOps);
+  const smbRowsIn = (budget: number) =>
+    selectSmbRows(
+      smbChains,
+      webObs.transfers,
+      smbOps.overflow,
+      budget,
+      smbOps.late?.overflowRaise.get("smb"),
+      smbOps.late?.keptRaises((o) => o.locator),
+    );
+  const smbRows = smbRowsIn(flowBudget);
   mapped.push(
     ...selectTelemetry(
       [...flows.raised, ...tlsRaised, ...webRows.raised, ...dnsRows.raised, ...smbRows.raised],
       [flows.ranked, tlsRows, tlsGraphRows, webRows.ranked, dnsRows.ranked, smbRows.ranked],
       Math.max(0, flowBudget - mapped.length),
     ),
+  );
+  collectTelemetryCut(
+    mapped,
+    () => {
+      const smb = smbRowsIn(Infinity);
+      const chains = [mapWebRows(webTally, Infinity), mapDnsRows(dnsTally, Infinity), smb];
+      // The ranked flows and TLS rows again: the round-robin may have left out what their own cut kept.
+      return [
+        ...flows.ranked,
+        ...flows.cut(),
+        ...allTlsRows(),
+        ...chains.flatMap((c) => [...c.raised, ...c.ranked]),
+      ];
+    },
+    { aggregate: opts.aggregate, minSeverity: opts.minSeverity },
   );
 
   const { events, groups } = aggregateEvents(mapped, {

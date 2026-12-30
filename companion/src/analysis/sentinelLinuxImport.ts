@@ -14,7 +14,8 @@ import {
   type SiemIoc,
   type SiemParseResult,
 } from "./siemImport.js";
-import { capEvents, createEventAggregator } from "./eventAggregate.js";
+import { capSourceEvents, createEventAggregator } from "./eventAggregate.js";
+import { amendOverCap } from "./importOverCapScope.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { stampSourceArtifactHash } from "./canonicalArtifactHash.js";
 import { parseEvtxXml } from "./evtxXmlImport.js";
@@ -288,8 +289,10 @@ function parseAuditByHost(
 
 // The inner parsers number their own events; give the merged list one id sequence and fill a
 // missing host from the export's dominant HostName.
+const withHost = (e: SiemEvent, host: string): SiemEvent => (!e.asset && host ? { ...e, asset: host } : e);
+
 function finalize(events: SiemEvent[], host: string): SiemEvent[] {
-  return events.map((e, i) => ({ ...e, id: `sl${i + 1}`, ...(!e.asset && host ? { asset: host } : {}) }));
+  return events.map((e, i) => ({ ...withHost(e, host), id: `sl${i + 1}` }));
 }
 
 function emptyResult(total: number): SiemParseResult {
@@ -332,7 +335,11 @@ export function parseSentinelLinux(input: string, opts: SentinelLinuxImportOptio
 
   const host = hostSummary(b.hosts);
   // Each part was capped alone; re-cap the merged list so the result honours maxEvents (#2108).
-  const merged = finalize(capEvents([...parts.flatMap((p) => p.events), ...agg.events], capN), host.hostname);
+  const merged = finalize(
+    capSourceEvents([...parts.flatMap((p) => p.events), ...agg.events], capN),
+    host.hostname,
+  );
+  amendOverCap((e) => withHost(e, host.hostname)); // #4384: the cut rows name the same host
   // The parts hashed the text rebuilt for them, which is no file in the case: name the export (#4228).
   const events = stampSourceArtifactHash(merged, input);
   // The parts recorded their own cuts; this is what the merged list and the VMConnection rows lost.

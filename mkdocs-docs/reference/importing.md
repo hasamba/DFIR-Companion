@@ -66,6 +66,12 @@ dashboard and the activity log say how many were cut, and the import note repeat
 Velociraptor hunt collected as a whole, a batch of small cloud files and a CrowdStrike NG-SIEM search
 do not show the count on the last import line yet.
 
+**To keep those rows too**, set *Super-timeline event cap* (`DFIR_SUPERTIMELINE_MAX`) to `0`. The rows that
+the event limit cuts then go to the super-timeline, where you can search and promote them. The forensic
+timeline does not change, so the AI does not read them. The import note says how many there are, by
+severity. Look at the High and Critical ones, or raise `DFIR_MAX_EVENTS` and import the file again to put
+them in the forensic timeline.
+
 ## Which host did this file come from?
 
 A Windows log export downloaded from the Velociraptor GUI, a notebook or a triage ZIP names no
@@ -2683,7 +2689,8 @@ large one is read from disk one line at a time, so a 200 MB export never has to 
 The event cap (`DFIR_MAX_EVENTS`) applies: graded flows are always kept first, including a flow a
 tagger rule grades (the rule reads the flow's final text before the cap). Ordinary (Info) flow groups
 over the cap go to the super-timeline, where they can be searched and promoted (the AI never reads them),
-and the note says how many. Graded flow groups over the cap are not imported; the note counts them, and
+and the note says how many. Graded flow groups over the cap are not imported (they go to the
+super-timeline when `DFIR_SUPERTIMELINE_MAX` is `0`); the note counts them, and
 raising `DFIR_MAX_EVENTS` and importing again brings them in. Importing the same export again skips every record the
 case already holds, so bytes are never counted twice.
 
