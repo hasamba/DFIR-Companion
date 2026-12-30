@@ -5,9 +5,7 @@
 // promotion tick-list, and the saved timeframes. In a CLASSIC script every one of those is a page
 // global that anything can write.
 //
-// TWO OF THEM USED TO BE WRITTEN FROM OUTSIDE and became setters rather than staying public:
-// superOffset (reset by the pivot-to-timeline handler) -> resetSuperPagination(), and
-// superSelectedLabels (replaced by the tag-pill click) -> setSuperLabelFilter(label). Nothing else.
+// Outside writers use two setters: resetSuperPagination() and setSuperLabelFilter(label).
 //
 // It calls back into the page for the row fragments (descHtml, eventDetailsBlock, tagPills,
 // commentChip, explainChip, huntChip) and the bulk-tag modal — all from handlers or a render, never
@@ -96,6 +94,9 @@
     return p.toString();
   }
 
+  // Filters and column sort (#4389). The AI reads send the filters only.
+  const superAsk = () => superQueryString() + (typeof timelineSuperSortQuery === "function" ? timelineSuperSortQuery() : "");
+
   function loadSuperTimeline(caseId) {
     caseId = caseId || superCaseId();
     const list = document.getElementById("superTimelineList");
@@ -109,17 +110,18 @@
     // Taken here, not above: a call with no case sends nothing, so must not invalidate one in flight.
     const requestToken = ++superLoadRequestToken;
     // The question asked (filters, and #3450 the visit), checked against the one asked when it lands.
-    const askedFor = superQueryString(), askedVisit = superCaseGen;
+    const askedFor = superAsk(), askedVisit = superCaseGen;
     if (msg) {
       msg.style.color = "var(--text-muted)";
       msg.textContent = "Loading super-timeline…";
     }
     if (list && superRowsCase !== caseId) list.innerHTML = "<div data-safe-style='color:var(--text-muted);font-size:12px'>Loading super-timeline…</div>"; // #3450: not "—", which read as no events
-    fetch(`/cases/${encodeURIComponent(caseId)}/super-timeline?${askedFor}`)
+    const page = typeof timelineSuperPageQuery === "function" ? timelineSuperPageQuery(superOffset) : "";
+    fetch(`/cases/${encodeURIComponent(caseId)}/super-timeline?${askedFor}${page}`)
       .then(r => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)))
       .then(data => {
         if (requestToken !== superLoadRequestToken) { // #3450: live updates ask again faster than a big case answers, so a superseded answer to the SAME question (case, visit, filters) is still drawn unless a newer one is
-          if (superQueryString() === askedFor && superCaseGen === askedVisit && superCaseId() === caseId && requestToken > superPaintedToken) { superPaintedToken = requestToken; renderSuperTimeline(data, caseId); }
+          if (superAsk() === askedFor && superCaseGen === askedVisit && superCaseId() === caseId && !data.sortStale && requestToken > superPaintedToken) { superPaintedToken = requestToken; renderSuperTimeline(data, caseId); }
           return; }
         // The analyst moved the filters while this was in flight. This is the answer to a question
         // nobody is asking any more, so it is NOT drawn: painting it would put every event back on
@@ -128,7 +130,8 @@
         //
         // No "a load is running" flag: runPanelLoaders hands an ABORTED loader a promise that never
         // settles, so such a flag would stick on. An abandoned load simply never reaches this line.
-        if (superQueryString() !== askedFor) { loadSuperTimeline(caseId); return; }
+        if (superAsk() !== askedFor) { loadSuperTimeline(caseId); return; }
+        if (typeof timelineSuperStale === "function" && timelineSuperStale(data)) return superPage(0);
         if (msg) msg.textContent = "";
         superPaintedToken = requestToken; renderSuperTimeline(data, caseId);
       })
@@ -297,9 +300,7 @@
         desc = desc.replace(new RegExp("^\\s*(?:\\S+\\s+)?\\[" + escOrigin + "\\]\\s*[:\\-]?\\s*", "i"), "");
       }
       const host = e.asset ? `<span class="ev-host" title="Affected host / asset">${ICON_HOST} ${esc(e.asset)}</span> ` : "";
-      // Persistent state so the promote button gives lasting feedback instead of a fire-and-forget
-      // "promoting…" toast: once an event's id lands in the forensic timeline, every subsequent load
-      // of the super-timeline marks it, even after paging away or reloading the page.
+      // Lasting feedback for Promote: every later load marks an event the forensic timeline holds.
       const promotedBadge = e.promoted
         ? `<span class="ev-promoted-badge" title="Already pulled into the forensic timeline — promoting again is safe but a no-op">✓ Promoted</span> `
         : "";
@@ -313,14 +314,11 @@
       const veloLink = e.veloUrl
         ? ` <a href="${escAttr(e.veloUrl)}" target="_blank" rel="noopener" class="ev-jump" title="Open this hunt/flow in the Velociraptor GUI">${ICON_EXTERNAL} Velociraptor</a>`
         : "";
-      // Everything beyond the compact title collapses into one shared [details] panel (#1/#2/#3) —
-      // same helper the forensic timeline uses, so ST no longer only shows details for the rare event
-      // whose raw `message` differs from its description; MITRE/findings/evidence/decoded payloads
-      // (fields ST didn't previously surface at all) now show up here too.
+      // Everything beyond the title is in the forensic timeline's shared [details] panel (#1/#2/#3).
       const details = eventDetailsBlock(e, e.id, desc, caseId);
-      // Same .ev-row/.ev-col-ctrl/.ev-col-time/.ev-col-content structure as the forensic timeline
-      // (renderTimelineEvents) instead of a bespoke inline-styled flex row — ST and FT now look and
-      // behave like the same component, just fed from different sources.
+      // The forensic timeline's row structure, so both look and behave like one component.
+      const title = sigmaHinted(e, descHtml(details.title));
+      const cells = typeof timelineCells === "function" ? timelineCells("super", e, title) : ""; // "" = default layout
       return `<div class="ev-row" data-evid="${escAttr(e.id)}">` +
         `<div class="ev-col-ctrl">` +
         `<input type="checkbox" class="st-row-cb" data-evid="${escAttr(e.id)}" ${superPromote.has(e.id) ? "checked" : ""} title="Select (for promotion / bulk star / bulk tag)" data-act="toggleSuperPromote" data-act-on="change" data-id="${escAttr(e.id)}" />` +
@@ -330,12 +328,13 @@
         `<div class="ev-col-time"><span class="sev-${escAttr(sev)}">${esc(e.timestamp || "")}</span></div>` +
         `<div class="ev-col-content">` +
         `<span class="ev-origin" title="origin">${esc(origin)}</span> ${groupBadge || ""}${promotedBadge}` +
-        `${superTagPills("event", e.id)}${host}${details.toggle} ${sigmaHinted(e, descHtml(details.title))}${veloLink}` +
+        `${superTagPills("event", e.id)}${host}${details.toggle} ${cells ? "" : title}${veloLink}${cells}` +
         `${details.panel}` +
         `</div>` +
         `</div>`;
     };
-    el.innerHTML = superGroupRepeats ? superGroupedHtml(rows, rowHtml, ST_GROUP_WINDOW_MS) : rows.map((e) => rowHtml(e)).join("");
+    const head = typeof timelineSuperHead === "function" ? timelineSuperHead(data) : "";
+    el.innerHTML = head + (superGroupRepeats ? superGroupedHtml(rows, rowHtml, ST_GROUP_WINDOW_MS) : rows.map((e) => rowHtml(e)).join(""));
     updateSuperSelBar(rows);
   }
 

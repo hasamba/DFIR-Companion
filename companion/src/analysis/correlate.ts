@@ -39,6 +39,7 @@ import { mergedLineage, unionHiddenReadings } from "./correlateLineage.js";
 import { logGroupFacts } from "./logLedgerGroup.js";
 import { isDefenderLaunch, isOwnDefenderLaunch } from "./defenderLaunch.js";
 import { compareTimes, earliestTime, latestTime } from "./timeOrder.js";
+import { shownImporterFields } from "./viewFields.js";
 import {
   hostScopedGroups,
   machineFact,
@@ -360,9 +361,8 @@ function mergeGroup(
     // — a genuinely cross-tool correlation (e.g. a Chainsaw/Sigma detection + a Velociraptor Pstree
     // record sharing host+pid) — otherwise showed the WRONG artifact next to the detection's own text.
     artifactName: primary.artifactName,
-    // Same reasoning as artifactName: the record id belongs to the row whose text is shown. A group
-    // merged on hash/path can hold members from different records, and claiming a borrowed one
-    // would let a later import correlate onto a record this row never came from.
+    // Same reasoning for the record id: a group merged on hash/path can hold members from different
+    // records, and a borrowed id would let a later import correlate onto a record this row never came from.
     sourceRecordId: primary.sourceRecordId,
     ...lineage,
     // The name the record wrote (#1495) follows the shown row, else the first member that kept it
@@ -379,7 +379,7 @@ function mergeGroup(
     sha256: events.find((e) => e.sha256)?.sha256,
     md5: events.find((e) => e.md5)?.md5,
     fileIdentity: primary.fileIdentity, // #2731: the hash, size and signer of the row that is shown
-    transfer: primary.transfer, // #3235: the shown row's counters; byte rows carry no correlation key
+    ...shownImporterFields(primary), // #3235, #4389
     path: shownPath(primary, events), // a drive letter over a device form (#4248)
     ...mergedPathVolumes(events), // ...and the volume it does not show, for the next merge
     asset: mostSpecificAsset(primary.asset, events, distinct) ?? events.find((e) => e.asset)?.asset, // #3202

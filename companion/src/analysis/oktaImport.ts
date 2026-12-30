@@ -20,6 +20,7 @@ import type { ImportDebugRecorder } from "./importDebug.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createProviderIdentifier, oktaRecordId } from "./providerRecordIdentity.js";
+import { viewFieldsOf } from "./viewFields.js";
 
 // Deterministic importer for the Okta System Log (API v1 `/api/v1/logs`) — the identity ingest path
 // for orgs that federate through Okta rather than Entra. Sibling of m365Import.ts; no AI call.
@@ -162,15 +163,18 @@ function text(value: unknown): string {
 
 // The first target worth naming — the app or user the operation acted on. Okta sends an array with
 // mixed types; an AppInstance is the most useful to an analyst, else the first entry with a name.
-function targetLabel(rec: Row): string {
+function namedTargets(rec: Row): Row[] {
   const targets = getCI(rec, "target");
-  if (!Array.isArray(targets)) return "";
-  const named = targets.filter(isObject) as Row[];
-  const app = named.find((t) => /appinstance|app/i.test(text(getCI(t, "type"))));
-  const pick = app ?? named[0];
-  if (!pick) return "";
-  return text(getCI(pick, "displayName") || getCI(pick, "alternateId"));
+  return Array.isArray(targets) ? targets.filter(isObject) : [];
 }
+
+const appTarget = (rec: Row): Row | undefined =>
+  namedTargets(rec).find((t) => /appinstance|app/i.test(text(getCI(t, "type"))));
+
+const nameOf = (target: Row | undefined): string =>
+  target ? text(getCI(target, "displayName") || getCI(target, "alternateId")) : "";
+
+const targetLabel = (rec: Row): string => nameOf(appTarget(rec) ?? namedTargets(rec)[0]);
 
 /** An Okta record and its place in the upload, counted over every record of the file. */
 interface OktaRecord {
@@ -257,6 +261,7 @@ function mapEvent(record: OktaRecord, sink: Map<string, SiemIoc>, debug?: Import
     aggKey: `okta|${eventType}|${actor}|${ip}|${result}`.toLowerCase().slice(0, 400),
     sources: ["Okta"],
     canonical: oktaEnvelope(record),
+    ...viewFieldsOf({ user: actor, sourceAddress: ip, application: nameOf(appTarget(rec)) }), // #4389
   };
 }
 

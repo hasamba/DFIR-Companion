@@ -185,6 +185,9 @@ function applyEventIdentity(target: SiemEvent, m: MappedEvent): void {
   else delete target.message;
   if (m.sourceRecordId) target.sourceRecordId = m.sourceRecordId;
   else delete target.sourceRecordId;
+  if (m.viewFields)
+    target.viewFields = m.viewFields; // #4389: they describe the shown row
+  else delete target.viewFields;
 }
 
 // Provenance through aggregation (#2301). An importer that knows each row's cloud record identity

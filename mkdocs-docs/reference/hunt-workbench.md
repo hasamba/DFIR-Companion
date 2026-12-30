@@ -71,6 +71,12 @@ cannot change the grammar. The live check under the Query box uses the Parameter
 every `$parameter` has a value it reads "Missing required parameter $account", and it checks again
 as you type in Parameters.
 
+Commas separate the parameters. Put a value in double quotes when it holds a comma, or starts or
+ends with a space: `command="net use, then copy"`. A quoted value is always text. Inside quotes, write
+`\"` for a quote and `\\` for a backslash. An unquoted `true`, `false` or `null` keeps its meaning,
+and a number is a number, except one with a leading zero: `007` stays the text `007`. This
+means `id=007` does not find a text value `7`; type `7` for that.
+
 ## Grammar
 
 ```text
@@ -373,6 +379,72 @@ archive, not of backups or reports.
 - **Not fully checked** - the check was stopped or failed, the server stopped, or the case changed while it ran.
 
 An aggregated row keeps the text of one sample, so a value held only by another of its occurrences is not seen.
+
+## Hunt library
+
+A saved hunt belongs to one case. The **hunt library** holds hunts that every case can use. Only the
+name, description, dataset, query and variables are shared. Results, run history, the case and the
+author name stay where they are.
+
+### Save a hunt to the library
+
+Select a saved hunt and press **Save to library**. Companion shows the hunt's text and marks the
+values that look specific to a client. Read the text, then confirm.
+
+| What is marked | Ticked for replacement |
+|---|---|
+| The value of a host, user, domain, mailbox, account, tenant or resource field | yes |
+| An event, finding, session or credential ID | yes |
+| A host, account, domain or client name that this case knows, and your own masking terms | yes |
+| An internal address, an email address, `DOMAIN\user`, a Windows user profile folder, a Windows account SID, a name ending in `.local` or a similar internal suffix | yes |
+| A public address or domain (it is often the attacker's) | no, only marked |
+
+A ticked value becomes a `$variable`. You can change the variable's name. The value is not saved, and
+the hunt matches the same rows when you type the value again. A value inside a `matches` pattern cannot
+be a variable. A value inside a longer text cannot be a variable on its own: you can replace the whole
+text, edit the hunt, or keep it. An unquoted number with a leading zero cannot be a variable: put it in
+quotes first. A saved parameter value that is a client value is not kept as a default. If a marked
+value stays in the text, the name or the description, you must tick **I checked the marked values**.
+
+Invisible control and formatting characters are removed before the hunt is read, shown and saved. A
+`matches` pattern is also read with its escapes decoded. A pattern that may hide a value is listed as
+**check this pattern** and needs the tick.
+
+The marks are a help, not a guarantee. The known names come from the forensic timeline, the IOCs and
+the case's masking lists. The super-timeline is not read, so a host name that exists only there, inside
+a command line, may not be marked. Read the text before you save it.
+
+A hunt on a closed or archived case cannot be saved to the library: reopen the case first.
+
+### Use a library hunt
+
+Open **Hunt library** in any case and type a value for each variable.
+
+- **Run** fills the query box, the dataset and the Parameters box, and runs it in the open case. The
+  run is not added to a saved hunt's history.
+- **Copy into case** makes an ordinary saved hunt in the open case, with your values. Change it as you
+  like. Later changes to the library do not change the copy, and deleting the copy does not change the
+  library.
+- **Delete** removes the hunt from the library. Copies in cases stay. Deleting a case never deletes a
+  library hunt.
+
+A library holds at most 500 hunts and 5 MB of text, so that every export imports again (when it is full, export the
+library, then delete old hunts), and two hunts cannot have the same name. When the name is taken,
+type another one, or press **Replace the library hunt**.
+
+### Export and import
+
+Replace and delete name the version you looked at. When someone else changed the hunt in the meantime,
+nothing is changed and you are asked to look again.
+
+**Export library** downloads `hunt-library.json`: names, descriptions, queries and variables, with no
+author and no case data. **Import library** reads such a file (at most 5 MB and 500 hunts). Each hunt is
+checked, and a bad one is rejected with the reason. Import never replaces a hunt: a hunt that is already
+there is skipped, and a different hunt with a taken name is added as "Name (2)".
+
+The library is not part of a case backup or a case ZIP. Use **Export library** as its backup. In team
+mode, see [who may change the library](team-authentication.md#the-hunt-library). The public demo shows
+the library and allows export only.
 
 ## Sigma coverage
 

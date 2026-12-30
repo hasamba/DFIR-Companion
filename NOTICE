@@ -352,7 +352,8 @@ given a validity period. NetAPI does not endorse this program.
 Agentic Attack Detections — ThreatDefence Pty Ltd and contributors
 ================================================================================
 
-Used in: companion/src/analysis/awsSweeps.ts
+Used in: companion/src/analysis/awsSweeps.ts,
+         companion/data/tags.yaml (rule possible_aof_user_agent)
 
 Two patterns follow ideas described in
 https://github.com/ThreatDefence/agentic-attack-detections (MIT License,
@@ -362,6 +363,22 @@ refused on many different AWS actions or roles, one address checking many AWS
 identities, and one identity reading the startup data of many servers or many
 secrets. The code, the thresholds and the exclusions are this project's own;
 none of that project's files are copied into this repository.
+
+The rule possible_aof_user_agent lists User-Agent names that project documents,
+read at upstream commit 9091cd135e60ef33347be39d560d500644358934 (2026-12-29).
+
+================================================================================
+AOF User-Agent Tracker — SakshamInABox and contributors
+================================================================================
+
+Used in: companion/data/tags.yaml (rule possible_aof_user_agent)
+
+The rule lists User-Agent names documented in
+https://github.com/SakshamInABox/aof-ua-tracker (MIT License, Copyright (c) 2026
+SakshamInABox and contributors), read at upstream commit
+a1944317a3babfaf47b7b78b1ada237fab3ad95f (2026-12-29). The selection and the
+pattern are this project's own; none of that project's files are copied into this
+repository.
 
 ================================================================================
 gitleaks — Zachary Rice and contributors

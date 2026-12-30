@@ -23,6 +23,17 @@ export interface HuntPredicate {
   regexFlags?: string;
 }
 
+/** One literal value in the query text: `start`/`end` are offsets, quotes included. */
+export interface HuntQueryLiteral {
+  field: string;
+  start: number;
+  end: number;
+  value: HuntValue;
+  /** A `matches` pattern: it can never be a $variable. */
+  isPattern: boolean;
+  quoted: boolean;
+}
+
 export interface HuntBooleanExpression {
   kind: "boolean";
   operator: "and" | "or";

@@ -369,6 +369,31 @@ describe("team-auth configuration and policy", () => {
  * while Express routing is not, so POST /cases/c1/SECOND-OPINION/APPLY reached the reviewer-only
  * handler holding only investigator "write".
  */
+describe("hunt library routes (#4388)", () => {
+  const admin = { kind: "global", permission: "admin" };
+  const write = { kind: "case", permission: "write", caseId: "c1" };
+  const id = "00000000-0000-4000-8000-000000000000";
+
+  it.each(["/hunt-library", "/hunt-library/export"])("lets every signed-in user read %s", (path) => {
+    expect(resolveRequestPolicy("GET", path)).toEqual({ kind: "authenticated" });
+  });
+
+  it("lets a case writer preview, add and copy", () => {
+    for (const path of ["preview", "publish", `${id}/copy`]) {
+      expect(resolveRequestPolicy("POST", `/cases/c1/hunt-library/${path}`)).toEqual(write);
+    }
+  });
+
+  it("keeps replace, delete and import with the instance administrator, in every spelling", () => {
+    for (const path of [`/cases/c1/hunt-library/${id}`, `/cases/c1/HUNT-LIBRARY/${id}/`]) {
+      expect(resolveRequestPolicy("PUT", path)).toEqual(admin);
+      expect(resolveRequestPolicy("put", path)).toEqual(admin);
+    }
+    expect(resolveRequestPolicy("DELETE", `/hunt-library/${id}`)).toEqual(admin);
+    expect(resolveRequestPolicy("POST", "/hunt-library/import")).toEqual(admin);
+  });
+});
+
 describe("case permission buckets are chosen by route, not by path content", () => {
   const permission = (method: string, path: string): string => {
     const policy = resolveRequestPolicy(method, path) as { kind: string; permission?: string };
@@ -401,6 +426,7 @@ describe("case permission buckets are chosen by route, not by path content", () 
       "/cases/c1/report.docx",
       "/cases/c1/report/interactive",
       "/cases/c1/super-timeline.jsonl",
+      "/cases/c1/super-timeline.csv",
       "/cases/c1/timeline.jsonl",
     ]) {
       expect(permission("GET", path), path).toBe("export");

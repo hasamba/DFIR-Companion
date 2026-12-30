@@ -33,6 +33,9 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/panel-lane-holder.js": "application/javascript; charset=utf-8", // #3623 imported by case-load-progress.js
   "/js/redraw-coalescer.js": "application/javascript; charset=utf-8", // imported by case-load-progress.js
   "/js/hunt-workbench.js": "application/javascript; charset=utf-8",
+  "/js/hunt-library.js": "application/javascript; charset=utf-8",
+  "/js/hunt-library-review.js": "application/javascript; charset=utf-8", // #4388 imported by hunt-library.js
+  "/js/hunt-parameters.js": "application/javascript; charset=utf-8", // #4388 imported by hunt-workbench.js
   "/js/hunt-catalog.js": "application/javascript; charset=utf-8",
   "/js/hunt-results.js": "application/javascript; charset=utf-8",
   "/js/hunt-chains.js": "application/javascript; charset=utf-8", // #4387 imported by hunt-workbench.js
@@ -227,6 +230,7 @@ export const STATIC_ASSETS: Record<string, string> = {
   "/js/dashboard-zip-archive.js": "application/javascript; charset=utf-8",
   // Timeline row display toggles — which columns and badges each timeline row shows.
   "/js/dashboard-timeline-display.js": "application/javascript; charset=utf-8",
+  "/js/dashboard-columns.js": "application/javascript; charset=utf-8",
   // Setup wizard AI step (#181) — choosing and testing the AI provider during first-run setup.
   "/js/dashboard-wizard-ai-step.js": "application/javascript; charset=utf-8",
   // Disk-space warning (#1) — the banner when the case volume is running out of room.

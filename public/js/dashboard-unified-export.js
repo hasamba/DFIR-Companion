@@ -183,5 +183,6 @@
     };
   }
 
+  window.downloadViaFetch = downloadViaFetch;
   window.initUnifiedExport = initUnifiedExport;
 })();

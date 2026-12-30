@@ -743,7 +743,7 @@ export const FEATURES: Feature[] = [
     // the fetch-and-save helper that keeps a refused export on the status line (#3646).
     file: "dashboard-unified-export.js",
     initializer: "initUnifiedExport",
-    publish: ["initUnifiedExport"],
+    publish: ["downloadViaFetch", "initUnifiedExport"], // downloadViaFetch: the column CSV (#4389)
     private: [],
   },
   {
@@ -798,6 +798,25 @@ export const FEATURES: Feature[] = [
     private: [],
   },
   {
+    // Timeline columns (#4389). Every call into it is guarded: without it both timelines draw in
+    // the default layout with every row.
+    file: "dashboard-columns.js",
+    initializer: "initTimelineColumns",
+    publish: [
+      "initTimelineColumns",
+      "timelineCells",
+      "timelineColumnSorted",
+      "timelineColumnValue",
+      "timelineForensicHead",
+      "timelineSortKey",
+      "timelineSuperHead",
+      "timelineSuperPageQuery",
+      "timelineSuperStale",
+      "timelineSuperSortQuery",
+    ],
+    private: [],
+  },
+  {
     // Timeline row display toggles.
     file: "dashboard-timeline-display.js",
     initializer: "initTimelineDisplay",
@@ -806,6 +825,7 @@ export const FEATURES: Feature[] = [
     // "what the timeline row area shows" is already this module's subject.
     publish: [
       "initTimelineDisplay",
+      "sortArrows",
       "loadTlDisplay",
       "renderTlChecks",
       "applyTlDisplayFromChecks",

@@ -21,6 +21,7 @@
 // date+time read as UTC. Pure, no AI.
 
 import type { Severity } from "./stateTypes.js";
+import { protocolName, viewFieldsOf } from "./viewFields.js";
 import { oneLine, type MappedEvent, type SiemIoc, type SiemParseResult } from "./siemImport.js";
 import {
   deviceSeverity,
@@ -174,6 +175,7 @@ function trafficRow(c: Ctx): MappedEvent {
     ...(flow.srcIp ? { srcIp: flow.srcIp } : {}),
     ...(flow.dstIp ? { dstIp: flow.dstIp } : {}),
     ...(flow.dstPort ? { port: flow.dstPort } : {}),
+    ...viewFieldsOf({ protocol: protocolName(kv.proto), action: kv.action }),
   };
 }
 
@@ -209,6 +211,7 @@ function utmRow(c: Ctx): MappedEvent {
     ...(flow.srcIp ? { srcIp: flow.srcIp } : {}),
     ...(flow.dstIp ? { dstIp: flow.dstIp } : {}),
     ...(flow.dstPort ? { port: flow.dstPort } : {}),
+    ...viewFieldsOf({ protocol: protocolName(kv.proto), action: kv.action }),
   };
 }
 

@@ -151,6 +151,10 @@ export const AWS_ACTIONS: Record<string, ActionDef> = {
   putbucketacl: { sources: ["s3"], severity: "High", mitre: ["T1530"] },
   putobjectacl: { sources: ["s3"], severity: "Medium", mitre: ["T1530"] },
   putbucketpublicaccessblock: { sources: ["s3"], severity: "Medium", mitre: ["T1530"] },
+  // Removing the block is at least as serious as changing it. CloudTrail names the bucket and the account call.
+  deletebucketpublicaccessblock: { sources: ["s3"], severity: "Medium", mitre: ["T1530"] },
+  deleteaccountpublicaccessblock: { sources: ["s3"], severity: "Medium", mitre: ["T1530"] },
+  exporttabletopointintime: { sources: ["dynamodb"], severity: "Medium", mitre: ["T1530"] },
   modifysnapshotattribute: { sources: ["ec2"], severity: "High", mitre: ["T1537"] },
   modifyimageattribute: { sources: ["ec2"], severity: "High", mitre: ["T1537"] },
   // NO `sharesnapshot` ENTRY (#2358): no service records a CloudTrail event of that name. EBS snapshot
@@ -169,6 +173,8 @@ export const AWS_ACTIONS: Record<string, ActionDef> = {
   // (same signal-to-noise discipline as logAggregate). Bucket-policy/ACL exposure above is the signal.
   authorizesecuritygroupingress: { sources: ["ec2"], severity: "Medium", mitre: ["T1562.007"] },
   runinstances: { sources: ["ec2"], severity: "Low", mitre: ["T1578.002"] },
+  // The server acts with the attached role from then on; the same grade as replacing the role.
+  associateiaminstanceprofile: { sources: ["ec2"], severity: "Medium", mitre: ["T1098.003"] },
   importkeypair: { sources: ["ec2"], severity: "Medium", mitre: ["T1098.004"] },
 };
 

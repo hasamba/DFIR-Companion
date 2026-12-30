@@ -144,6 +144,7 @@ describe("the state gates see the whole client", () => {
       "js/dashboard-state.js",
       "js/dashboard-filters.js",
       "js/hunt-workbench.js",
+      "js/hunt-library.js",
       "js/a11y/modal-autowire.js",
     ]) {
       expect(names, `${required} is loaded by the dashboard but not scanned`).toContain(required);

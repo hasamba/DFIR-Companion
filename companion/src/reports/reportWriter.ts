@@ -18,6 +18,7 @@ import { emptyReportMeta, type ReportMetaStore } from "./reportMeta.js";
 import { loadUnexaminedNote, withUnexaminedNote } from "../analysis/dropReviewStore.js";
 import type { CustodyStore } from "../analysis/custody.js";
 import { forensicTimelineCsv, geoMapCsv } from "./csv.js";
+import { forensicColumnCsv } from "./columnCsv.js";
 import { buildAttackLayer, type NavigatorLayer } from "./attackLayer.js";
 import { toTimesketchJsonl } from "../integrations/timesketch/timesketchMap.js";
 import { buildAssetGraph, type AssetGraph, type TimeWindow } from "../analysis/assetGraph.js";
@@ -359,8 +360,9 @@ export class ReportWriter {
   }
 
   // The incident (forensic) timeline as CSV, on demand, filtered like the report's 3.1.
-  async incidentTimelineCsv(caseId: string, signal?: AbortSignal): Promise<string> {
-    return forensicTimelineCsv(await this.loadFilteredState(caseId, false, signal));
+  async incidentTimelineCsv(caseId: string, signal?: AbortSignal, columns?: string[]): Promise<string> {
+    const state = await this.loadFilteredState(caseId, false, signal);
+    return columns ? forensicColumnCsv(state, columns) : forensicTimelineCsv(state);
   }
 
   // Build a MITRE ATT&CK Navigator layer for the case (same scope/legitimate filtering as the

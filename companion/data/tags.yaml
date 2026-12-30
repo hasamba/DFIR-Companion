@@ -588,11 +588,11 @@ transcript_kube_client_key_event:
   view: 'Credential store theft'
 
 # ── possible-aof: an event that may come from an agentic offensive framework (AOF), an AI agent that
-# runs an attack by itself. Four rules give it: the two below and the two database_server_shell rules above.
-# They mark what such an agent leaves: many different steps in a few minutes, and the database server
-# shell it works through. It is POSSIBLE only. No rule here can tell an agent from a person with a
+# runs an attack by itself. Five rules give it: the three below and the two database_server_shell rules above.
+# Four mark what such an agent leaves: many different steps in a few minutes, and the database server
+# shell it works through. The fifth reads the name the tool gives itself. It is POSSIBLE only. No rule here can tell an agent from a person with a
 # script or from an ordinary scanner, so none says plain "aof", and the label changes no grade and no
-# technique. The two rules below read the summary rows this app builds itself (awsSweepKinds.ts,
+# technique. The first two rules below read the summary rows this app builds itself (awsSweepKinds.ts,
 # serverCommandBurst.ts); the second condition keeps out a log line that copies a row's first words.
 possible_aof_aws_sweep:
   description: AWS sweep (refused actions, identity checks, role guessing, startup data or secrets) that may come from an attacking AI agent
@@ -610,6 +610,28 @@ possible_aof_command_burst:
     - { field: description, regex: '^Command burst: \d+ different commands started (?:under (?:web|database) server|inside containers) ' }
     - { field: mitreTechniques, equals: 'T1059' }
   tags: ['possible-aof']
+  view: 'Possible AI-agent attack'
+
+# The User-Agent names a known AI attack tool. Tag-only, on purpose: the caller writes this text, so it can
+# be forged, and most of these tools can be told to send a browser's name instead, so a row without the
+# label proves nothing.
+#
+# The names are facts taken from two MIT projects (see NOTICE); the choice and the pattern are this
+# project's own:
+# - ThreatDefence/agentic-attack-detections, frameworks/*, commit 9091cd135e60ef33347be39d560d500644358934
+# - SakshamInABox/aof-ua-tracker, data/tools/*.txt, commit a1944317a3babfaf47b7b78b1ada237fab3ad95f
+# Not listed, because the name alone is also ordinary: strix, cairn, cyber, mergen. Not listed, because the
+# tool is a general-purpose assistant or never sends the name to a target: hermes-agent, agent-zero.
+#
+# Two importer shapes hold a User-Agent: `(ua …)` in web and Azure Storage rows, `[ua: …]` in AWS and Entra
+# rows. The name must open that text, or follow a "Mozilla/5.0" start, so a tool name in an address, a
+# command or a word such as "cleartext" does not match.
+possible_aof_user_agent:
+  description: User-Agent names a known AI attack tool (HexStrike, RedAmon, ARTEX, CLPZ and others); it can be forged
+  any:
+    - { field: description, regex: '(?:\(ua |\[ua: )(?:Mozilla/5\.0(?= )[^\]\n]{0,80}?[ (])?(?:HexStrike-(?:HTTP-Framework|BrowserAgent|Defensive-Auditor)|HexStrike/|HexForge-(?:HTTP-Framework|BrowserAgent|AI)|Compatible Exploit\)|RedAmon[-/]|(?:hysec-|ws|apollo-)?artex(?![a-z])|artexverify|(?:antifox|scopeweaver|arnoex|pojun|forang|prtseek)[-/ ])', flags: 'i' }
+    - { field: description, regex: '(?:\(ua |\[ua: )(?:Mozilla/5\.0(?= )[^\]\n]{0,80}?[ (])?(?:git/strix(?![\w-])|CLPZ-[a-z]|Claude-User \(claude-code/[\d.]{1,20}; \+https://github\.com/clpzbug/|NeuroSploit[-/]|CyberStrikeAI[-/]|PentAGI[-/]|xalgorix-|AutoRedTeam/|ARIA-X/|BlitzStrike[ /]|BugTraceAI|numasec-|NyxStrike/|Pencheff(?:Scanner|Sqli|WebScan|Pulse|LLMRedTeam)/|PentesterFlow/|agentic-bug-hunter/)', flags: 'i' }
+  tags: ['possible-aof', 'aof-user-agent']
   view: 'Possible AI-agent attack'
 
 # A server-side script CREATED under a web root is how a webshell lands. The rules above grade the

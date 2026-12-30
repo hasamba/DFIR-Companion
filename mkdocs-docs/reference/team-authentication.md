@@ -171,6 +171,16 @@ write on every one of them. See [Cloud accounts](settings.md#cloud-accounts).
 The older per-case password remains available as a second evidence barrier. It is not a user
 identity and does not replace a team-mode role.
 
+## The hunt library
+
+The [hunt library](hunt-workbench.md#hunt-library) is shared by every case on the server.
+
+| Action | Who |
+|---|---|
+| See, run and export library hunts | every signed-in user, also without a role on the case a hunt came from |
+| Save a hunt to the library, copy one into a case | anyone who can edit that case |
+| Replace, delete and import library hunts | the global administrator |
+
 ## Sessions and emergency access
 
 Open the profile icon, then **Account & team**, to:

@@ -14,6 +14,7 @@ import { loadDatabaseSync } from "../../src/analysis/sqliteRuntime.js";
 import { CASE_SQLITE_SCHEMA_SQL } from "../../src/analysis/caseSqliteSchema.js";
 import { SUPER_WORKER_SOURCE } from "../../src/analysis/caseSqliteWorkerSuper.js";
 import { SUPER_QUERY_WORKER_SOURCE } from "../../src/analysis/caseSqliteWorkerSuperQuery.js";
+import { SUPER_SORT_WORKER_SOURCE } from "../../src/analysis/caseSqliteWorkerSuperSort.js";
 
 type Db = InstanceType<ReturnType<typeof loadDatabaseSync>>;
 interface Query {
@@ -161,7 +162,7 @@ function worker(cutoff?: number): QuerySuper {
     tagsMarkerSet: () => true,
   };
   runInNewContext(
-    `${functionText(SUPER_WORKER_SOURCE, "superWindowClauses")}\n${source}\nthis.querySuper = querySuper;`,
+    `${functionText(SUPER_WORKER_SOURCE, "superWindowClauses")}\n${SUPER_SORT_WORKER_SOURCE}\n${source}\nthis.querySuper = querySuper;`,
     sandbox,
   );
   // JSON round trip: VM objects carry their own prototypes, so toEqual compares values only.

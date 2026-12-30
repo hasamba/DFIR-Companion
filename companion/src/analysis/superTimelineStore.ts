@@ -12,17 +12,18 @@ import { readSuperWindowPage, type SuperWindowPage, type SuperWindowPageQuery } 
 import { abortError } from "./abortable.js";
 import { trackedWork } from "./pendingWork.js";
 import {
-  STARRED_LABEL,
   TAGGER_AUTHOR_PREFIX,
-  superHostOf,
-  superOriginOf,
   isTagTableLabels,
+  SUPER_SORT_MAX_ROWS,
+  SuperTimelineChangedError,
+  type SuperSort,
   type SuperLabelMap,
   type SuperLabelSource,
   type SuperQuery,
   type SuperQueryResult,
 } from "./superTimeline.js";
-import { eventMatchesExclude, eventMatchesSearch } from "./searchFilter.js";
+import { superRowMatcher } from "./superRowFilter.js";
+import { LoadLimiter } from "./wholeCaseLoadLimit.js";
 import { SET_ASIDE_NOTE_MARKERS, SET_ASIDE_REGISTRY_VERSION } from "./setAsideRows.js";
 import { withoutAttackerRaise } from "./attackerAddressRaise.js";
 import { upgradeForensicEvent } from "./canonicalEvent.js";
@@ -35,6 +36,12 @@ import type { OperationalMetricsStore, QueryIndex } from "./operationalMetrics.j
 
 export { createSuperEvictionTally, mergeEvictions } from "./superEvictionHold.js";
 export type { SuperEviction, SuperEvictionTally } from "./superEvictionHold.js";
+
+const columnSorts = new LoadLimiter(1);
+
+// Time ascending is the store's own order.
+const isColumnSort = (sort: SuperSort | undefined): boolean =>
+  !!sort && !(sort.column === "time" && sort.dir === "asc");
 
 /** What the legacy migration skipped (#3185): which file, and a short reason with no file content. */
 interface MigrateSuperResult {
@@ -365,6 +372,18 @@ export class SuperTimelineStore {
     throwIfAborted(q.signal); // #3551: a client already gone starts no read
     await this.ensureMigrated(caseId);
     throwIfAborted(q.signal);
+    // One column sort at a time: it holds one of the server's two read workers for seconds.
+    if (isColumnSort(q.sort))
+      return columnSorts.run(() => this.answer(caseId, q, labels, startedAt), q.signal);
+    return this.answer(caseId, q, labels, startedAt);
+  }
+
+  private async answer(
+    caseId: string,
+    q: SuperQuery,
+    labels: SuperLabelSource | undefined,
+    startedAt: number,
+  ): Promise<SuperQueryResult> {
     const offset = Math.max(0, Math.floor(q.offset ?? 0));
     const requestedLimit = q.limit == null ? DEFAULT_SUPER_QUERY_LIMIT : Math.max(0, Math.floor(q.limit));
     const limit = Math.min(requestedLimit, MAX_QUERY_PAGE);
@@ -383,6 +402,9 @@ export class SuperTimelineStore {
           starred: q.starred === true,
           offset,
           limit,
+          sort: q.sort,
+          version: q.version,
+          sortMax: q.sortCap ?? SUPER_SORT_MAX_ROWS,
         },
         labels,
       );
@@ -452,37 +474,24 @@ export class SuperTimelineStore {
       source,
     );
     throwIfAborted(q.signal);
+    if (isColumnSort(q.sort) && q.version && q.version !== facets.version)
+      return { ...facets, events: [], total: 0, sortStale: true };
     const fromTags = isTagTableLabels(answered);
     const labelMap = fromTags ? undefined : answered;
     const plan = q.search ? searchPrefilterPlan(q.search.toLowerCase()) : null;
-    const originSet = q.origins?.length ? new Set(q.origins) : null;
-    const excludeSet = q.exclude?.length ? new Set(q.exclude) : null;
-    const excludeHostSet = q.excludeHosts?.length ? new Set(q.excludeHosts) : null;
-    const labelSet = q.labels?.length ? new Set(q.labels) : null;
-    const hiddenLabels = q.excludeLabels?.length ? new Set(q.excludeLabels) : null;
+    const matches = superRowMatcher(q, labelMap);
     const events: ForensicEvent[] = [];
+    const sortCap = q.sortCap ?? SUPER_SORT_MAX_ROWS;
+    const sortIds: string[] | null = isColumnSort(q.sort) ? [] : null;
     let total = 0;
-    const ceiling = q.countCeiling;
+    const ceiling = sortIds ? undefined : q.countCeiling;
     let lowerBound = false;
 
     const time = { from: q.from, to: q.to };
     for await (const row of this.scan(caseId, time, SCAN_BATCH_SIZE, plan, fromTags, q.signal)) {
-      const event = row.event;
-      // An event tag wins over the sidecar, as an id in a map does.
-      const labels = row.tagLabels?.length ? row.tagLabels : (labelMap?.[event.id] ?? row.labels);
-      const origin = superOriginOf(event);
-      const host = superHostOf(event);
-      if (originSet && !originSet.has(origin)) continue;
-      if (excludeSet && excludeSet.has(origin)) continue;
-      if (excludeHostSet && excludeHostSet.has(host)) continue;
-      if (labelSet && !labels.some((label) => labelSet.has(label))) continue;
-      if (hiddenLabels && labels.some((label) => hiddenLabels.has(label))) continue;
-      if (q.taggedOnly && !labels.some((label) => label !== STARRED_LABEL)) continue;
-      if (q.starred && !labels.includes(STARRED_LABEL)) continue;
-      if (q.search && !eventMatchesSearch(event, q.search)) continue;
-      if (q.excludeText?.length && eventMatchesExclude(event, q.excludeText)) continue;
-
-      if (total >= offset && events.length < limit) events.push(event);
+      if (!matches(row)) continue;
+      if (total >= offset && events.length < limit) events.push(row.event);
+      if (sortIds && sortIds.length <= sortCap) sortIds.push(row.event.id);
       total++;
       // A broad term matches every row, so the exact count is what costs (#2069). Past the
       // caller's ceiling with the page full, stop: breaking ends the scan generator, and no further
@@ -492,13 +501,45 @@ export class SuperTimelineStore {
         break;
       }
     }
-    // The window's facets, from SQL — no payload is parsed.
     const { origins, hosts, labelsAvailable } = facets;
-    if (!lowerBound) return { events, total, origins, hosts, labelsAvailable };
+    const answer = { events, total, origins, hosts, labelsAvailable, version: facets.version };
+    if (sortIds && total > sortCap) return { ...answer, sortRefused: true };
+    if (sortIds) return { ...answer, ...(await this.sortedByIds(caseId, q, sortIds, offset, limit, facets)) };
+    if (!lowerBound) return answer;
     // One match PAST the ceiling makes a floor, as in forensicSearch: exactly the ceiling is exact.
     // A page read beyond the ceiling floors at the rows actually reached.
     const floor = Math.max(ceiling ?? 0, offset + events.length);
-    return { events, total: floor, totalIsLowerBound: true, origins, hosts, labelsAvailable };
+    return { ...answer, total: floor, totalIsLowerBound: true };
+  }
+
+  /** One page of the text search's matches, ordered by the same SQL as every other sorted page. */
+  private async sortedByIds(
+    caseId: string,
+    q: SuperQuery,
+    sortIds: string[],
+    offset: number,
+    limit: number,
+    scanned: SuperQueryResult,
+  ): Promise<Pick<SuperQueryResult, "events" | "version" | "sortStale">> {
+    const query = { sortIds, sort: q.sort, sortMax: sortIds.length, offset, limit };
+    const { result } = await this.querySql(caseId, query, undefined);
+    if (q.version && result.version !== scanned.version)
+      return { events: [], version: result.version, sortStale: true };
+    return { events: result.events.map(upgradeForensicEvent), version: scanned.version };
+  }
+
+  /** Every row the question matches, in time order, a batch at a time (#4389, the column CSV). */
+  async *matching(caseId: string, q: SuperQuery, source?: SuperLabelSource): AsyncGenerator<ForensicEvent> {
+    await this.ensureMigrated(caseId);
+    const { version } = await this.meta(caseId);
+    const window = { from: q.from, to: q.to, offset: 0, limit: 0 };
+    const { labels: answered } = await this.querySql(caseId, window, source);
+    const fromTags = isTagTableLabels(answered);
+    const matches = superRowMatcher(q, fromTags ? undefined : answered);
+    const plan = q.search ? searchPrefilterPlan(q.search.toLowerCase()) : null;
+    for await (const row of this.scan(caseId, q, SCAN_BATCH_SIZE, plan, fromTags, q.signal))
+      if (matches(row)) yield row.event;
+    if ((await this.meta(caseId)).version !== version) throw new SuperTimelineChangedError();
   }
 
   async get(caseId: string, id: string): Promise<ForensicEvent | null> {

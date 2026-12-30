@@ -37,6 +37,7 @@ import { VMSS_MEMBER_RESOURCE_ID } from "./azureVmssComputeState.js";
 import { AZURE_RUN_COMMAND_RE } from "./azureComputeState.js";
 import { mapAzureDefenderAlert } from "./azureDefenderAlert.js";
 import { azureFailureReason, failedRowText } from "./azureFailureReason.js";
+import { AZURE_RULES, type AzureRule } from "./azureGradeRules.js";
 import { azureFailedScript } from "./azureRunCommandScript.js";
 import { AZURE_VM_EXTENSION_WRITE_RE, extensionSource, extensionTarget } from "./azureVmExtension.js";
 import {
@@ -120,29 +121,6 @@ export interface CloudActivityParseResult {
   undatedTimes?: number;
 }
 
-type Rule = [RegExp, Severity, string[]];
-
-// Azure operationName patterns ("Microsoft.X/resource/action").
-const AZURE_RULES: Rule[] = [
-  [/authorization\/roleassignments\/write/, "High", ["T1098.003"]],
-  [/authorization\/roledefinitions\/write/, "High", ["T1098.003"]],
-  // Remote execution as a FAMILY (#931 item 7): the action form and the managed form
-  // (`runCommands/write`, inline or URI-hosted scripts), on a VM or a scale-set instance. T1651 is
-  // the precise technique (Cloud Administration Command); T1059 stays for existing expectations.
-  // AZURE_RUN_COMMAND_RE (#1066) is the ONE shared source of this pattern — azureCompute.ts and
-  // azureRemoteExecutionTarget below both match against it too, so none of the three can drift.
-  [AZURE_RUN_COMMAND_RE, "High", ["T1651", "T1059"]],
-  [/(networksecuritygroups|securityrules).*\/write/, "Medium", ["T1562.007"]],
-  // Only turns the service on in a subscription, like any other provider's registration (#4167).
-  [/^microsoft\.keyvault\/register\/action$/, "Low", []],
-  [/keyvault.*\/(accesspolicies\/write|write|action)/, "High", ["T1552"]],
-  [/storageaccounts\/listkeys\/action/, "High", ["T1552.001"]],
-  [/diagnosticsettings\/(delete|write)/, "High", ["T1562.008"]],
-  [/virtualmachines\/write/, "Medium", []],
-  [/storageaccounts\/write/, "Medium", []],
-  [/\/delete$/, "Medium", []],
-];
-
 /**
  * Does this operation READ an object's content, as opposed to managing infrastructure?
  *
@@ -170,7 +148,7 @@ function azureAggStatus(status: string): string {
   return AZURE_LIFECYCLE_STATUS_RE.test(status.trim()) ? AZURE_LIFECYCLE_KEY : status;
 }
 
-function matchRule(rules: Rule[], key: string): { severity: Severity; mitre: string[] } | null {
+function matchRule(rules: AzureRule[], key: string): { severity: Severity; mitre: string[] } | null {
   const k = key.toLowerCase();
   for (const [re, severity, mitre] of rules) if (re.test(k)) return { severity, mitre };
   return null;
