@@ -15,7 +15,11 @@ import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 // grade is Medium with T1219, the same grade a dual-use binary's bare execution gets. These tests run
 // the REAL importers and the SHIPPED ruleset.
 
-const RULES_TEXT = readFileSync(fileURLToPath(new URL("../../data/tags.yaml", import.meta.url)), "utf8");
+// A Windows checkout has CRLF line endings.
+const RULES_TEXT = readFileSync(
+  fileURLToPath(new URL("../../data/tags.yaml", import.meta.url)),
+  "utf8",
+).replace(/\r\n/g, "\n");
 const RULES = compileText(RULES_TEXT);
 const AMCACHE_RULE = "amcache_remote_access_tool";
 const SHA1 = "e8dcddb302f01d51da3bcbfa6707d025a896aa57";
