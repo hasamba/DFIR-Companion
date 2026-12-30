@@ -773,8 +773,10 @@ AI does not read it, and no address is sent to a lookup service.
   Sign-ins from the same address or network are never paired. Repeats between the same two places are
   one lead with a count.
 
-Each lead shows both sign-ins: time, address, place and whether it came from the log or a GeoIP result,
-network, named location, application and source. A background (non-interactive) sign-in counts for a
+Each person has a table with one row for each lead: why it is listed, the earlier sign-in, this sign-in
+and the time between them. A sign-in shows its time, place, address, network, named location,
+application and source. A place comes from the log unless the row says "from a GeoIP lookup". The
+person's earlier history stands beside the name, or on each row when it differs. A background (non-interactive) sign-in counts for a
 new country or network, but never for travel. A failed sign-in is not counted at all.
 
 **Copies of one sign-in.** When two imports state the same sign-in differently, the row shows both

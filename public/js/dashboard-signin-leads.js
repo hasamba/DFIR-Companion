@@ -29,41 +29,65 @@
   const historyText = (h) =>
     `Earlier history: ${slPlural(h.signIns, "successful sign-in")} over ` +
     `${h.days ? slPlural(h.days, "day") : "less than 1 day"}.`;
-  const gapText = (m) => (m < 120 ? slPlural(m, "minute") : `${Math.round(m / 60)} hours`);
+  const gapText = (m) => (!m ? "under 1 minute" : m < 120 ? slPlural(m, "minute") : `${Math.round(m / 60)} hours`);
   const leadKey = (l) => `${slCase}|${l.kind}|${l.account}|${l.current.time}|${l.current.ip}`;
 
-  function placeText(s) {
-    const place = [s.city, s.country].filter(Boolean).join(", ");
-    if (!place) return "no place recorded";
-    return `${place} (${s.placeFrom === "geoip" ? "from a GeoIP lookup" : "from the log"})`;
+  // The table's short form of a reason; one this does not know is shown whole.
+  const SHORT_REASONS = [
+    [/^First sign-in from a new network \((.+)\) for this person\.$/, (m) => ["New network", m[1]]],
+    [/^First sign-in from (.+) for this person\.$/, (m) => ["New country", m[1]]],
+    [/^Two sign-ins about (.+) apart in .+ \((about .+)\)\.$/, (m) => ["Impossible travel", `${m[1]}, ${m[2]}`]],
+  ];
+  function reasonHtml(reason) {
+    for (const [pattern, short] of SHORT_REASONS) {
+      const match = pattern.exec(reason);
+      if (!match) continue;
+      const [title, detail] = short(match);
+      return `<b>${esc(title)}</b>${esc(detail)}`;
+    }
+    return `<b>${esc(reason)}</b>`;
   }
 
   function sideHtml(title, s) {
-    if (!s) return "";
-    const line = (label, value) => (value ? `<div><span class="ev-sub">${label}</span> ${esc(value)}</div>` : "");
-    return `<div data-safe-style="min-width:220px;flex:1"><strong>${esc(title)}</strong>` +
-      line("Time", slWhen(s.time)) +
-      line("Address", s.ip || "not recorded") +
-      line("Place", placeText(s)) +
-      line("Network", [s.asn, s.asOrg].filter(Boolean).join(" ")) +
-      line("Named location", s.namedLocation ? `${s.namedLocation}${s.trusted ? " (trusted)" : ""}` : "") +
-      line("Application", s.app) +
-      line("Source", PROVIDER[s.provider] || s.provider) +
-      line("Kind", s.interactive === false ? "background (non-interactive)" : "") +
-      `</div>`;
+    const cell = (html) => `<td data-label="${escAttr(title)}">${html}</td>`;
+    if (!s) return cell("none recorded");
+    const sub = (parts) => {
+      const text = parts.filter(Boolean).join(" · ");
+      return text ? `<span class="sl-sub">${esc(text)}</span>` : "";
+    };
+    const place = [s.city, s.country].filter(Boolean).join(", ");
+    const network = [s.asn, s.asOrg].filter(Boolean).join(" ");
+    return cell(
+      esc(slWhen(s.time)) +
+        `<b>${esc(place || "No place recorded")}</b>` +
+        sub([place && s.placeFrom === "geoip" && "from a GeoIP lookup"]) +
+        `<span class="sl-ip">${esc([s.ip || "no address", network].filter(Boolean).join(" · "))}</span>` +
+        sub([s.namedLocation && `named location ${s.namedLocation}${s.trusted ? " (trusted)" : ""}`]) +
+        sub([s.app, PROVIDER[s.provider] || s.provider, s.interactive === false && "background (non-interactive)"]),
+    );
   }
 
-  function leadHtml(l, index) {
+  function leadHtml(l, index, ownHistory) {
     const done = slAdded.has(leadKey(l)) || inTimeline(leadEvent(l), loadedTimeline());
-    return `<li data-safe-style="margin:0 0 10px">` +
-      l.reasons.map((r) => `<div><strong>${esc(r)}</strong></div>`).join("") +
-      `<div class="ev-sub">${esc(historyText(l.history))}` +
-      `${l.gapMinutes !== undefined ? ` Time between: ${esc(gapText(l.gapMinutes))}.` : ""}` +
-      `${l.repeats > 1 ? ` Seen ${esc(l.repeats)} times.` : ""}</div>` +
-      `<div data-safe-style="display:flex;gap:16px;flex-wrap:wrap;margin:4px 0">` +
-      sideHtml("Earlier sign-in", l.previous) + sideHtml("This sign-in", l.current) + `</div>` +
-      `<button type="button" data-signin-lead="${escAttr(index)}">` +
-      `${done ? "Added to timeline" : "Add to timeline"}</button></li>`;
+    const notes = [ownHistory && historyText(l.history), l.repeats > 1 && `Seen ${l.repeats} times.`]
+      .filter(Boolean)
+      .map((text) => `<span class="sl-sub">${esc(text)}</span>`);
+    const gap = l.gapMinutes === undefined ? "" : gapText(l.gapMinutes);
+    return `<tr><td>${l.reasons.map(reasonHtml).join("")}${notes.join("")}</td>` +
+      sideHtml("Earlier sign-in", l.previous) + sideHtml("This sign-in", l.current) +
+      `<td${gap ? ' data-label="Time between"' : ""}>${esc(gap)}</td>` +
+      `<td class="sl-act"><button type="button" data-signin-lead="${escAttr(index)}">` +
+      `${done ? "Added to timeline" : "Add to timeline"}</button></td></tr>`;
+  }
+
+  /** One person's table. The history stands beside the name when every lead has the same one. */
+  function personHtml(account, rows) {
+    const texts = new Set(rows.map(({ lead }) => historyText(lead.history)));
+    const shared = texts.size === 1;
+    return `<h3 class="sl-person">${esc(account)}${shared ? ` <span>${esc([...texts][0])}</span>` : ""}</h3>` +
+      `<table class="sl-table"><thead><tr><th class="sl-why">Why</th><th class="sl-side">Earlier sign-in</th>` +
+      `<th class="sl-side">This sign-in</th><th class="sl-gap">Time between</th><th class="sl-act"></th></tr></thead>` +
+      `<tbody>${rows.map(({ lead, index }) => leadHtml(lead, index, !shared)).join("")}</tbody></table>`;
   }
 
   /** What a check could not cover; empty when every check ran over everything. */
@@ -103,14 +127,10 @@
     const el = document.getElementById("signinLeads");
     if (!el || !slReport) return;
     const people = new Map();
-    slReport.leads.forEach((l, i) => {
-      const list = people.get(l.account) || [];
-      list.push(leadHtml(l, i));
-      people.set(l.account, list);
+    slReport.leads.forEach((lead, index) => {
+      people.set(lead.account, [...(people.get(lead.account) || []), { lead, index }]);
     });
-    const groups = [...people]
-      .map(([account, list]) => `<h3 class="asset-subhead">${esc(account)}</h3><ul data-safe-style="padding-left:18px">${list.join("")}</ul>`)
-      .join("");
+    const groups = [...people].map(([account, rows]) => personHtml(account, rows)).join("");
     el.innerHTML =
       (groups || `<div class="ev-sub">${esc(emptyText(slReport))}</div>`) +
       `<div class="ev-sub" data-safe-style="margin-top:6px">${esc(slNotes(slReport))}</div>` +
