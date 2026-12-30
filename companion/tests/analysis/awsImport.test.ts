@@ -77,6 +77,28 @@ describe("parseCloudTrail — action-derived severity", () => {
     expect(r.events[0].mitreTechniques).toContain("T1562.008");
   });
 
+  it.each([
+    ["s3", "DeleteBucketPublicAccessBlock", "T1530"],
+    ["s3", "DeleteAccountPublicAccessBlock", "T1530"],
+    ["ec2", "AssociateIamInstanceProfile", "T1098.003"],
+    ["dynamodb", "ExportTableToPointInTime", "T1530"],
+  ])("grades %s %s Medium", (service, eventName, technique) => {
+    const row = parseCloudTrail(
+      envelope(record({ eventSource: `${service}.amazonaws.com`, eventName, readOnly: false })),
+    ).events[0];
+    expect(row.severity).toBe("Medium");
+    expect(row.mitreTechniques).toContain(technique);
+  });
+
+  it("does not grade the same call name from another service", () => {
+    const other = record({
+      eventSource: "example.amazonaws.com",
+      eventName: "DeleteBucketPublicAccessBlock",
+      readOnly: false,
+    });
+    expect(parseCloudTrail(envelope(other)).events[0].severity).toBe("Low");
+  });
+
   it("read-only Describe/Get with no verdict stays Info", () => {
     const r = parseCloudTrail(
       envelope(record({ eventName: "DescribeInstances", eventSource: "ec2.amazonaws.com" })),

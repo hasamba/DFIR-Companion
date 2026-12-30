@@ -203,6 +203,27 @@ describe("parseCloudActivity — Azure", () => {
     expect(r.iocs.find((i) => i.type === "ip")?.value).toBe("203.0.113.22");
   });
 
+  it.each([
+    ["Microsoft.Storage/storageAccounts/ListAccountSas/action", "T1552.001"],
+    ["MICROSOFT.STORAGE/STORAGEACCOUNTS/LISTSERVICESAS/ACTION", "T1552.001"],
+    ["Microsoft.Web/sites/publishxml/action", "T1552.001"],
+    ["Microsoft.Web/sites/slots/publishxml/action", "T1552.001"],
+    ["Microsoft.Web/sites/config/list/action", "T1552.001"],
+    ["Microsoft.Web/sites/slots/config/list/action", "T1552.001"],
+    ["Microsoft.Sql/servers/firewallRules/write", "T1562.007"],
+  ])("grades %s Medium", (op, technique) => {
+    const row = parseCloudActivity(JSON.stringify([azure(op)])).events[0];
+    expect(row.severity).toBe("Medium");
+    expect(row.mitreTechniques).toContain(technique);
+  });
+
+  it.each(["Microsoft.Web/sites/config/write", "Microsoft.Web/sites/restart/action"])(
+    "leaves the routine web app call %s Low",
+    (op) => {
+      expect(parseCloudActivity(JSON.stringify([azure(op)])).events[0].severity).toBe("Low");
+    },
+  );
+
   it("High for deleting a diagnostic setting (disable logging)", () => {
     const r = parseCloudActivity(JSON.stringify([azure("Microsoft.Insights/diagnosticSettings/delete")]));
     expect(r.events[0].severity).toBe("High");
