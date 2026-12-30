@@ -14,7 +14,14 @@ import {
   type KnownEntities,
 } from "./anonymize.js";
 
-export type HuntMarkKind = "host" | "user" | "domain" | "address" | "case-id" | "client-name";
+export type HuntMarkKind = "host" | "user" | "domain" | "address" | "case-id" | "client-name" | "pattern";
+
+/** Control and formatting characters: invisible, so they can split a value a reader still sees whole. */
+export const HIDDEN_CHARACTERS = /(?![\n\r\t])[\p{Cc}\p{Cf}]/u;
+const HIDDEN_ALL = new RegExp(HIDDEN_CHARACTERS.source, "gu");
+
+/** The text that is scanned, shown and stored: all three must be the same one. */
+export const withoutHidden = (text: string): string => text.replace(HIDDEN_ALL, "");
 
 export interface ValueHit {
   at: number;
@@ -72,7 +79,9 @@ export function huntKnownValues(input: {
     ...exact.map((entity) => ({ value: entity.value, kind: categoryKind(entity.category) })),
   ];
   return {
-    terms: terms.filter((term) => term.value.trim().length >= MIN_TERM_LENGTH),
+    terms: terms
+      .map((term) => ({ ...term, value: withoutHidden(term.value) }))
+      .filter((term) => term.value.trim().length >= MIN_TERM_LENGTH),
     wildcards: patterns.filter((value) => value.includes("*")),
     cidrs: patterns.filter((value) => !value.includes("*")),
   };

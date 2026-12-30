@@ -26,7 +26,7 @@ beforeEach(async () => {
   app = createApp(cases, { stateStore });
   const saved = await request(app)
     .post("/cases/c1/hunt-query/saved")
-    .send({ name: "alice on DC", query: QUERY, dataset: "forensic", author: "bob", parameters: {} });
+    .send({ name: "logons on DC", query: QUERY, dataset: "forensic", author: "bob", parameters: {} });
   huntId = saved.body.id;
 });
 
@@ -39,7 +39,7 @@ async function publishBody(extra: object = {}) {
   const review = (await preview()).body;
   return {
     huntId,
-    name: "alice on DC",
+    name: "logons on DC",
     description: "",
     picks: review.marks.map((m: { start: number; suggestedName: string }) => ({
       start: m.start,
@@ -88,7 +88,7 @@ describe("hunt library routes (#4388)", () => {
     expect(unseen.status).toBe(409);
   });
 
-  it("refuses a variable name that is itself a client value, and a hidden character in the name", async () => {
+  it("refuses a variable name that is itself a client value", async () => {
     await new StateStore(cases).save({
       ...emptyState("c1"),
       iocs: [{ id: "i1", type: "domain", value: "files.acme.local", firstSeen: "2026-01-01T00:00:00Z" }],
@@ -101,7 +101,6 @@ describe("hunt library routes (#4388)", () => {
       400,
       "$files names a client value. Choose another name.",
     ]);
-    expect((await publish({ name: "a\u202eb" })).status).toBe(400);
     expect(await library()).toEqual([]);
   });
 
@@ -109,7 +108,7 @@ describe("hunt library routes (#4388)", () => {
     const body = await publishBody();
     await request(app)
       .put(`/cases/c1/hunt-query/saved/${huntId}`)
-      .send({ name: "alice on DC", query: "severity=High", dataset: "forensic", parameters: {} });
+      .send({ name: "logons on DC", query: "severity=High", dataset: "forensic", parameters: {} });
     const res = await request(app).post("/cases/c1/hunt-library/publish").send(body);
     expect([res.status, res.body.stale]).toEqual([409, true]);
   });
@@ -120,7 +119,7 @@ describe("hunt library routes (#4388)", () => {
     expect([again.status, again.body.entryId]).toEqual([409, first.id]);
     const replaced = await request(app)
       .put(`/cases/c1/hunt-library/${first.id}`)
-      .send(await publishBody({ description: "newer" }));
+      .send(await publishBody({ description: "newer", revision: again.body.revision }));
     expect(replaced.status).toBe(200);
     expect((await library()).map((e: { description: string }) => e.description)).toEqual(["newer"]);
   });
@@ -139,9 +138,9 @@ describe("hunt library routes (#4388)", () => {
     expect(copy.body.history).toEqual([]);
     await request(app)
       .put(`/cases/c1/hunt-library/${id}`)
-      .send(await publishBody({ description: "changed later" }));
+      .send(await publishBody({ description: "changed later", revision: 1 }));
     expect((await request(app).get("/cases/c2/hunt-query/saved")).body).toEqual([copy.body]);
-    expect((await request(app).delete(`/hunt-library/${id}`)).status).toBe(204);
+    expect((await request(app).delete(`/hunt-library/${id}?revision=2`)).status).toBe(204);
     const kept = (await request(app).get("/cases/c2/hunt-query/saved")).body;
     expect(kept.map((h: { id: string }) => h.id)).toEqual([copy.body.id]);
   });
@@ -170,18 +169,83 @@ describe("hunt library routes (#4388)", () => {
     expect(exported.headers["content-disposition"]).toContain("hunt-library.json");
     expect(JSON.stringify(exported.body)).not.toMatch(/addedBy|"id"/);
     const same = await request(app).post("/hunt-library/import").send(exported.body);
-    expect(same.body.skipped).toEqual(["alice on DC"]);
+    expect(same.body.skipped).toEqual(["logons on DC"]);
     const changed = { ...exported.body, hunts: [{ ...exported.body.hunts[0], description: "theirs" }] };
     expect((await request(app).post("/hunt-library/import").send(changed)).body.renamed).toEqual([
-      { from: "alice on DC", to: "alice on DC (2)" },
+      { from: "logons on DC", to: "logons on DC (2)" },
     ]);
     expect((await request(app).post("/hunt-library/import").send({ format: "x" })).status).toBe(400);
-    const big = { ...exported.body, pad: "x".repeat(1_000_001) };
+    const big = { ...exported.body, pad: "x".repeat(5_000_001) };
     expect((await request(app).post("/hunt-library/import").send(big)).status).toBe(413);
   });
 
+  it("makes the second of two sessions look again before it replaces or deletes", async () => {
+    const { id } = (await publish()).body;
+    const seen = (await publish()).body; // session two meets the name
+    const first = await request(app)
+      .put(`/cases/c1/hunt-library/${id}`)
+      .send(await publishBody({ description: "session one", revision: seen.revision }));
+    expect(first.status).toBe(200);
+    const late = await request(app)
+      .put(`/cases/c1/hunt-library/${id}`)
+      .send(await publishBody({ description: "session two", revision: seen.revision }));
+    expect([late.status, late.body.entryId, late.body.revision]).toEqual([409, id, seen.revision + 1]);
+    expect(late.body.entry.description).toBe("session one");
+    const stale = await request(app).delete(`/hunt-library/${id}?revision=${seen.revision}`);
+    expect([stale.status, stale.body.revision]).toEqual([409, seen.revision + 1]);
+    expect((await request(app).delete(`/hunt-library/${id}`)).status).toBe(400);
+    expect((await library()).map((e: { description: string }) => e.description)).toEqual(["session one"]);
+  });
+
+  it("stores the text it scanned: a formatting character cannot hide a host name", async () => {
+    const hidden = "seen on ACME-\u200bDC01";
+    const shown = await preview({ description: hidden });
+    expect(shown.body.description).toBe("seen on ACME-DC01");
+    expect(shown.body.marks.map((m: { where: string }) => m.where)).toContain("description");
+    const res = await publish({ description: hidden, name: "a\u202eb" });
+    expect([res.status, res.body.review.description, res.body.review.name]).toEqual([
+      409,
+      "seen on ACME-DC01",
+      "ab",
+    ]);
+    expect(await library()).toEqual([]);
+  });
+
+  it("checks names and descriptions against a host only the hunt itself names", async () => {
+    const saved = await request(app)
+      .post("/cases/c1/hunt-query/saved")
+      .send({ name: "h", query: 'host.name="WEB-EDGE9"', dataset: "super", parameters: {} });
+    huntId = saved.body.id;
+    const body = await publishBody({ name: "h" });
+    body.picks[0].varName = "web_edge9";
+    const named = await request(app).post("/cases/c1/hunt-library/publish").send(body);
+    expect([named.status, named.body.error]).toEqual([
+      400,
+      "$web_edge9 names a client value. Choose another name.",
+    ]);
+    const typed = await publish({ name: "h", description: "from WEB-EDGE9" });
+    expect(typed.status).toBe(409);
+  });
+
+  it("imports and exports a library at its largest", async () => {
+    const hunts = Array.from({ length: 500 }, (_, i) => ({
+      name: `h${i}`,
+      description: "é".repeat(2000),
+      query: `description="${"q".repeat(5600)}"`,
+      dataset: "forensic",
+      variables: [],
+    }));
+    const file = { format: "dfir-companion-hunt-library", version: 1, hunts };
+    expect(Buffer.byteLength(JSON.stringify(file))).toBeGreaterThan(4_500_000);
+    const imported = await request(app).post("/hunt-library/import").send(file);
+    expect([imported.status, imported.body.added.length]).toEqual([200, 500]);
+    const exported = await request(app).get("/hunt-library/export");
+    const again = await request(app).post("/hunt-library/import").send(exported.body);
+    expect([again.status, again.body.skipped.length]).toEqual([200, 500]);
+  });
+
   it("answers 404 for an unknown or malformed id", async () => {
-    expect((await request(app).delete("/hunt-library/nope")).status).toBe(404);
+    expect((await request(app).delete("/hunt-library/nope?revision=1")).status).toBe(404);
     expect((await request(app).post("/cases/c2/hunt-library/nope/copy").send({ values: {} })).status).toBe(
       404,
     );

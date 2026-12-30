@@ -4,7 +4,7 @@ import { escapeHtml } from "./hunt-history.js";
 import { formatParameters } from "./hunt-parameters.js";
 import { openReview } from "./hunt-library-review.js";
 
-const MAX_IMPORT_BYTES = 1_000_000;
+const MAX_IMPORT_BYTES = 5_000_000;
 
 function entryHtml(entry) {
   const variables = entry.variables
@@ -99,7 +99,12 @@ async function copy(entry, typed) {
 
 async function remove(entry) {
   if (!confirm(`Delete the library hunt “${entry.name}” for everyone?`)) return;
-  const response = await fetch(`/hunt-library/${encodeURIComponent(entry.id)}`, { method: "DELETE" });
+  const url = `/hunt-library/${encodeURIComponent(entry.id)}?revision=${encodeURIComponent(entry.revision)}`;
+  const response = await fetch(url, { method: "DELETE" });
+  if (response.status === 409) {
+    await load();
+    return say("Someone else changed that hunt. Look at it again, then press Delete.");
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new Error(body.error || `Delete failed (${response.status}).`);
@@ -112,7 +117,7 @@ async function importFile(input) {
   const file = input.files?.[0];
   if (!file) return;
   input.value = "";
-  if (file.size > MAX_IMPORT_BYTES) return say("A library file is limited to 1 MB.");
+  if (file.size > MAX_IMPORT_BYTES) return say("A library file is limited to 5 MB.");
   const text = await file.text();
   try {
     JSON.parse(text);

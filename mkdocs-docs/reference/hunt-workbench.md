@@ -74,7 +74,8 @@ as you type in Parameters.
 Commas separate the parameters. Put a value in double quotes when it holds a comma, or starts or
 ends with a space: `command="net use, then copy"`. A quoted value is always text. Inside quotes, write
 `\"` for a quote and `\\` for a backslash. An unquoted `true`, `false` or `null` keeps its meaning,
-and a number stays a number only when it reads back as written: `007` stays `007`.
+and a number is a number, except one with a leading zero: `007` stays the text `007`. This
+means `id=007` does not find a text value `7`; type `7` for that.
 
 ## Grammar
 
@@ -364,6 +365,10 @@ text, edit the hunt, or keep it. An unquoted number with a leading zero cannot b
 quotes first. A saved parameter value that is a client value is not kept as a default. If a marked
 value stays in the text, the name or the description, you must tick **I checked the marked values**.
 
+Invisible control and formatting characters are removed before the hunt is read, shown and saved. A
+`matches` pattern is also read with its escapes decoded. A pattern that may hide a value is listed as
+**check this pattern** and needs the tick.
+
 The marks are a help, not a guarantee. The known names come from the forensic timeline, the IOCs and
 the case's masking lists. The super-timeline is not read, so a host name that exists only there, inside
 a command line, may not be marked. Read the text before you save it.
@@ -382,13 +387,17 @@ Open **Hunt library** in any case and type a value for each variable.
 - **Delete** removes the hunt from the library. Copies in cases stay. Deleting a case never deletes a
   library hunt.
 
-A library holds at most 500 hunts, and two hunts cannot have the same name. When the name is taken,
+A library holds at most 500 hunts and 5 MB of text, so that every export imports again (when it is full, export the
+library, then delete old hunts), and two hunts cannot have the same name. When the name is taken,
 type another one, or press **Replace the library hunt**.
 
 ### Export and import
 
+Replace and delete name the version you looked at. When someone else changed the hunt in the meantime,
+nothing is changed and you are asked to look again.
+
 **Export library** downloads `hunt-library.json`: names, descriptions, queries and variables, with no
-author and no case data. **Import library** reads such a file (at most 1 MB and 500 hunts). Each hunt is
+author and no case data. **Import library** reads such a file (at most 5 MB and 500 hunts). Each hunt is
 checked, and a bad one is rejected with the reason. Import never replaces a hunt: a hunt that is already
 there is skipped, and a different hunt with a taken name is added as "Name (2)".
 

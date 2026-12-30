@@ -91,14 +91,17 @@ export function renderReview(review, text) {
   const tooMany = review.tooManyMarks
     ? "<div class='hq-error'>More than 200 values are marked. Shorten the hunt before you save it.</div>"
     : "";
-  return `<h3>Save to library</h3>
+  const cleaned = review.cleaned
+    ? "<div class='hq-help'>Invisible characters were removed from the hunt. The library gets the text shown here.</div>"
+    : "";
+  return `<h3>Save to library</h3>${cleaned}
     <div class="hq-help">Everyone who uses this server can read the library. Only the name, description, query and variables are saved.</div>
     <pre class="hq-review-query">${highlighted(review.hunt.query, review.marks)}</pre>${tooMany}${table}${savedVariables(review.variables)}
     <label class="hq-review-field">Name <input type="text" data-hq-name maxlength="200"></label>
     <label class="hq-review-field">Description <textarea data-hq-description maxlength="2000"></textarea></label>
     <div class="hq-help">Query in the library</div><pre class="hq-review-query" data-hq-result>${escapeHtml(review.hunt.query)}</pre>
     <label data-hq-checkrow><input type="checkbox" data-hq-checked> I checked the marked values that stay in the text</label>
-    <div class="hq-error" data-hq-error data-name="${escapeHtml(text.name)}"></div>
+    <div class="hq-error hq-review-error" data-hq-error data-name="${escapeHtml(text.name)}"></div>
     <div class="hq-row"><button type="button" data-hq-confirm>Save to library</button><button type="button" data-hq-replace hidden>Replace the library hunt</button><button type="button" data-hq-cancel>Cancel</button></div>`;
 }
 
@@ -174,14 +177,17 @@ function restoreChoices(dialog, review, body) {
 function showRefusal(dialog, session, sent, body) {
   if (sent.reply.review) {
     session.review = { ...session.review, ...sent.reply.review };
-    show(dialog, session.review, body);
+    const { name = body.name, description = body.description } = sent.reply.review;
+    show(dialog, session.review, { name, description });
     restoreChoices(dialog, session.review, body);
   }
   session.entryId = sent.reply.entryId || "";
-  dialog.querySelector("[data-hq-error]").textContent =
-    sent.status === 409 && sent.reply.entryId
-      ? `${sent.reply.error} Change the name, or replace that hunt (administrator only).`
-      : sent.reply.error || `Not saved (${sent.status}).`;
+  session.revision = sent.reply.revision;
+  // The newer entry is shown, so a second press of Replace is made knowing what it overwrites.
+  const there = sent.reply.entry ? `\nIt reads: ${sent.reply.entry.query}` : "";
+  dialog.querySelector("[data-hq-error]").textContent = session.entryId
+    ? `${sent.reply.error} Change the name, or replace that hunt (administrator only).${there}`
+    : sent.reply.error || `Not saved (${sent.status}).`;
   dialog.querySelector("[data-hq-replace]").hidden = !session.entryId;
 }
 
@@ -190,7 +196,7 @@ async function submit(dialog, session, replace) {
   if ((document.getElementById("caseId")?.value || "").trim() !== session.caseId) return dialog.close();
   const body = publishBody(dialog, session.review, session.huntId);
   const url = replace ? `${session.base}/${encodeURIComponent(session.entryId)}` : `${session.base}/publish`;
-  const sent = await send(url, replace ? "PUT" : "POST", body);
+  const sent = await send(url, replace ? "PUT" : "POST", replace ? { ...body, revision: session.revision } : body);
   if (!sent.ok) return showRefusal(dialog, session, sent, body);
   dialog.close();
   return session.onSaved();
@@ -216,5 +222,6 @@ export async function openReview({ caseId, huntId, onSaved }) {
     return;
   }
   session.review = preview.reply;
-  show(dialog, session.review, { name: session.review.hunt.name, description: "" });
+  const { name = session.review.hunt.name, description = "" } = session.review;
+  show(dialog, session.review, { name, description });
 }

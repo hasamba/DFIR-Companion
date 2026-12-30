@@ -7,6 +7,7 @@ import {
   MAX_LIBRARY_ENTRIES,
   type HuntLibraryContent,
 } from "../../src/analysis/huntLibraryStore.js";
+import { libraryFile, MAX_IMPORT_BYTES, parseLibraryFile } from "../../src/analysis/huntLibraryFile.js";
 
 const content = (name: string, query = "severity=High"): HuntLibraryContent => ({
   name,
@@ -28,18 +29,20 @@ describe("hunt library store (#4388)", () => {
   it("adds, replaces and deletes entries", async () => {
     const added = await store.add(content("first"), "alice");
     expect((await store.list()).map((e) => [e.name, e.addedBy])).toEqual([["first", "alice"]]);
-    await store.replace(added.id, content("second"));
+    await store.replace(added.id, content("second"), added.revision);
     expect((await store.get(added.id))?.name).toBe("second");
-    expect(await store.remove(added.id)).toBe(true);
+    expect(await store.remove(added.id, added.revision + 1)).toBe(true);
     expect(await store.list()).toEqual([]);
-    expect(await store.remove(added.id)).toBe(false);
+    expect(await store.remove(added.id, added.revision + 1)).toBe(false);
   });
 
   it("never gives two entries one name", async () => {
     const first = await store.add(content("Hunt"), "alice");
-    await expect(store.add(content(" hunt "), "bob")).rejects.toMatchObject({ entryId: first.id });
+    await expect(store.add(content(" hunt "), "bob")).rejects.toMatchObject({ current: { id: first.id } });
     const second = await store.add(content("other"), "bob");
-    await expect(store.replace(second.id, content("HUNT"))).rejects.toMatchObject({ entryId: first.id });
+    await expect(store.replace(second.id, content("HUNT"), second.revision)).rejects.toMatchObject({
+      current: { id: first.id },
+    });
   });
 
   it("imports without overwriting: same content skipped, another content renamed", async () => {
@@ -58,8 +61,55 @@ describe("hunt library store (#4388)", () => {
     const many = Array.from({ length: MAX_LIBRARY_ENTRIES + 2 }, (_, i) => content(`h${i}`));
     const result = await store.importEntries(many, "bob");
     expect(result.added.length).toBe(MAX_LIBRARY_ENTRIES);
-    expect(result.rejected.map((r) => r.reason)).toEqual(["the library is full", "the library is full"]);
+    expect(result.rejected.map((r) => r.reason)).toEqual([
+      expect.stringMatching(/library is full.*5 MB/),
+      expect.stringMatching(/Export the library, then delete old hunts/),
+    ]);
     await expect(store.add(content("one more"), "bob")).rejects.toThrow(/full/);
+  });
+
+  it("refuses to replace or delete an entry another session changed", async () => {
+    const seen = await store.add(content("shared"), "alice");
+    await store.replace(seen.id, content("shared", "severity=Low"), seen.revision);
+    await expect(store.replace(seen.id, content("shared"), seen.revision)).rejects.toMatchObject({
+      current: { revision: seen.revision + 1, query: "severity=Low" },
+    });
+    await expect(store.remove(seen.id, seen.revision)).rejects.toThrow(/changed/);
+    expect((await store.get(seen.id))?.query).toBe("severity=Low");
+  });
+
+  it("exports a full library that imports again, and says when it is too big", async () => {
+    const big = (i: number) => ({
+      ...content(`h${i}`),
+      description: "é".repeat(2000),
+      query: `description="${"q".repeat(5600)}${i}"`,
+    });
+    const all = Array.from({ length: MAX_LIBRARY_ENTRIES }, (_, i) => big(i));
+    const filled = await store.importEntries(all, "alice");
+    expect(filled.added.length).toBe(MAX_LIBRARY_ENTRIES);
+    const file = JSON.stringify(libraryFile(await store.list()));
+    expect(Buffer.byteLength(file)).toBeGreaterThan(MAX_IMPORT_BYTES * 0.9);
+    expect(Buffer.byteLength(file)).toBeLessThanOrEqual(MAX_IMPORT_BYTES);
+    const other = new HuntLibraryStore(join(dir, "other"));
+    const back = await other.importEntries(parseLibraryFile(JSON.parse(file)).entries, "bob");
+    expect(back.added.length).toBe(MAX_LIBRARY_ENTRIES);
+
+    const first = (await store.list())[0];
+    const huge = {
+      ...content(first.name),
+      query: `description="${"q".repeat(19_000)}"`,
+      description: "é".repeat(2000),
+    };
+    await expect(
+      (async () => {
+        for (const entry of (await store.list()).slice(0, 100)) {
+          await store.replace(entry.id, { ...huge, name: entry.name }, entry.revision);
+        }
+      })(),
+    ).rejects.toThrow(/5 MB.*Export the library, then delete old hunts/);
+    expect(Buffer.byteLength(JSON.stringify(libraryFile(await store.list())))).toBeLessThanOrEqual(
+      MAX_IMPORT_BYTES,
+    );
   });
 
   it("keeps a copy of a damaged file before writing over it", async () => {

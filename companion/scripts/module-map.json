@@ -902,6 +902,7 @@
     "huntLibraryClientValues.ts": "analysis/hunt",
     "huntLibraryRewrite.ts": "analysis/hunt",
     "huntLibraryStore.ts": "analysis/hunt",
+    "huntLibraryPattern.ts": "analysis/hunt",
     "huntLibraryFile.ts": "analysis/hunt",
     "huntQueryTypes.ts": "analysis/hunt",
     "huntSequenceMatch.ts": "analysis/hunt",

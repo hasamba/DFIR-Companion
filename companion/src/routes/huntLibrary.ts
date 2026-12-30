@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { logActivity } from "../analysis/activityLog.js";
-import { findClientValues } from "../analysis/huntLibraryClientValues.js";
+import { withoutHidden } from "../analysis/huntLibraryClientValues.js";
 import {
   cleanLibraryContent,
   HuntLibraryInvalid,
@@ -16,6 +16,8 @@ import {
 } from "../analysis/huntLibraryFile.js";
 import {
   HuntRewriteError,
+  huntVocabulary,
+  namesClientValue,
   libraryVariables,
   replaceWithVariables,
   reviewHunt,
@@ -23,6 +25,7 @@ import {
   type HuntReview,
 } from "../analysis/huntLibraryRewrite.js";
 import {
+  HuntLibraryChanged,
   HuntLibraryFull,
   HuntLibraryNameTaken,
   HuntLibraryStore,
@@ -49,6 +52,8 @@ const publishSchema = z.object({
   reviewedHash: z.string().max(64),
   acknowledged: z.array(z.string().max(21_000)).max(400),
 });
+const revisionSchema = z.coerce.number().int().positive();
+const replaceSchema = publishSchema.extend({ revision: revisionSchema });
 const copySchema = z.object({
   values: z.record(z.string().max(1_000)),
   author: z.string().max(200).default("anonymous"),
@@ -83,8 +88,10 @@ function body<T extends z.ZodTypeAny>(schema: T, req: Request): z.output<T> {
 
 function refusalOf(error: unknown): Refused | null {
   if (error instanceof Refused) return error;
-  if (error instanceof HuntLibraryNameTaken)
-    return new Refused(409, error.message, { entryId: error.entryId });
+  if (error instanceof HuntLibraryNameTaken || error instanceof HuntLibraryChanged) {
+    const { id, revision, name, description, query } = error.current;
+    return new Refused(409, error.message, { entryId: id, revision, entry: { name, description, query } });
+  }
   if (error instanceof HuntLibraryFull) return new Refused(409, error.message);
   if (error instanceof HuntLibraryInvalid || error instanceof HuntRewriteError) {
     return new Refused(400, error.message);
@@ -122,26 +129,42 @@ const reviewedHash = (hunt: SavedHunt): string =>
     .update(JSON.stringify([hunt.name, hunt.query, hunt.parameters]))
     .digest("hex");
 
+/** The hunt as it is scanned, shown and stored: without invisible characters. */
+function visibleHunt(hunt: SavedHunt): SavedHunt {
+  const parameters = Object.fromEntries(
+    Object.entries(hunt.parameters).map(([name, value]) => [
+      name,
+      typeof value === "string" ? withoutHidden(value) : value,
+    ]),
+  );
+  return { ...hunt, name: visibleName(hunt.name), query: withoutHidden(hunt.query), parameters };
+}
+
+const visibleName = (name: string): string => withoutHidden(name).replace(/[\n\r\t]+/g, " ");
+
 async function review(
   deps: Deps,
   caseId: string,
   hunt: SavedHunt,
   text: { name: string; description: string },
-): Promise<{ result: HuntReview; known: KnownValues }> {
+) {
   const stateStore = deps.ctx.options.stateStore;
   if (!stateStore) throw new Refused(501, "indexed state store is not configured");
   const known = await huntCaseKnownValues(deps.ctx.store, stateStore, caseId);
-  return { result: reviewHunt({ query: hunt.query, parameters: hunt.parameters, ...text }, known), known };
-}
-
-const SUGGESTED_NAME = /^(?:host|user|domain|address|id|client)(?:_\d+)?$/;
-
-function checkVariableNames(picks: PublishBody["picks"], known: KnownValues): void {
-  const leaking = picks.find(
-    (pick) =>
-      !SUGGESTED_NAME.test(pick.varName) && findClientValues(pick.varName, known).some((h) => h.client),
-  );
-  if (leaking) throw new Refused(400, `$${leaking.varName} names a client value. Choose another name.`);
+  const shown = visibleHunt(hunt);
+  const name = visibleName(text.name);
+  const description = withoutHidden(text.description);
+  const input = { query: shown.query, parameters: shown.parameters, name, description };
+  const result: HuntReview = reviewHunt(input, known);
+  const screen = {
+    ...result,
+    hunt: { name: shown.name, query: shown.query, dataset: shown.dataset },
+    name,
+    description,
+    cleaned: shown.query !== hunt.query,
+    reviewedHash: reviewedHash(hunt),
+  };
+  return { result, screen, shown, vocabulary: () => huntVocabulary(input, known) };
 }
 
 /** The server does the replacement itself, from the stored hunt: the client sends no query text. */
@@ -150,18 +173,21 @@ async function libraryContent(deps: Deps, caseId: string, input: PublishBody): P
   if (reviewedHash(hunt) !== input.reviewedHash) {
     throw new Refused(409, "The saved hunt changed after the preview. Review it again.", { stale: true });
   }
-  const { result, known } = await review(deps, caseId, hunt, input);
+  const { result, screen, shown, vocabulary } = await review(deps, caseId, hunt, input);
   if (result.tooManyMarks) throw new Refused(400, "Too many marked values. Shorten the hunt first.");
-  if (unseenMarks(result, input.picks, input.acknowledged).length > 0) {
-    throw new Refused(409, "Review the marked values first.", {
-      review: { ...result, reviewedHash: input.reviewedHash },
-    });
+  if (screen.name !== input.name || screen.description !== input.description) {
+    throw new Refused(409, "Hidden characters were removed. Check the text, then save.", { review: screen });
   }
-  checkVariableNames(input.picks, known);
-  const rewritten = replaceWithVariables(hunt.query, input.picks);
+  if (unseenMarks(result, input.picks, input.acknowledged).length > 0) {
+    throw new Refused(409, "Review the marked values first.", { review: screen });
+  }
+  const words = vocabulary();
+  const leaking = input.picks.find((pick) => namesClientValue(pick.varName, words));
+  if (leaking) throw new Refused(400, `$${leaking.varName} names a client value. Choose another name.`);
+  const rewritten = replaceWithVariables(shown.query, input.picks);
   return cleanLibraryContent({
-    name: input.name,
-    description: input.description,
+    name: screen.name,
+    description: screen.description,
     query: rewritten.query,
     dataset: hunt.dataset,
     variables: libraryVariables(result, rewritten.added, input.keepDefaults),
@@ -199,9 +225,8 @@ function registerReviewRoutes(app: Express, deps: Deps): void {
       const input = body(previewSchema, req);
       const hunt = await savedHunt(deps, req.params.id, input.huntId);
       const text = { name: input.name ?? hunt.name, description: input.description ?? "" };
-      const { result } = await review(deps, req.params.id, hunt, text);
-      const { name, query, dataset } = hunt;
-      res.json({ hunt: { name, query, dataset }, ...result, reviewedHash: reviewedHash(hunt) });
+      const { screen } = await review(deps, req.params.id, hunt, text);
+      res.json(screen);
     }),
   );
 
@@ -219,8 +244,9 @@ function registerReviewRoutes(app: Express, deps: Deps): void {
     "/cases/:id/hunt-library/:entryId",
     handled(async (req, res) => {
       const current = await entryOf(deps, req.params.entryId);
-      const content = await libraryContent(deps, req.params.id, body(publishSchema, req));
-      const entry = await deps.library.replace(current.id, content);
+      const input = body(replaceSchema, req);
+      const content = await libraryContent(deps, req.params.id, input);
+      const entry = await deps.library.replace(current.id, content, input.revision);
       if (!entry) throw new Refused(404, "library hunt not found");
       record(deps, "replace", entry.id, req.params.id);
       res.json(entry);
@@ -286,7 +312,10 @@ function registerLibraryRoutes(app: Express, deps: Deps): void {
     "/hunt-library/:entryId",
     handled(async (req, res) => {
       const entry = await entryOf(deps, req.params.entryId);
-      if (!(await deps.library.remove(entry.id))) throw new Refused(404, "library hunt not found");
+      const revision = revisionSchema.safeParse(req.query.revision);
+      if (!revision.success) throw new Refused(400, "name the revision you are deleting");
+      if (!(await deps.library.remove(entry.id, revision.data)))
+        throw new Refused(404, "library hunt not found");
       record(deps, "delete", entry.id);
       res.status(204).end();
     }),

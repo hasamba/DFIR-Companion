@@ -6,8 +6,10 @@ import {
   findClientValues,
   type HuntKnownValues,
   type HuntMarkKind,
+  type KnownTerm,
   type ValueHit,
 } from "./huntLibraryClientValues.js";
+import { readPattern } from "./huntLibraryPattern.js";
 import type {
   HuntExpression,
   HuntParameters,
@@ -80,6 +82,7 @@ const BASE_NAMES: Record<HuntMarkKind, string> = {
   address: "address",
   "case-id": "id",
   "client-name": "client",
+  pattern: "value",
 };
 
 /** A pattern's escaping backslashes hide `\.` and `\\` from the value rules. */
@@ -112,12 +115,29 @@ function markOf(hit: ValueHit, at: Pick<HuntMark, "where" | "start" | "end" | "v
   };
 }
 
+const CHECK_REASON = "check this pattern";
+
+/** A pattern is read both as written and as the text its escapes spell. */
+function patternHits(field: string, pattern: string, known: HuntKnownValues): ValueHit[] {
+  const { text, reliable } = readPattern(pattern);
+  const byField = fieldHit(field, text);
+  const found = byField
+    ? [byField]
+    : [...findClientValues(text, known), ...findClientValues(unescapePattern(pattern), known)];
+  const hits = [...new Map(found.map((hit) => [hit.text.toLowerCase(), hit])).values()];
+  if (reliable) return hits;
+  return [...hits, { at: 0, text: pattern, kind: "pattern", reason: CHECK_REASON, client: true }];
+}
+
 function literalMarks(query: string, literal: HuntQueryLiteral, known: HuntKnownValues): HuntMark[] {
   if (!isScalar(literal.value)) return [];
-  const source = String(literal.value);
-  const value = literal.isPattern ? unescapePattern(source) : source;
-  const byField = fieldHit(literal.field, value);
-  const hits = byField ? [byField] : findClientValues(value, known);
+  const value = String(literal.value);
+  const byField = literal.isPattern ? null : fieldHit(literal.field, value);
+  const hits = literal.isPattern
+    ? patternHits(literal.field, value, known)
+    : byField
+      ? [byField]
+      : findClientValues(value, known);
   const open = replaceable(query, literal);
   return hits.map((hit) => {
     const mark = markOf(hit, { where: "query", start: literal.start, end: literal.end });
@@ -173,26 +193,76 @@ function looseMarks(query: string, parsed: ParsedHuntQuery, known: HuntKnownValu
   );
 }
 
+interface NamedValue {
+  fields: readonly string[];
+  value: HuntValue;
+}
+
 /** A value a field names is a client value wherever else it appears in the hunt. */
-function withFieldValues(
-  known: HuntKnownValues,
-  literals: readonly HuntQueryLiteral[],
-  saved: readonly { name: string; value: HuntParameterValue }[],
-  fields: ReadonlyMap<string, string[]>,
-): HuntKnownValues {
-  const named = [
-    ...literals.map((literal) => ({
-      fields: [literal.field],
-      value: literal.isPattern ? null : literal.value,
-    })),
+function fieldTerms(named: readonly NamedValue[]): KnownTerm[] {
+  return named.flatMap(({ fields, value }) => {
+    if (typeof value !== "string") return [];
+    const hit = fields.map((field) => fieldHit(field, value)).find((h) => h !== null);
+    return hit ? [{ value, kind: hit.kind }] : [];
+  });
+}
+
+/** What the hunt's own values name, including the account inside an address or a DOMAIN\\user. */
+function markTerms(marks: readonly HuntMark[]): KnownTerm[] {
+  return marks
+    .filter((mark) => mark.client && mark.kind !== "pattern")
+    .flatMap(({ text, kind }) => {
+      const account = kind === "user" ? /^([^@\\]+)@|\\([^\\]+)$/.exec(text) : null;
+      const part = account?.[1] ?? account?.[2];
+      return [{ value: text, kind }, ...(part ? [{ value: part, kind }] : [])];
+    });
+}
+
+function withTerms(known: HuntKnownValues, terms: readonly KnownTerm[]): HuntKnownValues {
+  return { ...known, terms: [...known.terms, ...terms.filter((term) => term.value.trim().length >= 3)] };
+}
+
+/** The parsed hunt with every word the review looks for: the case's, then the hunt's own. */
+function gather(input: HuntReviewInput, caseValues: HuntKnownValues) {
+  const { parsed, literals } = parseHuntQueryWithLiterals(input.query);
+  const fields = variableFields(parsed);
+  const saved = parsed.parameters.map((name) => ({
+    name,
+    value: Object.prototype.hasOwnProperty.call(input.parameters, name) ? input.parameters[name] : null,
+  }));
+  const named: NamedValue[] = [
+    ...literals.map(({ field, value, isPattern }) => {
+      const read = isPattern ? readPattern(String(value)) : null;
+      return { fields: [field], value: read ? (read.reliable ? read.text : null) : value };
+    }),
     ...saved.map(({ name, value }) => ({ fields: fields.get(name) ?? [], value })),
   ];
-  const terms = named.flatMap((item) => {
-    if (item.value === null || typeof item.value !== "string" || item.value.trim().length < 3) return [];
-    const hit = item.fields.map((field) => fieldHit(field, item.value as string)).find((h) => h !== null);
-    return hit ? [{ value: item.value, kind: hit.kind }] : [];
-  });
-  return { ...known, terms: [...known.terms, ...terms] };
+  const byField = withTerms(caseValues, fieldTerms(named));
+  const valueMarks = (known: HuntKnownValues) =>
+    saved.flatMap(({ name, value }) =>
+      value === null ? [] : variableMarks(name, String(value), fields.get(name) ?? [], known),
+    );
+  const first = [
+    ...literals.flatMap((literal) => literalMarks(input.query, literal, byField)),
+    ...valueMarks(byField),
+  ];
+  const known = withTerms(byField, markTerms(first));
+  return { parsed, literals, saved, known, valueMarks: valueMarks(known) };
+}
+
+/** Every word the review of this hunt treats as a client value. */
+export function huntVocabulary(input: HuntReviewInput, caseValues: HuntKnownValues): HuntKnownValues {
+  return gather(input, caseValues).known;
+}
+
+const SUGGESTED_NAME = /^(?:host|user|domain|address|id|client|value)(?:_\d+)?$/;
+
+/** A variable name is published too. `_` stands where a host name has `-` or `.`. */
+export function namesClientValue(name: string, vocabulary: HuntKnownValues): boolean {
+  if (SUGGESTED_NAME.test(name)) return false;
+  return [name, name.replace(/_/g, "-"), name.replace(/_/g, ".")].some((spelling) =>
+    findClientValues(spelling, vocabulary).some((hit) => hit.client),
+  );
 }
 
 /** `host`, `host_2`, …: one name per value, never one the query already uses. */
@@ -233,16 +303,7 @@ function withSuggestedNames(
 }
 
 export function reviewHunt(input: HuntReviewInput, caseValues: HuntKnownValues): HuntReview {
-  const { parsed, literals } = parseHuntQueryWithLiterals(input.query);
-  const fields = variableFields(parsed);
-  const saved = parsed.parameters.map((name) => ({
-    name,
-    value: Object.prototype.hasOwnProperty.call(input.parameters, name) ? input.parameters[name] : null,
-  }));
-  const known = withFieldValues(caseValues, literals, saved, fields);
-  const valueMarks = saved.flatMap(({ name, value }) =>
-    value === null ? [] : variableMarks(name, String(value), fields.get(name) ?? [], known),
-  );
+  const { parsed, literals, saved, known, valueMarks } = gather(input, caseValues);
   const marks = [
     ...literals.flatMap((literal) => literalMarks(input.query, literal, known)),
     ...looseMarks(input.query, parsed, known),

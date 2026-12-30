@@ -3,24 +3,29 @@
 import { z } from "zod";
 import { parseHuntQuery } from "./huntQueryParser.js";
 import { VARIABLE_NAME_RE } from "./huntLibraryRewrite.js";
-import { MAX_LIBRARY_ENTRIES, type HuntLibraryContent } from "./huntLibraryStore.js";
+import { HIDDEN_CHARACTERS, withoutHidden } from "./huntLibraryClientValues.js";
+import {
+  HUNT_LIBRARY_FORMAT,
+  HUNT_LIBRARY_VERSION,
+  libraryFile,
+  MAX_IMPORT_BYTES,
+  MAX_LIBRARY_ENTRIES,
+  type HuntLibraryContent,
+} from "./huntLibraryStore.js";
 
-export const HUNT_LIBRARY_FORMAT = "dfir-companion-hunt-library";
-export const HUNT_LIBRARY_VERSION = 1;
-export const MAX_IMPORT_BYTES = 1_000_000;
+export { libraryFile, MAX_IMPORT_BYTES };
+
 const MAX_NAME_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 2_000;
 const MAX_QUERY_LENGTH = 20_000;
 const MAX_DEFAULT_LENGTH = 1_000;
 const MAX_VARIABLES = 100;
 
-// Control characters and the bidirectional overrides that make shown text differ from real text.
-const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
-const HIDDEN_ALL = new RegExp(HIDDEN.source, "g");
-const HIDDEN_IN_TEXT = /(?![\n\r\t])[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
-const HIDDEN_IN_TEXT_ALL = new RegExp(HIDDEN_IN_TEXT.source, "g");
+// Invisible characters make shown text differ from real text. A name takes no line break either.
+const HIDDEN = /[\p{Cc}\p{Cf}]/u;
+const HIDDEN_ALL = new RegExp(HIDDEN.source, "gu");
 
-const visibleText = (value: string): boolean => !HIDDEN_IN_TEXT.test(value);
+const visibleText = (value: string): boolean => !HIDDEN_CHARACTERS.test(value);
 
 const variableSchema = z.object({
   name: z.string().max(64),
@@ -42,7 +47,7 @@ const contentSchema = z.object({
   description: z
     .string()
     .max(MAX_DESCRIPTION_LENGTH)
-    .transform((v) => v.replace(HIDDEN_IN_TEXT_ALL, "").trim()),
+    .transform((v) => withoutHidden(v).trim()),
   query: z
     .string()
     .max(MAX_QUERY_LENGTH)
@@ -110,22 +115,4 @@ export function parseLibraryFile(body: unknown): {
     }
   }
   return { entries, rejected };
-}
-
-export function libraryFile(entries: readonly HuntLibraryContent[]): {
-  format: string;
-  version: number;
-  hunts: HuntLibraryContent[];
-} {
-  return {
-    format: HUNT_LIBRARY_FORMAT,
-    version: HUNT_LIBRARY_VERSION,
-    hunts: entries.map(({ name, description, query, dataset, variables }) => ({
-      name,
-      description,
-      query,
-      dataset,
-      variables,
-    })),
-  };
 }

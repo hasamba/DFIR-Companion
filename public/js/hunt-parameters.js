@@ -7,8 +7,9 @@ function unquotedValue(raw) {
   if (raw === "true") return true;
   if (raw === "false") return false;
   if (raw === "null") return null;
-  // Only a number that reads back as it was written: `007` and `1e3` stay text.
-  return Number.isFinite(Number(raw)) && String(Number(raw)) === raw ? Number(raw) : raw;
+  // A zero-padded id (`007`) stays text. Every other number is a number, as before.
+  if (raw === "" || /^[+-]?0\d/.test(raw) || !Number.isFinite(Number(raw))) return raw;
+  return Number(raw);
 }
 
 export function parseParameters(text) {

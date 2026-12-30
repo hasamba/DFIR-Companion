@@ -42,6 +42,7 @@ export function installStyle() {
     #sec-hunt-workbench .hq-review-field{display:block;font-size:12px;margin-top:7px}
     #sec-hunt-workbench .hq-review-field input,#sec-hunt-workbench .hq-review-field textarea{display:block;width:100%;min-height:0;box-sizing:border-box}
     #sec-hunt-workbench .hq-var{width:110px}
+    #sec-hunt-workbench .hq-review-error{white-space:pre-wrap;overflow-wrap:anywhere}
     .hq-pivot{font-size:10px!important;padding:1px 4px!important;margin-left:4px!important;background:transparent!important;color:var(--accent)!important;border:1px solid var(--border-color)!important}
     @media(max-width:800px){#sec-hunt-workbench .hq-grid{grid-template-columns:1fr}#sec-hunt-workbench .hq-timeline-row{grid-template-columns:28px 1fr}}
   `;

@@ -26,7 +26,7 @@ describe("the Parameters box (#4388)", () => {
     expect(parseParameters(formatParameters(values))).toStrictEqual(values);
   });
 
-  it("reads unquoted input as before, except a number it would have changed", () => {
+  it("reads unquoted input as before, except a zero-padded number", () => {
     expect(parseParameters("account=jdoe, threshold=5, flag=true, empty=")).toStrictEqual({
       account: "jdoe",
       threshold: 5,
