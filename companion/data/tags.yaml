@@ -939,13 +939,20 @@ amcache_transfer_tool:
 # these too. Anchored on the Amcache description like amcache_transfer_tool, so an MFT listing of
 # the same file stays Info. Keep the name list in step with REMOTE_ACCESS_TOOLS
 # (tests/analysis/remoteAccessTools.test.ts pins it).
+#
+# Part of the names is selected from LOLRMM (https://github.com/magicsword-io/LOLRMM), files
+# yaml/*.yaml, Apache License 2.0; see NOTICE. Only a vendor's own program names were taken: LOLRMM
+# also lists shared names (agent.exe, connect.exe) and names of single malware samples.
+# LOLRMM upstream commit: 080b33950dfcbb52fcbcc107d3db60cd392326f0 (2026-12-20)
+# Not in the weekly upstream check: LOLRMM changes often and few changes are program names.
 amcache_remote_access_tool:
   description: Remote-access / RMM tool listed in Amcache (AnyDesk, ScreenConnect, TeamViewer, Atera, …)
-  all:
-    - { field: path, regex: '(?:^|[\\/])(?:anydesk|rustdesk|teamviewer|teamviewer_service|logmein|lmiguardiansvc|ateraagent|meshagent|tacticalrmm|dwagent|rutserv|rfusclient|supremo|screenconnect\.clientservice|screenconnect\.windowsclient)\.exe$', flags: 'i' }
+  # One pattern may hold 512 characters, so the names are in two conditions.
   any:
-    - { field: description, regex: '^Amcache: ', flags: 'i' }
-    - { field: description, regex: '^Velociraptor(?: \[[^\]]*\])?: Program file present \(Amcache\)', flags: 'i' }
+    - { field: path, regex: '(?:^|[\\/])(?:anydesk|rustdesk|teamviewer|teamviewer_service|logmein|lmiguardiansvc|ateraagent|meshagent|tacticalrmm|dwagent|rutserv|rfusclient|supremo|screenconnect\.clientservice|screenconnect\.windowsclient|srservice|strwinclt|splashtopsos|client32|pcictlui|remcmdstub|action1_agent|action1_remote|simplehelpcustomer|syncro\.service|syncrolive\.agent|ultraviewer_desktop|ultraviewer_service|pcmonitorsrv|hoptodesk|getscreen|todesk)\.exe$', flags: 'i' }
+    - { field: path, regex: '(?:^|[\\/])(?:fleetdeck_agent|fleetdeck_agent_svc|superops|basupsrvc|ninjarmmagent|romserver|romfusclient|aeroadmin|ammyy_admin|aa_v3|anyviewer|alpemix|gotoresolveunattended|gotoresolveremotecontrol|gotoassist|ltsvc|bomgar-scc|za_connect|zaservice|pdq-connect-agent|remotepcservice|rserver3|iperiusremote|lmi_rescue|remoting_host|tvnserver|cagservice|isllight)\.exe$', flags: 'i' }
+  all:
+    - { field: description, regex: '^(?:Amcache: |Velociraptor(?: \[[^\]]*\])?: Program file present \(Amcache\))', flags: 'i' }
   tags: ['remote-access-tool', 'command-and-control']
   mitre: ['T1219']
   severity: Medium

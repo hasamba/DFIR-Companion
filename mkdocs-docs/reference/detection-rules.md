@@ -54,6 +54,7 @@ These are adapted to the way the Companion shows an event:
 | [Timesketch](https://github.com/google/timesketch) and a community rule list for it by FlorianGross | AWS, Google Cloud, Microsoft 365 and Entra labels | See the source |
 | [TrailDiscover](https://github.com/adanalvarez/TrailDiscover) (Adan Alvarez) | AWS calls that attackers used in real incidents | CC BY 4.0 |
 | [Panther](https://github.com/panther-labs/panther-analysis) | Google Cloud audit logs | Apache 2.0 |
+| [LOLRMM](https://github.com/magicsword-io/LOLRMM) | Program names of remote-access tools in Prefetch and Amcache | Apache 2.0 |
 | [Microsoft Sentinel](https://github.com/Azure/Azure-Sentinel) | Google Cloud audit logs | MIT |
 | [Google Chronicle](https://github.com/chronicle/detection-rules) | Google Cloud audit logs | Apache 2.0 |
 | [GCP IAM Privilege Escalation](https://github.com/RhinoSecurityLabs/GCP-IAM-Privilege-Escalation) (Rhino Security Labs) | Reference for risky Google Cloud permissions | BSD 3-Clause |

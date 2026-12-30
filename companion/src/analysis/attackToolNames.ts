@@ -89,16 +89,57 @@ export const DUAL_USE: Readonly<Record<string, readonly string[]>> = {
   "megacmd.exe": ["T1567.002"],
 };
 
-// Remote-access (RMM) tools, by executable name. tradecraftRules.ts grades them from a COMMAND LINE;
-// a Prefetch or Amcache row has none, so the name is all there is. Installing one is the most common
-// operator persistence path, and admins install the same tools every day — so a bare execution is a
-// Medium lead (prefetchExecution.ts), never a finding. Matched on the WHOLE leaf name so a
-// `myteamviewer.exe` or a `.bak` copy stays silent. ScreenConnect's names are longer than the 29
-// characters a Prefetch file keeps, so they also match truncated. The Amcache rule in
-// data/tags.yaml (`amcache_remote_access_tool`) carries the same names; remoteAccessTools.test.ts
-// keeps the two in step.
+// Remote-access (RMM) tools, by executable name without `.exe`. tradecraftRules.ts grades them from a
+// COMMAND LINE; a Prefetch or Amcache row has none, so the name is all there is. Installing one is
+// the most common operator persistence path, and admins install the same tools every day — so a bare
+// execution is a Medium lead (prefetchExecution.ts), never a finding.
+//
+// The second block is selected from LOLRMM (Apache-2.0, see NOTICE). A name belongs here only when it
+// is the vendor's own: `agent.exe` (N-able), `level.exe`, `connect.exe` (Zoho) and `iperius.exe` (also
+// a backup product) are shared with other software, and `quickassist.exe` ships with Windows.
+// The Amcache rule in data/tags.yaml (`amcache_remote_access_tool`) carries the same names;
+// remoteAccessTools.test.ts keeps the two in step.
+// prettier-ignore
+export const REMOTE_ACCESS_NAMES: readonly string[] = [
+  "anydesk", "rustdesk", "teamviewer", "teamviewer_service", "logmein", "lmiguardiansvc", "ateraagent",
+  "meshagent", "tacticalrmm", "dwagent", "rutserv", "rfusclient", "supremo",
+  "screenconnect.clientservice", "screenconnect.windowsclient",
+
+  "srservice", "strwinclt", "splashtopsos", // Splashtop
+  "client32", "pcictlui", "remcmdstub", // NetSupport Manager
+  "action1_agent", "action1_remote",
+  "simplehelpcustomer",
+  "syncro.service", "syncrolive.agent",
+  "ultraviewer_desktop", "ultraviewer_service",
+  "pcmonitorsrv", // Pulseway
+  "hoptodesk", "getscreen", "todesk", "superops", "aeroadmin", "anyviewer", "alpemix", "isllight",
+  "fleetdeck_agent", "fleetdeck_agent_svc",
+  "basupsrvc", // N-able Take Control
+  "ninjarmmagent",
+  "romserver", "romfusclient", // LiteManager
+  "ammyy_admin", "aa_v3", // Ammyy Admin
+  "gotoresolveunattended", "gotoresolveremotecontrol", "gotoassist",
+  "ltsvc", // ConnectWise Automate
+  "bomgar-scc", // BeyondTrust Remote Support
+  "za_connect", "zaservice", // Zoho Assist
+  "pdq-connect-agent", "remotepcservice", "iperiusremote",
+  "rserver3", // Radmin
+  "lmi_rescue", // LogMeIn Rescue
+  "remoting_host", // Chrome Remote Desktop
+  "tvnserver", // TightVNC
+  "cagservice", // Datto RMM
+];
+
+// A Prefetch file keeps 29 characters of the name, so a longer one also matches cut.
+const PREFETCH_NAME_MAX = 29;
+const REMOTE_ACCESS_LEAVES = REMOTE_ACCESS_NAMES.flatMap((name) => {
+  const leaf = `${name}.exe`;
+  return leaf.length > PREFETCH_NAME_MAX ? [leaf, leaf.slice(0, PREFETCH_NAME_MAX)] : [leaf];
+});
+
+// Matched on the WHOLE leaf name, so a `myteamviewer.exe` or a `.bak` copy stays silent.
 export const REMOTE_ACCESS_TOOLS: { readonly re: RegExp; readonly ids: readonly string[] } = {
-  re: /^(?:(?:anydesk|rustdesk|teamviewer|teamviewer_service|logmein|lmiguardiansvc|ateraagent|meshagent|tacticalrmm|dwagent|rutserv|rfusclient|supremo)\.exe|screenconnect\.(?:clientservice|windowsclient)\.e(?:xe?)?)$/i,
+  re: new RegExp(`^(?:${REMOTE_ACCESS_LEAVES.map((l) => l.replace(/\./g, "\\.")).join("|")})$`, "i"),
   ids: ["T1219"],
 };
 

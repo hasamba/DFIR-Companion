@@ -6,7 +6,7 @@ import { runTagger, applyToForensicEvent } from "../../src/analysis/tagger.js";
 import { parseKapeCsv } from "../../src/analysis/kapeImport.js";
 import { parseVelociraptorJson } from "../../src/analysis/velociraptorImport.js";
 import { prefetchSignal } from "../../src/analysis/prefetchExecution.js";
-import { REMOTE_ACCESS_TOOLS } from "../../src/analysis/attackToolNames.js";
+import { REMOTE_ACCESS_NAMES, REMOTE_ACCESS_TOOLS } from "../../src/analysis/attackToolNames.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 
 // Remote-access (RMM) tools were graded only from a process COMMAND LINE (tradecraftRules.ts), so an
@@ -15,34 +15,48 @@ import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 // grade is Medium with T1219, the same grade a dual-use binary's bare execution gets. These tests run
 // the REAL importers and the SHIPPED ruleset.
 
-const RULES = compileText(
-  readFileSync(fileURLToPath(new URL("../../data/tags.yaml", import.meta.url)), "utf8"),
-);
+const RULES_TEXT = readFileSync(fileURLToPath(new URL("../../data/tags.yaml", import.meta.url)), "utf8");
+const RULES = compileText(RULES_TEXT);
 const AMCACHE_RULE = "amcache_remote_access_tool";
 const SHA1 = "e8dcddb302f01d51da3bcbfa6707d025a896aa57";
 
-// One executable name per tool family, as each ships. ScreenConnect's service name is 31 characters,
-// longer than the 29 a Prefetch file keeps, so its Prefetch spelling is the truncated one.
-const TOOLS = [
-  "AnyDesk.exe",
-  "rustdesk.exe",
-  "TeamViewer.exe",
-  "TeamViewer_Service.exe",
-  "LogMeIn.exe",
-  "LMIGuardianSvc.exe",
-  "AteraAgent.exe",
-  "MeshAgent.exe",
-  "tacticalrmm.exe",
-  "dwagent.exe",
-  "rutserv.exe",
-  "rfusclient.exe",
-  "Supremo.exe",
-  "ScreenConnect.ClientService.exe",
-  "ScreenConnect.WindowsClient.exe",
-];
-const PREFETCH_TRUNCATED = "SCREENCONNECT.CLIENTSERVICE.E";
+// Every name on the shared list, so a new one is tested on both artifacts without editing this file.
+const TOOLS = REMOTE_ACCESS_NAMES.map((n) => `${n}.exe`);
+// A Prefetch file keeps 29 characters of the name, so a longer one arrives cut.
+const PREFETCH_NAME_MAX = 29;
 
-const CONTROLS = ["notepad.exe", "anydesk_setup_notes.txt", "myteamviewer.exe", "meshagent.exe.bak"];
+// Tools seen in real intrusions. Pinned by hand: dropping one from the list must fail here.
+const MUST_COVER = [
+  "AnyDesk.exe",
+  "TeamViewer_Service.exe",
+  "ScreenConnect.ClientService.exe",
+  "client32.exe", // NetSupport
+  "SRService.exe", // Splashtop
+  "action1_agent.exe",
+  "Syncro.Service.exe",
+  "fleetdeck_agent_svc.exe",
+  "NinjaRMMAgent.exe",
+  "UltraViewer_Desktop.exe",
+  "PCMonitorSrv.exe", // Pulseway
+  "ROMServer.exe", // LiteManager
+  "LTSVC.exe", // ConnectWise Automate
+  "GoToResolveUnattended.exe",
+];
+
+// The last rows are real program names of listed vendors that other software shares, so they stay off.
+const CONTROLS = [
+  "notepad.exe",
+  "anydesk_setup_notes.txt",
+  "myteamviewer.exe",
+  "meshagent.exe.bak",
+  "syncroxservice.exe",
+  "agent.exe",
+  "level.exe",
+  "connect.exe",
+  "dd.exe",
+  "iperius.exe",
+  "quickassist.exe",
+];
 
 type Graded = { severity: string; mitre: string[]; ruleIds: string[] };
 
@@ -103,7 +117,16 @@ function veloAmcache(path: string): Graded {
 }
 
 describe("remote-access tools in Prefetch", () => {
-  for (const exe of [...TOOLS.map((t) => t.toUpperCase()), PREFETCH_TRUNCATED]) {
+  it("covers the tools seen in real intrusions", () => {
+    expect(MUST_COVER.filter((exe) => !REMOTE_ACCESS_TOOLS.re.test(exe))).toEqual([]);
+  });
+
+  it("lists each name once, in lower case", () => {
+    expect(new Set(REMOTE_ACCESS_NAMES).size).toBe(REMOTE_ACCESS_NAMES.length);
+    expect(REMOTE_ACCESS_NAMES.filter((n) => n !== n.toLowerCase())).toEqual([]);
+  });
+
+  for (const exe of TOOLS.map((t) => t.toUpperCase().slice(0, PREFETCH_NAME_MAX))) {
     it(`grades ${exe} Medium with T1219 (KAPE and Velociraptor)`, () => {
       for (const r of [kapePrefetch(exe), veloPrefetch(exe)]) {
         expect(r.severity).toBe("Medium");
@@ -151,16 +174,19 @@ describe("bundled data/tags.yaml — remote-access tools in Amcache", () => {
     expect(tag(parseKapeCsv(csv).events[0]).ruleIds).not.toContain(AMCACHE_RULE);
   });
 
-  // Both lists are checked against the same names AND against each other's misses, so a name added
-  // to one and not the other fails here rather than silently grading one artifact and not the other.
+  // Compared as lists, so a name added to one and not the other fails here rather than silently
+  // grading one artifact and not the other.
   it("keeps the Amcache rule and the Prefetch list naming the same tools", () => {
-    const yamlPath = RULES.rules.find((r) => r.id === AMCACHE_RULE)?.all.find((c) => c.field === "path");
-    if (yamlPath?.op.kind !== "regex") throw new Error(`${AMCACHE_RULE} has no path regex`);
-    const yamlRe = yamlPath.op.re;
-    for (const exe of [...TOOLS, ...CONTROLS]) {
-      const inTs = REMOTE_ACCESS_TOOLS.re.test(exe.toLowerCase());
-      const inYaml = yamlRe.test(`C:\\x\\${exe}`);
-      expect(inYaml, exe).toBe(inTs);
-    }
+    // Read from the file: a compiled rule does not show its pattern.
+    const block = RULES_TEXT.split(`\n${AMCACHE_RULE}:\n`)[1].split("\n  tags:")[0];
+    const paths = block.split("\n").filter((line) => line.includes("field: path"));
+    const listed = paths.flatMap((line) => {
+      const group = /\(\?:([a-z0-9_.\\|-]+)\)\\\.exe\$'/.exec(line)?.[1];
+      if (!group) throw new Error(`cannot read the names in: ${line}`);
+      return group.split("|");
+    });
+    // An unescaped dot matches any character.
+    expect(listed.filter((n) => n.replace(/\\\./g, "").includes("."))).toEqual([]);
+    expect(listed.map((n) => n.replace(/\\\./g, ".")).sort()).toEqual([...REMOTE_ACCESS_NAMES].sort());
   });
 });
