@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { collectingBelowFloor } from "../importOverCapScope.js";
+import { appendOverBudget, overBudgetRows } from "./bulkOverBudget.js";
 import type { ForensicEvent, InvestigationState, Severity } from "../stateTypes.js";
 import { demoteBelowSeverity } from "../forensicGate.js";
 import { downgradeFirstPartyEgress } from "../firstPartyEgress.js";
@@ -339,6 +339,8 @@ interface BatchOutcome {
   rowsIn: number;
   detections: number;
   belowFloor: number; // grouped events the analyst's severity floor removed (#1736)
+  /** Rows under a spent hunt budget's floor, for the super-timeline alone (#4384). */
+  overBudget: ForensicEvent[];
 }
 
 // Normalize + consolidate + map + aggregate ONE batch of rows into forensic-shaped events with ids
@@ -351,7 +353,7 @@ async function mapBatch(
   vrCtx: ReturnType<typeof vrBulkInternals.newVrCtx>,
   opts: BulkImportOpts,
   mode: "forensic" | "super-only",
-  nextIndex: { n: number },
+  nextIndex: { n: number; batch: number },
   stamp: { importedAt: string; importBatchId: string },
   batchIdByAggKey: Map<string, string>,
 ): Promise<BatchOutcome> {
@@ -371,8 +373,7 @@ async function mapBatch(
   // in each batch apart; a batch holds thousands of rows, so a DetectRaptor hit list sits in one.
   const { events: grouped } = aggregateEvents(vrBulkInternals.markSharedSourceMtime(mapped), {
     aggregate: mode === "super-only" ? false : vr.aggregate,
-    // #4384: a spent hunt budget's floor then bounds the forensic write alone (flush, below).
-    minSeverity: collectingBelowFloor() ? undefined : vr.minSeverity,
+    minSeverity: vr.minSeverity,
     maxEvents: Number.MAX_SAFE_INTEGER,
   });
   const floored = applySeverityFloor(grouped, opts.minSeverity);
@@ -383,7 +384,17 @@ async function mapBatch(
     if (e.aggKey) batchIdByAggKey.set(e.aggKey, id);
     events.push(toForensicEvent(e, id, opts, stamp));
   }
-  return { events, rowsIn: rows.length, detections, belowFloor: grouped.length - floored.length };
+  const overBudget = overBudgetRows(grouped, opts.minSeverity).map((e, i) =>
+    toForensicEvent(e, `${opts.idPrefix}b${nextIndex.batch}-${i + 1}`, opts, stamp),
+  );
+  nextIndex.batch++;
+  return {
+    events,
+    rowsIn: rows.length,
+    detections,
+    belowFloor: grouped.length - floored.length,
+    overBudget,
+  };
 }
 
 /**
@@ -438,7 +449,7 @@ async function runBulk(
   const tagger = await sink.openTagger(caseId, mode);
   // The tool-folder check needs a kit's Info file rows, which each batch demotes (#1970 review).
   const toolStores = mode === "forensic" && gate ? createToolStoreCollector() : null;
-  const nextIndex = { n: 0 };
+  const nextIndex = { n: 0, batch: 1 };
   const resolvedLinks = new Map<string, string>();
   const totals: BulkRunTotals = {
     rows: 0,
@@ -487,9 +498,7 @@ async function runBulk(
       const room = forensicBudget - totals.forensicKept;
       const shown = await raiseRows(events); // #4029: gate and budget read the grade a label gives the row
       const ownOf = new Map(shown.map((e, i) => [e, events[i]]));
-      const { kept: overGate } = demoteBelowSeverity(shown, gate); // the demote pass's own cut
-      const budgetFloor = collectingBelowFloor() ? vr.minSeverity : undefined;
-      const graded = budgetFloor ? demoteBelowSeverity(overGate, budgetFloor).kept : overGate;
+      const { kept: graded } = demoteBelowSeverity(shown, gate); // the demote pass's own cut
       totals.gateDemoted += events.length - graded.length;
       const keep = room > 0 ? graded.slice(0, room) : [];
       totals.dropped += graded.length - keep.length;
@@ -514,6 +523,12 @@ async function runBulk(
       totals.superEvicted = mergeEvictions(totals.superEvicted, appended.evicted);
       sink.onSuperTimeline?.(caseId);
     }
+    superAdded += await appendOverBudget(
+      sink,
+      caseId,
+      out.overBudget,
+      sink.commitSuperCap ? run.fence : undefined,
+    );
     resolveBatchIocLinks(vrCtx.iocSink, batchIdByAggKey, resolvedLinks);
     compactIocLinks(vrCtx.iocSink, resolvedLinks);
     trimRankedIocSink(vrCtx.iocSink, vrCtx.iocRank, maxIocs); // the most severe rows' IOCs stay (#3432)

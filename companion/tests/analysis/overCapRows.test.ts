@@ -8,7 +8,11 @@ import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { SUPER_CAP_UNLIMITED } from "../../src/analysis/superTimelineCap.js";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { preGradedPipeline, withImportPreGrade } from "../../src/analysis/importPreGrade.js";
-import { withOverCapRows } from "../../src/analysis/importOverCapScope.js";
+import { collectOverCap, withOverCapRows } from "../../src/analysis/importOverCapScope.js";
+import { writeOverCapRows } from "../../src/analysis/ingest/overCapWrite.js";
+import type { ImportContext } from "../../src/analysis/ingest/importContext.js";
+import { deltaSchema } from "../../src/analysis/responseSchema.js";
+import type { SiemEvent } from "../../src/analysis/siemImport.js";
 import { createImportDebugRecorder } from "../../src/analysis/importDebug.js";
 import { cutAtLimitFromDebug } from "../../src/analysis/importMeta.js";
 import type { ForensicEvent, Severity } from "../../src/analysis/stateTypes.js";
@@ -242,6 +246,43 @@ describe("rows over the import row limit, when every super-timeline row is kept"
     const { superRows } = await runWith({ superMax: "0", maxEvents: "1" }, hive, { minSeverity: "Medium" });
     expect(superRows.length).toBeGreaterThan(0);
     expect(superRows.every((e) => ["Critical", "High", "Medium"].includes(e.severity))).toBe(true);
+  });
+
+  it("keeps a cut row that reads like a kept one but is another record", async () => {
+    vi.stubEnv("DFIR_SUPERTIMELINE_MAX", "0");
+    const { superTimelineStore, stateStore } = await setup();
+    const row = (record: string): SiemEvent => ({
+      id: "",
+      timestamp: at(0),
+      description: "the same text",
+      severity: "Low",
+      mitreTechniques: [],
+      sourceRecordId: record,
+    });
+    const delta = deltaSchema.parse({
+      findings: [],
+      iocs: [],
+      mitreTechniques: [],
+      forensicEvents: [{ ...row("1"), id: "t1e1", relatedFindingIds: [], sourceScreenshots: [] }],
+      threadsOpened: [],
+      threadsClosed: [],
+      timelineNote: "note",
+      summary: "",
+    });
+    const ctx = { opts: { superTimelineStore, stateStore } } as unknown as ImportContext;
+    const out = await withOverCapRows(async () => {
+      collectOverCap([row("2"), row("3")]);
+      return writeOverCapRows(ctx, "c1", delta, { label: "f.json", importedAt: at(1) });
+    });
+    expect(out.forensicEvents).toEqual(delta.forensicEvents);
+    expect((await superTimelineStore.query("c1", { limit: 10 })).events).toHaveLength(2);
+  });
+
+  it("states the source file on the cut rows as on the kept ones", async () => {
+    const { forensic, superRows } = await runWith({ superMax: "0", maxEvents: "3" }, INPUTS["Azure DNS"]);
+    const hashOf = (e: ForensicEvent) => e.canonical?.evidence.sourceArtifactHash;
+    expect(hashOf(forensic[0])).toBeTruthy();
+    expect(new Set([...forensic, ...superRows].map(hashOf))).toEqual(new Set([hashOf(forensic[0])]));
   });
 
   it("does not add the rows twice when the file is imported again", async () => {

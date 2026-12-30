@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { SEVERITY_RANK, type ForensicEvent, type Severity } from "../stateTypes.js";
 import { deltaSchema } from "../responseSchema.js";
-import { hasGradedSeverity } from "../severityFloor.js";
+import { stampSourceArtifactHash } from "../canonicalArtifactHash.js";
 import { takeOverCap } from "../importOverCapScope.js";
 import { placeDelta } from "../importRecordPlaces.js";
 import { stampAndLabelForWrite } from "../superWriteLabel.js";
@@ -20,9 +20,6 @@ type Delta = ReturnType<typeof deltaSchema.parse>;
 
 /** Rows shaped and appended at a time: one worker message, and one validation, stays small. */
 const CHUNK = 5_000;
-
-const contentKey = (e: { timestamp?: string; description: string; asset?: string }): string =>
-  `${e.timestamp ?? ""}\u0000${e.description}\u0000${e.asset ?? ""}`;
 
 function shape(
   rows: readonly SiemEvent[],
@@ -53,32 +50,23 @@ function shape(
   }));
 }
 
-function bySeverity(rows: readonly { severity: Severity }[]): string {
-  const counts = new Map<Severity, number>();
-  for (const r of rows) counts.set(r.severity, (counts.get(r.severity) ?? 0) + 1);
-  return [...counts]
+/** The one source-file hash the kept rows carry: a cut row states the same evidence. */
+function sourceHashOf(delta: Delta): string | undefined {
+  const hashes = new Set((delta.forensicEvents ?? []).map((e) => e.canonical?.evidence.sourceArtifactHash));
+  hashes.delete(undefined);
+  return hashes.size === 1 ? [...hashes][0] : undefined;
+}
+
+const describeCounts = (counts: ReadonlyMap<Severity, number>): string =>
+  [...counts]
     .sort(([a], [b]) => SEVERITY_RANK[a] - SEVERITY_RANK[b])
     .map(([severity, n]) => `${n} ${severity}`)
     .join(", ");
-}
-
-/** The collected rows at or above the import's floor that the import did not also keep. */
-function rowsToWrite(delta: Delta): { rows: SiemEvent[]; observe: (n: number) => void } {
-  const { rows, floor, debug } = takeOverCap();
-  const observe = (n: number): void => debug?.observed("over_cap_in_super", n);
-  if (!rows.length) return { rows, observe };
-  // As the Azure overflow decides it: does this import grade at all, over kept and cut rows together.
-  const floored =
-    floor && (floor.keptGraded || hasGradedSeverity(rows))
-      ? rows.filter((e) => SEVERITY_RANK[e.severity] <= SEVERITY_RANK[floor.min])
-      : rows;
-  const kept = new Set((delta.forensicEvents ?? []).map(contentKey));
-  return { rows: floored.filter((e) => !kept.has(contentKey(e))), observe };
-}
 
 /**
  * Write what this import's row limit cut, and say so in its note. The same delta when nothing was
- * collected. Call inside the case's state lock, right before the merge.
+ * collected. Call inside the case's state lock, right before the merge, on the delta as the importer
+ * built it (its evidence pointers not yet moved to the uploaded file).
  */
 export async function writeOverCapRows(
   ctx: ImportContext,
@@ -86,24 +74,37 @@ export async function writeOverCapRows(
   delta: Delta,
   at: { label: string; importedAt: string },
 ): Promise<Delta> {
+  const { parts, floor, debug } = takeOverCap();
   const store = ctx.opts.superTimelineStore;
-  if (!store) return delta; // nowhere to write: the import's own note already counts the cut
-  const { rows, observe } = rowsToWrite(delta);
-  if (!rows.length) return delta;
+  if (!store || !parts.length) return delta; // no store: the import's own note already counts the cut
+  // As the Azure overflow decides it: does this import grade at all, over kept and cut rows together.
+  const min = floor && (floor.keptGraded || parts.some((p) => p.graded)) ? floor.min : undefined;
   const sources = [...new Set((delta.forensicEvents ?? []).flatMap((e) => e.sources ?? []))];
+  const hash = sourceHashOf(delta);
   const prefix = `over-${randomUUID()}-`;
-  for (let from = 0; from < rows.length; from += CHUNK) {
-    const events = shape(rows.slice(from, from + CHUNK), { prefix, from }, at.label, sources);
-    await store.appendReporting(
-      caseId,
-      await stampAndLabelForWrite(events, ctx.opts.stateStore, caseId, at.importedAt),
-    );
+  const counts = new Map<Severity, number>();
+  let written = 0;
+  for (const part of parts) {
+    const built = part.build();
+    const rows = min ? built.filter((e) => SEVERITY_RANK[e.severity] <= SEVERITY_RANK[min]) : built;
+    for (let from = 0; from < rows.length; from += CHUNK) {
+      const chunk = rows.slice(from, from + CHUNK);
+      const stamped = hash ? stampSourceArtifactHash(chunk, "", hash) : chunk;
+      const events = shape(stamped, { prefix, from: written }, at.label, sources);
+      await store.appendReporting(
+        caseId,
+        await stampAndLabelForWrite(events, ctx.opts.stateStore, caseId, at.importedAt),
+      );
+      for (const e of chunk) counts.set(e.severity, (counts.get(e.severity) ?? 0) + 1);
+      written += chunk.length;
+    }
   }
-  observe(rows.length);
+  if (!written) return delta;
+  debug?.observed("over_cap_in_super", written);
   return {
     ...delta,
     timelineNote:
-      `${delta.timelineNote}; ${rows.length} row(s) over the import row limit are in the super-timeline only ` +
-      `(searchable, not read by the AI): ${bySeverity(rows)}`,
+      `${delta.timelineNote}; ${written} row(s) over the import row limit are in the super-timeline only ` +
+      `(searchable, not read by the AI): ${describeCounts(counts)}`,
   };
 }

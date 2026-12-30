@@ -133,15 +133,15 @@ describe("importVelociraptor on the bulk path with real stores", () => {
   // #4384: a hunt whose row budget is spent imports Medium and above only; with every super-timeline row
   // kept, the rest goes there, and the forensic rows are the ones the budget's floor always left.
   it("keeps a spent hunt budget's low rows in the super-timeline only", async () => {
-    const lowRule = `low-tools:
-  any:
-    - { field: path, contains: ['\\Tools\\'] }
-  tags: ['tools']
-  severity: Low
-`;
-    await writeFile(join(dir, "default.yaml"), RULES + lowRule);
-    const rows = [mftRow(1, "\\\\.\\C:\\Tools\\a.txt"), mftRow(2), mftRow(3)];
-    const text = JSON.stringify({ "Windows.NTFS.MFT": rows });
+    // Low rows in the first batches, a Critical one in the last: its id must not move.
+    const rows = ["low", "low", "low", "low", "critical"].map((level, n) => ({
+      EventTime: new Date(Date.UTC(2026, 2, 1, 8, n)).toISOString(),
+      Computer: "ACME-DC01",
+      Message: `${name(n + 40)} message`,
+      Level: level,
+      Title: `rule ${name(n + 40)}`,
+    }));
+    const text = JSON.stringify({ "Windows.Custom.Sample": rows });
     const collect = async (caseId: string, superMax: string) => {
       vi.stubEnv("DFIR_SUPERTIMELINE_MAX", superMax);
       if (caseId !== "c1") await cases.createCase({ caseId, name: "n", investigator: "i", aiProvider: null });
@@ -160,10 +160,12 @@ describe("importVelociraptor on the bulk path with real stores", () => {
     };
     const before = await collect("c1", "");
     const after = await collect("c2", "0");
-    expect(before.superRows).toHaveLength(0);
-    expect(after.superRows).toHaveLength(3);
+    expect(before.superRows).toHaveLength(1);
+    expect(after.superRows).toHaveLength(5);
+    expect(before.forensic).toHaveLength(1);
     expect(after.superRows.some((e) => e.severity === "Low")).toBe(true); // graded, yet not in the forensic one
-    expect(after.forensic).toEqual(before.forensic);
+    const comparable = (rows: typeof before.forensic) => rows.map((e) => ({ ...e, importBatchId: "" }));
+    expect(comparable(after.forensic)).toEqual(comparable(before.forensic));
   });
 
   it("keeps only tagger-promoted rows in the forensic table, everything in the super-timeline, and survives settle", async () => {
