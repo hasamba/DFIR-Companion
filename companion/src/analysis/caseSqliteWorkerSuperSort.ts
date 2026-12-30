@@ -59,10 +59,21 @@ function superSortOf(sort) {
   return Object.hasOwn(SUPER_SORT_KEYS, sort.column) ? { key: SUPER_SORT_KEYS[sort.column], dir } : null;
 }
 
+const SUPER_IP_KEYS_MAX = 100000;
+
 // One page in column order: blank cells last in both directions, ties in time order. Only the
 // page's own payloads are read back.
 function superSortedPayloads(db, filterSql, params, sort, limit, offset) {
-  db.function("tlc_ipkey", { deterministic: true }, superIpKey);
+  // A case has far fewer addresses than rows, so each address is converted once per read.
+  const keys = new Map();
+  db.function("tlc_ipkey", { deterministic: true }, (value) => {
+    let key = keys.get(value);
+    if (key === undefined) {
+      key = superIpKey(value);
+      if (keys.size < SUPER_IP_KEYS_MAX) keys.set(value, key);
+    }
+    return key;
+  });
   // NULLS LAST, not a separate "k IS NULL" term: that one evaluated the key twice for every row.
   const order = "k " + sort.dir + " NULLS LAST, e.timestamp_ms IS NULL, e.timestamp_ms, e.row_id";
   const ids = db.prepare(
