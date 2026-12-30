@@ -2,6 +2,16 @@ import { STATIC_FIELDS, renderCatalog } from "./hunt-catalog.js";
 import { csvFromRows, exportScope, notebookTextForRun, snapshotRun } from "./hunt-results.js";
 import { escapeHtml, renderHuntHistory } from "./hunt-history.js";
 import { completionEdit, currentWord } from "./hunt-completion.js";
+import {
+  chainExport,
+  chainStatus,
+  isSequenceQuery,
+  promoteChain,
+  renderChains,
+  stoppedHtml,
+  stoppedMessage,
+} from "./hunt-chains.js";
+import { installStyle } from "./hunt-workbench-style.js";
 
 export { completionEdit, csvFromRows, renderHuntHistory };
 
@@ -82,45 +92,6 @@ export function pivotButtonHost(row) {
 // A cancelled run is recorded when the server's query unwinds, which can be after the client has
 // already seen its own abort. Wait this long before reloading, so the "cancelled" row is there.
 const CANCEL_RECORD_SETTLE_MS = 750;
-
-function installStyle() {
-  const style = document.createElement("style");
-  const runtimeStyles = document.getElementById("dfir-runtime-styles");
-  if (runtimeStyles?.nonce) style.nonce = runtimeStyles.nonce;
-  style.textContent = `
-    #sec-hunt-workbench .hq-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(220px,1fr);gap:12px}
-    #sec-hunt-workbench textarea{width:100%;min-height:116px;box-sizing:border-box;background:var(--bg-primary);color:var(--text-bright);border:1px solid var(--border-color);border-radius:6px;padding:9px;font:12px var(--font-code);resize:vertical}
-    #sec-hunt-workbench .hq-row{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:7px}
-    #sec-hunt-workbench .hq-row input,#sec-hunt-workbench .hq-row select{min-width:120px}
-    #sec-hunt-workbench .hq-help{font-size:11px;color:var(--text-muted);line-height:1.5}
-    #sec-hunt-workbench .hq-status{font-size:12px;color:var(--text-muted);white-space:pre-wrap;margin:8px 0}
-    #sec-hunt-workbench .hq-error{color:var(--badge-danger-text)}
-    #sec-hunt-workbench .hq-suggestions{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px}
-    #sec-hunt-workbench .hq-suggestions button{font:11px var(--font-code);padding:2px 6px}
-    #sec-hunt-workbench .hq-results{overflow:auto;max-height:520px;border-top:1px solid var(--border-subtle);margin-top:8px;padding-top:8px}
-    #sec-hunt-workbench table{border-collapse:collapse;width:100%;font-size:12px}
-    #sec-hunt-workbench th,#sec-hunt-workbench td{text-align:left;vertical-align:top;border-bottom:1px solid var(--border-subtle);padding:5px 7px}
-    #sec-hunt-workbench th{position:sticky;top:0;background:var(--bg-secondary);z-index:1}
-    #sec-hunt-workbench .hq-timeline-row{display:grid;grid-template-columns:28px 190px 72px minmax(220px,1fr);gap:7px;border-bottom:1px solid var(--border-subtle);padding:5px}
-    #sec-hunt-workbench .hq-chart-row{display:grid;grid-template-columns:minmax(120px,1fr) 3fr 60px;gap:8px;align-items:center;margin:5px 0;font-size:12px}
-    #sec-hunt-workbench .hq-bar{height:12px;background:var(--accent-solid);border-radius:3px;min-width:2px}
-    #sec-hunt-workbench .hq-history{margin-top:10px;max-height:260px;overflow:auto}
-    #sec-hunt-workbench .hq-history:empty{display:none}
-    #sec-hunt-workbench .hq-history table{font-size:11px}
-    #sec-hunt-workbench .hq-history th,#sec-hunt-workbench .hq-history td{padding:4px 5px}
-    #sec-hunt-workbench .hq-history time{white-space:nowrap}
-    #sec-hunt-workbench .hq-history-run td:nth-child(2){overflow-wrap:anywhere}
-    #sec-hunt-workbench .hq-history-title{font-size:12px;font-weight:600;margin-bottom:4px}
-    #sec-hunt-workbench .hq-history-params td{border-bottom:1px solid var(--border-subtle);padding-top:0}
-    #sec-hunt-workbench .hq-history-params summary{font-size:11px;color:var(--text-muted);cursor:pointer}
-    #sec-hunt-workbench .hq-history-params ul{margin:4px 0;padding-left:18px}
-    #sec-hunt-workbench .hq-history-run td{border-bottom:0}
-    #sec-hunt-workbench .hq-run-failed td:nth-child(3),#sec-hunt-workbench .hq-run-cancelled td:nth-child(3){color:var(--badge-danger-text)}
-    .hq-pivot{font-size:10px!important;padding:1px 4px!important;margin-left:4px!important;background:transparent!important;color:var(--accent)!important;border:1px solid var(--border-color)!important}
-    @media(max-width:800px){#sec-hunt-workbench .hq-grid{grid-template-columns:1fr}#sec-hunt-workbench .hq-timeline-row{grid-template-columns:28px 1fr}}
-  `;
-  document.head.appendChild(style);
-}
 
 function initialize() {
   const section = document.getElementById("sec-hunt-workbench");
@@ -274,6 +245,13 @@ function initialize() {
       results.innerHTML = "<div class='hq-help'>Run a query to see results.</div>";
       return;
     }
+    if (lastResult.chains) {
+      results.innerHTML =
+        mode === "chart"
+          ? "<div class='hq-help'>Chart does not apply to an ordered hunt.</div>"
+          : renderChains(lastResult, selected);
+      return;
+    }
     if (mode === "chart") {
       renderChart();
       return;
@@ -385,14 +363,19 @@ function initialize() {
       lastCursor = body.nextCursor;
       resultCase = forCase;
       setStatus(
-        `${body.matched} match${body.matched === 1 ? "" : "es"} on this result, ${body.scanned} row${body.scanned === 1 ? "" : "s"} scanned in ${body.durationMs} ms.\n${body.explanation}`,
+        body.chains
+          ? chainStatus(body)
+          : `${body.matched} match${body.matched === 1 ? "" : "es"} on this result, ${body.scanned} row${body.scanned === 1 ? "" : "s"} scanned in ${body.durationMs} ms.\n${body.explanation}`,
       );
       renderResults();
       updateActionState();
     } catch (error) {
       cancelled = error.name === "AbortError";
       // A newer run replaced this one: the status line is the newer run's now (#3271).
-      if (running === controller) setStatus(cancelled ? "Query cancelled." : error.message, true);
+      if (running === controller) {
+        if (isSequenceQuery(request.query) && caseId() === forCase) showStopped(error);
+        else setStatus(cancelled ? "Query cancelled." : error.message, true);
+      }
     } finally {
       // Only clear the handles while they are still this run's. A replaced run's finally lands
       // after the newer run stored its own, and clearing them left Cancel unable to stop it (#3271).
@@ -515,13 +498,17 @@ function initialize() {
     return Boolean(lastResult) && resultCase === caseId();
   }
 
-  function exportCsv() {
-    if (!resultIsForOpenCase()) return;
+  function csvExport() {
+    if (lastResult.chains) return chainExport(lastRun, lastResult, caseId());
     const data = rowsForExport();
     const scope = exportScope(lastRun, lastResult, caseId(), data.rows.length);
-    const blob = new Blob([csvFromRows(data.columns, data.rows)], {
-      type: "text/csv;charset=utf-8",
-    });
+    return { ...scope, csv: csvFromRows(data.columns, data.rows) };
+  }
+
+  function exportCsv() {
+    if (!resultIsForOpenCase()) return;
+    const scope = csvExport();
+    const blob = new Blob([scope.csv], { type: "text/csv;charset=utf-8" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
     link.download = scope.fileName;
@@ -604,6 +591,17 @@ function initialize() {
       .join(", ");
     validate();
   });
+  results.addEventListener("click", (event) => {
+    const button = event.target.closest?.("[data-hq-promote-chain]");
+    const chain = lastResult?.chains?.[Number(button?.dataset.hqPromoteChain)];
+    if (!chain || !resultIsForOpenCase()) return;
+    const forCase = caseId();
+    button.disabled = true;
+    promoteChain(forCase, chain)
+      .then((text) => caseId() === forCase && setStatus(text))
+      .catch((error) => caseId() === forCase && reportActionError(error))
+      .finally(() => (button.disabled = false));
+  });
   results.addEventListener("change", (event) => {
     const checkbox = event.target.closest("[data-hq-select]");
     if (!checkbox) return;
@@ -648,10 +646,7 @@ function initialize() {
   });
   // `change` only: the case picker replays input+change on one case change, and an input
   // listener here doubled every saved-hunts request (#1962).
-  // Drop the result on screen and any run in flight. The query text and parameters stay, so the
-  // analyst can rerun the same hunt in the new case (#3264).
-  function clearResult() {
-    running?.abort();
+  function dropResult() {
     lastResult = null;
     lastRun = null;
     lastCursor = null;
@@ -659,6 +654,20 @@ function initialize() {
     resultCase = "";
     renderResults();
     updateActionState();
+  }
+  // A stopped ordered hunt leaves no earlier result on screen: it would read as this run's (#4387).
+  function showStopped(error) {
+    dropResult();
+    const message = stoppedMessage(error);
+    results.innerHTML = stoppedHtml(message);
+    setStatus(message, true);
+  }
+
+  // Drop the result on screen and any run in flight. The query text and parameters stay, so the
+  // analyst can rerun the same hunt in the new case (#3264).
+  function clearResult() {
+    running?.abort();
+    dropResult();
   }
   // Both case-switch paths (the picker's `change` and the observer's silent-switch check) land
   // here. A `change` that names the case already on screen keeps its result.

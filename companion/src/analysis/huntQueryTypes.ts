@@ -97,7 +97,18 @@ export type HuntPipelineStage =
   | HuntSortStage
   | HuntLimitStage;
 
+/** `sequence by <field> within <time> (A) then (B) …` (#4387): an ordered hunt. */
+export interface HuntSequence {
+  field: string;
+  withinMs: number;
+  steps: HuntExpression[];
+  /** One entry per gap between steps: the filter no row may match there, or null. */
+  without: (HuntExpression | null)[];
+}
+
 export interface ParsedHuntQuery {
+  /** Present only for an ordered hunt; `filter` is then the OR of every step and excluded filter. */
+  sequence?: HuntSequence;
   text: string;
   filter: HuntExpression;
   pipeline: HuntPipelineStage[];

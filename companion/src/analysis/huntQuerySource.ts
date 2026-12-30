@@ -27,6 +27,22 @@ export class SqliteHuntEventSource implements HuntEventSource {
     if (request.plan.huntHost || request.plan.huntSource) await prepareHuntFieldIndex(dbPath);
   }
 
+  async getByIds(
+    request: Pick<HuntSourceRequest, "caseId" | "dataset">,
+    ids: readonly string[],
+  ): Promise<ForensicEvent[]> {
+    if (request.dataset === "super") {
+      if (!this.superTimelineStore) throw new Error("super-timeline is not configured");
+      return this.superTimelineStore.getMany(request.caseId, ids);
+    }
+    const found: ForensicEvent[] = [];
+    for (const entityId of ids) {
+      const query = { entityId, limit: 1, includeTotal: false };
+      found.push(...(await this.stateStore.queryForensicTimeline(request.caseId, query)).entities);
+    }
+    return found;
+  }
+
   // #3460: the events case IOCs were extracted from (huntIocLinks.ts), read once per hunt. Asked
   // before the first page, so the one-row store read first opens (and migrates) a legacy case.
   async iocLinks(

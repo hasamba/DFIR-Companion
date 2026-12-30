@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
+import { ClockSkewStore } from "../../src/analysis/clockSkewStore.js";
 import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
@@ -24,6 +25,8 @@ function event(id: string, overrides: Partial<ForensicEvent> = {}): ForensicEven
 
 let app: ReturnType<typeof createApp>;
 let stateStore: StateStore;
+let superTimeline: SuperTimelineStore;
+let clockSkew: ClockSkewStore;
 
 beforeEach(async () => {
   const root = await mkdtemp(join(tmpdir(), "dfir-hunt-workbench-"));
@@ -61,6 +64,7 @@ beforeEach(async () => {
   ];
   await stateStore.save(state);
   const superTimelineStore = new SuperTimelineStore(cases);
+  superTimeline = superTimelineStore;
   await superTimelineStore.append("c1", [
     event("super-only", {
       asset: "RAW01",
@@ -68,7 +72,8 @@ beforeEach(async () => {
       description: "raw MFT row",
     }),
   ]);
-  app = createApp(cases, { stateStore, superTimelineStore });
+  clockSkew = new ClockSkewStore(cases);
+  app = createApp(cases, { stateStore, superTimelineStore, clockSkewStore: clockSkew });
 });
 
 describe("hunt workbench routes", () => {
@@ -247,5 +252,83 @@ describe("hunt workbench routes", () => {
     expect(accepted.status).toBe(200);
     expect(accepted.body.addedEventIds).toEqual(["f-event"]);
     expect((await stateStore.load("c1")).findings[0].relatedEventIds).toEqual(["f-event"]);
+  });
+
+  // #4387: ordered hunts run through the same route, on either dataset, and save as plain query text.
+  const CHAIN =
+    'sequence by host.name within 1h (description contains "failed") then (description contains "success")';
+
+  async function seedChain(): Promise<void> {
+    const later = { asset: "ACME-DC01", timestamp: "2026-07-31T10:05:00.000Z", description: "success" };
+    const earlier = { asset: "ACME-DC01", timestamp: "2026-07-31T10:00:00.000Z", description: "failed" };
+    const state = await stateStore.load("c1");
+    await stateStore.save({
+      ...state,
+      forensicTimeline: [event("f-later", later), event("f-first", earlier)],
+    });
+    await superTimeline.append("c1", [event("s-later", later), event("s-first", earlier)]);
+  }
+
+  it.each([
+    ["forensic", ["f-first", "f-later"]],
+    ["super", ["s-first", "s-later"]],
+  ])("runs an ordered hunt on the %s dataset", async (dataset, expected) => {
+    await seedChain();
+    const response = await request(app).post("/cases/c1/hunt-query/execute").send({ query: CHAIN, dataset });
+    expect(response.status).toBe(200);
+    expect(response.body.matched).toBe(1);
+    expect(response.body.chains[0].steps.map((step: { eventId: string }) => step.eventId)).toEqual(expected);
+    expect(response.body.events.map((item: { id: string }) => item.id)).toEqual(expected);
+    expect(response.body.notes).toContain("Clock correction is off.");
+  });
+
+  it("orders two hosts by the case's corrected clocks", async () => {
+    const at = (time: string, asset: string, description: string): Partial<ForensicEvent> => ({
+      asset,
+      description,
+      timestamp: `2026-07-31T${time}:00.000Z`,
+    });
+    const state = await stateStore.load("c1");
+    await stateStore.save({
+      ...state,
+      forensicTimeline: [
+        event("a", at("10:00", "ACME-DC01", "failed")),
+        event("b", at("09:55", "ACME-WS01", "success")),
+      ],
+    });
+    await clockSkew.setOverride("c1", "ACME-WS01", -600_000);
+    await clockSkew.setAlign("c1", true);
+    const query = 'sequence by severity within 1h (description="failed") then (description="success")';
+    const response = await request(app)
+      .post("/cases/c1/hunt-query/execute")
+      .send({ query, dataset: "forensic" });
+    expect(response.body.chains[0].steps[1]).toMatchObject({
+      eventId: "b",
+      time: "2026-07-31T10:05:00.000Z",
+      recordedTime: "2026-07-31T09:55:00.000Z",
+      gapMs: 300_000,
+    });
+    expect(response.body.notes).toContain("Clock correction applied to 1 rows.");
+  });
+
+  it("saves an ordered hunt as query text and records its run", async () => {
+    await seedChain();
+    const saved = await request(app)
+      .post("/cases/c1/hunt-query/saved")
+      .send({ name: "chain", query: CHAIN, dataset: "forensic" });
+    expect(saved.status).toBe(201);
+    expect(saved.body.query).toBe(CHAIN);
+    await request(app)
+      .post("/cases/c1/hunt-query/execute")
+      .send({ query: saved.body.query, dataset: "forensic", savedHuntId: saved.body.id });
+    const listed = await request(app).get("/cases/c1/hunt-query/saved");
+    expect(listed.body[0].history[0]).toMatchObject({ status: "completed", matched: 1 });
+  });
+
+  it("documents and explains the ordered syntax", async () => {
+    const catalog = await request(app).get("/cases/c1/hunt-query/catalog");
+    expect(catalog.body.grammar).toContain("sequence by field within");
+    const good = await request(app).post("/cases/c1/hunt-query/validate").send({ query: CHAIN });
+    expect(good.body.explanation).toContain("Ordered hunt");
   });
 });
