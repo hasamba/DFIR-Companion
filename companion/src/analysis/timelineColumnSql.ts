@@ -52,3 +52,18 @@ function sortKey(column: TimelineColumn): string {
 export const SUPER_SORT_KEYS: Readonly<Record<string, string>> = Object.fromEntries(
   TIMELINE_COLUMNS.filter((c) => c.id !== "time").map((c) => [c.id, sortKey(c)]),
 );
+
+/**
+ * The store's time order, each half read from the time index (kind, timestamp_ms, row_id) in one
+ * direction, so neither builds a temporary B-tree. Dated rows come first both ways.
+ */
+export const SUPER_TIME_ORDER = {
+  asc: {
+    dated: "e.timestamp_ms IS NOT NULL ORDER BY e.timestamp_ms, e.row_id",
+    undated: "e.timestamp_ms IS NULL ORDER BY e.row_id",
+  },
+  desc: {
+    dated: "e.timestamp_ms IS NOT NULL ORDER BY e.timestamp_ms DESC, e.row_id DESC",
+    undated: "e.timestamp_ms IS NULL ORDER BY e.row_id DESC",
+  },
+} as const;

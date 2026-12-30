@@ -49,6 +49,13 @@ export interface SuperSort {
 
 export const SUPER_SORT_MAX_ROWS = 1_000_000;
 
+/** A column export that the store changed under: the file would mix two versions (#4389). */
+export class SuperTimelineChangedError extends Error {
+  constructor() {
+    super("the super-timeline changed during the export; download it again");
+  }
+}
+
 export interface SuperQuery {
   from?: string; // ISO lower bound (inclusive)
   to?: string; // ISO upper bound (inclusive)
@@ -71,6 +78,8 @@ export interface SuperQuery {
   // pass it. Above `sortCap` matching rows the answer stays in time order with `sortRefused`.
   sort?: SuperSort;
   sortCap?: number;
+  // The store version the previous sorted page was read at. A change answers `sortStale`, no rows.
+  version?: string;
   // The client's abort signal (#3551): a text search stops between worker pages once it fires. Not
   // part of the question — the answer for a caller that stays is unchanged.
   signal?: AbortSignal;
@@ -81,6 +90,8 @@ export interface SuperQueryResult {
   total: number; // full match count before pagination (a floor when totalIsLowerBound)
   totalIsLowerBound?: boolean; // set only when a countCeiling stopped the count early
   sortRefused?: boolean; // #4389: too many matching rows to sort by a column
+  version?: string; // the store's content version the rows were read at
+  sortStale?: boolean; // the sorted page's version is gone: start again at page 1
   origins: string[]; // distinct origins across the matched set (facet, sorted)
   hosts: string[]; // distinct hosts across the time window (facet, sorted; incl. NO_HOST_FACET)
   labelsAvailable: string[]; // distinct labels across the matched set (facet, sorted)

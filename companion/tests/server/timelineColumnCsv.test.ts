@@ -85,4 +85,22 @@ describe("column CSV and column sort routes (#4389)", () => {
     const r = await get("incident-timeline.csv?columns=severity,source.ip");
     expect(r.text).toBe('"severity","source.ip"\n"Low","198.51.100.7"\n"Low","192.0.2.40"\n');
   });
+
+  it("sends the store version with a sorted page, and says when it has gone", async () => {
+    const page = (extra: string) => get(`super-timeline?sort=destination.port&limit=1${extra}`);
+    const first = await page("");
+    expect(first.body.version).toEqual(expect.any(String));
+    const next = await page(`&offset=1&version=${first.body.version}`);
+    expect([next.body.sortStale, next.body.events.length]).toEqual([undefined, 1]);
+    const old = await page("&offset=1&version=gone");
+    expect([old.body.sortStale, old.body.events]).toEqual([true, []]);
+  });
+
+  it("refuses a column id that names an object property", async () => {
+    for (const name of ["constructor", "__proto__", "toString"]) {
+      expect((await get(`super-timeline.csv?columns=${name}`)).status).toBe(400);
+      expect((await get(`incident-timeline.csv?columns=${name}`)).status).toBe(400);
+      expect((await get(`super-timeline?sort=${name}`)).status).toBe(400);
+    }
+  });
 });

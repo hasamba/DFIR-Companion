@@ -496,6 +496,9 @@ Filters: `from`, `to`, `q`, `origins`, `exclude`, `excludeHosts`, `labels`, `exc
 `sort=<column>` with `dir=asc|desc` orders the rows by a timeline column; above 1,000,000 matching
 rows the answer stays in time order and carries `sortRefused: true`. The `super-timeline.csv` export
 takes the same filters and always writes in time order.
+Each page carries `version`. Send it back as `version=` with a later sorted page: if rows changed, the
+answer is `sortStale: true` with no rows. `super-timeline.csv` answers 409, or ends the download with an
+error, when rows change during the export.
 Each page carries `eventTaggerTags`, the content tagger's labels for its rows.
 
 ### IOC blocklist

@@ -3,7 +3,7 @@
 // read by offset would be quadratic over a large store.
 import { once } from "node:events";
 import type { Express, Request, Response } from "express";
-import { tagTableLabels } from "../analysis/superTimeline.js";
+import { SuperTimelineChangedError, tagTableLabels } from "../analysis/superTimeline.js";
 import { parseColumnIds } from "../analysis/timelineColumns.js";
 import { columnCsvHeader, columnCsvLine } from "../reports/columnCsv.js";
 import { requestAbortSignal } from "../http/requestAbort.js";
@@ -41,6 +41,7 @@ export function registerTimelineColumnCsvRoutes(app: Express, ctx: RouteContext)
       // #3890: the failure is a JSON answer, not a .csv download.
       res.removeHeader("Content-Disposition");
       res.removeHeader("Content-Type");
+      if (err instanceof SuperTimelineChangedError) return res.status(409).json({ error: err.message });
       return answerCaseFailure(res, err, req.params.id);
     }
   });

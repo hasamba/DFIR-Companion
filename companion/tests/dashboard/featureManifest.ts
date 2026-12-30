@@ -805,6 +805,8 @@ export const FEATURES: Feature[] = [
       "timelineForensicHead",
       "timelineSortKey",
       "timelineSuperHead",
+      "timelineSuperPageQuery",
+      "timelineSuperStale",
       "timelineSuperSortQuery",
     ],
     private: [],

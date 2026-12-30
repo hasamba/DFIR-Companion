@@ -223,6 +223,7 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
         {
           ...superFilterParams(req.query),
           sort,
+          version: typeof req.query.version === "string" ? req.query.version : undefined,
           offset: num(req.query.offset),
           limit: num(req.query.limit),
           // The analyst's page only: a broad term stops counting at the forensic search's ceiling

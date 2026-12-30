@@ -124,10 +124,34 @@
     return key !== "date" && key !== "severity" && sortable("forensic", key) ? key : null;
   }
 
-  const ipKey = (v) => {
-    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(v);
-    return m ? "4" + m.slice(1).map((o) => o.padStart(3, "0")).join("") : "6" + v.toLowerCase();
-  };
+  // As superIpKey in the server's sort worker (a parity test runs both).
+  function ipv6Hex(text) {
+    let t = text.split("%")[0];
+    if (!t.includes(":")) return null;
+    const v4 = /^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(t);
+    if (v4) {
+      const o = v4[2].split(".").map(Number);
+      if (o.some((n) => n > 255)) return null;
+      t = v4[1] + (o[0] * 256 + o[1]).toString(16) + ":" + (o[2] * 256 + o[3]).toString(16);
+    }
+    const halves = t.split("::");
+    if (halves.length > 2) return null;
+    const head = halves[0] ? halves[0].split(":") : [];
+    const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+    const gap = 8 - head.length - tail.length;
+    if (halves.length === 2 ? gap < 1 : gap !== 0) return null;
+    const groups = head.concat(new Array(gap).fill("0"), tail);
+    return groups.every((g) => /^[0-9a-f]{1,4}$/.test(g)) ? groups.map((g) => g.padStart(4, "0")).join("") : null;
+  }
+
+  // IPv4 ("4"), then IPv6 ("6"), then any other text ("7"), each in numeric or text order.
+  function ipKey(value) {
+    const text = value.trim().toLowerCase();
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text);
+    if (m) return "4" + m.slice(1).map((o) => o.padStart(3, "0")).join("");
+    const hex = ipv6Hex(text);
+    return hex === null ? "7" + text : "6" + hex;
+  }
 
   function sortValue(e, id) {
     const value = timelineColumnValue(e, id);
@@ -167,6 +191,23 @@
     return sort ? "&" + new URLSearchParams({ sort: sort.column, dir: sort.dir }) : "";
   }
 
+  // A sorted page names the store version of the page before it. When the store has changed, the
+  // server sends no rows and the list starts again at page 1, with a note.
+  let shownVersion = "";
+  let restarted = false;
+
+  function timelineSuperPageQuery(offset) {
+    if (offset > 0) restarted = false;
+    return superSort() && offset > 0 && shownVersion ? "&" + new URLSearchParams({ version: shownVersion }) : "";
+  }
+
+  function timelineSuperStale(data) {
+    if (!data.sortStale) return false;
+    restarted = true;
+    shownVersion = "";
+    return true;
+  }
+
   // ── Header and cells ───────────────────────────────────────────────────────
   const cellClass = (id) => `tlc-cell tlc-c-${id.replace(".", "-")}`;
 
@@ -203,13 +244,17 @@
   }
 
   function timelineSuperHead(data) {
+    shownVersion = (data && data.version) || "";
     const ids = timelineColumnIds("super");
     if (!ids) return "";
     const active = superSort();
-    const note =
+    const notes = [
       data && data.sortRefused
-        ? `<div class="tlc-note">Narrow the filter to 1,000,000 rows or fewer to sort by a column. The rows are in time order.</div>`
-        : "";
+        ? "Narrow the filter to 1,000,000 rows or fewer to sort by a column. The rows are in time order."
+        : "",
+      restarted ? "The super-timeline changed while you were paging, so the list is back at page 1." : "",
+    ];
+    const note = notes.filter(Boolean).map((text) => `<div class="tlc-note">${text}</div>`).join("");
     return (
       note +
       `<div class="ev-header-row tlc-superhead"><div class="ev-header-ctrl"></div>` +
@@ -353,4 +398,6 @@
   window.timelineSortKey = timelineSortKey;
   window.timelineSuperHead = timelineSuperHead;
   window.timelineSuperSortQuery = timelineSuperSortQuery;
+  window.timelineSuperPageQuery = timelineSuperPageQuery;
+  window.timelineSuperStale = timelineSuperStale;
 })();

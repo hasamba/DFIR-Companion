@@ -30,20 +30,21 @@ export function viewFieldsOf(fields: ViewFields): EventViewFields {
   return kept.length ? { viewFields: Object.fromEntries(kept) } : {};
 }
 
-const PROTOCOL_NAMES: Readonly<Record<string, string>> = {
-  "1": "ICMP",
-  "6": "TCP",
-  "17": "UDP",
-  "47": "GRE",
-  "50": "ESP",
-  "58": "ICMPv6",
-};
+// A Map: the key is text from the file, and "constructor" must not find an inherited property.
+const PROTOCOL_NAMES = new Map([
+  ["1", "ICMP"],
+  ["6", "TCP"],
+  ["17", "UDP"],
+  ["47", "GRE"],
+  ["50", "ESP"],
+  ["58", "ICMPv6"],
+]);
 
 /** A protocol as a name: from its IP number, else the record's own word in capitals. */
 export function protocolName(value: string | undefined): string | undefined {
   const text = (value ?? "").trim();
   if (!text) return undefined;
-  return PROTOCOL_NAMES[text] ?? text.toUpperCase();
+  return PROTOCOL_NAMES.get(text) ?? text.toUpperCase();
 }
 
 const viewFieldsSchema = z.object({

@@ -90,6 +90,23 @@ describe("importers write the column values (#4389)", () => {
     });
   });
 
+  it("survives a protocol that names an object property, and keeps the grade", () => {
+    const grade = (e: { severity: string }) => e.severity;
+    for (const proto of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+      const out = parseFortigateLog(forti("deny").replace("proto=6", `proto=${proto}`)).events;
+      expect(out.map(grade)).toEqual(parseFortigateLog(forti("deny")).events.map(grade));
+      expect(out[0].viewFields?.protocol).toBe(proto.toUpperCase());
+      const panos = parsePanosLog(PANOS.replace(",tcp,", `,${proto},`)).events;
+      expect(panos.map(grade)).toEqual(parsePanosLog(PANOS).events.map(grade));
+    }
+  });
+
+  it("survives a number or an object where a text value belongs", () => {
+    expect(() => parseM365Audit(ENTRA.replace('"Demo Portal"', "5"))).not.toThrow();
+    const okta = OKTA.replace('"bob@acme.example"', "{}").replace('"198.51.100.7"', "5");
+    expect(parseOktaSystemLog(okta).events).toHaveLength(1);
+  });
+
   it("bounds a value and writes nothing for a blank one", () => {
     expect(viewFieldsOf({ action: " ", user: undefined })).toEqual({});
     expect(viewFieldsOf({ action: `a\nb${"x".repeat(300)}` }).viewFields?.action).toHaveLength(200);

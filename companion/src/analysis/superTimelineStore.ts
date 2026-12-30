@@ -15,6 +15,7 @@ import {
   TAGGER_AUTHOR_PREFIX,
   isTagTableLabels,
   SUPER_SORT_MAX_ROWS,
+  SuperTimelineChangedError,
   type SuperSort,
   type SuperLabelMap,
   type SuperLabelSource,
@@ -371,8 +372,7 @@ export class SuperTimelineStore {
     throwIfAborted(q.signal); // #3551: a client already gone starts no read
     await this.ensureMigrated(caseId);
     throwIfAborted(q.signal);
-    // One column sort at a time: it holds a read worker for seconds on a large case, and there are
-    // only two for the whole server.
+    // One column sort at a time: it holds one of the server's two read workers for seconds.
     if (isColumnSort(q.sort))
       return columnSorts.run(() => this.answer(caseId, q, labels, startedAt), q.signal);
     return this.answer(caseId, q, labels, startedAt);
@@ -403,6 +403,7 @@ export class SuperTimelineStore {
           offset,
           limit,
           sort: q.sort,
+          version: q.version,
           sortMax: q.sortCap ?? SUPER_SORT_MAX_ROWS,
         },
         labels,
@@ -473,6 +474,8 @@ export class SuperTimelineStore {
       source,
     );
     throwIfAborted(q.signal);
+    if (isColumnSort(q.sort) && q.version && q.version !== facets.version)
+      return { ...facets, events: [], total: 0, sortStale: true };
     const fromTags = isTagTableLabels(answered);
     const labelMap = fromTags ? undefined : answered;
     const plan = q.search ? searchPrefilterPlan(q.search.toLowerCase()) : null;
@@ -481,7 +484,6 @@ export class SuperTimelineStore {
     const sortCap = q.sortCap ?? SUPER_SORT_MAX_ROWS;
     const sortIds: string[] | null = isColumnSort(q.sort) ? [] : null;
     let total = 0;
-    // A column sort needs every match, so it never stops at the ceiling.
     const ceiling = sortIds ? undefined : q.countCeiling;
     let lowerBound = false;
 
@@ -499,11 +501,10 @@ export class SuperTimelineStore {
         break;
       }
     }
-    // The window's facets, from SQL — no payload is parsed.
     const { origins, hosts, labelsAvailable } = facets;
-    const answer = { events, total, origins, hosts, labelsAvailable };
+    const answer = { events, total, origins, hosts, labelsAvailable, version: facets.version };
     if (sortIds && total > sortCap) return { ...answer, sortRefused: true };
-    if (sortIds) return { ...answer, events: await this.sortedByIds(caseId, q, sortIds, offset, limit) };
+    if (sortIds) return { ...answer, ...(await this.sortedByIds(caseId, q, sortIds, offset, limit, facets)) };
     if (!lowerBound) return answer;
     // One match PAST the ceiling makes a floor, as in forensicSearch: exactly the ceiling is exact.
     // A page read beyond the ceiling floors at the rows actually reached.
@@ -518,15 +519,19 @@ export class SuperTimelineStore {
     sortIds: string[],
     offset: number,
     limit: number,
-  ): Promise<ForensicEvent[]> {
+    scanned: SuperQueryResult,
+  ): Promise<Pick<SuperQueryResult, "events" | "version" | "sortStale">> {
     const query = { sortIds, sort: q.sort, sortMax: sortIds.length, offset, limit };
     const { result } = await this.querySql(caseId, query, undefined);
-    return result.events.map(upgradeForensicEvent);
+    if (q.version && result.version !== scanned.version)
+      return { events: [], version: result.version, sortStale: true };
+    return { events: result.events.map(upgradeForensicEvent), version: scanned.version };
   }
 
   /** Every row the question matches, in time order, a batch at a time (#4389, the column CSV). */
   async *matching(caseId: string, q: SuperQuery, source?: SuperLabelSource): AsyncGenerator<ForensicEvent> {
     await this.ensureMigrated(caseId);
+    const { version } = await this.meta(caseId);
     const window = { from: q.from, to: q.to, offset: 0, limit: 0 };
     const { labels: answered } = await this.querySql(caseId, window, source);
     const fromTags = isTagTableLabels(answered);
@@ -534,6 +539,7 @@ export class SuperTimelineStore {
     const plan = q.search ? searchPrefilterPlan(q.search.toLowerCase()) : null;
     for await (const row of this.scan(caseId, q, SCAN_BATCH_SIZE, plan, fromTags, q.signal))
       if (matches(row)) yield row.event;
+    if ((await this.meta(caseId)).version !== version) throw new SuperTimelineChangedError();
   }
 
   async get(caseId: string, id: string): Promise<ForensicEvent | null> {
