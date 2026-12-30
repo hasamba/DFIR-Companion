@@ -4727,7 +4727,7 @@
           </div>
         </div>
         <div>
-          <div class="hq-help">Boolean expressions, existence, ranges, safe regex, time windows, grouping, statistics and rare values are supported. Example: <code>event.category=authentication AND event.outcome=failed | group by source.ip | count | sort count desc</code></div>
+          <div class="hq-help">Boolean expressions, existence, ranges, safe regex, time windows, grouping, statistics and rare values are supported. Example: <code>event.category=authentication AND event.outcome=failed | group by source.ip | count | sort count desc</code><br>Ordered hunt (A, then B, same value, within a time): <code>sequence by user.name within 1h (event.action=UserLoginFailed) then (event.action=UserLoggedIn)</code></div>
           <div class="hq-row">
             <select id="hqSaved" aria-label="Saved hunts"><option value="">Unsaved query</option></select>
             <button id="hqSave" type="button">Save hunt</button>

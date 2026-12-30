@@ -92,6 +92,8 @@ stage      := group by field
             | prevalence field [limit N]
             | sort field [asc|desc]
             | limit N
+sequence   := sequence by field within N(s|m|h|d) "(" expression ")"
+              ( [without "(" expression ")"] then "(" expression ")" )+
 ```
 
 `NOT` binds more tightly than `AND`, and `AND` binds more tightly than `OR`. Parentheses override
@@ -130,6 +132,65 @@ anchor, so a long review cannot shift the result window between pages.
 
 Statistics name their output columns predictably: `count`, `min_destination.port`,
 `max_destination.port`, `sum_count`, and so on. `sum` and `avg` count only numeric values; over a field with no numeric values they are empty, not 0.
+
+## Ordered hunts
+
+An ordered hunt finds "this, then that": two to five steps, one field that must be the same in every
+step, and a maximum time from the first step to the last.
+
+```text
+sequence by user.name within 1h
+  (event.action=UserLoginFailed)
+  then (event.action=UserLoggedIn)
+  then (event.action="New-InboxRule")
+```
+
+```text
+sequence by host.name within 15m
+  (process.name="winword.exe")
+  then (process.name="powershell.exe") without (process.name="msiexec.exe")
+  then (destination.ip="203.0.113.9")
+```
+
+- Each step is a filter in brackets, written like any other query, `$parameters` included.
+- `within` takes `s`, `m`, `h` or `d`, up to 30 days. The limit itself is included.
+- `without (filter)` before a `then` means no matching row with the same value in that gap.
+- `|` stages (group, sort, limit and so on) cannot follow an ordered hunt.
+- It runs on the forensic timeline or the super-timeline, and a saved hunt keeps it as it is typed.
+
+**Which chain you see.** One chain for each row that matches the last step, built from the closest
+earlier rows. 500 failed sign-ins followed by one success give one chain, not 500. The first 100
+chains are shown in time order, and the status line gives the total.
+
+**The shared value.** It is compared without letter case. For `host.name`, a short name and the full
+name of the same machine are one host. `ACME\alice` and `alice@acme.example` are different values.
+A field with several values (such as `event.source`) is tried with each, up to 16 per row. Rows with
+no value, or with no usable time, are left out, and the status line says how many.
+
+**Marks on a chain.**
+
+| Mark | Meaning |
+|---|---|
+| order unknown | Two rows have the same time, so either could have come first |
+| row covers a time range; gap not exact | A grouped row holds many occurrences. Only the first and last times are known |
+| a grouped excluded row covers this gap | A grouped `without` row spans the gap; whether one of its occurrences fell inside is not known |
+| year guessed | The source wrote no year |
+
+A grouped row still counts when the next step happens inside its time range: failed sign-ins grouped
+from 08:00 to 12:00, then a success at 10:00, is a chain.
+
+**Clock corrections.** When timeline alignment is on for the case, rows are ordered by the corrected
+host clocks, and a moved row shows both times. When it is off, recorded times are used and the status
+line says so. A `timestamp` condition inside a step still tests the recorded time.
+
+**A stopped hunt is not "no match".** When the time limit, the matching-row limit (200,000 rows that
+match any step or `without` filter) or **Cancel** stops the run, the results box is cleared and says
+**Hunt incomplete**. No partial chains are shown, because a partial read cannot prove them. Narrow
+the steps and run again. A finished run with nothing to show says **No chain found**.
+
+**Promote chain.** On a super-timeline result, each chain has a **Promote chain** button. It promotes
+that chain's rows into the forensic timeline, the same as promoting ticked rows. Nothing is promoted
+unless you press it. **Export CSV** writes one line for each step of each chain.
 
 ## Typed field catalogue
 
@@ -191,11 +252,12 @@ Errors identify the line and column and use stable codes:
 | `unknown_field` | Field is outside the typed catalogue; nearest valid names are suggested |
 | `expected_token`, `expected_operator`, `expected_value` | Grammar is incomplete at the reported location |
 | `invalid_operator` | The operator does not apply there, such as `during` on a non-time field |
+| `sequence_stage`, `too_many_steps`, `invalid_duration` | An ordered hunt has a `\|` stage, more than five steps, or a `within` time that is not 1 second to 30 days |
 | `unsafe_regex` | Pattern is too long or uses lookarounds, backreferences, nested quantifiers, or repeated wildcards |
 | `missing_parameter` | A `$parameter` was not supplied |
 | `invalid_time_window` | A relative or absolute time window could not be parsed |
 | `invalid_cursor` | Cursor is malformed or belongs to different query text, parameters, or dataset |
-| `resource_limit` | Execution exceeded its time, group, or sorted-row budget |
+| `resource_limit` | Execution exceeded its time, group, sorted-row or matching-row budget |
 | `cancelled` | The analyst pressed **Cancel** or closed the request |
 
 A hunt has no row limit: it can read every row the case keeps, also when the super-timeline event
