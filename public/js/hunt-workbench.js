@@ -414,10 +414,19 @@ function initialize() {
   async function saveHunt() {
     clearTimeout(validationTimer);
     if (!caseId()) return;
-    const existing = savedHunts.find((hunt) => hunt.id === savedSelect.value);
+    const current = savedHunts.find((hunt) => hunt.id === savedSelect.value);
     const name =
-      prompt("Saved hunt name", existing?.name || "New hunt")?.trim() || "";
+      prompt("Saved hunt name. A new name saves a new hunt.", current?.name || "New hunt")?.trim() || "";
     if (!name) return;
+    // A saved hunt stays selected, so the next Save used to replace it even under a new name.
+    // Only the same name updates it, and replacing its query needs a yes.
+    const existing = current?.name === name ? current : undefined;
+    const replacesQuery =
+      existing && (existing.query !== query.value.trim() || existing.dataset !== dataset.value);
+    if (replacesQuery && !confirm(`Replace the query saved in “${name}”?`)) {
+      setStatus("Not saved. Press Save hunt again and enter a new name to keep both.");
+      return;
+    }
     try {
       const body = {
         name,

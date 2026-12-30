@@ -278,6 +278,45 @@ describe("hunt workbench — saved-hunt selection across a Run (#1776)", () => {
   });
 });
 
+describe("hunt workbench — Save hunt never silently replaces another query", () => {
+  const writes = (h: Harness) => h.calls.filter((c) => /\/saved(\/|$)/.test(c.url) && c.method !== "GET");
+
+  it("a new name saves a new hunt and leaves the selected one alone", async () => {
+    const h = await mount();
+    await selectHunt(h, "h1");
+    h.el("hqQuery").value = "user.name=alice";
+    vi.stubGlobal("prompt", () => "second hunt");
+    await click(h, "hqSave");
+
+    expect(writes(h).map((c) => [c.method, c.body?.name, c.body?.query])).toEqual([
+      ["POST", "second hunt", "user.name=alice"],
+    ]);
+    expect(h.confirms).toHaveLength(0);
+    expect(h.el("hqSaved").value).toBe("h3");
+  });
+
+  it("the same name with a changed query asks, then updates", async () => {
+    const h = await mount();
+    await selectHunt(h, "h1");
+    h.el("hqQuery").value = "user.name=alice";
+    await click(h, "hqSave");
+
+    expect(h.confirms).toHaveLength(1);
+    expect(writes(h).map((c) => c.method)).toEqual(["PUT"]);
+  });
+
+  it("saves nothing when the analyst refuses the replacement", async () => {
+    const h = await mount();
+    await selectHunt(h, "h1");
+    h.el("hqQuery").value = "user.name=alice";
+    vi.stubGlobal("confirm", () => false);
+    await click(h, "hqSave");
+
+    expect(writes(h)).toHaveLength(0);
+    expect(h.el("hqStatus").textContent).toMatch(/not saved/i);
+  });
+});
+
 describe("hunt workbench — a late validate reply (#1777)", () => {
   it("does not overwrite the Run result it raced", async () => {
     const h = await mount();
