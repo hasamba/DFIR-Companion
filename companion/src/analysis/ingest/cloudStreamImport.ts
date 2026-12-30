@@ -34,7 +34,7 @@ import { runInImportPreGrade } from "../importPreGradeScope.js";
 import { sigmaImportNote } from "../sigmaImportGrade.js";
 import { undatedRowsNote } from "../m365ExportAdapters.js";
 import { undatedTimeNote } from "../undatedTime.js";
-import { DEFAULT_SUPER_MAX } from "../superTimelineStore.js";
+import { superTimelineCap } from "../superTimelineCap.js";
 import {
   buildCloudStreamDisclosure,
   describeCloudStreamDisclosure,
@@ -187,7 +187,7 @@ async function preliminaryPass(
 async function superRoom(ctx: ImportContext, caseId: string): Promise<number> {
   const store = ctx.opts.superTimelineStore;
   if (!store) return 0;
-  const cap = Number(process.env.DFIR_SUPERTIMELINE_MAX) || DEFAULT_SUPER_MAX;
+  const cap = superTimelineCap();
   const { rows } = await store.meta(caseId);
   return Math.max(0, Math.min(SUPER_ROWS_PER_IMPORT_MAX, cap - rows));
 }

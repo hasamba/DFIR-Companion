@@ -11,6 +11,8 @@ import { createConsoleLogger } from "../../src/logging/logger.js";
 import { getServerLogger, setServerLogger } from "../../src/logging/serverLogger.js";
 import { emptyReportMeta } from "../../src/reports/reportMeta.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
+import { superTimelineCap } from "../../src/analysis/superTimelineCap.js";
+import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { ReportWriter } from "../../src/reports/reportWriter.js";
 import { createApp } from "../../src/server.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -38,11 +40,15 @@ afterAll(() => {
   else process.env.DFIR_DROP_ENABLED = was;
 });
 
-async function world(files = FILES) {
+async function world(files = FILES, superMax?: string) {
   const store = new CaseStore(await mkdtemp(join(tmpdir(), "dfir-review-routes-")));
   const activityLogStore = new ActivityLogStore(store);
   const dropStatusStore = new DropStatusStore(store);
-  const app = createApp(store, { activityLogStore, dropStatusStore });
+  const superTimelineStore =
+    superMax === undefined
+      ? undefined
+      : new SuperTimelineStore(store, superTimelineCap({ DFIR_SUPERTIMELINE_MAX: superMax }));
+  const app = createApp(store, { activityLogStore, dropStatusStore, superTimelineStore });
   await request(app).post("/cases").send({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
   await mkdir(join(store.caseDir("c1"), "drop"), { recursive: true });
   const reviews = dropReviewStoreFor(store);
@@ -65,6 +71,15 @@ describe("drop review routes (#4334)", () => {
     expect(JSON.stringify(body)).not.toContain("a.log"); // names only on request
     const list = await request(app).get(`${URL}/files?type=container`);
     expect(list.body.files.map((f: ReviewFile) => f.relpath)).toEqual(["out/a.log", "out/b.log"]);
+  });
+
+  it.each([
+    ["500", 500],
+    ["0", null], // #4384: no limit, not a number to compare with
+  ])("sends the super-timeline limit %s as %s", async (max, superCap) => {
+    const { app } = await world(FILES, max);
+    const { body } = await request(app).get(URL);
+    expect(body.review).toMatchObject({ superRows: 0, superCap });
   });
 
   it("starts with the choices, records who chose what, and shows what waits", async () => {

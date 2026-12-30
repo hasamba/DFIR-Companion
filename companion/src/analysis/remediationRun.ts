@@ -80,6 +80,7 @@ export async function runRemediationVerify(
       hosts: before.hosts,
       hostsTruncated: before.hostsTruncated,
       atCap: before.rows >= src.superTimeline.cap,
+      evictedTotal: after.evictedTotal,
     },
     superMetaAfter: { rows: after.rows, generation: after.generation },
     forensicMeta: { rows: state.forensicTimeline.length, updatedAt: state.updatedAt ?? "" },

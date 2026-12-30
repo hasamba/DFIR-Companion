@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { RouteContext } from "./context.js";
 import { logActivityWithWarning } from "../analysis/activityLog.js";
+import { isSuperCapUnlimited } from "../analysis/superTimelineCap.js";
 import { appendDropLog, formatDropLogLines, type DropLogEntry } from "../analysis/dropLog.js";
 import {
   choiceFor,
@@ -141,7 +142,10 @@ export function registerDropReviewRoutes(app: Express, ctx: RouteContext): void 
     const free = await statfs(store.caseDir(caseId)).catch(() => null); // unknown: the card leaves it out
     return {
       ...(free ? { freeBytes: Number(free.bavail) * Number(free.bsize) } : {}),
-      ...(superStore && rows !== undefined ? { superRows: rows, superCap: superStore.cap } : {}),
+      // null: no limit is set (#4384), so the card says that instead of a share of a made-up number.
+      ...(superStore && rows !== undefined
+        ? { superRows: rows, superCap: isSuperCapUnlimited(superStore.cap) ? null : superStore.cap }
+        : {}),
     };
   };
 

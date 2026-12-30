@@ -122,6 +122,7 @@ import { LearnedPatternStore } from "../analysis/learnedPatternStore.js";
 import { SourceTrustStore } from "../analysis/sourceTrustStore.js";
 import { DwellWindowStore } from "../analysis/dwellWindowStore.js";
 import { ClockSkewStore } from "../analysis/clockSkewStore.js";
+import { superTimelineCap } from "../analysis/superTimelineCap.js";
 import { SuperTimelineStore } from "../analysis/superTimelineStore.js";
 import { AuthObservationStore } from "../analysis/authObservationStore.js";
 import { CloudRecordStore } from "../analysis/cloudRecordStore.js";
@@ -486,11 +487,7 @@ export function createRuntimeStores({ casesRoot, host, port, logDir, scheme = "h
   const sourceTrustStore = new SourceTrustStore(store);
   const dwellWindowStore = new DwellWindowStore(store);
   const clockSkewStore = new ClockSkewStore(store); // #228 per-host clock offsets + alignment toggle
-  const superTimelineStore = new SuperTimelineStore(
-    store,
-    Number(process.env.DFIR_SUPERTIMELINE_MAX) || undefined,
-    operationalMetrics,
-  );
+  const superTimelineStore = new SuperTimelineStore(store, superTimelineCap(), operationalMetrics);
   const tagsStore = new TagsStore(store, superTimelineStore); // #958 analyst event tags exempt raw rows from the cap
   const authObservationStore = new AuthObservationStore(
     store,

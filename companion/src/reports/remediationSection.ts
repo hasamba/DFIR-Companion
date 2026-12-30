@@ -40,7 +40,7 @@ export function remediationChecksSection(state: InvestigationState, lines: strin
         receipt.window.open ? "window still open" : "",
         receipt.coverageGapped ? "a relevant family not covered" : "",
         receipt.inconsistent ? "stores changed during the read" : "",
-        receipt.retentionNote ? "super-timeline at its retention cap" : "",
+        receipt.retentionNote ? "super-timeline rows may be missing (retention cap)" : "",
       ].filter(Boolean);
       lines.push(
         `- Check ${cellMd(receipt.id)} at ${cellMd(receipt.at)}: host spellings ${receipt.spellings.map((s) => codeSpanMd(s)).join(", ") || "(none held by the case)"}; window ${cellMd(receipt.window.from)} → ${cellMd(receipt.window.to)}; ${receipt.hitTotal} row(s) named the artifact${
