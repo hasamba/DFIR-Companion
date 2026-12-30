@@ -34,6 +34,14 @@ export function installStyle() {
     #sec-hunt-workbench .hq-history-run td{border-bottom:0}
     #sec-hunt-workbench .hq-run-failed td:nth-child(3),#sec-hunt-workbench .hq-run-cancelled td:nth-child(3){color:var(--badge-danger-text)}
     #sec-hunt-workbench .hq-chain{border:1px solid var(--border-subtle);border-radius:4px;margin-bottom:8px;padding:5px 7px}
+    #sec-hunt-workbench .hq-library{max-height:360px;overflow:auto}
+    #sec-hunt-workbench .hq-lib-entry{border:1px solid var(--border-subtle);border-radius:4px;margin-top:6px;padding:5px 7px;font-size:12px}
+    #sec-hunt-workbench .hq-lib-query,#sec-hunt-workbench .hq-review-query{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font:11px var(--font-code);margin-top:4px}
+    #sec-hunt-workbench .hq-review{width:min(900px,92vw);max-height:88vh;overflow:auto;background:var(--bg-secondary);color:var(--text-bright);border:1px solid var(--border-color);border-radius:8px}
+    #sec-hunt-workbench .hq-review td{overflow-wrap:anywhere}
+    #sec-hunt-workbench .hq-review-field{display:block;font-size:12px;margin-top:7px}
+    #sec-hunt-workbench .hq-review-field input,#sec-hunt-workbench .hq-review-field textarea{display:block;width:100%;min-height:0;box-sizing:border-box}
+    #sec-hunt-workbench .hq-var{width:110px}
     .hq-pivot{font-size:10px!important;padding:1px 4px!important;margin-left:4px!important;background:transparent!important;color:var(--accent)!important;border:1px solid var(--border-color)!important}
     @media(max-width:800px){#sec-hunt-workbench .hq-grid{grid-template-columns:1fr}#sec-hunt-workbench .hq-timeline-row{grid-template-columns:28px 1fr}}
   `;

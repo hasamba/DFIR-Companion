@@ -12,6 +12,7 @@ import {
   stoppedMessage,
 } from "./hunt-chains.js";
 import { installStyle } from "./hunt-workbench-style.js";
+import { formatParameters, parseParameters } from "./hunt-parameters.js";
 
 export { completionEdit, csvFromRows, renderHuntHistory };
 
@@ -179,27 +180,6 @@ function initialize() {
     setStatus(error instanceof Error ? error.message : "The action failed.", true);
   }
 
-  function parseParameters() {
-    const output = {};
-    for (const part of parameters.value.split(",")) {
-      const [rawKey, ...rest] = part.split("=");
-      const key = rawKey.trim();
-      if (!key) continue;
-      const raw = rest.join("=").trim();
-      output[key] =
-        raw === "true"
-          ? true
-          : raw === "false"
-            ? false
-            : raw === "null"
-              ? null
-              : raw !== "" && Number.isFinite(Number(raw))
-                ? Number(raw)
-                : raw;
-    }
-    return output;
-  }
-
   function renderSuggestions() {
     const items = autocompleteFor(query.value, query.selectionStart, fieldNames);
     suggestions.innerHTML = items
@@ -295,7 +275,7 @@ function initialize() {
       const body = await jsonRequest(endpoint("/validate"), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ query: query.value, parameters: parseParameters() }),
+        body: JSON.stringify({ query: query.value, parameters: parseParameters(parameters.value) }),
       });
       if (ticket === statusSeq) setStatus(body.explanation);
     } catch (error) {
@@ -323,7 +303,7 @@ function initialize() {
       request =
         cursor && lastRun
           ? lastRun
-          : { query: query.value, dataset: dataset.value, parameters: parseParameters() };
+          : { query: query.value, dataset: dataset.value, parameters: parseParameters(parameters.value) };
     } catch (error) {
       setStatus(error.message, true);
       return;
@@ -444,7 +424,7 @@ function initialize() {
         query: query.value,
         dataset: dataset.value,
         author: author.value || "anonymous",
-        parameters: parseParameters(),
+        parameters: parseParameters(parameters.value),
       };
       const saved = await jsonRequest(
         endpoint(existing ? `/saved/${existing.id}` : "/saved"),
@@ -586,9 +566,7 @@ function initialize() {
     query.value = hunt.query;
     dataset.value = hunt.dataset;
     author.value = hunt.author;
-    parameters.value = Object.entries(hunt.parameters)
-      .map(([key, value]) => `${key}=${value ?? "null"}`)
-      .join(", ");
+    parameters.value = formatParameters(hunt.parameters);
     validate();
   });
   results.addEventListener("click", (event) => {
@@ -627,6 +605,8 @@ function initialize() {
     if (!lastCursor || !resultIsForOpenCase()) return;
     run(lastCursor);
   });
+  // The hunt library copied a hunt into this case (#4388, js/hunt-library.js).
+  section.addEventListener?.("hq:saved-changed", () => void loadSaved());
   document.getElementById("hqSave").addEventListener("click", saveHunt);
   document.getElementById("hqDelete").addEventListener("click", () => {
     void deleteHunt().catch(reportActionError);
