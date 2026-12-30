@@ -620,6 +620,13 @@ row, calls no AI, and writes to neither timeline. It promotes only the rows the 
 the existing promote route. Its list and result (`state/indicator-check.json`) are not part of the
 investigation state, so synthesis never sees them.
 
+### Unusual sign-ins stay in their own panel
+
+The person sign-in record (#4386) is a separate per-case list of successful sign-ins, filled at import.
+Only the "Unusual Sign-ins" panel reads it. It is not part of either timeline, and no AI pass or report
+reads it (`signInLeadsBoundary.test.ts`). A lead reaches the forensic timeline only when the analyst
+presses "Add to timeline", as one Low manual event.
+
 ### `viewSummary` is one of several exceptions
 
 It is one of several exceptions that let a model read the raw record. The others are below, including
