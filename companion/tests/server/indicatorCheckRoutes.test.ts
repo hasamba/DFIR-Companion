@@ -109,7 +109,11 @@ describe("indicator check routes (#4385)", () => {
     });
     expect(ip).not.toHaveProperty("superIds");
     expect((await stateStore.load("c1")).forensicTimeline.map((e) => e.id)).toEqual(["f1"]);
-    expect(jobManager.list("c1")[0]).toMatchObject({ kind: "indicator-check", status: "succeeded" });
+    // The result is saved just before the job is marked finished, so wait for the job itself.
+    const job = await pollFor("the indicator-check job to end", async () =>
+      jobManager.list("c1").find((j) => j.status !== "running"),
+    );
+    expect(job).toMatchObject({ kind: "indicator-check", status: "succeeded" });
     await build(); // a restart: the side file is all there is
     expect((await finished()).results[0].rows).toBe(1);
   });
