@@ -27,3 +27,17 @@ export function requestAbortSignal(res: Response): AbortSignal {
 export function clientGone(res: Response): boolean {
   return res.destroyed || requestAbortSignal(res).aborted;
 }
+
+/** Resolves when the socket can take more, or has closed; leaves no listener behind. */
+export function drainOrClose(res: Response): Promise<void> {
+  return new Promise((resolve) => {
+    if (res.destroyed) return resolve(); // "close" has already fired
+    const done = (): void => {
+      res.off("drain", done);
+      res.off("close", done);
+      resolve();
+    };
+    res.on("drain", done);
+    res.on("close", done);
+  });
+}

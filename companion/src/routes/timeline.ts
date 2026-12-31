@@ -1,6 +1,5 @@
 import type { Express, Request, Response } from "express";
-import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
-import { once } from "node:events";
+import { clientGone, drainOrClose, requestAbortSignal } from "../http/requestAbort.js";
 import { logActivity } from "../analysis/activityLog.js";
 import { mapForensicEvent, timesketchDate } from "../integrations/timesketch/timesketchMap.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
@@ -274,8 +273,8 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
         for (const event of batch) {
           const mapped = mapForensicEvent(event);
           if (mapped && !res.write(`${JSON.stringify(mapped)}\n`)) {
+            await drainOrClose(res);
             if (res.destroyed) return;
-            await once(res, "drain");
           }
         }
       }
