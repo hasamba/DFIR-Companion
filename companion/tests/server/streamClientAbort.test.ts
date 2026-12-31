@@ -16,9 +16,9 @@ const MAX_ROWS = 100_000; // a ceiling only: backpressure stops the handler far 
 const PARK_AT = 200; // rows: past the CSV route's first chunk, so the download is already flowing
 const STABLE_PROBES = 25; // this many polls with no new row and a full buffer = the handler is waiting
 
-const row = (n: number): ForensicEvent => ({
+const row = (n: number, timestamp: string): ForensicEvent => ({
   id: `e${n}`,
-  timestamp: "2026-01-05T10:00:00Z",
+  timestamp,
   description: "x".repeat(1000),
   severity: "Low",
   mitreTechniques: [],
@@ -29,7 +29,7 @@ const row = (n: number): ForensicEvent => ({
 /** A store that yields rows until told to stop, and records that its generator was unwound. */
 function endlessStore() {
   const seen = { rows: 0, stop: false, finished: false, parked: false };
-  const hold: { gate?: Promise<void> } = {};
+  const hold: { gate?: Promise<void>; undatedTail?: boolean } = {};
   async function* rows(): AsyncGenerator<ForensicEvent> {
     try {
       while (!seen.stop && seen.rows < MAX_ROWS) {
@@ -37,7 +37,8 @@ function endlessStore() {
           seen.parked = true;
           await hold.gate;
         }
-        yield row(seen.rows++);
+        const undated = hold.undatedTail && seen.rows >= PARK_AT;
+        yield row(seen.rows++, undated ? "" : "2026-01-05T10:00:00Z");
       }
     } finally {
       seen.finished = true;
@@ -149,4 +150,22 @@ describe("streamed super-timeline downloads and the client's socket (#4410)", ()
       POLL_TIMEOUT_MS * 3,
     );
   }
+
+  // Rows with no time come last and are never written, so no write notices that the client left.
+  it(
+    "super-timeline.jsonl: a client that leaves before the undated rows stops the read",
+    async () => {
+      let release = (): void => {};
+      fake.hold.gate = new Promise<void>((resolve) => (release = resolve));
+      fake.hold.undatedTail = true;
+      (await startDownload("super-timeline.jsonl")).resume();
+      await pollFor("the store generator parked", async () => fake.seen.parked || undefined);
+      client?.destroy();
+      await pollFor("the server seeing the client gone", async () => serverRes?.destroyed || undefined);
+      release();
+      await pollFor("the store generator's finally", async () => fake.seen.finished || undefined);
+      expect(fake.seen.rows).toBe(PARK_AT + 1);
+    },
+    POLL_TIMEOUT_MS * 4,
+  );
 });

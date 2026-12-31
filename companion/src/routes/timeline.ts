@@ -270,6 +270,7 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
       res.setHeader("Content-Disposition", 'attachment; filename="timesketch-super-timeline.jsonl"');
       res.setHeader("Cache-Control", "private, no-cache");
       for await (const batch of options.superTimelineStore.eventBatches(req.params.id)) {
+        if (res.destroyed) return; // rows with no time are never written, so no write would notice
         for (const event of batch) {
           const mapped = mapForensicEvent(event);
           if (mapped && !res.write(`${JSON.stringify(mapped)}\n`)) {
