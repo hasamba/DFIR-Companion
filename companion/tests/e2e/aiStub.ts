@@ -85,7 +85,10 @@ export async function startAiStub(opts?: { port?: number }): Promise<AiStub> {
   // to an OS-assigned one; server-entry.ts asks for a FIXED port so the browser specs can find
   // /debug/requests without any discovery channel (the harness's /settings/env reads a .env file
   // that deliberately does not exist, so nothing else can carry the origin to a spec).
-  await new Promise<void>((resolve) => server.listen(opts?.port ?? 0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject); // a taken port fails here, not as a hang
+    server.listen(opts?.port ?? 0, "127.0.0.1", resolve);
+  });
   const { port } = server.address() as AddressInfo;
 
   return {

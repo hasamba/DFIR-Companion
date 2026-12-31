@@ -1,6 +1,5 @@
 import type { Express, Request, Response } from "express";
-import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
-import { once } from "node:events";
+import { clientGone, drainOrClose, requestAbortSignal } from "../http/requestAbort.js";
 import { logActivity } from "../analysis/activityLog.js";
 import { mapForensicEvent, timesketchDate } from "../integrations/timesketch/timesketchMap.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
@@ -271,11 +270,12 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
       res.setHeader("Content-Disposition", 'attachment; filename="timesketch-super-timeline.jsonl"');
       res.setHeader("Cache-Control", "private, no-cache");
       for await (const batch of options.superTimelineStore.eventBatches(req.params.id)) {
+        if (res.destroyed) return; // rows with no time are never written, so no write would notice
         for (const event of batch) {
           const mapped = mapForensicEvent(event);
           if (mapped && !res.write(`${JSON.stringify(mapped)}\n`)) {
+            await drainOrClose(res);
             if (res.destroyed) return;
-            await once(res, "drain");
           }
         }
       }

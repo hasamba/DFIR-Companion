@@ -79,10 +79,11 @@ describe("request recording", () => {
     expect(bodies.some((b) => b.includes(marker))).toBe(true);
   });
 
+  // Below the range the system gives to outgoing connections, so no parallel test can hold it (#4415).
   it("honors a fixed port when asked for one", async () => {
-    const fixed = await startAiStub({ port: 45788 });
+    const fixed = await startAiStub({ port: 4791 });
     try {
-      expect(fixed.url).toBe("http://127.0.0.1:45788");
+      expect(fixed.url).toBe("http://127.0.0.1:4791");
       const res = await fetch(`${fixed.url}/v1/models`);
       expect(res.status).toBe(200);
     } finally {

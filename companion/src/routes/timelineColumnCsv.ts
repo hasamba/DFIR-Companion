@@ -1,12 +1,11 @@
 // GET /cases/:id/super-timeline.csv?columns=a,b&<the page's filter params> (#4389): the rows the
 // current filters match, in time order, streamed a batch at a time. Never the column sort: a sorted
 // read by offset would be quadratic over a large store.
-import { once } from "node:events";
 import type { Express, Request, Response } from "express";
 import { SuperTimelineChangedError, tagTableLabels } from "../analysis/superTimeline.js";
 import { parseColumnIds } from "../analysis/timelineColumns.js";
 import { columnCsvHeader, columnCsvLine } from "../reports/columnCsv.js";
-import { requestAbortSignal } from "../http/requestAbort.js";
+import { drainOrClose, requestAbortSignal } from "../http/requestAbort.js";
 import { eventTagLabelMap, superFilterParams } from "./superTimelineQueryParams.js";
 import { answerCaseFailure } from "./archiveFailure.js";
 import type { RouteContext } from "./context.js";
@@ -30,8 +29,8 @@ export function registerTimelineColumnCsvRoutes(app: Express, ctx: RouteContext)
         pending += columnCsvLine(event, ids);
         if (pending.length < 65_536) continue;
         if (!res.write(pending)) {
+          await drainOrClose(res);
           if (res.destroyed) return;
-          await once(res, "drain");
         }
         pending = "";
       }

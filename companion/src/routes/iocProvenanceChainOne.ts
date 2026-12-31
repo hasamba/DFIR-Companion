@@ -8,7 +8,7 @@
 //   its stored description) that string passes V8's maximum string length: JSON.stringify throws
 //   "Invalid string length" after minutes of work, and the route answered 500.
 import type { Response } from "express";
-import { clientGone } from "../http/requestAbort.js";
+import { clientGone, drainOrClose } from "../http/requestAbort.js";
 import { answerServerBusy } from "../http/serverBusy.js";
 import { IocGradedReadBusyError } from "../analysis/iocProvenanceGraded.js";
 import type { IocProvenanceReads } from "../analysis/iocProvenanceRead.js";
@@ -34,19 +34,6 @@ export async function sendOneIocChain(
   if (chain) res.status(200).json(chain);
   else res.status(404).json({ error: `IOC ${rawIocId} not found in case ${caseId}` });
   return true;
-}
-
-/** Resolves when the socket can take more, or has closed; leaves no listener behind. */
-function drainOrClose(res: Response): Promise<void> {
-  return new Promise((resolve) => {
-    const done = (): void => {
-      res.off("drain", done);
-      res.off("close", done);
-      resolve();
-    };
-    res.on("drain", done);
-    res.on("close", done);
-  });
 }
 
 /** Writes `chains` as one JSON object, entry by entry, waiting for the socket when it is full. */

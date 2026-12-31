@@ -17,6 +17,7 @@ import { HostMergeDecisionRequired } from "../../src/analysis/hostDuplicateGate.
 import type { AIProvider, AnalyzeRequest, AnalyzeResult } from "../../src/providers/provider.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
 import { enableCaseAi } from "../helpers/enableCaseAi.js";
+import { pollFor } from "../helpers/poll.js";
 
 const SYNTH = JSON.stringify({
   findings: [
@@ -191,7 +192,11 @@ describe("a second opinion is a job for its whole run (#1753)", () => {
       .post("/cases/c1/second-opinion")
       .send({})
       .then((r) => r);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await pollFor("the second-opinion job to be registered", async () =>
+      soJobs(jobManager).length > 0 ? true : undefined,
+    );
+    // Negative wait: give a run that ignores the queue time to say 'analyzing', then assert it did not.
+    await new Promise((resolve) => setTimeout(resolve, 500));
     expect(soJobs(jobManager).map((j) => j.status)).toEqual(["queued"]);
     expect(b.synthCalls).toBe(0);
     expect(statuses).not.toContain("analyzing");
