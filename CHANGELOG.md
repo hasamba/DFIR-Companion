@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Cancelled super-timeline downloads** — the server ends the work when the browser leaves during a CSV or JSONL download (closes #4410)
 - **Second-opinion queue test** — waits for the queued job instead of a fixed time, so it no longer fails on a busy machine (closes #4407)
 - **Indicator check test** — waits for the job to end before it reads the status (closes #4414)
+- **AI stub port test** — uses a port no parallel test can hold, and fails at once when a port is taken (closes #4415)
 - **Save hunt keeps your earlier hunts** — a new name now saves a new hunt instead of replacing the selected one, and replacing a saved query asks first
 - **Quoted Windows paths in hunts** — a hunt for "C:\temp\tool.exe" keeps its backslashes and finds the rows; before, it found nothing without a warning (closes #4396)
 - **Detection rules box collapses fully** — collapsed, it hides the rule versions and update buttons too
