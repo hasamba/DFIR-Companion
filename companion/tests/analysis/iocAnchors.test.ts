@@ -71,6 +71,17 @@ describe("rankConnectiveIocs (#200)", () => {
     expect(digest).toMatch(/2 hosts: DB-01, WS-DEV-01/);
   });
 
+  it("names the first hosts and accounts and counts the rest", () => {
+    const names = (p: string) => Array.from({ length: 30 }, (_, i) => `${p}-${String(i).padStart(2, "0")}`);
+    const [anchor] = rankConnectiveIocs(caseState());
+    const digest = buildConnectiveIocDigest([{ ...anchor, hosts: names("host"), accounts: names("user") }]);
+    expect(digest).toContain("30 hosts: host-00, host-01");
+    expect(digest).toContain("host-07, +22 more");
+    expect(digest).toContain("30 accounts: user-00");
+    expect(digest).toContain("user-07, +22 more");
+    expect(digest).not.toContain("host-08");
+  });
+
   it("returns nothing when no indicator is connective or flagged", () => {
     const s = emptyState("c");
     s.iocs.push({ id: "i1", type: "ip", value: "10.0.0.9", firstSeen: "" });
