@@ -96,9 +96,10 @@ async function importMdeHuntingRows(
   const signIn = await signInPatternRows(ctx, caseId, opts.idPrefix, {
     own: parsedRaw.signInObservations,
     stated: [],
+    people: people.evidence(),
   });
-  const cutNote = signInCutClause(signIn.cut, truncated);
-  const derived = [...crossRows, ...signIn.fatigue, ...signIn.skips, ...signIn.takeover];
+  const cutNote = [signInCutClause(signIn.cut, truncated), signIn.dormantNote].filter(Boolean).join("; ");
+  const derived = [...crossRows, ...signIn.fatigue, ...signIn.skips, ...signIn.takeover, ...signIn.dormant];
   const parsed = {
     ...parsedRaw,
     events: applySeverityFloor([...parsedRaw.events, ...derived], opts.minSeverity),

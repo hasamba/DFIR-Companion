@@ -8,6 +8,7 @@ import { countryCentroid } from "./countryCentroids.js";
 import { isExportCsvLocalTime } from "./m365ExportAdapters.js";
 import { field } from "./mdeHuntingFields.js";
 import { graphUserSignIn } from "./mdeHuntingSignIn.js";
+import { mfaMarks } from "./mfaRegistration.js";
 import { personSignIn, type PersonSignIn, type PersonSignInProvider } from "./personSignInRow.js";
 import { getCI, getPath, isObject, str } from "./siemFieldPick.js";
 import { cleanIp, normalizeTime } from "./siemImport.js";
@@ -73,10 +74,11 @@ function ual(rec: Row): PersonSignIn[] {
   );
 }
 
-/** One normalized Microsoft 365 record: an Entra sign-in or a Unified Audit Log logon. */
+/** One normalized Microsoft 365 record: a sign-in, a logon, or a mark an audit record leaves. */
 export function m365PersonSignIns(rec: Row): PersonSignIn[] {
   if (isUalLogon(rec)) return ual(rec);
-  return getCI(rec, "Operation") || getCI(rec, "Operations") ? [] : entra(rec, "entra");
+  if (isEntraSignIn(rec) && !getCI(rec, "Operation") && !getCI(rec, "Operations")) return entra(rec, "entra");
+  return mfaMarks(rec);
 }
 
 /**

@@ -180,6 +180,20 @@ function personSignInPage(dbPath, after, limit) {
   }
 }
 
+// The rows that are not sign-ins (asset "mark"), through the host index.
+function personSignInMarks(dbPath) {
+  if (!existsSync(dbPath)) return [];
+  const db = openDatabase(dbPath);
+  try {
+    return personSignInRows(db, db.prepare(
+      "SELECT e.payload FROM entities e INDEXED BY entities_host_idx " +
+      "WHERE e.kind='personSignIn' AND e.host='mark'" + personSignInHidden(db)
+    ).all());
+  } finally {
+    db.close();
+  }
+}
+
 function personSignInCount(dbPath) {
   if (!existsSync(dbPath)) return 0;
   const db = openDatabase(dbPath);
@@ -197,6 +211,7 @@ function dispatchPersonSignIns(message) {
     case "personSignInsAppend": return personSignInsAppend(message.dbPath, message.entities, message.batch, message.label, message.pending);
     case "personSignInsForget": return personSignInsForget(message.dbPath, message.batch);
     case "personSignInPage": return personSignInPage(message.dbPath, message.after, message.limit);
+    case "personSignInMarks": return personSignInMarks(message.dbPath);
     case "personSignInCount": return personSignInCount(message.dbPath);
     default: throw new Error("unknown SQLite worker operation: " + message.op);
   }

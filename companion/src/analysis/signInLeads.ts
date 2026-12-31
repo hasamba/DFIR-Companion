@@ -207,6 +207,7 @@ export class SignInLeadBuilder {
   /** One page of the record, oldest first. */
   add(page: readonly PersonSignIn[]): void {
     for (const row of page) {
+      if (row.mark) continue; // not a sign-in (mfaRegistration.ts)
       const ms = Date.parse(row.timestamp);
       this.rows++;
       for (const ready of this.copies.expire(ms - COPY_SPAN_MS)) this.judge(ready.row, ready.ms);

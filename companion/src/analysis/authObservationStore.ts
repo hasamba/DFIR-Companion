@@ -12,7 +12,8 @@
 // an upload hides what only it brought.
 //
 // The person sign-in record (#4386, kind personSignIn) lives here too. It alone is shown on the
-// dashboard (the Unusual Sign-ins panel); nothing here reaches the AI or a report.
+// dashboard (the Unusual Sign-ins panel). Nothing here reaches the AI or a report, except the rows
+// that detectors build from it.
 //
 // The observations are internal bookkeeping only — never surfaced to AI, the dashboard, or any report (same status as
 // jobLedgerStore.ts). It is a THIRD, purely internal store; it only ever feeds the existing
@@ -232,7 +233,8 @@ export class AuthObservationStore {
     return caseSqliteWorker.request<number>({
       op: "personSignInsAppend",
       dbPath: this.databasePath(caseId),
-      entities: signIns.map((s) => ({ ...s, id: personSignInId(s) })),
+      // `asset` is the indexed column personSignInMarks() reads.
+      entities: signIns.map((s) => ({ ...s, id: personSignInId(s), ...(s.mark ? { asset: "mark" } : {}) })),
       batch: upload.batch,
       label: upload.label,
       pending: true,
@@ -249,6 +251,14 @@ export class AuthObservationStore {
       dbPath: this.databasePath(caseId),
       after,
       limit,
+    });
+  }
+
+  /** The rows that are not sign-ins: registered MFA methods and created accounts. */
+  async personSignInMarks(caseId: string): Promise<PersonSignIn[]> {
+    return caseSqliteWorker.request<PersonSignIn[]>({
+      op: "personSignInMarks",
+      dbPath: this.databasePath(caseId),
     });
   }
 

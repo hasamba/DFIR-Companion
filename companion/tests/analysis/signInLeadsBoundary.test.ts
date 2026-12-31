@@ -1,5 +1,6 @@
 // #4386 — the person sign-in record and its leads stay out of the AI and the reports: only the files
-// that store it and the panel's route may read it or build leads.
+// that store it, the panel's route and the long-unused-account check may read it. That check builds
+// one Medium row for an account that registers MFA after 30 days without a sign-in (dormantMfa.ts).
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ const ALLOWED = [
   "analysis/authObservationStore.ts",
   "analysis/caseSqliteWorkerPersonSignIns.ts",
   "analysis/caseSqliteWorkerPool.ts",
+  "analysis/ingest/dormantMfaRows.ts",
   "analysis/signInLeads.ts",
   "routes/signInLeads.ts",
 ];

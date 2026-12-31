@@ -20,6 +20,7 @@ import {
   SIGNIN_LOOKBACK_HOURS,
 } from "../signInAfterFailures.js";
 import { fatigueSpan, type FatigueResult } from "./mfaFatigueRows.js";
+import { dormantMfaEventId } from "../dormantMfa.js";
 import { mfaSkipEventId } from "../namedLocationMfaSkip.js";
 import type { FatigueSpan } from "../mfaFatigue.js";
 
@@ -29,7 +30,8 @@ const LOOKBACK_MS = SIGNIN_LOOKBACK_HOURS * 3_600_000;
 /** The stable timeline id of a stored-sign-in pattern row (fatigue, MFA skip or this one), else undefined. */
 export function signInEpisodeId(e: { aggKey?: string }): string | undefined {
   const k = e.aggKey;
-  if (!k?.startsWith(SIGNIN_AFTER_FAILURES_AGG_PREFIX)) return fatigueEventId(e) ?? mfaSkipEventId(e);
+  if (!k?.startsWith(SIGNIN_AFTER_FAILURES_AGG_PREFIX))
+    return fatigueEventId(e) ?? mfaSkipEventId(e) ?? dormantMfaEventId(e);
   const identity = k.slice(SIGNIN_AFTER_FAILURES_AGG_PREFIX.length);
   return /^[0-9a-f]{16}$/.test(identity) ? `signin-after-failures-${identity}` : undefined;
 }

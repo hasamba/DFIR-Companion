@@ -78,7 +78,11 @@ async function judge(
   return verdicts;
 }
 
-async function restateCopies(ctx: ImportContext, caseId: string, ids: readonly string[]): Promise<void> {
+export async function restateCopies(
+  ctx: ImportContext,
+  caseId: string,
+  ids: readonly string[],
+): Promise<void> {
   const superStore = ctx.opts.superTimelineStore;
   if (!superStore) return;
   const rows = (await ctx.opts.stateStore.forensicRowsById(caseId, ids)).map((r) => r.event);

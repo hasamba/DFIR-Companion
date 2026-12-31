@@ -3408,6 +3408,28 @@ records each change to one, with its IP ranges, in both export shapes (#4011).
 Only changes present in the audit export are known. A location defined before the export's window,
 and never changed inside it, gets no label.
 
+**A long-unused account registers MFA.** An attacker who has the password of an account that nobody uses
+can register their own phone. One **Medium** row (T1098.005) is added when an MFA method is registered on
+an account after 30 days or more without a successful sign-in, by the person or by an administrator. An
+ordinary registration stays Info.
+
+- The silence may end up to 7 days before the registration, because whoever registers has just signed in.
+  The row shows the last sign-in, the return and who registered the method.
+- An account with no earlier sign-in at all is reported as weaker evidence. It gives no row when the audit
+  log shows that it was created in the 30 days before.
+- The sign-in logs must cover those 30 days: at least two other people of the same domain must sign in
+  during every 6 days of them. If not, there is no row, and the import note says how many registrations
+  were not checked. Entra keeps sign-in logs for 30 days or less, so one portal export is often too short.
+  A Unified Audit Log export or logs from a SIEM reach back further.
+- The sign-in log and the audit log can be imported in any order. If a later upload shows that the account
+  was in use, the row stays and says that it is no longer supported.
+- A person who returns from long leave gives the same row. Check with them.
+- An export that holds only interactive sign-ins can make an account look unused when only a mail program
+  or another background application uses it.
+- A guest account is checked only when enough other people from the guest's own domain are in the logs.
+- Read from Entra audit logs and the Unified Audit Log. Okta and Google Workspace registrations are not
+  read here.
+
 **When the sign-in history is too large to read whole.** MFA fatigue, MFA skipped through a
 trusted location and sign-in after failures read the case's stored sign-ins oldest first, up to
 100,000. Past that, the newest sign-ins are not checked. Password spray reads the newest first,

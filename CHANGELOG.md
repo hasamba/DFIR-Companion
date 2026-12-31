@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Long-unused account registers MFA** — a Medium row when a Microsoft 365 account adds an MFA method after 30 days or more without a sign-in
 - **More remote-access tools in Prefetch and Amcache** — about 30 more products, such as Splashtop, NetSupport, Action1 and NinjaRMM, are Medium instead of Info
 - **Entra trust changes reach the AI** — domain federation, a user's sync identity, security defaults and cross-tenant access are Medium instead of Info; a known backdoor issuer is High
 - **Device code sign-ins** — a successful one is Medium and labelled, when the export holds the sign-in protocol (Graph beta)

@@ -311,12 +311,20 @@ async function finish(
       ? await signInPatternRows(ctx, caseId, opts.idPrefix, {
           own: [],
           stated: acc.namedLocations,
+          people: deps.people.evidence(),
           span: acc.observations.appended
             ? { earliest: acc.observations.earliest, latest: acc.observations.latest }
             : null,
         })
-      : { fatigue: [], skips: [], takeover: [], cut: [] };
-  const derived = [...summaries, ...spray.events, ...signIn.fatigue, ...signIn.skips, ...signIn.takeover];
+      : { fatigue: [], skips: [], takeover: [], dormant: [], dormantNote: "", cut: [] };
+  const derived = [
+    ...summaries,
+    ...spray.events,
+    ...signIn.fatigue,
+    ...signIn.skips,
+    ...signIn.takeover,
+    ...signIn.dormant,
+  ];
   const events = [...finished.events, ...applySeverityFloor(derived, opts.minSeverity)];
   const disclosure = buildCloudStreamDisclosure({
     kind: provider.kind,
@@ -345,7 +353,8 @@ async function finish(
     signInCut: signIn.cut,
   });
   const coverage = acc.coverage.map((d) => ({ ...d, uploadId: stats.textHash || d.uploadId }));
-  const clauses = [...describeCloudStreamDisclosure(disclosure), ...finished.clauses];
+  const dormantNote = signIn.dormantNote ? [signIn.dormantNote] : [];
+  const clauses = [...describeCloudStreamDisclosure(disclosure), ...finished.clauses, ...dormantNote];
   // Day/month-order rows (M365) and rows with an unreadable time (#3806) are separate counts.
   const undated = undatedRowsNote(provider.undated?.(pre)) + undatedTimeNote(acc.undatedTimes);
   // An upload whose only output is principal names (#2490) still saves them.
