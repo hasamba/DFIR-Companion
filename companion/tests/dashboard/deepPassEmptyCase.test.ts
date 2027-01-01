@@ -86,3 +86,11 @@ describe("deep-pass preview on an empty case (#2468)", () => {
     expect(html).not.toContain(SENTENCE);
   });
 });
+
+// #4422: the column tooltip says what the figure leaves out.
+describe("deep pass estimate column", () => {
+  it("says the final synthesis is not included", async () => {
+    const html = await preview([floor("High", 5)]);
+    expect(html).toMatch(/title="[^"]*final synthesis is not included[^"]*">Est\. input</);
+  });
+});

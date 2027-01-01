@@ -15,20 +15,22 @@ export interface UsageTally {
   reported: boolean;
 }
 
-const scope = new AsyncLocalStorage<UsageTally>();
+// Every enclosing tally, outermost first: a synthesis send measured inside a Watson round counts in both.
+const scope = new AsyncLocalStorage<readonly UsageTally[]>();
 
 export const newUsageTally = (): UsageTally => ({ promptTokens: 0, cacheReadTokens: 0, reported: false });
 
 /** Run `fn` with `tally` collecting the usage of every model call it makes. */
 export function inUsageScope<T>(tally: UsageTally, fn: () => Promise<T>): Promise<T> {
-  return scope.run(tally, fn);
+  return scope.run([...(scope.getStore() ?? []), tally], fn);
 }
 
 /** Book one call's usage into the active tally, if any. */
 export function noteUsage(usage: ProviderUsage | undefined): void {
-  const tally = scope.getStore();
-  if (!tally || !usage || usage.inputTokens === undefined) return;
-  tally.promptTokens += promptTokensOf(usage);
-  tally.cacheReadTokens += cacheReadOf(usage);
-  tally.reported = true;
+  if (!usage || usage.inputTokens === undefined) return;
+  for (const tally of scope.getStore() ?? []) {
+    tally.promptTokens += promptTokensOf(usage);
+    tally.cacheReadTokens += cacheReadOf(usage);
+    tally.reported = true;
+  }
 }

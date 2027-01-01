@@ -7,7 +7,12 @@ import type { AnalysisRunOutput } from "./analysisRunTypes.js";
 import type { ScopeWindow } from "./scope.js";
 import type { InvestigationState, Severity } from "./stateTypes.js";
 import type { SynthFallback, SynthesisCoverage } from "./synthMeta.js";
-import { busyPeriodSplit, duplicateCopiesFolded, periodMediumLeftOut } from "./synthCoverageText.js";
+import {
+  busyPeriodSplit,
+  duplicateCopiesFolded,
+  periodMediumLeftOut,
+  refusedRowsLeftOut,
+} from "./synthCoverageText.js";
 
 export function uniqueProviderModels(
   providers: Array<AIProvider | undefined>,
@@ -52,7 +57,8 @@ interface DeepPassRecord {
 // which reads another model answered (#2076), so the record never credits the primary with them.
 function deepPassWarnings(input: DeepPassRecord): string[] {
   const warnings: string[] = [];
-  if (input.batchesFailed) warnings.push(`${input.batchesFailed} batch(es) produced no usable observations`);
+  if (input.batchesFailed)
+    warnings.push(`${input.batchesFailed} batch(es) were not read in full; the server log says why`);
   if (input.batchesOnFallback && input.fallbackModel) {
     warnings.push(
       `${input.batchesOnFallback} batch(es) answered by the fallback model ${input.fallbackModel} ` +
@@ -224,9 +230,11 @@ export async function recordSynthesisRun(
         ...(input.coverage.omittedCloudOperations > 0
           ? [`${input.coverage.omittedCloudOperations} cloud operation(s) not sent to the AI`]
           : []),
-        ...[busyPeriodSplit(input.coverage), periodMediumLeftOut(input.coverage.periodMediumCut)].filter(
-          Boolean,
-        ),
+        ...[
+          refusedRowsLeftOut(input.coverage.refusedRows),
+          busyPeriodSplit(input.coverage),
+          periodMediumLeftOut(input.coverage.periodMediumCut),
+        ].filter(Boolean),
         ...(input.coverage.foldedCopies > 0 ? [duplicateCopiesFolded(input.coverage.foldedCopies)] : []),
         ...(input.citationWarnings ?? []),
       ],

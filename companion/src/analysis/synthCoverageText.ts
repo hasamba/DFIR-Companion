@@ -63,3 +63,16 @@ export function periodMediumLeftOut(cut: PeriodMediumCut | null | undefined): st
     named.push(`${rest} on ${cut.otherHosts} other host${cut.otherHosts === 1 ? "" : "s"}`);
   return `${cut.total} Medium row${cut.total === 1 ? "" : "s"} from the busiest period not sent to the AI (${named.join(", ")})`;
 }
+
+/** Timeline rows a refused prompt carried that the smaller, accepted one did not (#4417). */
+export function refusedRowsLeftOut(n: number | undefined): string {
+  if (!n || n <= 0) return "";
+  return `${n} timeline row${n === 1 ? "" : "s"} left out because the model refused the larger prompt`;
+}
+
+/** The size of the synthesis prompt: the provider's own count when it sent one, else our estimate. */
+export function promptSizeText(c: { promptTokensEstimate: number; promptTokensReported?: number }): string {
+  const k = (n: number): number => Math.round(n / 1000);
+  if (c.promptTokensReported) return `${k(c.promptTokensReported)}k input tokens (provider's count)`;
+  return c.promptTokensEstimate > 0 ? `~${k(c.promptTokensEstimate)}k prompt tokens` : "";
+}

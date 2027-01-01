@@ -9,6 +9,7 @@ import type { Outcome } from "./roundOutcome.js";
 import type { WatsonCitationSets as CitationSets } from "./replySchema.js";
 import { WATSON_MAX_SUPER_SEARCHES, WATSON_TRANSCRIPT_BUDGET_CHARS } from "./toolMode.js";
 import { watsonKeyLines } from "./requestBuild.js";
+import { refusedAsTooLong } from "./roundShrink.js";
 import { watsonToolsAddendum } from "./toolPrompt.js";
 import { watsonTools } from "./toolSpecs.js";
 import { emptyLoop, hopFallback, runBatch, sendStep, type LoopState, type StepEnv } from "./toolStep.js";
@@ -18,8 +19,10 @@ import type { WatsonChat } from "./types.js";
 // Watson's tool loop (phase 5): native tool calls replace the one-step hop for an analyst question.
 // Each send goes through guardedCall, so the limits, the AI switch and a closed case are checked
 // before every provider attempt (D5), and at most cap + 1 attempts are made, retries and the
-// finalization send included (R1). The tools only read. A throw on the FIRST send propagates to
-// round.ts (D7b); after a send, a failure keeps what was read: the lookups and the roster.
+// finalization send included (R1); a send refused as too long is not counted (#4421). The tools only
+// read. A throw on the FIRST send propagates to
+// round.ts (D7b); after a send, a failure keeps what was read: the lookups and the roster. A "too
+// long" refusal after a send goes to the one-step lookup for every provider (#4421).
 
 export interface ToolLoopInput {
   ctx: WatsonRoundContext;
@@ -108,7 +111,11 @@ function carried(i: ToolLoopInput, s: LoopState): Partial<Outcome> {
 /** A failure: the hop fallback, the first send's throw (D7b), or an error outcome that keeps the reads. */
 function failure(i: ToolLoopInput, s: LoopState, raw: unknown): Outcome {
   const err = toReadableAiError(raw, i.ctx.log, i.caseId, "watson");
-  const fallback = hopFallback(err);
+  // #4421: round.ts cuts the timeline and sends again (a first send), or before its one-step lookup (a
+  // later send). A lookup of the same size would be refused too.
+  const tooLong = refusedAsTooLong(err);
+  if (tooLong && !s.sent) throw err;
+  const fallback = tooLong ? "once" : hopFallback(err);
   if (fallback) {
     const keep = carried(i, s);
     const remember = fallback === "remember" && !s.sent;

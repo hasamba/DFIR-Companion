@@ -19,19 +19,18 @@ import { filterFalsePositiveEvents, type FalsePositiveMarker } from "../falsePos
 import { filterEventsByScope, NO_SCOPE, type ScopeWindow } from "../scope.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import type { ForensicEvent, InvestigationState, Severity } from "../stateTypes.js";
-import { renderStructuredTags } from "../synthEvidence.js";
 import {
   collapseForPrompt,
   groupEnvOptions,
   maxPromptEvents,
   promptCandidates,
-  renderFoldSuffix,
+  type DetectionGroup,
 } from "../synthGroup.js";
-import { inputTokenBudget } from "../promptBudget.js";
+import { inputTokenBudget, shownTokens } from "../promptBudget.js";
 import { getObservePrompt, getSynthesisPrompt } from "./prompts/index.js";
 import { runPreflight } from "./runPreflight.js";
 import { synthesize, type SynthesisContext } from "./synthesis.js";
-import { promptDescription } from "./promptDescription.js";
+import { renderDeepPassLine } from "./eventLine.js";
 import { deepPassObserver, type DeepPassFallbackTally } from "./deepPassObserve.js";
 import { fenceEvidence, withEvidenceRule } from "./evidenceRule.js";
 
@@ -66,14 +65,16 @@ export interface DeepPassResult {
 export type DeepPassContext = SynthesisContext;
 
 // Observation rows match synthesis timeline rows, minus the selection-class prefix.
-function renderBatchRows(rows: readonly ForensicEvent[]): string {
-  return rows
-    .map(
-      (e) =>
-        // No alias index here: the deep pass renders raw evidence excerpts, not the synthesis prompt.
-        `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptDescription(e.description)}${renderStructuredTags(e)}${renderFoldSuffix(e)}`,
-    )
-    .join("\n");
+function renderBatchRows(
+  rows: readonly ForensicEvent[],
+  groups: ReadonlyMap<string, DetectionGroup>,
+): string {
+  return rows.map((e) => renderDeepPassLine(e, groups.get(e.id))).join("\n");
+}
+
+// What every batch costs besides its rows: the system prompt as sent and the evidence fence (#4422).
+function batchOverheadTokens(): number {
+  return shownTokens(withEvidenceRule(getObservePrompt())) + shownTokens(fenceEvidence("timeline", ""));
 }
 
 /** The pre-flight table plus what the last synthesis read (#1457). */
@@ -96,7 +97,8 @@ export async function deepPassPreview(ctx: DeepPassContext, caseId: string): Pro
     meta?.lastSynthesizedAt ?? "",
     state.forensicTimeline.length,
   );
-  return { cap, floors: previewFloors(scopedEvents, { cap }), synthesisRead };
+  const floors = previewFloors(scopedEvents, { cap, batchOverheadTokens: batchOverheadTokens() });
+  return { cap, floors, synthesisRead };
 }
 
 /** The in-scope, non-false-positive events a deep pass may look at. Shared by preview and run. */
@@ -133,6 +135,8 @@ interface DeepPassPlan {
   floored: ForensicEvent[];
   /** Prompt rows after collapsing; a grouped row stands for its whole burst. */
   rows: ForensicEvent[];
+  /** What each grouped row stands for, by the row's id. */
+  groups: ReadonlyMap<string, DetectionGroup>;
   batches: ForensicEvent[][];
   selectionHash: string;
   cap: number;
@@ -153,7 +157,7 @@ async function planDeepPass(
   const { scope, markers, scopedEvents } = await scopeForDeepPass(ctx, caseId, state);
   const cap = maxPromptEvents();
   const floored = applySeverityFloor([...promptCandidates(scopedEvents)], minSeverity);
-  const { events: rows } = collapseForPrompt(floored, groupEnvOptions());
+  const { events: rows, groupById: groups } = collapseForPrompt(floored, groupEnvOptions());
   const batches = planBatches(rows, cap);
   const ceiling = maxBatches ?? (Number(process.env.DFIR_DEEP_PASS_MAX_BATCHES) || DEFAULT_MAX_BATCHES);
   if (batches.length > ceiling) {
@@ -170,6 +174,7 @@ async function planDeepPass(
     markers,
     floored,
     rows,
+    groups,
     batches,
     cap,
     ceiling,
@@ -215,7 +220,7 @@ async function observeAllBatches(
     ...(opts.signal ? { signal: opts.signal } : {}),
     ...(opts.onProgress ? { onProgress: opts.onProgress } : {}),
     ...(opts.onCheckpoint ? { onCheckpoint: opts.onCheckpoint } : {}),
-    renderBatch: (batch) => fenceEvidence("timeline", renderBatchRows(batch)),
+    renderBatch: (batch) => fenceEvidence("timeline", renderBatchRows(batch, plan.groups)),
     observe: observer.observe,
     onFailure: (message) => ctx.log.warn(`deep pass: ${message}`, { caseId }),
   });

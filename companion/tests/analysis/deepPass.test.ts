@@ -11,6 +11,10 @@ import {
   MAX_CONDENSE_ROUNDS,
   judgeDeepPassWorth,
 } from "../../src/analysis/deepPass.js";
+import { renderDeepPassLine } from "../../src/analysis/ai/eventLine.js";
+import { shownTokens } from "../../src/analysis/promptBudget.js";
+import { applySeverityFloor } from "../../src/analysis/severityFloor.js";
+import { collapseForPrompt, groupEnvOptions } from "../../src/analysis/synthGroup.js";
 import { buildSynthesisCoverage } from "../../src/analysis/synthMeta.js";
 import type { ForensicEvent, Severity } from "../../src/analysis/stateTypes.js";
 
@@ -94,6 +98,97 @@ describe("previewFloors", () => {
       "Medium",
       "Low",
     ]);
+  });
+});
+
+// #4422: the estimate is measured on the text the deep pass sends.
+describe("previewFloors token estimate", () => {
+  const word = (i: number) =>
+    String(i)
+      .padStart(4, "0")
+      .split("")
+      .map((d) => "abcdefghij"[Number(d)])
+      .join("");
+  const at = (i: number) => new Date(Date.UTC(2026, 4, 20) + i * 1000).toISOString();
+
+  const short = (i: number): ForensicEvent => ev(`s${i}`, at(i), "High", `logon ${word(i)}`);
+  const commandLine = (i: number): ForensicEvent => {
+    const cmd = `cmd.exe /c copy C:\\Users\\alice\\${word(i)}.docx \\\\ACME-FS01\\${"staging".repeat(25)}.docx`;
+    return {
+      ...ev(`c${i}`, at(i), "High", `Demo copy ${word(i)} Cmdline: ${cmd}`, "ACME-WS01"),
+      commandLine: cmd,
+      processName: "cmd.exe",
+      srcIp: "192.0.2.10",
+      dstIp: "192.0.2.20",
+      port: 445,
+    };
+  };
+  // Seeded, not `i % 3`: a regular mix could line up with the sample's stride.
+  function mixed(n: number): ForensicEvent[] {
+    let seed = 7;
+    return Array.from({ length: n }, (_, i) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % 2 ? short(i) : commandLine(i);
+    });
+  }
+  const high = (events: readonly ForensicEvent[], overhead = 0, cap = 100) =>
+    previewFloors(events, { cap, batchOverheadTokens: overhead }).find((r) => r.floor === "High")!;
+  const renderedTokens = (rows: readonly ForensicEvent[]) =>
+    rows.reduce((sum, e) => sum + shownTokens(renderDeepPassLine(e)), 0);
+
+  it("counts a long command line with its network peer as the row is sent", () => {
+    const row = commandLine(1);
+    expect(renderDeepPassLine(row)).toContain("<net:");
+    expect(high([row]).estimatedInputTokens).toBe(renderedTokens([row]));
+  });
+
+  it("does not pad a short row", () => {
+    expect(high([short(1)]).estimatedInputTokens).toBe(renderedTokens([short(1)]));
+  });
+
+  it("is exact on a floor of fewer than 200 rows", () => {
+    const events = mixed(150);
+    expect(high(events).estimatedInputTokens).toBe(renderedTokens(events));
+  });
+
+  it("is zero on a floor with no rows, overhead included", () => {
+    expect(high([], 1000).estimatedInputTokens).toBe(0);
+  });
+
+  it("stays within 5% of rendering every row of a large mixed floor, the same on every call", () => {
+    const events = mixed(1700);
+    const first = high(events).estimatedInputTokens;
+    const full = renderedTokens(events);
+    expect(Math.abs(first - full) / full).toBeLessThan(0.05);
+    expect(high(events).estimatedInputTokens).toBe(first);
+  });
+
+  it("reads the row again after its text changes under the same id", () => {
+    const before = high([short(1)]).estimatedInputTokens;
+    const changed = { ...short(1), description: "logon ".repeat(30) };
+    expect(high([changed]).estimatedInputTokens).toBeGreaterThan(before);
+  });
+
+  it("adds the per-batch overhead once for each batch", () => {
+    const events = mixed(250);
+    const without = high(events).estimatedInputTokens;
+    expect(high(events, 1000).estimatedInputTokens).toBe(without + 3 * 1000);
+  });
+
+  it("counts a grouped row with its group details on every floor", () => {
+    const repeat = (i: number, sev: Severity) => ev(`g${i}`, at(i), sev, "repeated demo detection");
+    const events = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => repeat(i, i < 4 ? "High" : "Medium"));
+    for (const option of previewFloors(events, { cap: 100 })) {
+      const kept = applySeverityFloor(events, option.floor);
+      const { events: rows, groupById } = collapseForPrompt(kept, groupEnvOptions());
+      if (kept.length) {
+        expect(rows.length).toBeLessThan(kept.length); // the rows do collapse
+        expect(renderDeepPassLine(rows[0], groupById.get(rows[0].id))).toContain("⟨grouped: 4×");
+      }
+      expect(option.estimatedInputTokens).toBe(
+        rows.reduce((sum, e) => sum + shownTokens(renderDeepPassLine(e, groupById.get(e.id))), 0),
+      );
+    }
   });
 });
 

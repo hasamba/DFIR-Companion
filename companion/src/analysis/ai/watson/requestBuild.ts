@@ -10,7 +10,8 @@ import { WATSON_HISTORY_ID, WATSON_HISTORY_NAME } from "./historyStore.js";
 import { promptEntities } from "./pasteEntities.js";
 import { pasteHead, searchPaste } from "./pasteSearch.js";
 import { buildWatsonUserPrompt, watsonCachePrefix, type WatsonPromptInput } from "./promptBuilder.js";
-import { watsonTimelineBudget } from "./watsonBudget.js";
+import { halvedRowBudget } from "../../promptBudget.js";
+import { WATSON_TIMELINE_MIN, watsonTimelineBudget } from "./watsonBudget.js";
 import { watsonTimelineBlock } from "./watsonTimeline.js";
 import { watsonModelReplySchema, type WatsonReply } from "./replySchema.js";
 import {
@@ -143,6 +144,15 @@ async function historyTurnCount(
   return Math.max(0, (await store.count(caseId)) - (analystSaved ? 1 : 0));
 }
 
+/** #4421: a cut budget is rounded down to this, so later cut rounds tend to share a cached prefix. */
+const SHRINK_STEP_CHARS = 4_000;
+
+/** A round's smaller timeline, and what it covers (#4421). */
+export interface WatsonSmallerTimeline {
+  caseTimeline: string;
+  cover: WatsonCoverage | undefined;
+}
+
 /**
  * The prompt inputs every request of a round shares. `chat` is the chat WITHOUT the message being
  * answered: that message is the ANALYST block and is not repeated as recent chat.
@@ -155,7 +165,12 @@ export async function watsonBaseInput(
   analystText: string,
   analystSaved = false,
   toolCap = 0, // #2658: tool mode reserves room for its biggest batch of results (watsonBudget.ts)
-): Promise<{ base: WatsonPromptInput; cover: WatsonCoverage | undefined }> {
+): Promise<{
+  base: WatsonPromptInput;
+  cover: WatsonCoverage | undefined;
+  /** The timeline at about half the prompt's size; undefined when no event could be left out. */
+  shrink(): WatsonSmallerTimeline | undefined;
+}> {
   const head = await buildWatsonCaseHead(ctx, caseId, state);
   const rest: WatsonPromptInput = {
     state,
@@ -173,7 +188,15 @@ export async function watsonBaseInput(
   const systemChars = withEvidenceRule(getWatsonPrompt()).length;
   const budget = watsonTimelineBudget(systemChars, buildWatsonUserPrompt(rest).length, toolCap);
   const timeline = watsonTimelineBlock(state, head.scoped, budget, head.aliasIndex);
-  return { base: { ...rest, caseTimeline: timeline.text }, cover: coverageOf(head, timeline) };
+  const shrink = (): WatsonSmallerTimeline | undefined => {
+    const overhead = systemChars + buildWatsonUserPrompt(rest).length;
+    const half = halvedRowBudget(overhead, timeline.text.length);
+    const cut = Math.max(WATSON_TIMELINE_MIN, half - (half % SHRINK_STEP_CHARS));
+    const smaller = watsonTimelineBlock(state, head.scoped, cut, head.aliasIndex);
+    if (smaller.used >= timeline.used) return undefined;
+    return { caseTimeline: smaller.text, cover: coverageOf(head, smaller) };
+  };
+  return { base: { ...rest, caseTimeline: timeline.text }, cover: coverageOf(head, timeline), shrink };
 }
 
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;

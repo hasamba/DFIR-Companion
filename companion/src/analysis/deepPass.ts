@@ -18,10 +18,17 @@ import type { SynthesisCoverage } from "./synthMeta.js";
 import { z } from "zod";
 import { SEVERITY_RANK } from "./stateTypes.js";
 import { applySeverityFloor } from "./severityFloor.js";
-import { collapseForPrompt, groupEnvOptions, promptCandidates } from "./synthGroup.js";
-import { estimateTokens } from "./promptBudget.js";
+import {
+  collapseForPrompt,
+  groupEnvOptions,
+  promptCandidates,
+  renderRowSuffix,
+  type DetectionGroup,
+} from "./synthGroup.js";
+import { estimateTokens, SHOWN_CHARS_PER_TOKEN, shownTokens } from "./promptBudget.js";
 import { byEventTime } from "./forensicSort.js";
 import { fenceEvidence } from "./ai/evidenceRule.js";
+import { renderDeepPassBody } from "./ai/eventLine.js";
 
 // Refuse rather than silently start a very expensive job. The analyst is told which floor would fit.
 export const DEFAULT_MAX_BATCHES = 30;
@@ -36,18 +43,51 @@ export interface FloorOption {
   events: number; // graded events at or above this floor
   rows: number; // prompt rows after detection-burst grouping
   batches: number; // how many AI calls the batching stage would make
-  estimatedInputTokens: number; // rendered timeline cost across all batches
+  // Input of the batch reads: rows (sampled on a big floor) plus the per-batch overhead. The final
+  // synthesis and any condense calls are not in it.
+  estimatedInputTokens: number;
 }
 
 export interface PreviewOptions {
   cap?: number; // rows per batch; defaults to the synthesis event cap
   env?: NodeJS.ProcessEnv;
+  batchOverheadTokens?: number; // system prompt and fence, sent once with every batch
 }
 
-// One prompt line's worth of text, for estimation only — mirrors the shape pipeline.renderEvent
-// produces (id + timestamp + severity + description + tags) without importing it.
-function estimateRow(e: ForensicEvent): number {
-  return estimateTokens(`[${e.id}] ${e.timestamp} [${e.severity}] ${e.description.slice(0, 240)}`) + 30;
+// Rows of a floor that are rendered to measure it. Rendering all of them takes 8-39 s on a large
+// case (#4422); this keeps the preview at a bounded cost.
+const ESTIMATE_SAMPLE_ROWS = 200;
+
+// A fast figure that only weights the rows against each other; the sample sets the scale.
+function cheapRowTokens(e: ForensicEvent): number {
+  return shownTokens(`[${e.id}] ${e.timestamp} [${e.severity}] ${e.description.slice(0, 240)}`) + 30;
+}
+
+/**
+ * Tokens of a floor's rows as the deep pass sends them. Exact up to ESTIMATE_SAMPLE_ROWS rows; above
+ * that, evenly spaced rows (the same ones on every call) correct the cheap sum of all rows.
+ * `bodyLengths` reuses rows across floors and must not outlive one preview: a row's text can change.
+ */
+function estimateRowTokens(
+  rows: readonly ForensicEvent[],
+  groups: ReadonlyMap<string, DetectionGroup>,
+  bodyLengths: Map<string, number>,
+): number {
+  const sentTokens = (e: ForensicEvent): number => {
+    const body = bodyLengths.get(e.id) ?? renderDeepPassBody(e).length;
+    bodyLengths.set(e.id, body);
+    return Math.ceil((body + renderRowSuffix(e, groups.get(e.id)).length) / SHOWN_CHARS_PER_TOKEN);
+  };
+  const total = (list: readonly ForensicEvent[], measure: (e: ForensicEvent) => number): number =>
+    list.reduce((sum, e) => sum + measure(e), 0);
+  if (rows.length <= ESTIMATE_SAMPLE_ROWS) return total(rows, sentTokens);
+  const sample = Array.from(
+    { length: ESTIMATE_SAMPLE_ROWS },
+    (_, i) => rows[Math.floor((i * rows.length) / ESTIMATE_SAMPLE_ROWS)],
+  );
+  return Math.round(
+    (total(rows, cheapRowTokens) * total(sample, sentTokens)) / total(sample, cheapRowTokens),
+  );
 }
 
 /**
@@ -60,15 +100,18 @@ export function previewFloors(events: readonly ForensicEvent[], opts: PreviewOpt
   const env = opts.env ?? process.env;
   const cap = Math.max(1, Math.floor(opts.cap ?? 0)) || 1;
   const graded = promptCandidates(events, env); // drops Info unless explicitly re-enabled
+  const bodyLengths = new Map<string, number>();
   return FLOOR_CHOICES.map((floor) => {
     const kept = applySeverityFloor([...graded], floor);
-    const { events: rows } = collapseForPrompt(kept, groupEnvOptions(env));
+    const { events: rows, groupById } = collapseForPrompt(kept, groupEnvOptions(env));
+    const batches = Math.ceil(rows.length / cap);
     return {
       floor,
       events: kept.length,
       rows: rows.length,
-      batches: Math.ceil(rows.length / cap),
-      estimatedInputTokens: rows.reduce((sum, e) => sum + estimateRow(e), 0),
+      batches,
+      estimatedInputTokens:
+        estimateRowTokens(rows, groupById, bodyLengths) + batches * (opts.batchOverheadTokens ?? 0),
     };
   });
 }

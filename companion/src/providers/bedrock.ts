@@ -190,7 +190,7 @@ export class BedrockProvider implements AIProvider {
     if (stop && SAFETY_STOPS.has(stop)) throw safetyStopError(this.label, `Stop reason: ${stop}.`);
     if (stop === "model_context_window_exceeded")
       throw new ProviderError(
-        `${this.label} stopped: the prompt and answer exceed the model's context window. Reduce the input or set DFIR_AI_CONTEXT_TOKENS to the model's real window.`,
+        `${this.label} stopped: the prompt and answer exceed the model's context window. Reduce the input or lower DFIR_AI_CONTEXT_TOKENS (an approximate size limit).`,
         "context",
       );
     if (stop && MALFORMED_STOPS.has(stop))

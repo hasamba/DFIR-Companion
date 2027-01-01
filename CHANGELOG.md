@@ -52,6 +52,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Every Kubernetes account keeps its own line in the AI's input** — one user's secret listing no longer hides another's; import the audit log into a new case to get it (closes #4418)
+- **A prompt that the model refuses as too long** — synthesis cuts it and sends it again, a deep pass splits the batch, and the coverage line shows the real token count and the rows left out (closes #4417)
+- **Watson answers after a "too long" refusal** — it cuts the timeline once and sends again, instead of an error on each question (closes #4421)
+- **Deep pass names all hosts of a grouped row** — and the commands that differ, as synthesis does (closes #4423)
+- **Deep pass token estimate** — measures the text that is sent, system prompt included (closes #4422)
+- **Flaky indicator check test** — waits for the saved result (closes #4420)
 - **Cancelled super-timeline downloads** — the server ends the work when the browser leaves during a CSV or JSONL download (closes #4410)
 - **Second-opinion queue test** — waits for the queued job instead of a fixed time, so it no longer fails on a busy machine (closes #4407)
 - **Indicator check test** — waits for the job to end before it reads the status (closes #4414)

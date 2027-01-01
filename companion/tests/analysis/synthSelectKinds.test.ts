@@ -7,6 +7,9 @@ import { hourSpread } from "../../src/analysis/synthHourSpread.js";
 import { kindReader, seatKinds, KIND_SEAT_SHARE, type KindSeats } from "../../src/analysis/synthSeatKinds.js";
 import type { SelectionClass } from "../../src/analysis/ai/synthSelectClass.js";
 import { LEGACY_UPGRADE_IMPORTER } from "../../src/analysis/canonicalEvent.js";
+import { parseK8sAudit } from "../../src/analysis/k8sAuditImport.js";
+import { stampLabelAddresses } from "../../src/analysis/labelAddressStamp.js";
+import { isCloudOnlyCase } from "../../src/analysis/cloudOnlyCase.js";
 import { emptyState, type ForensicEvent, type Severity } from "../../src/analysis/stateTypes.js";
 
 // #4294: a single Medium or High row that proves an attack step got no prompt line when thousands of
@@ -476,5 +479,47 @@ describe("a row that shows a different deed, actor or flagged file gets a line",
     const t = timeline([...flood(), ...actors]);
     expect(t.promptEvents).toHaveLength(600);
     expect(t.selection.counts.kind).toBeLessThanOrEqual(600 * KIND_SEAT_SHARE);
+  });
+});
+
+describe("a Kubernetes account has its own line (#4418)", () => {
+  const listing = (id: string, user: string, ms: number, namespace?: string) => ({
+    kind: "Event",
+    apiVersion: "audit.k8s.io/v1",
+    auditID: id,
+    stage: "ResponseComplete",
+    verb: "list",
+    user: { username: user },
+    sourceIPs: ["192.0.2.10"],
+    objectRef: { resource: "secrets", ...(namespace ? { namespace } : {}) },
+    responseStatus: { code: 200 },
+    requestReceivedTimestamp: new Date(BASE + ms).toISOString(),
+  });
+  // One namespace each, so no two rows are the same request; bob lists all namespaces once.
+  const records = [
+    ...Array.from({ length: 120 }, (_, i) =>
+      listing(`alice-${i}`, "alice", i * 5 * MINUTE, `demo-${word(i)}`),
+    ),
+    listing("bob", "bob", 70 * 5 * MINUTE + MINUTE),
+  ];
+  const imported = (): ForensicEvent[] =>
+    parseK8sAudit(records.map((r) => JSON.stringify(r)).join("\n")).events.map((e, i) => ({
+      ...stampLabelAddresses(e),
+      id: `k-${i}`,
+      relatedFindingIds: [],
+      sourceScreenshots: [],
+    }));
+
+  it.each([10, 20, 50])("sends both accounts' listings at %i rows", (cap) => {
+    vi.stubEnv("DFIR_SYNTH_GROUP", "0");
+    vi.stubEnv("DFIR_AI_SYNTH_MAX_EVENTS", String(cap));
+    const sent = timeline(imported()).promptEvents;
+    expect(sent).toHaveLength(cap);
+    const who = new Set(sent.map((e) => e.canonical?.actor?.name));
+    expect([...who].sort()).toEqual(["alice", "bob"]);
+  });
+
+  it("does not make a Kubernetes-only case cloud-only", () => {
+    expect(isCloudOnlyCase({ events: imported() })).toBe(false);
   });
 });

@@ -35,6 +35,7 @@ import type { ImportDebugRecorder } from "./importDebug.js";
 import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createProviderIdentifier, k8sRecordId } from "./providerRecordIdentity.js";
+import { completeK8sRow, k8sRowDraft } from "./k8sRowCanonical.js";
 
 type Row = Record<string, unknown>;
 
@@ -81,10 +82,10 @@ const CLAUSE_MIN = 60;
 const TARGET_MIN = 100;
 
 // `kubectl --as` / `--as-group`: the account and groups the call ran as. Both are words the caller chose.
-function impersonationOf(rec: Row): { words: string; key: string } {
+function impersonationOf(rec: Row): { words: string; key: string; name: string } {
   const who = getCI(rec, "impersonatedUser");
   const name = isObject(who) ? str(getCI(who, "username")) : "";
-  if (!isObject(who) || !name) return { words: "", key: "" };
+  if (!isObject(who) || !name) return { words: "", key: "", name: "" };
   const listed = getCI(who, "groups");
   const groups = (Array.isArray(listed) ? listed : []).map(str).filter(Boolean).sort();
   const clean = (v: string, max: number): string => boundedTextTo(stripNoteBrackets(oneLine(v)), max);
@@ -95,6 +96,7 @@ function impersonationOf(rec: Row): { words: string; key: string } {
   return {
     words: ` impersonating ${clean(name, ACTOR_MAX)}${inGroups}`,
     key: `|as:${JSON.stringify([name, groups])}`,
+    name,
   };
 }
 
@@ -122,7 +124,12 @@ function refusedRequests(records: readonly Row[]): ReadonlySet<string> {
   );
 }
 
-function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorder): MappedEvent | null {
+function mapRecord(
+  rec: Row,
+  index: number,
+  sink: Map<string, SiemIoc>,
+  debug?: ImportDebugRecorder,
+): MappedEvent | null {
   const verb = str(getCI(rec, "verb"));
   const objectRef = getCI(rec, "objectRef");
   if (!verb || !isObject(objectRef)) return null;
@@ -174,8 +181,9 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
   const received = str(getCI(rec, "requestReceivedTimestamp"));
   const stage = received ? "" : str(getCI(rec, "stageTimestamp"));
   if (received || stage) debug?.field("timestamp", received ? "requestReceivedTimestamp" : "stageTimestamp");
+  const timestamp = isoTime(received || stage);
   return {
-    timestamp: isoTime(received || stage),
+    timestamp,
     description,
     severity,
     mitre,
@@ -186,6 +194,19 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
         acting.key,
     ),
     sources: ["Kubernetes Audit"],
+    canonical: k8sRowDraft({
+      verb,
+      resource: resLabel,
+      namespace,
+      name: objName,
+      username,
+      impersonated: acting.name,
+      code,
+      observed: received || stage,
+      normalized: timestamp,
+      auditId: auditIdOf(rec),
+      index,
+    }),
     ...(callers.length
       ? { labelAddresses: callers.map((address) => ({ address, role: "source" as const })) }
       : {}),
@@ -195,6 +216,7 @@ function mapRecord(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugReco
 // No verb or no objectRef: the record is never mapped (#1736).
 function mapOrSkip(
   rec: Row,
+  index: number,
   sink: Map<string, SiemIoc>,
   refused: ReadonlySet<string>,
   debug?: ImportDebugRecorder,
@@ -203,7 +225,7 @@ function mapOrSkip(
     debug?.skipped("earlier_stage_of_refused_request");
     return null;
   }
-  const m = mapRecord(rec, sink, debug);
+  const m = mapRecord(rec, index, sink, debug);
   if (!m) debug?.skipped("missing_required_field");
   return m;
 }
@@ -260,12 +282,13 @@ function finishK8s(
   }
   // With no aggregation every record is its own row and keeps its own caller.
   const rows = opts.aggregate === false ? mapped : splitByCaller(mapped);
-  const { events, groups } = aggregateEvents(rows, {
+  const { events: kept, groups } = aggregateEvents(rows, {
     aggregate: opts.aggregate,
     minSeverity: opts.minSeverity,
     maxEvents: opts.maxEvents ?? maxEventsDefault(),
     ...(provenance ? { provenance } : {}),
   });
+  const events = kept.map(completeK8sRow);
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
   return {
     events,
@@ -294,7 +317,7 @@ export function parseK8sAudit(text: string, opts: K8sAuditImportOptions = {}): K
   if (records.length === 0) return EMPTY;
   const iocSink = new Map<string, SiemIoc>();
   const refused = refusedRequests(records);
-  const mapped = records.flatMap((rec) => mapOrSkip(rec, iocSink, refused, opts.debug) ?? []);
+  const mapped = records.flatMap((rec, i) => mapOrSkip(rec, i, iocSink, refused, opts.debug) ?? []);
   return finishK8s(records.length, mapped, iocSink, opts);
 }
 
@@ -315,11 +338,12 @@ export async function parseK8sAuditGated(
   const identify = createProviderIdentifier("k8s-audit");
   const time = (rec: Row): string =>
     str(getCI(rec, "requestReceivedTimestamp")) || str(getCI(rec, "stageTimestamp"));
+  const indexOf = new Map(records.map((rec, i) => [rec, i]));
   const { rows, duplicates } = await gateMappedRecords(
     opts.recordLedger,
     records,
     (rec) => identify(rec, k8sRecordId(rec), time(rec)),
-    (rec) => mapOrSkip(rec, iocSink, refused, opts.debug),
+    (rec) => mapOrSkip(rec, indexOf.get(rec)!, iocSink, refused, opts.debug),
   );
   return finishK8s(records.length, rows, iocSink, opts, duplicates, opts.recordLedger.provenance);
 }

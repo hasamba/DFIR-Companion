@@ -18,7 +18,8 @@ import {
   type WatsonRoundContext,
   type WatsonSpend,
 } from "./roundContext.js";
-import { guardedCall, spentNow } from "./guardedCall.js";
+import { assertCanContinue, guardedCall, spentNow } from "./guardedCall.js";
+import { refusedAsTooLong, sendWatsonShrinking } from "./roundShrink.js";
 import { excerptRoster } from "./rowTextHosts.js";
 import { mergeMaskRoster, type WatsonMaskRoster } from "./superRoster.js";
 import { runToolLoop, ToolModeFallback, type ToolLoopInput } from "./toolLoop.js";
@@ -301,6 +302,23 @@ async function converse(
   let ceiling: number | undefined;
   // F1: rows the tool loop showed before it fell back. The hop's reply may cite them, so they promote.
   let loopShown: ReadonlySet<string> = new Set();
+  // #4421: one cut of the timeline per round, after the model refused the prompt as too long.
+  let cut: Awaited<ReturnType<typeof watsonBaseInput>>["shrink"] | undefined;
+  let shrunk = false;
+  const shrink = async (): Promise<boolean> => {
+    if (ceiling !== undefined) ceiling++; // the refused call does not use up a lookup
+    if (shrunk) return false;
+    await assertCanContinue(ctx, caseId); // a stopped round sends nothing again
+    const smaller = cut?.();
+    if (!smaller) return false;
+    shrunk = true;
+    const shows = `${smaller.cover?.usedEvents} events, not ${cover?.usedEvents ?? "all"}`;
+    ctx.log?.warn(`Watson cut the timeline to ${shows}`, { caseId });
+    base = { ...base, caseTimeline: smaller.caseTimeline };
+    cover = smaller.cover;
+    return true;
+  };
+  const warn = (line: string) => ctx.log?.warn(line, { caseId });
   // The paste head's names: masked on every send of the round, and saved on every return.
   let headNames: WatsonMaskRoster | undefined;
   try {
@@ -311,7 +329,11 @@ async function converse(
     // The analyst's message is the ANALYST block; it is not repeated as recent chat.
     const others = { ...chat, turns: chat.turns.filter((t) => t.id !== analystTurn.id) };
     const cap0 = watsonToolCap(ctx, attach.reaction);
-    ({ base, cover } = await watsonBaseInput(ctx, caseId, state, others, analystTurn.text, true, cap0));
+    ({
+      base,
+      cover,
+      shrink: cut,
+    } = await watsonBaseInput(ctx, caseId, state, others, analystTurn.text, true, cap0));
     // Option B: ids an EARLIER super-timeline search showed pass the sanitizer too, so the
     // promotion step (roundPromote.ts) sees them and drops whole any item resting on one.
     const known = {
@@ -349,9 +371,9 @@ async function converse(
     if (cap > 0) {
       // R1, controller ruling on review I1: cap + 1 provider calls per question, the hop's included.
       ceiling = counter.calls + cap + 1;
-      const rest = { shownEvents, questions, ...readOf(newPaste, headFailed, cover) };
       const spent = () => spentNow(ctx, caseId, chat, before);
-      const loop = {
+      // Read at each send: a cut changes the base, its coverage and the ceiling.
+      const loop = (): ToolLoopInput => ({
         ctx,
         caseId,
         chat,
@@ -359,26 +381,37 @@ async function converse(
         base,
         head: excerpt,
         cap,
+        reaction: attach.reaction,
         ceiling,
         known,
         counter,
         spent,
-        rest,
+        rest: { shownEvents, questions, ...readOf(newPaste, headFailed, cover) },
         ask,
-      };
-      fallback = await toolRound({ ...loop, reaction: attach.reaction });
+      });
+      fallback = await sendWatsonShrinking(() => toolRound(loop()), shrink, warn);
       if (!(fallback instanceof ToolModeFallback)) return withNames(fallback, headNames);
       if (fallback.carried.superRoster) {
         base = { ...base, rawRoster: mergeMaskRoster(base.rawRoster, fallback.carried.superRoster) };
       }
       loopShown = new Set((fallback.carried.superShown ?? []).map((e) => e.id));
+      // A later send was too long: the one-step lookup starts from a smaller timeline.
+      if (refusedAsTooLong(fallback.reason)) await shrink();
     }
-    first = await ask(excerpt ? { ...base, pasteExcerpt: excerpt } : base);
+    first = await sendWatsonShrinking(
+      () => ask(excerpt ? { ...base, pasteExcerpt: excerpt } : base),
+      shrink,
+      warn,
+    );
   } catch (error) {
     // An auto-attached head is not tried again; the paste stays stored and searchable.
     // A Presidio hold is not a failure to read: the paste stays unread for the approved retry.
     // An analyst's stop is not a failure to read either: the paste stays unread and auto-attached.
-    const held = error instanceof PresidioApprovalRequired || error instanceof WatsonCancelled;
+    // A prompt refused as too long (#4421) is not a failure to read it either.
+    const held =
+      error instanceof PresidioApprovalRequired ||
+      error instanceof WatsonCancelled ||
+      refusedAsTooLong(error);
     const giveUp = newPaste && (headFailed || (attach.auto && !held)) ? newPaste : undefined;
     const failed: Outcome = {
       reply: null,

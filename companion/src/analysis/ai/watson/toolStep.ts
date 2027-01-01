@@ -80,7 +80,7 @@ export interface StepEnv {
   tools: ToolSpec[];
   /** Key lines of the texts behind userPrompt (#4284). */
   promptKeyLines: readonly string[];
-  /** No attempt starts once counter.calls reaches this (cap + 1 sends in all, R1). */
+  /** No attempt starts once counter.calls reaches this (cap + 1 sends in all, R1; #4421 adds one for each refused as too long). */
   ceiling: number;
 }
 
@@ -109,7 +109,11 @@ export class WatsonNoAnswer extends Error {
 export function hopFallback(err: unknown): "remember" | "once" | null {
   if (err instanceof ToolsUnsupportedError) return "remember";
   if (err instanceof ThinkingBindingError || err instanceof TurnBindingError) return "once";
-  if (!(err instanceof ProviderError) || err.kind !== "other" || err.notAboutTools) return null;
+  if (!(err instanceof ProviderError) || err.notAboutTools) return null;
+  // #4417: Anthropic's over-long tool turn is not marked above. Never retried; the loop itself decides
+  // where it goes (toolLoop.ts failure, #4421).
+  if (err.kind === "context") return /HTTP 400/.test(err.message) ? "once" : null;
+  if (err.kind !== "other") return null;
   return /HTTP 4\d\d/.test(err.message) && !/HTTP 408|context too large/i.test(err.message) ? "once" : null;
 }
 

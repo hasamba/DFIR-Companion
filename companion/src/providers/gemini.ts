@@ -130,7 +130,7 @@ export class GeminiProvider implements AIProvider {
       if (tools && isToolsRejection(res.status, text)) throw new ToolsUnsupportedError(message);
       const toolError = tools ? geminiToolError(res.status, text, message) : undefined;
       if (toolError) throw toolError;
-      const err = new ProviderError(message, httpErrorKind(res.status));
+      const err = new ProviderError(message, httpErrorKind(res.status, text));
       if (tools && geminiKeepsKind(res.status, text)) err.notAboutTools = true;
       throw err;
     }

@@ -6,8 +6,20 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import type { DeepPassCheckpoint } from "../../src/analysis/deepPass.js";
+import { promptDescription } from "../../src/analysis/ai/promptDescription.js";
+import { renderDeepPassLine } from "../../src/analysis/ai/eventLine.js";
+import { fenceEvidence } from "../../src/analysis/ai/evidenceRule.js";
+import { shownTokens } from "../../src/analysis/promptBudget.js";
+import { renderStructuredTags } from "../../src/analysis/synthEvidence.js";
+import { renderFoldSuffix } from "../../src/analysis/synthGroup.js";
+import { byEventTime } from "../../src/analysis/forensicSort.js";
 import { emptyState, type ForensicEvent, type InvestigationState } from "../../src/analysis/stateTypes.js";
-import type { AIProvider, AnalyzeRequest, AnalyzeResult } from "../../src/providers/provider.js";
+import {
+  ProviderError,
+  type AIProvider,
+  type AnalyzeRequest,
+  type AnalyzeResult,
+} from "../../src/providers/provider.js";
 import { PresidioApprovalRequired, type PresidioClient } from "../../src/analysis/presidio.js";
 import { AnonControlStore } from "../../src/analysis/anonControl.js";
 
@@ -121,6 +133,101 @@ describe("deepPass", () => {
     const provider = new ScriptedProvider(OBSERVATIONS, SYNTH_DELTA);
     await makePipeline(provider).deepPass("c1", { minSeverity: "High" });
     expect(provider.observeRequests[0].userPrompt).toContain("⟨30 times, last at 2026-05-20T05:48:00Z⟩");
+  });
+
+  // #4423: synthesis and Watson name what a grouped row stands for; the deep pass said "6 times" on one host.
+  it("names the hosts of a grouped row, and each member's own command", async () => {
+    const hosts = ["ACME-WS01", "ACME-WS02", "ACME-WS03", "ACME-WS04", "ACME-WS05", "ACME-WS06"];
+    const row = (i: number, over: Partial<ForensicEvent>): ForensicEvent => ({
+      ...seedEvents(1)[0],
+      id: `g${i}`,
+      timestamp: `2026-05-20T10:00:${String(i).padStart(2, "0")}Z`,
+      ...over,
+    });
+    await seed(hosts.map((asset, i) => row(i, { asset, description: "Suspicious service installed" })));
+    const provider = new ScriptedProvider(OBSERVATIONS, SYNTH_DELTA);
+    await makePipeline(provider).deepPass("c1", { minSeverity: "High" });
+    const prompt = provider.observeRequests[0].userPrompt;
+    expect(prompt).toContain(
+      "⟨grouped: 6× identical detection on 6 hosts (ACME-WS01, ACME-WS02, ACME-WS03, ACME-WS04, +2 more)",
+    );
+
+    const commands = ["/c whoami /all", "/c net view", "/c ipconfig /all", "/c systeminfo"];
+    await seed(
+      commands.map((args, i) =>
+        row(i, {
+          asset: "ACME-WS01",
+          description: "Discovery command",
+          processName: "cmd.exe",
+          commandLine: `cmd.exe ${args}`,
+        }),
+      ),
+    );
+    const second = new ScriptedProvider(OBSERVATIONS, SYNTH_DELTA);
+    await makePipeline(second).deepPass("c1", { minSeverity: "High" });
+    for (const command of commands) expect(second.observeRequests[0].userPrompt).toContain(command);
+  });
+
+  // #4422: the batch text is pinned byte for byte, written out here and not through the renderer.
+  it("sends each row as id, time, severity, description, tags and fold count (#4422)", async () => {
+    const rows = seedEvents(5);
+    await seed([
+      { ...rows[0], description: "first  line\nsecond line" },
+      { ...rows[1], timestamp: "" },
+      { ...rows[2], description: `${"staging folder note ".repeat(30)}[lab-setup: demo reason]` },
+      { ...rows[3], count: 30, endTimestamp: "2026-05-20T05:48:00Z" },
+      {
+        ...rows[4],
+        description: `Demo copy ${"staging".repeat(60)}`,
+        commandLine: `cmd.exe /c copy ${"staging".repeat(60)}.docx \\\\ACME-FS01\\share`,
+        processName: "cmd.exe",
+        asset: "ACME-WS01",
+        dstIp: "192.0.2.20",
+        port: 445,
+      },
+    ]);
+    const stored = (await stateStore.load("c1")).forensicTimeline;
+    const expected = [...stored]
+      .sort(byEventTime)
+      .map(
+        (e) =>
+          `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptDescription(e.description)}${renderStructuredTags(e)}${renderFoldSuffix(e)}`,
+      )
+      .join("\n");
+    const provider = new ScriptedProvider(OBSERVATIONS, SYNTH_DELTA);
+    await makePipeline(provider).deepPass("c1", { minSeverity: "High" });
+
+    // The preview measures with this function.
+    expect(
+      [...stored]
+        .sort(byEventTime)
+        .map((e) => renderDeepPassLine(e))
+        .join("\n"),
+    ).toBe(expected);
+    expect(provider.observeRequests[0].userPrompt).toBe(fenceEvidence("timeline", expected));
+    expect(expected).toContain("first  line\nsecond line");
+    expect(expected).toContain("(undated)");
+    expect(expected).toContain("[lab-setup: demo reason]");
+    expect(expected).toContain("⟨30 times");
+    expect(expected).toContain("<net:");
+  });
+
+  // #4422: the preview's figure against what the run really sends, system prompt included.
+  it("previews about the input tokens the batches send (#4422)", async () => {
+    await seed(seedEvents(150));
+    const provider = new ScriptedProvider(OBSERVATIONS, SYNTH_DELTA);
+    const pipeline = makePipeline(provider);
+    const preview = await pipeline.deepPassPreview("c1");
+    await pipeline.deepPass("c1", { minSeverity: "High" });
+
+    const sent = provider.observeRequests.reduce(
+      (sum, r) => sum + shownTokens(r.systemPrompt) + shownTokens(r.userPrompt),
+      0,
+    );
+    const estimate = preview.floors.find((f) => f.floor === "High")!.estimatedInputTokens;
+    expect(provider.observeRequests).toHaveLength(2);
+    // Per-row rounding and the joining newlines are the only difference.
+    expect(Math.abs(estimate - sent) / sent).toBeLessThan(0.01);
   });
 
   it("refuses before spending anything when the batch count exceeds the ceiling", async () => {
@@ -387,5 +494,31 @@ describe("deepPass + Presidio approval gate", () => {
     } finally {
       delete process.env.DFIR_AI_CONTEXT_TOKENS;
     }
+  });
+});
+
+describe("deep pass: a provider's too-long refusal reaches the batch split (#4417)", () => {
+  it("reads a refused batch as two halves through the real observer", async () => {
+    await seed(seedEvents(40));
+    const observed: number[] = [];
+    const provider: AIProvider = {
+      name: "scripted",
+      model: "mock-model",
+      analyze: async (req) => {
+        if (!/ONE SLICE/i.test(req.systemPrompt)) return { rawText: SYNTH_DELTA };
+        observed.push([...req.userPrompt.matchAll(/^\[e\d+\]/gm)].length);
+        if (observed.length === 1) throw new ProviderError("prompt is too long", "context");
+        return { rawText: OBSERVATIONS };
+      },
+    };
+    const pipeline = new AnalysisPipeline({
+      provider,
+      stateStore,
+      imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
+      backoffMs: 0,
+    });
+    const result = await pipeline.deepPass("c1", { minSeverity: "Low" });
+    expect(observed).toEqual([40, 20, 20]);
+    expect(result.batchesFailed).toBe(0);
   });
 });

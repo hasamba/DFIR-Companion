@@ -24,7 +24,7 @@ import type { HourSpread } from "./synthHourSpread.js";
  * change. With no unit missing nothing moves.
  *
  * Two finer walks use the seats left: first what was done, whether it worked and what a detection rule
- * raised the row for, then which cloud account did it. Without them a refused key vault listing stood
+ * raised the row for, then which cloud or Kubernetes account did it. Without them a refused key vault listing stood
  * for a successful secret read, and an administrator's key listing for an attacker's. Rows of the
  * busiest suspicious period go first there. A walk protects its own units and the coarser ones only, so
  * one deed repeated by many accounts still gives its seats to a deed nothing shows.
@@ -43,7 +43,7 @@ export interface KindReader {
   unitsOf: (e: ForensicEvent) => readonly string[];
   /** Finer units: the action and outcome, and what a rule raised the row for. */
   deedsOf: (e: ForensicEvent) => readonly string[];
-  /** Finest: the deed by one cloud account. */
+  /** Finest: the deed by one cloud or Kubernetes account. */
   actorsOf: (e: ForensicEvent) => readonly string[];
   /** The row's cloud operation, outcome and sign-in pair keys. */
   evidenceOf: (e: ForensicEvent) => readonly string[];
@@ -89,7 +89,9 @@ function readRow(e: ForensicEvent): RowUnits {
   const techniques = [...new Set((e.mitreTechniques ?? []).map(lower))].sort();
   const kind = `${e.severity}|${type}|${action}|${outcome}|${techniques.join(",")}`;
   const deed = `${type}|${action}|${outcome}`;
-  const actor = event?.category === "cloud" ? lower(c?.actor?.name) : "";
+  // Kubernetes audit rows are `other` (k8sRowCanonical.ts), and the account is what tells them apart (#4418).
+  const byAccount = event?.category === "cloud" || c?.producer?.importer === "k8s-audit";
+  const actor = byAccount ? lower(c?.actor?.name) : "";
   const deeds = [
     ...(action || outcome ? [`deed|${deed}`] : []),
     ...(e.taggerRaisedFrom && techniques.length

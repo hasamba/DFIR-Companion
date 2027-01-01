@@ -95,6 +95,6 @@ describe("Gemini auth, quota, context and region errors keep their kinds", () =>
     expect(err).toBeInstanceOf(ProviderError);
     expect(err).not.toBeInstanceOf(ToolsUnsupportedError);
     expect(err).not.toBeInstanceOf(TurnBindingError);
-    expect((err as ProviderError).kind).toBe(httpErrorKind(status));
+    expect((err as ProviderError).kind).toBe(httpErrorKind(status, JSON.stringify(body))); // an over-long body is "context" (#4417)
   });
 });

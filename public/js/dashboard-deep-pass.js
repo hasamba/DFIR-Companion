@@ -128,7 +128,7 @@
       + `<th title="Graded events at or above this floor (Info is never read)">Events</th>`
       + `<th title="Prompt rows after detection-burst grouping — what the model actually sees">Rows</th>`
       + `<th title="AI calls the run would make, at ${Number(cap).toLocaleString()} rows per batch">Batches</th>`
-      + `<th title="Estimated input tokens across all batches — the run's rough cost">Est. input</th>`
+      + `<th title="Estimated input tokens across all batches, system prompt included — the final synthesis is not included">Est. input</th>`
       + `</tr></thead><tbody>${rows}</tbody></table>`
       + `<div class="dp-note">Info events are never read: they are excluded from AI prompts entirely.</div>`;
     host.querySelectorAll('input[name="dpFloor"]').forEach(el => el.addEventListener("change", () => {
@@ -289,7 +289,7 @@
     const partial = Number(r.batchesFailed) > 0;
     const head = partial
       ? `<span class="dp-partial-hd">⚠ Partial coverage — ${Number(r.batchesFailed).toLocaleString()} of ${Number(r.batches).toLocaleString()} batch${r.batches === 1 ? "" : "es"} failed</span><br>`
-        + `This run read LESS of the case than the numbers below suggest; the failed batches contributed no observations. Re-run to cover them.<br>`
+        + `This run read LESS of the case than the numbers below suggest; the failed batches were not read in full, and the server log says why. Re-run to cover them; if a batch was too long for the model, lower DFIR_AI_SYNTH_MAX_EVENTS first.<br>`
       : "";
     // #2076: batches another model read after the configured model's safety filter stopped them.
     const fellBack = Number(r.batchesOnFallback) > 0 && r.fallbackModel
