@@ -679,7 +679,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         await recordImportRows(store, caseId, seq, debug.summary().counts); // #2790
         options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
         // The one seam (routes/importSettle.ts): dual-write, tag, demote, diff post-demote.
-        const target = { caseId, kind, storedName, baseline, debug };
+        const target = { caseId, kind, storedName, baseline, debug, recordSuperOnly: Boolean(doorway) };
         return settleStreamedImport(settleDeps, { ...target, superEvictions, sink });
       }
       followUpStreamedImport({ options, doorway, caseId, kind, storedName, settled: counts });

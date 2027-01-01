@@ -11,11 +11,6 @@ export interface Known {
 
 const known = (why: string, expect: Known["expect"]): Known => ({ why, expect });
 const sha = (f: Fixture): string => createHash("sha256").update(f.text).digest("hex");
-const NO_SUPER_ONLY_META = known(
-  "DEFECT, open for super-timeline rows only: no import-meta. A file with no record writes none by " +
-    "design (importIngestSettle.ts)",
-  (u) => (u.forensic.length || u.iocs.length ? u.importMeta : null),
-);
 /** The dedicated route refuses a file with no record; the Import button takes it and reports +0. */
 const emptyRefused = (left: (u: Seen) => unknown, refused: unknown): Known =>
   known("DEFECT, open: a file with no record is refused here and accepted by the Import button", (u, f) =>
@@ -27,6 +22,9 @@ const BY_NAME = (left: (u: Seen) => unknown, seen: unknown): Known =>
     f.name === "superonly" ? seen : left(u),
   );
 const TOOL_BY_NAME = {
+  importMeta: known("by design, as above; a file that added nothing opens no card", (u, f) =>
+    f.name === "norows" || f.name === "superonly" ? null : u.importMeta,
+  ),
   activity: BY_NAME((u) => u.activity, []),
   super: BY_NAME((u) => u.super, []),
   runs: BY_NAME((u) => u.runs, []),
@@ -37,6 +35,11 @@ const TOOL_BY_NAME = {
       : u.notified;
   }),
 };
+/** importIngestSettle.ts: a file with no record opens no card, so a quiet poll cannot reset the marks. */
+const NO_CARD_FOR_NOTHING = known(
+  "by design: a file that added nothing at all opens no import card",
+  (u, f) => (f.name === "norows" ? null : u.importMeta),
+);
 const NO_UNDO = known("by design: an unattended import has no Undo step", () => 0);
 const NO_RECEIPT = known(
   "open question: only the upload, path and format-route doorways write a `received` custody entry; push, " +
@@ -76,7 +79,7 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
   },
   drop: {
-    importMeta: NO_SUPER_ONLY_META,
+    importMeta: NO_CARD_FOR_NOTHING,
     received: NO_RECEIPT,
     undo: NO_UNDO,
     notified: FAILED_MESSAGE,
@@ -86,7 +89,7 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
   },
   push: {
-    importMeta: NO_SUPER_ONLY_META,
+    importMeta: NO_CARD_FOR_NOTHING,
     received: NO_RECEIPT,
     undo: NO_UNDO,
   },
@@ -95,7 +98,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
       "by design: a tool's output is detected from the output, so this file is not read",
       (u, f) => (f.name === "superonly" ? [0] : u.indexed),
     ),
-    importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
     ...TOOL_BY_NAME,
     jobs: NO_JOB,
@@ -105,7 +107,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
       if (u.refused) return [0];
       return [0, ...(f.name === "superonly" ? [0] : u.indexed)];
     }),
-    importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
     ...TOOL_BY_NAME,
     jobs: NO_JOB,

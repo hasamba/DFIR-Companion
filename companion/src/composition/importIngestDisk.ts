@@ -151,6 +151,7 @@ export function createDiskIngest(deps: DiskIngestDeps): IngestDiskFile {
           superEvictions: base.superEvictions,
           sink,
           debug,
+          recordSuperOnly: true, // only the drop folder streams from disk here
         });
         const path = "deterministic" as const; // no streamed reader calls a model
         if (deps.runCtx)

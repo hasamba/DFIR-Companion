@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Import card for super-timeline-only imports** — a dropped, pushed or tool-run file that adds only super-timeline rows now shows what it added
 - **Guessed formats are flagged for tool runs, pastes and replays** — they now say when unrecognised JSON was read as generic SIEM events
 - **Pasted data counts the rows it read** — Case Statistics shows a paste with the same row count as the same file imported
 - **Large exports count their super-timeline rows** — the import card and message for a large or gzipped Graph, Azure Storage or Velociraptor file now match a small one

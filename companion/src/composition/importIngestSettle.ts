@@ -76,6 +76,8 @@ export async function settleStreamedImport(
     superEvictions?: SuperEvictionTally;
     /** Handed the settle's added-rows reader, for the served-location fetch trigger (#3931). */
     sink?: (added: () => Promise<readonly ForensicEvent[]>) => void;
+    /** A doorway the analyst uses (push, tool run, drop): super-timeline rows alone open the record. */
+    recordSuperOnly?: boolean;
     /** This import's recorder: how many rows the import row limit cut. */
     debug?: ImportDebugRecorder;
   },
@@ -98,7 +100,9 @@ export async function settleStreamedImport(
     if (tDiff.added.length || iDiff.added.length || settled.principalNamesChanged) counts.undoNeeded = true;
     const changed = tDiff.added.length || iDiff.added.length || tDiff.removed.length || iDiff.removed.length;
     const batchedDropped = args.superEvictions?.plus(undefined)?.count; // the runs' own, not the settle's
-    if ((changed || cutAtLimit || batchedDropped) && options.importMetaStore) {
+    // A monitor's poll names no doorway, so new super-timeline rows alone leave its card as it was.
+    const superOnly = args.recordSuperOnly && settled.superTimelineAddedCount;
+    if ((changed || superOnly || cutAtLimit || batchedDropped) && options.importMetaStore) {
       await options.importMetaStore.record(args.caseId, {
         kind: args.kind,
         file: args.storedName,
