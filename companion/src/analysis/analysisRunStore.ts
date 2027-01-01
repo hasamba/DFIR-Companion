@@ -1,8 +1,9 @@
-import { mkdir, open, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { publishNewFile } from "../storage/publishNewFile.js";
 import { StateLock } from "./stateLock.js";
 import { hashManifestValue, sanitizeManifestValue } from "./analysisRunHash.js";
 import {
@@ -241,25 +242,18 @@ export class AnalysisRunStore {
           this.pendingPath(caseId),
           JSON.stringify({ id: manifest.id } satisfies AnalysisRunPendingAppend),
         );
-        let handle;
-        try {
-          handle = await open(this.path(caseId, manifest.id), "wx");
-          await handle.writeFile(JSON.stringify(manifest, null, 2), "utf8");
-          await handle.sync();
-        } catch (err) {
-          // The marker is deliberately LEFT in place on failure. It may predate this attempt — a
-          // retry of an id whose first attempt wrote the manifest but died before pinning the head
-          // hits EEXIST here, and the marker is then the only remaining signal that the head is
-          // stale. Clearing it would let the next append trust that head and reuse a sequence that
-          // is already on disk, forking the chain permanently. A stale marker only costs the next
-          // append one rescan, and the next successful append clears it.
-          if ((err as NodeJS.ErrnoException).code === "EEXIST") {
-            throw new Error(`analysis run ${manifest.id} already exists`);
-          }
-          throw err;
-        } finally {
-          await handle?.close();
-        }
+        // The manifest appears only once it is whole (#4436), so the lock-free readers never parse a
+        // partial one. The marker is deliberately LEFT in place on any failure. It may predate this
+        // attempt — a retry of an id whose first attempt wrote the manifest but died before pinning
+        // the head is refused here, and the marker is then the only remaining signal that the head
+        // is stale. Clearing it would let the next append trust that head and reuse a sequence that
+        // is already on disk, forking the chain permanently. A stale marker only costs the next
+        // append one rescan, and the next successful append clears it.
+        const published = await publishNewFile(
+          this.path(caseId, manifest.id),
+          JSON.stringify(manifest, null, 2),
+        );
+        if (!published) throw new Error(`analysis run ${manifest.id} already exists`);
         await atomicWrite(
           this.headPath(caseId),
           JSON.stringify({
@@ -275,35 +269,46 @@ export class AnalysisRunStore {
     });
   }
 
+  /**
+   * Manifests and head as one moment of the ledger. An append publishes a manifest and then pins the
+   * head; read without the append lock, those two steps look like a tampered ledger (#4436).
+   */
+  private snapshot(caseId: string): Promise<{
+    stored: PromiseSettledResult<AnalysisRunManifest[]>;
+    head: PromiseSettledResult<AnalysisRunHead | null>;
+  }> {
+    return this.lock.runExclusive(caseId, async () => {
+      const [stored, head] = await Promise.allSettled([this.readAll(caseId), this.readHead(caseId)]);
+      return { stored, head };
+    });
+  }
+
   async verify(caseId: string): Promise<AnalysisRunIntegrity> {
-    let stored: AnalysisRunManifest[];
-    try {
-      stored = await this.readAll(caseId);
-    } catch (err) {
+    const snapshot = await this.snapshot(caseId);
+    if (snapshot.stored.status === "rejected") {
       return {
         ok: false,
         manifests: 0,
-        problems: [`ledger unreadable: ${(err as Error).message}`],
+        problems: [`ledger unreadable: ${(snapshot.stored.reason as Error).message}`],
         foreignManifests: 0,
       };
     }
+    const stored = snapshot.stored.value;
     // Only the runs this case owns form its chain. Manifests left behind by a renamed
     // import belong to the source case's chain, so verifying them here would report
     // failures against a ledger this case never wrote.
     const runs = stored.filter((run) => run.caseId === caseId).sort((a, b) => a.sequence - b.sequence);
     const foreignManifests = stored.length - runs.length;
     const problems: string[] = [];
-    let head: AnalysisRunHead | null;
-    try {
-      head = await this.readHead(caseId);
-    } catch (err) {
+    if (snapshot.head.status === "rejected") {
       return {
         ok: false,
         manifests: runs.length,
-        problems: [`ledger head unreadable: ${(err as Error).message}`],
+        problems: [`ledger head unreadable: ${(snapshot.head.reason as Error).message}`],
         foreignManifests,
       };
     }
+    let head = snapshot.head.value;
     // A head naming another case came in with that import too. A head with no owner
     // predates the field, so it is read as this case's.
     if (head && head.caseId !== undefined && head.caseId !== caseId) head = null;

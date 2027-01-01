@@ -47,6 +47,26 @@ async function fresh() {
 }
 
 describe("CollectorBuildStore", () => {
+  it("does not call a build interrupted when it ends while the list is read (#4443)", async () => {
+    const { builds } = await fresh();
+    markBuildActive("a");
+    await builds.create("c1", build("a"));
+    // Hold the list between its read and its verdict until the build has ended, or cannot end yet.
+    const store = builds as unknown as { rawList(caseId: string): Promise<CollectorBuild[]> };
+    const rawList = store.rawList.bind(builds);
+    let ended: Promise<void> | undefined;
+    store.rawList = async (caseId) => {
+      const read = await rawList(caseId);
+      if (ended) return read;
+      ended = builds.update("c1", "a", (b) => ({ ...b, state: "ready" })).then(() => markBuildInactive("a"));
+      await Promise.race([ended, new Promise((r) => setTimeout(r, 200))]);
+      return read;
+    };
+    expect((await builds.list("c1"))[0]).toMatchObject({ buildId: "a", state: "building" });
+    await ended;
+    expect((await builds.list("c1"))[0]).toMatchObject({ buildId: "a", state: "ready" });
+  });
+
   it("returns only READY builds to the import, the password only for auto builds", async () => {
     const { builds } = await fresh();
     markBuildActive("a");
