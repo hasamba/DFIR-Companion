@@ -321,7 +321,15 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
     const description = mismatch
       ? `${describe(row).slice(0, 599 - mismatch.note.length)} ${mismatch.note}`
       : describe(row);
+    const sha256 =
+      firstStr(row, ["sha256", "image_sha256", "archive_sha256", "sha256_1"]).toLowerCase() || undefined;
+    const md5 = firstStr(row, ["md5", "image_md5", "archive_md5", "md5_1"]).toLowerCase() || undefined;
+    const path = (
+      firstStr(row, ["file", "image_file", "image_path", "filepath", "path"]) || undefined
+    )?.trim();
+    const host = str(row.hostname).trim() || hostname;
     const sig = [
+      host, // two machines with the same finding stay two rows
       module,
       str(row.message),
       firstStr(row, ["process_name", "image_file", "file", "entry"]),
@@ -330,12 +338,6 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
       .join("|")
       .toLowerCase();
 
-    const sha256 =
-      firstStr(row, ["sha256", "image_sha256", "archive_sha256", "sha256_1"]).toLowerCase() || undefined;
-    const md5 = firstStr(row, ["md5", "image_md5", "archive_md5", "md5_1"]).toLowerCase() || undefined;
-    const path = (
-      firstStr(row, ["file", "image_file", "image_path", "filepath", "path"]) || undefined
-    )?.trim();
     // ProcessCheck rows carry the process + parent (a path) — capture both as basenames
     // so parent→child chain validation (RockyRaccoon) can run on the event.
     const baseName = (s: string): string => s.trim().split(/[\\/]/).pop() || s.trim();
@@ -362,7 +364,6 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
     const owned = isCollectorOwnedSubject(row, (r, k) => r[k]); // THOR's own lower-case keys, read exactly
     collectorOwned.set(sig, (collectorOwned.get(sig) ?? true) && owned);
 
-    const host = str(row.hostname).trim() || hostname;
     if (tally) {
       const timeKey = timestampKey(row);
       if (timeKey) tally.fields.add("timestamp", timeKey);
