@@ -1,0 +1,308 @@
+{
+  "$comment": "The words analysts use, mapped to where the code starts. Read by `npm run find-code`. Paths are checked by tests/architecture/findCode.test.ts, so a moved or deleted file fails CI here. List the two to five files to open FIRST, not every file of the feature. Update at each release (release skill).",
+  "terms": [
+    {
+      "term": "forensic timeline",
+      "also": ["forensic gate", "main timeline"],
+      "what": "The graded record the AI reads. Info rows stay out of it.",
+      "files": [
+        "companion/src/analysis/forensicGate.ts",
+        "companion/src/analysis/stateMerge.ts",
+        "companion/src/analysis/stateStore.ts"
+      ]
+    },
+    {
+      "term": "super-timeline",
+      "also": ["super timeline", "raw record"],
+      "what": "Every imported row, for the analyst to search. Never read by synthesis.",
+      "files": [
+        "companion/src/analysis/superTimeline.ts",
+        "companion/src/analysis/superTimelineStore.ts",
+        "public/js/dashboard-super-timeline.js"
+      ]
+    },
+    {
+      "term": "import button",
+      "also": ["importer detection", "auto-detect import", "new importer"],
+      "what": "How a dropped file is recognised and sent to its importer.",
+      "files": [
+        "companion/src/analysis/importDetect.ts",
+        "companion/src/analysis/importDetectSources.ts",
+        "companion/src/routes/import.ts"
+      ]
+    },
+    {
+      "term": "after an import",
+      "also": ["import settle", "demote", "grading order"],
+      "what": "The one place every import runs: merge, tag, then demote.",
+      "files": [
+        "companion/src/routes/importSettle.ts",
+        "companion/src/composition/importTaggers.ts",
+        "companion/src/composition/importDemote.ts"
+      ]
+    },
+    {
+      "term": "content tagger",
+      "also": ["tagger rules", "detection rules", "severity without AI"],
+      "what": "The rules that raise a row's severity without AI.",
+      "files": [
+        "companion/src/analysis/tagger.ts",
+        "companion/src/analysis/taggerRules.ts",
+        "companion/data/tags.yaml"
+      ]
+    },
+    {
+      "term": "sigma",
+      "also": ["sigma rules"],
+      "what": "The bundled Sigma rules and their matcher.",
+      "files": [
+        "companion/src/analysis/sigmaMatch.ts",
+        "companion/src/analysis/sigmaBundledRules.ts",
+        "companion/src/analysis/sigmaImportGrade.ts"
+      ]
+    },
+    {
+      "term": "synthesis",
+      "also": ["re-synthesize", "AI analysis", "AI findings"],
+      "what": "The AI run that turns the forensic timeline into findings and the story.",
+      "files": [
+        "companion/src/analysis/ai/synthesis.ts",
+        "companion/src/analysis/ai/synthesisInputs.ts",
+        "companion/src/analysis/ai/prompts/synthesis.ts",
+        "companion/src/analysis/pipeline.ts"
+      ]
+    },
+    {
+      "term": "deep pass",
+      "also": ["read all events"],
+      "what": "Batched AI read of every graded event, followed by one synthesis.",
+      "files": [
+        "companion/src/analysis/deepPass.ts",
+        "companion/src/analysis/ai/deepPassRun.ts",
+        "companion/src/routes/deepPass.ts"
+      ]
+    },
+    {
+      "term": "second look",
+      "also": ["open questions search"],
+      "what": "Searches the raw record for the case's open questions and promotes what it finds.",
+      "files": [
+        "companion/src/analysis/secondLook.ts",
+        "companion/src/analysis/ai/secondLookRun.ts",
+        "companion/src/routes/secondLook.ts",
+        "public/js/dashboard-second-look.js"
+      ]
+    },
+    {
+      "term": "second opinion",
+      "also": ["referee"],
+      "what": "Another model reviews the findings.",
+      "files": [
+        "companion/src/analysis/secondOpinion.ts",
+        "companion/src/analysis/ai/secondOpinionRun.ts",
+        "companion/src/routes/secondOpinionRoutes.ts",
+        "public/js/dashboard-second-opinion.js"
+      ]
+    },
+    {
+      "term": "jev",
+      "also": ["missed evidence", "second grader"],
+      "what": "The small model that grades raw rows for missed evidence.",
+      "files": [
+        "companion/src/analysis/ai/jev/jevGrader.ts",
+        "companion/src/routes/jevReview.ts",
+        "companion/src/routes/jevPromote.ts",
+        "public/js/dashboard-jev-review.js"
+      ]
+    },
+    {
+      "term": "watson",
+      "also": ["chat", "assistant"],
+      "what": "The assistant: one round of question, lookups and answer.",
+      "files": [
+        "companion/src/analysis/ai/watson/round.ts",
+        "companion/src/analysis/ai/watson/toolSpecs.ts",
+        "companion/src/analysis/ai/watson/superTimelineSearch.ts",
+        "public/js/dashboard-watson.js"
+      ]
+    },
+    {
+      "term": "AI provider",
+      "also": ["model list", "anthropic", "openai", "ollama"],
+      "what": "The clients for each AI service and the model list.",
+      "files": [
+        "companion/src/providers/provider.ts",
+        "companion/src/providers/modelCatalog.ts",
+        "companion/src/composition/aiProviders.ts"
+      ]
+    },
+    {
+      "term": "anonymization",
+      "also": ["masking", "presidio", "privacy"],
+      "what": "Hides client names before text goes to an AI service.",
+      "files": [
+        "companion/src/analysis/anonymize.ts",
+        "companion/src/analysis/presidio.ts",
+        "companion/src/routes/anonymization.ts"
+      ]
+    },
+    {
+      "term": "velociraptor",
+      "also": ["hunt import", "collection"],
+      "what": "The Velociraptor client, its importer and hunt tracking.",
+      "files": [
+        "companion/src/integrations/velociraptor/velociraptorApi.ts",
+        "companion/src/analysis/velociraptorImport.ts",
+        "companion/src/composition/veloHunts.ts",
+        "companion/src/routes/velociraptor.ts"
+      ]
+    },
+    {
+      "term": "cloud collection",
+      "also": ["aws collect", "azure collect", "gcp collect"],
+      "what": "Pulls logs directly from a cloud account.",
+      "files": [
+        "companion/src/routes/cloudCollect.ts",
+        "companion/src/routes/cloudCollectJob.ts",
+        "companion/src/integrations/cloudTransport/cloudFetch.ts"
+      ]
+    },
+    {
+      "term": "IOC enrichment",
+      "also": ["virustotal", "lookup services", "threat intel lookup"],
+      "what": "Looks indicators up in outside services.",
+      "files": [
+        "companion/src/enrichment/enrichService.ts",
+        "companion/src/enrichment/providerCatalog.ts",
+        "companion/src/enrichment/provider.ts"
+      ]
+    },
+    {
+      "term": "duplicate events",
+      "also": ["correlation", "merge events", "dedup"],
+      "what": "Joins rows from different tools that describe the same thing.",
+      "files": ["companion/src/analysis/correlate.ts", "companion/src/analysis/stateMerge.ts"]
+    },
+    {
+      "term": "false positive",
+      "also": ["mark legitimate"],
+      "what": "Marks a finding or row as harmless, with similar ones.",
+      "files": [
+        "companion/src/analysis/falsePositive.ts",
+        "companion/src/analysis/falsePositiveSimilarity.ts",
+        "companion/src/routes/falsePositivePreview.ts"
+      ]
+    },
+    {
+      "term": "report",
+      "also": ["export report", "report template"],
+      "what": "Builds the Markdown and HTML reports.",
+      "files": [
+        "companion/src/reports/reportWriter.ts",
+        "companion/src/reports/markdown.ts",
+        "companion/src/reports/html.ts",
+        "companion/src/reports/reportTemplate.ts"
+      ]
+    },
+    {
+      "term": "dashboard panel",
+      "also": ["view profile", "section visibility"],
+      "what": "The list of panels and which view shows them.",
+      "files": ["companion/src/analysis/dashboardViews.ts", "public/dashboard.html"]
+    },
+    {
+      "term": "settings",
+      "also": ["env setting", "DFIR_ variable"],
+      "what": "Reads and saves settings, and the Settings window.",
+      "files": [
+        "companion/src/settings/envManager.ts",
+        "companion/.env.example",
+        "public/js/dashboard-env-settings.js",
+        "public/js/dashboard-settings-modal.js"
+      ]
+    },
+    {
+      "term": "login graph",
+      "also": ["sign-in graph", "logon graph"],
+      "what": "Who signed in where.",
+      "files": ["companion/src/analysis/loginGraph.ts", "companion/src/analysis/loginGraphLoad.ts"]
+    },
+    {
+      "term": "asset graph",
+      "also": ["lateral movement graph"],
+      "what": "Hosts, accounts and the links between them.",
+      "files": ["companion/src/analysis/assetGraph.ts", "companion/src/analysis/assetGraphYielding.ts"]
+    },
+    {
+      "term": "data leaving",
+      "also": ["exfiltration"],
+      "what": "What left the network, and from which host.",
+      "files": [
+        "companion/src/analysis/dataLeaving.ts",
+        "companion/src/analysis/exfilCorrelate.ts",
+        "companion/src/routes/dataLeaving.ts"
+      ]
+    },
+    {
+      "term": "playbook",
+      "also": ["response tasks"],
+      "what": "The response task list.",
+      "files": ["companion/src/analysis/playbook.ts", "companion/src/analysis/playbookStore.ts"]
+    },
+    {
+      "term": "undo import",
+      "also": ["import undo", "remove import"],
+      "what": "Takes one import back out of a case.",
+      "files": [
+        "companion/src/analysis/importUndo.ts",
+        "companion/src/routes/importUndoRoutes.ts",
+        "public/js/dashboard-import-undo.js"
+      ]
+    },
+    {
+      "term": "chain of custody",
+      "also": ["evidence integrity"],
+      "what": "The evidence hash and handling record.",
+      "files": [
+        "companion/src/analysis/custody.ts",
+        "companion/src/routes/custody.ts",
+        "public/js/dashboard-custody.js"
+      ]
+    },
+    {
+      "term": "MCP",
+      "also": ["outside AI agent"],
+      "what": "Runs and receives work from MCP servers and agents.",
+      "files": [
+        "companion/src/integrations/mcp/mcpRun.ts",
+        "companion/src/integrations/mcp/mcpBridge.ts",
+        "companion/src/routes/mcp.ts"
+      ]
+    },
+    {
+      "term": "notifications",
+      "also": ["slack", "telegram", "teams", "email alert"],
+      "what": "Sends case news to chat and email.",
+      "files": [
+        "companion/src/integrations/notify/notifyDispatch.ts",
+        "companion/src/analysis/telegramPoller.ts"
+      ]
+    },
+    {
+      "term": "case",
+      "also": ["create case", "open case", "delete case"],
+      "what": "Creates, opens and removes cases.",
+      "files": ["companion/src/routes/caseLifecycle.ts", "companion/src/storage/caseStore.ts"]
+    },
+    {
+      "term": "browser extension",
+      "also": ["screenshot capture"],
+      "what": "Takes screenshots and sends them to the companion.",
+      "files": [
+        "extension/src/serviceWorker.ts",
+        "extension/src/captureController.ts",
+        "extension/src/companionClient.ts"
+      ]
+    }
+  ]
+}
