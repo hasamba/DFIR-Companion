@@ -30,6 +30,7 @@
 // Kept out of velociraptorImport.ts, which is frozen at its current size by the file-size ledger
 // (#384) — see check-file-size.mjs.
 
+import { boundedAggKey } from "./aggKey.js";
 import { getCI, getPath, str, type MappedEvent } from "./siemImport.js";
 import { capWithHostSuffix } from "./velociraptorTitle.js";
 import { vrTime } from "./veloRowTime.js";
@@ -199,7 +200,7 @@ export function mapSamAccount(row: Row, artifact: string, host: string): MappedE
     description,
     // Every rendered fact is in the key EXCEPT the timestamps, so re-collecting the same host does
     // not emit a second event per account while two different accounts stay apart.
-    aggKey: `vr|sam|${host.toLowerCase()}|${user.toLowerCase()}|${rid ?? "?"}`.slice(0, 400),
+    aggKey: boundedAggKey(`vr|sam|${host.toLowerCase()}|${user.toLowerCase()}|${rid ?? "?"}`),
     severity: isCreation ? "Medium" : custom ? "Low" : "Info",
     mitre: isCreation ? ["T1136.001"] : [],
     sources: ["Velociraptor"],

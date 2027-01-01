@@ -11,6 +11,7 @@
 // EVIDENCE (the same family as Prefetch/UserAssist), not a detection. downloadExecution.ts
 // classifies it as kind "execution", not "detection": it has an observation time to order against
 // a download mark's anchor, and the existing flat-High execution raise already fits it exactly.
+import { boundedAggKey } from "./aggKey.js";
 import { getCI, isObject, str } from "./siemImport.js";
 import type { ThorFields } from "./thorRowMap.js";
 import { neutral } from "./downloadCorroborationShared.js";
@@ -71,9 +72,8 @@ export function bamFields(
     // binary per SID, no history, so a later re-collection's updated time is the same finding's
     // current state, not a new one (mirrors Prefetch's own path+host keying, which omits its run
     // count from the key for the identical reason).
-    aggKey: `bam|${(ctx.host ?? "").toLowerCase()}|${sid.toLowerCase()}|${binary.toLowerCase()}`.slice(
-      0,
-      400,
+    aggKey: boundedAggKey(
+      `bam|${(ctx.host ?? "").toLowerCase()}|${sid.toLowerCase()}|${binary.toLowerCase()}`,
     ),
     mitre: [],
     path: binary,

@@ -21,6 +21,44 @@ const WRITE_FLAG = "/^[xs]*[wa][x+s]*$/";
 const TIME_FIELD =
   "/^(timestamp|createdAt|updatedAt|markedAt|importedAt|startedAt|finishedAt|firstSeen|lastSeen)$/";
 
+const FS = "/^(fs|fsp|fsPromises|promises)$/";
+
+/** True when the node runs inside a `try` block of its own function. */
+function insideTry(node) {
+  for (let child = node, up = node.parent; up; child = up, up = up.parent) {
+    if (up.type === "TryStatement" && up.block === child) return true;
+    if (/Function/.test(up.type)) return false;
+  }
+  return false;
+}
+
+const problem = (message, create) => ({
+  meta: { type: "problem", schema: [], messages: { banned: message } },
+  create,
+});
+
+const HANDLES_IT = /\bthrow\b|log|warn|note|report|error\s*\(|Error\(|reject|fail/i;
+
+// Tidying up, or asking whether something is there: a failure is an expected answer or changes nothing.
+const TIDY_OR_PROBE =
+  /^(rm|rmdir|unlink|rmSync|unlinkSync|close|closeSync|destroy|cancel|abort|kill|release|end|terminate|stat|lstat|statSync|lstatSync|access|accessSync|existsSync|realpath|realpathSync|URL|parse|decodeURIComponent|test|BigInt)$/;
+
+/** True when every call in the guarded code only tidies up or probes. */
+function onlyTidiesOrProbes(sourceCode, node) {
+  const names = [...sourceCode.getText(node).matchAll(/([A-Za-z_$][\w$]*)\s*(?:<[^<>()]*>)?\(/g)]
+    .map((m) => m[1])
+    .filter((name) => !/^(if|for|while|switch|return|await|catch|function)$/.test(name));
+  return names.length > 0 && names.every((name) => TIDY_OR_PROBE.test(name));
+}
+
+/** A catch handler that drops the error: it neither reads it, reports it, nor says in a comment why not. */
+function dropsTheError(sourceCode, body, param) {
+  const text = sourceCode.getText(body);
+  const reads = param?.type === "Identifier" && new RegExp(`\\b${param.name}\\b`).test(text);
+  if (body.type !== "BlockStatement") return !reads;
+  return !reads && !HANDLES_IT.test(text) && sourceCode.getCommentsInside(body).length === 0;
+}
+
 export const serverRules = {
   // #760 #854 #855 #856 #927 #3136 #3158: a bare fetch has no deadline, follows redirects with its
   // credentials, and can reach the host's own network.
@@ -114,5 +152,110 @@ export const serverRules = {
       `CallExpression[callee.property.name='localeCompare'][callee.object.property.name=${TIME_FIELD}]`,
     ],
     "ISO times do not sort as text when fractions or offsets differ. Compare Date.parse() values.",
+  ),
+
+  // ddc92daa8 b35e04ede #939 #940 32f489109 439825dae: the cut removes the last parts of the key, so two
+  // hosts or two commands become one event.
+  "no-truncated-key": ban(
+    [
+      "Property[key.name=/Key$/] > CallExpression.value[callee.property.name=/^(slice|substring)$/][arguments.0.value=0]",
+      "VariableDeclarator[id.name=/Key$/] > CallExpression.init[callee.property.name=/^(slice|substring)$/][arguments.0.value=0]",
+      "Property[key.name=/Key$/] BinaryExpression > CallExpression[callee.property.name='slice'][callee.object.type=/Literal/][arguments.0.value=0]",
+    ],
+    "Cutting a grouping key merges records that differ only after the cut. Use boundedAggKey() (analysis/aggKey.ts), which hashes the rest.",
+  ),
+
+  // f1ee59dcc: a cookie of "%" throws URIError and the request answers 500.
+  "no-unguarded-decode": problem(
+    "decodeURIComponent() throws on a malformed % sequence, and this text comes from outside. Put it in a try, or keep the raw text.",
+    (context) => ({
+      "CallExpression[callee.name=/^decodeURI(Component)?$/]"(node) {
+        if (!insideTry(node)) context.report({ node, messageId: "banned" });
+      },
+    }),
+  ),
+
+  // #247 #430 #1828 73fd0c253: a few kilobytes inflate to gigabytes.
+  "no-uncapped-inflate": problem(
+    "Decompression without `maxOutputLength`: a small file can fill the memory.",
+    (context) => ({
+      "CallExpression:matches([callee.name=/^(inflate|inflateRaw|gunzip|unzip|brotliDecompress)(Sync)?$/], [callee.property.name=/^(inflate|inflateRaw|gunzip|unzip|brotliDecompress)(Sync)?$/])"(
+        node,
+      ) {
+        if (!/maxOutputLength/.test(context.sourceCode.getText(node)))
+          context.report({ node, messageId: "banned" });
+      },
+    }),
+  ),
+
+  // #2827 #3633: about 120,000 arguments overflow the stack, and evidence has more rows than that.
+  "no-unbounded-spread": ban(
+    [
+      "CallExpression[callee.object.name='Math'] > SpreadElement.arguments",
+      "CallExpression[callee.property.name=/^(push|unshift)$/] > SpreadElement.arguments:matches([argument.type='Identifier'], [argument.type='MemberExpression'])",
+    ],
+    "Spreading a list into a call overflows the stack on large evidence. Use a loop or reduce().",
+  ),
+
+  // 179d4cf2d ab1c1725c b13b5515d: a key named __proto__ is lost, or changes every object.
+  "no-plain-object-map": problem(
+    "A plain object used as a map mishandles the keys __proto__ and constructor. Use a Map, or Object.create(null).",
+    (context) => ({
+      "VariableDeclarator[init.type='ObjectExpression'][init.properties.length=0]"(node) {
+        if (/Record<\s*string/.test(context.sourceCode.getText(node.id)))
+          context.report({ node, messageId: "banned" });
+      },
+    }),
+  ),
+
+  // #243 #818 #1841 #1846 #1847 #1849 #1857 139998550 1465ba42d: a link swapped in after the check is
+  // followed, a FIFO hangs the server, and a large file fills the memory.
+  "no-raw-read": ban(
+    [
+      "CallExpression[callee.name=/^(readFile|readFileSync|createReadStream)$/]",
+      `CallExpression[callee.object.name=${FS}][callee.property.name=/^(readFile|readFileSync|createReadStream)$/]`,
+    ],
+    "Raw file read: it follows links and has no size limit. Use readFileNoFollow or openNoFollow (storage/noFollowRead.ts).",
+    { allow: ["src/storage/noFollowRead.ts", "src/storage/caseFileRead.ts"] },
+  ),
+
+  // #246 #516: a URL lands in logs, proxies and error messages.
+  "no-secret-in-query": problem(
+    "A secret in a query string is written to logs and proxies. Send it in a header.",
+    (context) => ({
+      TemplateLiteral(node) {
+        node.expressions.forEach((expression, i) => {
+          if (/[?&](api_?key|key|token|auth|secret|access_token)=$/i.test(node.quasis[i].value.raw))
+            context.report({ node: expression, messageId: "banned" });
+        });
+      },
+    }),
+  ),
+
+  // 39e1f189a #2768 #2776 #3180 #3183 #3185 #3190 #3262 #3696 17b2d9aa0: the failure looked like "nothing there".
+  "no-silent-catch": problem(
+    "This catch drops the error. Log it, return it as a failure, or say in a comment inside the block why nobody needs to know.",
+    (context) => ({
+      CatchClause(node) {
+        if (onlyTidiesOrProbes(context.sourceCode, node.parent.block)) return;
+        if (dropsTheError(context.sourceCode, node.body, node.param))
+          context.report({ node, messageId: "banned" });
+      },
+      "CallExpression[callee.property.name='catch'] > :function.arguments"(node) {
+        if (onlyTidiesOrProbes(context.sourceCode, node.parent.callee.object)) return;
+        if (dropsTheError(context.sourceCode, node.body, node.params[0]))
+          context.report({ node, messageId: "banned" });
+      },
+    }),
+  ),
+
+  // #427 0f30ab5d7 9d64d2632: a case id of "../x" leaves the cases folder.
+  "no-case-path-join": ban(
+    [
+      "CallExpression[callee.name='join'] > Identifier.arguments[name='caseId']",
+      "CallExpression[callee.name='join'] > MemberExpression.arguments[property.name='caseId']",
+    ],
+    "Building a case path by hand skips the id check. Use the store's caseDir().",
+    { allow: ["src/storage/caseStore.ts", "src/storage/caseDeleteRecovery.ts"] },
   ),
 };

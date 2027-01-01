@@ -1,10 +1,16 @@
 {
   "src/analysis/activityLog.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
     "dfir/no-raw-state-write": {
       "count": 1
     }
   },
   "src/analysis/adversaryGroupsData.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
     "dfir/no-zero-swallowing-default": {
       "count": 3
     }
@@ -16,6 +22,11 @@
   },
   "src/analysis/ai/askContext.ts": {
     "dfir/no-timestamp-text-compare": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/caseHunts.ts": {
+    "dfir/no-silent-catch": {
       "count": 1
     }
   },
@@ -34,13 +45,47 @@
       "count": 1
     }
   },
+  "src/analysis/ai/findingTaskPass.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/groupedCitation.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
   "src/analysis/ai/hunts.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
     "dfir/no-zero-swallowing-default": {
       "count": 5
     }
   },
   "src/analysis/ai/jev/containmentState.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
     "dfir/no-timestamp-text-compare": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/jev/jevClient.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 3
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/jev/jevDecomposed.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/jev/jevGradeRecord.ts": {
+    "dfir/no-raw-read": {
       "count": 1
     }
   },
@@ -54,13 +99,67 @@
       "count": 3
     }
   },
+  "src/analysis/ai/previewDiff.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/promptBlocks.ts": {
+    "dfir/no-silent-catch": {
+      "count": 5
+    }
+  },
+  "src/analysis/ai/prompts/index.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
   "src/analysis/ai/providerCall.ts": {
     "dfir/no-raw-state-write": {
       "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/runPreflight.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/secondLookRun.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
     }
   },
   "src/analysis/ai/synthAccountSeats.ts": {
     "dfir/no-first-label-split": {
+      "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/synthCommandSeats.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/synthPsSessionSeats.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 2
+    }
+  },
+  "src/analysis/ai/synthesis.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "src/analysis/ai/synthesisPersistRows.ts": {
+    "dfir/no-plain-object-map": {
       "count": 1
     }
   },
@@ -69,7 +168,46 @@
       "count": 1
     }
   },
+  "src/analysis/ai/watson/autoApply.ts": {
+    "dfir/no-silent-catch": {
+      "count": 5
+    }
+  },
+  "src/analysis/ai/watson/autoChain.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/watson/chatStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/watson/decisionMarker.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/watson/heldOfferChat.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/watson/heldQueue.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/analysis/ai/watson/historyStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
     "dfir/no-raw-state-write": {
       "count": 1
     }
@@ -79,9 +217,65 @@
       "count": 1
     }
   },
+  "src/analysis/ai/watson/pasteSearch.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/watson/preview.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/watson/reactor.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/analysis/ai/watson/requestBuild.ts": {
     "dfir/no-first-label-split": {
       "count": 1
+    }
+  },
+  "src/analysis/ai/watson/rosterRead.ts": {
+    "dfir/no-raw-read": {
+      "count": 4
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/watson/round.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/watson/roundContext.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/watson/roundHop.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/watson/roundPromote.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/ai/watson/roundSave.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/ai/watson/roundWrites.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
     }
   },
   "src/analysis/ai/watson/superTimelineSearch.ts": {
@@ -94,28 +288,204 @@
       "count": 1
     }
   },
+  "src/analysis/ai/watson/velo/huntFingerprintStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/analysis/ai/watson/velo/launchFingerprint.ts": {
     "dfir/no-first-label-split": {
       "count": 1
     }
   },
+  "src/analysis/ai/watson/velo/veloFleet.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/watson/writers/eventPromoteWriter.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ai/watson/writesSchema.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/aiAgentMatchedText.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/analysis/aiAgentPack.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
     "dfir/no-raw-state-write": {
       "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
     }
   },
   "src/analysis/aiAgentRuleSet.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
     "dfir/no-zero-swallowing-default": {
       "count": 1
     }
   },
+  "src/analysis/aiAgentRunStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    }
+  },
+  "src/analysis/aiAuthoredText.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/aiControl.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/aiCost.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 5
+    }
+  },
+  "src/analysis/aiRestartPending.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
   "src/analysis/analysisRunStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 4
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
     "dfir/no-timestamp-text-compare": {
       "count": 1
     }
   },
+  "src/analysis/anonControl.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/anonCustomSpans.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 2
+    }
+  },
+  "src/analysis/anonDiscovered.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/anonEntities.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/anonIpv6Scan.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/anonMap.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/anonSecretCommands.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/anonSecretStatements.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/anonSecretToolOptions.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/anonymize.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 2
+    }
+  },
+  "src/analysis/artifactBundleStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    }
+  },
   "src/analysis/atharRaise.ts": {
     "dfir/no-timestamp-text-compare": {
+      "count": 1
+    }
+  },
+  "src/analysis/attackMatrixData.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/attackMitigationsData.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 2
+    },
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/attackTechniqueNames.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/attackerAddressSync.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/attributionAssertionStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/auditExportCursor.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/auditExportStore.ts": {
+    "dfir/no-raw-read": {
       "count": 1
     }
   },
@@ -124,14 +494,144 @@
       "count": 1
     }
   },
+  "src/analysis/awsComputeState.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/awsFlowResourceAttribution.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/awsImport.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/awsPolicyPrincipals.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/analysis/awsResourceSharing.ts": {
     "dfir/no-first-label-split": {
       "count": 1
     }
   },
+  "src/analysis/azureComputeState.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/azureDiagnosticRecord.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/azureDnsImport.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/azureFlowLogImport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/azureRoleAssignment.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/azureTrafficFile.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/azureTrafficFleet.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/azureVmssComputeState.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/campaignScope.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/canonicalEvent.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/canonicalProvenanceCompact.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 4
+    }
+  },
+  "src/analysis/capaResultImport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/caseArchive.ts": {
+    "dfir/no-case-path-join": {
+      "count": 1
+    },
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/caseArchiveManifest.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/caseExistsGate.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/caseExportArchive.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/caseIngestAdmission.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/caseMainSourceStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/casePassword.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/analysis/caseRestore.ts": {
+    "dfir/no-raw-read": {
+      "count": 3
+    },
     "dfir/no-raw-state-write": {
       "count": 4
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
     }
   },
   "src/analysis/caseZipReader.ts": {
@@ -149,18 +649,213 @@
       "count": 2
     }
   },
+  "src/analysis/clientProfileLinks.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/clientProfileStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/clockSkew.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 2
+    }
+  },
+  "src/analysis/clockSkewPanel.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 3
+    }
+  },
+  "src/analysis/clockSkewStore.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/cloudActivityImport.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 2
+    }
+  },
+  "src/analysis/cloudCollectorFootprint.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/cloudCoverage.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/cloudRecordIdentity.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/cloudSnapshotModel.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/cloudStreamPreGrade.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/cloudStreamReader.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/cloudWeaknessStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/cockpitStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/collectionGenerationStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 4
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/collectionPlanStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/collectorBuildStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/collectorDeployment.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/collectorEndpointSource.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/complianceControl.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/complianceMap.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 2
+    },
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/confidenceControl.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/containerCommands.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
   "src/analysis/containment.ts": {
     "dfir/no-first-label-split": {
       "count": 1
     }
   },
+  "src/analysis/containmentLoad.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/containmentStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/correlateHost.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/countryCentroids.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/crowdstrikeUnwrap.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/custody.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    }
+  },
+  "src/analysis/custodyIntegrity.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/customerExposure.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/customerStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
   "src/analysis/d3fendData.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 2
+    },
+    "dfir/no-raw-read": {
+      "count": 1
+    },
     "dfir/no-zero-swallowing-default": {
       "count": 1
     }
   },
+  "src/analysis/dashboardViewStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    }
+  },
   "src/analysis/dataLeaving.ts": {
     "dfir/no-timestamp-text-compare": {
+      "count": 2
+    },
+    "dfir/no-unbounded-spread": {
       "count": 2
     }
   },
@@ -169,13 +864,105 @@
       "count": 1
     }
   },
+  "src/analysis/declarativeImporter.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/deepPassExecution.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/defenderEngineBoot.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/defenderEpisodes.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 2
+    }
+  },
+  "src/analysis/deobfuscate.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/deobfuscateLayers.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/diagnostics.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/dnsWireRows.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/dnsWireWords.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/downloadCategories.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/analysis/dropHeldFiles.ts": {
     "dfir/no-raw-state-write": {
       "count": 4
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
     }
   },
   "src/analysis/dropLog.ts": {
     "dfir/no-raw-state-write": {
+      "count": 1
+    }
+  },
+  "src/analysis/dropReviewSample.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/dropReviewStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/dropStatus.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/dwellWindowStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/emailImport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/entraSettingSignals.ts": {
+    "dfir/no-silent-catch": {
       "count": 1
     }
   },
@@ -184,8 +971,72 @@
       "count": 1
     }
   },
+  "src/analysis/eventAliases.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/evidenceAttestationStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/exchangeAudit.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/falsePositive.ts": {
+    "dfir/no-raw-read": {
+      "count": 3
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/falsePositiveSimilarity.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/findingGrounding.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/findingSeverityRestore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/findingTaskStore.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 2
+    },
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/findingTasks.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
   "src/analysis/findingTechniqueRefine.ts": {
     "dfir/no-first-label-split": {
+      "count": 1
+    }
+  },
+  "src/analysis/flossResultImport.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/fortigateImport.ts": {
+    "dfir/no-plain-object-map": {
       "count": 1
     }
   },
@@ -194,13 +1045,53 @@
       "count": 1
     }
   },
+  "src/analysis/gcpComputeState.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/gcpFlowLogImport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/gcpServiceAccountJoin.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
   "src/analysis/geoMap.ts": {
     "dfir/no-zero-swallowing-default": {
       "count": 3
     }
   },
+  "src/analysis/googleWorkspaceParse.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/gradeMark.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/analysis/graphAppWideRead.ts": {
     "dfir/no-timestamp-text-compare": {
+      "count": 1
+    }
+  },
+  "src/analysis/graphAuditRecord.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/gwsDriveExposure.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 2
+    }
+  },
+  "src/analysis/gwsOAuthLifecycle.ts": {
+    "dfir/no-unbounded-spread": {
       "count": 1
     }
   },
@@ -209,8 +1100,42 @@
       "count": 1
     }
   },
+  "src/analysis/handoffCheckpointStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/hijackLibImport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/analysis/hostAlias.ts": {
     "dfir/no-first-label-split": {
+      "count": 1
+    },
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/hostBinding.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/hostDuplicateDismissals.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/hostScopeStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
       "count": 1
     }
   },
@@ -219,13 +1144,260 @@
       "count": 1
     }
   },
+  "src/analysis/huntClientLink.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/huntConfirmRows.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/huntFraming.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/huntFramingLoad.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "src/analysis/huntHeldStore.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/huntInventoryCanon.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/huntInventoryStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/huntLibraryStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/huntMaskNames.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/huntOutcomeStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/huntQuerySource.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/huntReportLoad.ts": {
+    "dfir/no-silent-catch": {
+      "count": 6
+    }
+  },
+  "src/analysis/huntReportedRunStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/huntRequirementStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/huntRunSnapshotStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/huntSequenceRun.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/huntSettle.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/iamPolicyDocument.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 2
+    }
+  },
+  "src/analysis/importMeta.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/importShape.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/importUndo.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/importerStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/incidentTypeStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    }
+  },
+  "src/analysis/incidentTypesData.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/indicatorCheckRun.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/indicatorCheckStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ingest/cloudStreamSpray.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/ingest/importState.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
   "src/analysis/ingest/logImports.ts": {
     "dfir/no-first-label-split": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/ingest/logOverlapNotice.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 2
+    }
+  },
+  "src/analysis/ingest/networkImports.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ingest/patternRowSupportPass.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/ingest/timelineImports.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/ingest/velociraptorBulk.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ingest/windowsLogFileImport.ts": {
+    "dfir/no-raw-read": {
       "count": 1
     }
   },
   "src/analysis/instanceSecret.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
     "dfir/no-raw-state-write": {
+      "count": 1
+    }
+  },
+  "src/analysis/intactImport.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/iocAlias.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/iocAnchors.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/iocAttribution.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/iocAttributionStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/iocCorroboration.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 3
+    }
+  },
+  "src/analysis/iocExclude.ts": {
+    "dfir/no-silent-catch": {
       "count": 1
     }
   },
@@ -234,9 +1406,47 @@
       "count": 1
     }
   },
+  "src/analysis/iocProvenance.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 2
+    }
+  },
   "src/analysis/iocProvenanceChain.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
     "dfir/no-timestamp-text-compare": {
       "count": 2
+    }
+  },
+  "src/analysis/iocRiskScore.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/iocRiskYielding.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/iocValue.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/iocWhitelist.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/iocWhitelistStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/jobManagerSupport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
     }
   },
   "src/analysis/jobServedModel.ts": {
@@ -247,10 +1457,31 @@
   "src/analysis/kerberoastChain.ts": {
     "dfir/no-first-label-split": {
       "count": 2
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
     }
   },
   "src/analysis/kevEntryCandidates.ts": {
     "dfir/no-timestamp-text-compare": {
+      "count": 1
+    }
+  },
+  "src/analysis/kevStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/knownPlaybooksData.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/knownUnknowns.ts": {
+    "dfir/no-unbounded-spread": {
       "count": 1
     }
   },
@@ -259,9 +1490,24 @@
       "count": 4
     }
   },
+  "src/analysis/lateralPathDismiss.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/learnedPatternStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
   "src/analysis/learnedPatterns.ts": {
     "dfir/no-timestamp-text-compare": {
       "count": 2
+    }
+  },
+  "src/analysis/localAiProvider.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
     }
   },
   "src/analysis/loginGraph.ts": {
@@ -269,8 +1515,92 @@
       "count": 1
     }
   },
+  "src/analysis/lookalikeDomains.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/m365Alert.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/m365ExportAdapters.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/analysis/m365Lookalike.ts": {
     "dfir/no-first-label-split": {
+      "count": 1
+    }
+  },
+  "src/analysis/macLoginItemImport.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 3
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/macosPersistence.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/mailboxChain.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/mdeHuntingFields.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/mdeHuntingImport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/memoryCrossView.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/memoryFields.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/memoryHandleOwnership.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 2
+    }
+  },
+  "src/analysis/memoryImport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/memoryRunEnvelope.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/metadataTarget.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/mobileBackupGenerationStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 4
+    },
+    "dfir/no-silent-catch": {
       "count": 1
     }
   },
@@ -284,8 +1614,107 @@
       "count": 1
     }
   },
+  "src/analysis/notificationStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/nsrlDb.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/nsrlStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/nucleiImport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/ocrRedact.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/ocrRedactLines.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 7
+    }
+  },
+  "src/analysis/ocrWorkerStartup.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/olevbaResultImport.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/operationalCapacity.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/operationalImport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/operationalMetrics.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/passwordSprayFanout.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/patternRowSupport.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/pinnedFindings.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
   "src/analysis/playbook.ts": {
     "dfir/no-timestamp-text-compare": {
+      "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/playbookControl.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/playbookHunt.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 2
+    }
+  },
+  "src/analysis/playbookHuntStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/playbookLanguageHunts.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-raw-read": {
       "count": 1
     }
   },
@@ -296,6 +1725,29 @@
   },
   "src/analysis/portScan.ts": {
     "dfir/no-first-label-split": {
+      "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/presidioPending.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/promptCapabilities.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/pushTokenStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/quarantineAttribute.ts": {
+    "dfir/no-plain-object-map": {
       "count": 1
     }
   },
@@ -314,18 +1766,78 @@
       "count": 1
     }
   },
+  "src/analysis/redactedExport.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 2
+    }
+  },
+  "src/analysis/regexSafety.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/remediationBoundary.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/remediationRun.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/remediationVerify.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
   "src/analysis/responseSchema.ts": {
     "dfir/no-raw-state-write": {
       "count": 1
     }
   },
   "src/analysis/rulePackLayout.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
     "dfir/no-raw-state-write": {
       "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 3
     }
   },
   "src/analysis/sandboxImport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 2
+    },
     "dfir/no-zero-swallowing-default": {
+      "count": 1
+    }
+  },
+  "src/analysis/savedHuntStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/scope.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/scriptBlockFragments.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/secondOpinionStore.ts": {
+    "dfir/no-raw-read": {
       "count": 1
     }
   },
@@ -339,8 +1851,31 @@
       "count": 4
     }
   },
+  "src/analysis/seedDemoPaths.ts": {
+    "dfir/no-case-path-join": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/sensitiveLocation.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/servedExposure.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
   "src/analysis/servedFetchPlan.ts": {
     "dfir/no-timestamp-text-compare": {
+      "count": 1
+    }
+  },
+  "src/analysis/servedLocation.ts": {
+    "dfir/no-raw-read": {
       "count": 1
     }
   },
@@ -349,18 +1884,137 @@
       "count": 2
     }
   },
+  "src/analysis/sigmaBundledRules.ts": {
+    "dfir/no-raw-read": {
+      "count": 3
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/sigmaCoverage.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/sigmaExclusions.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/sigmaMainBranchClient.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/sigmaRegradeSources.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/sigmaReleaseArchive.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/analysis/sigmaReleaseFiles.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
     "dfir/no-raw-state-write": {
       "count": 5
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
     }
   },
   "src/analysis/sigmaRuleStore.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-raw-read": {
+      "count": 3
+    },
     "dfir/no-raw-state-write": {
       "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 5
+    }
+  },
+  "src/analysis/sigmaSuzakuRules.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/sigmaToVql.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/sigmaWebRecord.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 2
     }
   },
   "src/analysis/simulationVerdict.ts": {
     "dfir/no-first-label-split": {
+      "count": 1
+    }
+  },
+  "src/analysis/slackSocketMode.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/slashCommandStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/sourceTrust.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/sourceTrustStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/sqliteRowStateLatest.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/starredReportStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/startProcessReading.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/stateLoadPaged.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/stateStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/staticReportAttestationStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
       "count": 1
     }
   },
@@ -369,8 +2023,141 @@
       "count": 2
     }
   },
+  "src/analysis/stoppingJobs.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/streamedTextFile.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/supportLogRedact.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/analysis/suzakuReleaseClient.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/analysis/suzakuRuleStore.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-raw-read": {
+      "count": 3
+    },
     "dfir/no-raw-state-write": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 4
+    }
+  },
+  "src/analysis/synthMeta.ts": {
+    "dfir/no-silent-catch": {
+      "count": 5
+    }
+  },
+  "src/analysis/taggerRulesBase.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/taggerShippedPatterns.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/taggerStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 7
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/analysis/tags.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/tagsDatabase.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/telegramPoller.ts": {
+    "dfir/no-silent-catch": {
+      "count": 4
+    }
+  },
+  "src/analysis/templateStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    }
+  },
+  "src/analysis/thorImport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/analysis/tlp.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/tlsDerRead.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/tolerantJson.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/trustedActivitySync.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/updateCheckStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/veloHuntStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/veloMonitorStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/analysis/veloSourceHolds.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/veloTimeScope.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 2
+    }
+  },
+  "src/analysis/velociraptorClientStore.ts": {
+    "dfir/no-raw-read": {
       "count": 1
     }
   },
@@ -379,9 +2166,78 @@
       "count": 1
     }
   },
+  "src/analysis/velociraptorFileRowStream.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/velociraptorRowStream.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/wazuhImport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/webChainRows.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 3
+    }
+  },
+  "src/analysis/werImport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/yaraHitContext.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/analysis/yaraImport.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/auth/authRoutes.ts": {
+    "dfir/no-unguarded-decode": {
+      "count": 1
+    }
+  },
+  "src/auth/authStore.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/auth/oidcClient.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/auth/password.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/auth/teamAuth.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/auth/writerGuard.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
     "dfir/no-raw-state-write": {
       "count": 3
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
     }
   },
   "src/composition/aiProviders.ts": {
@@ -394,7 +2250,31 @@
       "count": 3
     }
   },
+  "src/composition/captureAnalysis.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/composition/captureRecovery.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 7
+    }
+  },
+  "src/composition/captureWindows.ts": {
+    "dfir/no-raw-read": {
+      "count": 3
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/composition/dropBatchMarker.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
     "dfir/no-raw-state-write": {
       "count": 1
     }
@@ -403,23 +2283,59 @@
     "dfir/no-raw-state-write": {
       "count": 1
     },
+    "dfir/no-silent-catch": {
+      "count": 3
+    },
     "dfir/no-zero-swallowing-default": {
+      "count": 1
+    }
+  },
+  "src/composition/dropHeld.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
+    },
+    "dfir/no-unbounded-spread": {
       "count": 1
     }
   },
   "src/composition/dropHuntExtract.ts": {
     "dfir/no-raw-state-write": {
       "count": 3
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/dropHuntZip.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
     }
   },
   "src/composition/dropHuntZipLedger.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
     "dfir/no-raw-state-write": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
       "count": 1
     }
   },
   "src/composition/dropInFlight.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
     "dfir/no-raw-state-write": {
       "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 5
+    }
+  },
+  "src/composition/dropIncremental.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
     }
   },
   "src/composition/dropMove.ts": {
@@ -427,9 +2343,47 @@
       "count": 1
     }
   },
+  "src/composition/dropReview.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/dropReviewRead.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/dropStuck.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/composition/enrichment.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
   "src/composition/enrichmentProviders.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
     "dfir/no-zero-swallowing-default": {
       "count": 2
+    }
+  },
+  "src/composition/evidenceJob.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/externalTools.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/heavyReadMemoryBudget.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
     }
   },
   "src/composition/httpStack.ts": {
@@ -437,9 +2391,42 @@
       "count": 1
     }
   },
+  "src/composition/huntBaselineGrades.ts": {
+    "dfir/no-silent-catch": {
+      "count": 9
+    }
+  },
   "src/composition/huntZipUpload.ts": {
     "dfir/no-raw-state-write": {
       "count": 1
+    }
+  },
+  "src/composition/importIngest.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/importIngestBatch.ts": {
+    "dfir/no-silent-catch": {
+      "count": 5
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 3
+    }
+  },
+  "src/composition/importIngestBatchTail.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "src/composition/importIngestDisk.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/importIngestTextBatch.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
     }
   },
   "src/composition/integrationClients.ts": {
@@ -447,8 +2434,21 @@
       "count": 3
     }
   },
+  "src/composition/interruptedStreamRecovery.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/composition/maintenanceTasks.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
     "dfir/no-zero-swallowing-default": {
+      "count": 1
+    }
+  },
+  "src/composition/ocrIndexer.ts": {
+    "dfir/no-raw-read": {
       "count": 1
     }
   },
@@ -458,7 +2458,28 @@
     }
   },
   "src/composition/offlineCollectionRows.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
     "dfir/no-raw-state-write": {
+      "count": 1
+    }
+  },
+  "src/composition/offlineCollectionUpload.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/playbookSyncQueue.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/composition/ruleUpdateRescanFile.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
       "count": 1
     }
   },
@@ -472,14 +2493,51 @@
       "count": 2
     }
   },
+  "src/composition/socratesJobRunner.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/tlsFetch.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/ungradedRecovery.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/composition/veloCaseClient.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/veloEvidenceFirst.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
   "src/composition/veloHuntStatusTimers.ts": {
+    "dfir/no-silent-catch": {
+      "count": 4
+    },
     "dfir/no-zero-swallowing-default": {
       "count": 1
     }
   },
   "src/composition/veloHunts.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
     "dfir/no-raw-state-write": {
       "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 3
     },
     "dfir/no-zero-swallowing-default": {
       "count": 2
@@ -488,6 +2546,146 @@
   "src/composition/veloMonitors.ts": {
     "dfir/no-first-label-split": {
       "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/watsonCaseEvents.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/watsonFlowStage.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/watsonMirrorWiring.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/watsonVeloRecovery.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/composition/watsonVeloResults.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/composition/watsonVeloResultsWiring.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/config/aiEnv.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/config/aiKeyMigration.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 3
+    }
+  },
+  "src/enrichment/athar/certificateName.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/enrichment/athar/evaluate.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/enrichment/athar/ruleLoader.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/enrichment/athar/shodanFields.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/enrichment/chainValidate.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/enrichment/enrichControl.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/enrichment/geoip.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/enrichment/huntingch.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/enrichment/misp.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/enrichment/netapi.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/enrichment/shodan.ts": {
+    "dfir/no-secret-in-query": {
+      "count": 1
+    }
+  },
+  "src/enrichment/tlsFetch.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/enrichment/vpndetection.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/http/compressibleResponse.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/http/der.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/http/httpsStartup.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/http/originGuard.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
     }
   },
   "src/http/rateLimiter.ts": {
@@ -495,24 +2693,123 @@
       "count": 1
     }
   },
+  "src/http/staticAssets.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/http/tlsMaterial.ts": {
+    "dfir/no-raw-read": {
+      "count": 3
+    },
     "dfir/no-raw-state-write": {
       "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/ingest/captureReplay.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/integrations/audit/auditSend.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/clickup/clickupClient.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/clickup/clickupExportStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudAccounts/accountInput.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "src/integrations/cloudAccounts/cloudAccountVault.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudAccounts/types.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudAccounts/vaultCrypto.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
     }
   },
   "src/integrations/cloudAccounts/vaultKeyFile.ts": {
     "dfir/no-raw-state-write": {
       "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/integrations/cloudCollect/aws/awsCollectProvider.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudCollect/collectBudget.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
     }
   },
   "src/integrations/cloudCollect/collectCheckpoint.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
     "dfir/no-raw-state-write": {
       "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudCollect/collectCoverage.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudCollect/collectEngine.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudCollect/collectFs.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    }
+  },
+  "src/integrations/cloudCollect/collectManifest.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
     }
   },
   "src/integrations/cloudCollect/collectNetwork.ts": {
     "dfir/no-raw-state-write": {
       "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
     }
   },
   "src/integrations/cloudCollect/collectReplay.ts": {
@@ -520,18 +2817,245 @@
       "count": 1
     }
   },
+  "src/integrations/cloudCollect/collectRuns.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudCollect/collectStore.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/integrations/cloudCollectGcp/gcpCollectProvider.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudCollectGcp/gcpErrors.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudCollectGcp/gcpSinkPages.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudCollectMicrosoft/microsoftHttp.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudCollectMicrosoft/microsoftWire.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudTransport/cloudAgent.ts": {
+    "dfir/no-unguarded-decode": {
+      "count": 2
+    }
+  },
+  "src/integrations/cloudTransport/destinationTls.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudTransport/googleAmbient.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/cloudTransport/metadataEndpoints.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/crowdstrike/falconConsole.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/crowdstrike/ngsiemProbe.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
   "src/integrations/crowdstrike/ngsiemSearch.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
     "dfir/no-zero-swallowing-default": {
       "count": 1
     }
   },
+  "src/integrations/crowdstrike/ngsiemTransport.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/integrations/customerExposureProviders.ts": {
+    "dfir/no-secret-in-query": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/iris/irisExportStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/integrations/jira/jiraClient.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/jira/jiraExportStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/integrations/jira/jiraPush.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/integrations/leakcheck/leakcheckClient.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/mcp/mcpDelivery.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
   "src/integrations/mcp/mcpReportStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    },
     "dfir/no-timestamp-text-compare": {
       "count": 1
     }
   },
+  "src/integrations/mcp/mcpServerStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/integrations/notify/smtpClient.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/notify/webhookSender.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/integrations/notion/notionBlocks.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
   "src/integrations/notion/notionClient.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
     "dfir/no-zero-swallowing-default": {
+      "count": 1
+    }
+  },
+  "src/integrations/notion/notionExportStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/integrations/serverSets/serverSetStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/integrations/serverSets/setSecrets.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/servicenow/servicenowClient.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/servicenow/servicenowExportStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/integrations/servicenow/servicenowPush.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/integrations/socrates/socratesApi.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/socrates/socratesJobStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/integrations/socrates/socratesSettledStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/integrations/telegram/watsonMirror.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/telegram/watsonMirrorSender.ts": {
+    "dfir/no-silent-catch": {
+      "count": 4
+    }
+  },
+  "src/integrations/telegram/watsonMirrorStore.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/integrations/timesketch/timesketchClient.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/integrations/tools/customToolStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/integrations/tools/runToolImport.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
       "count": 1
     }
   },
@@ -540,17 +3064,101 @@
       "count": 4
     }
   },
+  "src/integrations/tools/toolOutputDelta.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/integrations/tools/toolProvenance.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "src/integrations/tools/toolRunLedger.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
   "src/integrations/tools/toolRunner.ts": {
     "dfir/no-raw-state-write": {
       "count": 1
     }
   },
-  "src/integrations/velociraptor/tempArtifactRegistry.ts": {
-    "dfir/no-raw-state-write": {
+  "src/integrations/velociraptor/aiAgentArtifact.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 2
+    }
+  },
+  "src/integrations/velociraptor/aiAgentCollectReady.ts": {
+    "dfir/no-silent-catch": {
       "count": 1
     }
   },
+  "src/integrations/velociraptor/collectorServerIdentity.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/velociraptor/collectorSpec.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/integrations/velociraptor/huntProgram.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/integrations/velociraptor/huntReachedClients.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/integrations/velociraptor/tempArtifactCleanup.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/integrations/velociraptor/tempArtifactLaunch.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/velociraptor/tempArtifactLock.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/integrations/velociraptor/tempArtifactRegistry.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-raw-state-write": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
   "src/integrations/velociraptor/velociraptorApi.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 3
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    },
     "dfir/no-zero-swallowing-default": {
       "count": 5
     }
@@ -560,13 +3168,124 @@
       "count": 1
     }
   },
+  "src/live/hub.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "src/live/wsGate.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
   "src/logging/debugLogSink.ts": {
     "dfir/no-raw-state-write": {
       "count": 2
     }
   },
+  "src/providers/anthropic.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/providers/azureEndpoint.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/providers/childSupervisor.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/providers/claudeCode.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/providers/codexErrors.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/providers/gemini.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/providers/modelCatalog.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/providers/openai.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/providers/openaiTools.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/providers/processTree.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/providers/vertexAuth.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/providers/vertexErrors.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/providers/vertexTools.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/reports/aiAgentCaseRuns.ts": {
+    "dfir/no-silent-catch": {
+      "count": 4
+    }
+  },
+  "src/reports/aiAgentFiledRuns.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/reports/aiAgentSection.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/reports/docx.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/reports/interactiveHtmlMatrix.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 3
+    }
+  },
   "src/reports/markdown.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
     "dfir/no-zero-swallowing-default": {
+      "count": 1
+    }
+  },
+  "src/reports/mdText.ts": {
+    "dfir/no-unbounded-spread": {
       "count": 1
     }
   },
@@ -575,24 +3294,310 @@
       "count": 2
     }
   },
+  "src/reports/reportMeta.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/reports/reportReleaseStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 3
+    }
+  },
+  "src/reports/reportTemplateControl.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/reports/reportTemplateStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    }
+  },
+  "src/reports/reportVersionStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "src/reports/reportWorkflowStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
   "src/reports/reportWriter.ts": {
+    "dfir/no-silent-catch": {
+      "count": 4
+    },
     "dfir/no-zero-swallowing-default": {
+      "count": 1
+    }
+  },
+  "src/reports/serviceFingerprintSection.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/reports/supportBundleBuilder.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 6
+    }
+  },
+  "src/routes/aiActionArgs.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
+  "src/routes/aiAgentForensics.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/aiState.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "src/routes/aiSynthesis.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    },
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/routes/analysisRuns.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/anonymization.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 3
+    }
+  },
+  "src/routes/appShell.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/attributionAssertions.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/attributionGapLeads.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/bodyCaseLock.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/captures.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/caseCloseJobs.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/caseLifecycle.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/routes/casePush.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/cloudCollectJob.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "src/routes/cloudCollectRegions.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/cloudCredentialList.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/cloudCredentialRelease.ts": {
+    "dfir/no-silent-catch": {
       "count": 1
     }
   },
   "src/routes/cloudStreamInFlight.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
     "dfir/no-raw-state-write": {
+      "count": 2
+    },
+    "dfir/no-silent-catch": {
       "count": 2
     }
   },
+  "src/routes/cockpit.ts": {
+    "dfir/no-silent-catch": {
+      "count": 6
+    }
+  },
+  "src/routes/containmentCheck.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/crossCase.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/crowdstrikeSiemSearch.ts": {
+    "dfir/no-silent-catch": {
+      "count": 8
+    }
+  },
+  "src/routes/deepPass.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/diagnosticsReport.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/dropClosedCase.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/dropEncryptedRoutes.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/dropHeldRoutes.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/dropHeldRows.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/dropReviewRoutes.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/encryptedImport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/handoff.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/handoffLoad.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/hostScopeViewMemo.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/huntArtifactFlags.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/huntCase.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "src/routes/huntClient.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/routes/huntRunReport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
     "dfir/no-zero-swallowing-default": {
+      "count": 1
+    }
+  },
+  "src/routes/iconRoutes.ts": {
+    "dfir/no-silent-catch": {
       "count": 1
     }
   },
   "src/routes/import.ts": {
+    "dfir/no-silent-catch": {
+      "count": 5
+    },
     "dfir/no-zero-swallowing-default": {
       "count": 1
+    }
+  },
+  "src/routes/importCaseGuard.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/importCloudStream.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/importPlasoStream.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/importRecovery.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/routes/importRegrade.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 4
     }
   },
   "src/routes/importUpload.ts": {
@@ -600,17 +3605,85 @@
       "count": 1
     }
   },
+  "src/routes/importVeloStream.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/importWindowsLogStream.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/interactiveReport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/jevPromote.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/jevReview.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/jevReviewPrepare.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/routes/jobs.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/kevEntryPoints.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
   "src/routes/mcp.ts": {
+    "dfir/no-raw-read": {
+      "count": 3
+    },
     "dfir/no-raw-state-write": {
       "count": 5
+    },
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "src/routes/mobileBackupGenerations.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/outboundFetchGuard.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
     }
   },
   "src/routes/playbookHunts.ts": {
+    "dfir/no-silent-catch": {
+      "count": 4
+    },
     "dfir/no-zero-swallowing-default": {
       "count": 1
     }
   },
   "src/routes/playbookLanguageHuntRun.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    },
     "dfir/no-zero-swallowing-default": {
       "count": 1
     }
@@ -620,18 +3693,112 @@
       "count": 1
     }
   },
+  "src/routes/publicAddress.ts": {
+    "dfir/no-unbounded-spread": {
+      "count": 1
+    }
+  },
+  "src/routes/pushNotify.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/remediation.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/reportsExport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/rulePack.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/routes/runBundleTimings.ts": {
     "dfir/no-zero-swallowing-default": {
       "count": 1
     }
   },
+  "src/routes/secondLook.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/secondLookLeads.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "src/routes/seedDemo.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/serverSetTempArtifacts.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/slashCommand.ts": {
+    "dfir/no-silent-catch": {
+      "count": 5
+    }
+  },
+  "src/routes/storedImportText.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/supportBundleRoutes.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/routes/system.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 4
+    },
     "dfir/no-zero-swallowing-default": {
       "count": 2
     }
   },
+  "src/routes/taggerUpdates.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    }
+  },
   "src/routes/tools.ts": {
     "dfir/no-raw-state-write": {
+      "count": 1
+    }
+  },
+  "src/routes/veloCollector.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/veloCollectorDownload.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/routes/veloCollectorJob.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "src/routes/veloCollectorPackage.ts": {
+    "dfir/no-silent-catch": {
       "count": 1
     }
   },
@@ -645,40 +3812,234 @@
       "count": 1
     }
   },
+  "src/routes/veloImportLedger.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/veloManualVql.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/veloPriorImport.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    }
+  },
+  "src/routes/veloReimport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/routes/velociraptorMonitors.ts": {
     "dfir/no-zero-swallowing-default": {
       "count": 2
     }
   },
+  "src/routes/watson.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/watsonAutoChain.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/watsonMessage.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/watsonMirrorCallback.ts": {
+    "dfir/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "src/routes/watsonMirrorCommand.ts": {
+    "dfir/no-silent-catch": {
+      "count": 6
+    }
+  },
+  "src/routes/watsonMirrorInbound.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/watsonMirrorSupport.ts": {
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/routes/watsonPasteIngest.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/routes/watsonVeloLaunch.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/serverAssets.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "src/settings/envManager.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 1
+    },
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/storage/appendOnlyLogTail.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/storage/backupManager.ts": {
+    "dfir/no-plain-object-map": {
+      "count": 2
+    },
+    "dfir/no-raw-read": {
+      "count": 3
+    },
+    "dfir/no-silent-catch": {
+      "count": 4
+    },
     "dfir/no-timestamp-text-compare": {
       "count": 1
     },
     "dfir/no-zero-swallowing-default": {
+      "count": 1
+    }
+  },
+  "src/storage/caseArchiveReconcile.ts": {
+    "dfir/no-raw-read": {
       "count": 1
     }
   },
   "src/storage/caseDeleteRecovery.ts": {
     "dfir/no-raw-state-write": {
       "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/storage/caseFileRead.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/storage/caseIncarnation.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/storage/caseKeyedState.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/storage/caseMetaListing.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
     }
   },
   "src/storage/caseStore.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
     "dfir/no-raw-state-write": {
       "count": 7
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
     },
     "dfir/no-timestamp-text-compare": {
       "count": 2
     }
   },
+  "src/storage/exportStaging.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/storage/handlePath.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
   "src/storage/importRowsLog.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
+    },
     "dfir/no-raw-state-write": {
+      "count": 1
+    }
+  },
+  "src/storage/inodeSearch.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/storage/lenientRows.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    }
+  },
+  "src/storage/publishNewFile.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/storage/serverPathGuard.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/storage/staleTempSweep.ts": {
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/storage/stateFileCorrupt.ts": {
+    "dfir/no-raw-read": {
       "count": 1
     }
   },
   "src/storage/sweepCase.ts": {
     "dfir/no-timestamp-text-compare": {
       "count": 2
+    }
+  },
+  "src/storage/usedCaseIds.ts": {
+    "dfir/no-raw-read": {
+      "count": 2
+    },
+    "dfir/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "src/version.ts": {
+    "dfir/no-raw-read": {
+      "count": 1
     }
   }
 }

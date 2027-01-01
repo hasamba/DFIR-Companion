@@ -18,6 +18,7 @@
 // Times are device local without an offset; read as UTC like every naive time in this codebase.
 // GlobalProtect's high-resolution timestamp (which carries its offset) wins when present. Pure, no AI.
 
+import { boundedAggKey } from "./aggKey.js";
 import type { Severity } from "./stateTypes.js";
 import { oneLine, type MappedEvent, type SiemIoc, type SiemParseResult } from "./siemImport.js";
 import { PANOS_FIELDS, PANOS_HEADER_ALIASES, normalizeHeader } from "./panosFields.js";
@@ -145,10 +146,9 @@ function trafficRow(r: Rec, gw: string, ts: string, sink: Map<string, SiemIoc>):
       `PAN-OS traffic${app} ${flowText(flow, severity === "Info" ? null : sink)} ${action}${ended}${rule}${user}${bytes} @ ${gw}`,
     ).slice(0, 600),
     severity,
-    aggKey:
-      `panos|traffic|${gw}|${flow.srcIp}|${flow.dstIp}|${flow.dstPort ?? ""}|${r.proto}|${r.app}|${action}${threatEnd ? "|threat-end" : ""}`
-        .toLowerCase()
-        .slice(0, 400),
+    aggKey: boundedAggKey(
+      `panos|traffic|${gw}|${flow.srcIp}|${flow.dstIp}|${flow.dstPort ?? ""}|${r.proto}|${r.app}|${action}${threatEnd ? "|threat-end" : ""}`.toLowerCase(),
+    ),
     ...(flow.srcIp ? { srcIp: flow.srcIp } : {}),
     ...(flow.dstIp ? { dstIp: flow.dstIp } : {}),
     ...(flow.dstPort ? { port: flow.dstPort } : {}),
@@ -165,9 +165,9 @@ function threatRow(r: Rec, gw: string, ts: string, sink: Map<string, SiemIoc>): 
       `PAN-OS threat ${r.subtype || "-"}: ${r.threatid || "?"} ${flowText(flow, sink)} action ${r.action || "?"}${misc} @ ${gw}`,
     ).slice(0, 600),
     severity: deviceSeverity(r.severity, "Low"),
-    aggKey: `panos|threat|${gw}|${r.subtype}|${r.threatid}|${flow.srcIp}|${flow.dstIp}|${r.action}|${r.misc}`
-      .toLowerCase()
-      .slice(0, 400),
+    aggKey: boundedAggKey(
+      `panos|threat|${gw}|${r.subtype}|${r.threatid}|${flow.srcIp}|${flow.dstIp}|${r.action}|${r.misc}`.toLowerCase(),
+    ),
     ...(flow.srcIp ? { srcIp: flow.srcIp } : {}),
     ...(flow.dstIp ? { dstIp: flow.dstIp } : {}),
     ...(flow.dstPort ? { port: flow.dstPort } : {}),
@@ -218,7 +218,7 @@ function globalProtectRow(
         `GlobalProtect ${eventid || "event"}${status ? ` ${status}` : ""}:${who}${from}${why ? ` (${why})` : ""} @ ${r.gateway || r.portal || gw}`,
       ).slice(0, 600),
       severity: "Info",
-      aggKey: `panos|gp|${gw}|${eventid}|${status}|${user}|${ip}`.toLowerCase().slice(0, 400),
+      aggKey: boundedAggKey(`panos|gp|${gw}|${eventid}|${status}|${user}|${ip}`.toLowerCase()),
       ...(ip ? { srcIp: ip } : {}),
     },
   };
@@ -230,9 +230,9 @@ function genericRow(r: Rec, rest: string, gw: string, ts: string): MappedEvent {
     ...base(r, gw, ts),
     description: `PAN-OS ${r.type || "log"}/${r.subtype || "-"}: ${text} @ ${gw}`.slice(0, 600),
     severity: "Info",
-    aggKey: `panos|other|${gw}|${r.type}|${r.subtype}|${text.replace(/\d+/g, "#")}`
-      .toLowerCase()
-      .slice(0, 400),
+    aggKey: boundedAggKey(
+      `panos|other|${gw}|${r.type}|${r.subtype}|${text.replace(/\d+/g, "#")}`.toLowerCase(),
+    ),
   };
 }
 

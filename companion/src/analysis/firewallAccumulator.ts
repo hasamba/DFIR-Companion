@@ -13,6 +13,7 @@
 // follows failures known only from an earlier one is still promoted; a held success that is itself a
 // duplicate is never emitted again.
 
+import { boundedAggKey } from "./aggKey.js";
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import { createEventAggregator, maxEventsDefault } from "./eventAggregate.js";
 import { createSiemDebugTally } from "./siemImportDebug.js";
@@ -56,7 +57,7 @@ function unrecognisedLine(line: string, source: string, sink: Map<string, SiemIo
     description: `${source} import, line not in the device format: ${text}`.slice(0, 600),
     severity: "Info",
     mitre: [],
-    aggKey: `${source}|unrecognised|${text.replace(/\d+/g, "#")}`.toLowerCase().slice(0, 400),
+    aggKey: boundedAggKey(`${source}|unrecognised|${text.replace(/\d+/g, "#")}`.toLowerCase()),
     sources: [source],
   };
 }
