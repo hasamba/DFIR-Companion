@@ -7,8 +7,8 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { isHeavyReadPath } from "../../src/composition/heavyReadGate.js";
 import { timeBudget } from "../helpers/poll.js";
-import { allRoutes, isRead, succeeded, type Route } from "./routeContractHarness.js";
-import { asking, startSide, type Side } from "./routeBudgetHarness.js";
+import { allRoutes, isRead, type Route } from "./routeContractHarness.js";
+import { asking, ok, startSide, type Side } from "./routeBudgetHarness.js";
 
 const { ungated, unshared } = JSON.parse(
   readFileSync(new URL("./route-budgets.json", import.meta.url), "utf8"),
@@ -38,7 +38,7 @@ describe(`${CONCURRENT} identical reads at once`, () => {
         await side.touch();
         for (const asked of asking(side, route)) {
           const one = await side.measure(asked);
-          if (!succeeded({ status: one.status, headers: {}, body: "" })) continue;
+          if (!ok(one.status)) continue;
           if (one.work.loads) {
             judged++;
             await side.touch();

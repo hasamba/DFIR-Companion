@@ -198,6 +198,8 @@ export const asking = (side: Side, route: Route): Call[] =>
 /** Program files the server hands out as they are: nothing of a case is read to answer them. */
 export const isStatic = (r: Route): boolean => /^\/(js|css|vendor)\//.test(r.path);
 
+export const ok = (status: number): boolean => status >= 200 && status < 300;
+
 export interface Judged {
   /** Route key to the metrics that grew with the case. */
   grew: Map<string, Metric[]>;
@@ -220,8 +222,8 @@ export async function walk(sides: Sides, routes: readonly Route[]): Promise<Judg
     let judged = false;
     for (let i = 0; i < a.length && !judged; i++) {
       const [x, y] = await Promise.all([small.measure(a[i]), large.measure(b[i])]);
-      if (!succeeded(x)) continue;
-      if (!succeeded(y)) break;
+      if (!ok(x.status)) continue;
+      if (!ok(y.status)) break;
       judged = true;
       let metrics = grown(x.work, y.work);
       // A route outside a case keeps nothing of one in memory, so a second look costs it nothing and

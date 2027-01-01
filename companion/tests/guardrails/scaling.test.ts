@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // GUARDRAIL: a function over evidence text, or over a list of events, costs in step with its input.
 //
 // Text is judged by time, on 4,000 and 16,000 characters with a wide margin; event lists by counting
