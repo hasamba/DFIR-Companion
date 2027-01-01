@@ -402,11 +402,6 @@
       "count": 1
     }
   },
-  "src/composition/dropHuntExtract.ts": {
-    "dfir/no-raw-state-write": {
-      "count": 1
-    }
-  },
   "src/composition/dropHuntZipLedger.ts": {
     "dfir/no-raw-state-write": {
       "count": 1

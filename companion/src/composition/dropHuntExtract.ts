@@ -5,16 +5,18 @@
  * walker never enters, on the same filesystem as `_failed/`) so the disk streamers can read it.
  *
  * Every write is exclusive (`wx`: never through an existing file or link), its parent must resolve
- * inside `_failed/` (a planted symlinked folder cannot redirect it), a name already taken gets `_N`,
- * and a partial file is removed when the write fails. The member name was validated before it got
- * here; this is the second layer.
+ * inside its reserved folder (a planted symlinked folder cannot redirect it) and a name already taken
+ * gets `_N`. A member is filled under a hidden temporary name and renamed to its own name only when
+ * complete (#4442); a failed write leaves neither. The member name was validated before it got here;
+ * this is the second layer.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, open, realpath, rename, rm, type FileHandle } from "node:fs/promises";
+import { mkdir, open, realpath, rm, type FileHandle } from "node:fs/promises";
 import { dirname, extname, join, relative, sep } from "node:path";
 import { DROP_FAILED, DROP_HELD } from "../analysis/dropScan.js";
 import { withCaseWrite } from "../storage/caseIncarnation.js";
 import { HUNT_ZIP_STAGING } from "../analysis/caseSecretPaths.js";
+import { atomicTempPath, renameRetryingLocks } from "../storage/atomicWrite.js";
 
 // Never archived: caseSecretPaths.ts owns the name and keeps the folder out of both case archives.
 export { HUNT_ZIP_STAGING };
@@ -31,22 +33,24 @@ export function heldMembersFolder(zipRelpath: string): string {
   return `${DROP_HELD}${failedMembersFolder(zipRelpath).slice(DROP_FAILED.length)}`;
 }
 
-/**
- * A unique, exclusively created file at `folder/<member>` under one reserved root of drop/ (`_failed`
- * or `_held`); its parent must resolve inside that root. A name already taken gets `_N`.
- */
-async function reserveUnder(
+/** The path of `folder/<member>` in drop/, its folder created and resolved inside `root`. */
+async function containedTarget(
   dropDir: string,
   root: string,
   folder: string,
   member: string,
-): Promise<{ path: string; handle: FileHandle }> {
+): Promise<string> {
   const rootDir = join(dropDir, root);
   const target = join(dropDir, ...folder.split("/"), ...member.split("/"));
   await mkdir(dirname(target), { recursive: true });
   const [realRoot, realParent] = await Promise.all([realpath(rootDir), realpath(dirname(target))]);
   if (realParent !== realRoot && !realParent.startsWith(realRoot + sep))
     throw new Error(`refused to extract outside ${root}/ (security): ${member}`);
+  return target;
+}
+
+/** A unique, exclusively created empty file at `target`; a name already taken gets `_N`. */
+async function reserveName(target: string, member: string): Promise<{ path: string; handle: FileHandle }> {
   const ext = extname(target);
   const stem = target.slice(0, target.length - ext.length);
   for (let n = 0; n < 1000; n++) {
@@ -60,8 +64,54 @@ async function reserveUnder(
   throw new Error(`no free name to extract ${member} to`);
 }
 
-const reserveFailedPath = (dropDir: string, zipRelpath: string, member: string) =>
-  reserveUnder(dropDir, DROP_FAILED, failedMembersFolder(zipRelpath), member);
+/**
+ * Give the complete file `from` its name under `folder/`: reserve the name, then rename over the
+ * reservation (never follows a link). The name is empty only in between, and listHeld skips empty
+ * files. Returns the path it landed on.
+ */
+async function publishUnder(
+  dropDir: string,
+  root: string,
+  folder: string,
+  member: string,
+  from: string,
+): Promise<string> {
+  const { path, handle } = await reserveName(await containedTarget(dropDir, root, folder, member), member);
+  try {
+    await handle.close();
+    await renameRetryingLocks(from, path);
+  } catch (e) {
+    await rm(path, { force: true }).catch(() => undefined); // our own reservation (`wx`)
+    throw e;
+  }
+  return path;
+}
+
+/** Fill a hidden temporary file beside the member's place, then publish it; returns where it landed. */
+async function extractUnder(
+  dropDir: string,
+  root: string,
+  folder: string,
+  member: string,
+  fill: (out: FileHandle) => Promise<unknown>,
+): Promise<string> {
+  const dir = dirname(await containedTarget(dropDir, root, folder, member));
+  // Hidden from the lists, and the atomic-write shape, so a crash's leftover is never archived.
+  const tmp = atomicTempPath(join(dir, ".extract"));
+  try {
+    const handle = await open(tmp, "wx");
+    try {
+      await fill(handle);
+    } catch (e) {
+      await handle.close().catch(() => undefined);
+      throw e;
+    }
+    await handle.close();
+    return await publishUnder(dropDir, root, folder, member, tmp);
+  } finally {
+    await rm(tmp, { force: true }).catch(() => undefined); // gone already once published
+  }
+}
 
 /** Extract a held member via `fill` to `_held/<zip stem>/<member>`; returns its path relative to drop/. */
 export async function extractHeldMember(
@@ -72,15 +122,7 @@ export async function extractHeldMember(
 ): Promise<string> {
   return withCaseWrite(join(dropDir, DROP_HELD), async () => {
     await mkdir(join(dropDir, DROP_HELD), { recursive: true });
-    const { path, handle } = await reserveUnder(dropDir, DROP_HELD, heldMembersFolder(zipRelpath), member);
-    try {
-      await fill(handle);
-    } catch (e) {
-      await handle.close().catch(() => undefined);
-      await rm(path, { force: true });
-      throw e;
-    }
-    await handle.close();
+    const path = await extractUnder(dropDir, DROP_HELD, heldMembersFolder(zipRelpath), member, fill);
     return relative(dropDir, path).replace(/\\/g, "/");
   });
 }
@@ -95,15 +137,7 @@ export async function extractFailedMember(
   const failedRoot = join(dropDir, DROP_FAILED);
   return withCaseWrite(failedRoot, async () => {
     await mkdir(failedRoot, { recursive: true });
-    const { path, handle } = await reserveFailedPath(dropDir, zipRelpath, member);
-    try {
-      await fill(handle);
-    } catch (e) {
-      await handle.close().catch(() => undefined);
-      await rm(path, { force: true });
-      throw e;
-    }
-    await handle.close();
+    const path = await extractUnder(dropDir, DROP_FAILED, failedMembersFolder(zipRelpath), member, fill);
     return relative(dropDir, path);
   });
 }
@@ -116,9 +150,8 @@ export async function moveStagedToFailed(
   stagedPath: string,
 ): Promise<string> {
   return withCaseWrite(join(dropDir, DROP_FAILED), async () => {
-    const { path, handle } = await reserveFailedPath(dropDir, zipRelpath, member);
-    await handle.close();
-    await rename(stagedPath, path); // replaces the reservation we just created, never follows a link
+    const folder = failedMembersFolder(zipRelpath);
+    const path = await publishUnder(dropDir, DROP_FAILED, folder, member, stagedPath);
     return relative(dropDir, path);
   });
 }

@@ -20,7 +20,11 @@ export interface HeldListing {
   mtimeMs: number;
 }
 
-/** Every regular file under drop/_held/, or another reserved folder of drop/ (links are not followed). */
+/**
+ * Every regular file under drop/_held/, or another reserved folder of drop/ (links are not followed).
+ * Hidden and empty files are not listed: a file still being written has a hidden name, and an empty one
+ * is a name another write has only reserved (#4442).
+ */
 export async function listHeld(dropDir: string, folder: string = DROP_HELD): Promise<HeldListing[]> {
   const root = join(dropDir, folder);
   const out: HeldListing[] = [];
@@ -36,7 +40,7 @@ export async function listHeld(dropDir: string, folder: string = DROP_HELD): Pro
       if (e.isDirectory()) await walk(full);
       else if (e.isFile() && !e.name.startsWith(".")) {
         const st = await lstat(full).catch(() => null);
-        if (st?.isFile())
+        if (st?.isFile() && st.size > 0)
           out.push({ rel: posix(relative(dropDir, full)), size: st.size, mtimeMs: st.mtimeMs });
       }
     }
