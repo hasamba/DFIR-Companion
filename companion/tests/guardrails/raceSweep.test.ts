@@ -21,6 +21,8 @@ const ADVICE: Record<Rule, string> = {
   "optional-lock": "take the lock as a required dependency",
   "stale-status": "use runUnfrozenExclusive (routes/importCaseGuard.ts)",
   "empty-on-error": "answer empty only for ENOENT and rethrow the rest (see storage/stateFileCorrupt.ts)",
+  "unguarded-start": "register with exclusive: true, or claim the case first and answer 409",
+  "late-claim": "claim (set.add) in the same tick as the check, and release in finally",
 };
 
 function sources(dir = SRC, prefix = ""): string[] {
@@ -85,6 +87,26 @@ describe("the sweep sees each shape", () => {
       ".catch to empty",
       ["empty-on-error"],
       "const load = (p) => readFile(p).catch(() => null); const w = (p) => atomicWrite(p, '');",
+    ],
+    [
+      "a job nothing keeps single",
+      ["unguarded-start"],
+      "app.post('/x', async () => { jobs.register({ caseId, kind: 'x' }); });",
+    ],
+    [
+      "an exclusive job",
+      [],
+      "app.post('/x', async () => { jobs.register({ caseId, kind: 'x', exclusive: true }); });",
+    ],
+    [
+      "claimed before the job",
+      [],
+      "app.post('/x', async () => { if (busy.has(id)) return; busy.add(id); jobs.register({ caseId, kind: 'x' }); });",
+    ],
+    [
+      "claimed after a wait",
+      ["late-claim"],
+      "async function go(id) { if (busy.has(id)) return; await check(id); busy.add(id); }",
     ],
   ];
   it.each(cases)("%s", (_name, rules, text, path) => {

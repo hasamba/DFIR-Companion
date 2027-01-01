@@ -7,13 +7,22 @@
 //   optional-lock   a lock that falls back to a function that locks nothing.
 //   stale-status    closed/archived is checked before waiting for a lock, and not again inside it.
 //   empty-on-error  a failed read of a file that is also written is answered with an empty value.
+//   unguarded-start a job is registered with nothing that stops a second one of its kind.
+//   late-claim      "already running?" is asked, then awaited on, before the claim is made.
 //
 // A lock is recognised by shape: a callback handed to `…runExclusive`, `…Exclusive`, `serialized`,
 // `enqueue`, `lock` or `update…`. A caller that holds the lock says so with a `…Locked` name, or is
 // a private function whose every call in the file is already under one.
 import ts from "typescript";
 
-export type Rule = "lost-update" | "locked-helper" | "optional-lock" | "stale-status" | "empty-on-error";
+export type Rule =
+  | "lost-update"
+  | "locked-helper"
+  | "optional-lock"
+  | "stale-status"
+  | "empty-on-error"
+  | "unguarded-start"
+  | "late-claim";
 
 export interface Finding {
   readonly rule: Rule;
@@ -474,6 +483,87 @@ function emptyOnError(source: ts.SourceFile, f: FileFacts, report: Report): void
   }
 }
 
+interface Claim {
+  readonly test: ts.CallExpression;
+  readonly take: ts.CallExpression;
+  /** True when something is awaited between asking and taking. */
+  readonly late: boolean;
+}
+
+/** `if (busy.has(key)) return …; … busy.add(key)` pairs, per function. */
+function closestFn(node: ts.Node): ts.Node | undefined {
+  let n: ts.Node | undefined = node.parent;
+  while (n && !isFn(n)) n = n.parent;
+  return n;
+}
+
+function claims(source: ts.SourceFile, f: FileFacts): Claim[] {
+  const awaits: ts.Node[] = [];
+  const walk = (node: ts.Node): void => {
+    if (ts.isAwaitExpression(node)) awaits.push(node);
+    ts.forEachChild(node, walk);
+  };
+  walk(source);
+  const refuses = (call: ts.CallExpression): ts.IfStatement | undefined => {
+    for (let n: ts.Node = call; n.parent && !isFn(n); n = n.parent)
+      if (ts.isIfStatement(n.parent) && n.parent.expression === n)
+        return /\b(return|throw)\b/.test(n.parent.thenStatement.getText()) ? n.parent : undefined;
+    return undefined;
+  };
+  return f.calls.flatMap((test) => {
+    if (!/^(has|isBusy|get)$/.test(calleeName(test))) return [];
+    const gate = refuses(test);
+    if (!gate) return [];
+    const key = test.arguments[0]?.getText();
+    const take = f.calls.find(
+      (c) =>
+        c.pos >= gate.end &&
+        /^(add|set)$/.test(calleeName(c)) &&
+        receiverOf(c) === receiverOf(test) &&
+        c.arguments[0]?.getText() === key &&
+        unitOf(c) === unitOf(test),
+    );
+    if (!take) return [];
+    // An await inside the refusing branch ends in return, so only what follows the gate counts.
+    // An await inside a callback or an IIFE does not suspend this function.
+    const late = awaits.some(
+      (a) => a.pos >= gate.end && a.end <= take.pos && closestFn(a) === closestFn(take),
+    );
+    return [{ test, take, late }];
+  });
+}
+
+/** The object literal of a `…jobs.register({ kind: "…" })` call. */
+function jobOf(call: ts.CallExpression): ts.ObjectLiteralExpression | undefined {
+  const [first] = call.arguments;
+  return calleeName(call) === "register" &&
+    first &&
+    ts.isObjectLiteralExpression(first) &&
+    /\bkind\b/.test(first.getText())
+    ? first
+    : undefined;
+}
+
+function starts(source: ts.SourceFile, f: FileFacts, report: Report): void {
+  const found = claims(source, f);
+  for (const c of found)
+    if (c.late)
+      report(
+        "late-claim",
+        c.take,
+        `${c.take.expression.getText()} comes after an await: two starts both pass`,
+      );
+  for (const call of f.calls) {
+    const job = jobOf(call);
+    if (!job) continue;
+    const named = job.properties.map((p) => (p.name ? p.name.getText() : ""));
+    const exclusive = /\bexclusive:\s*true\b/.test(job.getText()) || named.includes("idempotencyKey");
+    const claimed = found.some((c) => !c.late && c.take.end <= call.pos && unitOf(c.take) === unitOf(call));
+    if (!exclusive && !claimed && !regionOf(call, f.held, f.isLock))
+      report("unguarded-start", call, "a second call while this job runs starts another one");
+  }
+}
+
 export function sweepSource(path: string, text: string): Finding[] {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const findings: Finding[] = [];
@@ -488,5 +578,6 @@ export function sweepSource(path: string, text: string): Finding[] {
   optionalLocks(source, f, report);
   staleStatus(path, f, report);
   emptyOnError(source, f, report);
+  starts(source, f, report);
   return findings;
 }
