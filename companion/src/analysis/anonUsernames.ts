@@ -135,8 +135,10 @@ export const PATH_DOMAINS =
 // at , the character that opens the anonymizer's IPv6 placeholder: the profile pass runs while
 // each address is held aside, and a name that ran on into the placeholder broke it, so the address
 // was lost and a USER value holding the private character was stored (#3000).
+// It also stops at " ;", where sudo writes `PWD=/home/<user> ; USER=root ; COMMAND=…`: a name that ran on
+// took the rest of the command with it, and the same user got a second token.
 export const USER_PATH_RE =
-  /([A-Za-z]:\\Users\\|\\Users\\|\/home\/|\/Users\/|\/root\/)([^\\/\r\n"'<>|:*?]+)/g;
+  /([A-Za-z]:\\Users\\|\\Users\\|\/home\/|\/Users\/|\/root\/)((?:(?! ;)[^\\/\r\n"'<>|:*?])+)/g;
 export const WELL_KNOWN_PROFILE =
   /^(public|default|default user|all users|administrator|admin|guest|system|systemprofile|localservice|networkservice)$/i;
 const IPV6_PLACEHOLDER_START = "";
