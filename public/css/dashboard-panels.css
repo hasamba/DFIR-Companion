@@ -654,6 +654,8 @@ section#sec-sessions.ses-collapsed .ses-body { display: none; }
 .detection-rules .dr-sigma-note { margin-top: 6px; font-size: 11px; color: var(--text-muted); }
 /* Preview what the AI will see (#2491) — clear | masked side by side, tokens highlighted. */
 .ai-preview-modal { width: min(1100px, 96vw); max-height: 90vh; overflow-y: auto; }
+#aiPreviewAction { min-width: 0; } /* long action names must not push the Preview button out of the dialog */
+#ncHuntClientRow[hidden] { display: none !important; } /* its data-safe-style display would beat [hidden] */
 .ai-preview-note { font-size: 12px; color: var(--text-muted); margin: 6px 0; }
 .ai-preview-warn { font-size: 12px; margin: 6px 0; padding: 8px; border-radius: 6px; background: var(--warning-bg); color: var(--tag-orange-text); }
 .ai-preview-param { display: flex; gap: 8px; align-items: center; font-size: 12px; margin: 4px 0; }

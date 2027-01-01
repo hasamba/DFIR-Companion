@@ -34,7 +34,8 @@ export default defineConfig({
     // is wired, so a 200 means the app is genuinely usable rather than merely bound to the port.
     url: "http://127.0.0.1:4788/cases",
     reuseExistingServer: false,
-    timeout: 60_000,
+    // Boot runs through tsx; on a loaded machine it has taken more than 60 s.
+    timeout: 180_000,
     stdout: "pipe",
     stderr: "pipe",
   },
