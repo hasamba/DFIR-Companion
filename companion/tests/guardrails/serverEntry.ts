@@ -9,7 +9,14 @@ import { startServer } from "../../src/server.js";
 // The pipe closes when the test process ends, however it ends, so no server outlives its test.
 process.stdin.on("close", () => process.exit(0)).resume();
 
-const [casesRoot, port] = process.argv.slice(2);
+/** What one test file may change: settings (team mode), and one local origin the server may fetch. */
+export interface EntryOptions {
+  env?: Record<string, string>;
+  allowOrigin?: string;
+}
+
+const [casesRoot, port, options = "{}"] = process.argv.slice(2);
+const { env = {}, allowOrigin } = JSON.parse(options) as EntryOptions;
 for (const key of Object.keys(process.env)) if (key.startsWith("DFIR_")) delete process.env[key];
 // Never the developer's .env: it holds real provider keys.
 process.env.DFIR_ENV_FILE = join(dirname(casesRoot), "none.env");
@@ -23,5 +30,15 @@ for (const family of ["DFIR_AI", "DFIR_AI_SYNTH", "DFIR_VISION"]) {
   process.env[`${family}_KEY`] = "stub";
   process.env[`${family}_MODEL`] = "stub";
 }
-globalThis.fetch = () => Promise.reject(new Error("network is off in the guardrail server"));
+if (allowOrigin) {
+  for (const family of ["DFIR_AI", "DFIR_AI_SYNTH", "DFIR_VISION"])
+    process.env[`${family}_BASE_URL`] = `${allowOrigin}/v1`;
+}
+Object.assign(process.env, env);
+const network = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const url = input instanceof Request ? input.url : String(input);
+  if (allowOrigin && url.startsWith(`${allowOrigin}/`)) return network(input, init);
+  return Promise.reject(new Error("network is off in the guardrail server"));
+};
 startServer(casesRoot, Number(port), "127.0.0.1", join(dirname(casesRoot), "logs"));
