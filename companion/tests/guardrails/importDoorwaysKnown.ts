@@ -121,10 +121,9 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
   },
   paste: {
-    indexed: known("DEFECT, open: a paste indexes the rows it offers, not the rows it read", (u, f, got) => {
-      if (f.name === "unrecognised") return [0];
-      return f.name === "graded" ? got.indexed : u.indexed;
-    }),
+    indexed: known("by design: a paste that stays text is indexed with no rows", (u, f) =>
+      f.name === "unrecognised" ? [0] : u.indexed,
+    ),
     guessWarning: NO_GUESS,
     received: NO_RECEIPT,
     runs: known("by design: a paste records no run of any kind before a synthesis", () => []),

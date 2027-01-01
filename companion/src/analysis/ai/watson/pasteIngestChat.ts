@@ -11,12 +11,13 @@ export const HELD_MAX = 200;
 
 /** What ingesting a paste did: rows from a known format (with the held rows), or why it stayed text. */
 export type WatsonPasteIngest =
-  { kind: string; rows: number; held: ForensicEvent[]; added?: number } | { kind: "text"; reason: string };
+  | { kind: string; rows: number; held: ForensicEvent[]; added?: number; read?: number }
+  | { kind: "text"; reason: string };
 
 export const isTextIngest = (i: WatsonPasteIngest): i is { kind: "text"; reason: string } => "reason" in i;
 
-/** The row count the import log records for the paste. */
-export const ingestRows = (i: WatsonPasteIngest): number => (isTextIngest(i) ? 0 : i.rows);
+/** The row count the import log records for the paste: what the importer read, as every import records. */
+export const ingestRows = (i: WatsonPasteIngest): number => (isTextIngest(i) ? 0 : (i.read ?? i.rows));
 
 const SEARCHABLE =
   "All the rows stay in the super-timeline, and Watson can search them when you ask a question.";

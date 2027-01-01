@@ -8,6 +8,7 @@ import type { WatsonPasteIngest } from "../analysis/ai/watson/pasteIngestChat.js
 import type { WatsonPaste } from "../analysis/ai/watson/types.js";
 import { createImportDebugRecorder } from "../analysis/importDebug.js";
 import { cutAtLimitFromDebug } from "../analysis/importMeta.js";
+import { importedRowCount } from "../storage/importRowsLog.js";
 import type { RouteContext } from "./context.js";
 import { logImportCounts } from "./importActivity.js";
 import { beginImportSection } from "./importSection.js";
@@ -155,11 +156,13 @@ async function parseInSection(
     const candidates = lastById(held.held());
     const windows = candidates.length ? await heldBuildWindows(settleDeps.stateStore, caseId, offered) : [];
     const finalized = finalizeHeld(candidates, { windows, labPaths: labSetupPaths(), offered });
+    const read = importedRowCount(debug.summary().counts);
     const added = settled?.timelineDiff.added.length; // rows that landed in the forensic timeline
     return {
       kind,
       rows: offered.length || (added ?? 0),
       held: finalized,
+      ...(read === undefined ? {} : { read }),
       ...(added === undefined ? {} : { added }),
     };
   } finally {
