@@ -1,3 +1,5 @@
+import { getServerLogger } from "../logging/serverLogger.js";
+import { recordImportRun, type ImportRunContext, type ImportRunRecord } from "../routes/importRunRecorder.js";
 import type { AppOptions } from "../routes/appOptions.js";
 import type { StreamedDoorway } from "../routes/context.js";
 import { logImportCounts } from "../routes/importActivity.js";
@@ -28,4 +30,17 @@ export function followUpStreamedImport(f: StreamedFollowUp): void {
     iocs: settled.addedIocs,
     cutAtLimit: settled.counts.cutAtLimit,
   });
+}
+
+/**
+ * The import's analysis-run record, so a pushed, tool-run or dropped import can be replayed and
+ * compared like an uploaded one. Written inside the caller's import section, against its baseline.
+ * Best-effort: the rows are already in the case.
+ */
+export async function recordStreamedRun(runCtx: ImportRunContext, run: ImportRunRecord): Promise<void> {
+  try {
+    await recordImportRun(runCtx, run);
+  } catch (err) {
+    getServerLogger().warn(`[import] ${run.caseId}: no run record for ${run.storedName} — ${String(err)}`);
+  }
 }

@@ -21,6 +21,8 @@ import {
   releaseImportBaseline,
   type ImportBaseline,
 } from "../analysis/importBaseline.js";
+import { recordStreamedRun } from "./importStreamedFollowUp.js";
+import type { ImportRunContext } from "../routes/importRunRecorder.js";
 import type { ImportLock } from "../analysis/importLock.js";
 import { createSuperEvictionTally } from "../analysis/superTimelineStore.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
@@ -36,6 +38,7 @@ import type { SettledImport } from "../analysis/servedFetchPromote.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
 
 export interface DiskIngestDeps {
+  runCtx?: ImportRunContext; // records the drop's run; a harness without one records none
   store: CaseStore;
   options: AppOptions;
   importLock: ImportLock;
@@ -139,7 +142,7 @@ export function createDiskIngest(deps: DiskIngestDeps): IngestDiskFile {
         options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
         const streamMeta = streamedImportMeta(caseId, storedName);
         disclosure = streamMeta.streamDisclosure ?? [];
-        return await settleStreamedImport(deps.settleDeps, {
+        const settled = await settleStreamedImport(deps.settleDeps, {
           caseId,
           kind,
           storedName,
@@ -149,6 +152,14 @@ export function createDiskIngest(deps: DiskIngestDeps): IngestDiskFile {
           sink,
           debug,
         });
+        const path = "deterministic" as const; // no streamed reader calls a model
+        if (deps.runCtx)
+          await recordStreamedRun(deps.runCtx, {
+            ...{ caseId, kind, storedName, baseline, startedAt: importedAt, path },
+            minSeverity: undefined,
+            assetHost,
+          });
+        return settled;
       } finally {
         if (options.stateStore) await releaseImportBaseline(options.stateStore, baseline);
       }

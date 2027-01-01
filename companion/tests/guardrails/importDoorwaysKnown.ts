@@ -11,10 +11,6 @@ export interface Known {
 
 const known = (why: string, expect: Known["expect"]): Known => ({ why, expect });
 const sha = (f: Fixture): string => createHash("sha256").update(f.text).digest("hex");
-const NO_RUN = known(
-  "DEFECT, open: no `import` analysis run is recorded, so the import cannot be replayed or compared",
-  (u) => u.runs.filter((r) => r !== "import"),
-);
 const NO_MESSAGE = known(
   "DEFECT, open: no `import finished` message reaches the notification channels",
   () => [],
@@ -41,9 +37,7 @@ const BY_NAME = (left: (u: Seen) => unknown, seen: unknown): Known =>
 const TOOL_BY_NAME = {
   activity: BY_NAME((u) => u.activity, []),
   super: BY_NAME((u) => u.super, []),
-  runs: known("by design, as above; and no `import` run is recorded (DEFECT, open)", (u, f) =>
-    f.name === "superonly" ? [] : u.runs.filter((r) => r !== "import"),
-  ),
+  runs: BY_NAME((u) => u.runs, []),
   notified: known("by design, as above; a refused file is also notified", (u, f) => {
     if (u.refused) return ["Import failed"];
     return f.name === "superonly"
@@ -92,7 +86,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
   drop: {
     importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
-    runs: NO_RUN,
     undo: NO_UNDO,
     notified: FAILED_MESSAGE,
     jobs: known(
@@ -104,7 +97,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
     notified: NO_MESSAGE,
-    runs: NO_RUN,
     undo: NO_UNDO,
   },
   toolRun: {

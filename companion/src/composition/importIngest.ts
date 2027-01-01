@@ -1,3 +1,4 @@
+import { withRulesReadFor } from "../analysis/importRulesRead.js";
 /**
  * The shared import spine: the declarative-importer registry, the kind→importer dispatch table,
  * evidence persistence, the forensic-gate demotion, and the streamed-ingest chain every non-route
@@ -94,7 +95,7 @@ import type {
   StreamedDoorway,
   StreamedIngestResult,
 } from "../routes/context.js";
-import { followUpStreamedImport } from "./importStreamedFollowUp.js";
+import { followUpStreamedImport, recordStreamedRun } from "./importStreamedFollowUp.js";
 import type { DropIngestBinary } from "./dropRetryCopy.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
 import { extractionProgress, withEvidenceJob } from "./evidenceJob.js";
@@ -524,6 +525,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     return { storedName, importedAt, seq };
   }
 
+  const runCtx = { options, store, runStateExclusive, importerRegistry: () => registry };
   // The forensic gate's demote, and the settle tail both streamed entry points share (#1874).
   const demote = createImportDemote({ options, runStateExclusive, store });
   const settleDeps: StreamedSettleDeps = {
@@ -643,6 +645,12 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         const baseline = await baselineOf(caseId);
         try {
           const s = await dispatchAndSettle(baseline);
+          if (doorway)
+            await recordStreamedRun(runCtx, {
+              ...{ caseId, kind, storedName, baseline, minSeverity, startedAt: importedAt },
+              assetHost: importHostFields(assetHost).assetHost,
+              path: aiDependent ? "ai" : "deterministic",
+            });
           // From the baseline while the section is held (#3339). A committed ledger batch counts (#3370).
           const ledgered = (l: string) => importHasLedgerBatches(options.cloudRecordStore, caseId, l);
           if (undoLabel && baseline && (s.undoNeeded || (await ledgered(undoLabel))))
@@ -654,17 +662,20 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
       });
       async function dispatchAndSettle(baseline: ImportBaseline | null): Promise<StreamedSettled> {
         const superEvictions = createSuperEvictionTally(); // this attempt's own (#2816, #2831)
-        await dispatchImport(kind, caseId, text, {
-          label: storedName,
-          idPrefix: `${seq}`,
-          importedAt,
-          onProgress,
-          minSeverity,
-          superEvictions,
-          debug, // dispatchImport writes its succeeded / cancelled line
-          ...importHostFields(assetHost),
-          ...(signal ? { signal } : {}),
-        });
+        // The run record names the rules this read, as the Import button's does (#3747).
+        await withRulesReadFor(caseId, storedName, () =>
+          dispatchImport(kind, caseId, text, {
+            label: storedName,
+            idPrefix: `${seq}`,
+            importedAt,
+            onProgress,
+            minSeverity,
+            superEvictions,
+            debug, // dispatchImport writes its succeeded / cancelled line
+            ...importHostFields(assetHost),
+            ...(signal ? { signal } : {}),
+          }),
+        );
         await recordImportRows(store, caseId, seq, debug.summary().counts); // #2790
         options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
         // The one seam (routes/importSettle.ts): dual-write, tag, demote, diff post-demote.
@@ -776,7 +787,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     settleDeps,
     afterImport: autoMarkAndResynthesize,
   };
-  const ingestDiskFile = createDiskIngest(diskDeps);
+  const ingestDiskFile = createDiskIngest({ ...diskDeps, runCtx });
   const dropBatch = createDiskBatchIngest({
     ...diskDeps,
     resolveImportKind,
