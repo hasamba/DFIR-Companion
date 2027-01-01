@@ -8,6 +8,7 @@
 // Schema verified live against olevba's own JSON-building code, its SUSPICIOUS_KEYWORDS
 // dictionary, and a real serialized 0.60.2 report — not invented.
 
+import { stripBom } from "./tolerantJson.js";
 import { createHash } from "node:crypto";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
@@ -444,7 +445,7 @@ function mapCompoundLead(
 export function parseOlevbaResult(text: string, opts: OlevbaResultOptions = {}): OlevbaResultResult | null {
   let root: unknown;
   try {
-    root = JSON.parse(text);
+    root = JSON.parse(stripBom(text).body);
   } catch {
     return null;
   }
