@@ -32,7 +32,7 @@ import { mergeGroupCanonical } from "./canonicalMerge.js";
 import { DERIVED_NOTE_NAMES } from "./derivedNote.js";
 import { mergeDerivedNotes } from "./buildTimeMerge.js";
 import { collectorMergeView, splitCollectorHold } from "./collectorMerge.js";
-import { gradeMarkUnion, partlyReadArtifactOf, promotionMarks, timeBasisOf } from "./promotionMerge.js";
+import { gradeMarkUnion, keptTimeMarks, partlyReadArtifactOf, promotionMarks } from "./promotionMerge.js";
 import { scannedText } from "./correlateSpans.js";
 import { realSources, recordKey, timeClusters, unionRecordCluster } from "./correlateRecordClusters.js";
 import { mergedLineage, unionHiddenReadings } from "./correlateLineage.js";
@@ -375,7 +375,7 @@ function mergeGroup(
     message: primary.message ?? donors.find((e) => e.message)?.message,
     veloUrl: primary.veloUrl ?? events.find((e) => e.veloUrl)?.veloUrl,
     partlyReadArtifact: partlyReadArtifactOf(events), // every member, not the primary (#1651)
-    timeBasis: timeBasisOf(events, start), // follows the kept time (#2684)
+    ...keptTimeMarks(events, start), // scan dating (#2684) and a stated year (#4440) follow the kept time
     sha256: events.find((e) => e.sha256)?.sha256,
     md5: events.find((e) => e.md5)?.md5,
     fileIdentity: primary.fileIdentity, // #2731: the hash, size and signer of the row that is shown

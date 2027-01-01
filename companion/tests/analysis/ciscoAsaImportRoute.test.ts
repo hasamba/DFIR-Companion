@@ -50,7 +50,7 @@ describe("Cisco ASA import and the year-clamp (#4433)", () => {
       ]);
       const of = (ip: string) => state.forensicTimeline.find((e) => e.srcIp === ip)!;
       expect(of("203.0.113.7").timestamp).toBe("2026-05-14T12:05:00.000Z");
-      expect(of("203.0.113.7").yearInferred).toBeUndefined();
+      expect(of("203.0.113.7").yearInferred).toBe(false); // stated (#4440)
       expect(of("203.0.113.7").yearClampedFrom).toBeUndefined();
       expect(of("203.0.113.8").timestamp).toBe("2030-05-14T12:05:00.000Z");
       expect(of("203.0.113.8").yearClampedFrom).toBe("2024-05-14T12:05:00.000Z");
@@ -81,8 +81,7 @@ describe("Cisco ASA import and the year-clamp (#4433)", () => {
   });
 });
 
-// Not covered: the yearless copy imported first, in its own import. The case merge then keeps that row's
-// mark. Its year is the stated one, but the year-clamp may still move it.
+// Two separate imports through a server keep two rows (#3294): statedYearFold.test.ts (#4440).
 describe("a dated line and its yearless twin (#4433)", () => {
   const dated = deny("May 14 2026 12:05:00 fw01 : ", 7);
   const yearless = deny("May 14 12:05:00 fw01 ", 7);
@@ -92,6 +91,7 @@ describe("a dated line and its yearless twin (#4433)", () => {
   it.each([
     ["in one file", [[dated, yearless]]],
     ["dated first", [[dated], [yearless]]],
+    ["yearless first", [[yearless], [dated]]],
     ["one file, yearless line first", [[yearless, dated]]],
   ])("never marks the stated year as assumed, %s", async (_name, files) => {
     await withPipeline(async (p) => {

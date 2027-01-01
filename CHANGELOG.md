@@ -22,11 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Encoded and slash phone numbers masked** — numbers in web-log form (`%2B`, `+` as the space) and `+49 30/…` went to the AI in clear when phone masking was on (closes #4441)
+- **Held files listed only when complete** — a file still being extracted from a hunt zip no longer shows in the held list with a partial size (closes #4442)
 - **Collector build no longer shown as interrupted** — a build that ended at the moment the page asked for its state could be reported as "Interrupted: the companion stopped" (closes #4443)
 - **Reason for a refused upload always arrives** — on Windows the connection could close before the client read why a file up to 16 MB was refused (closes #4444)
 - **Analysis runs readable while one is recorded** — the run list no longer fails, and the integrity check no longer reports an unreadable or mismatched ledger, during an import or AI run (closes #4436)
 - **International phone numbers masked** — a `+` number written with spaces, dashes or dots went to the AI in clear when phone masking was on (closes #4435)
 - **Cisco ASA logs with a year** — `logging timestamp` and RFC 5424 lines are now stored with their own year, and lines that cannot be read are counted in the import note (closes #4433)
+- **Year stated by a later import** — a row marked "year assumed" loses the mark when a record folded into it states the year, as a Microsoft Sentinel Syslog export does; two separate log file imports of one record still stay two rows (closes #4440)
 - **Two machines never share a grouped row** — a Falco alert seen on two machines at once, or one flow denied by two Cisco ASA firewalls, showed only the first; the grouping step now keeps machines apart for every importer that uses it
 - **First nfdump record lost** — an nfdump JSON file that starts with a byte-order mark no longer loses its first flow
 - **Report template id that broke reports** — an id that cannot be stored is refused, instead of being saved and failing every later report of the case

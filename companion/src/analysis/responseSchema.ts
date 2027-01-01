@@ -651,13 +651,12 @@ export function citesEvents(delta: AnalysisDelta): boolean {
   );
 }
 
-// AI synthesis/extraction responses must never carry extractedFrom — that field asserts an
-// authoritative, stored source-event link, which only the deterministic importers (pipeline.ts)
-// are allowed to set. Without this, a model response (or prompt-injected content it read from
-// evidence) could fabricate the field and have it rendered as "linked" in the IOC provenance
-// panel — a false trust claim. Strip it defensively after schema validation, at every AI
-// extraction/synthesis call site (never at the deterministic-importer call sites, which build
-// their delta objects field-by-field and set extractedFrom themselves via resolveExtractedFrom).
+// AI synthesis/extraction responses must never carry extractedFrom — that field asserts a stored
+// source-event link, which only the deterministic importers (pipeline.ts) may set. Without this, a model
+// response (or prompt-injected content it read from evidence) could fabricate the field and have it
+// rendered as "linked" in the IOC provenance panel — a false trust claim. Strip it after schema
+// validation, at every AI extraction/synthesis call site (never at the deterministic-importer ones,
+// which build their deltas field-by-field and set extractedFrom via resolveExtractedFrom).
 export function stripAiExtractedFrom(delta: AnalysisDelta): AnalysisDelta {
   // #1495/#2490: a model never asserts a rename, a collector or a principal's name.
   const {
@@ -697,8 +696,9 @@ export function stripAiExtractedFrom(delta: AnalysisDelta): AnalysisDelta {
         viewFields,
         taggerRaisedFrom,
         aiExtraction,
+        yearInferred, // #4440: a model's `false` would clear a mark; only a parser states a year
         ...rest
-      }) => withoutPostureClaim(withoutModelCounters(rest)),
+      }) => withoutPostureClaim(withoutModelCounters(yearInferred ? { ...rest, yearInferred } : rest)),
     ),
   };
 }
