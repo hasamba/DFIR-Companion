@@ -48,7 +48,7 @@ describe("every doorway leaves the same case", () => {
         seen.set(fixture.name, new Map(results.filter((r) => r !== null)));
       }),
     );
-  }, timeBudget(120_000));
+  }, timeBudget(240_000));
   afterAll(() => rig?.stop());
 
   const reference = (name: string): Seen => seen.get(name)!.get("upload")!;

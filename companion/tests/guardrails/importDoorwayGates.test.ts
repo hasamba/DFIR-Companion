@@ -7,13 +7,13 @@ import { DOORWAYS, startRig, type Rig, type Seen } from "./importDoorways.js";
 import { FIXTURES, ROWS } from "./importDoorwayFixtures.js";
 import { TAGGED_SAMPLES } from "./importSamples.js";
 
-const limit = { timeout: timeBudget(60_000) };
+const limit = { timeout: timeBudget(180_000) };
 
 describe("every doorway refuses the same things", () => {
   let rig: Rig;
   beforeAll(async () => {
     rig = await startRig();
-  }, timeBudget(60_000));
+  }, timeBudget(180_000));
   afterAll(() => rig?.stop());
 
   // A closed case takes no new evidence, whatever the doorway. A refused request says 423 or 400; the

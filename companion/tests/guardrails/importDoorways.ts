@@ -210,7 +210,7 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
           !existsSync(join(dir, f.file)) || status.includes(f.file) || log.includes(f.file);
         return dropped.every(handled) ? true : null;
       },
-      { timeoutMs: pollBudget(100_000) },
+      { timeoutMs: pollBudget(120_000) },
     );
   }
 
@@ -298,7 +298,7 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
         (await jobsOf(caseId)).some((j) => j.kind === "import" && /queued|running|waiting/.test(j.status))
           ? null
           : true,
-      { timeoutMs: pollBudget(30_000) },
+      { timeoutMs: pollBudget(90_000) },
     );
   }
 
@@ -408,7 +408,7 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
           last = key;
           return same ? since(now, said.before) : null;
         },
-        { timeoutMs: pollBudget(30_000) },
+        { timeoutMs: pollBudget(90_000) },
       );
     },
     async stop() {

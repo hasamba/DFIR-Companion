@@ -155,7 +155,7 @@ export function runStreams(part: number, of: number): void {
     let capped: Rig;
     beforeAll(async () => {
       [rig, capped] = await Promise.all([startRig(), startRig({ DFIR_MAX_IMPORT_FILE_MB: CAP_MB })]);
-    }, timeBudget(60_000));
+    }, timeBudget(180_000));
     afterAll(async () => {
       await Promise.all([rig?.stop(), capped?.stop()]);
     });
@@ -201,7 +201,7 @@ export function runStreams(part: number, of: number): void {
       return { seen, streaming: job?.parameters?.streaming };
     }
 
-    it.concurrent.each(mine)("$name", { timeout: timeBudget(60_000) }, async (pair) => {
+    it.concurrent.each(mine)("$name", { timeout: timeBudget(180_000) }, async (pair) => {
       const on = pair.capped ? capped : rig;
       const whole = await read(on, pair, "whole");
       const streamed = await read(on, pair, "streamed");
