@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Large exports count their super-timeline rows** — the import card and message for a large or gzipped Graph, Azure Storage or Velociraptor file now match a small one
 - **Rows cut by the row limit are reported everywhere** — the "Import finished" message now says how many, and a push, tool run, paste or replay says so in the activity log
 - **Push and replay say when they finish** — both now send the "Import finished" notification, as an upload does
 - **Pushed, tool-run and dropped imports can be replayed** — each is now listed under Analysis runs

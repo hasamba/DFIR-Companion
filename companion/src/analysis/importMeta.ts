@@ -175,6 +175,21 @@ export interface ImportRecord {
   cutAtLimit?: number; // rows the import row limit cut (cutAtLimitFromDebug)
 }
 
+/** The observation a streamed reader stamps with the rows it wrote to the super-timeline itself. */
+export const SUPER_WRITTEN_DIRECT = "super_written_direct";
+
+/**
+ * A settled import with its super-timeline count complete: the settle counts the rows it wrote, and a
+ * streamed reader's rows were already there when it ran.
+ */
+export function withDirectSuperRows<T extends { superTimelineAddedCount: number }>(
+  settled: T,
+  debug: Pick<ImportDebugRecorder, "summary"> | undefined,
+): T {
+  const direct = debug?.summary().observations[SUPER_WRITTEN_DIRECT] ?? 0;
+  return direct ? { ...settled, superTimelineAddedCount: settled.superTimelineAddedCount + direct } : settled;
+}
+
 /**
  * Rows the import row limit cut and NEITHER timeline holds; undefined when none were. An importer that
  * still wrote some of its cut rows to the super-timeline observes them as `over_cap_in_super`.

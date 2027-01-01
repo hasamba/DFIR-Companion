@@ -135,26 +135,10 @@ function plaso(): [string, string] {
 
 const EXTRA_RUN = "the streamed reader records a `deterministic` run of its own (bulkImportSink.ts)";
 
-const UNCOUNTED =
-  "DEFECT, open: rows the streamed reader writes straight to the super-timeline are not counted, so the " +
-  "import card and the message under-report them";
-
 /** Where the two readers are known to differ, by pair and observable. Each must still differ. */
-const DIFFERS: Record<string, Partial<Record<keyof Seen, string>>> = Object.fromEntries(
-  ["graph, gzip", "azurestoragelog, gzip", `graph, at ${CLOUD_STREAM_MIN_BYTES} bytes`]
-    .concat(`velociraptor, at ${CAP_BYTES} bytes`)
-    .map((pair) => [pair, { importMeta: UNCOUNTED, notified: UNCOUNTED }]),
-);
-DIFFERS[`velociraptor, at ${CAP_BYTES} bytes`] = {
-  ...DIFFERS[`velociraptor, at ${CAP_BYTES} bytes`],
-  runs: EXTRA_RUN,
-};
-for (const pair of ["graph, gzip", `graph, at ${CLOUD_STREAM_MIN_BYTES} bytes`])
-  DIFFERS[pair] = {
-    ...DIFFERS[pair],
-    indexed: "DEFECT, open: the streamed Graph reader records no row count",
-  };
-DIFFERS["azurestoragelog, gzip"] = { ...DIFFERS["azurestoragelog, gzip"], runs: EXTRA_RUN };
+const DIFFERS: Record<string, Partial<Record<keyof Seen, string>>> = {};
+DIFFERS[`velociraptor, at ${CAP_BYTES} bytes`] = { runs: EXTRA_RUN };
+DIFFERS["azurestoragelog, gzip"] = { runs: EXTRA_RUN };
 
 /** The stored bytes differ by design (gzip, white space), so their hash is not compared. */
 const COMPARED = OBSERVABLES.filter((k) => k !== "custody");

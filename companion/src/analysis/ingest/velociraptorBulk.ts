@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { SUPER_WRITTEN_DIRECT } from "../importMeta.js";
 import { appendOverBudget, overBudgetRows } from "./bulkOverBudget.js";
 import type { ForensicEvent, InvestigationState, Severity } from "../stateTypes.js";
 import { demoteBelowSeverity } from "../forensicGate.js";
@@ -642,6 +643,7 @@ async function runBulk(
   try {
     opts.onProgress?.(totals.rows, totals.rows);
     recordBulkDebug(vr.debug, vrCtx, totals, mode);
+    vr.debug?.observed(SUPER_WRITTEN_DIRECT, totals.superAppended);
     abortIfCancelled(opts.signal); // a Cancel during the tail batch or the last progress tick
     result = bulkResult(totals, vrCtx, resolvedLinks, stream.format, run);
     if (mode === "forensic") {

@@ -7,7 +7,7 @@ import type { SettleDeps } from "../routes/importSettle.js";
 import type { ImportDemote } from "./importDemote.js";
 import { settleImportOrRecover } from "../routes/importRowRecovery.js";
 import { countsFromSettled, type ImportCounts } from "../analysis/importNotification.js";
-import { cutAtLimitFromDebug } from "../analysis/importMeta.js";
+import { cutAtLimitFromDebug, withDirectSuperRows } from "../analysis/importMeta.js";
 import type { ImportDebugRecorder } from "../analysis/importDebug.js";
 
 /**
@@ -84,8 +84,9 @@ export async function settleStreamedImport(
   const settleDeps = importSettleDeps(deps);
   const counts: StreamedSettled = { addedEvents: 0, addedIocs: 0 };
   const target = { caseId: args.caseId, storedNames: [args.storedName], tag: "import" };
-  const settled = await settleImportOrRecover(settleDeps, target, args.baseline, args.storedName);
-  if (!settled) return counts;
+  const own = await settleImportOrRecover(settleDeps, target, args.baseline, args.storedName);
+  if (!own) return counts;
+  const settled = withDirectSuperRows(own, args.debug);
   const cutAtLimit = cutAtLimitFromDebug(args.debug);
   // the post-tagger, post-demote diff (#2982)
   counts.counts = { ...countsFromSettled(settled), ...(cutAtLimit ? { cutAtLimit } : {}) };

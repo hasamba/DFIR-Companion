@@ -3,7 +3,7 @@ import type { Request, Response } from "express";
 import type { FileHandle } from "node:fs/promises";
 import { IMPORT_FILE_UNKNOWN_MESSAGE, unknownImportResponse } from "../analysis/importKindHints.js";
 import { createImportDebugRecorder } from "../analysis/importDebug.js";
-import { aiExtractionFromDebug, cutAtLimitFromDebug } from "../analysis/importMeta.js";
+import { aiExtractionFromDebug, cutAtLimitFromDebug, withDirectSuperRows } from "../analysis/importMeta.js";
 import { withRulesReadFor } from "../analysis/importRulesRead.js";
 import { FalsePositiveStore } from "../analysis/falsePositive.js";
 import { matchFpPropagation } from "../analysis/fpPropagation.js";
@@ -259,7 +259,8 @@ export async function importFromHandle(
         // The seam every import crosses (routes/importSettle.ts): dual-write → tag → demote, diffs
         // from the POST-demote state. No snapshot / a failed settle → WARN + recovery (#2890).
         const settleTarget = { caseId, storedNames: [storedName], tag: "import" };
-        const settled = await settleImportOrRecover(settleDeps, settleTarget, baseline, storedName);
+        const own = await settleImportOrRecover(settleDeps, settleTarget, baseline, storedName);
+        const settled = own && withDirectSuperRows(own, debug);
         outcome.settled(settled, cutAtLimitFromDebug(debug));
         if (baseline && settled) {
           try {
