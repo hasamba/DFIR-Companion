@@ -1,0 +1,87 @@
+// A case open, closed and archived, each with the same contents, and what one request of each changed.
+import { join } from "node:path";
+import { timeBudget } from "../helpers/poll.js";
+import { requestFieldNames } from "./routeInputHarness.js";
+import { startContractServer, type ContractServer } from "./routeContractServer.js";
+import {
+  allRoutes,
+  call,
+  changes,
+  handlerSources,
+  idle,
+  isCaseRoute,
+  quiet,
+  succeeded,
+  tree,
+  type Route,
+} from "./routeContractHarness.js";
+import { candidates, caseIdFields, namesACase, request, seedCase, type Ids } from "./routeContractSeed.js";
+
+/** The only files a request may change on a case it leaves frozen, or on a read. */
+export const ALLOWED_WRITES: Readonly<Record<string, { files: RegExp; why: string }>> = {
+  "POST /cases/:id/report": {
+    files: /^(reports\/|state\/(report-versions|analysis-runs)\/|metadata\/activity\.jsonl$)/,
+    why: "an export: writes the report, its version and run record",
+  },
+  "POST /cases/:id/export/encrypted": { files: /^metadata\/custody/, why: "an export is a custody event" },
+  "GET /cases/:id/export/redacted": { files: /^metadata\/custody/, why: "an export is a custody event" },
+  "DELETE /cases/:id/push-token": { files: /^state\/push-token\.json$/, why: "revoking a push key" },
+  "GET /cases/:id/custody/verify": { files: /^metadata\/activity\.jsonl$/, why: "the check is logged" },
+};
+
+export function frozenCases() {
+  let server: ContractServer;
+  const sources = handlerSources();
+  const all = requestFieldNames(join(import.meta.dirname, "..", "..", "src", "routes"));
+  const cases = new Map<string, Ids>();
+  const folder = (caseId: string) => tree(join(server.casesRoot, caseId));
+  const settled = (caseId: string) => quiet(join(server.casesRoot, caseId), 40);
+
+  async function start(caseIds: readonly ("open" | "closed" | "archived")[]) {
+    server = await startContractServer();
+    for (const caseId of caseIds) cases.set(caseId, await seedCase(server, caseId));
+    const status = async (method: string, path: string, body: unknown) => {
+      const res = await call(server.base, { method, path, body });
+      if (!succeeded(res)) throw new Error(`${path}: ${res.status} ${res.body.slice(0, 200)}`);
+    };
+    for (const caseId of caseIds.filter((c) => c !== "open"))
+      await status("PATCH", `/cases/${caseId}/status`, { status: "closed" });
+    if (caseIds.includes("archived")) await status("POST", "/cases/archived/archive", {});
+    for (const caseId of caseIds) await idle(server, caseId);
+  }
+
+  /** Every request the walk makes of one route about one case. */
+  function asking(route: Route, caseId: string) {
+    const ids = cases.get(caseId)!;
+    if (isCaseRoute(route))
+      return candidates(route, sources, all, ids).map((b) => request(route, caseId, ids, b));
+    const named = Object.fromEntries(caseIdFields(all).map((f) => [f, caseId]));
+    const query = `?${caseIdFields(all)
+      .map((f) => `${f}=${caseId}`)
+      .join("&")}`;
+    return candidates(route, sources, all, ids, named).map((b) => {
+      const c = request(route, caseId, ids, b);
+      return route.method === "GET" ? c : { ...c, path: c.path + query };
+    });
+  }
+
+  /** The part of `made` that no allowance covers. */
+  function unexplained(key: string, made: string[]): string[] {
+    const allowed = ALLOWED_WRITES[key];
+    return allowed ? made.filter((p) => !allowed.files.test(p.replace(/^[+-]/, ""))) : made;
+  }
+
+  return {
+    start: (ids: Parameters<typeof start>[0]) => start(ids),
+    timeout: timeBudget(60_000),
+    stop: () => server?.stop(),
+    server: () => server,
+    routes: allRoutes(),
+    aboutACase: (r: Route) => isCaseRoute(r) || namesACase(sources.get(r.key) ?? ""),
+    asking,
+    folder,
+    settled,
+    changed: (caseId: string, before: Map<string, string>) => changes(before, folder(caseId)),
+    unexplained,
+  };
+}

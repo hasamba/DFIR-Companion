@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { IMPORT_SAMPLES } from "./importSamples.js";
 import type { GuardServer } from "./guardServer.js";
-import { call, idle, succeeded, type Route } from "./routeContractHarness.js";
+import { call, idle, quiet, succeeded, type Route } from "./routeContractHarness.js";
 
 /** In the evidence of every seeded case and nowhere else: an answer that holds it shows the case. */
 export const MARKER = "ZULU-VICTOR-DC07";
@@ -58,6 +58,8 @@ export async function seedCase(server: GuardServer, caseId: string): Promise<Ids
   ids.sid = first(await get("/sessions"));
   await idle(server, caseId);
   await call(server.base, { method: "POST", path: `/cases/${caseId}/ai-control`, body: { enabled: false } });
+  await new Promise((done) => setTimeout(done, 600)); // the deferred run has fired
+  await quiet(join(server.casesRoot, caseId), 300);
   await writeFile(join(server.casesRoot, caseId, "imports", "marker.txt"), MARKER);
   await mkdir(join(server.casesRoot, caseId, "reports"), { recursive: true });
   return ids;

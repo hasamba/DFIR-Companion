@@ -122,6 +122,21 @@ export async function idle(server: GuardServer, caseId: string): Promise<void> {
   );
 }
 
+/** The folder once nothing has written it for `forMs`: a journal line can land after the answer. */
+export async function quiet(dir: string, forMs: number): Promise<Map<string, string>> {
+  let last = tree(dir);
+  return pollFor(
+    `${dir} to stop changing`,
+    async () => {
+      const next = tree(dir);
+      const same = !changes(last, next).length;
+      last = next;
+      return same ? next : null;
+    },
+    { intervalMs: forMs, timeoutMs: pollBudget(20_000) },
+  );
+}
+
 /** SQLite's shared-memory and log files change when a database is only read. */
 const NOT_CONTENT = /-(shm|wal|journal)$/;
 

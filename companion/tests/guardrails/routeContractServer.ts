@@ -65,6 +65,8 @@ export async function startContractServer(options: GuardOptions = {}): Promise<C
       DFIR_JEV_BASE_URL: `${origin}/v1`,
       DFIR_JEV_KEY: "stub",
       DFIR_JEV_MODEL: "stub",
+      // A deferred run fires soon after an import, so that it cannot land minutes into a test.
+      DFIR_AI_AUTO_SYNTHESIZE_MS: "300",
       ...options.env,
     },
   });
