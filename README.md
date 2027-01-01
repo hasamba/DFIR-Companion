@@ -4,6 +4,14 @@
 
 # DFIR Companion
 
+<p align="center">
+  <a href="https://youtu.be/21PTAbZRIC4">
+    <img src="https://i.ytimg.com/vi/21PTAbZRIC4/maxresdefault.jpg" alt="Watch the DFIR Companion intro video on YouTube" width="720" />
+  </a>
+  <br />
+  <a href="https://youtu.be/21PTAbZRIC4">▶ Watch the intro video</a>
+</p>
+
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
 > **AI-assisted DFIR triage - on your machine.** Turns investigation screenshots and imported
@@ -76,12 +84,31 @@ Introduction Videos Playlist (English): https://www.youtube.com/watch?v=21PTAbZR
 
 ---
 
+### Now
+
+The first panel you see when you open a case: the story so far by attack stage, active leads, and
+what changed since your last review. Further down it lists open hypotheses, the next recommended
+steps, and evidence gaps.
+
+<img src="docs/screenshots/companion-now.png" alt="DFIR Companion - Now panel with the story so far, active leads, and changes since the last review" width="900" />
+
+---
+
 ### Executive Summary, Narrative & Attack Path
 
 AI-generated case summary, minute-by-minute narrative, and attacker-path write-up - from initial
 access to ransomware deployment.
 
 <img src="docs/screenshots/companion-executive-summary.png" alt="DFIR Companion - executive summary, narrative timeline, and attack path" width="900" />
+
+---
+
+### Attack Path
+
+The intrusion step by step, from initial access to impact, with times, MITRE ATT&CK techniques, and
+the order in which hosts were reached.
+
+<img src="docs/screenshots/companion-attack-path.png" alt="DFIR Companion - attack path steps with times, hosts, and MITRE ATT&CK techniques" width="900" />
 
 ---
 
@@ -130,12 +157,39 @@ derived deterministically with no AI.
 
 ---
 
+### MITRE ATT&CK
+
+The techniques seen in the case on the ATT&CK matrix, colored by worst severity. Switch between
+matrix and list, filter by platform, or show only the techniques with hits.
+
+<img src="docs/screenshots/companion-mitre-attack.png" alt="DFIR Companion - MITRE ATT&CK matrix showing only the techniques seen in the case" width="900" />
+
+---
+
 ### Key Investigative Questions
 
 Standard DFIR questions auto-answered from the synthesized case (answered / partial / unknown),
 each with an evidence pointer or a "collect this next" directive.
 
 <img src="docs/screenshots/companion-key-questions.png" alt="DFIR Companion - key investigative questions with answers and evidence pointers" width="900" />
+
+---
+
+### Hypotheses
+
+Testable explanations for the activity, each tracked from open to supported, refuted, or unknown,
+with the evidence that would prove or disprove it.
+
+<img src="docs/screenshots/companion-hypotheses.png" alt="DFIR Companion - hypotheses with status, expected evidence, and ATT&CK techniques" width="900" />
+
+---
+
+### Recommended Next Steps
+
+What to do next, in priority order, with the reason and where to look. Hidden by default because the
+Playbook tracks the same actions; turn it on in Settings → General → Dashboard sections.
+
+<img src="docs/screenshots/companion-next-steps.png" alt="DFIR Companion - recommended next steps in priority order" width="900" />
 
 ---
 
