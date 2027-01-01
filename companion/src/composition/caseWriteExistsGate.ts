@@ -63,6 +63,7 @@ export const STORE_OPENING_READS: ReadonlySet<string> = new Set([
   "/indicator-check", // #4385: reads the case stamp to say when the case changed
   "/indicator-check/rows",
   "/login-graph",
+  "/login-graph/edge-events",
   "/proxy-host-identity-matches",
   "/remediation",
   "/report.docx",
