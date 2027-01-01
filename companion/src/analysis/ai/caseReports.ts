@@ -109,11 +109,11 @@ export async function generateNarrative(
 ): Promise<GeneratedNarrative> {
   const provider = ctx.opts.synthesisProvider ?? ctx.requireProvider("narrative generation");
   const loaded = await ctx.opts.stateStore.load(caseId);
-  const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
+  const { scoped, reported } = await loadScopedEvents(ctx, caseId, loaded);
 
-  const findingsText = findingsPlain(loaded);
+  const findingsText = findingsPlain(reported);
   const aliasIndex = await loadCtxAliasIndex(ctx.opts, caseId);
-  const contextBlock = buildSynthesisContext(loaded, scoped, await ctx.getKevCatalog(), aliasIndex);
+  const contextBlock = buildSynthesisContext(reported, scoped, await ctx.getKevCatalog(), aliasIndex);
   const narrativePrompt = getNarrativePrompt();
   const timelineText = fitTimelineText(
     scoped,
@@ -167,11 +167,11 @@ export async function generateNarrative(
 export async function executiveSummary(ctx: CaseReportContext, caseId: string): Promise<ExecSummary> {
   const provider = ctx.opts.synthesisProvider ?? ctx.requireProvider("executive summary");
   const loaded = await ctx.opts.stateStore.load(caseId);
-  const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
+  const { scoped, reported } = await loadScopedEvents(ctx, caseId, loaded);
 
-  const findingsText = findingsPlain(loaded);
+  const findingsText = findingsPlain(reported);
   const aliasIndex = await loadCtxAliasIndex(ctx.opts, caseId);
-  const contextBlock = buildSynthesisContext(loaded, scoped, await ctx.getKevCatalog(), aliasIndex);
+  const contextBlock = buildSynthesisContext(reported, scoped, await ctx.getKevCatalog(), aliasIndex);
   const timelineText = fitTimelineText(
     scoped,
     renderPlainEvent,
@@ -196,11 +196,11 @@ export async function executiveSummary(ctx: CaseReportContext, caseId: string): 
 export async function remediationPlan(ctx: CaseReportContext, caseId: string): Promise<RemediationPlan> {
   const provider = ctx.opts.synthesisProvider ?? ctx.requireProvider("remediation plan");
   const loaded = await ctx.opts.stateStore.load(caseId);
-  const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
-  const filtered: InvestigationState = { ...loaded, forensicTimeline: scoped };
+  const { scoped, reported } = await loadScopedEvents(ctx, caseId, loaded);
+  const filtered: InvestigationState = reported;
 
   const findingsText =
-    loaded.findings
+    reported.findings
       .slice(0, 100)
       .map(
         (f) =>
@@ -211,7 +211,7 @@ export async function remediationPlan(ctx: CaseReportContext, caseId: string): P
   const { mitigationsText, d3fendText } = renderControlGrounding(filtered);
 
   const aliasIndex = await loadCtxAliasIndex(ctx.opts, caseId);
-  const contextBlock = buildSynthesisContext(loaded, scoped, await ctx.getKevCatalog(), aliasIndex);
+  const contextBlock = buildSynthesisContext(reported, scoped, await ctx.getKevCatalog(), aliasIndex);
 
   const userPrompt =
     contextBlock +
@@ -249,11 +249,11 @@ export async function hypothesisReview(
     .map((h) => resolveHypothesisLinks(h, resolve));
   if (!open.length) return { reviews: [] };
 
-  const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
+  const { scoped, reported } = await loadScopedEvents(ctx, caseId, loaded);
   const validEventIds = new Set(scoped.map((e) => e.id));
   const aliasIndex = await loadCtxAliasIndex(ctx.opts, caseId);
 
-  const userPrompt = await buildHypothesisReviewPrompt(ctx, loaded, scoped, open, aliasIndex);
+  const userPrompt = await buildHypothesisReviewPrompt(ctx, reported, scoped, open, aliasIndex);
 
   const knownHypotheses = new Map(open.map((h) => [h.id, h.title] as const));
   return callAiJson(

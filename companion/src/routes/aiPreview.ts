@@ -11,7 +11,7 @@ import { watsonPreviewAction } from "./aiPreviewWatsonAction.js";
 import type { RouteContext } from "./context.js";
 
 /** The preview actions that need the route's context (#2515), beside the 20 pipeline actions. */
-const ROUTE_AI_PREVIEW_ACTIONS: Readonly<Record<string, RouteAiPreviewAction>> = {
+export const ROUTE_AI_PREVIEW_ACTIONS: Readonly<Record<string, RouteAiPreviewAction>> = {
   ...IMPORT_PREVIEW_ACTIONS,
   "playbook-hunts": PLAYBOOK_HUNTS_PREVIEW,
   ...JEV_PREVIEW_ACTIONS,

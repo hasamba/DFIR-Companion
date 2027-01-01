@@ -166,11 +166,11 @@ export async function suggestLanguageHunts(
 ): Promise<LanguageHuntSuggestion[]> {
   const provider = providerOf(ctx, "hunt suggestions");
   const loaded = await ctx.opts.stateStore.load(caseId);
-  const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
+  const { scoped, reported } = await loadScopedEvents(ctx, caseId, loaded);
   const ids = opts.findingIds ? new Set(opts.findingIds) : undefined;
   const ledger = await ledgerOf(ctx, caseId, language);
-  const userPrompt = fleetPrompt(loaded, scoped, language, ids, opts.exclude, ledger.prior);
-  const allowed = ids ?? new Set(loaded.findings.map((f) => f.id));
+  const userPrompt = fleetPrompt(reported, scoped, language, ids, opts.exclude, ledger.prior);
+  const allowed = ids ?? new Set(reported.findings.map((f) => f.id));
   const max = Number(process.env.DFIR_HUNT_SUGGEST_MAX) || HUNT_SUGGEST_MAX_DEFAULT;
   return callAiJson(
     ctx,
@@ -204,10 +204,10 @@ export async function suggestPlaybookLanguageHunts(
   if (!tasks.length) return [];
   const provider = providerOf(ctx, "playbook hunt suggestions");
   const loaded = await ctx.opts.stateStore.load(caseId);
-  const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
+  const { scoped, reported } = await loadScopedEvents(ctx, caseId, loaded);
   const tasksText = renderPlaybookHuntTasks(tasks, buildTaskEndpointsMap(loaded, tasks));
-  const findingsText = renderHuntFindings(loaded.findings);
-  const iocText = renderHuntIocs(loaded.iocs);
+  const findingsText = renderHuntFindings(reported.findings);
+  const iocText = renderHuntIocs(reported.iocs);
   const ledger = await ledgerOf(ctx, caseId, language);
   const leading = languageBlock(language) + ledger.prior;
   const timeline = renderTimeline(

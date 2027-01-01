@@ -6,7 +6,7 @@ import { buildSynthesisContext } from "../synthSelect.js";
 import type { CaseFleetInventory } from "../velociraptorClientStore.js";
 import { getExplainEventPrompt, getFpSimilarityPrompt } from "./prompts/index.js";
 import type { PromotionIntent } from "../ingest/timelineImports.js";
-import { callAiJson, loadCtxAliasIndex, type AiCallContext } from "./aiContext.js";
+import { callAiJson, loadCtxAliasIndex, loadScopedEvents, type AiCallContext } from "./aiContext.js";
 import { promptRowText } from "../outcomeTag.js";
 import { renderFoldSuffix } from "../synthGroup.js";
 import { renderActionTags } from "../webRequestTag.js";
@@ -120,7 +120,10 @@ export async function explainEvent(
   const resolved = await resolveFocalEvent(ctx, caseId, loaded, eventId);
   loaded = resolved.loaded;
   const event = resolved.event;
-  const contextEvents = selectContextEvents(loaded.forensicTimeline, event);
+  const { reported } = await loadScopedEvents(ctx, caseId, loaded);
+  // The focal event is the analyst's own choice; its neighbours are the ones the report shows.
+  const others = reported.forensicTimeline.filter((e) => e.id !== event.id);
+  const contextEvents = selectContextEvents([...others, event], event);
 
   const renderEv = (e: ForensicEvent, focal = false): string =>
     `[${e.id}]${focal ? " *** FOCAL EVENT ***" : ""} ${e.timestamp || "(undated)"} [${e.severity}]` +
@@ -135,13 +138,13 @@ export async function explainEvent(
     (e.mitreTechniques.length ? ` | MITRE: ${e.mitreTechniques.join(", ")}` : "");
 
   const findingsText =
-    loaded.findings
+    reported.findings
       .slice(0, 50)
       .map((f) => `[${f.severity}] ${f.title}`)
       .join("\n") || "(none)";
   const aliasIndex = await loadCtxAliasIndex(ctx.opts, caseId);
   const contextBlock = buildSynthesisContext(
-    loaded,
+    reported,
     [event, ...contextEvents],
     await ctx.getKevCatalog(),
     aliasIndex,

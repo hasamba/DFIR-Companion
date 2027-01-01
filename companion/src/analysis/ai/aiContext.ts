@@ -3,7 +3,8 @@ import type { ConverseRestoredSend, ConverseSession, GatedConverseRequest } from
 import type { Logger } from "../../logging/logger.js";
 import type { AssetOverridesStore } from "../assetOverrides.js";
 import type { FalsePositiveMarker, FalsePositiveStore } from "../falsePositive.js";
-import { filterFalsePositiveEvents } from "../falsePositive.js";
+import { applyFalsePositive, filterFalsePositiveEvents } from "../falsePositive.js";
+import { projectScope } from "../scopeProject.js";
 import type { HostAliasIndex } from "../hostAlias.js";
 import { loadHostAliasIndex } from "../hostScopeLoad.js";
 import { filterEventsByScope, NO_SCOPE, type ScopeStore, type ScopeWindow } from "../scope.js";
@@ -273,11 +274,15 @@ export async function loadScopedEvents(
   scope: ScopeWindow;
   inWindow: ForensicEvent[];
   scoped: ForensicEvent[];
+  /** The case as the report shows it: scope and false-positive marks on findings and IOCs too. */
+  reported: InvestigationState;
 }> {
   const markers = ctx.opts.falsePositiveStore ? await ctx.opts.falsePositiveStore.load(caseId) : [];
   const scope = ctx.opts.scopeStore ? await ctx.opts.scopeStore.load(caseId) : NO_SCOPE;
   const inWindow = filterEventsByScope(state.forensicTimeline, scope);
-  return { markers, scope, inWindow, scoped: filterFalsePositiveEvents(inWindow, markers) };
+  const scoped = filterFalsePositiveEvents(inWindow, markers);
+  const projected = { ...projectScope(state, scope), forensicTimeline: scoped };
+  return { markers, scope, inWindow, scoped, reported: applyFalsePositive(projected, markers) };
 }
 
 /**

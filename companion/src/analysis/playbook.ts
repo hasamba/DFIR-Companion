@@ -537,6 +537,15 @@ export function mergePlaybook(existing: PlaybookTask[], seeds: DerivedTaskSeed[]
   return { tasks: pruned, changed };
 }
 
+/** Without the untouched auto-tasks of a finding the reader does not see (cleared, or out of scope). */
+export function tasksOfShownFindings(
+  tasks: PlaybookTask[] | undefined,
+  findings: readonly { id: string }[],
+): PlaybookTask[] | undefined {
+  const shown = new Set(findings.map((f) => f.id));
+  return tasks?.filter((t) => !(t.relatedFindingId && !shown.has(t.relatedFindingId) && isPristineAuto(t)));
+}
+
 // ── Dependency graph (issue #81) ──────────────────────────────────────────────────────────
 // Tasks can declare `dependsOn: string[]` (other task ids) to express "blocked until". The
 // edges live on the depending task itself (not a separate store), so they ride along with

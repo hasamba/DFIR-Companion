@@ -82,7 +82,7 @@ import {
   type ModelPerfSnapshot,
 } from "../analysis/synthMeta.js";
 import type { PlaybookStore } from "../analysis/playbookStore.js";
-import type { PlaybookTask } from "../analysis/playbook.js";
+import { tasksOfShownFindings, type PlaybookTask } from "../analysis/playbook.js";
 import { AssetOverridesStore, applyAssetOverrides, emptyOverrides } from "../analysis/assetOverrides.js";
 import {
   LateralPathDismissStore,
@@ -325,7 +325,7 @@ export class ReportWriter {
       meta: await this.metaWithLimits(caseId),
       exposure: await this.loadExposure(caseId),
       notebookEntries: await this.loadNotebook(caseId),
-      playbookTasks: await this.loadPlaybook(caseId),
+      playbookTasks: tasksOfShownFindings(await this.loadPlaybook(caseId), state.findings),
       hypotheses: await this.loadHypotheses(caseId),
       template: await this.loadTemplate(caseId),
       graph: applyAssetOverrides(buildAssetGraph(state), overrides),
@@ -755,7 +755,10 @@ export class ReportWriter {
     const meta: ReportMeta = { ...applyAnonDeep(redactedMeta, redact), companyLogo: rawMeta.companyLogo };
     const exposure = applyAnonDeep(await this.loadExposure(caseId), redact);
     const notebookEntries = applyAnonDeep(await this.loadNotebook(caseId), redact);
-    const playbookTasks = applyAnonDeep(await this.loadPlaybook(caseId), redact);
+    const playbookTasks = applyAnonDeep(
+      tasksOfShownFindings(await this.loadPlaybook(caseId), state.findings),
+      redact,
+    );
     const hypotheses = applyAnonDeep(await this.loadHypotheses(caseId), redact);
     const overrides = applyAnonDeep(
       this.assetOverrides ? await this.assetOverrides.load(caseId) : emptyOverrides(),
