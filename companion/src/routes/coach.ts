@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { recommendNextActions, type CoachRecommendation } from "../analysis/coach.js";
 import { countEnrichableWork } from "../enrichment/enrichService.js";
+import { internalNameCheck } from "../enrichment/internalName.js";
 import { loadCaseOpenState } from "./caseOpenState.js";
 import type { RouteContext } from "./context.js";
 
@@ -29,7 +30,11 @@ export function registerCoachRoutes(app: Express, ctx: RouteContext): void {
       ctx.readPlaybook(caseId),
     ]);
     return recommendNextActions(state, {
-      pendingEnrichmentIocs: countEnrichableWork(state.iocs, providers),
+      pendingEnrichmentIocs: countEnrichableWork(
+        state.iocs,
+        providers,
+        internalNameCheck(state.forensicTimeline.map((e) => e.asset ?? "")),
+      ),
       playbookTasks,
     });
   }

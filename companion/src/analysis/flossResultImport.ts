@@ -10,6 +10,7 @@
 // Schema verified live against FLOSS's own `results.py` dataclasses (mandiant/flare-floss on
 // GitHub) and a real populated sample, not invented.
 
+import { stripBom } from "./tolerantJson.js";
 import { createHash } from "node:crypto";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
@@ -406,7 +407,7 @@ function scanStaticIocsOnly(
 export function parseFlossResult(text: string, opts: FlossResultOptions = {}): FlossResultResult | null {
   let root: unknown;
   try {
-    root = JSON.parse(text);
+    root = JSON.parse(stripBom(text).body);
   } catch {
     return null;
   }

@@ -2,6 +2,7 @@
 // added: each conn record is folded into its (src → dst:port/proto) flow, and a record the case already
 // holds from an earlier import adds nothing to the flow's count, times or bytes.
 
+import { boundedAggKey } from "./aggKey.js";
 import { getCI, str } from "./siemFieldPick.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { addCounter, byteCounter, flowTransfer } from "./transferVolume.js";
@@ -195,7 +196,7 @@ export function mapFlow(f: FlowAgg, host: string, envelope = true): MappedEvent 
     mitre: [],
     ...(canonical ? { canonical } : {}),
     // Already unique per flow: the aggregator passes these through; the description, not `count`, carries the tally.
-    aggKey: `zeek|conn|${f.src}|${f.dst}|${f.port}|${f.proto}`.slice(0, 400),
+    aggKey: boundedAggKey(`zeek|conn|${f.src}|${f.dst}|${f.port}|${f.proto}`),
     sources: ["Zeek"],
     ...(host ? { asset: host } : {}),
     ...(f.src ? { srcIp: f.src } : {}),

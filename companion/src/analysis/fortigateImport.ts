@@ -20,6 +20,7 @@
 // Time: `eventtime` (UTC epoch, s/ms/µs/ns by digit count) first, else date+time with `tz`, else
 // date+time read as UTC. Pure, no AI.
 
+import { boundedAggKey } from "./aggKey.js";
 import type { Severity } from "./stateTypes.js";
 import { protocolName, viewFieldsOf } from "./viewFields.js";
 import { oneLine, type MappedEvent, type SiemIoc, type SiemParseResult } from "./siemImport.js";
@@ -166,10 +167,9 @@ function trafficRow(c: Ctx): MappedEvent {
     description,
     severity,
     mitre: [],
-    aggKey:
-      `fortigate|traffic|${c.gateway}|${flow.srcIp}|${flow.dstIp}|${flow.dstPort ?? ""}|${kv.proto ?? ""}|${action}${utmBlock ? "|utm-block" : ""}`
-        .toLowerCase()
-        .slice(0, 400),
+    aggKey: boundedAggKey(
+      `fortigate|traffic|${c.gateway}|${flow.srcIp}|${flow.dstIp}|${flow.dstPort ?? ""}|${kv.proto ?? ""}|${action}${utmBlock ? "|utm-block" : ""}`.toLowerCase(),
+    ),
     sources: [FORTIGATE_SOURCE],
     asset: c.gateway,
     ...(flow.srcIp ? { srcIp: flow.srcIp } : {}),
@@ -203,9 +203,9 @@ function utmRow(c: Ctx): MappedEvent {
     description,
     severity,
     mitre: [],
-    aggKey: `fortigate|utm|${c.gateway}|${kv.subtype}|${what}|${flow.srcIp}|${flow.dstIp}|${kv.action}`
-      .toLowerCase()
-      .slice(0, 400),
+    aggKey: boundedAggKey(
+      `fortigate|utm|${c.gateway}|${kv.subtype}|${what}|${flow.srcIp}|${flow.dstIp}|${kv.action}`.toLowerCase(),
+    ),
     sources: [FORTIGATE_SOURCE],
     asset: c.gateway,
     ...(flow.srcIp ? { srcIp: flow.srcIp } : {}),
@@ -223,9 +223,9 @@ function otherEventRow(c: Ctx): MappedEvent {
     description: `FortiGate ${kv.type || "event"}/${kv.subtype || "-"}: ${text} @ ${c.gateway}`.slice(0, 600),
     severity: "Info",
     mitre: [],
-    aggKey: `fortigate|event|${c.gateway}|${kv.logid}|${text.replace(/\d+/g, "#")}`
-      .toLowerCase()
-      .slice(0, 400),
+    aggKey: boundedAggKey(
+      `fortigate|event|${c.gateway}|${kv.logid}|${text.replace(/\d+/g, "#")}`.toLowerCase(),
+    ),
     sources: [FORTIGATE_SOURCE],
     asset: c.gateway,
   };

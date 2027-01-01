@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { StateLock } from "./stateLock.js";
 import { storedFindingTaskSchema, type StoredFindingTask } from "./findingTasks.js";
 
 // Per-case AI-written finding tasks (#1418), keyed by finding id. A side file
@@ -33,6 +34,8 @@ function parseTasks(raw: unknown): Record<string, StoredFindingTask> {
 }
 
 export class FindingTaskStore {
+  private readonly lock = new StateLock();
+
   constructor(private readonly cases: CaseStore) {}
 
   private path(caseId: string): string {
@@ -51,7 +54,16 @@ export class FindingTaskStore {
 
   // Merge `fresh` over what is stored, then drop every entry whose finding is not in
   // `liveFindingIds` (the case's current findings) so a renamed or removed finding leaves no orphan.
-  async upsert(
+  // Under the lock: two passes of one case must not both merge over the same old file.
+  upsert(
+    caseId: string,
+    fresh: Readonly<Record<string, StoredFindingTask>>,
+    liveFindingIds: readonly string[],
+  ): Promise<FindingTaskMap> {
+    return this.lock.runExclusive(caseId, () => this.upsertLocked(caseId, fresh, liveFindingIds));
+  }
+
+  private async upsertLocked(
     caseId: string,
     fresh: Readonly<Record<string, StoredFindingTask>>,
     liveFindingIds: readonly string[],

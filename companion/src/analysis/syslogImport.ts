@@ -26,7 +26,7 @@
 // Cisco ASA is ALSO RFC-3164-framed, but it's detected ahead of this importer by its `%ASA-#-######`
 // tag (see importDetect.ts), so an ASA export never reaches here.
 
-import { cutFed } from "./aggKey.js";
+import { cutFed, boundedAggKey } from "./aggKey.js";
 import type { Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { createSiemDebugTally } from "./siemImportDebug.js";
@@ -220,9 +220,9 @@ function mapParsedSyslog(p: ParsedSyslog, sink: Map<string, SiemIoc>): SignInRow
     mitre: spill?.mitre ?? [],
     // A spill-bearing line gets its own key: the template masks digit runs, so two different
     // tokens from the same daemon would otherwise collapse into one first-description-wins row.
-    aggKey: `syslog|${p.host}|${p.app}|${template}${spill ? `|spill:${spill.families.join(",")}` : ""}`
-      .toLowerCase()
-      .slice(0, 400),
+    aggKey: boundedAggKey(
+      `syslog|${p.host}|${p.app}|${template}${spill ? `|spill:${spill.families.join(",")}` : ""}`.toLowerCase(),
+    ),
     sources: [SYSLOG_SOURCE],
     ...(p.host ? { asset: p.host } : {}),
     ...(p.yearInferred ? { yearInferred: true } : {}),

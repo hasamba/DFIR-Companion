@@ -7,6 +7,7 @@ import type { Express, Request, Response } from "express";
 import { logActivity } from "../analysis/activityLog.js";
 import { EnrichControlStore, resolveEnabledProviders } from "../enrichment/enrichControl.js";
 import { enrichIocs } from "../enrichment/enrichService.js";
+import { internalNameCheck } from "../enrichment/internalName.js";
 import { ALL_KNOWN_PROVIDERS } from "../enrichment/providerCatalog.js";
 import { mergeEnrichedSubset } from "../analysis/iocBulkOps.js";
 import { createIocProvenanceReads, type IocProvenanceReads } from "../analysis/iocProvenanceRead.js";
@@ -311,6 +312,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
         });
         const { iocs: enrichedSubset, summary } = await enrichIocs(subset, {
           providers: enabledProviders,
+          isInternalName: internalNameCheck(state.forensicTimeline.map((e) => e.asset ?? "")),
           delayMs: options.enrichDelayMs,
           perProviderDelayMs: options.enrichProviderDelayMs,
           jitterMs: options.enrichJitterMs,
@@ -493,7 +495,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
     let purged = 0;
     let findingsUpdated = 0;
     try {
-      await runStateExclusive(caseId, async () => {
+      await runUnfrozenExclusive({ store: ctx.store, runStateExclusive }, caseId, async () => {
         const state = await stateStore.load(caseId);
         rule = { id: randomUUID(), addedAt: new Date().toISOString(), ...input };
         const nextRules = [...state.iocExcludeRules, rule];
@@ -510,7 +512,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
       logLine(`[ioc-exclude] ${caseId} added rule ${rule!.match}:${rule!.pattern} — purged ${purged} IOC(s)`);
       return res.status(201).json({ rule, purged, findingsUpdated });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return res.status(lockedWriteStatus(err)).json({ error: (err as Error).message });
     }
   });
 
@@ -521,7 +523,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
     const stateStore = options.stateStore;
     let removed = false;
     try {
-      await runStateExclusive(caseId, async () => {
+      await runUnfrozenExclusive({ store: ctx.store, runStateExclusive }, caseId, async () => {
         const state = await stateStore.load(caseId);
         const nextRules = state.iocExcludeRules.filter((r) => r.id !== req.params.ruleId);
         removed = nextRules.length !== state.iocExcludeRules.length;
@@ -533,7 +535,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
       if (!removed) return res.status(404).json({ error: "rule not found" });
       return res.status(200).json({ removed: true });
     } catch (err) {
-      return res.status(500).json({ error: (err as Error).message });
+      return res.status(lockedWriteStatus(err)).json({ error: (err as Error).message });
     }
   });
 

@@ -12,7 +12,7 @@ import {
 import { parseCsvRecords } from "./csvImport.js";
 import { boundedAggKey, boundedText, boundedTextTo } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
-import { pinnedClocks, REGISTRY_VERSION } from "./mobileOriginRegistry.js";
+import { pinnedClocks, registryNameOfStored, REGISTRY_VERSION } from "./mobileOriginRegistry.js";
 import { readOrigin } from "./mobileOriginRead.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 
@@ -136,10 +136,13 @@ function sourceLabel(platform: LeappPlatform): string {
 // is the only place the artifact's identity appears in a bare TSV.
 function artifactName(filename: string): string {
   const base = filename.split(/[\\/]/).pop() ?? filename;
-  return base
+  // An import is stored as "0001_Installed_Apps.tsv". Kept, the number makes every re-import new rows
+  // and the underscores keep the name from matching the origin registry's "Installed Apps".
+  const name = base
+    .replace(/^\d{4,}_/, "")
     .replace(/\.(tsv|txt|csv)$/i, "")
-    .trim()
-    .slice(0, ARTIFACT_MAX);
+    .trim();
+  return (registryNameOfStored(name) ?? name.replace(/_+/g, " ")).slice(0, ARTIFACT_MAX);
 }
 
 function hostOf(url: string): string {

@@ -40,7 +40,7 @@ import {
   type SiemIoc,
   maxEventsDefault,
 } from "./siemImport.js";
-import { cutFed } from "./aggKey.js";
+import { cutFed, boundedAggKey } from "./aggKey.js";
 import { hostSummary, type ImportHosts } from "./importHosts.js";
 
 type Row = Record<string, unknown>;
@@ -177,7 +177,7 @@ function mapFalco(rec: Row, iocSink: Map<string, SiemIoc>): MappedEvent {
     description,
     severity,
     mitre,
-    aggKey: `falco|${rule}|${procName ?? ""}`.toLowerCase().slice(0, 400),
+    aggKey: boundedAggKey(`falco|${rule}|${procName ?? ""}`.toLowerCase()),
     sources: ["Falco"],
     ...(host ? { asset: host } : {}),
     ...(path ? { path } : {}),
@@ -239,7 +239,7 @@ function mapSysdigEvent(rec: Row, iocSink: Map<string, SiemIoc>): MappedEvent {
     description,
     severity: "Info",
     mitre: [],
-    aggKey: `sysdig|${baseName(proc)}|${dir}|${etype}`.toLowerCase().slice(0, 400),
+    aggKey: boundedAggKey(`sysdig|${baseName(proc)}|${dir}|${etype}`.toLowerCase()),
     sources: ["sysdig"],
     ...(exe && exe.includes("/") ? { path: exe } : {}),
     ...(procName ? { processName: procName } : {}),

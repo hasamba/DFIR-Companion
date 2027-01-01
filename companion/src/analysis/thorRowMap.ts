@@ -12,6 +12,7 @@
 // answer: THOR rows are described, graded and keyed the THOR way on both paths.
 //
 // Its own module because analysis/velociraptorImport.ts is frozen by the file-size ledger (#384).
+import { boundedAggKey } from "./aggKey.js";
 import { createHash } from "node:crypto";
 import { getCI, isObject, str } from "./siemImport.js";
 import type { Severity } from "./stateTypes.js";
@@ -245,10 +246,9 @@ export function thorFields(
     // collapses them into one counted row — the loss this subject-aware key exists to prevent.
     // A copy on the collector's own tooling gets its own group (#3760): the aggregator takes origin
     // from a group's first row, so a marked and an unmarked copy must never share a key.
-    aggKey:
-      `${collectorOwned ? "thor-collector" : "thor"}|${ctx.host ?? ""}|${module}|${message}|${digest(subject + "|" + firstStr(r, ["rulename_1", "matched_1", "reason_1"]))}`
-        .toLowerCase()
-        .slice(0, 400),
+    aggKey: boundedAggKey(
+      `${collectorOwned ? "thor-collector" : "thor"}|${ctx.host ?? ""}|${module}|${message}|${digest(subject + "|" + firstStr(r, ["rulename_1", "matched_1", "reason_1"]))}`.toLowerCase(),
+    ),
     mitre: pickTechniques(r),
     ...(path ? { path } : {}),
     ...(subjectIsEntry ? {} : (hash(r, ["sha256", "image_sha256"], 64) ?? {})),

@@ -1,3 +1,4 @@
+import { boundedAggKey } from "./aggKey.js";
 import type { Severity } from "./stateTypes.js";
 import {
   extractRecords,
@@ -183,9 +184,9 @@ function mapVmConnection(row: Row, sink: Map<string, SiemIoc>): MappedEvent {
     description,
     severity: FLOW_SEVERITY,
     mitre: [],
-    aggKey: `vmconnection|${timestamp}|${host}|${proc}|${direction}|${src}|${dst}|${port}|${protocol}`
-      .toLowerCase()
-      .slice(0, 400),
+    aggKey: boundedAggKey(
+      `vmconnection|${timestamp}|${host}|${proc}|${direction}|${src}|${dst}|${port}|${protocol}`.toLowerCase(),
+    ),
     sources: [VMCONNECTION_SOURCE],
     ...(host ? { asset: host } : {}),
     ...(proc ? { processName: proc } : {}),

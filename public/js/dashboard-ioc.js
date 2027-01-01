@@ -138,9 +138,13 @@ function fingerprintLines(e, atharEvents) {
 // daily quota): named with the reason, which says when a paused provider resumes. At most three.
 function notCheckedLine(ioc) {
   const errs = Object.entries(ioc.intelChecks || {}).filter(([, c]) => c && c.outcome === "error").slice(0, 3);
-  if (!errs.length) return "";
+  // The customer's own machine or domain: no outside service is ever asked about it (internalName.ts).
+  const held = (ioc.intelChecks || {})["internal-name"]
+    ? ` <span class="intel-not-checked" data-safe-style="color:var(--text-faint);font-size:11px">· not looked up outside: internal name</span>`
+    : "";
+  if (!errs.length) return held;
   const parts = errs.map(([k, c]) => `${esc(String(k).replace("|", " / "))} not checked${c.detail ? ` (${esc(String(c.detail).slice(0, 160))})` : ""}`);
-  return ` <span class="intel-not-checked" data-safe-style="color:var(--text-faint);font-size:11px">· ${parts.join("; ")}</span>`;
+  return ` <span class="intel-not-checked" data-safe-style="color:var(--text-faint);font-size:11px">· ${parts.join("; ")}</span>${held}`;
 }
 
 function enrichBadges(ioc) {

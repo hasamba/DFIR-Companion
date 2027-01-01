@@ -16,6 +16,7 @@
 // is stamped edge-observed (ARCHITECTURE.md, "The network.source.provenance trust flag"). It is never
 // bound to a client host name: no `session.terminal` is written, so hostBinding indexes no IP for it.
 
+import { boundedAggKey } from "./aggKey.js";
 import { isIP } from "node:net";
 import type { Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
@@ -91,9 +92,9 @@ export function vpnLogonEvent(l: VpnLogon, sink: Map<string, SiemIoc>): MappedEv
     description,
     severity: "Low",
     mitre: [],
-    aggKey: `${l.importer}|logon|${l.gateway}|${l.user}|${l.remoteIp}|${l.mechanism}|${l.outcome}`
-      .toLowerCase()
-      .slice(0, 400),
+    aggKey: boundedAggKey(
+      `${l.importer}|logon|${l.gateway}|${l.user}|${l.remoteIp}|${l.mechanism}|${l.outcome}`.toLowerCase(),
+    ),
     sources: [l.source],
     asset: l.gateway,
     ...(l.remoteIp ? { srcIp: l.remoteIp } : {}),

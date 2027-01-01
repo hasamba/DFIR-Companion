@@ -15,6 +15,7 @@
 // Schema verified live against a REAL serialized capa 9.4.0 static report
 // (DefectDojo/django-DefectDojo's own test fixture), not just source-read dataclasses.
 
+import { stripBom } from "./tolerantJson.js";
 import { createHash } from "node:crypto";
 import { boundedAggKey, boundedTextTo } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
@@ -568,7 +569,7 @@ function mapCompositeLead(
 export function parseCapaResult(text: string, opts: CapaResultOptions = {}): CapaResultResult | null {
   let root: unknown;
   try {
-    root = JSON.parse(text);
+    root = JSON.parse(stripBom(text).body);
   } catch {
     return null;
   }

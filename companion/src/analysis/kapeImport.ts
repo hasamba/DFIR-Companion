@@ -265,7 +265,8 @@ const PROFILES: Profile[] = [
         ),
         severity: "Info",
         mitre: [],
-        aggKey: `amcache|${path.toLowerCase()}`,
+        // The hash too: a file replaced at the same path is a second binary.
+        aggKey: `amcache|${path.toLowerCase()}|${sha1.toLowerCase()}`,
         sources: ["Amcache"],
         path,
         ...(proc ? { processName: proc } : {}),

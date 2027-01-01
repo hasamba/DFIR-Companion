@@ -5,6 +5,7 @@ import type {
 } from "../analysis/customerExposure.js";
 import type { FetchFn } from "../enrichment/provider.js";
 import { LeakCheckClient, type LeakCheckRecord } from "./leakcheck/leakcheckClient.js";
+import { redactSecrets } from "./notify/secretRedact.js";
 import { readBoundedJson, readBoundedText, RESPONSE_SIZE_LIMITS } from "../providers/boundedResponse.js";
 
 function asArray(v: unknown): unknown[] {
@@ -199,7 +200,7 @@ export class DeHashedExposureProvider implements CustomerExposureProvider {
         context: "DeHashed",
       }).catch(() => "");
       throw new Error(
-        `DeHashed auth failed (${res.status})${body ? `: ${body.slice(0, 200)}` : ""} — check DFIR_DEHASHED_KEY (v2 API key, sent as the DeHashed-Api-Key header)`,
+        `DeHashed auth failed (${res.status})${body ? `: ${redactSecrets(body, [this.opts.apiKey]).slice(0, 200)}` : ""} — check DFIR_DEHASHED_KEY (v2 API key, sent as the DeHashed-Api-Key header)`,
       );
     }
     if (res.status === 429) throw new Error("DeHashed rate limit");

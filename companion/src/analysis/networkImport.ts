@@ -19,6 +19,7 @@
 // wrapper. Rows are routed per-record: Suricata (has `event_type`) vs Zeek (has `_path`).
 // Events are tagged "Suricata" / "Zeek" for cross-source correlation.
 
+import { boundedAggKey } from "./aggKey.js";
 import type { Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import {
@@ -380,7 +381,7 @@ function mapSuricataAlert(row: Row, host: string, sink: Map<string, SiemIoc>, re
     severity,
     mitre,
     canonical,
-    aggKey: `suricata|${sigId || sig.toLowerCase()}|${src}|${dst}|${dp}`.slice(0, 400),
+    aggKey: boundedAggKey(`suricata|${sigId || sig.toLowerCase()}|${src}|${dst}|${dp}`),
     sources: ["Suricata"],
     ...(host ? { asset: host, keyedWithoutAsset: true } : {}),
     ...(src ? { srcIp: src } : {}),
@@ -469,7 +470,7 @@ function mapZeekNotice(row: Row, host: string, sink: Map<string, SiemIoc>, recor
     severity: "Medium", // a Zeek notice is, by definition, worth surfacing
     mitre: mitreFromText(note, msg),
     canonical,
-    aggKey: `zeek|${note.toLowerCase()}|${src}|${dst}`.slice(0, 400),
+    aggKey: boundedAggKey(`zeek|${note.toLowerCase()}|${src}|${dst}`),
     sources: ["Zeek"],
     ...(host ? { asset: host, keyedWithoutAsset: true } : {}),
     ...(src ? { srcIp: src } : {}),

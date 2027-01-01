@@ -13,6 +13,7 @@
 //
 // Reuses siemImport's extractRecords, aggregateEvents, addIoc, cleanIp.
 
+import { boundedAggKey } from "./aggKey.js";
 import type { Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { recordMappedAggregation } from "./siemImportDebug.js";
@@ -171,7 +172,7 @@ function mapAlert(rec: Row, iocSink: Map<string, SiemIoc>): MappedEvent | null {
   }
 
   // Deduplicate aggregate key: rule id + agent + groups (stable, no volatile fields).
-  const aggKey = `wazuh|${ruleId}|${agentName}|${groups.join(",")}`.toLowerCase().slice(0, 400);
+  const aggKey = boundedAggKey(`wazuh|${ruleId}|${agentName}|${groups.join(",")}`.toLowerCase());
 
   return {
     timestamp,

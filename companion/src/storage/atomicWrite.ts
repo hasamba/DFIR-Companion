@@ -171,11 +171,11 @@ interface WriteIo {
 
 async function writeThenRename(target: string, content: string | Uint8Array, io: WriteIo): Promise<void> {
   const tmp = tempPathFor(target);
-  await io.write(tmp, content);
   try {
+    await io.write(tmp, content); // a full disk leaves half a file, which the catch removes
     await renameRetryingLocks(tmp, target, io);
   } catch (err) {
-    // Best-effort cleanup of the now-orphaned temp file so failed writes don't litter the
+    // Best-effort cleanup of the orphaned temp file so failed writes don't litter the
     // state dir. Ignore ENOENT — the rename may have partially succeeded or another caller
     // already cleaned up.
     await io.unlink(tmp).catch(() => {});
