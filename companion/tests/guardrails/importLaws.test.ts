@@ -64,6 +64,8 @@ describe("import laws", () => {
     const sampled = IMPORT_SAMPLES.map((s) => s.kind);
     const known = IMPORT_KINDS.filter((k) => k !== "unknown");
     expect([...sampled, ...WITHOUT_A_SAMPLE].sort()).toEqual([...known].sort());
+    // A new format gets a sample, not a place on the list. Lower this number when the list gets shorter.
+    expect(WITHOUT_A_SAMPLE.length).toBe(42);
   });
 
   const withHost = IMPORT_SAMPLES.filter((s) => s.hasHost);

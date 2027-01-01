@@ -169,7 +169,7 @@ they walk the route table, the import samples or the field names the handlers re
 | File | The law |
 |---|---|
 | `routeInput` | no route answers wrong-typed input with a 500 or saves `[object Object]` |
-| `importPaths` | for every format with a sample: upload, server path, its own route, the drop folder and push leave the same rows, IOCs, tags and custody record |
+| `importPaths` | for every format with a sample: upload, server path, its own route, the drop folder and push leave the same rows, grades, IOCs, tags and stored-file custody entry |
 | `importLaws` | for every format with a sample: machines stay apart, no record vanishes, undo restores, a second import adds nothing, and the path, line ends and order change nothing |
 | `exportSinks` | no CSV, HTML or Markdown the server returns runs an attacker's text |
 | `storeLaws` | saves that overlap are all kept |

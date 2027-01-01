@@ -480,9 +480,39 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
   ),
 ];
 
+/** Records the content tagger grades and tags, so a way in that skips it shows. */
+export const TAGGED_SAMPLES: readonly ImportSample[] = [
+  sample(
+    "siem",
+    "process.json",
+    array((r) => ({
+      "@timestamp": iso(r),
+      log_name: "Security",
+      computer_name: r.host,
+      event_id: 4688,
+      event_data: {
+        SubjectUserName: "alice",
+        NewProcessName: "C:\\Windows\\System32\\ntdsutil.exe",
+        CommandLine: `ntdsutil "ac i ntds" "ifm" "create full \\\\${r.addr}\\share" q q`,
+      },
+    })),
+  ),
+  sample(
+    "auditd",
+    "commands.log",
+    lines((r) => {
+      const id = `msg=audit(${secs(r)}.000:${100 + r.minute}):`;
+      return [
+        `node=${r.host} type=SYSCALL ${id} arch=c000003e syscall=59 success=yes exit=0 ppid=1 pid=2 auid=1000 uid=0 gid=0 tty=pts0 ses=3 comm="scp" exe="/usr/bin/scp" key="exec"`,
+        `node=${r.host} type=EXECVE ${id} argc=3 a0="scp" a1="/tmp/ntds.dit" a2="${r.addr}:/tmp"`,
+      ].join("\n");
+    }),
+  ),
+];
+
 /**
  * Formats with no sample yet, so the import laws do not reach them. This list only gets shorter: give a
- * format a sample above and take it out. "csv" and "log" are read by the AI, which the laws run without.
+ * format a sample above and take it out. importLaws.test.ts holds its length. "csv" and "log" are read by the AI, which the laws run without.
  */
 export const WITHOUT_A_SAMPLE: readonly string[] = (
   "thor evtxxml crowdstrike socrates kape cybertriage hindsight macos leapp graph " +

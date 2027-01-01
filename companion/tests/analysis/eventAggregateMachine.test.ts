@@ -38,4 +38,11 @@ describe("grouping keeps machines apart", () => {
     const seen = (asset: string) => row({ asset, sensorAsset: true });
     expect(aggregateEvents([seen("sensor-a"), seen("sensor-b")]).events).toHaveLength(1);
   });
+
+  it("does not take a short name inside another word for the machine", () => {
+    const key = (asset: string) => groupKeyOf({ aggKey: "falco|webshell written|/var/www", asset });
+    expect(key("web")).not.toBe(key("www2"));
+    expect(key("web")).toContain("web|falco");
+    expect(groupKeyOf({ aggKey: "falco|web|rule", asset: "WEB" })).toBe("falco|web|rule");
+  });
 });

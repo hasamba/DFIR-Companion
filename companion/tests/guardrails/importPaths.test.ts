@@ -1,17 +1,18 @@
 // GUARDRAIL: it does not matter how a file gets in.
 //
-// There are five ways to bring one file into a case, and each was written at its own time. The largest
-// class of bugs in this project is one of them not doing what its sibling does: no grading (4123c4a94,
-// #1891), no tags (#2930), no undo, no custody record, no import log line (d8c904a19), no size hold
-// (d47019975). This brings the same file in every way and compares the whole case, so a step added to one
-// path is missed on the others here.
+// There are five ways to bring one file into a case, and each was written at its own time. A way in that
+// skips a step its siblings take is the largest class of bug in this project. This brings the same file in
+// every way and compares the rows, grades, IOCs, tags and stored-file custody, so a step added to one way
+// is missed on the others here. It does not see: replay, held files, Velociraptor pulls and log lines.
+//
+// Undo is not compared: an import through the drop folder or a push has no Undo step, by design.
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pollBudget, pollFor, timeBudget } from "../helpers/poll.js";
 import { startGuardServer, type GuardServer } from "./guardServer.js";
-import { IMPORT_SAMPLES, type ImportSample } from "./importSamples.js";
+import { IMPORT_SAMPLES, TAGGED_SAMPLES, type ImportSample } from "./importSamples.js";
 import { caseRoutes } from "./routeInputHarness.js";
 import { sayings, type Event } from "./snapshot.js";
 
@@ -89,39 +90,41 @@ describe("every way in leaves the same case", () => {
     );
     const state = (await getJson(`/cases/${caseId}/state`)) as { forensicTimeline: Event[]; iocs: Event[] };
     const all = (await getJson(`/cases/${caseId}/super-timeline?limit=500`)) as { events: Event[] };
-    const tags = await getJson(`/cases/${caseId}/tags`);
-    const custody = await getJson(`/cases/${caseId}/custody`);
+    const tags = (await getJson(`/cases/${caseId}/tags?scope=tagger`)) as { tags: { tag: string }[] };
+    const custody = (await getJson(`/cases/${caseId}/custody`)) as { records: Record<string, unknown>[] };
     return {
       forensic: sayings(state.forensicTimeline),
       all: sayings(all.events),
       iocs: state.iocs.map((i) => `${String(i.type)}:${String(i.value)}`).sort(),
       kind: meta.lastImportKind,
       counts: [meta.addedCount, meta.superTimelineAddedCount, meta.iocsAddedCount],
-      tags:
-        JSON.stringify(tags)
-          .match(/"tag":"[^"]*"/g)
-          ?.sort() ?? [],
-      custody:
-        JSON.stringify(custody)
-          .match(/"action":"[^"]*"/g)
-          ?.sort() ?? [],
+      tags: tags.tags.map((t) => t.tag).sort(),
+      // The stored file. A `received` entry is written for web requests only.
+      custody: custody.records.filter((r) => r.event === "collected").map((r) => r.sha256),
     };
   }
 
-  it.concurrent.each(IMPORT_SAMPLES)("$kind", { timeout: timeBudget(60_000) }, async (s) => {
+  async function sameOnEveryWay(s: ImportSample): Promise<Record<string, unknown>> {
     const text = s.render(ROWS);
     const names = Object.keys(ways).filter(
       (w) => w !== "dedicated" || routes.has(`/cases/:id/${dedicatedRoute(s)}`),
     );
-    const results = await Promise.all(
+    const [upload, ...others] = await Promise.all(
       names.map(async (way) => {
-        const caseId = `way-${way}-${s.kind}`;
+        const caseId = `way-${way}-${s.kind}-${s.file.replace(".", "-")}`;
         await server.createCase(caseId);
         await ways[way](caseId, s, text);
         return left(caseId);
       }),
     );
-    const [upload, ...others] = results;
     others.forEach((other, i) => expect(other, names[i + 1]).toEqual(upload));
-  });
+    expect(upload.custody, "the stored file is in the custody record").toHaveLength(1);
+    return upload;
+  }
+
+  const limit = { timeout: timeBudget(60_000) };
+  it.concurrent.each(IMPORT_SAMPLES)("$kind", limit, async (s) => void (await sameOnEveryWay(s)));
+  it.concurrent.each(TAGGED_SAMPLES)("$kind, with a tag", limit, async (s) =>
+    expect((await sameOnEveryWay(s)).tags).not.toHaveLength(0),
+  );
 });

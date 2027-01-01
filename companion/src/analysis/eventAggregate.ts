@@ -264,6 +264,15 @@ export function prepareAggregatedRow(
   annotateBidiMasquerade(row); // a bidi control in a file/process name: T1036.002, escaped text (#2027)
 }
 
+const NAME_CHAR = /[\p{L}\p{N}_.-]/u;
+
+/** Whether `key` holds `name` as a whole word: `web` is not named by `webshell`. */
+function namesWhole(key: string, name: string): boolean {
+  for (let i = key.indexOf(name); i >= 0; i = key.indexOf(name, i + 1))
+    if (!NAME_CHAR.test(key[i - 1] ?? "") && !NAME_CHAR.test(key[i + name.length] ?? "")) return true;
+  return false;
+}
+
 /**
  * The key a row is grouped under: its importer's own key, and always the whole machine name.
  *
@@ -275,7 +284,7 @@ export function prepareAggregatedRow(
 export function groupKeyOf(row: Pick<MappedEvent, "aggKey" | "asset" | "sensorAsset">): string {
   if (row.sensorAsset) return row.aggKey;
   const machine = row.asset?.trim().toLowerCase();
-  if (!machine || row.aggKey.toLowerCase().includes(machine)) return row.aggKey;
+  if (!machine || namesWhole(row.aggKey.toLowerCase(), machine)) return row.aggKey;
   return `${machine}|${row.aggKey}`;
 }
 
