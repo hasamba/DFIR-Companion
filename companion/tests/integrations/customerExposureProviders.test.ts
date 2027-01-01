@@ -229,3 +229,20 @@ describe("ShodanExposureProvider", () => {
     await expect(bad.lookupDomain("example.com")).rejects.toThrow(/auth failed/i);
   });
 });
+
+describe("DeHashed error text", () => {
+  it("never repeats the API key when the service echoes the request back", async () => {
+    const apiKey = "placeholder-dehashed-9q7";
+    const provider = new DeHashedExposureProvider({
+      apiKey,
+      // The key sits across the 200-character cut, so masking after the cut would leave half of it.
+      fetchFn: async () => new Response(`${"x".repeat(190)}${apiKey} refused`, { status: 401 }),
+    });
+    const error = await provider.lookupEmail("alice@acme.example").then(
+      () => "",
+      (err: unknown) => String(err),
+    );
+    expect(error).toContain("DeHashed auth failed (401)");
+    expect(error).not.toContain(apiKey.slice(0, 8));
+  });
+});

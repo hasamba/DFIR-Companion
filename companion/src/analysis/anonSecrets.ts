@@ -6,7 +6,7 @@ import { isBasicCredential, redactCliFlagSecrets, redactKeyedSecrets } from "./a
 import { redactRegistryCredentialPairs } from "./anonSecretRegPairs.js";
 import { withProgramNames } from "./anonSecretRowNames.js";
 import { redactSpacedSecrets } from "./anonSecretSpaced.js";
-import { redactStatementPasswords } from "./anonSecretStatements.js";
+import { redactStatementPasswords, redactXmlPasswords } from "./anonSecretStatements.js";
 import { redactPwVariables, redactToolPasswords } from "./anonSecretToolOptions.js";
 
 // The one-way secret pass of the anonymizer: credentials, API keys and tokens are replaced with a
@@ -335,6 +335,7 @@ function redactPlain(text: string): string {
   for (const re of BASE64_KEY_FILES) out = out.replace(re, SECRET_PLACEHOLDER);
   out = redactPrefixed(out);
   out = redactStatementPasswords(out, SECRET_PLACEHOLDER); // IDENTIFIED BY '<password>' (#4256)
+  out = redactXmlPasswords(out, SECRET_PLACEHOLDER); // web.config, unattend.xml
   out = redactProgramPasswords(out);
   out = redactKeyedSecrets(out, SECRET_PLACEHOLDER);
   out = redactRegistryCredentialPairs(out, SECRET_PLACEHOLDER); // name and data apart (#3021)

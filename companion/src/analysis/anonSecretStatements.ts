@@ -145,3 +145,25 @@ function redactSql(text: string, placeholder: string): string {
 export function redactStatementPasswords(text: string, placeholder: string): string {
   return redactSql(redactPowerShell(text, placeholder), placeholder);
 }
+
+// A configuration file keeps the password as element text or as the value beside its key:
+// `<add key="Password" value="…" />` (web.config), `<AdministratorPassword><Value>…</Value>` (unattend.xml).
+// The lengths are bounded, so a long run of "<" stays linear.
+// The end of the value: the closing markup, or where an importer's length limit cut the row.
+const XML_VALUE_END = '(?=[<"]|#[0-9a-f]{16}(?![0-9a-f])|…|$)';
+const XML_KEYED_VALUE = new RegExp(
+  `(<add\\s{1,8}key="[\\w.:-]{0,64}(?:password|passwd|pwd)"\\s{1,8}value=")([^"<>\\r\\n]{1,256}?)${XML_VALUE_END}`,
+  "gi",
+);
+const XML_PASSWORD_VALUE = new RegExp(
+  `(<\\w{0,32}Password>\\s{0,32}<Value>)([^<\\r\\n]{1,256}?)(?=<|#[0-9a-f]{16}(?![0-9a-f])|…|$)`,
+  "gi",
+);
+
+export function redactXmlPasswords(text: string, placeholder: string): string {
+  if (!text.includes("<")) return text;
+  return [XML_KEYED_VALUE, XML_PASSWORD_VALUE].reduce(
+    (out, re) => out.replace(re, (_m, before: string) => `${before}${placeholder}`),
+    text,
+  );
+}

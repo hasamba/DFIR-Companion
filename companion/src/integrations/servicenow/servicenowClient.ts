@@ -1,6 +1,7 @@
 // Minimal typed client for the ServiceNow REST API (Table API). Auth: Basic auth with user +
 // password. Creates incidents by default; the table name can be overridden via options.
 
+import { redactSecrets } from "../notify/secretRedact.js";
 import type { FetchFn } from "../../enrichment/provider.js";
 import {
   readBoundedJson,
@@ -104,7 +105,9 @@ export class ServiceNowClient {
         context: "ServiceNow",
       }).catch(() => ({}))) as ServiceNowErrorEnvelope;
       const detail = env.error?.message || env.error?.detail;
-      const suffix = detail ? `: ${detail}` : "";
+      // A proxy that repeats the request back would put the credential in this message (answers and logs).
+      const credential = basicAuth(this.opts.user, this.opts.password).slice("Basic ".length);
+      const suffix = detail ? `: ${redactSecrets(String(detail), [this.opts.password, credential])}` : "";
       if (res.status === 401)
         throw new ServiceNowApiError(
           `ServiceNow auth failed (check DFIR_SERVICENOW_USER and DFIR_SERVICENOW_PASSWORD)${suffix}`,

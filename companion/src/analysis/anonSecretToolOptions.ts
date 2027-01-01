@@ -115,6 +115,13 @@ const netUse: Tool["read"] = (text, at, nameAt, written) => {
   return isPassword ? { spans: [[word.start, word.end]], end: read.end } : none;
 };
 
+/** `docker login -u <user> -p <password> <registry>`: in every other docker command -p is a port. */
+function dockerLogin(text: string, at: number): Found {
+  const first = wordsAt(text, at)[Symbol.iterator]().next().value;
+  if (!first || !/^login$/i.test(valueOf(text, first))) return { spans: [], end: at };
+  return options({ spaced: /^(?:-p|--password)$/ })(text, first.after, first.start, "");
+}
+
 const TOOLS: readonly Tool[] = [
   { hint: /net/i, names: "net1?", read: netUse },
   { hint: /p[as]exec/i, names: "psexec(?:64)?|paexec", read: psexec },
@@ -123,6 +130,8 @@ const TOOLS: readonly Tool[] = [
   // "-p-" tells unrar to ask for no password.
   { hint: /rar|7z/i, names: "(?:win|un)?rar|7z[arz]?", read: options({ glued: /^-(?:hp|p)(?!-?$)/i }) },
   { hint: /zip/i, names: "(?:un)?zip", read: options({ spaced: /^-P$/ }) },
+  { hint: /freerdp/i, names: "[xws]?freerdp3?", read: options({ glued: /^\/p:/i }) },
+  { hint: /login/i, names: "docker|podman", read: dockerLogin },
 ];
 // A name after a JSON-escaped line break (\nnet) is a word of its own.
 const COMPILED = TOOLS.map((tool) => ({
