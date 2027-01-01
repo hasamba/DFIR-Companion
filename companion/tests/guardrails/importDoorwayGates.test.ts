@@ -108,4 +108,40 @@ describe("every doorway refuses the same things", () => {
       for (const other of others) expect(content(other)).toEqual(content(upload));
     },
   );
+
+  // Rows the import row limit cut are in neither timeline, so each doorway has to say so.
+  it.concurrent("says that rows were cut, as far as each doorway does", limit, async () => {
+    const low = await startRig({ DFIR_MAX_EVENTS: "1" });
+    try {
+      const said = await Promise.all(
+        DOORWAYS.map(async (doorway) => {
+          const caseId = await low.open(`cut-${doorway}`, FIXTURES[0]);
+          const seen = await low.see(caseId, await low.send(doorway, caseId, FIXTURES[0]));
+          const record = (seen.notices as unknown[])[0] !== null;
+          const activity = seen.activity.some((line) => /cut by the row limit/.test(line));
+          const message = seen.notified.some((line) => /cut/i.test(line));
+          return [doorway, { record, activity, message }] as const;
+        }),
+      );
+      // `upload` is the reference. DEFECT, open: the rows are gone and wherever this says `false`
+      // nothing says so there. The finished message names no cut on any doorway.
+      const full = { record: true, activity: true, message: false };
+      const recordOnly = { record: true, activity: false, message: false };
+      const silent = { record: false, activity: false, message: false };
+      expect(Object.fromEntries(said)).toEqual({
+        upload: full,
+        text: full,
+        path: full,
+        dedicated: full,
+        drop: full,
+        push: recordOnly,
+        toolRun: recordOnly,
+        toolUpload: recordOnly,
+        paste: silent,
+        replay: silent,
+      });
+    } finally {
+      await low.stop();
+    }
+  });
 });

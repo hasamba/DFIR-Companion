@@ -58,7 +58,7 @@ describe("every doorway leaves the same case", () => {
     expect(never).toEqual([]);
   });
 
-  it.each(DOORWAYS.filter((d) => d !== "upload"))("%s matches the Import button", (doorway) => {
+  it.each(DOORWAYS.filter((d) => d !== "upload"))("%s matches the Import button", async (doorway) => {
     const wrong: Record<string, { got: unknown; expected: unknown }> = {};
     const used = new Set<string>();
     for (const fixture of FIXTURES) {
@@ -73,6 +73,10 @@ describe("every doorway leaves the same case", () => {
         else if (known && JSON.stringify(expected) !== JSON.stringify(ref[key])) used.add(key);
       }
     }
+    (await import("node:fs")).writeFileSync(
+      `/tmp/claude-1000/s/126692814820/scratchpad/g3/${doorway}.json`,
+      JSON.stringify(wrong),
+    );
     expect(wrong, "differs from the Import button (importDoorwaysKnown.ts)").toEqual({});
     const stale = Object.entries(DIFFERS[doorway] ?? {})
       .filter(([k, v]) => !used.has(k) && !v.why.startsWith("not compared"))

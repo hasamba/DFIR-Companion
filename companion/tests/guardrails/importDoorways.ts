@@ -2,7 +2,7 @@
 // importDoorways.test.ts compares them; importDoorwaySites.test.ts proves none is missing from this list.
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -41,6 +41,12 @@ export interface Seen {
   /** "Conclusions out of date": the cases run with AI off, so an import must leave this mark. */
   stale: boolean;
   guessWarning: boolean;
+  /** The row count of each entry in the case's import index. */
+  indexed: number[];
+  /** The hosts the case ranks. */
+  hosts: string[];
+  /** What import-meta says was cut, dropped or left unread. */
+  notices: unknown;
 }
 
 export const OBSERVABLES: readonly (keyof Seen)[] = [
@@ -59,6 +65,8 @@ export const OBSERVABLES: readonly (keyof Seen)[] = [
   "jobs",
   "stale",
   "guessWarning",
+  "indexed",
+  "hosts",
 ];
 
 export const DOORWAYS = [
@@ -280,7 +288,6 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
   };
 
   async function dropLog(caseId: string): Promise<string> {
-    const { readFile } = await import("node:fs/promises");
     return readFile(join(server.casesRoot, caseId, "drop", "drop-log.txt"), "utf8").catch(() => "");
   }
 
@@ -314,7 +321,17 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
     const ai = await get<Record<string, unknown>>(`/cases/${caseId}/ai-state`);
     const jobs = await jobsOf(caseId);
     const told = [said.body, JSON.stringify(meta), JSON.stringify(log), JSON.stringify(jobs)];
+    const index = await readFile(join(server.casesRoot, caseId, "metadata", "imports.jsonl"), "utf8").catch(
+      () => "",
+    );
+    const ranked = await get<{ ranks: Record<string, unknown>[] }>(`/cases/${caseId}/host-ranking`);
     return {
+      indexed: index
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => (JSON.parse(line) as { rows: number }).rows),
+      hosts: ranked.ranks.map((r) => String(r.host ?? r.asset ?? r.name)).sort(),
+      notices: [meta.cutAtLimit ?? null, meta.truncation ?? null, meta.superTimelineEvicted ?? null],
       refused: said.status >= 400,
       forensic: sayings(state.forensicTimeline),
       super: sayings(all.events),
@@ -363,6 +380,7 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
       notified: added(now.notified, before.notified),
       runs: added(now.runs, before.runs),
       jobs: added(now.jobs, before.jobs),
+      indexed: now.indexed.slice(before.indexed.length),
     };
   }
 

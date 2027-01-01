@@ -192,6 +192,10 @@ const ROUTES: Record<string, Cover> = {
 const INTAKE = /import|ingest|replay|rescan|upload|paste|collect$|\/run$|run-pending|\/push$/;
 const DEDICATED = /^\/cases\/:id\/import-(?!file$|upload$|binary$)[a-z0-9-]+$/;
 
+/** A call that puts rows into a case, by itself or through an importer. */
+const writes = (c: { role: string; callee: string }): boolean =>
+  c.role === "writer" || /dispatchImport|runDiskImport/.test(c.callee);
+
 const read = (file: string): string => readFileSync(join(SRC, file), "utf8");
 const readAll = (): string =>
   (readdirSync(SRC, { recursive: true }) as string[])
@@ -234,11 +238,7 @@ describe("no doorway goes undriven", () => {
 
   it("sends every file that brings evidence in across the settle seam", () => {
     // An entry that only calls into another listed doorway writes nothing itself.
-    const writers = new Set(
-      handing
-        .filter((s) => s.role === "writer" || /dispatchImport|runDiskImport/.test(s.callee))
-        .map((s) => s.file),
-    );
+    const writers = new Set(handing.filter(writes).map((s) => s.file));
     const unsettled = [...writers].filter((f) => !settling.has(f) && !SETTLED_BY[f]);
     expect(unsettled, "rows written without settleForensicImport (routes/importSettle.ts)").toEqual([]);
     const stale = Object.keys(SETTLED_BY).filter((f) => !writers.has(f) || settling.has(f));
@@ -253,7 +253,7 @@ describe("no doorway goes undriven", () => {
     const shared = (calls: readonly { callee: string; role: string }[]): boolean =>
       calls.some((c) => c.role === "settle" || c.callee === "commitDedicatedImport");
     const handlers = routeHandlers();
-    const writing = handlers.filter((h) => h.calls.some((c) => c.role === "writer"));
+    const writing = handlers.filter((h) => h.calls.some(writes));
     expect(writing.length).toBeGreaterThan(20);
     expect(
       writing.filter((h) => !shared(h.calls)).map((h) => h.path),

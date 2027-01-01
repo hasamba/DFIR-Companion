@@ -133,6 +133,11 @@ function plaso(): [string, string] {
   return [file, text];
 }
 
+const EXTRA_RUN = "the streamed reader records a `deterministic` run of its own (bulkImportSink.ts)";
+const NO_INDEX_ROWS =
+  "DEFECT, open: read by path the import index shows 0 rows; the format route, reading the whole text, " +
+  "shows the count";
+
 const UNCOUNTED =
   "DEFECT, open: rows the streamed reader writes straight to the super-timeline are not counted, so the " +
   "import card and the message under-report them";
@@ -143,6 +148,12 @@ const DIFFERS: Record<string, Partial<Record<keyof Seen, string>>> = Object.from
     .concat(`velociraptor, at ${CAP_BYTES} bytes`)
     .map((pair) => [pair, { importMeta: UNCOUNTED, notified: UNCOUNTED }]),
 );
+DIFFERS[`velociraptor, at ${CAP_BYTES} bytes`] = {
+  ...DIFFERS[`velociraptor, at ${CAP_BYTES} bytes`],
+  runs: EXTRA_RUN,
+};
+DIFFERS["plaso, dedicated route"] = { indexed: NO_INDEX_ROWS };
+DIFFERS["azurestoragelog, gzip"] = { ...DIFFERS["azurestoragelog, gzip"], runs: EXTRA_RUN };
 
 /** The stored bytes differ by design (gzip, white space), so their hash is not compared. */
 const COMPARED = OBSERVABLES.filter((k) => k !== "custody");
@@ -191,9 +202,7 @@ export function runStreams(part: number, of: number): void {
       const caseId = await on.open(`${side}-${pair.name.replace(/\W+/g, "-")}`, fixture);
       const said = await on.send(doorway, caseId, fixture);
       expect(said.status, `${side}: ${said.body}`).toBeLessThan(300);
-      const all = await on.see(caseId, said);
-      // Only the import's own record: how many other runs follow depends on timing.
-      const seen = { ...all, runs: all.runs.filter((r) => r === "import") };
+      const seen = await on.see(caseId, said);
       const { jobs } = (await (await fetch(`${on.server.base}/api/jobs?caseId=${caseId}`)).json()) as {
         jobs: { kind: string; parameters?: { streaming?: boolean; kind?: string } }[];
       };

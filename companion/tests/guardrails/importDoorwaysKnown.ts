@@ -25,7 +25,8 @@ const NO_MESSAGE = known(
   () => [],
 );
 const NO_SUPER_ONLY_META = known(
-  "DEFECT, open: an import that added no forensic row and no indicator records no import-meta",
+  "DEFECT, open for super-timeline rows only: no import-meta. A file with no record writes none by " +
+    "design (importIngestSettle.ts)",
   (u) => (u.forensic.length || u.iocs.length ? u.importMeta : null),
 );
 /** The dedicated route refuses a file with no record; the Import button takes it and reports +0. */
@@ -55,7 +56,11 @@ const TOOL_BY_NAME = {
   }),
 };
 const NO_UNDO = known("by design: an unattended import has no Undo step", () => 0);
-const NO_RECEIPT = known("by design: a `received` custody entry is written for web uploads only", () => 0);
+const NO_RECEIPT = known(
+  "open question: only the upload, path and format-route doorways write a `received` custody entry; push, " +
+    "tool upload and paste are web requests carrying evidence too",
+  () => 0,
+);
 const NO_JOB = known(
   "by design: a tool run answers inside the request and registers no import job",
   () => [],
@@ -67,6 +72,11 @@ const FAILED_MESSAGE = known(
 
 export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>>> = {
   dedicated: {
+    indexed: known(
+      "DEFECT, open: the import index shows a row count here and 0 for the same file elsewhere",
+      (u, f, got) =>
+        f.name === "norows" ? [] : got.indexed.length === 1 && got.indexed[0] > 0 ? got.indexed : u.indexed,
+    ),
     guessWarning: known("by design: the analyst named the format, so nothing was guessed", () => false),
     refused: emptyRefused((u) => u.refused, true),
     custody: emptyRefused((u) => u.custody, []),
@@ -113,6 +123,9 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     jobs: NO_JOB,
   },
   toolUpload: {
+    indexed: known("by design: the preserved original has its own index entry", (u) =>
+      u.refused ? [0] : [0, 0],
+    ),
     importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
     activity: NO_ACTIVITY,
@@ -125,6 +138,10 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
   },
   paste: {
+    indexed: known("as above: a paste indexes the rows it read", (u, f, got) => {
+      if (f.name === "unrecognised") return [0];
+      return got.indexed.length === 1 && got.indexed[0] > 0 ? got.indexed : u.indexed;
+    }),
     guessWarning: NO_GUESS,
     received: NO_RECEIPT,
     activity: NO_ACTIVITY,
@@ -149,6 +166,7 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
   },
   replay: {
+    indexed: known("by design: a replay stores no new evidence", () => []),
     guessWarning: NO_GUESS,
     received: known("by design: a replay re-reads stored evidence", () => 0),
     custody: known("by design: a replay re-reads stored evidence", () => []),
@@ -161,8 +179,12 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
     super: known(
       "DEFECT, open: a replayed LEAPP import names its artifact after the replay, so every row comes twice",
-      (u, f, got) =>
-        f.name === "superonly" && got.super.length === 2 * u.super.length ? got.super : u.super,
+      (u, f, got) => {
+        const renamed = got.super.filter((row) => row.includes("LEAPP replay-"));
+        const both = u.super.every((row) => got.super.includes(row));
+        const doubled = got.super.length === 2 * u.super.length && renamed.length === u.super.length;
+        return f.name === "superonly" && both && doubled ? got.super : u.super;
+      },
     ),
     undo: known("DEFECT, open: a replay adds rows to the case and pushes no Undo step", () => 0),
   },
