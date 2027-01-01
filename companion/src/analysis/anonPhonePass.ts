@@ -35,7 +35,7 @@ export function replacePhones(
   glued: boolean,
   names: ReadonlySet<string>,
 ): string {
-  const mint = mintPlusNumber(mintNumber); // a separated "+" number needs eight digits (#4435)
+  const mint = mintPlusNumber(mintNumber); // a separated number needs eight digits (#4435)
   if (!glued) return text.replace(E164.plain, mint).replace(PHONE_IL, mint).replace(PHONE_NANP, mint);
   const named = phonesAfterNames(text.replace(E164.glued, mint), names, mint);
   const out = named.replace(BEFORE_PHONE.il, mint).replace(BEFORE_PHONE.nanp, mint);
@@ -43,7 +43,7 @@ export function replacePhones(
 }
 
 // A "." right after the country code: a dot later in a match may be the start of what follows.
-const DOTTED = /^\+\d{1,3}\./;
+const DOTTED = /^(?:\+|%2[Bb])\d{1,3}\./;
 
 /**
  * The "+CC." numbers, read before the address passes: `+33.1.23.45.67.89` starts like an IPv4,

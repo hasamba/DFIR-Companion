@@ -32,10 +32,12 @@ export function exactValueRegExp(value: string): RegExp | LongValueMatcher {
  * The key a (category, real value) pair gets one token by. Case-insensitive identifiers (hosts,
  * domains, accounts, emails…) fold to one entity, one token. Base64 is case-sensitive, so an encoded
  * command keeps its exact case: two payloads that differ only in letter case are two values (#2996).
+ * So does a phone number written with an encoded plus: "%2B" and "%2b" must each restore as written.
  * It decides which token only — never whether a value is masked.
  */
 export function anonPairKey(category: string, value: string): string {
-  return `${category}:${category === "CMD" ? value : value.toLowerCase()}`;
+  const exact = category === "CMD" || (category === "PHONE" && value.startsWith("%"));
+  return `${category}:${exact ? value : value.toLowerCase()}`;
 }
 
 /** A minted token's category ("ANON_IP_3" -> IP); OTHER for anything else. */
