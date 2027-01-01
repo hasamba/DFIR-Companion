@@ -261,6 +261,10 @@ import adds only the records the case does not already have, and its import resu
 - **Impersonated Kubernetes calls name both accounts.** A `kubectl --as` call reads
   `by <caller> ... impersonating <account> (groups ...)`, and each impersonated account has its own row. The grade
   is that of the real caller. Rows imported before this change keep their old text: use a new case.
+- **Each Kubernetes audit row records who did what.** The account, the verb and resource, and the result are
+  kept as fields, so the [AI synthesis](advanced.md#synthesis-grouping--budget) can tell one account's action
+  from another's. Rows imported before this change do not have these fields, and importing the file again into
+  that case does not add them: use a new case.
 - **A refused Kubernetes call is shown as an attempt.** When the API server answers 401 or 403, the row ends with
   `[DENIED: 403 Forbidden]` and is **Low**, whatever the call would have done. A refused attempt to grant
   `cluster-admin` is **Medium**, when the log records which role was asked for. A call that worked, or whose

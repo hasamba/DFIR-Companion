@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { parseK8sAudit } from "../../src/analysis/k8sAuditImport.js";
+import { parseK8sAudit, parseK8sAuditGated } from "../../src/analysis/k8sAuditImport.js";
+import { canonicalConformanceIssues } from "../../src/analysis/canonicalEvent.js";
+import { stampLabelAddresses } from "../../src/analysis/labelAddressStamp.js";
 import { detectImportKind } from "../../src/analysis/importDetect.js";
 
 // A minimal audit.k8s.io Event; `over` overrides the interesting fields per test.
@@ -438,5 +440,96 @@ describe("detectImportKind — routes k8s audit logs", () => {
   it("detects an EventList batch as k8s", () => {
     const batch = JSON.stringify({ kind: "EventList", apiVersion: "audit.k8s.io/v1", items: [event({})] });
     expect(detectImportKind("audit.json", batch)).toBe("k8s");
+  });
+});
+
+// #4418: the account, the verb and the result were only in the row text, so synthesis could not tell
+// one account's secret listing from another's.
+describe("parseK8sAudit — structured record (#4418)", () => {
+  const listing = (user: string, over: object = {}): object =>
+    event({
+      auditID: `id-${user}`,
+      verb: "list",
+      user: { username: user },
+      objectRef: { resource: "secrets" },
+      ...over,
+    });
+  const recordOf = (...evs: object[]) => parseK8sAudit(ndjson(...evs)).events[0].canonical!;
+
+  it("names the account, the verb and resource, and the result", () => {
+    const c = recordOf(listing("bob"));
+    expect(c.event).toEqual({
+      category: "other",
+      type: "api-call",
+      action: "list secrets",
+      outcome: "success",
+    });
+    expect(c.actor).toEqual({ kind: "account", name: "bob" });
+    expect(c.subject).toBeUndefined();
+    expect(c.target).toBeUndefined();
+    expect(c.cloud).toBeUndefined();
+    expect(c.network?.source?.address).toBeUndefined();
+    expect(c.time.observed).toBe("2024-08-01T12:00:00.000000Z");
+    expect(c.producer.importer).toBe("k8s-audit");
+    expect(c.evidence.rawRecords).toEqual([{ source: "k8s-audit", locator: "record:0", recordId: "id-bob" }]);
+    expect(canonicalConformanceIssues(c)).toEqual([]);
+  });
+
+  it("names a service account as a cloud principal, and the object with its namespace", () => {
+    const c = recordOf(
+      listing("system:serviceaccount:demo:deployer", {
+        verb: "create",
+        objectRef: { resource: "pods", subresource: "exec", namespace: "demo", name: "web-1" },
+        responseStatus: { code: 101 },
+      }),
+    );
+    expect(c.actor).toEqual({ kind: "cloud_principal", name: "system:serviceaccount:demo:deployer" });
+    expect(c.event.action).toBe("create pods/exec");
+    expect(c.event.outcome).toBe("success");
+    expect(c.target).toEqual({ kind: "other", name: "demo/web-1" });
+  });
+
+  it("keeps the real caller as the actor of an impersonated call", () => {
+    const c = recordOf(listing("alice", { impersonatedUser: { username: "bob" } }));
+    expect(c.actor).toEqual({ kind: "account", name: "alice" });
+    expect(c.subject).toEqual({ kind: "account", name: "bob" });
+  });
+
+  it("marks a refused call as a failure", () => {
+    const c = recordOf(listing("bob", { responseStatus: { code: 403, reason: "Forbidden" } }));
+    expect(c.event.outcome).toBe("failure");
+  });
+
+  it("sets no result when the log holds none", () => {
+    const c = recordOf(listing("bob", { responseStatus: undefined }));
+    expect(c.event).not.toHaveProperty("outcome");
+  });
+
+  it("keeps the record and the addresses on a collapsed row", () => {
+    const r = parseK8sAudit(ndjson(listing("bob"), listing("bob", { auditID: "id-two" })));
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0].count).toBe(2);
+    const row = stampLabelAddresses(r.events[0]);
+    expect(row.canonical?.actor?.name).toBe("bob");
+    expect(row.canonical?.producer.importer).toBe("k8s-audit");
+    expect(row.canonical?.labelAddresses).toEqual([{ address: "10.0.5.9", role: "source" }]);
+  });
+
+  it("points at the record's place in the file on the ledger path too", async () => {
+    const located: (string | undefined)[] = [];
+    const r = await parseK8sAuditGated(ndjson(listing("alice"), listing("bob")), {
+      recordLedger: {
+        classify: async (identities) => identities.map(() => "new" as const),
+        provenance: {
+          groupOf: (key: string) => key,
+          onMember: (_group: string, _ref: unknown, locator?: string) => located.push(locator),
+        },
+      },
+    });
+    expect(r.events.map((e) => e.canonical?.evidence.rawRecords[0].locator).sort()).toEqual([
+      "record:0",
+      "record:1",
+    ]);
+    expect(located.sort()).toEqual(["record:0", "record:1"]);
   });
 });
