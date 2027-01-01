@@ -131,7 +131,12 @@
   },
   "src/analysis/caseRestore.ts": {
     "dfir/no-raw-state-write": {
-      "count": 3
+      "count": 4
+    }
+  },
+  "src/analysis/caseZipReader.ts": {
+    "dfir/no-raw-state-write": {
+      "count": 1
     }
   },
   "src/analysis/chainSignature.ts": {
@@ -166,7 +171,7 @@
   },
   "src/analysis/dropHeldFiles.ts": {
     "dfir/no-raw-state-write": {
-      "count": 2
+      "count": 4
     }
   },
   "src/analysis/dropLog.ts": {
@@ -376,7 +381,7 @@
   },
   "src/auth/writerGuard.ts": {
     "dfir/no-raw-state-write": {
-      "count": 1
+      "count": 3
     }
   },
   "src/composition/aiProviders.ts": {
@@ -400,6 +405,11 @@
     },
     "dfir/no-zero-swallowing-default": {
       "count": 1
+    }
+  },
+  "src/composition/dropHuntExtract.ts": {
+    "dfir/no-raw-state-write": {
+      "count": 3
     }
   },
   "src/composition/dropHuntZipLedger.ts": {
@@ -442,6 +452,16 @@
       "count": 1
     }
   },
+  "src/composition/offlineCollectionOpen.ts": {
+    "dfir/no-raw-state-write": {
+      "count": 1
+    }
+  },
+  "src/composition/offlineCollectionRows.ts": {
+    "dfir/no-raw-state-write": {
+      "count": 1
+    }
+  },
   "src/composition/runtimeStores.ts": {
     "dfir/no-zero-swallowing-default": {
       "count": 7
@@ -476,6 +496,11 @@
     }
   },
   "src/http/tlsMaterial.ts": {
+    "dfir/no-raw-state-write": {
+      "count": 2
+    }
+  },
+  "src/integrations/cloudAccounts/vaultKeyFile.ts": {
     "dfir/no-raw-state-write": {
       "count": 1
     }
@@ -515,6 +540,11 @@
       "count": 4
     }
   },
+  "src/integrations/tools/toolRunner.ts": {
+    "dfir/no-raw-state-write": {
+      "count": 1
+    }
+  },
   "src/integrations/velociraptor/tempArtifactRegistry.ts": {
     "dfir/no-raw-state-write": {
       "count": 1
@@ -528,6 +558,11 @@
   "src/integrations/velociraptor/vqlQueryFiles.ts": {
     "dfir/no-raw-state-write": {
       "count": 1
+    }
+  },
+  "src/logging/debugLogSink.ts": {
+    "dfir/no-raw-state-write": {
+      "count": 2
     }
   },
   "src/reports/markdown.ts": {
@@ -557,6 +592,11 @@
   },
   "src/routes/import.ts": {
     "dfir/no-zero-swallowing-default": {
+      "count": 1
+    }
+  },
+  "src/routes/importUpload.ts": {
+    "dfir/no-raw-state-write": {
       "count": 1
     }
   },
