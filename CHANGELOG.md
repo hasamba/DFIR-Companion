@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Six cloud actions graded Medium instead of Low** — Azure storage SAS tokens, web app credentials and SQL firewall rules; AWS S3 public access block removed, role attached to a running server, and DynamoDB table export
 - **Calmer dashboard** — normal-case headings, fewer emoji, stripes and blue buttons, long explanations moved into "?" tooltips, panel titles that show only the name and "?" with filters and buttons on the line below, real plurals instead of "(s)", and long session and phase lists start with 10 rows
+- **Faster synthesis on large cases** — the Companion no longer repeats the same work for equal rows before and after the AI answers
 - **Faster dashboard** — repeat visits reuse the browser's copy of every unchanged file, redrawing a large case takes less time, and opening a case redraws the page far less often and no longer asks for the case summary twice
 
 ### Fixed

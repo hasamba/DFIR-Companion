@@ -157,18 +157,34 @@ function momentOf(e: Twin): number {
   return Date.parse(iso);
 }
 
-function sameHost(a: Twin, b: Twin): boolean {
-  return (a.asset ?? "").trim().toLowerCase() === (b.asset ?? "").trim().toLowerCase();
+/** What the twin check reads from one row, each part worked out once and only when asked for. */
+interface TwinFacts {
+  host: string;
+  command: () => string | undefined;
+  image: () => string | undefined;
+  moment: () => number;
 }
 
-function isTwin(event: Twin, cited: Twin): boolean {
-  if (!sameHost(event, cited)) return false;
-  const a = commandKey(event);
-  const b = commandKey(cited);
+function once<T>(work: () => T): () => T {
+  let kept: { value: T } | undefined;
+  return () => (kept ??= { value: work() }).value;
+}
+
+const twinFacts = (e: Twin): TwinFacts => ({
+  host: (e.asset ?? "").trim().toLowerCase(),
+  command: once(() => commandKey(e)),
+  image: once(() => imageOf(e)),
+  moment: once(() => momentOf(e)),
+});
+
+function isTwin(event: TwinFacts, cited: TwinFacts): boolean {
+  if (event.host !== cited.host) return false;
+  const a = event.command();
+  const b = cited.command();
   if (a && b) return sameCommand(a, b);
-  const image = imageOf(event);
-  if (!image || image !== imageOf(cited)) return false;
-  const gap = Math.abs(momentOf(event) - momentOf(cited));
+  const image = event.image();
+  if (!image || image !== cited.image()) return false;
+  const gap = Math.abs(event.moment() - cited.moment());
   return Number.isFinite(gap) && gap <= TWIN_MOMENT_TOLERANCE_MS;
 }
 
@@ -196,11 +212,16 @@ function citedEvents(state: InvestigationState): { event: ForensicEvent; finding
   return out;
 }
 
-function findTwinFinding(
-  event: ForensicEvent,
-  cited: { event: ForensicEvent; findingId: string }[],
-): string | undefined {
-  return cited.find((c) => c.event.id !== event.id && isTwin(event, c.event))?.findingId;
+/** A cited row with its facts, which every uncovered event is compared with. */
+interface CitedRow {
+  id: string;
+  findingId: string;
+  facts: TwinFacts;
+}
+
+function findTwinFinding(event: ForensicEvent, cited: readonly CitedRow[]): string | undefined {
+  const facts = twinFacts(event);
+  return cited.find((c) => c.id !== event.id && isTwin(facts, c.facts))?.findingId;
 }
 
 // Deterministic safety net for the heuristic "a Critical/High artifact row is almost
@@ -317,7 +338,11 @@ function partitionUncovered(
 ): { eligible: ForensicEvent[]; foldOnto: Map<string, string> } {
   const dismissed = dismissedEventPaths(state);
   const clusters = dismissedClusters(state);
-  const cited = citedEvents(state);
+  const cited: CitedRow[] = citedEvents(state).map(({ event, findingId }) => ({
+    id: event.id,
+    findingId,
+    facts: twinFacts(event),
+  }));
   const absorbed = absorbedHighRowIds(state);
   const eligible: ForensicEvent[] = [];
   const foldOnto = new Map<string, string>();
