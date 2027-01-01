@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Hand edits mark conclusions out of date** — hypotheses, added questions, notebook entries (when the AI reads them) and manual events now show on the activity log and the out-of-date pill
+- **AI provider errors** — a key quoted back by a server is removed from the message, a Stop is reported as a cancel on every provider, and a Bedrock network failure is retried
 - **Cleared and out-of-scope items stay out everywhere** — AI report prompts, Jira and ServiceNow pushes, the report's playbook tasks and session summaries now follow false-positive marks and the scope window, as the report does
 - **Internal names are not looked up outside** — enrichment no longer sends the case's own machine and domain names to external services; the row says so
 - **DeHashed and ServiceNow errors without the key** — error text from the service can no longer show the API key or sign-in

@@ -1,5 +1,7 @@
 import { API_CACHE, cachedUserContent } from "./cachedUserContent.js";
 import {
+  cancelledError,
+  withoutSecrets,
   type AIProvider,
   billedChecks,
   type AnalyzeRequest,
@@ -173,10 +175,11 @@ export class AnthropicProvider implements AIProvider {
     const res = await this.post(body, o.signal);
     if (!res.ok) {
       // 529 = Anthropic overloaded — treat as rate limit so the caller can retry/wait
-      const text = await readBoundedText(res, {
+      const raw = await readBoundedText(res, {
         maxBytes: RESPONSE_SIZE_LIMITS.text,
         context: "Anthropic",
       }).catch(() => "");
+      const text = withoutSecrets(raw, [this.opts.apiKey]);
       const kind = res.status === 529 ? "rate_limit" : httpErrorKind(res.status, text);
       const message = httpErrorMessage("Anthropic", res.status, text);
       if (o.tools && isToolsRejection(res.status, text)) throw new ToolsUnsupportedError(message);
@@ -215,6 +218,7 @@ export class AnthropicProvider implements AIProvider {
         redirect: "error",
       });
     } catch (err) {
+      if (signal?.aborted) throw cancelledError("Anthropic"); // an analyst Stop, never a transport fault
       const msg =
         (err as Error).name === "TimeoutError"
           ? `Anthropic request timed out after ${timeoutMs}ms`

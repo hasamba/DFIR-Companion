@@ -22,6 +22,7 @@ import {
   ProviderError,
   requestSignal,
   safetyStopError,
+  withoutSecrets,
 } from "./provider.js";
 import { safeEndpoint, validateBaseUrl } from "./urlValidation.js";
 import type { ConverseRequest, ConverseResult } from "./toolCalling.js";
@@ -268,7 +269,9 @@ export class BedrockProvider implements AIProvider {
       const name = (err as Error | undefined)?.name;
       if (name === "AbortError" || name === "TimeoutError")
         throw new ProviderError(`Bedrock request timed out after ${timeoutMs}ms`, "transport");
-      throw bedrockError(err, this.model, tools);
+      const failed = bedrockError(err, this.model, tools);
+      failed.message = withoutSecrets(failed.message, [this.opts.apiKey?.trim()]);
+      throw failed;
     }
   }
 }
