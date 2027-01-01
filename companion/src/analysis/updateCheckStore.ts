@@ -3,6 +3,7 @@ import { readFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { StateLock } from "./stateLock.js";
 import type { UpdateResult } from "./updateCheck.js";
 
 // GLOBAL store for the update-check feature (issue #127). Shared across cases — the running
@@ -15,6 +16,8 @@ export interface UpdateCheckRecord {
 
 export class UpdateCheckStore {
   private cache: UpdateCheckRecord | null = null;
+  // The toggle and a finishing check can save at the same moment.
+  private readonly lock = new StateLock();
   constructor(private readonly file: string) {}
 
   async load(): Promise<UpdateCheckRecord> {
@@ -37,10 +40,10 @@ export class UpdateCheckStore {
   }
 
   async setEnabled(enabled: boolean): Promise<void> {
-    await this.persist({ ...(await this.load()), enabled });
+    await this.lock.runExclusive(this.file, async () => this.persist({ ...(await this.load()), enabled }));
   }
 
   async setResult(result: UpdateResult): Promise<void> {
-    await this.persist({ ...(await this.load()), result });
+    await this.lock.runExclusive(this.file, async () => this.persist({ ...(await this.load()), result }));
   }
 }

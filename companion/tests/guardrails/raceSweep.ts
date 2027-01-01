@@ -326,7 +326,9 @@ function lostUpdates(f: FileFacts, local: LocalKinds, report: Report): void {
         r.unit === write.unit &&
         r.target === write.target &&
         sameRecord(r, write) &&
-        r.call.end <= write.call.pos &&
+        // Before the save, or among its own arguments.
+        r.call !== write.call &&
+        r.call.pos < write.call.end &&
         (write.kind === "save" || (r.exists && ts.isAwaitExpression(write.call.parent))),
     );
     if (!before.length || before.some((r) => r.region && covers(r.region, write.call))) continue;
