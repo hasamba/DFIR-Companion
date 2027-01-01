@@ -329,11 +329,9 @@ function mapProcess(label: string, tool: string, rows: Row[], sink: Map<string, 
           canonical,
           // The process-object offset distinguishes two EPROCESS rows that share a reused PID —
           // psxview reports one row per object, and collapsing them loses one view's verdict.
-          aggKey:
-            `mem|proc|${(name || "?").toLowerCase()}|${pid}|${ppid}|${pick(r, ["Offset(V)", "Offset", "offset"])}${psscan ? "|scan" : ""}`.slice(
-              0,
-              400,
-            ),
+          aggKey: boundedAggKey(
+            `mem|proc|${(name || "?").toLowerCase()}|${pid}|${ppid}|${pick(r, ["Offset(V)", "Offset", "offset"])}${psscan ? "|scan" : ""}`,
+          ),
           sources: [tool],
           ...(name ? { processName: name } : {}),
           ...(parentName ? { parentName } : {}),
@@ -535,7 +533,7 @@ function mapMalfind(
         ),
       severity: "High",
       mitre: ["T1055"],
-      aggKey: `mem|malfind|${name.toLowerCase()}|${pid}|${region.token}|${prot}`.toLowerCase().slice(0, 400),
+      aggKey: boundedAggKey(`mem|malfind|${name.toLowerCase()}|${pid}|${region.token}|${prot}`.toLowerCase()),
       sources: [tool],
       ...(name ? { processName: name } : {}),
     });
@@ -570,7 +568,7 @@ function mapCmdline(label: string, tool: string, rows: Row[], sink: Map<string, 
         ),
       severity,
       mitre: [...new Set([...(susp || tc ? ["T1059"] : []), ...(tc?.mitre ?? [])])],
-      aggKey: `mem|cmd|${name.toLowerCase()}|${pid}`.slice(0, 400),
+      aggKey: boundedAggKey(`mem|cmd|${name.toLowerCase()}|${pid}`),
       sources: [tool],
       ...(name ? { processName: name } : {}),
     });
@@ -599,7 +597,7 @@ function mapService(label: string, tool: string, rows: Row[], sink: Map<string, 
         ),
       severity,
       mitre: tc?.mitre ?? [],
-      aggKey: `mem|svc|${(name || binary).toLowerCase()}`.slice(0, 400),
+      aggKey: boundedAggKey(`mem|svc|${(name || binary).toLowerCase()}`),
       sources: [tool],
       ...(image ? { path: image } : {}),
     });
@@ -624,7 +622,7 @@ function mapModule(label: string, tool: string, rows: Row[], sink: Map<string, S
         ),
       severity: "Info",
       mitre: [],
-      aggKey: `mem|mod|${(name || path).toLowerCase()}`.slice(0, 400),
+      aggKey: boundedAggKey(`mem|mod|${(name || path).toLowerCase()}`),
       sources: [tool],
       ...(filePathIoc(path) ? { path } : {}),
     });
@@ -665,7 +663,7 @@ function mapDll(
       // PID and base included: without them two different svchost.exe PIDs mapping the same path,
       // or two mappings at different bases in one PID, aggregated into a single event and one of
       // the cross-view findings disappeared into a count (#909 item 3 requires same-identity only).
-      aggKey: `mem|dll|${proc.toLowerCase()}|${pid}|${base}|${what.toLowerCase()}`.slice(0, 400),
+      aggKey: boundedAggKey(`mem|dll|${proc.toLowerCase()}|${pid}|${base}|${what.toLowerCase()}`),
       sources: [tool],
       ...(proc ? { processName: proc } : {}),
       ...(filePathIoc(path) ? { path } : {}),
@@ -694,11 +692,12 @@ function mapGeneric(label: string, tool: string, rows: Row[], sink: Map<string, 
       description: `${tool} ${label}: ${body}`.slice(0, 600),
       severity: "Info",
       mitre: [],
-      aggKey: `mem|gen|${label}|${body}`
-        .toLowerCase()
-        .replace(/0x[0-9a-f]+/g, "<addr>")
-        .replace(/\d+/g, "#")
-        .slice(0, 400),
+      aggKey: boundedAggKey(
+        `mem|gen|${label}|${body}`
+          .toLowerCase()
+          .replace(/0x[0-9a-f]+/g, "<addr>")
+          .replace(/\d+/g, "#"),
+      ),
       sources: [tool],
     });
   }

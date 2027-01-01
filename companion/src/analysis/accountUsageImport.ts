@@ -17,6 +17,7 @@
 //
 // Kept out of velociraptorImport.ts, which is frozen at its current size by the file-size ledger
 // (#384) — see check-file-size.mjs.
+import { boundedAggKey } from "./aggKey.js";
 import {
   str,
   getCI,
@@ -138,11 +139,9 @@ export function mapAccountUsage(row: Row, artifact: string, host: string, sink: 
   // different accounts should not. The authentication package is in here for the same reason it is
   // in the description: NTLM where Kerberos is expected is a finding, and folding an NTLM logon into
   // a Negotiate one would print the surviving row's package over every occurrence.
-  const aggKey =
-    `vr|acctusage|${host.toLowerCase()}|${eid}|${account.toLowerCase()}|${target.toLowerCase()}|${rawType.toLowerCase()}|${rawIp.toLowerCase()}|${client.toLowerCase()}|${authPackage.toLowerCase()}`.slice(
-      0,
-      400,
-    );
+  const aggKey = boundedAggKey(
+    `vr|acctusage|${host.toLowerCase()}|${eid}|${account.toLowerCase()}|${target.toLowerCase()}|${rawType.toLowerCase()}|${rawIp.toLowerCase()}|${client.toLowerCase()}|${authPackage.toLowerCase()}`,
+  );
 
   const event: MappedEvent = {
     timestamp: normalizeTime(str(getCI(row, "EventTime"))),

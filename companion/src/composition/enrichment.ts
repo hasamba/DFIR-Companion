@@ -23,9 +23,11 @@ import {
   enrichIocs,
   enrichmentUpdates,
   hasEnrichableWork,
+  hasUnmarkedInternalName,
   type EnrichLookupEvent,
   type EnrichmentUpdate,
 } from "../enrichment/enrichService.js";
+import { internalNameCheck } from "../enrichment/internalName.js";
 import { EnrichControlStore, resolveEnabledProviders } from "../enrichment/enrichControl.js";
 import { ProviderHealthCache } from "../enrichment/providerHealth.js";
 import type { EnrichmentProvider } from "../enrichment/provider.js";
@@ -193,11 +195,13 @@ export function createEnrichmentEngine({
       const state = rocky
         ? await options.stateStore!.load(caseId)
         : await options.stateStore!.loadOverview(caseId);
+      const isInternalName = internalNameCheck(await options.stateStore!.forensicHosts(caseId));
       // Skip the job/status/save when every enabled provider already checked every IOC and process
       // chain. This avoids spurious enrichment after unrelated re-synthesis; force bypasses it.
       if (!force) {
         const work =
-          hasEnrichableWork(state.iocs, providers) ||
+          hasEnrichableWork(state.iocs, providers, isInternalName) ||
+          hasUnmarkedInternalName(state.iocs, providers, isInternalName) ||
           (rocky !== undefined && hasChainWork(state.forensicTimeline));
         if (!work) {
           pending.delete(caseId);
@@ -240,6 +244,7 @@ export function createEnrichmentEngine({
       );
       const { iocs, summary } = await enrichIocs(state.iocs, {
         providers,
+        isInternalName,
         delayMs: options.enrichDelayMs,
         perProviderDelayMs: options.enrichProviderDelayMs,
         jitterMs: options.enrichJitterMs,

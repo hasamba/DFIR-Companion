@@ -1,3 +1,4 @@
+import { boundedAggKey } from "./aggKey.js";
 import type { Severity } from "./stateTypes.js";
 import { parseCsv } from "./csvImport.js";
 import {
@@ -121,7 +122,7 @@ function mapUnifiedLog(rec: Row, debug?: ImportDebugRecorder): MappedEvent | nul
     description,
     severity: "Info", // telemetry, not a verdict — see the header
     mitre: [],
-    aggKey: `macos-ulog|${subsystem}|${procName}`.toLowerCase().slice(0, 400),
+    aggKey: boundedAggKey(`macos-ulog|${subsystem}|${procName}`.toLowerCase()),
     sources: ["macOS Unified Log"],
     ...(asset ? { asset } : {}),
     ...(proc ? { path: proc } : {}),

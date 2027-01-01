@@ -555,6 +555,14 @@ describe("enrichBadges — providers that did not check the IOC", () => {
     expect(ioc.enrichBadges({ enrichments: [], enrichedBy: ["AbuseIPDB"] })).not.toContain("not checked (");
   });
 
+  it("says that an internal name was not looked up outside, beside what a local service answered", () => {
+    const intelChecks = { "internal-name": { outcome: "not-queried", at: "t" } };
+    expect(ioc.enrichBadges({ intelChecks })).toContain("not looked up outside: internal name");
+    const local = ioc.enrichBadges({ intelChecks, enrichments: [], enrichedBy: ["MISP"] });
+    expect(local).toContain("checked, no intel");
+    expect(local).toContain("not looked up outside: internal name");
+  });
+
   it("names the paused provider on an IOC no provider has answered for yet", () => {
     const html = ioc.enrichBadges({
       intelChecks: { NetAPI: { outcome: "error", at: "t", detail: "resumes at 2026-12-22 00:00 UTC" } },

@@ -7,6 +7,11 @@ The IOC panel's enrichment system checks indicators against external and interna
 !!! warning "OPSEC: nothing is sent externally until you opt in"
     Go to **Settings → Enrichment** and enable sources for this case. The list starts empty — local-only providers (MISP, YETI, OpenCTI) are enabled by default; external SaaS providers require explicit per-case opt-in.
 
+**Internal names stay inside.** The name of one of your own machines or domains is never sent to an external
+provider; its row says *not looked up outside: internal name*. A name counts as internal when it has no dot, ends in
+`.local`, `.lan`, `.corp`, `.internal` or similar, is a machine of the case, or sits in the same domain as one
+(a shared hosting domain such as `azurewebsites.net` does not count). Your own MISP, YETI and OpenCTI are still asked.
+
 ---
 
 ## Available Enrichment Providers

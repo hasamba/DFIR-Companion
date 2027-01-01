@@ -1,0 +1,17 @@
+[
+  "case|two-spellings|account",
+  "case|two-spellings|email",
+  "case|two-spellings|fqdn",
+  "case|two-spellings|host",
+  "case|two-spellings|user",
+  "cut-prompt|url-query|phone",
+  "leak|csv-cmdline|password",
+  "leak|url-query|account",
+  "leak|url-query|email",
+  "leak|url-query|nixpath",
+  "leak|url-query|user",
+  "leak|url-query|winpath",
+  "restore|7z|password",
+  "restore|mysql|password",
+  "restore|rar|password"
+]

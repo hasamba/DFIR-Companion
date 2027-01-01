@@ -1,3 +1,4 @@
+import { StateLock } from "./stateLock.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -58,6 +59,9 @@ function countNotKept(entities: readonly CustomEntity[]): number {
   return Math.max(0, distinct.size - sanitizeCustomEntities(entities).length);
 }
 
+// Two AI calls can be held at the same moment, and an approval can land while one is.
+const pendingLock = new StateLock();
+
 export class PresidioPendingStore {
   constructor(private readonly cases: CaseStore) {}
 
@@ -116,12 +120,14 @@ export class PresidioPendingStore {
    * Replace the pending list and keep the round's held features. The approve and suppress paths use
    * this, so a partial approval never forgets which feature the gate held.
    */
-  async save(caseId: string, entities: CustomEntity[]): Promise<void> {
-    const current = await this.read(caseId);
-    await this.write(caseId, {
-      pending: entities,
-      heldFeatures: current.heldFeatures,
-      notShown: current.notShown,
+  save(caseId: string, entities: CustomEntity[]): Promise<void> {
+    return pendingLock.runExclusive(caseId, async () => {
+      const current = await this.read(caseId);
+      await this.write(caseId, {
+        pending: entities,
+        heldFeatures: current.heldFeatures,
+        notShown: current.notShown,
+      });
     });
   }
 
@@ -129,14 +135,16 @@ export class PresidioPendingStore {
    * The gate held `feature` on `entities`. Adds the feature to this round's record, or starts a new
    * round when nothing was pending. An unknown (legacy) round stays unknown.
    */
-  async hold(caseId: string, entities: CustomEntity[], feature: string): Promise<void> {
-    const current = await this.read(caseId);
-    const sameRound = current.pending.length > 0;
-    const heldFeatures =
-      sameRound && current.heldFeatures === null
-        ? null
-        : sanitizeFeatures([...(sameRound ? (current.heldFeatures ?? []) : []), feature]);
-    await this.write(caseId, { pending: entities, heldFeatures, notShown: countNotKept(entities) });
+  hold(caseId: string, entities: CustomEntity[], feature: string): Promise<void> {
+    return pendingLock.runExclusive(caseId, async () => {
+      const current = await this.read(caseId);
+      const sameRound = current.pending.length > 0;
+      const heldFeatures =
+        sameRound && current.heldFeatures === null
+          ? null
+          : sanitizeFeatures([...(sameRound ? (current.heldFeatures ?? []) : []), feature]);
+      await this.write(caseId, { pending: entities, heldFeatures, notShown: countNotKept(entities) });
+    });
   }
 
   async clear(caseId: string): Promise<void> {

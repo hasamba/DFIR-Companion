@@ -24,6 +24,7 @@
 // process chain; `threat_level` carries "<verdict>. <reason>"). All events are tagged
 // "Cyber Triage" for cross-source correlation.
 
+import { boundedAggKey } from "./aggKey.js";
 import type { IocProvenance, Severity } from "./stateTypes.js";
 import { parseCsv } from "./csvImport.js";
 import { trimSentencePunctuation } from "../ingest/textUriTrim.js";
@@ -309,10 +310,11 @@ function mapRow(
   if (host && !description.toLowerCase().includes(host.toLowerCase())) description += ` @ ${host}`;
   description = description.slice(0, 600);
 
-  const aggKey = `ct|${kind}|${verdict}|${reason.toLowerCase()}|${aggSubject.toLowerCase()}`
-    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, "<guid>")
-    .replace(/\d+/g, "#")
-    .slice(0, 400);
+  const aggKey = boundedAggKey(
+    `ct|${kind}|${verdict}|${reason.toLowerCase()}|${aggSubject.toLowerCase()}`
+      .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, "<guid>")
+      .replace(/\d+/g, "#"),
+  );
 
   return {
     timestamp: ctTime(rec),

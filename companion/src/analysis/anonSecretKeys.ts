@@ -214,6 +214,9 @@ function schemeAware(text: string, span: Span, quoted: boolean, placeholder: str
   return [cred];
 }
 
+// sudo logs `PWD=<working directory> ; USER=<name>`: that PWD is a directory, not a password.
+const SUDO_CWD = /^\/[^\s;"']* ; USER=/;
+
 // The spans to redact for the value that starts at `i`, and where scanning resumes. A nested
 // object is not consumed: its own keys are matched by the scanner as it continues.
 function valueSpans(text: string, i: number, placeholder: string): { spans: Span[]; after: number } | null {
@@ -272,6 +275,7 @@ export function redactKeyedSecrets(text: string, placeholder: string, escaped = 
     // A newline around the separator belongs to JSON only. After a bare `Enter password:` it is the
     // end of a prompt, and the next line's first word is not the password.
     if (!m[1] && /\n/.test(m[3] + m[4])) continue;
+    if (m[2] === "PWD" && SUDO_CWD.test(text.slice(re.lastIndex, re.lastIndex + 4096))) continue;
     const found = valueSpans(text, re.lastIndex, placeholder);
     if (!found) continue;
     const json = m[1] === '"';

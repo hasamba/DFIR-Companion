@@ -12,6 +12,7 @@
 // auto-detected: CAPEv2 (`info` + `signatures`/`target`) vs Falcon Sandbox (`verdict` +
 // `sha256`/`threat_score`).
 
+import { boundedAggKey } from "./aggKey.js";
 import { createHash } from "node:crypto";
 import type { LabIntelRecord, Severity } from "./stateTypes.js";
 import { SANDBOX_PREFIX } from "./labIntel.js";
@@ -230,7 +231,7 @@ function mapCape(
     severity: score10Severity(malscore),
     mitre: [],
     origin: "lab",
-    aggKey: `sandbox|cape|sample|${sha256 || name}|${runId}`.toLowerCase().slice(0, 400),
+    aggKey: boundedAggKey(`sandbox|cape|sample|${sha256 || name}|${runId}`.toLowerCase()),
     sources: ["CAPEv2"],
     ...(sha256 ? { sha256 } : {}),
     ...(md5 && !sha256 ? { md5 } : {}),
@@ -260,7 +261,7 @@ function mapCape(
       severity: capeSigSeverity(Number(getCI(s, "severity")) || 1),
       mitre,
       origin: "lab",
-      aggKey: `sandbox|cape|sig|${sname.toLowerCase()}|${sha256}|${runId}`.slice(0, 400),
+      aggKey: boundedAggKey(`sandbox|cape|sig|${sname.toLowerCase()}|${sha256}|${runId}`),
       sources: ["CAPEv2"],
       ...(sha256 ? { sha256 } : {}),
     });
@@ -478,7 +479,7 @@ function mapFalcon(
     severity: falconVerdictSeverity(verdict, score),
     mitre: mitreFromText(flatStr(getCI(report, "mitre_attcks"))),
     origin: "lab",
-    aggKey: `sandbox|falcon|sample|${sha256 || name}|${runId}`.toLowerCase().slice(0, 400),
+    aggKey: boundedAggKey(`sandbox|falcon|sample|${sha256 || name}|${runId}`.toLowerCase()),
     sources: ["Falcon Sandbox"],
     ...(sha256 ? { sha256 } : {}),
     ...(md5 && !sha256 ? { md5 } : {}),
@@ -500,7 +501,7 @@ function mapFalcon(
       severity: falconSigSeverity(str(getCI(s, "threat_level_human")), Number(getCI(s, "threat_level")) || 0),
       mitre: mitreFromText(str(getCI(s, "attck_id")), sname, sdesc),
       origin: "lab",
-      aggKey: `sandbox|falcon|sig|${sname.toLowerCase()}|${sha256}|${runId}`.slice(0, 400),
+      aggKey: boundedAggKey(`sandbox|falcon|sig|${sname.toLowerCase()}|${sha256}|${runId}`),
       sources: ["Falcon Sandbox"],
       ...(sha256 ? { sha256 } : {}),
     });

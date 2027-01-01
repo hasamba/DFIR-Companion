@@ -17,10 +17,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Checks built from the bug history** — CI now tests general rules for the routes, 30 import formats, the exports and the stores, and lints the dashboard and extension code; see `CONTRIBUTING.md`
+- **Checks built from the bug history** — CI now tests general rules for the routes, 69 import formats, the exports and the stores, and lints the dashboard and extension code; see `CONTRIBUTING.md`
 
 ### Fixed
 
+- **Internal names are not looked up outside** — enrichment no longer sends the case's own machine and domain names to external services; the row says so
+- **DeHashed and ServiceNow errors without the key** — error text from the service can no longer show the API key or sign-in
+- **More passwords masked for the AI** — `docker login -p`, `xfreerdp /p:`, `web.config` and `unattend.xml`, and no part of an internal IPv6 address in shortened text
+- **Saves at the same moment** — clock offsets, correlation settings, finding tasks and the anonymizer's pending list no longer lose one of two changes
+- **Settings file safe after a failed read** — a save no longer replaces an unreadable `.env` with only the new values
+- **No folder for an unknown case** — reading login-graph events of a case that does not exist no longer creates it
+- **Disk-image acquisition times** — times written as `Mon Jan 12 10:00:00 2026` are read, and a log with no time is no longer given the import time
+- **Result files with a byte-order mark** — capa, FLOSS, olevba and MobSF results saved with one are imported instead of refused
+- **THOR findings from two machines** — the same finding on two hosts stays two rows
+- **Amcache file replaced at the same path** — both hashes are kept instead of one row
+- **LEAPP re-import and origin** — a stored file name no longer adds duplicate rows or hides the artifact from the origin registry
 - **Encoded and slash phone numbers masked** — numbers in web-log form (`%2B`, `+` as the space) and `+49 30/…` went to the AI in clear when phone masking was on (closes #4441)
 - **Held files listed only when complete** — a file still being extracted from a hunt zip no longer shows in the held list with a partial size (closes #4442)
 - **Collector build no longer shown as interrupted** — a build that ended at the moment the page asked for its state could be reported as "Interrupted: the companion stopped" (closes #4443)

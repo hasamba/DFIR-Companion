@@ -19,6 +19,7 @@
 // text the way Android's `description` is). See RECOMMENDATION-9.md and RECOMMENDATION-1136.md for
 // the full research trail.
 
+import { stripBom } from "./tolerantJson.js";
 import { createHash } from "node:crypto";
 import { boundedAggKey } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
@@ -321,7 +322,7 @@ export function parseMobsfPermissions(
 ): MobsfPermissionResult | null {
   let root: unknown;
   try {
-    root = JSON.parse(text);
+    root = JSON.parse(stripBom(text).body);
   } catch {
     return null;
   }
@@ -343,7 +344,7 @@ export function parseMobsfIosPermissions(
 ): MobsfPermissionResult | null {
   let root: unknown;
   try {
-    root = JSON.parse(text);
+    root = JSON.parse(stripBom(text).body);
   } catch {
     return null;
   }
@@ -369,7 +370,7 @@ export function parseMobsfPermissionsAnyPlatform(
 ): MobsfPermissionResult | null {
   let root: unknown;
   try {
-    root = JSON.parse(text);
+    root = JSON.parse(stripBom(text).body);
   } catch {
     return null;
   }

@@ -1,3 +1,4 @@
+import { boundedAggKey } from "./aggKey.js";
 import type { Severity } from "./stateTypes.js";
 import { parseCsv } from "./csvImport.js";
 import {
@@ -117,7 +118,7 @@ function mapRow(rec: Row, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorde
     // Info, always — see the header. Escalation is correlation's job, not this parser's.
     severity: "Info",
     mitre: [],
-    aggKey: `hindsight|${type}|${host}|${profileLabel}`.toLowerCase().slice(0, 400),
+    aggKey: boundedAggKey(`hindsight|${type}|${host}|${profileLabel}`.toLowerCase()),
     sources: ["Hindsight"],
   };
 }

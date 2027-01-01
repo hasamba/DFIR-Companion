@@ -7,6 +7,7 @@
 // No AI. Per the Companion's post-detection principle we ingest the tool's verdicts, never re-run
 // detection. Events are tagged "SO-CRATES" (+ the underlying engine) for cross-source correlation.
 
+import { boundedAggKey } from "./aggKey.js";
 import { SEVERITY_RANK, type Severity } from "./stateTypes.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { capSourceEvents } from "./eventAggregate.js";
@@ -124,7 +125,7 @@ function mapYara(row: Row, sink: Map<string, SiemIoc>): MappedEvent {
     description: `YARA: ${rule} on ${target}`.slice(0, 600),
     severity: "Medium",
     mitre: mitreFrom(getCI(f, "tags"), getCI(f, "meta")),
-    aggKey: `socrates-yara|${rule.toLowerCase()}|${sha256}`.slice(0, 400),
+    aggKey: boundedAggKey(`socrates-yara|${rule.toLowerCase()}|${sha256}`),
     sources: ["SO-CRATES", "YARA"],
     ...(HEX_HASH.test(sha256) ? { sha256 } : {}),
   };
@@ -244,7 +245,7 @@ function mapSigma(row: Row, sink: Map<string, SiemIoc>): MappedEvent {
     ),
     severity: sev,
     mitre,
-    aggKey: `socrates-sigma|${ruleKey}`.slice(0, 400),
+    aggKey: boundedAggKey(`socrates-sigma|${ruleKey}`),
     sources: ["SO-CRATES", "Sigma"],
     ...(processName ? { processName } : {}),
     ...(parentName ? { parentName } : {}),

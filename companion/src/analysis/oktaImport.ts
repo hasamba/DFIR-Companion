@@ -1,3 +1,4 @@
+import { boundedAggKey } from "./aggKey.js";
 import type { Severity } from "./stateTypes.js";
 import { createCanonicalEvent, type CanonicalEventEnvelope } from "./canonicalEvent.js";
 import { withSourceArtifactHash } from "./canonicalArtifactHash.js";
@@ -260,7 +261,7 @@ function mapEvent(record: OktaRecord, sink: Map<string, SiemIoc>, debug?: Import
     severity,
     mitre,
     ...(ip ? { labelAddresses: [{ address: ip, role: "source" as const }] } : {}),
-    aggKey: `okta|${eventType}|${actor}|${ip}|${result}`.toLowerCase().slice(0, 400),
+    aggKey: boundedAggKey(`okta|${eventType}|${actor}|${ip}|${result}`.toLowerCase()),
     sources: ["Okta"],
     canonical: oktaEnvelope(record),
     ...viewFieldsOf({ user: actor, sourceAddress: ip, application: nameOf(appTarget(rec)) }), // #4389
