@@ -22,6 +22,7 @@ import { sanitizeRuleInput } from "../analysis/iocWhitelist.js";
 import { IocWhitelistDamagedError } from "../analysis/iocWhitelistStore.js";
 import { STARRED_LABEL } from "../analysis/superTimeline.js";
 import { sendPipelineError } from "./presidioApproval.js";
+import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 import type { RouteContext } from "./context.js";
 import { isPlainObject } from "./bodyShape.js";
 import { optionalBodyTextList } from "./bodyTextList.js";
@@ -408,18 +409,26 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
       if (windowSeconds !== undefined && (typeof windowSeconds !== "number" || windowSeconds < 0)) {
         return res.status(400).json({ error: "windowSeconds must be a non-negative number" });
       }
-      const current = await options.correlationProfileStore.load(req.params.id);
-      const updated = {
-        ...current,
-        ...(profileName
-          ? { profileName: profileName as import("../analysis/correlationProfile.js").CorrelationProfileName }
-          : {}),
-        ...(windowSeconds !== undefined ? { windowSeconds } : {}),
-      };
-      await options.correlationProfileStore.save(req.params.id, updated);
+      const store = options.correlationProfileStore;
+      // Two partial saves at once must both land: read and save in one locked step.
+      const updated = await runUnfrozenExclusive(ctx, req.params.id, async () => {
+        const current = await store.load(req.params.id);
+        const next = {
+          ...current,
+          ...(profileName
+            ? {
+                profileName:
+                  profileName as import("../analysis/correlationProfile.js").CorrelationProfileName,
+              }
+            : {}),
+          ...(windowSeconds !== undefined ? { windowSeconds } : {}),
+        };
+        await store.save(req.params.id, next);
+        return next;
+      });
       return res.status(200).json(updated);
     } catch (err) {
-      return res.status(500).json({ error: String(err) });
+      return res.status(lockedWriteStatus(err)).json({ error: String(err) });
     }
   });
 

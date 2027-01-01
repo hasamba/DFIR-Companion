@@ -1,3 +1,4 @@
+import { StateLock } from "./stateLock.js";
 import { join } from "node:path";
 import { atomicWrite } from "../storage/atomicWrite.js";
 import { readStateJson } from "../storage/stateFileCorrupt.js";
@@ -119,6 +120,9 @@ const FILE = "clock-skew.json";
 const CONSEQUENCE = "Restore it from a backup; until then this case cannot be opened.";
 
 export class ClockSkewStore {
+  // Detection, the align switch and a manual offset each rewrite the whole record.
+  private readonly lock = new StateLock();
+
   constructor(private readonly cases: CaseStore) {}
 
   private path(caseId: string): string {
@@ -181,10 +185,18 @@ export class ClockSkewStore {
    * Per host the better-anchored result wins; `replace` forces the fresh one in wholesale, which is
    * what an explicit analyst-triggered recompute wants after new evidence lands.
    */
-  async recordDetection(
+  recordDetection(
     caseId: string,
     report: ClockSkewReport,
     opts: { replace?: boolean } = {},
+  ): Promise<ClockSkewRecord> {
+    return this.lock.runExclusive(caseId, () => this.recordDetectionLocked(caseId, report, opts));
+  }
+
+  private async recordDetectionLocked(
+    caseId: string,
+    report: ClockSkewReport,
+    opts: { replace?: boolean },
   ): Promise<ClockSkewRecord> {
     const current = await this.load(caseId);
     let results = report.results;
@@ -208,18 +220,22 @@ export class ClockSkewStore {
     });
   }
 
-  async setAlign(caseId: string, alignEnabled: boolean): Promise<ClockSkewRecord> {
-    const current = await this.load(caseId);
-    return this.save(caseId, { ...current, alignEnabled });
+  setAlign(caseId: string, alignEnabled: boolean): Promise<ClockSkewRecord> {
+    return this.lock.runExclusive(caseId, async () => {
+      const current = await this.load(caseId);
+      return this.save(caseId, { ...current, alignEnabled });
+    });
   }
 
   /** Set (number) or clear (null) one host's manual offset. */
-  async setOverride(caseId: string, host: string, offsetMs: number | null): Promise<ClockSkewRecord> {
-    const current = await this.load(caseId);
-    const key = hostKey(host);
-    const overrides = { ...current.overrides };
-    if (offsetMs === null) delete overrides[key];
-    else overrides[key] = offsetMs;
-    return this.save(caseId, { ...current, overrides });
+  setOverride(caseId: string, host: string, offsetMs: number | null): Promise<ClockSkewRecord> {
+    return this.lock.runExclusive(caseId, async () => {
+      const current = await this.load(caseId);
+      const key = hostKey(host);
+      const overrides = { ...current.overrides };
+      if (offsetMs === null) delete overrides[key];
+      else overrides[key] = offsetMs;
+      return this.save(caseId, { ...current, overrides });
+    });
   }
 }

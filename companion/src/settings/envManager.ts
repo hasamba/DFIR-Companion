@@ -432,8 +432,10 @@ export function isSecretKey(key: string): boolean {
 async function readRaw(): Promise<string> {
   try {
     return await readFile(resolveEnvFilePath(), "utf8");
-  } catch {
-    return "";
+  } catch (err) {
+    // Only "no file yet" is empty: a save after a failed read would write back just the new keys.
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return "";
+    throw err;
   }
 }
 
