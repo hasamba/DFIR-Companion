@@ -71,7 +71,10 @@
       box.innerHTML = "<div class='nlq-empty'>connect to a case first</div>";
       return;
     }
-    if (!reqText) return;
+    if (!reqText) {
+      document.getElementById("nlqInput").focus(); // say where the question goes instead of doing nothing
+      return;
+    }
     const platforms = [
       ...document.querySelectorAll("#nlqPlatforms .nlq-pf:checked"),
     ].map((c) => c.value);
