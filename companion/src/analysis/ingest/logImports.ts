@@ -258,7 +258,7 @@ export async function importCiscoAsa(
       sources: e.sources?.length ? e.sources : [CISCO_ASA_SOURCE],
       // Per line, from the parser: only a line with no year of its own got `assumeYear`, and only such
       // an event may be moved by the merge's year-clamp (#739, #4433).
-      ...(e.yearInferred ? { yearInferred: true } : {}),
+      ...yearStatement(e),
     })),
     threadsOpened: [],
     threadsClosed: [],
@@ -285,6 +285,11 @@ export async function importCiscoAsa(
   await settleCloudRecords(ctx, caseId, plan, opts, parsed.events, opts.debug);
   return state;
 }
+
+// What these parsers say about a row's year. A dated line STATES it (false), which the merge keeps apart
+// from a source that says nothing (#4440). An undated row states none.
+const yearStatement = (e: { yearInferred?: boolean; timestamp: string }): { yearInferred?: boolean } =>
+  e.yearInferred ? { yearInferred: true } : e.timestamp ? { yearInferred: false } : {};
 
 // Import a plain Linux/Unix syslog export (RFC 5424 / RFC 3164). Deterministic (no AI): host
 // telemetry stays Info, an auth-failure or crit/alert/emerg PRI bumps to Low, the host is carried
@@ -346,7 +351,7 @@ export async function importSyslog(
         // `assumeYear` above, while RFC 5424 carries a full RFC 3339 stamp and is recorded evidence.
         // One export mixes both framings, so marking the whole file would hand the merge's year-clamp
         // permission to rewrite real timestamps — the #739 defect, in a second place.
-        ...(e.yearInferred ? { yearInferred: true } : {}),
+        ...yearStatement(e),
       }),
     ),
     threadsOpened: [],
@@ -406,6 +411,7 @@ export async function importSentinelLinux(
         ...e,
         id: `${opts.idPrefix}e${i + 1}`,
         sources: e.sources?.length ? e.sources : [SENTINEL_SYSLOG_SOURCE],
+        ...yearStatement(e), // every time here comes from the export, with its year (#4440)
       }),
     ),
     threadsOpened: [],

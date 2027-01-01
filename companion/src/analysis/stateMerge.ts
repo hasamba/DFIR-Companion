@@ -354,7 +354,7 @@ export function upsertForensicEvents(
         ...(incoming.transfer ? { transfer: incoming.transfer } : {}), // #3235
         ...(incoming.viewFields ? { viewFields: incoming.viewFields } : {}), // #4389
         ...(incoming.chainSignature ? { chainSignature: incoming.chainSignature } : {}),
-        ...(incoming.yearInferred ? { yearInferred: true } : {}),
+        ...(incoming.yearInferred !== undefined ? { yearInferred: incoming.yearInferred } : {}),
         ...(incoming.canonical ? { canonical: incoming.canonical } : {}),
         ...(incoming.action ? { action: incoming.action } : {}),
         ...(incoming.srcIp ? { srcIp: incoming.srcIp } : {}),

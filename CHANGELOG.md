@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Analysis runs readable while one is recorded** — the run list no longer fails, and the integrity check no longer reports an unreadable or mismatched ledger, during an import or AI run (closes #4436)
 - **International phone numbers masked** — a `+` number written with spaces, dashes or dots went to the AI in clear when phone masking was on (closes #4435)
 - **Cisco ASA logs with a year** — `logging timestamp` and RFC 5424 lines are now stored with their own year, and lines that cannot be read are counted in the import note (closes #4433)
+- **Year stated by a later import** — a row marked "year assumed" loses the mark when a record folded into it states the year, as a Microsoft Sentinel Syslog export does; two separate log file imports of one record still stay two rows (closes #4440)
 - **Two machines never share a grouped row** — a Falco alert seen on two machines at once, or one flow denied by two Cisco ASA firewalls, showed only the first; the grouping step now keeps machines apart for every importer that uses it
 - **First nfdump record lost** — an nfdump JSON file that starts with a byte-order mark no longer loses its first flow
 - **Report template id that broke reports** — an id that cannot be stored is refused, instead of being saved and failing every later report of the case
