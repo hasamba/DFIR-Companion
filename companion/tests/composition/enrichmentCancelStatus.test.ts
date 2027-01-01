@@ -57,7 +57,7 @@ async function harness() {
   const statuses: { status: string; detail?: string }[] = [];
   const options = {
     enrichmentProviders: [provider],
-    stateStore: { load, save, loadOverview: load, saveOverview: save },
+    stateStore: { load, save, loadOverview: load, saveOverview: save, forensicHosts: async () => [] },
     jobManager,
     enrichDelayMs: 0,
     onAiStatus: (_caseId: string, s: { status: string; detail?: string }) => statuses.push(s),

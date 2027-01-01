@@ -71,12 +71,6 @@ const COMPUTED_LABELS = [
   "analysis/ai/viewReports.ts kind",
 ];
 
-/** Values that do leave in a request outside the model calls today. It may only shrink. */
-const LEAVES_ELSEWHERE: Readonly<Record<string, string>> = {
-  host: "a domain indicator on an internal .local name is looked up at netapi.com (keyless enrichment)",
-  domain: "the same lookup: isInternalTarget() holds back private addresses, not internal domain names",
-};
-
 /** Exports that must be masked: every route whose path says so. */
 const MASKED_EXPORT = /redacted|support-bundle/;
 
@@ -165,7 +159,7 @@ describe("nothing private leaves a case with anonymization on", () => {
 
   it("sends no seeded value anywhere else either", () => {
     const left = canaries.filter(([, value]) => holds(leftElsewhere(on), value)).map(([kind]) => kind);
-    expect(left).toEqual(Object.keys(LEAVES_ELSEWHERE));
+    expect(left).toEqual([]);
   });
 
   it("puts no seeded value in a redacted export or the support bundle", () => {

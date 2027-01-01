@@ -14,6 +14,7 @@ import { createEnrichmentEngine } from "../../src/composition/enrichment.js";
 import { investigationOutput } from "../../src/analysis/analysisRunSnapshot.js";
 import { emptyState, type ForensicEvent, type IOC } from "../../src/analysis/stateTypes.js";
 import { loadDatabaseSync } from "../../src/analysis/sqliteRuntime.js";
+import { EnrichControlStore } from "../../src/enrichment/enrichControl.js";
 import { enrichIocs } from "../../src/enrichment/enrichService.js";
 import { mergeEnrichedSubset } from "../../src/analysis/iocBulkOps.js";
 import { pollFor } from "../helpers/poll.js";
@@ -76,16 +77,17 @@ function forensicRows(): unknown[] {
 interface HarnessOptions {
   chain?: boolean;
   gate?: Promise<void>;
-  onLookup?: () => void;
+  onLookup?: (value: string) => void;
+  scope?: EnrichmentProvider["scope"];
 }
 
 function harness(opts: HarnessOptions = {}) {
   const provider: EnrichmentProvider = {
     name: "MISP",
-    scope: "local",
+    scope: opts.scope ?? "local",
     supports: () => true,
-    lookup: async () => {
-      opts.onLookup?.();
+    lookup: async (_kind, value) => {
+      opts.onLookup?.(value);
       await opts.gate;
       return { source: "MISP", verdict: "malicious" };
     },
@@ -117,6 +119,26 @@ async function enrichmentRun() {
   expect(run).toBeDefined();
   return run!;
 }
+
+describe("enrichment and the case's own names", () => {
+  it("sends an external provider no name of a case machine's domain, and notes why on the row", async () => {
+    await stateStore.save({
+      ...emptyState(CASE_ID),
+      iocs: [ioc("i1", "files.acme.example"), ioc("i2", "c2.evil.example")],
+      forensicTimeline: [ev("e1", { asset: "ACME-WS01.acme.example" })],
+    });
+    await new EnrichControlStore(cases).save(CASE_ID, { providers: ["MISP"] });
+    const asked: string[] = [];
+    const { engine, done } = harness({ scope: "external", onLookup: (value) => asked.push(value) });
+    engine.enrichInBackground(CASE_ID);
+    await done();
+
+    expect(asked).toEqual(["c2.evil.example"]);
+    const [own, other] = (await stateStore.loadOverview(CASE_ID)).iocs;
+    expect(own.intelChecks?.["internal-name"]?.outcome).toBe("not-queried");
+    expect(other.intelChecks?.["internal-name"]).toBeUndefined();
+  });
+});
 
 describe("enrichment without a chain-capable provider (#1887)", () => {
   it("reads and writes only the overview: never loads nor saves the whole case", async () => {

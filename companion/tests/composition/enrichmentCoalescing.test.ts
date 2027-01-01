@@ -72,7 +72,7 @@ async function harness(opts: { blockLookups?: boolean } = {}) {
     current = next;
   };
   // Without a chain provider enrichment reads and writes only the overview (#1887).
-  const stateStore = { load, save, loadOverview: load, saveOverview: save };
+  const stateStore = { load, save, loadOverview: load, saveOverview: save, forensicHosts: async () => [] };
   const addIoc = (id: string, value: string): void => {
     current = { ...current, iocs: [...current.iocs, ioc(id, value)] };
   };

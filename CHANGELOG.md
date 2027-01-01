@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Internal names are not looked up outside** — enrichment no longer sends the case's own machine and domain names to external services; the row says so
+- **DeHashed and ServiceNow errors without the key** — error text from the service can no longer show the API key or sign-in
+- **More passwords masked for the AI** — `docker login -p`, `xfreerdp /p:`, `web.config` and `unattend.xml`, and no part of an internal IPv6 address in shortened text
+- **Saves at the same moment** — clock offsets, correlation settings, finding tasks and the anonymizer's pending list no longer lose one of two changes
+- **Settings file safe after a failed read** — a save no longer replaces an unreadable `.env` with only the new values
+- **No folder for an unknown case** — reading login-graph events of a case that does not exist no longer creates it
 - **Disk-image acquisition times** — times written as `Mon Jan 12 10:00:00 2026` are read, and a log with no time is no longer given the import time
 - **Result files with a byte-order mark** — capa, FLOSS, olevba and MobSF results saved with one are imported instead of refused
 - **THOR findings from two machines** — the same finding on two hosts stays two rows

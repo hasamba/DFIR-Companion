@@ -181,3 +181,13 @@ condition = "AND"
 paths = ['''companion/tests/guardrails/anonCarriers\.ts''']
 regexTarget = "line"
 regexes = ['''curl -k -u alice:\{s\} https://files\.acme\.example/share''']
+
+# The internal-name rule's test needs two invented internal names to prove they are held back. Scoped to
+# the one rule, the one file and the two names. (User-approved 2027-01-01.)
+[[allowlists]]
+description = "Invented internal names in the internal-name rule's test"
+targetRules = ["internal-hostname"]
+condition = "AND"
+paths = ['''companion/tests/enrichment/internalName\.test\.ts''']
+regexTarget = "line"
+regexes = ['''"(?:ACME-WKS-01|dc)\.initech\.local"''']

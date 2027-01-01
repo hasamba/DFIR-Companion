@@ -7,6 +7,7 @@ import type { Express, Request, Response } from "express";
 import { logActivity } from "../analysis/activityLog.js";
 import { EnrichControlStore, resolveEnabledProviders } from "../enrichment/enrichControl.js";
 import { enrichIocs } from "../enrichment/enrichService.js";
+import { internalNameCheck } from "../enrichment/internalName.js";
 import { ALL_KNOWN_PROVIDERS } from "../enrichment/providerCatalog.js";
 import { mergeEnrichedSubset } from "../analysis/iocBulkOps.js";
 import { createIocProvenanceReads, type IocProvenanceReads } from "../analysis/iocProvenanceRead.js";
@@ -311,6 +312,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
         });
         const { iocs: enrichedSubset, summary } = await enrichIocs(subset, {
           providers: enabledProviders,
+          isInternalName: internalNameCheck(state.forensicTimeline.map((e) => e.asset ?? "")),
           delayMs: options.enrichDelayMs,
           perProviderDelayMs: options.enrichProviderDelayMs,
           jitterMs: options.enrichJitterMs,

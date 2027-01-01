@@ -12,6 +12,7 @@ import {
   type RetryPolicy,
 } from "./provider.js";
 import { isInternalTarget } from "../analysis/iocValue.js";
+import { INTERNAL_NAME_CHECK, INTERNAL_NAME_DETAIL, internalNameCheck } from "./internalName.js";
 import { redactTextSecrets } from "../analysis/destinationFacts.js";
 import type { ProviderHealthCache } from "./providerHealth.js";
 import {
@@ -34,6 +35,22 @@ export interface EnrichLookupEvent {
   ms: number; // call duration in milliseconds
 }
 
+export type InternalNameTest = (ioc: Pick<IOC, "type" | "value">) => boolean;
+const INTERNAL_BY_ITSELF: InternalNameTest = internalNameCheck();
+
+/** The providers that may see this IOC: an internal name never leaves for an external service. */
+const allowedFor = (
+  ioc: IOC,
+  kind: IocKind,
+  providers: readonly EnrichmentProvider[],
+  isInternalName: InternalNameTest,
+): EnrichmentProvider[] => {
+  const supporting = providers.filter((p) => p.supports(kind));
+  return supporting.some((p) => p.scope === "external") && isInternalName(ioc)
+    ? supporting.filter((p) => p.scope !== "external")
+    : supporting;
+};
+
 export interface EnrichOptions {
   providers: EnrichmentProvider[];
   delayMs?: number; // throttle between external lookups (default 1500)
@@ -54,6 +71,9 @@ export interface EnrichOptions {
   // it is deliberately ignored, and an IOC whose only provider ERRORED never gets stamped at all.
   skipValues?: ReadonlySet<string>;
   force?: boolean; // re-query IOCs already enriched
+  // Whether an IOC names the customer's own machine or domain (internalNameCheck over the case's hosts).
+  // Such an IOC goes to no external provider. Absent: only names that are internal by themselves.
+  isInternalName?: InternalNameTest;
   now?: () => string; // injected timestamp
   sleep?: (ms: number) => Promise<void>; // injected delay (tests pass a no-op)
   monotonic?: () => number; // injected ms clock for call timing (default Date.now)
@@ -98,12 +118,16 @@ const KIND_PRIORITY: Record<IocKind, number> = { hash: 0, ip: 1, process: 2, dom
 // an IOC whose type maps to no enrichable kind (file/sid/other — no provider ever supports them), for
 // one held back by the SSRF guard below, and for one that every enabled provider has already checked.
 // Shared by both pre-checks below so they can't drift from each other, or from enrichIocs' own list.
-function needsEnrichment(ioc: IOC, providers: readonly EnrichmentProvider[]): boolean {
+function needsEnrichment(
+  ioc: IOC,
+  providers: readonly EnrichmentProvider[],
+  isInternalName: InternalNameTest,
+): boolean {
   const kind = iocKind(ioc.type);
   if (!kind) return false;
   if (isInternalTarget(ioc.value, ioc.type)) return false; // SSRF guard
-  return providers.some(
-    (p) => p.supports(kind) && !providerChecked(ioc, p.name, Date.now(), p.refreshOnValidityEnd === true),
+  return allowedFor(ioc, kind, providers, isInternalName).some(
+    (p) => !providerChecked(ioc, p.name, Date.now(), p.refreshOnValidityEnd === true),
   );
 }
 
@@ -147,8 +171,42 @@ export function providerChecked(
 // enrich dance (job, "analyzing" status, state save/broadcast) when a run would be a pure no-op —
 // e.g. re-synthesis after marking an event/finding false-positive doesn't touch IOCs, so every
 // enabled provider has already seen them.
-export function hasEnrichableWork(iocs: readonly IOC[], providers: readonly EnrichmentProvider[]): boolean {
-  return iocs.some((ioc) => needsEnrichment(ioc, providers));
+export function hasEnrichableWork(
+  iocs: readonly IOC[],
+  providers: readonly EnrichmentProvider[],
+  isInternalName: InternalNameTest = INTERNAL_BY_ITSELF,
+): boolean {
+  return iocs.some((ioc) => needsEnrichment(ioc, providers, isInternalName));
+}
+
+/** An internal name whose row does not yet say why no external service was asked: one run writes it. */
+export function hasUnmarkedInternalName(
+  iocs: readonly IOC[],
+  providers: readonly EnrichmentProvider[],
+  isInternalName: InternalNameTest = INTERNAL_BY_ITSELF,
+): boolean {
+  return iocs.some(
+    (ioc) => heldBack(ioc, providers, isInternalName) && !ioc.intelChecks?.[INTERNAL_NAME_CHECK],
+  );
+}
+
+function heldBack(
+  ioc: IOC,
+  providers: readonly EnrichmentProvider[],
+  isInternalName: InternalNameTest,
+): boolean {
+  const kind = iocKind(ioc.type);
+  if (!kind || isInternalTarget(ioc.value, ioc.type)) return false;
+  return providers.some((p) => p.scope === "external" && p.supports(kind)) && isInternalName(ioc);
+}
+
+/** The IOC with the note about a held-back name added, or removed when it no longer applies. */
+function withInternalNameNote(ioc: IOC, held: boolean, at: string): IOC {
+  const noted = ioc.intelChecks?.[INTERNAL_NAME_CHECK] !== undefined;
+  if (held === noted) return ioc;
+  const { [INTERNAL_NAME_CHECK]: _old, ...others } = ioc.intelChecks ?? {};
+  const note = { outcome: "not-queried" as const, at, detail: INTERNAL_NAME_DETAIL };
+  return { ...ioc, intelChecks: held ? { ...others, [INTERNAL_NAME_CHECK]: note } : others };
 }
 
 // The COUNT behind hasEnrichableWork: how many IOCs a run would actually query right now. The
@@ -157,15 +215,23 @@ export function hasEnrichableWork(iocs: readonly IOC[], providers: readonly Enri
 // runs that would query nothing (an unsupported IOC type, an internal target held back by the SSRF
 // guard, or no providers enabled at all), and a count that never reaches zero also never lets the
 // case reach its "ready to report" state.
-export function countEnrichableWork(iocs: readonly IOC[], providers: readonly EnrichmentProvider[]): number {
-  return iocs.reduce((n, ioc) => n + (needsEnrichment(ioc, providers) ? 1 : 0), 0);
+export function countEnrichableWork(
+  iocs: readonly IOC[],
+  providers: readonly EnrichmentProvider[],
+  isInternalName: InternalNameTest = INTERNAL_BY_ITSELF,
+): number {
+  return iocs.reduce((n, ioc) => n + (needsEnrichment(ioc, providers, isInternalName) ? 1 : 0), 0);
 }
 
 export async function enrichIocs(
-  iocs: readonly IOC[],
+  given: readonly IOC[],
   opts: EnrichOptions,
 ): Promise<{ iocs: IOC[]; summary: EnrichSummary }> {
   const now = opts.now ?? (() => new Date().toISOString());
+  const isInternalName = opts.isInternalName ?? INTERNAL_BY_ITSELF;
+  const iocs = given.map((ioc) =>
+    withInternalNameNote(ioc, heldBack(ioc, opts.providers, isInternalName), now()),
+  );
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const monotonic = opts.monotonic ?? (() => Date.now());
   const delayMs = opts.delayMs ?? 1500;
@@ -195,7 +261,7 @@ export async function enrichIocs(
     // Already covered by an earlier batch of this chain — see EnrichOptions.skipValues.
     .filter((c) => !opts.skipValues?.has(c.ioc.value))
     .map((c) => {
-      const supporting = opts.providers.filter((p) => p.supports(c.kind));
+      const supporting = allowedFor(c.ioc, c.kind, opts.providers, isInternalName);
       const todo = opts.force
         ? supporting
         : supporting.filter(

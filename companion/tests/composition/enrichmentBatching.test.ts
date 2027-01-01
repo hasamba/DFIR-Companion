@@ -76,7 +76,7 @@ async function harness(opts: {
     current = next;
   };
   // Without a chain provider enrichment reads and writes only the overview (#1887).
-  const stateStore = { load, save, loadOverview: load, saveOverview: save };
+  const stateStore = { load, save, loadOverview: load, saveOverview: save, forensicHosts: async () => [] };
 
   const statuses: { status: string; detail?: string }[] = [];
   const options = {
