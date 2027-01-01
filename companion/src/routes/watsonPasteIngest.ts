@@ -6,7 +6,10 @@ import { finalizeHeld, heldContentTagger } from "../analysis/ai/watson/heldTagge
 import { heldBuildWindows } from "../analysis/ai/watson/heldWindows.js";
 import type { WatsonPasteIngest } from "../analysis/ai/watson/pasteIngestChat.js";
 import type { WatsonPaste } from "../analysis/ai/watson/types.js";
+import { createImportDebugRecorder } from "../analysis/importDebug.js";
+import { cutAtLimitFromDebug } from "../analysis/importMeta.js";
 import type { RouteContext } from "./context.js";
+import { logImportCounts } from "./importActivity.js";
 import { beginImportSection } from "./importSection.js";
 import { settleImportOrRecoverThenThrow } from "./importRowRecovery.js";
 import { gradeArmOf, type SettledImport } from "./importSettle.js";
@@ -114,6 +117,7 @@ async function parseInSection(
     { incomingBytes: paste.bytes, wording: PASTE_REFUSAL_WORDING },
     gradeArmOf(deps),
   );
+  const debug = createImportDebugRecorder(); // the rows the import row limit cut
   try {
     if (!section.baseline) return { kind: "text", reason: "Watson could not make a snapshot of the case" };
     // No import-time pre-grade (#3727): the paste's tagger raises are held as proposals, never applied.
@@ -122,6 +126,7 @@ async function parseInSection(
         label: paste.storedName,
         idPrefix: `watson-${paste.id}`,
         importedAt: new Date().toISOString(),
+        debug,
       }),
     );
     onImported();
@@ -138,6 +143,13 @@ async function parseInSection(
         `[watson] ${caseId}: paste ${paste.storedName}: grading failed (${message(err)}); its rows were ` +
           "recovered and the rows the tagger would raise are still offered for approval",
       );
+    }
+    if (settled) {
+      logImportCounts(options, caseId, `${kind} (${paste.storedName})`, {
+        events: settled.timelineDiff.added.length,
+        iocs: settled.iocsDiff.added.length,
+        cutAtLimit: cutAtLimitFromDebug(debug),
+      });
     }
     const offered = lastById(held.offered()); // a failed settle and its recovery offer the rows twice
     const candidates = lastById(held.held());

@@ -187,6 +187,7 @@ export type DropIngestStreamed = (
   undoLabel?: undefined,
   onEvidenceStored?: OnEvidenceStored, // records the stored copy on the in-flight marker
   reuse?: ReusedEvidence,
+  doorway?: "drop",
 ) => Promise<StreamedIngestResult>;
 
 export interface DropTextIngest {
@@ -268,6 +269,7 @@ export async function ingestDropText(
     undefined,
     record,
     reuse,
+    "drop",
   );
   return resumed ? { result, resumed } : { result };
 }

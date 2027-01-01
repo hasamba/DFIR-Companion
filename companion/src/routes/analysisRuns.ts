@@ -18,6 +18,8 @@ import { runAndApplyTagger, type TaggerScope } from "../analysis/taggerRun.js";
 import { defaultReportTemplate } from "../reports/reportTemplate.js";
 import { markFailedSynthesisOutOfDate } from "./analystGate.js";
 import type { RouteContext } from "./context.js";
+import { logImportCounts } from "./importActivity.js";
+import { cutAtLimitFromDebug } from "../analysis/importMeta.js";
 import { loadPreGradeRules, withPinnedPreGrade } from "../analysis/importPreGrade.js";
 import { activeRulesHash, importReceiptOfCase } from "./importRunRecorder.js";
 import { beginImportSection, type ImportSection } from "./importSection.js";
@@ -234,7 +236,12 @@ async function replayImportSection(
   // The settle writes the "[import] … done" line itself (#1438). A settle failure still fails the
   // replay, after its rows are graded so the next demote cannot move them untagged (#2891).
   const target = { caseId: run.caseId, storedNames: [label], tag: "replay" };
-  await settleImportOrRecoverThenThrow(settleDeps, target, baseline, label);
+  const settled = await settleImportOrRecoverThenThrow(settleDeps, target, baseline, label);
+  logImportCounts(ctx.options, run.caseId, `${kind} (${label})`, {
+    events: settled.timelineDiff.added.length,
+    iocs: settled.iocsDiff.added.length,
+    cutAtLimit: cutAtLimitFromDebug(debug),
+  });
   // #1887: the same changed-only receipt a live import records (routes/importRunRecorder.ts).
   const receipt = await importReceiptOfCase(ctx, stateStore, run.caseId, baseline);
   await runStore.record(run.caseId, {

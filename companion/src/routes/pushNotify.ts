@@ -122,6 +122,8 @@ export function registerPushNotifyRoutes(app: Express, ctx: RouteContext): void 
       debug,
       undefined,
       jobHook,
+      undefined,
+      "push",
     ).catch((err) => {
       ctx.recordImportFailure(caseId, kind, filename, err, debug);
       if (!acknowledged) {

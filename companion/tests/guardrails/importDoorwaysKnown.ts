@@ -11,11 +11,6 @@ export interface Known {
 
 const known = (why: string, expect: Known["expect"]): Known => ({ why, expect });
 const sha = (f: Fixture): string => createHash("sha256").update(f.text).digest("hex");
-
-const NO_ACTIVITY = known(
-  "DEFECT, open: no `import` entry in the case's activity log, so its history does not show the import",
-  () => [],
-);
 const NO_RUN = known(
   "DEFECT, open: no `import` analysis run is recorded, so the import cannot be replayed or compared",
   (u) => u.runs.filter((r) => r !== "import"),
@@ -44,6 +39,7 @@ const BY_NAME = (left: (u: Seen) => unknown, seen: unknown): Known =>
     f.name === "superonly" ? seen : left(u),
   );
 const TOOL_BY_NAME = {
+  activity: BY_NAME((u) => u.activity, []),
   super: BY_NAME((u) => u.super, []),
   runs: known("by design, as above; and no `import` run is recorded (DEFECT, open)", (u, f) =>
     f.name === "superonly" ? [] : u.runs.filter((r) => r !== "import"),
@@ -108,7 +104,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
     notified: NO_MESSAGE,
-    activity: NO_ACTIVITY,
     runs: NO_RUN,
     undo: NO_UNDO,
   },
@@ -119,7 +114,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
     importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
-    activity: NO_ACTIVITY,
     ...TOOL_BY_NAME,
     guessWarning: NO_GUESS,
     jobs: NO_JOB,
@@ -131,7 +125,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     }),
     importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
-    activity: NO_ACTIVITY,
     ...TOOL_BY_NAME,
     guessWarning: NO_GUESS,
     jobs: NO_JOB,
@@ -147,7 +140,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     }),
     guessWarning: NO_GUESS,
     received: NO_RECEIPT,
-    activity: NO_ACTIVITY,
     runs: known("by design: a paste records no run of any kind before a synthesis", () => []),
     jobs: NO_JOB,
     notified: known("by design: the chat answers the paste, so no message is sent", () => []),
@@ -174,7 +166,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     received: known("by design: a replay re-reads stored evidence", () => 0),
     custody: known("by design: a replay re-reads stored evidence", () => []),
     jobs: known("by design: a replay is not an import job", () => []),
-    activity: NO_ACTIVITY,
     notified: NO_MESSAGE,
     // Where the first import had nothing to undo, its own record stays.
     importMeta: known("DEFECT, open: after a replay the case says nothing about what it added", (u) =>

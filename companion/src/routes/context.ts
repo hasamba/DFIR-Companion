@@ -182,6 +182,9 @@ export interface DropToolRun {
   resumed?: { storedName: string; priorEvents: number };
 }
 
+/** The doorways of ingestStreamed that record their import as the Import button does. */
+export type StreamedDoorway = "push" | "tool" | "drop";
+
 export interface RouteContext {
   // ── Stable value fields ──────────────────────────────────────────────────────────────
   // Constructed before this object and never rebound; safe to read or destructure anywhere.
@@ -279,6 +282,7 @@ export interface RouteContext {
     undoLabel?: string, // names the undo checkpoint pushed inside the import section (#3339)
     onEvidenceStored?: OnEvidenceStored, // #3839: called after the evidence is saved, before processing
     reuse?: ReusedEvidence, // #3884: re-import this stored copy instead of storing a new one
+    doorway?: StreamedDoorway, // who called, for what is recorded after the settle
   ): Promise<StreamedIngestResult>;
   // External-tool runner machinery shared between the drop-folder auto-run path + the drop batch route
   // (both still in createApp) and routes/tools.ts. Stable (hoisted function declarations bound at

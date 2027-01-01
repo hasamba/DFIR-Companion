@@ -88,7 +88,13 @@ export interface ImportIngestDeps {
 
 // Declared in routes/context.ts (#1736) so RouteContext.ingestStreamed can name it without an upward
 // import; re-exported here for the callers that have always taken it from this module.
-import type { ModelCallHooks, OnEvidenceStored, StreamedIngestResult } from "../routes/context.js";
+import type {
+  ModelCallHooks,
+  OnEvidenceStored,
+  StreamedDoorway,
+  StreamedIngestResult,
+} from "../routes/context.js";
+import { followUpStreamedImport } from "./importStreamedFollowUp.js";
 import type { DropIngestBinary } from "./dropRetryCopy.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
 import { extractionProgress, withEvidenceJob } from "./evidenceJob.js";
@@ -148,6 +154,7 @@ export interface ImportIngest {
     undoLabel?: string, // set: an undo checkpoint is pushed inside the section when rows were added (#3339)
     onEvidenceStored?: OnEvidenceStored, // #3839: e.g. /push's resumable job, before its 202
     reuse?: Parameters<OnEvidenceStored>[0], // #3884: a drop retry re-imports its interrupted attempt's stored copy
+    doorway?: StreamedDoorway,
   ): Promise<StreamedIngestResult>;
   /** A cloud export or Plaso file streamed from an open handle: the drop folder's large/gzip path (#2336). */
   ingestDiskFile: IngestDiskFile;
@@ -588,6 +595,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     undoLabel?: string,
     onEvidenceStored?: OnEvidenceStored, // #3839: called once the evidence is saved, before processing
     reuse?: Parameters<OnEvidenceStored>[0], // #3884: already stored — no new copy, custody record or index line
+    doorway?: StreamedDoorway,
   ): Promise<StreamedIngestResult> {
     const pipeline = options.pipeline;
     if (!pipeline) throw new Error("AI pipeline not configured");
@@ -663,6 +671,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         const target = { caseId, kind, storedName, baseline, debug };
         return settleStreamedImport(settleDeps, { ...target, superEvictions, sink });
       }
+      followUpStreamedImport({ options, doorway, caseId, kind, storedName, settled: counts });
       await autoMarkAndResynthesize(caseId, { kind, added });
       return { storedName, ...counts, analyzed: true }; // the settled counts travel on (#2982)
     });

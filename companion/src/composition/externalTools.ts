@@ -406,6 +406,7 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
       opts.undoLabel,
       resume.record,
       resume.reuse,
+      opts.dropRelpath === undefined ? "tool" : "drop",
     );
     if (r.analyzed) await recordToolRun(store, caseId, { ...facts, output: r.storedName });
     return resume.resumed ? { ...r, resumed: resume.resumed } : r;
