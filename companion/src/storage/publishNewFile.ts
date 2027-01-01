@@ -14,8 +14,9 @@ import { atomicTempPath, renameRetryingLocks } from "./atomicWrite.js";
 // the file itself is already synced, and nothing more can be done from Node. Any other error fails.
 const NO_DIR_FSYNC_CODES = new Set(["EPERM", "EISDIR", "EINVAL", "ENOTSUP", "EOPNOTSUPP"]);
 
-// Serialises the check and the rename below, across every caller in this process.
-const renameLock = new StateLock();
+// One publication per target at a time in this process. The link and the fallback share it: a link
+// made between another caller's check and rename would be replaced.
+const publishLock = new StateLock();
 
 function errCode(err: unknown): string | undefined {
   return (err as NodeJS.ErrnoException | undefined)?.code;
@@ -72,15 +73,20 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-// For FAT/exFAT, some network shares and container volumes, and a Windows lock that fails the link.
-// A rename also shows readers only a whole file, but it would replace: so the name is checked first,
-// under a lock. That holds against writers in this process; a second server on the same cases folder
-// is already refused at startup (auth/writerGuard.ts). A real fault is raised by the rename itself.
-async function renameIfFree(tmp: string, target: string): Promise<boolean> {
-  return renameLock.runExclusive(target, async () => {
-    if (await exists(target)) return false;
-    await renameRetryingLocks(tmp, target);
-    return true;
+// The rename is the fallback for FAT/exFAT, some network shares and container volumes, and a Windows
+// lock that fails the link. It also shows readers only a whole file, but it would replace: so the
+// name is checked first. That holds against writers in this process (publishLock); a second server on
+// the same cases folder is already refused at startup (auth/writerGuard.ts). A real fault is raised
+// by the rename itself.
+async function placeIfFree(tmp: string, target: string): Promise<boolean> {
+  return publishLock.runExclusive(target, async () => {
+    try {
+      return await linkIfFree(tmp, target);
+    } catch {
+      if (await exists(target)) return false;
+      await renameRetryingLocks(tmp, target);
+      return true;
+    }
   });
 }
 
@@ -97,7 +103,7 @@ export async function publishNewFile(target: string, data: string | Uint8Array):
   const tmp = atomicTempPath(target);
   try {
     await writeSynced(tmp, data);
-    const published = await linkIfFree(tmp, target).catch(() => renameIfFree(tmp, target));
+    const published = await placeIfFree(tmp, target);
     if (published) await syncDir(dirname(target));
     return published;
   } finally {

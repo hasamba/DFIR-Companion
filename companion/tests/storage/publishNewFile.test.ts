@@ -5,14 +5,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type * as FsPromises from "node:fs/promises";
 
-const hooks = vi.hoisted(() => ({ noHardLinks: false }));
+const hooks = vi.hoisted(() => ({ noHardLinks: false, failNextLink: false }));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof FsPromises>();
   return {
     ...real,
     link: async (...args: Parameters<typeof real.link>) => {
-      if (hooks.noHardLinks) throw Object.assign(new Error("EPERM: injected"), { code: "EPERM" });
+      if (hooks.noHardLinks || hooks.failNextLink) {
+        hooks.failNextLink = false;
+        throw Object.assign(new Error("EPERM: injected"), { code: "EPERM" });
+      }
       return real.link(...args);
     },
   };
@@ -40,5 +43,24 @@ describe.each([false, true])("publishNewFile (no hard links: %s)", (noHardLinks)
 
   it("rejects when the folder does not exist", async () => {
     await expect(publishNewFile(join(dir, "missing", "a.json"), "x")).rejects.toThrow();
+  });
+});
+
+describe("publishNewFile with one transient link failure (#4436)", () => {
+  it("does not let the rename fallback replace a file another writer linked meanwhile", async () => {
+    hooks.noHardLinks = false;
+    const dir = await mkdtemp(join(tmpdir(), "dfir-publish-"));
+    // The second writer starts a growing number of event-loop turns later, to land in every gap.
+    for (let turns = 0; turns < 20; turns++) {
+      const path = join(dir, `${turns}.json`);
+      hooks.failNextLink = true;
+      const first = publishNewFile(path, "one");
+      const second = (async () => {
+        for (let i = 0; i < turns; i++) await new Promise((r) => setImmediate(r));
+        return publishNewFile(path, "two");
+      })();
+      const results = await Promise.all([first, second]);
+      expect(results.filter(Boolean)).toHaveLength(1);
+    }
   });
 });
