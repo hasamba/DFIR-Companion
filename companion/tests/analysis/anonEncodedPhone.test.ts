@@ -17,7 +17,7 @@ describe("phone numbers with an encoded plus", () => {
   it.each([
     "%2B442079460958",
     "%2b442079460958",
-    "%2B972521234567",
+    "%2B972505550100",
     "%2B44%2020%207946%200958",
     "%2B44+20+7946+0958",
     "%2B44-20-7946-0958",
@@ -25,8 +25,8 @@ describe("phone numbers with an encoded plus", () => {
     "%2B44%20(0)20%207946%200958",
     "%2B1%20555%20010%200123",
     "%2B1+555+010+0123",
-    "%2B33.1.23.45.67.89",
-    "%2B33%201%2023%2045%2067%2089",
+    "%2B33.1.99.00.12.34",
+    "%2B33%201%2099%2000%2012%2034",
   ])("masks %s whole", (n) => {
     expect(mask(`GET /send?phone=${n}&x=1`)).toBe("GET /send?phone=ANON_PHONE_1&x=1");
     expect(mask(`text=call%20${n}`, false)).toBe("text=call%20ANON_PHONE_1");
@@ -62,13 +62,13 @@ describe("phone numbers with an encoded plus", () => {
 describe("phone numbers with + as the space in a query string", () => {
   it.each([
     "+44+20+7946+0958",
-    "+972+52+123+4567",
+    "+972+50+555+0100",
     "+44+2079460958",
     "+44+(0)20+7946+0958",
     "+44(0)20+7946+0958",
     "+44-207946+0958",
     "+1+555+010+0123",
-    "+33+1+23+45+67+89",
+    "+33+1+99+00+12+34",
   ])("masks %s whole", (n) => {
     expect(mask(`GET /send?phone=${n}&x=1`)).toBe("GET /send?phone=ANON_PHONE_1&x=1");
   });
