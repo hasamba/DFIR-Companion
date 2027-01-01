@@ -43,11 +43,6 @@ function roleModels(key: string): string[] {
 }
 const TEXT_ONLY = { ...TEXT_ROLE, DFIR_VISION_PROVIDER: "", DFIR_VISION_MODEL: "", DFIR_AI_PROVIDER: "" };
 
-interface Answer {
-  status: number;
-  body: string;
-}
-
 const server = (env: Record<string, string>) => startContractServer({ env: { ...ENV, ...env } });
 
 async function switchAi(s: ContractServer, caseId: string, enabled: boolean): Promise<void> {
@@ -83,7 +78,7 @@ describe("AI buttons and the model each one uses", () => {
     body: Record<string, unknown>,
   ) {
     const from = s.asked().length;
-    const res: Answer = await call(s.base, request(route, caseId, ids, body));
+    const res = await call(s.base, request(route, caseId, ids, body));
     if (res.status === 202 || s.asked().length > from) await idle(s, caseId);
     return { res, asked: s.asked().slice(from) };
   }

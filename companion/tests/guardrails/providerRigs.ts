@@ -163,10 +163,11 @@ const bedrock: Rig = {
 };
 
 type Run = { code: number | null; stdout: string; stderr: string; timedOut?: boolean };
+type Runner = (o: { args: string[]; stdin: string; signal?: AbortSignal }) => Promise<Run>;
 
 function cliRig(
   stdout: Record<"ok" | "rate_limit" | "auth" | "refusal" | "empty" | "echoKey", string>,
-  make: (runner: (o: never) => Promise<Run>, settings: Settings) => AIProvider,
+  make: (runner: Runner, settings: Settings) => AIProvider,
 ): Rig {
   return {
     build(outcome, settings = {}) {
@@ -234,7 +235,6 @@ export const RIGS: Record<string, Rig> = {
     OPENAI,
     (fetchFn, s) =>
       new VertexProvider({
-        apiKey: "",
         model: "gemini-3.5-flash",
         project: "acme-project",
         region: "us-central1",
