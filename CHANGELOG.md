@@ -5,7 +5,9 @@ All notable changes to DFIR Companion are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-> **Maintainer note:** keep entries concise (one line each). Add changes under `[Unreleased]`
+> **Maintainer note:** keep entries concise (one line each). New detection rules go under
+> `#### Rules added` inside `### Added`, with what is detected and its grade; every other `Added` line
+> says what the analyst can now do. Add changes under `[Unreleased]`
 > as you go; on release, rename it to the version + date, bump `companion/package.json`,
 > `extension/package.json`, `extension/manifest.json` (+ both `package-lock.json`) and the `image:`
 > tag in `docker-compose.yml`, then tag `vX.Y.Z`. `tests/architecture/versionSync.test.ts` fails if
@@ -17,32 +19,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Long-unused account registers MFA** — a Medium row when a Microsoft 365 account adds an MFA method after 30 days or more without a sign-in
-- **More remote-access tools in Prefetch and Amcache** — about 30 more products, such as Splashtop, NetSupport, Action1 and NinjaRMM, are Medium instead of Info
-- **Entra trust changes reach the AI** — domain federation, a user's sync identity, security defaults and cross-tenant access are Medium instead of Info; a known backdoor issuer is High
-- **Device code sign-ins** — a successful one is Medium and labelled, when the export holds the sign-in protocol (Graph beta)
-- **New SharePoint site administrators** — Medium instead of Info, with the site and the new administrator
-- **AWS quarantine policy explained** — the row says that AWS attaches it when it finds an access key exposed
-- **Label for AI attack tools by their User-Agent** — web and cloud rows whose User-Agent names a known tool, such as HexStrike, RedAmon or ARTEX, get the label `aof-user-agent`; no grade changes
-- **Keep every super-timeline row** — set the super-timeline event cap to 0 to remove the limit; the default stays 100,000 (part of #4384)
-- **Rows over the import limit are kept** — with the super-timeline event cap at 0 they go to the super-timeline; the AI does not read them (part of #4384)
-- **Unusual sign-ins** — a panel shows people who signed in from a new country or network, or from two places too far apart for the time between them, in one table per person (closes #4386)
-- **Check an indicator list** — check pasted IPs, ranges, domains, hashes and file names against every row of a case (closes #4385)
-- **Choose the timeline columns** — ready-made Firewall, Sign-in and Process sets or your own, with sorting and a CSV of the same columns, on both timelines (closes #4389)
-- **Hunt library** — save a hunt once and run it in every case; client names are marked and replaced by variables before they leave the case (closes #4388)
-- **Ordered hunts** — a hunt can ask for A, then B, within a time limit, for the same user, host or other field, with an optional "no X in between" (closes #4387)
-- **Hunts read every kept row** — a Hunt Workbench query no longer stops at 100,000 rows or 50,000 pattern tests; the time limit stays (part of #4384)
-- **Switch for the backup before synthesis** — turn it off in Settings → Diagnostics to start a synthesis sooner on a large case
-- **Certificate name rules for Shodan data** — server fingerprints that need the full certificate name, such as Tuoni, Pantegana and DcRat, now match (part of #4336)
-- **Newer attacker-server and AI-tool rules** — 71 more server fingerprints for Shodan data, and the AI Agent Forensics scan covers Amazon Q, Trae and Zed's saved conversations (closes #4336)
-- **Review of a large drop** — a drop over 2 GB is first listed by log type with advice, and you choose what to import now and what waits (closes #4334)
-- **Port scan row** — a port scan is one row that names the source, the targets and the ports, and counts port lists, PowerShell TCP clients and Python loops (closes #4156, #4201, #4209)
-- **Later requests to a reported page** — requests that follow a web file-transfer alert on the same page are reported (closes #4157)
-- **File accepted after rejected uploads** — a server file accepted after rejected script uploads, and the IIS worker writing `web.config`, are reported (closes #4158)
-- **Stacked SQL that changes the database** — a web request that stacks a statement changing the database structure is reported (closes #4159)
-- **Storage container name guessing** — one caller guessing many container names becomes one summary row (closes #4160)
-- **Secrets printed in a PowerShell transcript** — reported without their values, wherever they stand in the output (closes #4162, #4176, #4185, #4187)
-- **Stored command and decoded request on rows** — process rows show the stored command and web rows the decoded request; a password in that command is hidden from the AI (closes #4153)
+- **Unusual Sign-ins panel** — lists people who signed in from a new country or network, or from two places too far apart for the time between them, one table per person (closes #4386)
+- **Check an indicator list** — paste a list of IPs, ranges, domains, hashes or file names and see which ones appear anywhere in the case, on which hosts and when (closes #4385)
+- **Ordered hunts** — in the Hunt Workbench, search for A, then B, within a time limit, for the same user or host; for example failed sign-ins, then a success, then a new inbox rule (closes #4387)
+- **Hunt library** — save a hunt once and run it in every case; client names are marked first, so you can replace them with variables (closes #4388)
+- **Choose the timeline columns** — show fields side by side on both timelines, with ready-made Firewall, Sign-in and Process sets, sorting, and a CSV of the same columns (closes #4389)
+- **Review of a large drop** — when more than 2 GB waits in the drop folder, a card lists it by log type with advice, and you choose what to import now and what to leave for later (closes #4334)
+- **Keep every super-timeline row** — set the super-timeline event cap to 0 and no row is removed; the default stays 100,000 (part of #4384)
+- **Keep the rows over the import limit** — with that cap at 0, rows past the per-file import limit go to the super-timeline instead of being left out; the AI does not read them (part of #4384)
+- **Hunts read the whole case** — a Hunt Workbench search no longer stops at 100,000 rows; the time limit stays (part of #4384)
+- **Switch for the backup before synthesis** — turn it off in Settings → Diagnostics so a synthesis starts sooner on a large case; you then cannot roll back to just before it
+- **Full command and readable web request in the row details** — open a row to see the stored command line, or an attack request with its URL encoding removed; the AI reads both, with passwords in the command hidden (closes #4153)
+
+#### Rules added
+
+New detections that run by themselves: at import, on Shodan data, or in the AI Agent Forensics scan. Most lines give the grade first.
+
+- **Long-unused account registers MFA** — Medium: a Microsoft 365 account adds an MFA method after 30 days or more without a sign-in
+- **Changes to who a Microsoft 365 tenant trusts** — Medium (was Info): domain federation, a user's sync identity, security defaults off, cross-tenant access; a known backdoor issuer is High
+- **Device code sign-in** — Medium: a successful sign-in with a device code, a common phishing method; needs an export that holds the sign-in protocol (Graph beta)
+- **New SharePoint site administrator** — Medium (was Info): the row names the site and the new administrator
+- **More remote-access tools** — Medium (was Info): about 30 more products in Prefetch and Amcache, such as Splashtop, NetSupport, Action1 and NinjaRMM
+- **Port scan** — Medium: one row for the whole scan, with its source, targets and ports, also when the ports are listed in a command, PowerShell or Python (closes #4156, #4201, #4209)
+- **File accepted after rejected uploads** — Medium: a client gets a server file accepted after several rejected scripts, or the IIS worker writes a `web.config` (closes #4158)
+- **Later requests to a possible web shell page** — Medium: requests to a page that was already reported for moving many server files (closes #4157)
+- **SQL injection that changes the database** — Medium: a web request that adds a command such as `ALTER` or `GRANT` after a closed value (closes #4159)
+- **Storage container name guessing** — Medium: one caller tries 10 or more Azure storage container names within a minute (closes #4160)
+- **Secrets printed in a PowerShell transcript** — Medium or High: a key, token, password or ticket shown in the output; the row never shows the value (closes #4162, #4176, #4185, #4187)
+- **AI attack tool named in the User-Agent** — label `aof-user-agent`, no grade change: web and cloud rows that name a tool such as HexStrike, RedAmon or ARTEX
+- **AWS quarantine policy** — note on the row, no grade change: AWS attaches this policy when it finds the user's access key exposed
+- **Attacker servers in Shodan data** — 71 more server fingerprints, and rules that need the full certificate name, such as Tuoni, Pantegana and DcRat, now match (part of #4336)
+- **AI Agent Forensics scan** — now also covers Amazon Q, Trae and the saved conversations of Zed (closes #4336)
 
 ### Changed
 
