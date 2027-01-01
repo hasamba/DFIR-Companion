@@ -128,6 +128,37 @@ function traces(page: Page, words: string[]): Promise<[string, string][]> {
   }, words);
 }
 
+/**
+ * Types into every field of the page, as an analyst would leave drafts behind, except the ones
+ * js/dashboard-case-drafts.js names as global. Returns what went where.
+ */
+function typeEverywhere(page: Page, word: string): Promise<Record<string, string>> {
+  return page.evaluate((w) => {
+    const drafts = (window as unknown as { DfirCaseDrafts: Record<string, Record<string, string>> })
+      .DfirCaseDrafts;
+    const samples: Record<string, string> = {
+      number: "73",
+      date: "2031-03-04",
+      "datetime-local": "2031-03-04T05:06",
+    };
+    const typed: Record<string, string> = {};
+    for (const f of document.querySelectorAll<HTMLInputElement>("input[id], textarea[id]")) {
+      const type = f.type;
+      if (!["textarea", "text", "search", "email", "url", "password", ...Object.keys(samples)].includes(type))
+        continue;
+      const global =
+        f.id.startsWith("env-") ||
+        f.id in drafts.GLOBAL_FIELDS ||
+        Object.keys(drafts.GLOBAL_AREAS).some((area) => f.closest(`#${area}`));
+      if (global || f.disabled || f.readOnly || f.id === "caseId") continue;
+      f.value = samples[type] ?? `${w} draft`;
+      typed[f.id] = f.value;
+      f.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    return typed;
+  }, word);
+}
+
 interface Scenario {
   /** the case that ends up on screen, and the one that must be gone */
   run(page: Page, net: Net, cases: Cases, watch: () => void): Promise<{ gone: "a" | "b" }>;
@@ -140,6 +171,27 @@ async function loadMarked(page: Page, id: string, word: string): Promise<void> {
 }
 
 const SCENARIOS: Record<string, Scenario> = {
+  "a-drafts": {
+    async run(page, _net, cases, watch) {
+      await loadMarked(page, cases.a, CANARY.a);
+      const typed = await typeEverywhere(page, CANARY.a);
+      expect(Object.keys(typed).length, "the page has fields to type into").toBeGreaterThan(60);
+      await settle(page); // what the typing itself sends to its own case is sent by now
+      watch();
+      await connect(page, cases.b);
+      await expect(page.locator("#sec-timeline .ev-row").first()).toBeAttached({ timeout: 30_000 });
+      await settle(page);
+      const carried = await page.evaluate(
+        (values) =>
+          Object.entries(values)
+            .filter(([id, v]) => (document.getElementById(id) as HTMLInputElement | null)?.value === v)
+            .map(([id]) => id),
+        typed,
+      );
+      expect(carried, "fields of the next case still holding what was typed").toEqual([]);
+      return { gone: "a" };
+    },
+  },
   "a-answers-late": {
     async run(page, net, cases, watch) {
       await page.goto("/dashboard");
