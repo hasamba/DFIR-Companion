@@ -104,37 +104,26 @@ const CUT_MS = 1_000;
 /** The run that shows the growth: a text to start with and a run to repeat after it. */
 export type Witness = readonly [head: string, pump: string];
 
-/**
- * Whether the time on `witness` grows faster than the text: 4x the text costs a linear pattern 4x and
- * a quadratic one 16x. `floorMs` is the least time on the long text that counts.
- */
-export function slowWith(regex: RegExp, [head, pump]: Witness, floorMs: number, ratio: number): boolean {
+/** Whether the time on `witness` grows faster than the text. */
+function slowWith(regex: RegExp, [head, pump]: Witness): boolean {
   let slow = false;
   const done = within(CUT_MS, () => {
     const short = best(regex, text(head, pump, SHORT), 3);
     let long = time(regex, text(head, pump, LONG));
-    if (long > floorMs) long = Math.min(long, time(regex, text(head, pump, LONG)));
-    slow = long > floorMs && long > short * ratio;
+    if (long > SLOW_MS) long = Math.min(long, time(regex, text(head, pump, LONG)));
+    slow = long > SLOW_MS && long > short * RATIO;
   });
   return slow || !done;
 }
 
-export interface Bar {
-  /** A run that takes this long on 2,000 characters is looked at more closely. */
-  screenMs: number;
-  floorMs: number;
-  ratio: number;
-}
-const NEW: Bar = { screenMs: 0.35, floorMs: SLOW_MS, ratio: 11 };
+/** A run that takes this long on 2,000 characters is looked at more closely. */
+const SCREEN_MS = 0.35;
+/** 4x the text: linear is 4x, quadratic 16x. */
+const RATIO = 11;
 
-/**
- * The witness of the pattern's growth, or null. The default bar is for a literal nobody has listed;
- * `LISTING`, a third of it, is what a new list is made with, so that a slower runner stays below the
- * default on every literal the list left out.
- */
-export const LISTING: Bar = { screenMs: 0.12, floorMs: SLOW_MS / 3, ratio: 9 };
+/** The witness of the pattern's growth, or null. */
 
-export function slowOn(regex: RegExp, bar: Bar = NEW): Witness | null {
+export function slowOn(regex: RegExp): Witness | null {
   if (!repeatsWithoutBound(regex)) return null;
   const { pumps, heads } = attacks(regex);
   const suspects: Witness[] = [];
@@ -143,22 +132,15 @@ export function slowOn(regex: RegExp, bar: Bar = NEW): Witness | null {
     for (const head of heads)
       for (const pump of pumps) {
         at = [head, pump];
-        if (time(regex, text(head, pump, SHORT)) <= bar.screenMs) continue;
+        if (time(regex, text(head, pump, SHORT)) <= SCREEN_MS) continue;
         // Timed twice, so a pause of the runtime does not make a suspect of a fast pattern.
-        if (time(regex, text(head, pump, SHORT)) > bar.screenMs) suspects.push(at);
+        if (time(regex, text(head, pump, SHORT)) > SCREEN_MS) suspects.push(at);
         if (suspects.length >= 10) return;
       }
   });
   if (!screened) return at;
   // Confirmed twice over, so a pause on a busy runner is not taken for growth.
   const confirmed = (witness: Witness) =>
-    slowWith(regex, witness, bar.floorMs, bar.ratio) && slowWith(regex, witness, bar.floorMs, bar.ratio);
+    slowWith(regex, witness) && slowWith(regex, witness);
   return suspects.find(confirmed) ?? null;
 }
-
-/**
- * Low enough that a faster runner keeps seeing a listed literal: a linear one reads the long text in a
- * tenth of this.
- */
-export const stillSlow = (regex: RegExp, witness: Witness): boolean =>
-  slowWith(regex, witness, 1, 6) || slowWith(regex, witness, 1, 6);

@@ -113,20 +113,23 @@ export async function startSide(filler: number): Promise<Side> {
   /** Until the counters say nothing new for a moment. A write also waits for the jobs it started. */
   async function settle(into: Work, writes: boolean): Promise<void> {
     if (writes) await idle(server, CASE);
+    let empty = 0;
     await pollFor(
       "the server's work to stop",
       async () => {
         await new Promise((done) => setTimeout(done, writes ? 25 : 8));
         const more = drain();
         for (const m of METRICS) into[m] += more[m];
-        return more.rows || more.statements || more.disk ? null : true;
+        empty = more.rows || more.statements || more.disk ? 0 : empty + 1;
+        return empty >= 2 ? true : null;
       },
       { intervalMs: 1, timeoutMs: pollBudget(20_000) },
     );
   }
 
   const measure: Side["measure"] = async (c) => {
-    drain();
+    // Nothing still arriving from before is counted as this request's.
+    await settle(nothing(), false);
     frames = 0;
     const res = await call(server.base, { ...c, timeoutMs: 60_000 });
     const work = nothing();
@@ -242,7 +245,13 @@ export async function walk(sides: Sides, routes: readonly Route[]): Promise<Judg
   return out;
 }
 
+/** The routes of one of `of` test files, kept in the order of the table. */
+export const part = <T>(all: readonly T[], index: number, of: number): T[] =>
+  all.slice(Math.floor((all.length * index) / of), Math.floor((all.length * (index + 1)) / of));
+
 export interface Ledger {
+  /** Routes no guessed request gets a 2xx from on both cases, so that nothing is measured. */
+  unjudged: string[];
   /** Reason name to the reason. */
   why: Record<string, string>;
   routes: Record<string, { grows: Metric[]; why: string }>;

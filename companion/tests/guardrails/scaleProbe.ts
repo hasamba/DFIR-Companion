@@ -54,16 +54,20 @@ export function targets(): { made: Target[]; unmade: Unmade[] } {
   const unmade: Unmade[] = [];
   for (const path of files(SRC)) {
     const module = relative(SRC, path).split(sep).join("/");
-    if (!MODULES.test(module.slice(module.lastIndexOf("/") + 1))) continue;
+    if (!MODULES.test(module.slice(module.lastIndexOf("/") + 1)) && !module.startsWith("dedup/")) continue;
     const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
     for (const node of source.statements) {
       if (!ts.isFunctionDeclaration(node) || !node.name) continue;
       if (!node.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
       const types = node.parameters.map((p) => p.type?.getText(source) ?? "");
       const subject = subjectOf(types[0] ?? "");
-      if (!subject) continue;
       const name = node.name.text;
       const key = `${module}#${name}`;
+      if (!subject) {
+        // A list of something this cannot build is named too; a single object is not a list.
+        if (/\[\]$|Array</.test(types[0] ?? "")) unmade.push({ key, subject: "events", needs: types[0] });
+        continue;
+      }
       const required = node.parameters.filter((p) => !p.questionToken && !p.initializer);
       const rest = required.slice(1).map((p) => p.type?.getText(source) ?? "");
       const args = rest.map(argOf);
