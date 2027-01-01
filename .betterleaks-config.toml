@@ -161,3 +161,23 @@ paths = ['''companion/data/ai-agent-rules/''']
 description = "Athar PentAGI rule: the tool's public default certificate name"
 targetRules = ["internal-hostname"]
 paths = ['''companion/data/athar-rules/rules/offensive-tool/aof_pentagi_cert_san_nov26\.yml''']
+
+# The anonymizer exit test plants one invented internal domain in a case and looks for it at every place
+# where text leaves. Scoped to the one rule, the one file and the one name. (User-approved 2027-01-01.)
+[[allowlists]]
+description = "Invented canary domain in the anonymizer exit test"
+targetRules = ["internal-hostname"]
+condition = "AND"
+paths = ['''companion/tests/guardrails/exitCase\.ts''']
+regexTarget = "line"
+regexes = ['''^\s*domain: "initech\.local",$''']
+
+# The anonymizer carrier list holds command-line templates; `{s}` is the slot an invented password is put
+# in at run time. Scoped to the one rule, the one file and the one template. (User-approved 2027-01-01.)
+[[allowlists]]
+description = "curl -u template with an empty password slot in the anonymizer carriers"
+targetRules = ["curl-auth-user"]
+condition = "AND"
+paths = ['''companion/tests/guardrails/anonCarriers\.ts''']
+regexTarget = "line"
+regexes = ['''curl -k -u alice:\{s\} https://files\.acme\.example/share''']
