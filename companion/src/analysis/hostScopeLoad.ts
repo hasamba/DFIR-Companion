@@ -97,7 +97,7 @@ export interface HostEvidenceSource {
     caseId: string,
     name: string,
     reduce: (batches: AsyncIterable<ForensicEvent[]>) => Promise<T>,
-    opts?: { cacheable?: (value: T) => boolean },
+    opts?: { cacheable?: (value: T) => boolean; rows?: "hostEvidence" },
   ): Promise<T>;
 }
 
@@ -137,6 +137,7 @@ export async function loadHostEvidence(
     if (!source.memoizeScan) return aggregateHostEvidence(source, caseId, index, falsePositiveIds);
     const raw = await source.memoizeScan(caseId, HOST_EVIDENCE_SCAN, collectRaw, {
       cacheable: smallEnoughToCache,
+      rows: "hostEvidence",
     });
     return foldRawHostEvidence(raw, index, falsePositiveIds);
   });

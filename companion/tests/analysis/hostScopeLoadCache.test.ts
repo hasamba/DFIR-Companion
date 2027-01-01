@@ -57,9 +57,9 @@ describe("loadHostEvidence (#1881)", () => {
     scans = 0;
     // Count full scans without changing what the store returns.
     source = Object.create(store) as SuperTimelineStore;
-    source.eventBatches = (caseId: string) => {
+    source.hostEvidenceBatches = (caseId: string) => {
       scans += 1;
-      return store.eventBatches(caseId);
+      return store.hostEvidenceBatches(caseId);
     };
     await store.append("c1", [
       ev("e1", "WS-1", { severity: "High" }),
@@ -99,7 +99,7 @@ describe("loadHostEvidence (#1881)", () => {
   // timeout under CI load (#3171); the cap is decided on the scanned rows, not on how they are stored.
   function inMemorySpellings(count: number): void {
     const rows = Array.from({ length: count }, (_, i) => ev(`x${i}`, `H-${i}`));
-    source.eventBatches = async function* () {
+    source.hostEvidenceBatches = async function* () {
       scans += 1;
       for (let i = 0; i < rows.length; i += 1000) yield rows.slice(i, i + 1000);
     };

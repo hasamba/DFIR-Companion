@@ -31,7 +31,8 @@ import { NO_EVICTION, openSuperEvictionHold, superEvictionsHeld } from "./superE
 import type { SuperEviction } from "./superEvictionHold.js";
 import { searchPrefilterPlan, type SearchPrefilterPlan } from "./searchFoldPrefilter.js";
 import { MAX_QUERY_PAGE, candidateBatches, searchPrefilterQuery } from "./superTimelineScan.js";
-import { superScanPages, type RawSuperScanRow } from "./superTimelineScan.js";
+import { eventsInBatches, superScanPages, type RawSuperScanRow } from "./superTimelineScan.js";
+import { hostEvidencePages } from "./superTimelineHostScan.js";
 import type { OperationalMetricsStore, QueryIndex } from "./operationalMetrics.js";
 
 export { createSuperEvictionTally, mergeEvictions } from "./superEvictionHold.js";
@@ -643,7 +644,7 @@ export class SuperTimelineStore {
     caseId: string,
     name: string,
     reduce: (batches: AsyncIterable<ForensicEvent[]>) => Promise<T>,
-    opts: { cacheable?: (value: T) => boolean } = {},
+    opts: { cacheable?: (value: T) => boolean; rows?: "hostEvidence" } = {}, // rows: fewer fields
   ): Promise<T> {
     // Tracked like collect (#2128), but never cancelled: the result is shared by every caller.
     return trackedWork(() =>
@@ -651,7 +652,7 @@ export class SuperTimelineStore {
         caseId,
         name,
         async () => (await this.meta(caseId)).version,
-        () => reduce(this.eventBatches(caseId)),
+        () => reduce(opts.rows ? this.hostEvidenceBatches(caseId) : this.eventBatches(caseId)),
         opts.cacheable,
       ),
     );
@@ -659,15 +660,13 @@ export class SuperTimelineStore {
 
   async *eventBatches(caseId: string, batchSize = SCAN_BATCH_SIZE): AsyncGenerator<ForensicEvent[]> {
     await this.ensureMigrated(caseId);
-    let batch: ForensicEvent[] = [];
-    for await (const row of this.scan(caseId, {}, batchSize)) {
-      batch.push(row.event);
-      if (batch.length >= batchSize) {
-        yield batch;
-        batch = [];
-      }
-    }
-    if (batch.length) yield batch;
+    yield* eventsInBatches(this.scan(caseId, {}, batchSize), batchSize);
+  }
+
+  /** Every row with only the fields the host-scope evidence counts (superTimelineHostScan.ts). */
+  async *hostEvidenceBatches(caseId: string): AsyncGenerator<ForensicEvent[]> {
+    await this.ensureMigrated(caseId);
+    yield* hostEvidencePages(this.databasePath(caseId)) as AsyncGenerator<ForensicEvent[]>;
   }
 
   // Legacy label sidecar. False when the row is not in the store — nothing is written for it.

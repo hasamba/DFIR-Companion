@@ -10,9 +10,14 @@
 // IOC_GRADED_RESTARTS restarts it answers busy (the dashboard retries) rather than fall back to the
 // one big read that froze the server.
 import { caseSqliteWorker } from "./caseSqliteWorker.js";
-import { upgradeForensicEvent } from "./canonicalEvent.js";
+import { CANONICAL_EVENT_SCHEMA_VERSION, upgradeForensicEvent } from "./canonicalEvent.js";
 import { SEVERITY_RANK } from "./forensicGate.js";
-import { classifyIocProvenance, createIocSeverityRankIndex, type IocProvenance } from "./iocProvenance.js";
+import {
+  classifyIocProvenance,
+  createIocSeverityRankIndex,
+  type IocProvenance,
+  type IocRankFields,
+} from "./iocProvenance.js";
 import { yieldToEventLoop } from "./yieldToEventLoop.js";
 import { logLine } from "../logging/serverLogger.js";
 import type { ForensicEvent, InvestigationState, Severity } from "./stateTypes.js";
@@ -46,6 +51,26 @@ export interface IocGradedPagingOptions {
   moved?: () => boolean;
 }
 
+/** A graded row as the badge reads it: its id and the fields the severity-rank index looks at. */
+export type IocGradedRow = IocRankFields & { id: string };
+
+// The worker's column order (GRADED_FIELDS). A row with an older or no envelope comes whole and is
+// upgraded, as every row was before.
+function toGradedRow(text: string): IocGradedRow {
+  if (!text.startsWith("[")) return upgradeForensicEvent(JSON.parse(text) as ForensicEvent);
+  const [id, severity, description, sha256, md5, srcIp, dstIp, path] = JSON.parse(text);
+  return {
+    id,
+    severity,
+    description: description ?? "",
+    sha256: sha256 ?? undefined,
+    md5: md5 ?? undefined,
+    srcIp: srcIp ?? undefined,
+    dstIp: dstIp ?? undefined,
+    path: path ?? undefined,
+  };
+}
+
 interface GradedPage {
   payloads: string[];
   lastRowId: number;
@@ -60,7 +85,7 @@ interface GradedPage {
  */
 export async function streamIocGradedRows(
   dbPath: string,
-  add: (events: ForensicEvent[]) => void,
+  add: (rows: IocGradedRow[]) => void,
   options: IocGradedPagingOptions = {},
 ): Promise<"done" | "moved"> {
   const { signal, moved } = options;
@@ -75,13 +100,14 @@ export async function streamIocGradedRows(
       afterRowId,
       maxRows: options.pageRows ?? IOC_GRADED_PAGE_ROWS,
       maxChars: options.pageChars ?? IOC_GRADED_PAGE_CHARS,
+      schemaVersion: CANONICAL_EVENT_SCHEMA_VERSION,
     });
     signal?.throwIfAborted();
     // A write submitted since the read began, or a different file under the path (a case folder
     // restored or moved between pages, which the pool never counts as a write): start over.
     if (moved?.() || (file !== undefined && page.file !== file)) return "moved";
     file = page.file;
-    add(page.payloads.map((payload) => upgradeForensicEvent(JSON.parse(payload) as ForensicEvent)));
+    add(page.payloads.map(toGradedRow));
     if (page.done) return "done";
     afterRowId = page.lastRowId;
     await yieldToEventLoop();

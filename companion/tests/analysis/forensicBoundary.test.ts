@@ -720,7 +720,9 @@ describe("a streamed cloud import writes the super-timeline and never reads it (
           ],
           `${rel} calls ${c}`,
         ).toContain(c);
-      expect(read(rel), rel).not.toMatch(/eventBatches|\.query\(|promoteSuperTimeline|scanSuper/);
+      expect(read(rel), rel).not.toMatch(
+        /eventBatches|hostEvidence(?:Batches|Page)|\.query\(|promoteSuperTimeline|scanSuper/,
+      );
     }
   });
 
@@ -780,7 +782,7 @@ describe("the collector-footprint tag reads no raw record and grades nothing (#2
     for (const rel of MODULES) {
       const src = read(rel);
       expect(src, rel).not.toMatch(
-        /superTimelineStore|stateStore|eventBatches|scanWindow|\.query\(|promote/i,
+        /superTimelineStore|stateStore|eventBatches|hostEvidence(?:Batches|Page)|scanWindow|\.query\(|promote/i,
       );
       for (const [, spec] of src.matchAll(/from "([^"]+)"/g))
         expect(spec, `${rel} imports ${spec}`).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev/i);
@@ -806,7 +808,7 @@ describe("the trusted-activity tag reads no raw record and grades nothing (#2561
     for (const rel of MODULES) {
       const src = read(rel);
       expect(src, rel).not.toMatch(
-        /superTimelineStore|stateStore|eventBatches|scanWindow|\.query\(|promote/i,
+        /superTimelineStore|stateStore|eventBatches|hostEvidence(?:Batches|Page)|scanWindow|\.query\(|promote/i,
       );
       for (const [, spec] of src.matchAll(/from "([^"]+)"/g))
         expect(spec, `${rel} imports ${spec}`).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev/i);
@@ -850,7 +852,9 @@ describe("the Athar-matched IP promotion is a bounded automatic super-timeline r
     expect(src).toMatch(/store\.query\(caseId, \{ search: t\.value, offset, limit: PAGE_ROWS \}\)/);
     // A queried row counts only when a structured field links it — never the text match itself.
     expect(src).toMatch(/if \(eventLinksIoc\(r, t\)\) rows\.set/);
-    expect(src).not.toMatch(/eventBatches|scanWindow|queryIndexed|synthesize|resynthesize|analyze\(/);
+    expect(src).not.toMatch(
+      /eventBatches|hostEvidence(?:Batches|Page)|scanWindow|queryIndexed|synthesize|resynthesize|analyze\(/,
+    );
     for (const [, spec] of read(MODULE).matchAll(/from "([^"]+)"/g))
       expect(spec, `imports ${spec}`).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev/i);
   });
@@ -900,7 +904,9 @@ describe("the served-location fetch promotion is a bounded super-timeline read (
       );
     // A queried row counts only when the panel's path contract maps it to a listed resource.
     expect(src).toMatch(/const k = fetchedResource\(location, keys, r\);/);
-    expect(src).not.toMatch(/eventBatches|scanWindow|queryIndexed|memoizeScan|synthesize|analyze\(/);
+    expect(src).not.toMatch(
+      /eventBatches|hostEvidence(?:Batches|Page)|scanWindow|queryIndexed|memoizeScan|synthesize|analyze\(/,
+    );
     for (const rel of [MODULE, PLAN])
       for (const [, spec] of read(rel).matchAll(/from "([^"]+)"/g))
         expect(spec, `${rel} imports ${spec}`).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev/i);
@@ -985,7 +991,9 @@ describe("the S3 ransomware-precursor promotion is the one automatic super-timel
     const superCalls = [...src.matchAll(/\bstore\.(\w+)\(/g)].map((m) => m[1]);
     expect(superCalls).toEqual(["query"]);
     expect(src).toMatch(/store\.query\(caseId, \{ search: key, offset, limit: PAGE_ROWS \}\)/);
-    expect(src).not.toMatch(/eventBatches|scanWindow|queryIndexed|promoteSuperTimeline|memoizeScan/);
+    expect(src).not.toMatch(
+      /eventBatches|hostEvidence(?:Batches|Page)|scanWindow|queryIndexed|promoteSuperTimeline|memoizeScan/,
+    );
     for (const [, spec] of read(MODULE).matchAll(/from "([^"]+)"/g))
       expect(spec, `imports ${spec}`).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev/i);
   });
@@ -1009,7 +1017,7 @@ describe("the S3 ransomware-precursor promotion is the one automatic super-timel
         /promoteCrossUploadPrecursors\(\s*\{ superTimeline: ctx\.opts\.superTimelineStore,/,
       );
       expect(src, rel).not.toMatch(
-        /superTimelineStore[?!]?\.query\(|eventBatches|scanWindow|promoteSuperTimeline/,
+        /superTimelineStore[?!]?\.query\(|eventBatches|hostEvidence(?:Batches|Page)|scanWindow|promoteSuperTimeline/,
       );
     }
     for (const rel of [
@@ -1162,7 +1170,7 @@ describe("the Azure traffic analytics threat-flow promotion is a bounded automat
     expect([...src.matchAll(/\bstore\.(\w+)\(/g)].map((m) => m[1])).toEqual(["eventBatchesWithText"]);
     expect(src).toMatch(/store\.eventBatchesWithText\(caseId, ip\)/);
     expect(src).not.toMatch(
-      /eventBatches\(|\.query\(|scanWindow|queryIndexed|promoteSuperTimeline|memoizeScan/,
+      /eventBatches\(|hostEvidence(?:Batches|Page)|\.query\(|scanWindow|queryIndexed|promoteSuperTimeline|memoizeScan/,
     );
     for (const [, spec] of read(MODULE).matchAll(/from "([^"]+)"/g))
       expect(spec, `imports ${spec}`).not.toMatch(/\/ai\/|providers?\/|prompt|synth|jev/i);
@@ -1178,7 +1186,9 @@ describe("the Azure traffic analytics threat-flow promotion is a bounded automat
   it("the importer hands the store to the promotion and reads nothing else; the seed and the merge pass never name it", () => {
     const imp = code("../../src/analysis/ingest/azureTrafficImports.ts");
     expect(imp).toMatch(/promoteThreatFlows\(\s*\{ superTimeline: ctx\.opts\.superTimelineStore,/);
-    expect(imp).not.toMatch(/superTimelineStore[?!]?\.\w+\(|eventBatches|scanWindow|promoteSuperTimeline/);
+    expect(imp).not.toMatch(
+      /superTimelineStore[?!]?\.\w+\(|eventBatches|hostEvidence(?:Batches|Page)|scanWindow|promoteSuperTimeline/,
+    );
     for (const rel of [
       "../../src/analysis/ingest/azureThreatSeed.ts",
       "../../src/analysis/azureThreatMerge.ts",
@@ -1282,7 +1292,7 @@ describe("Watson's super-timeline search is a documented exception (phase 4)", (
     expect(others.length).toBeGreaterThan(10);
     for (const f of others) {
       expect(readFileSync(f, "utf8"), f).not.toMatch(
-        /\.reader\.|scanWindow|eventBatches|collect\(|memoizeScan|queryIndexed|SuperTimelineStore|superTimelineStore/,
+        /\.reader\.|scanWindow|eventBatches|hostEvidence(?:Batches|Page)|collect\(|memoizeScan|queryIndexed|SuperTimelineStore|superTimelineStore/,
       );
       // No direct store call either: the round passes the reader to the search, it never calls it.
       expect(readFileSync(f, "utf8"), f).not.toMatch(
@@ -1290,7 +1300,9 @@ describe("Watson's super-timeline search is a documented exception (phase 4)", (
       );
     }
     const src = readFileSync(join(watsonDir, "superTimelineSearch.ts"), "utf8");
-    expect(src).not.toMatch(/scanWindow|eventBatches|\.collect\(|memoizeScan|queryIndexed|reader\.get\(/);
+    expect(src).not.toMatch(
+      /scanWindow|eventBatches|hostEvidence(?:Batches|Page)|\.collect\(|memoizeScan|queryIndexed|reader\.get\(/,
+    );
     // Coarse static check: the SET of reader methods, so a legitimate second reader.query( call
     // (a host with aliases runs several) is not a failure. The spy tests below do the real work.
     expect([...new Set(src.match(/reader\.(\w+)\(/g))].sort()).toEqual(["reader.meta(", "reader.query("]);
@@ -1305,7 +1317,7 @@ describe("Watson's super-timeline search is a documented exception (phase 4)", (
     for (const f of files) {
       const text = readFileSync(f, "utf8");
       expect(text, f).not.toMatch(
-        /\.reader\.|scanWindow|eventBatches|collect\(|memoizeScan|queryIndexed|SuperTimelineStore|superTimelineStore/,
+        /\.reader\.|scanWindow|eventBatches|hostEvidence(?:Batches|Page)|collect\(|memoizeScan|queryIndexed|SuperTimelineStore|superTimelineStore/,
       );
       expect(text, f).not.toMatch(/\.\s*(?:query|meta)\s*\(/);
     }
@@ -1577,7 +1589,9 @@ describe("the Data leaving rollup reads the raw record but feeds no AI (#3235)",
     // The route only hands the store to the loader; it calls nothing on it.
     expect(read("../../src/routes/dataLeaving.ts")).not.toMatch(/superTimelineStore[?!]?\.\w+\(/);
     for (const rel of MODULES.filter((m) => !/dataLeavingLoad\.ts|routes\/dataLeaving\.ts/.test(m)))
-      expect(read(rel), rel).not.toMatch(/superTimeline|SuperTimeline|eventBatches|memoizeScan/);
+      expect(read(rel), rel).not.toMatch(
+        /superTimeline|SuperTimeline|eventBatches|hostEvidence(?:Batches|Page)|memoizeScan/,
+      );
   });
 
   it("is never imported by an AI module", () => {
@@ -1726,6 +1740,23 @@ describe("the indicator list check reads the raw record for the analyst only (#4
       .filter((f) => f.endsWith(".ts"))
       .filter((f) => source(`analysis/ai/${f}`).includes("indicatorCheck"));
     expect(readers).toEqual([]);
+  });
+});
+
+describe("the host-scope scan's slim reader has one caller", () => {
+  it("is read by the store alone, and only the scope ledger asks the store for it", () => {
+    const root = fileURLToPath(new URL("../../src", import.meta.url));
+    const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
+    const naming = (re: RegExp): string[] =>
+      files
+        .filter((f) => re.test(readFileSync(join(root, f), "utf8")))
+        .map((f) => f.replaceAll("\\", "/"))
+        .sort();
+    expect(naming(/hostEvidencePages|hostEvidenceBatches/)).toEqual([
+      "analysis/superTimelineHostScan.ts",
+      "analysis/superTimelineStore.ts",
+    ]);
+    expect(naming(/rows: "hostEvidence"/)).toEqual(["analysis/hostScopeLoad.ts"]);
   });
 });
 

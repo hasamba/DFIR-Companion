@@ -814,13 +814,16 @@ describe("heavy read gate in the real app (#1915 over #2057)", () => {
     const page = deferred();
     const scan = { pages: 0 };
     const row = { id: "r", timestamp: "2026-06-01T00:00:00Z" } as ForensicEvent;
-    vi.spyOn(superTimelineStore, "eventBatches").mockImplementation(async function* () {
+    const slowPages = async function* () {
       for (let i = 0; i < 3; i++) {
         if (i === 1) await page.promise;
         scan.pages++;
         yield [row];
       }
-    });
+    };
+    // The host-scope scan reads its own slim rows; every other scan reads whole ones.
+    vi.spyOn(superTimelineStore, "hostEvidenceBatches").mockImplementation(slowPages);
+    vi.spyOn(superTimelineStore, "eventBatches").mockImplementation(slowPages);
     return { port: await listen(app), gate, page, scan };
   }
 

@@ -47,6 +47,7 @@ export const READ_OPS: ReadonlySet<string> = new Set([
   "cloudBatchesForLabels", // #2301: the ledger batches an undo checkpoint claims
   "cloudInactiveBatches", // #2301: the batches an Undo forgot
   "scanSuper",
+  "hostEvidencePage", // the host-scope scan's slim rows (superTimelineHostScan.ts)
   "querySuper",
   "pageSuperWindow", // #3345: the second look's lean window read
   "getSuperMany",

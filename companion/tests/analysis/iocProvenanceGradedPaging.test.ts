@@ -3,7 +3,8 @@
 //
 // The proof is equivalence: on real temp case databases, the paged read must feed the severity-rank
 // index exactly what the old single read did — every forensic and super row graded Low or higher,
-// in one global row_id order, legacy-upgraded, no dedupe by event id — so the badge is unchanged.
+// in one global row_id order, with the fields the index reads, no dedupe by event id — so the badge
+// is unchanged.
 // The old single read is rebuilt HERE, as direct SQL over the same file: production keeps no
 // unbounded path to compare against. Then the guards: a write between pages restarts the whole read
 // (overview included), restarts are bounded and end in a busy outcome, never in one big read, and an
@@ -26,6 +27,7 @@ import {
   IocGradedReadBusyError,
   buildGradedProvenance,
   streamIocGradedRows,
+  type IocGradedRow,
 } from "../../src/analysis/iocProvenanceGraded.js";
 import { emptyState, type ForensicEvent, type IOC } from "../../src/analysis/stateTypes.js";
 
@@ -96,8 +98,8 @@ function referenceRows(dbPath: string): ForensicEvent[] {
   }
 }
 
-async function pagedRows(dbPath: string, pageRows: number, pageChars?: number): Promise<ForensicEvent[][]> {
-  const pages: ForensicEvent[][] = [];
+async function pagedRows(dbPath: string, pageRows: number, pageChars?: number): Promise<IocGradedRow[][]> {
+  const pages: IocGradedRow[][] = [];
   const outcome = await streamIocGradedRows(dbPath, (events) => pages.push([...events]), {
     pageRows,
     pageChars,
@@ -106,7 +108,13 @@ async function pagedRows(dbPath: string, pageRows: number, pageChars?: number): 
   return pages;
 }
 
-function rankOf(events: readonly ForensicEvent[]): Record<string, number> {
+/** What the index reads of a row, whole or slim. */
+const read = (rows: readonly IocGradedRow[]): IocGradedRow[] =>
+  rows.map(({ id, severity, description, sha256, md5, srcIp, dstIp, path }) => ({
+    ...{ id, severity, description, sha256, md5, srcIp, dstIp, path },
+  }));
+
+function rankOf(events: readonly IocGradedRow[]): Record<string, number> {
   const index = createIocSeverityRankIndex(IOCS);
   index.add(events);
   return index.finish();
@@ -119,7 +127,7 @@ async function interleavedCase(caseId: string): Promise<string> {
     [
       row("f1", "High", `beacon to ${IP}`),
       row("f2", "Info", `info names ${DOMAIN}`),
-      row("f3", "Low", "nothing here", { sha256: SHA }),
+      row("f3", "Low", "nothing here", { sha256: SHA, srcIp: IP, path: 'C:\\Demo\\ünï "x".exe' }),
     ],
     [[row("s4", "Medium", `super names ${DOMAIN}`), row("s5", "Info", `info super ${IP}`)]],
   );
@@ -147,10 +155,26 @@ describe("the graded rows arrive in pages equal to the old single read (#3660)",
     expect(reference.some((e) => e.severity === "Info")).toBe(false);
     for (const size of [1, 2, 3, reference.length, reference.length + 5]) {
       const pages = await pagedRows(dbPath, size);
-      expect(pages.flat()).toEqual(reference);
+      expect(read(pages.flat())).toEqual(read(reference));
       expect(pages.every((p) => p.length <= size)).toBe(true);
       expect(rankOf(pages.flat())).toEqual(rankOf(reference));
     }
+  });
+
+  it("a row with an older or no envelope comes whole and upgraded; a current row comes slim", async () => {
+    const dbPath = await interleavedCase("c-legacy");
+    const db = new (loadDatabaseSync())(dbPath);
+    db.exec("UPDATE entities SET payload=json_remove(payload,'$.canonical') WHERE entity_id='f1'");
+    db.exec(
+      "UPDATE entities SET payload=json_set(payload,'$.canonical.schemaVersion','1.0.0') WHERE entity_id='s4'",
+    );
+    db.close();
+    const rows = (await pagedRows(dbPath, 2)).flat();
+    const byId = (list: readonly { id: string }[], id: string): unknown => list.find((e) => e.id === id);
+    const reference = referenceRows(dbPath);
+    for (const id of ["f1", "s4"]) expect(byId(rows, id)).toEqual(byId(reference, id));
+    expect(byId(rows, "f3")).not.toHaveProperty("canonical");
+    expect(rankOf(rows)).toEqual(rankOf(reference));
   });
 
   it("an exact multiple of the page size ends cleanly", async () => {
@@ -162,7 +186,7 @@ describe("the graded rows arrive in pages equal to the old single read (#3660)",
     const reference = referenceRows(dbPath);
     expect(reference).toHaveLength(4);
     const pages = await pagedRows(dbPath, 2);
-    expect(pages.flat()).toEqual(reference);
+    expect(read(pages.flat())).toEqual(read(reference));
     expect(pages.filter((p) => p.length > 0).length).toBe(2);
   });
 
@@ -175,7 +199,7 @@ describe("the graded rows arrive in pages equal to the old single read (#3660)",
     );
     const reference = referenceRows(dbPath);
     const pages = await pagedRows(dbPath, 100, 10_000);
-    expect(pages.flat()).toEqual(reference);
+    expect(read(pages.flat())).toEqual(read(reference));
     const bigPage = pages.find((p) => p.some((e) => e.id === "f2"));
     expect(bigPage).toHaveLength(1);
     expect(pages.length).toBeGreaterThanOrEqual(3);
@@ -312,7 +336,7 @@ describe("abort (#3660)", () => {
     );
     const controller = new AbortController();
     const spy = onGradedPage(async () => undefined);
-    const seen: ForensicEvent[] = [];
+    const seen: IocGradedRow[] = [];
     const run = streamIocGradedRows(
       dbPath,
       (events) => {
