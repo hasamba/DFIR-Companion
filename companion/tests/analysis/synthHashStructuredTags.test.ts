@@ -77,22 +77,23 @@ describe("computeSynthHash — structured tags the prompt shows (#3214)", () => 
 
   it("grows linearly with the scoped timeline (no per-row blow-up from rendering the tags)", () => {
     // Rows with a command line: the command-line and destination renders are the costly tags.
-    const rows = (n: number) =>
+    // Each run has its own command text: masked text is remembered, so a repeat would time the memory.
+    const rows = (n: number, run: string) =>
       Array.from({ length: n }, (_, i) => ({
         ...BASE,
         id: `e${i}`,
         port: 1000 + (i % 500),
-        commandLine: `powershell.exe -NoProfile -File C:\\Windows\\Temp\\s${i}.ps1 -Url https://example.test/p${i}`,
+        commandLine: `powershell.exe -NoProfile -File C:\\Windows\\Temp\\${run}${i}.ps1 -Url https://example.test/p${i}`,
       }));
-    const time = (n: number) => {
-      const events = rows(n);
+    const time = (n: number, run: string) => {
+      const events = rows(n, run);
       const started = performance.now();
       computeSynthHash({ ...input(BASE), scopedEvents: events });
       return performance.now() - started;
     };
-    time(2_000); // warm the JIT so the small run is not measured cold
-    const small = time(2_000);
-    const large = time(20_000);
+    time(2_000, "warm"); // warm the JIT so the small run is not measured cold
+    const small = time(2_000, "small");
+    const large = time(20_000, "large");
     // A ratio, not a wall-clock bound: absolute times swing with machine load.
     expect(large).toBeLessThan(Math.max(small, 1) * 25);
   });
