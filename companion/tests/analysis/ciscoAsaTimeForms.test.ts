@@ -19,7 +19,7 @@ const ACCEPTED: ReadonlyArray<readonly [name: string, header: string, time: stri
   ["rfc5424", "<164>2026-05-14T12:05:00Z fw01 : ", "2026-05-14T12:05:00.000Z", "fw01"],
   ["rfc5424, no host", "<164>2026-05-14T12:05:00Z: ", "2026-05-14T12:05:00.000Z", ""],
   ["ISO offset", "2026-05-14T15:05:00.250+03:00 fw01 : ", "2026-05-14T12:05:00.250Z", "fw01"],
-  ["relay header", "May 14 12:05:01 relay May 14 2026 12:05:00 fw01 : ", "2026-05-14T12:05:00.000Z", "fw01"],
+  ["relay header", "May 14 12:05:01 sender May 14 2026 12:05:00 fw01 : ", "2026-05-14T12:05:00.000Z", "fw01"],
   [
     "relay, ASA names none",
     "May 14 12:05:01 fw02 May 14 2026 12:05:00: ",
@@ -28,14 +28,14 @@ const ACCEPTED: ReadonlyArray<readonly [name: string, header: string, time: stri
   ],
   [
     "relay PRI twice",
-    "<13>May 14 12:05:01 relay <164>May 14 2026 12:05:00 fw01 : ",
+    "<13>May 14 12:05:01 sender <164>May 14 2026 12:05:00 fw01 : ",
     "2026-05-14T12:05:00.000Z",
     "fw01",
   ],
   // The relay's year is not the ASA's: a replayed record keeps an assumed year.
   [
     "ISO relay, yearless ASA",
-    "2027-01-02T00:00:00Z relay May 14 12:05:00 fw01 : ",
+    "2027-01-02T00:00:00Z sender May 14 12:05:00 fw01 : ",
     "2030-05-14T12:05:00.000Z",
     "fw01",
   ],
@@ -70,7 +70,7 @@ describe("Cisco ASA header forms (#4433)", () => {
     ["a zone with no host", "May 14 12:05:00 CST: "],
     ["a year and an unknown zone", "May 14 2026 12:05:00 CST "],
     ["no time", "<164>: "],
-    ["two words where the host belongs", "May 14 12:05:00 one two : "],
+    ["two words where the host belongs", "May 14 12:05:00 first second : "],
     ["text before the header", "note May 14 2026 12:05:00 fw01 : "],
   ])("does not read %s", (_name, header) => {
     expect(map(header)).toBeNull();

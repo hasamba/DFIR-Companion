@@ -273,7 +273,9 @@ function finishAsa(
   recordMappedAggregation(opts.debug, mapped, opts.minSeverity, { groups, kept: events.length });
 
   return {
-    events,
+    // The case merge folds two rows with the same time and text, and keeps the first. A row with a stated
+    // year goes first, so its year is not then marked as assumed.
+    events: [...events].sort((a, b) => Number(a.yearInferred ?? false) - Number(b.yearInferred ?? false)),
     iocs: [...sink.values()].slice(0, opts.maxIocs ?? 5000),
     total: mappedLines.total,
     kept: events.length,

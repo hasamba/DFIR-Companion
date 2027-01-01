@@ -80,3 +80,24 @@ describe("Cisco ASA import and the year-clamp (#4433)", () => {
     });
   });
 });
+
+// Not covered: the yearless copy imported first, in its own import. The case merge then keeps that row's
+// mark. Its year is the stated one, but the year-clamp may still move it.
+describe("a dated line and its yearless twin (#4433)", () => {
+  const dated = deny("May 14 2026 12:05:00 fw01 : ", 7);
+  const yearless = deny("May 14 12:05:00 fw01 ", 7);
+  const rows = (s: { forensicTimeline: { timestamp: string; yearInferred?: boolean }[] }) =>
+    s.forensicTimeline.map((e) => [e.timestamp.slice(0, 4), e.yearInferred ?? false]);
+
+  it.each([
+    ["in one file", [[dated, yearless]]],
+    ["dated first", [[dated], [yearless]]],
+    ["one file, yearless line first", [[yearless, dated]]],
+  ])("never marks the stated year as assumed, %s", async (_name, files) => {
+    await withPipeline(async (p) => {
+      let state = await run(p, "a", files[0], 2026);
+      if (files[1]) state = await run(p, "b", files[1], 2026);
+      expect(rows(state)).toContainEqual(["2026", false]);
+    });
+  });
+});
