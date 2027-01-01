@@ -69,25 +69,28 @@ describe("every case route survives wrong-typed input", () => {
       const caseId = `guard-${label.replace(/\W/g, "-")}`;
       await server.createCase(caseId);
       const queue = [...routes];
-      const slow: CaseRoute[] = [];
+      const unanswered: CaseRoute[] = [];
       const bad: string[] = [];
-      const isTimeout = (err: unknown): boolean => err instanceof Error && err.name === "TimeoutError";
+      // fetch reports a dropped connection as the TypeError "fetch failed".
+      const noAnswer = (err: unknown): boolean =>
+        err instanceof Error && (err.name === "TimeoutError" || err.message === "fetch failed");
       const worker = async (): Promise<void> => {
         for (let route = queue.shift(); route; route = queue.shift()) {
           try {
             const problem = await send(route, caseId, value);
             if (problem) bad.push(problem);
           } catch (err) {
-            if (!isTimeout(err)) throw err;
-            slow.push(route);
+            if (!noAnswer(err)) throw err;
+            unanswered.push(route);
           }
         }
       };
       await Promise.all(Array.from({ length: PARALLEL }, worker));
-      // A busy machine makes a request late. Only one that still hangs with the server idle is a defect.
-      for (const route of slow) {
+      // A busy machine answers late, and Windows can reset a kept-open connection the server just closed.
+      // Only a request that gets no answer again, with the server idle, is a defect (a crash included).
+      for (const route of unanswered) {
         const problem = await send(route, caseId, value).catch((err: unknown) => {
-          if (!isTimeout(err)) throw err;
+          if (!noAnswer(err)) throw err;
           return `${route.method.toUpperCase()} ${route.path} → never answered`;
         });
         if (problem) bad.push(problem);
