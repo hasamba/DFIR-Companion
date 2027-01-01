@@ -71,20 +71,24 @@ test("redraw: drawing the case again binds no handler twice", async ({ page, con
   await guardEgress(context);
   await countListeners(page);
   await openCase(page, demoCase);
-  await page.waitForTimeout(2_000); // debounced panel reloads
-  const before = new Map(await counts(page));
+  const redraw = async () => {
+    await page.evaluate(
+      (id) =>
+        (window as unknown as { proceedConnect(c: string, o: object): void }).proceedConnect(id, {
+          remembered: true,
+        }),
+      demoCase,
+    );
+    await settle(page);
+    await page.waitForTimeout(3_000); // debounced panel reloads
+    return new Map(await counts(page));
+  };
+  // Panels load late, and their first binding is no fault: only what a later draw adds again is.
+  const before = await redraw();
   expect(before.size, "listeners counted on the loaded page").toBeGreaterThan(100);
-  await page.evaluate(
-    (id) =>
-      (window as unknown as { proceedConnect(c: string, o: object): void }).proceedConnect(id, {
-        remembered: true,
-      }),
-    demoCase,
-  );
-  await settle(page);
-  await page.waitForTimeout(2_000);
+  const after = await redraw();
   const found = new Map<string, string>();
-  for (const [key, n] of await counts(page)) {
+  for (const [key, n] of after) {
     const was = before.get(key);
     const [where, type] = key.split(" ");
     if (was && n > was)

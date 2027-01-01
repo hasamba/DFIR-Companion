@@ -36,6 +36,15 @@ for (const theme of ["light", "dark"]) {
     }) => {
       test.setTimeout(300_000);
       await guardEgress(context);
+      let inFlight = 0;
+      let quietSince = Date.now();
+      page.on("request", () => inFlight++);
+      for (const done of ["requestfinished", "requestfailed"] as const) {
+        page.on(done as "requestfinished", () => {
+          inFlight--;
+          quietSince = Date.now();
+        });
+      }
       // Dialogs are scanned over the default view: axe's time grows with what is shown behind them.
       if (scope === "page") await openCase(page, demoCase);
       else {
@@ -50,6 +59,19 @@ for (const theme of ["light", "dark"]) {
       const found = new Map<string, string>();
       if (scope === "page") {
         await expect(page.locator("article[data-cockpit-id]").first()).toBeAttached({ timeout: 30_000 });
+        // Some panels draw well after the case: scan once no read is pending and the page stopped growing.
+        let size = 0;
+        await expect
+          .poll(
+            async () => {
+              const now = await page.evaluate(() => document.querySelectorAll("*").length);
+              const same = now === size && inFlight <= 0 && Date.now() - quietSince > 4_000;
+              size = now;
+              return same;
+            },
+            { timeout: 60_000, intervals: [3_000] },
+          )
+          .toBe(true);
         await scan(page, theme, found);
       } else {
         for (const id of await overlayIds(page)) {
