@@ -5,12 +5,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type * as FsPromises from "node:fs/promises";
 
-const hooks = vi.hoisted(() => ({ noHardLinks: false, failNextLink: false }));
+const hooks = vi.hoisted(() => ({ noHardLinks: false, failNextLink: false, busyUnlinks: 0 }));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof FsPromises>();
   return {
     ...real,
+    unlink: async (...args: Parameters<typeof real.unlink>) => {
+      if (hooks.busyUnlinks > 0) {
+        hooks.busyUnlinks--;
+        throw Object.assign(new Error("EBUSY: injected"), { code: "EBUSY" });
+      }
+      return real.unlink(...args);
+    },
     link: async (...args: Parameters<typeof real.link>) => {
       if (hooks.noHardLinks || hooks.failNextLink) {
         hooks.failNextLink = false;
@@ -62,5 +69,14 @@ describe("publishNewFile with one transient link failure (#4436)", () => {
       const results = await Promise.all([first, second]);
       expect(results.filter(Boolean)).toHaveLength(1);
     }
+  });
+});
+
+describe("publishNewFile temp cleanup (#4436)", () => {
+  it("retries a temp file a scanner holds for a moment", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "dfir-publish-"));
+    hooks.busyUnlinks = 2;
+    expect(await publishNewFile(join(dir, "a.json"), "one")).toBe(true);
+    expect(await readdir(dir)).toEqual(["a.json"]);
   });
 });

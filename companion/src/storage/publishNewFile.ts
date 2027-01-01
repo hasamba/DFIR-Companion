@@ -63,6 +63,24 @@ export async function linkIfFree(tmp: string, target: string): Promise<boolean> 
   }
 }
 
+// A Windows scanner or sync client can hold the new file for a few ms. Nothing sweeps a temp left in a
+// case folder, so try a few times; after that the leftover is harmless and the case walkers skip it.
+const CLEANUP_ATTEMPTS = 5;
+const CLEANUP_LOCK_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+
+async function removeTemp(tmp: string): Promise<void> {
+  for (let attempt = 1; attempt <= CLEANUP_ATTEMPTS; attempt++) {
+    try {
+      await unlink(tmp);
+      return;
+    } catch (err) {
+      // ENOENT after a rename. A cleanup failure never replaces the outcome of the publication.
+      if (!CLEANUP_LOCK_CODES.has(errCode(err) ?? "")) return;
+      await new Promise((r) => setTimeout(r, 20 * attempt));
+    }
+  }
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     await lstat(path);
@@ -107,7 +125,6 @@ export async function publishNewFile(target: string, data: string | Uint8Array):
     if (published) await syncDir(dirname(target));
     return published;
   } finally {
-    // Gone already after a rename. A failed unlink leaves a second name the case walkers skip.
-    await unlink(tmp).catch(() => undefined);
+    await removeTemp(tmp);
   }
 }
