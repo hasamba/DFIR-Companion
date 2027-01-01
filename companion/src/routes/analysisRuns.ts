@@ -19,6 +19,7 @@ import { defaultReportTemplate } from "../reports/reportTemplate.js";
 import { markFailedSynthesisOutOfDate } from "./analystGate.js";
 import type { RouteContext } from "./context.js";
 import { trackToolRun } from "./importNotify.js";
+import { siemFallbackWarning } from "./importNotes.js";
 import { recordReplayedImport } from "./importReplayRecords.js";
 import { loadPreGradeRules, withPinnedPreGrade } from "../analysis/importPreGrade.js";
 import { activeRulesHash, importReceiptOfCase } from "./importRunRecorder.js";
@@ -165,6 +166,7 @@ async function replayImport(
     { incomingBytes: (await stat(path)).size, wording: REPLAY_REFUSAL_WORDING },
     gradeArmOf(routeSettleDeps(ctx)), // #2909
   );
+  let warning: { warning?: string };
   try {
     const source: ReplaySource = {
       path,
@@ -174,10 +176,20 @@ async function replayImport(
       runStore: options.analysisRunStore,
     };
     await replayImportSection(ctx, run, source, section, debug);
+    warning = await replayWarning(ctx, kind, path);
   } finally {
     section.release();
   }
   ctx.resynthesizeInBackground(run.caseId);
+  return warning;
+}
+
+/** The guess warning the first import gave, for a SIEM replay of a JSON no importer recognises. */
+async function replayWarning(ctx: RouteContext, kind: string, path: string): Promise<{ warning?: string }> {
+  if (kind !== "siem") return {};
+  const detection = createImportDebugRecorder();
+  ctx.resolveImportKind()(basename(path), await readFile(path, "utf8"), detection);
+  return siemFallbackWarning(kind, detection);
 }
 
 const REPLAY_REFUSAL_WORDING = {
@@ -377,12 +389,11 @@ async function executeReplay(
   ctx: RouteContext,
   run: AnalysisRunManifest,
   debug?: ImportDebugRecorder,
-): Promise<"completed" | "accepted"> {
+): Promise<"completed" | "accepted" | { warning?: string }> {
   const { options } = ctx;
   switch (run.kind) {
     case "import":
-      await replayImport(ctx, run, debug);
-      return "completed";
+      return replayImport(ctx, run, debug);
     case "deterministic":
       await replayTagger(ctx, run);
       return "completed";
@@ -484,7 +495,9 @@ export function registerAnalysisRunRoutes(app: Express, ctx: RouteContext): void
     const debug = run.kind === "import" ? createImportDebugRecorder() : undefined;
     try {
       const status = await executeReplay(ctx, run, debug);
-      return res.status(status === "accepted" ? 202 : 200).json({ accepted: true, parentRunId: run.id });
+      const warning = typeof status === "object" ? status : {};
+      const code = status === "accepted" ? 202 : 200;
+      return res.status(code).json({ accepted: true, parentRunId: run.id, ...warning });
     } catch (err) {
       if (run.kind === "import") trackToolRun(ctx, run.caseId, `replay of run ${run.sequence}`).failed(err);
       ctx.recordImportFailure(run.caseId, "replay", `replay-${run.id}`, err, debug); // the [import] FAILED line (#1438)

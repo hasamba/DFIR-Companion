@@ -21,10 +21,6 @@ const emptyRefused = (left: (u: Seen) => unknown, refused: unknown): Known =>
   known("DEFECT, open: a file with no record is refused here and accepted by the Import button", (u, f) =>
     f.name === "norows" ? refused : left(u),
   );
-const NO_GUESS = known(
-  "DEFECT, open: a JSON file read as SIEM on a guess is not said to be a guess",
-  () => false,
-);
 /** A tool's output is named after the tool, so a format told by its file name is not recognised. */
 const BY_NAME = (left: (u: Seen) => unknown, seen: unknown): Known =>
   known("by design: a tool's output is detected from the output, not from the input's file name", (u, f) =>
@@ -102,7 +98,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
     ...TOOL_BY_NAME,
-    guessWarning: NO_GUESS,
     jobs: NO_JOB,
   },
   toolUpload: {
@@ -113,7 +108,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
     ...TOOL_BY_NAME,
-    guessWarning: NO_GUESS,
     jobs: NO_JOB,
     custody: known(
       "by design: the uploaded original is preserved beside the tool's output, also when the run fails",
@@ -124,7 +118,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     indexed: known("by design: a paste that stays text is indexed with no rows", (u, f) =>
       f.name === "unrecognised" ? [0] : u.indexed,
     ),
-    guessWarning: NO_GUESS,
     received: NO_RECEIPT,
     runs: known("by design: a paste records no run of any kind before a synthesis", () => []),
     jobs: NO_JOB,
@@ -155,7 +148,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
       return [kind, added, 0, iocs];
     }),
     indexed: known("by design: a replay stores no new evidence", () => []),
-    guessWarning: NO_GUESS,
     received: known("by design: a replay re-reads stored evidence", () => 0),
     custody: known("by design: a replay re-reads stored evidence", () => []),
     jobs: known("by design: a replay is not an import job", () => []),

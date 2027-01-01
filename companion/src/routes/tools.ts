@@ -145,6 +145,7 @@ export function registerToolsRoutes(app: Express, ctx: RouteContext): void {
         addedEvents: r.addedEvents,
         addedIocs: r.addedIocs,
         analyzed: r.analyzed,
+        ...(r.warning ? { warning: r.warning } : {}),
       });
     } catch (err) {
       report?.failed(err);
@@ -242,6 +243,7 @@ export function registerToolsRoutes(app: Express, ctx: RouteContext): void {
         addedEvents: r.addedEvents,
         addedIocs: r.addedIocs,
         analyzed: r.analyzed,
+        ...(r.warning ? { warning: r.warning } : {}),
       });
     } catch (err) {
       report.failed(err);

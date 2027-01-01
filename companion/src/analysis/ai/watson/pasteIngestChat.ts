@@ -11,7 +11,7 @@ export const HELD_MAX = 200;
 
 /** What ingesting a paste did: rows from a known format (with the held rows), or why it stayed text. */
 export type WatsonPasteIngest =
-  | { kind: string; rows: number; held: ForensicEvent[]; added?: number; read?: number }
+  | { kind: string; rows: number; held: ForensicEvent[]; added?: number; read?: number; warning?: string }
   | { kind: "text"; reason: string };
 
 export const isTextIngest = (i: WatsonPasteIngest): i is { kind: "text"; reason: string } => "reason" in i;
@@ -75,7 +75,9 @@ export function withPasteIngest(
     id: turnId,
     at,
     role: "system",
-    text: systemText(paste, ingest.kind, ingest.rows, ingest.held.length),
+    text: [systemText(paste, ingest.kind, ingest.rows, ingest.held.length), ingest.warning]
+      .filter(Boolean)
+      .join(" "),
     pasteId: paste.id,
     ...(proposals.length ? { proposalIds: proposals.map((p) => p.id) } : {}),
   };

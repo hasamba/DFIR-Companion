@@ -461,6 +461,7 @@
             console.warn("tool run failed", it.file.name, j.error);
             continue;
           }
+          if (j.warning) say(it.file.name + ": " + j.warning);
           ran++;
           ev += j.addedEvents || 0;
           ioc += j.addedIocs || 0;

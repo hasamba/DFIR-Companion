@@ -20,6 +20,8 @@
  * server-side from the filename (an analyst-supplied password cannot reach it), and it extracts
  * through Python's zipfile, which cannot open AES archives at all.
  */
+import { siemFallbackWarning } from "../routes/importNotes.js";
+import { logSiemFallback } from "../routes/importDebugEmit.js";
 import { basename, join, resolve } from "node:path";
 import { openNoFollow } from "../storage/noFollowRead.js";
 import { EXPORT_STAGING_DIRNAME } from "../storage/exportStaging.js";
@@ -371,6 +373,9 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
     const kind = importKind === "auto" ? resolveImportKind(outName, outputText, opts.debug) : importKind;
     if (kind === "unknown")
       throw new Error(`${toolId}: could not detect the tool output's format (not a recognized import)`);
+    // A guessed format is said on the answer and in the case log, as for an upload (#1824).
+    const warning = opts.debug ? siemFallbackWarning(kind, opts.debug) : {};
+    logSiemFallback(caseId, outName, kind, opts.debug);
     // A MANUAL tool run (Import dialog / Run button) passes an undo label, and the ingest then pushes
     // the checkpoint from its own baseline while its import section is held — so another import that
     // commits while this run waits, or writes after it, is never swept into this run's Undo (#3340).
@@ -409,7 +414,7 @@ export function createExternalTools(deps: ExternalToolsDeps): ExternalTools {
       opts.dropRelpath === undefined ? "tool" : "drop",
     );
     if (r.analyzed) await recordToolRun(store, caseId, { ...facts, output: r.storedName });
-    return resume.resumed ? { ...r, resumed: resume.resumed } : r;
+    return { ...r, ...warning, ...(resume.resumed ? { resumed: resume.resumed } : {}) };
   }
 
   // Submit one file (or every entry of a zip) to SO-CRATES and poll for results in the background.

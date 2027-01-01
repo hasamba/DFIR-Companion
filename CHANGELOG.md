@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Guessed formats are flagged for tool runs, pastes and replays** — they now say when unrecognised JSON was read as generic SIEM events
 - **Pasted data counts the rows it read** — Case Statistics shows a paste with the same row count as the same file imported
 - **Large exports count their super-timeline rows** — the import card and message for a large or gzipped Graph, Azure Storage or Velociraptor file now match a small one
 - **Rows cut by the row limit are reported everywhere** — the "Import finished" message now says how many, and a push, tool run, paste or replay says so in the activity log

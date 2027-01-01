@@ -136,6 +136,8 @@ export interface ModelCallHooks {
 
 /** What one streamed ingest settled. `counts` is absent when its settle was not seen (#2982). */
 export interface StreamedIngestResult {
+  /** Set by a tool run whose output format was only guessed (#1795). */
+  warning?: string;
   storedName: string;
   addedEvents: number;
   addedIocs: number;

@@ -10,6 +10,7 @@ import { createImportDebugRecorder } from "../analysis/importDebug.js";
 import { cutAtLimitFromDebug } from "../analysis/importMeta.js";
 import { importedRowCount } from "../storage/importRowsLog.js";
 import type { RouteContext } from "./context.js";
+import { siemFallbackWarning } from "./importNotes.js";
 import { logImportCounts } from "./importActivity.js";
 import { beginImportSection } from "./importSection.js";
 import { settleImportOrRecoverThenThrow } from "./importRowRecovery.js";
@@ -46,8 +47,9 @@ export async function ingestWatsonPaste(
   text: string,
 ): Promise<WatsonPasteIngest> {
   let kind: string;
+  const detection = createImportDebugRecorder(); // whether the format was only guessed (#1795)
   try {
-    kind = ctx.resolveImportKind()(paste.filename, text);
+    kind = ctx.resolveImportKind()(paste.filename, text, detection);
   } catch (err) {
     return { kind: "text", reason: `Watson could not find the format: ${message(err)}` };
   }
@@ -62,8 +64,9 @@ export async function ingestWatsonPaste(
     const parsed = await parseInSection(ctx, caseId, paste, text, kind, () => {
       imported = true;
     });
-    if (!("reason" in parsed)) await ctx.markConclusionsOutOfDate(caseId, "Watson paste parsed");
-    return parsed;
+    if ("reason" in parsed) return parsed;
+    await ctx.markConclusionsOutOfDate(caseId, "Watson paste parsed");
+    return { ...parsed, ...siemFallbackWarning(kind, detection) };
   } catch (err) {
     ctx.serverLogger.warn(`[watson] ${caseId}: paste ${paste.storedName} was not parsed — ${message(err)}`);
     if (imported) {
