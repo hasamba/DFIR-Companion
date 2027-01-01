@@ -25,6 +25,7 @@ import {
   type SiemIoc,
 } from "./siemImport.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
+import { MONTHS } from "./bsdTime.js";
 import type { HashMeasurement, VerificationStatus } from "./canonicalDiskImage.js";
 
 export interface DiskImageLogOptions {
@@ -104,6 +105,16 @@ function describe(
   return parts.join(" — ").slice(0, 600);
 }
 
+// FTK Imager writes "Mon Jan 12 10:00:00 2026", with no zone: read as UTC, like every other
+// zone-less time here (siemTime.ts). Left as written it is not a time the timeline can sort.
+const ASCTIME = /^[A-Z][a-z]{2} ([A-Z][a-z]{2}) +(\d{1,2}) (\d{2}:\d{2}:\d{2}) (\d{4})$/;
+
+function acquisitionTime(s: string): string {
+  const m = ASCTIME.exec(s.trim());
+  const month = m ? MONTHS[m[1]] : undefined;
+  return m && month ? `${m[4]}-${month}-${m[2].padStart(2, "0")}T${m[3]}Z` : normalizeTime(s);
+}
+
 function buildEvent(input: {
   tool: "ftk-imager" | "dc3dd";
   toolLabel: "FTK Imager" | "dc3dd";
@@ -120,10 +131,12 @@ function buildEvent(input: {
   acquisitionFinished?: string;
   readErrors: { detected: boolean; range?: string };
 }): MappedEvent {
-  const observed = input.acquisitionStarted || new Date().toISOString();
+  // A log that states no start time has none: never the time of the import.
+  const observed = input.acquisitionStarted ?? "";
+  const at = acquisitionTime(observed);
   const severity = severityFor(input.verificationStatus, input.readErrors.detected);
   return {
-    timestamp: normalizeTime(observed) || "",
+    timestamp: at,
     description: describe(
       input.toolLabel,
       input.hashes,
@@ -139,7 +152,7 @@ function buildEvent(input: {
     artifactName: input.tool === "ftk-imager" ? "DiskImage.FtkImager" : "DiskImage.Dc3dd",
     canonical: createCanonicalEvent({
       event: { category: "file", type: "acquisition", action: "image", outcome: input.verificationStatus },
-      time: { observed, normalized: normalizeTime(observed) || "" },
+      time: { observed, normalized: at },
       evidence: { rawRecords: [{ source: "disk-image-acquisition", locator: input.id }] },
       producer: {
         importer: "disk-image-acquisition",
