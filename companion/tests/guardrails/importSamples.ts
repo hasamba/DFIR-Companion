@@ -3,58 +3,32 @@
 // The record is what the product's own exporter writes, cut to the fields its importer reads. A law
 // then asks the same question of every format. To cover a new importer, add one entry here.
 
-/** What the laws vary. Everything else in a record is the same on every row. */
-export interface Row {
-  /** The machine the record is about. */
-  host: string;
-  /** A remote address, or any other value the record tells apart from its neighbour. */
-  addr: string;
-  /** Minutes after 12:00 on the sample day. */
-  minute: number;
-}
+import {
+  array,
+  at,
+  clock,
+  csv,
+  iso,
+  lines,
+  monthDay,
+  ndjson,
+  nixPath,
+  pid,
+  sample,
+  secs,
+  user,
+  winPath,
+  type ImportSample,
+  uid,
+} from "./importSampleKit.js";
 
-export interface ImportSample {
-  kind: string;
-  file: string;
-  /** False for a format whose record names no machine. */
-  hasHost: boolean;
-  /** False for a format whose record has no free value to vary. */
-  hasAddr: boolean;
-  /** The whole file holding these records, in this order. */
-  render(rows: readonly Row[]): string;
-}
+import { CLOUD_SAMPLES } from "./importSamplesCloud.js";
+import { LOG_SAMPLES } from "./importSamplesLogs.js";
+import { TOOL_SAMPLES } from "./importSamplesTools.js";
 
-const DAY = Date.UTC(2026, 4, 14, 12);
-const at = (r: Row): Date => new Date(DAY + r.minute * 60_000);
-const iso = (r: Row): string => at(r).toISOString();
-const secs = (r: Row): number => at(r).getTime() / 1000;
-const clock = (r: Row): string => iso(r).slice(11, 19);
+export type { ImportSample, Row } from "./importSampleKit.js";
 
-const ndjson = (row: (r: Row) => object) => (rows: readonly Row[]) =>
-  rows.map((r) => JSON.stringify(row(r))).join("\n") + "\n";
-const array = (row: (r: Row) => object) => (rows: readonly Row[]) => JSON.stringify(rows.map(row));
-const lines =
-  (row: (r: Row) => string, head = "") =>
-  (rows: readonly Row[]) =>
-    head + rows.map(row).join("\n") + "\n";
-const csv = (head: string, row: (r: Row) => readonly string[]) =>
-  lines(
-    (r) =>
-      row(r)
-        .map((v) => `"${v.replaceAll('"', '""')}"`)
-        .join(","),
-    `${head}\n`,
-  );
-
-type Options = { hasHost?: boolean; hasAddr?: boolean };
-const sample = (
-  kind: string,
-  file: string,
-  render: ImportSample["render"],
-  { hasHost = true, hasAddr = true }: Options = {},
-): ImportSample => ({ kind, file, render, hasHost, hasAddr });
-
-export const IMPORT_SAMPLES: readonly ImportSample[] = [
+const FIRST_SAMPLES: readonly ImportSample[] = [
   sample(
     "siem",
     "winlogbeat.json",
@@ -63,8 +37,9 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
       log_name: "Security",
       computer_name: r.host,
       event_id: 4625,
-      event_data: { TargetUserName: "alice", LogonType: "3", IpAddress: r.addr },
+      event_data: { TargetUserName: user(r), LogonType: "3", IpAddress: r.addr },
     })),
+    { carries: ["user"], form: "json" },
   ),
   sample(
     "chainsaw",
@@ -78,9 +53,10 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
       Channel: "Microsoft-Windows-Sysmon/Operational",
       EventID: 1,
       SystemData: { EventID: 1 },
-      EventData: { Image: "C:\\Windows\\Temp\\run.exe", CommandLine: `run.exe --to ${r.addr}` },
+      EventData: { Image: winPath(r), CommandLine: `run.exe --to ${r.addr}` },
       Authors: ["test"],
     })),
+    { carries: ["path"] },
   ),
   sample(
     "hayabusa",
@@ -92,9 +68,10 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
       r.host,
       "Sys",
       "7045",
-      String(1000 + r.minute),
-      `Svc: updater ¦ Path: C:\\Windows\\Temp\\run.exe --to ${r.addr}`,
+      String(uid(r)),
+      `Svc: updater ¦ Path: ${winPath(r)} --to ${r.addr}`,
     ]),
+    { carries: ["path"], form: "csv" },
   ),
   sample(
     "ecar",
@@ -114,7 +91,7 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
       _Source: "Windows.Network.Netstat",
       Fqdn: r.host,
       Timestamp: iso(r),
-      Pid: 4242,
+      Pid: pid(r),
       Name: "run.exe",
       Status: "ESTAB",
       "Laddr.IP": "192.0.2.200",
@@ -122,12 +99,13 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
       "Raddr.IP": r.addr,
       "Raddr.Port": 443,
     })),
+    { carries: ["pid"] },
   ),
   sample(
     "securityonion",
     "so.json",
     array((r) => ({
-      _id: `so-${r.minute}`,
+      _id: `so-${uid(r)}`,
       _index: "so:.ds-logs-suricata-so-2026.05.14-000001",
       _Source: "Security Onion Alerts",
       "@timestamp": iso(r),
@@ -139,7 +117,7 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
       "destination.ip": r.addr,
       "destination.port": 443,
     })),
-    { hasHost: false },
+    { hasHost: false, form: "json" },
   ),
   sample(
     "network",
@@ -160,16 +138,16 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
     "okta",
     "okta.json",
     array((r) => ({
-      uuid: `evt-${r.minute}`,
+      uuid: `evt-${uid(r)}`,
       published: iso(r),
       eventType: "user.mfa.factor.deactivate",
       displayMessage: "Reset factor for user",
       severity: "WARN",
-      actor: { id: "00u1", type: "User", alternateId: "alice@example.com", displayName: "Alice" },
+      actor: { id: "00u1", type: "User", alternateId: `${user(r)}@example.com`, displayName: "Alice" },
       client: { ipAddress: r.addr },
       outcome: { result: "SUCCESS" },
     })),
-    { hasHost: false },
+    { hasHost: false, carries: ["user"], form: "json" },
   ),
   sample(
     "mdehunting",
@@ -182,6 +160,7 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
       RemotePort: 443,
       InitiatingProcessFileName: "run.exe",
     })),
+    { form: "json" },
   ),
   sample(
     "sentinellinux",
@@ -193,21 +172,22 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
       Facility: "auth",
       SeverityLevel: "info",
       ProcessName: "sshd",
-      SyslogMessage: `Failed password for root from ${r.addr} port 51542 ssh2`,
+      SyslogMessage: `Failed password for ${user(r, "root")} from ${r.addr} port 51542 ssh2`,
       Type: "Syslog",
     })),
+    { carries: ["user"], form: "json" },
   ),
   sample(
     "gws",
     "gws.json",
     ndjson((r) => ({
       kind: "admin#reports#activity",
-      id: { time: iso(r), uniqueQualifier: String(r.minute), applicationName: "login" },
-      actor: { email: "alice@example.com" },
+      id: { time: iso(r), uniqueQualifier: String(uid(r)), applicationName: "login" },
+      actor: { email: `${user(r)}@example.com` },
       ipAddress: r.addr,
       events: [{ type: "login", name: "suspicious_login" }],
     })),
-    { hasHost: false },
+    { hasHost: false, carries: ["user"] },
   ),
   sample(
     "aws",
@@ -216,16 +196,16 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
       JSON.stringify({
         Records: rows.map((r) => ({
           eventVersion: "1.08",
-          eventID: `ct-${r.minute}`,
+          eventID: `ct-${uid(r)}`,
           eventTime: iso(r).replace(".000", ""),
           eventName: "StopLogging",
           eventSource: "cloudtrail.amazonaws.com",
           awsRegion: "us-east-1",
           sourceIPAddress: r.addr,
-          userIdentity: { type: "IAMUser", userName: "alice", accountId: "111122223333" },
+          userIdentity: { type: "IAMUser", userName: user(r), accountId: "111122223333" },
         })),
       }),
-    { hasHost: false },
+    { hasHost: false, carries: ["user"], form: "json" },
   ),
   sample(
     "awsflowlog",
@@ -234,23 +214,23 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
       (r) =>
         `2 111122223333 eni-0a1b2c3d 192.0.2.200 ${r.addr} 50123 443 6 20 4249 ${secs(r)} ${secs(r) + 30} ACCEPT OK`,
     ),
-    { hasHost: false },
+    { hasHost: false, form: "lines" },
   ),
   sample(
     "cloud",
     "gcp.json",
     array((r) => ({
-      insertId: `gcp-${r.minute}`,
+      insertId: `gcp-${uid(r)}`,
       timestamp: iso(r),
       logName: "projects/test/logs/cloudaudit.googleapis.com%2Factivity",
       protoPayload: {
         methodName: "google.iam.admin.v1.CreateServiceAccountKey",
         serviceName: "iam.googleapis.com",
-        authenticationInfo: { principalEmail: "alice@example.com" },
+        authenticationInfo: { principalEmail: `${user(r)}@example.com` },
         requestMetadata: { callerIp: r.addr },
       },
     })),
-    { hasHost: false },
+    { hasHost: false, carries: ["user"], form: "json" },
   ),
   sample(
     "k8s",
@@ -258,18 +238,18 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
     ndjson((r) => ({
       kind: "Event",
       apiVersion: "audit.k8s.io/v1",
-      auditID: `k8s-${r.minute}`,
+      auditID: `k8s-${uid(r)}`,
       level: "RequestResponse",
       stage: "ResponseComplete",
       requestReceivedTimestamp: iso(r),
       stageTimestamp: iso(r),
-      user: { username: "alice" },
+      user: { username: user(r) },
       sourceIPs: [r.addr],
       verb: "create",
       objectRef: { resource: "pods", subresource: "exec", namespace: "prod", name: "api" },
       responseStatus: { code: 200 },
     })),
-    { hasHost: false },
+    { hasHost: false, carries: ["user"] },
   ),
   sample(
     "osquery",
@@ -282,8 +262,9 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
       epoch: 0,
       counter: 1,
       action: "added",
-      columns: { pid: "1234", path: "/usr/bin/wget", cmdline: `wget http://${r.addr}/a`, uid: "0" },
+      columns: { pid: String(pid(r)), path: nixPath(r), cmdline: `wget http://${r.addr}/a`, uid: "0" },
     })),
+    { carries: ["pid", "path"] },
   ),
   sample(
     "plaso",
@@ -298,18 +279,19 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
       "TSK:/Windows/Temp/run.exe",
       "-",
     ]),
-    { hasHost: false },
+    { hasHost: false, form: "csv" },
   ),
   sample(
     "auditd",
     "audit.log",
     lines((r) => {
-      const id = `msg=audit(${secs(r)}.000:${100 + r.minute}):`;
+      const id = `msg=audit(${secs(r)}.000:${uid(r)}):`;
       return [
-        `node=${r.host} type=SYSCALL ${id} arch=c000003e syscall=59 success=yes exit=0 ppid=1 pid=2 auid=1000 uid=0 gid=0 tty=pts0 ses=3 comm="curl" exe="/usr/bin/curl" key="exec"`,
+        `node=${r.host} type=SYSCALL ${id} arch=c000003e syscall=59 success=yes exit=0 ppid=1 pid=${pid(r)} auid=1000 uid=0 gid=0 tty=pts0 ses=3 comm="curl" exe="${r.path ?? "/usr/bin/curl"}" key="exec"`,
         `node=${r.host} type=EXECVE ${id} argc=2 a0="curl" a1="http://${r.addr}/a"`,
       ].join("\n");
     }),
+    { carries: ["pid", "path"], form: "lines" },
   ),
   sample(
     "journald",
@@ -317,12 +299,13 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
     ndjson((r) => ({
       __REALTIME_TIMESTAMP: String(at(r).getTime() * 1000),
       PRIORITY: "6",
-      MESSAGE: `Failed password for root from ${r.addr} port 51542 ssh2`,
+      MESSAGE: `Failed password for ${user(r, "root")} from ${r.addr} port 51542 ssh2`,
       SYSLOG_IDENTIFIER: "sshd",
       _HOSTNAME: r.host,
       _COMM: "sshd",
       _EXE: "/usr/sbin/sshd",
     })),
+    { carries: ["user"] },
   ),
   sample(
     "sysdig",
@@ -331,18 +314,19 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
       time: iso(r),
       rule: "Outbound connection from a container",
       priority: "Warning",
-      output: `Connection to ${r.addr} (user=root proc=bash)`,
+      output: `Connection to ${r.addr} (user=${user(r, "root")} proc=bash)`,
       hostname: r.host,
       tags: ["container", "T1059"],
-      output_fields: { "proc.name": "bash", "fd.rip": r.addr, "user.name": "root" },
+      output_fields: { "proc.name": "bash", "fd.rip": r.addr, "user.name": user(r, "root") },
     })),
+    { carries: ["user"] },
   ),
   sample(
     "wazuh",
     "alerts.json",
     ndjson((r) => ({
       timestamp: iso(r).replace("Z", "+0000"),
-      id: `${secs(r)}.1`,
+      id: `${secs(r)}.${uid(r)}`,
       rule: { level: 10, description: "Multiple authentication failures", id: "5712", groups: ["sshd"] },
       agent: { id: "001", name: r.host },
       data: { srcip: r.addr },
@@ -353,42 +337,45 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
     "snort_alert.log",
     lines(
       (r) =>
-        `05/14-${clock(r)}.500 [**] [1:2009714:9] ET WEB_SERVER test attempt [**] [Classification: web-application-attack] [Priority: 1] {TCP} 192.0.2.200:60278 -> ${r.addr}:80`,
+        `${iso(r).slice(5, 10).replace("-", "/")}-${clock(r)}.500 [**] [1:2009714:9] ET WEB_SERVER test attempt [**] [Classification: web-application-attack] [Priority: 1] {TCP} 192.0.2.200:60278 -> ${r.addr}:80`,
     ),
-    { hasHost: false },
+    { hasHost: false, form: "lines" },
   ),
   sample(
     "combinedlog",
     "access.log",
     lines(
       (r) =>
-        `${r.addr} - - [14/May/2026:${clock(r)} +0000] "GET /../../etc/passwd HTTP/1.1" 200 524 "-" "curl/8.4.0"`,
+        `${r.addr} - - [${at(r).toUTCString().slice(5, 16).replaceAll(" ", "/")}:${clock(r)} +0000] "GET /../../etc/passwd HTTP/1.1" 200 524 "-" "curl/8.4.0"`,
     ),
-    { hasHost: false },
+    { hasHost: false, form: "lines" },
   ),
   sample(
     "asa",
     "asa.log",
     lines(
       (r) =>
-        `<164>May 14 ${clock(r)} ${r.host} %ASA-4-106023: Deny tcp src outside:${r.addr}/51542 dst inside:192.0.2.200/22 by access-group "outside_in"`,
+        `<164>${monthDay(r)} ${clock(r)} ${r.host} %ASA-4-106023: Deny tcp src outside:${r.addr}/51542 dst inside:192.0.2.200/22 by access-group "outside_in"`,
     ),
+    { form: "lines" },
   ),
   sample(
     "fortigate",
     "fortigate.log",
     lines(
       (r) =>
-        `date=2026-05-14 time=${clock(r)} devname="${r.host}" devid="FGT60F0000000000" logid="0419016384" type="utm" subtype="ips" level="alert" severity="high" srcip=${r.addr} srcport=51542 dstip=192.0.2.200 dstport=443 proto=6 action="detected" attack="Test.Exploit" attackid=1`,
+        `date=${iso(r).slice(0, 10)} time=${clock(r)} devname="${r.host}" devid="FGT60F0000000000" logid="0419016384" type="utm" subtype="ips" level="alert" severity="high" srcip=${r.addr} srcport=51542 dstip=192.0.2.200 dstport=443 proto=6 action="detected" attack="Test.Exploit" attackid=1`,
     ),
+    { form: "lines" },
   ),
   sample(
     "syslog",
     "auth.log",
     lines(
       (r) =>
-        `<86>1 ${iso(r)} ${r.host} sshd 161779 - - Failed password for invalid user admin from ${r.addr} port 41022 ssh2`,
+        `<86>1 ${iso(r)} ${r.host} sshd ${r.pid ?? 161779} - - Failed password for invalid user ${user(r, "admin")} from ${r.addr} port 41022 ssh2`,
     ),
+    { carries: ["user", "pid"], form: "lines" },
   ),
   sample(
     "nuclei",
@@ -431,15 +418,15 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
           SchemaVersion: "2.0",
           AccountId: "111122223333",
           Region: "us-east-1",
-          Id: `gd-${r.minute}`,
-          Arn: `arn:aws:guardduty:us-east-1:111122223333:detector/d/finding/gd-${r.minute}`,
+          Id: `gd-${uid(r)}`,
+          Arn: `arn:aws:guardduty:us-east-1:111122223333:detector/d/finding/gd-${uid(r)}`,
           Type: "UnauthorizedAccess:IAMUser/MaliciousIPCaller.Custom",
           Severity: 8,
           Title: "API called from a listed address",
           Description: "An API was called from a listed address.",
           CreatedAt: iso(r),
           UpdatedAt: iso(r),
-          Resource: { ResourceType: "AccessKey", AccessKeyDetails: { UserName: "alice" } },
+          Resource: { ResourceType: "AccessKey", AccessKeyDetails: { UserName: user(r) } },
           Service: {
             ServiceName: "guardduty",
             EventFirstSeen: iso(r),
@@ -456,7 +443,7 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
           },
         })),
       }),
-    { hasHost: false },
+    { hasHost: false, carries: ["user"], form: "json" },
   ),
   sample(
     "m365",
@@ -465,19 +452,26 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
       CreationDate: iso(r),
       Operation: "New-InboxRule",
       Workload: "Exchange",
-      UserIds: "alice@example.com",
+      UserIds: `${user(r)}@example.com`,
       AuditData: JSON.stringify({
-        Id: `ual-${r.minute}`,
+        Id: `ual-${uid(r)}`,
         CreationTime: iso(r).slice(0, 19),
         Operation: "New-InboxRule",
         Workload: "Exchange",
-        UserId: "alice@example.com",
+        UserId: `${user(r)}@example.com`,
         ClientIP: r.addr,
         Parameters: [{ Name: "DeleteMessage", Value: "True" }],
       }),
     })),
-    { hasHost: false },
+    { hasHost: false, carries: ["user"], form: "json" },
   ),
+];
+
+export const IMPORT_SAMPLES: readonly ImportSample[] = [
+  ...FIRST_SAMPLES,
+  ...LOG_SAMPLES,
+  ...CLOUD_SAMPLES,
+  ...TOOL_SAMPLES,
 ];
 
 /** A second form of a sampled format, asked the same laws. Same kind, its own file name. */
@@ -487,8 +481,9 @@ export const VARIANT_SAMPLES: readonly ImportSample[] = [
     "asa-dated.log",
     lines(
       (r) =>
-        `May 14 2026 ${clock(r)} ${r.host} : %ASA-4-106023: Deny tcp src outside:${r.addr}/51542 dst inside:192.0.2.200/22 by access-group "outside_in"`,
+        `${monthDay(r)} ${iso(r).slice(0, 4)} ${clock(r)} ${r.host} : %ASA-4-106023: Deny tcp src outside:${r.addr}/51542 dst inside:192.0.2.200/22 by access-group "outside_in"`,
     ),
+    { form: "lines" },
   ),
 ];
 
@@ -527,16 +522,8 @@ export const TAGGED_SAMPLES: readonly ImportSample[] = [
 ];
 
 /**
- * Formats with no sample yet, so the import laws do not reach them. This list only gets shorter: give a
- * format a sample above and take it out. importLaws.test.ts holds its length. "csv" and "log" are read by the AI, which the laws run without.
+ * Formats with no sample, so the import laws do not reach them. This list only gets shorter. "csv" and
+ * "log" are read by the AI, which the laws run without. "macloginitem" is a binary plist: it has no text
+ * form and goes in through its own route, which these laws do not drive.
  */
-export const WITHOUT_A_SAMPLE: readonly string[] = (
-  "thor evtxxml crowdstrike socrates kape cybertriage hindsight macos leapp graph " +
-  "azureflowlog azuretraffic gcpflowlog azurestoragelog azureappgateway diskimagelog " +
-  "sandbox memory wer linuxpersist macospersist rclone email azuredns thehive bashhistory " +
-  "pstranscript yara panos csv log bulkextractorurl bulkextractorcarved flossresult " +
-  "caparesult olevbaresult sqliterowstate mobsfpermission macfsevent macspotlightusage " +
-  "macloginitem cloudsnapshot "
-)
-  .trim()
-  .split(" ");
+export const WITHOUT_A_SAMPLE: readonly string[] = ["csv", "log", "macloginitem"];
