@@ -1,12 +1,14 @@
 // Starts the real server (serverEntry.ts) in a child process for one test file, and stops it.
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createServer, type AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { pollBudget, pollFor } from "../helpers/poll.js";
 import { bundleEntry } from "./bundle.js";
 import type { ImportSample } from "./importSamples.js";
+import type { EntryOptions } from "./serverEntry.js";
 import { tempCasesRoot } from "./routeInputHarness.js";
 
 export interface GuardServer {
@@ -44,13 +46,25 @@ async function stop(child: ChildProcess, dirs: readonly string[]): Promise<void>
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
-export async function startGuardServer(): Promise<GuardServer> {
+export interface GuardOptions extends EntryOptions {
+  /** Folders between the temp folder and the cases root, so a path that climbs out lands in view. */
+  nest?: number;
+  /** No programs on PATH and a throwaway home: for a test that presses every button. */
+  sealed?: boolean;
+}
+
+export async function startGuardServer(options: GuardOptions = {}): Promise<GuardServer> {
   const { file, dir } = await bundleEntry(join(import.meta.dirname, "serverEntry.ts"));
-  const casesRoot = await tempCasesRoot();
+  const { nest = 0, sealed = false, ...entry } = options;
+  const top = await tempCasesRoot();
+  const casesRoot = join(dirname(top), ...Array<string>(nest).fill("n"), "cases");
+  mkdirSync(casesRoot, { recursive: true });
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
-  const child = spawn(process.execPath, [file, casesRoot, String(port)], {
+  const home = join(dirname(top), "home");
+  const child = spawn(process.execPath, [file, casesRoot, String(port), JSON.stringify(entry)], {
     stdio: ["pipe", "ignore", "ignore"],
+    ...(sealed ? { env: { PATH: home, HOME: home, USERPROFILE: home, TMPDIR: tmpdir() } } : {}),
   });
   const post = (path: string, body: unknown): Promise<Response> =>
     fetch(base + path, {
@@ -89,7 +103,7 @@ export async function startGuardServer(): Promise<GuardServer> {
       if (kind !== sample.kind) throw new Error(`${sample.kind}: read as ${kind ?? error}`);
       await settled(caseId, nth);
     },
-    stop: () => stop(child, [dir, dirname(casesRoot)]),
+    stop: () => stop(child, [dir, dirname(top)]),
     async createCase(caseId) {
       const res = await post("/cases", { caseId, name: "n", investigator: "alice", aiProvider: null });
       if (!res.ok) throw new Error(`case ${caseId} was not created: ${res.status} ${await res.text()}`);
