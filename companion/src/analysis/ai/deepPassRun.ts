@@ -19,19 +19,12 @@ import { filterFalsePositiveEvents, type FalsePositiveMarker } from "../falsePos
 import { filterEventsByScope, NO_SCOPE, type ScopeWindow } from "../scope.js";
 import { applySeverityFloor } from "../severityFloor.js";
 import type { ForensicEvent, InvestigationState, Severity } from "../stateTypes.js";
-import { renderStructuredTags } from "../synthEvidence.js";
-import {
-  collapseForPrompt,
-  groupEnvOptions,
-  maxPromptEvents,
-  promptCandidates,
-  renderFoldSuffix,
-} from "../synthGroup.js";
-import { inputTokenBudget } from "../promptBudget.js";
+import { collapseForPrompt, groupEnvOptions, maxPromptEvents, promptCandidates } from "../synthGroup.js";
+import { inputTokenBudget, shownTokens } from "../promptBudget.js";
 import { getObservePrompt, getSynthesisPrompt } from "./prompts/index.js";
 import { runPreflight } from "./runPreflight.js";
 import { synthesize, type SynthesisContext } from "./synthesis.js";
-import { promptDescription } from "./promptDescription.js";
+import { renderDeepPassLine } from "./eventLine.js";
 import { deepPassObserver, type DeepPassFallbackTally } from "./deepPassObserve.js";
 import { fenceEvidence, withEvidenceRule } from "./evidenceRule.js";
 
@@ -67,13 +60,12 @@ export type DeepPassContext = SynthesisContext;
 
 // Observation rows match synthesis timeline rows, minus the selection-class prefix.
 function renderBatchRows(rows: readonly ForensicEvent[]): string {
-  return rows
-    .map(
-      (e) =>
-        // No alias index here: the deep pass renders raw evidence excerpts, not the synthesis prompt.
-        `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptDescription(e.description)}${renderStructuredTags(e)}${renderFoldSuffix(e)}`,
-    )
-    .join("\n");
+  return rows.map(renderDeepPassLine).join("\n");
+}
+
+// What every batch costs besides its rows: the system prompt as sent and the evidence fence (#4422).
+function batchOverheadTokens(): number {
+  return shownTokens(withEvidenceRule(getObservePrompt())) + shownTokens(fenceEvidence("timeline", ""));
 }
 
 /** The pre-flight table plus what the last synthesis read (#1457). */
@@ -96,7 +88,8 @@ export async function deepPassPreview(ctx: DeepPassContext, caseId: string): Pro
     meta?.lastSynthesizedAt ?? "",
     state.forensicTimeline.length,
   );
-  return { cap, floors: previewFloors(scopedEvents, { cap }), synthesisRead };
+  const floors = previewFloors(scopedEvents, { cap, batchOverheadTokens: batchOverheadTokens() });
+  return { cap, floors, synthesisRead };
 }
 
 /** The in-scope, non-false-positive events a deep pass may look at. Shared by preview and run. */

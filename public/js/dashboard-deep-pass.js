@@ -128,7 +128,7 @@
       + `<th title="Graded events at or above this floor (Info is never read)">Events</th>`
       + `<th title="Prompt rows after detection-burst grouping — what the model actually sees">Rows</th>`
       + `<th title="AI calls the run would make, at ${Number(cap).toLocaleString()} rows per batch">Batches</th>`
-      + `<th title="Estimated input tokens across all batches — the run's rough cost">Est. input</th>`
+      + `<th title="Estimated input tokens across all batches, system prompt included — the final synthesis is not included">Est. input</th>`
       + `</tr></thead><tbody>${rows}</tbody></table>`
       + `<div class="dp-note">Info events are never read: they are excluded from AI prompts entirely.</div>`;
     host.querySelectorAll('input[name="dpFloor"]').forEach(el => el.addEventListener("change", () => {

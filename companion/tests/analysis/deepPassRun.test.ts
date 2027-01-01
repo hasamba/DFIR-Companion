@@ -6,6 +6,13 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import type { DeepPassCheckpoint } from "../../src/analysis/deepPass.js";
+import { promptDescription } from "../../src/analysis/ai/promptDescription.js";
+import { renderDeepPassLine } from "../../src/analysis/ai/eventLine.js";
+import { fenceEvidence } from "../../src/analysis/ai/evidenceRule.js";
+import { shownTokens } from "../../src/analysis/promptBudget.js";
+import { renderStructuredTags } from "../../src/analysis/synthEvidence.js";
+import { renderFoldSuffix } from "../../src/analysis/synthGroup.js";
+import { byEventTime } from "../../src/analysis/forensicSort.js";
 import { emptyState, type ForensicEvent, type InvestigationState } from "../../src/analysis/stateTypes.js";
 import {
   ProviderError,
@@ -126,6 +133,63 @@ describe("deepPass", () => {
     const provider = new ScriptedProvider(OBSERVATIONS, SYNTH_DELTA);
     await makePipeline(provider).deepPass("c1", { minSeverity: "High" });
     expect(provider.observeRequests[0].userPrompt).toContain("⟨30 times, last at 2026-05-20T05:48:00Z⟩");
+  });
+
+  // #4422: the batch text is pinned byte for byte, written out here and not through the renderer.
+  it("sends each row as id, time, severity, description, tags and fold count (#4422)", async () => {
+    const rows = seedEvents(5);
+    await seed([
+      { ...rows[0], description: "first  line\nsecond line" },
+      { ...rows[1], timestamp: "" },
+      { ...rows[2], description: `${"staging folder note ".repeat(30)}[lab-setup: demo reason]` },
+      { ...rows[3], count: 30, endTimestamp: "2026-05-20T05:48:00Z" },
+      {
+        ...rows[4],
+        description: `Demo copy ${"staging".repeat(60)}`,
+        commandLine: `cmd.exe /c copy ${"staging".repeat(60)}.docx \\\\ACME-FS01\\share`,
+        processName: "cmd.exe",
+        asset: "ACME-WS01",
+        dstIp: "192.0.2.20",
+        port: 445,
+      },
+    ]);
+    const stored = (await stateStore.load("c1")).forensicTimeline;
+    const expected = [...stored]
+      .sort(byEventTime)
+      .map(
+        (e) =>
+          `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptDescription(e.description)}${renderStructuredTags(e)}${renderFoldSuffix(e)}`,
+      )
+      .join("\n");
+    const provider = new ScriptedProvider(OBSERVATIONS, SYNTH_DELTA);
+    await makePipeline(provider).deepPass("c1", { minSeverity: "High" });
+
+    // The preview measures with this function.
+    expect([...stored].sort(byEventTime).map(renderDeepPassLine).join("\n")).toBe(expected);
+    expect(provider.observeRequests[0].userPrompt).toBe(fenceEvidence("timeline", expected));
+    expect(expected).toContain("first  line\nsecond line");
+    expect(expected).toContain("(undated)");
+    expect(expected).toContain("[lab-setup: demo reason]");
+    expect(expected).toContain("⟨30 times");
+    expect(expected).toContain("<net:");
+  });
+
+  // #4422: the preview's figure against what the run really sends, system prompt included.
+  it("previews about the input tokens the batches send (#4422)", async () => {
+    await seed(seedEvents(150));
+    const provider = new ScriptedProvider(OBSERVATIONS, SYNTH_DELTA);
+    const pipeline = makePipeline(provider);
+    const preview = await pipeline.deepPassPreview("c1");
+    await pipeline.deepPass("c1", { minSeverity: "High" });
+
+    const sent = provider.observeRequests.reduce(
+      (sum, r) => sum + shownTokens(r.systemPrompt) + shownTokens(r.userPrompt),
+      0,
+    );
+    const estimate = preview.floors.find((f) => f.floor === "High")!.estimatedInputTokens;
+    expect(provider.observeRequests).toHaveLength(2);
+    // Per-row rounding and the joining newlines are the only difference.
+    expect(Math.abs(estimate - sent) / sent).toBeLessThan(0.01);
   });
 
   it("refuses before spending anything when the batch count exceeds the ceiling", async () => {

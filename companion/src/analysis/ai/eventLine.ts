@@ -31,3 +31,17 @@ export function renderEventLine(e: ForensicEvent): string {
 export function renderTaggedEventLine(e: ForensicEvent): string {
   return `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptDescription(oneLine(e))}${renderStructuredTags(e)}${renderFoldSuffix(e)}`;
 }
+
+/**
+ * A deep-pass batch row without its import fold count. Apart from deepPassLine below so the preview
+ * can keep one row's length and add the count per floor (a grouped representative's differs, #4422).
+ */
+export function renderDeepPassBody(e: ForensicEvent): string {
+  // No alias index here: the deep pass renders raw evidence excerpts, not the synthesis prompt.
+  return `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptDescription(e.description)}${renderStructuredTags(e)}`;
+}
+
+/** One deep-pass batch row as sent; the preview measures the same text (#4422). */
+export function renderDeepPassLine(e: ForensicEvent): string {
+  return `${renderDeepPassBody(e)}${renderFoldSuffix(e)}`;
+}
