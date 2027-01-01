@@ -1,56 +1,254 @@
 {
-  "ActivityLogStore:half-write": "DEFECT, open: a half-written log line swallows the next entry appended after it",
-  "AnonControlStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "AuditCursorStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "CaseMainSourceStore:damaged": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy",
-  "CollectionPlanStore:damaged": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy",
-  "CollectionPlanStore:parallel": "a record keyed __proto__ is dropped (zod record or object spread); low risk, ids are server-made or analyst text",
-  "CollectionPlanStore:round-trip": "a record keyed __proto__ is dropped (zod record or object spread); low risk, ids are server-made or analyst text",
-  "CustomEntitiesStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "CustomToolStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "CustomerExposureStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "CustomerStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "DiscoveredEntitiesStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "DwellWindowStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "EnrichControlStore:damaged": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy",
-  "FalsePositiveStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "HuntClientLinkStore:damaged": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy",
-  "HuntFingerprintStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "HuntOutcomeStore:damaged": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy",
-  "HuntReportedRunStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "HuntRunSnapshotStore:damaged": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy",
-  "ImportUndoStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "IndicatorCheckStore:damaged": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy",
-  "IocAliasStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "IocAliasStore:parallel": "a record keyed __proto__ is dropped (zod record or object spread); low risk, ids are server-made or analyst text",
-  "IocAliasStore:round-trip": "a record keyed __proto__ is dropped (zod record or object spread); low risk, ids are server-made or analyst text",
-  "IocAttributionStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "IocAttributionStore:parallel": "a record keyed __proto__ is dropped (zod record or object spread); low risk, ids are server-made or analyst text",
-  "IocAttributionStore:round-trip": "a record keyed __proto__ is dropped (zod record or object spread); low risk, ids are server-made or analyst text",
-  "JiraExportStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "JiraExportStore:parallel": "a record keyed __proto__ is dropped (zod record or object spread); low risk, ids are server-made or analyst text",
-  "JiraExportStore:round-trip": "a record keyed __proto__ is dropped (zod record or object spread); low risk, ids are server-made or analyst text",
-  "LateralPathDismissStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "LearnedPatternStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "NsrlStore:damaged": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy",
-  "PinnedFindingsStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "PlaybookHuntStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "PlaybookLanguageHuntStore:damaged": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy",
-  "PushTokenStore:damaged": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy",
-  "ScopeStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "SecondOpinionStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "ServiceNowExportStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "ServiceNowExportStore:parallel": "a record keyed __proto__ is dropped (zod record or object spread); low risk, ids are server-made or analyst text",
-  "ServiceNowExportStore:round-trip": "a record keyed __proto__ is dropped (zod record or object spread); low risk, ids are server-made or analyst text",
-  "SlashCommandChannelStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "SlashCommandChannelStore:parallel": "a record keyed __proto__ is dropped (zod record or object spread); low risk, ids are server-made or analyst text",
-  "SlashCommandChannelStore:round-trip": "a record keyed __proto__ is dropped (zod record or object spread); low risk, ids are server-made or analyst text",
-  "SocratesSettledStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "SourceTrustStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "StarredReportStore:damaged": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy",
-  "ToolRunLedger:damaged": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy",
-  "VeloHuntStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "VeloMonitorStore:damaged": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError",
-  "VelociraptorClientStore:damaged": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy",
-  "WatsonChatStore:damaged": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  "ActivityLogStore:half-write": {
+    "broken": "write: after the disk works again, tokencharlie is lost; rename: not reached",
+    "why": "DEFECT, open: a half-written log line swallows the next entry appended after it"
+  },
+  "AnonControlStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "AuditCursorStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "CaseMainSourceStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "ClickUpExportStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "CollectionPlanStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "CollectionPlanStore:round-trip": {
+    "broken": "lost __proto__",
+    "why": "a record keyed __proto__ is dropped (zod record or object spread); ids are server-made or analyst text"
+  },
+  "ComplianceControlStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "ConfidenceControlStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "CustomEntitiesStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "CustomToolStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "CustomerExposureStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "CustomerStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "DiscoveredEntitiesStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "DwellWindowStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "EnrichControlStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "FalsePositiveStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "FindingTaskStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "HuntClientLinkStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "HuntFingerprintStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "HuntInventoryStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "HuntOutcomeStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "HuntReportedRunStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "HuntRunSnapshotStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "ImportUndoStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "IndicatorCheckStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "IocAliasStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "IocAliasStore:round-trip": {
+    "broken": "lost __proto__",
+    "why": "a record keyed __proto__ is dropped (zod record or object spread); ids are server-made or analyst text"
+  },
+  "IocAttributionStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "IocAttributionStore:round-trip": {
+    "broken": "lost __proto__",
+    "why": "a record keyed __proto__ is dropped (zod record or object spread); ids are server-made or analyst text"
+  },
+  "IrisExportStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "JiraExportStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "JiraExportStore:round-trip": {
+    "broken": "lost __proto__",
+    "why": "a record keyed __proto__ is dropped (zod record or object spread); ids are server-made or analyst text"
+  },
+  "LateralPathDismissStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "LearnedPatternStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "NotionExportStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "NsrlStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "PinnedFindingsStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "PlaybookControlStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "PlaybookHuntStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "PlaybookLanguageHuntStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "PresidioPendingStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "PushTokenStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "RemediationStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "ReportMetaStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "ReportTemplateControlStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "ScopeStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "SecondOpinionStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "ServiceNowExportStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "ServiceNowExportStore:round-trip": {
+    "broken": "lost __proto__",
+    "why": "a record keyed __proto__ is dropped (zod record or object spread); ids are server-made or analyst text"
+  },
+  "SlashCommandChannelStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "SlashCommandChannelStore:round-trip": {
+    "broken": "lost __proto__",
+    "why": "a record keyed __proto__ is dropped (zod record or object spread); ids are server-made or analyst text"
+  },
+  "SocratesSettledStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "SourceTrustStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "StarredReportStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "SynthMetaStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "ToolRunLedger:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "UpdateCheckStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "VeloHuntStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "VeloMonitorStore:damaged": {
+    "broken": "raw parser message",
+    "why": "DEFECT, open: a damaged file reaches the caller as a raw SyntaxError"
+  },
+  "VelociraptorClientStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "WatsonChatStore:damaged": {
+    "broken": "the damaged file was replaced",
+    "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
+  },
+  "WatsonHistoryStore:half-write": {
+    "broken": "write: after the disk works again, tokencharlie is lost; rename: not reached",
+    "why": "DEFECT, open: a half-written log line swallows the next entry appended after it"
+  }
 }

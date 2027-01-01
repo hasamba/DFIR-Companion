@@ -535,8 +535,10 @@ function claims(source: ts.SourceFile, f: FileFacts): Claim[] {
 
 /** The object literal of a `…jobs.register({ kind: "…" })` call. */
 function jobOf(call: ts.CallExpression): ts.ObjectLiteralExpression | undefined {
-  const [first] = call.arguments;
-  return calleeName(call) === "register" &&
+  const name = calleeName(call);
+  // runAsRouteJob(jobs, res, job, …) registers `job` for its caller.
+  const first = call.arguments[name === "runAsRouteJob" ? 2 : 0];
+  return (name === "register" || name === "runAsRouteJob") &&
     first &&
     ts.isObjectLiteralExpression(first) &&
     /\bkind\b/.test(first.getText())
@@ -564,13 +566,29 @@ function starts(source: ts.SourceFile, f: FileFacts, report: Report): void {
   }
 }
 
+/** The job kinds this file registers as exclusive: a second one replaces the first. */
+export function exclusiveKinds(path: string, text: string): string[] {
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  return facts(source).calls.flatMap((call) => {
+    const job = jobOf(call);
+    const kind = job && /\bkind:\s*"([\w-]+)"/.exec(job.getText())?.[1];
+    return kind && /\bexclusive:\s*true\b/.test(job.getText()) ? [kind] : [];
+  });
+}
+
 export function sweepSource(path: string, text: string): Finding[] {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const findings: Finding[] = [];
+  const seen = new Set<ts.Node>();
   const report: Report = (rule, node, detail) => {
-    const key = `${path}:${unitName(node)}:${rule}`;
+    if (seen.has(node) && findings.some((x) => x.rule === rule)) return;
+    seen.add(node);
+    const first = `${path}:${unitName(node)}:${rule}`;
+    // A second finding in the same function has its own key, so one allow entry cannot hide it.
+    const same = findings.filter((x) => x.key === first || x.key.startsWith(`${first}#`)).length;
+    const key = same ? `${first}#${same + 1}` : first;
     const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-    if (!findings.some((x) => x.key === key)) findings.push({ rule, key, line, detail });
+    findings.push({ rule, key, line, detail });
   };
   const f = facts(source);
   lostUpdates(f, localKinds(f), report);

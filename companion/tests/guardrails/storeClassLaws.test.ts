@@ -47,9 +47,11 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 const SRC = join(import.meta.dirname, "..", "..", "src");
 const KNOWN = JSON.parse(readFileSync(join(import.meta.dirname, "storeLaws.known.json"), "utf8")) as Record<
   string,
-  string
+  { broken: string; why: string }
 >;
-const TOKENS = ["constructor", "__proto__", "toString", "tokenalpha", "tokenbravo", "tokencharlie"];
+// Plain tokens for the parallel law: an odd key that gets dropped must not hide a lost update.
+const TOKENS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"].map((n) => `token${n}`);
+const ODD_KEYS = ["__proto__", "constructor", "toString"];
 const DAMAGE = '{"dfir-damaged": ';
 
 const walk = (dir: string): string[] =>
@@ -139,14 +141,18 @@ const parallel: Law = async (name, recipe) => {
   return lost.length ? `lost ${lost.join(", ")}` : "";
 };
 
-/** A store whose records are not addressed by the token needs no round-trip of its own. */
 const roundTrip: Law = async (name, recipe) => {
   const s = await subject(name, recipe);
+  if (!recipe.add) {
+    await s.store.save(s.env.caseId, recipe.sample);
+    const back = await s.read();
+    expect(back).toMatchObject(recipe.sample as object);
+    return "";
+  }
   const lost: string[] = [];
-  for (const token of ["__proto__", "constructor"]) {
+  for (const token of ODD_KEYS) {
     await s.add(token);
-    const stored = JSON.stringify(await s.read());
-    if (!holds(stored, token)) lost.push(token);
+    if (!holds(JSON.stringify(await s.read()), token)) lost.push(token);
   }
   return lost.length ? `lost ${lost.join(", ")}` : "";
 };
@@ -203,7 +209,11 @@ const halfWrite: Law = async (name, recipe) => {
     } finally {
       fault.mode = "";
     }
-    if (!fault.hits) continue; // an append-free or synchronous writer never reaches this fault
+    // A synchronous writer, or a second save with nothing new, never gets to the injected fault.
+    if (!fault.hits) {
+      broken.push(`${mode}: not reached`);
+      continue;
+    }
     if (!failed) broken.push(`${mode}: the failure was not reported`);
     const after = snapshot(s.base);
     // A log may keep half a line; what was there before must still be there, and still be read.
@@ -244,13 +254,20 @@ describe("every class that writes a file", () => {
 
   describe.each(recipes)("%s", (name, recipe) => {
     const applies = Object.keys(LAWS).filter(
-      (law) => (recipe.add && !recipe.single) || law === "damaged" || law === "half-write",
+      (law) =>
+        law === "damaged" ||
+        law === "half-write" ||
+        (recipe.add
+          ? !recipe.single
+          : law === "round-trip" && recipe.sample !== undefined && !recipe.partialSample),
     );
     it.each(applies)("%s", { timeout: timeBudget(20_000) }, async (law) => {
       const broken = await LAWS[law](name, recipe).catch((err: unknown) => `threw ${said(err)}`);
       const key = `${name}:${law}`;
-      if (Object.hasOwn(KNOWN, key)) expect(broken, `${key} passes now: delete its line`).not.toBe("");
-      else expect(broken).toBe("");
+      // A known failure is pinned to what it does today: a different break is a new one.
+      const known = Object.hasOwn(KNOWN, key) ? KNOWN[key] : undefined;
+      if (!known) expect(broken).toBe("");
+      else expect(broken.slice(0, known.broken.length), `${key}: fixed or changed`).toBe(known.broken);
     });
   });
 });

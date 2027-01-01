@@ -29,6 +29,8 @@ export interface Recipe {
   readonly sample?: unknown;
   /** add() replaces one value, so only the last of several additions is meant to stay. */
   readonly single?: boolean;
+  /** `sample` only gets past an empty load(); it is not a whole record, so it is not compared. */
+  readonly partialSample?: boolean;
   /** The store takes no case id: load() and save(value). */
   readonly global?: boolean;
 }
@@ -52,6 +54,12 @@ const perCase = (
   file: path,
   add: (s, env, t) => s[method](env.caseId, ...input(t)),
   read,
+});
+
+/** A store where `method(caseId, ...)` replaces one value. */
+const one = (path: string, method: string, input: (token: string) => unknown[]): Recipe => ({
+  ...perCase(path, method, input),
+  single: true,
 });
 
 const plain = (path: string, extra: Omit<Recipe, "file"> = {}): Recipe => ({ file: path, ...extra });
@@ -235,12 +243,18 @@ export const STORES: Readonly<Record<string, Entry>> = {
   }),
   HuntRunSnapshotStore: plain("analysis/huntRunSnapshotStore.ts"),
   ImportUndoStore: plain("analysis/importUndo.ts"),
-  IndicatorCheckStore: plain("analysis/indicatorCheckStore.ts", { sample: { run: { id: "r" } } }),
+  IndicatorCheckStore: plain("analysis/indicatorCheckStore.ts", {
+    partialSample: true,
+    sample: { run: { id: "r" } },
+  }),
   LearnedPatternStore: plain("analysis/learnedPatternStore.ts"),
   PlaybookHuntStore: plain("analysis/playbookHuntStore.ts"),
   PlaybookLanguageHuntStore: plain("analysis/playbookLanguageHunts.ts"),
   ScopeStore: plain("analysis/scope.ts"),
-  SecondOpinionStore: plain("analysis/secondOpinionStore.ts", { sample: { runAt: AT, deltas: [] } }),
+  SecondOpinionStore: plain("analysis/secondOpinionStore.ts", {
+    partialSample: true,
+    sample: { runAt: AT, deltas: [] },
+  }),
   SourceTrustStore: plain("analysis/sourceTrustStore.ts"),
   StarredReportStore: plain("analysis/starredReportStore.ts", {
     sample: { markdown: "x", savedAt: AT, eventCount: 1 },
@@ -253,6 +267,46 @@ export const STORES: Readonly<Record<string, Entry>> = {
     read: loadAll,
     single: true,
   },
+
+  // One value per case: only the damaged and half-write laws apply.
+  ComplianceControlStore: one("analysis/complianceControl.ts", "set", () => [{}]),
+  ConfidenceControlStore: one("analysis/confidenceControl.ts", "set", () => [{}]),
+  ForensicGateControlStore: one("analysis/forensicGateControl.ts", "set", () => [{}]),
+  PlaybookControlStore: one("analysis/playbookControl.ts", "set", () => [{}]),
+  ReportTemplateControlStore: one("reports/reportTemplateControl.ts", "set", () => [{}]),
+  ClickUpExportStore: one("integrations/clickup/clickupExportStore.ts", "record", (t) => [{ listId: t }]),
+  IrisExportStore: one("integrations/iris/irisExportStore.ts", "record", (t) => [t]),
+  NotionExportStore: one("integrations/notion/notionExportStore.ts", "record", (t) => [{ pageId: t }]),
+  HuntInventoryStore: one("analysis/huntInventoryStore.ts", "update", () => [(cur: unknown) => cur]),
+  ReportMetaStore: one("reports/reportMeta.ts", "update", () => [(cur: unknown) => cur]),
+  RemediationStore: one("analysis/remediationBoundary.ts", "update", () => [
+    (boundaries: unknown[]) => ({ boundaries, result: null }),
+  ]),
+  PresidioPendingStore: one("analysis/presidioPending.ts", "hold", (t) => [
+    [{ value: t, category: "HOST" }],
+    "synthesis",
+  ]),
+  FindingTaskStore: one("analysis/findingTaskStore.ts", "upsert", (t) => [
+    { [t]: { title: t, task: t } },
+    [t],
+  ]),
+  SynthMetaStore: one("analysis/synthMeta.ts", "markOutOfDate", (t) => [t]),
+  UpdateCheckStore: {
+    file: "analysis/updateCheckStore.ts",
+    args: file,
+    add: (s, _env, t) => s.setResult({ latest: t }),
+    read: loadAll,
+    single: true,
+  },
+  HostDuplicateDismissalStore: perCase("analysis/hostDuplicateDismissals.ts", "append", (t) => [
+    { canonical: t, other: "acme-dc01", dismissedAt: AT, dismissedBy: "alice" },
+  ]),
+  WatsonHistoryStore: perCase(
+    "analysis/ai/watson/historyStore.ts",
+    "append",
+    (t) => [[{ id: t, role: "analyst", text: t, at: AT }]],
+    (s, env) => s.page(env.caseId, { limit: 50 }),
+  ),
 
   // No recipe. Each reason says what stands in the way.
   AiAgentPackStore: skip("analysis/aiAgentPack.ts", "installs a signed rule pack; needs a release fixture"),
@@ -267,10 +321,6 @@ export const STORES: Readonly<Record<string, Entry>> = {
   BackupManager: skip("storage/backupManager.ts", "copies whole case folders; covered by its own tests"),
   CaseSqliteWorkerPool: skip("analysis/caseSqliteWorkerPool.ts", "worker pool, not a record store"),
   CaseStore: skip("storage/caseStore.ts", "the case folder itself; storeLaws.test.ts races case creation"),
-  ClickUpExportStore: skip(
-    "integrations/clickup/clickupExportStore.ts",
-    "one record of ids, no load/save pair",
-  ),
   CloudAccountVault: skip(
     "integrations/cloudAccounts/cloudAccountVault.ts",
     "needs a key file and real credential shapes",
@@ -280,8 +330,6 @@ export const STORES: Readonly<Record<string, Entry>> = {
   CockpitStore: skip("analysis/cockpitStore.ts", "needs card ids from a case"),
   CollectionGenerationStore: skip("analysis/collectionGenerationStore.ts", "needs an imported artifact"),
   CollectorBuildStore: skip("analysis/collectorBuildStore.ts", "needs a full build record and secrets"),
-  ComplianceControlStore: skip("analysis/complianceControl.ts", "one settings object, set() only"),
-  ConfidenceControlStore: skip("analysis/confidenceControl.ts", "one settings object, set() only"),
   ContainmentStore: skip("analysis/containmentStore.ts", "append needs a current-state callback and proof"),
   CustodyStore: skip("analysis/custody.ts", "hash-chained append-only log"),
   DropReviewStore: skip("analysis/dropReviewStore.ts", "needs a drop folder listing"),
@@ -291,43 +339,26 @@ export const STORES: Readonly<Record<string, Entry>> = {
     "needs an evidence class per record",
   ),
   FindingSeverityRestoreStore: skip("analysis/findingSeverityRestore.ts", "needs a case finding"),
-  FindingTaskStore: skip("analysis/findingTaskStore.ts", "derived from the case findings"),
-  ForensicGateControlStore: skip("analysis/forensicGateControl.ts", "one settings object, set() only"),
   HandoffCheckpointStore: skip("analysis/handoffCheckpointStore.ts", "needs a full checkpoint"),
-  HostDuplicateDismissalStore: skip(
-    "analysis/hostDuplicateDismissals.ts",
-    "host names are folded before storing",
-  ),
   HostScopeStore: skip("analysis/hostScopeStore.ts", "needs a full decision record"),
   HuntHeldStore: skip("analysis/huntHeldStore.ts", "needs held drop files"),
-  HuntInventoryStore: skip("analysis/huntInventoryStore.ts", "one record, update() only"),
   HuntLibraryStore: skip("analysis/huntLibraryStore.ts", "needs a parsable query per entry"),
   HuntRequirementStore: skip("analysis/huntRequirementStore.ts", "needs a full requirement record"),
   ImportMetaStore: skip("analysis/importMeta.ts", "one record per import, no save"),
   ImporterStore: skip("analysis/importerStore.ts", "needs a valid importer spec"),
   IncidentTypeStore: skip("analysis/incidentTypeStore.ts", "read-only types and one record per case"),
-  IrisExportStore: skip("integrations/iris/irisExportStore.ts", "one record, record() only"),
   JevGradeStore: skip("analysis/ai/jev/jevGradeRecord.ts", "needs graded rows"),
   KevStore: skip("analysis/kevStore.ts", "ingests a feed document"),
   McpReportStore: skip("integrations/mcp/mcpReportStore.ts", "needs a full report"),
   McpServerStore: skip("integrations/mcp/mcpServerStore.ts", "needs a server definition"),
   MobileBackupGenerationStore: skip("analysis/mobileBackupGenerationStore.ts", "needs imported artifacts"),
   NotificationConfigStore: skip("analysis/notificationStore.ts", "needs a channel definition"),
-  NotionExportStore: skip("integrations/notion/notionExportStore.ts", "one record, record() only"),
   NsrlDb: skip("analysis/nsrlDb.ts", "read-only SQLite database"),
   OperationalMetricsStore: skip("analysis/operationalMetrics.ts", "buffered counters"),
   PackLayout: skip("analysis/rulePackLayout.ts", "rule pack folders"),
-  PlaybookControlStore: skip("analysis/playbookControl.ts", "one settings object, set() only"),
-  PresidioPendingStore: skip(
-    "analysis/presidioPending.ts",
-    "a replaced list; its save() takes sanitized entities",
-  ),
   QueryUsageStore: skip("integrations/cloudCollect/collectBudget.ts", "counts submissions; no record"),
-  RemediationStore: skip("analysis/remediationBoundary.ts", "needs a full boundary"),
   ReportGeneration: skip("reports/reportGeneration.ts", "a staged publication, no state"),
-  ReportMetaStore: skip("reports/reportMeta.ts", "one document with a version check"),
   ReportReleaseStore: skip("reports/reportReleaseStore.ts", "needs generated reports"),
-  ReportTemplateControlStore: skip("reports/reportTemplateControl.ts", "one settings object, set() only"),
   ReportTemplateStore: skip("reports/reportTemplateStore.ts", "needs a full template"),
   ReportVersionStore: skip("reports/reportVersionStore.ts", "needs generated reports"),
   ReportWorkflowStore: skip("reports/reportWorkflowStore.ts", "needs a report version"),
@@ -341,11 +372,8 @@ export const STORES: Readonly<Record<string, Entry>> = {
     "analysis/staticReportAttestationStore.ts",
     "needs a report fingerprint",
   ),
-  SynthMetaStore: skip("analysis/synthMeta.ts", "one record about the last run"),
   TaggerStore: skip("analysis/taggerStore.ts", "a YAML rule file"),
-  UpdateCheckStore: skip("analysis/updateCheckStore.ts", "no save(); covered by raceSweep"),
   VelociraptorClient: skip("integrations/velociraptor/velociraptorApi.ts", "an API client"),
-  WatsonHistoryStore: skip("analysis/ai/watson/historyStore.ts", "append-only transcript"),
   WatsonRosterUnreadable: skip("analysis/ai/watson/rosterRead.ts", "an error value, not a store"),
   WatsonMirrorStore: skip("integrations/telegram/watsonMirrorStore.ts", "needs a bound chat"),
 };

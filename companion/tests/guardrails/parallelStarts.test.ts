@@ -1,14 +1,42 @@
 // GUARDRAIL: a case move pressed twice at once happens once.
 //
-// Job starts are covered from the source by raceSweep.ts (unguarded-start, late-claim). Archive and
-// restore register no job, so they are driven here: every case route named archive or restore.
+// Job starts are covered from the source by raceSweep.ts (unguarded-start, late-claim). Here the
+// registry is held to what "exclusive" promises, for every kind the source registers that way, and
+// the case moves, which register no job, are pressed twice.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { JobManager, type RegisterInput } from "../../src/analysis/jobManager.js";
 import { timeBudget } from "../helpers/poll.js";
 import { startGuardServer, type GuardServer } from "./guardServer.js";
+import { exclusiveKinds } from "./raceSweep.js";
 import { caseRoutes } from "./routeInputHarness.js";
 
+const SRC = join(import.meta.dirname, "..", "..", "src");
+const KINDS = [
+  ...new Set(
+    readdirSync(SRC, { recursive: true, encoding: "utf8" })
+      .filter((path) => path.endsWith(".ts"))
+      .flatMap((path) => exclusiveKinds(path, readFileSync(join(SRC, path), "utf8"))),
+  ),
+].sort();
+
+describe("an exclusive job", () => {
+  it("is found in the source", () => {
+    expect(KINDS.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(KINDS)("of kind %s has one live run after two starts", async (kind) => {
+    const jobs = new JobManager();
+    const input = { caseId: "c1", kind, label: kind, cancellable: true, exclusive: true } as RegisterInput;
+    for (const job of [jobs.register(input), jobs.register(input)]) job.ready.catch(() => undefined);
+    const live = jobs.list("c1").filter((j) => j.status === "queued" || j.status === "running");
+    expect(live).toHaveLength(1);
+  });
+});
+
 const MOVES = caseRoutes()
-  .filter((r) => r.method === "post" && /^\/cases\/:id\/(archive|restore)$/.test(r.path))
+  .filter((r) => r.method === "post" && /^\/cases\/:id\/(archive|restore|delete)$/.test(r.path))
   .map((r) => r.path)
   .sort();
 
@@ -28,11 +56,11 @@ describe("two starts of one case move", () => {
   };
   const succeeded = (statuses: number[]): number => statuses.filter((s) => s < 300).length;
 
-  it("finds both moves", () => {
-    expect(MOVES).toEqual(["/cases/:id/archive", "/cases/:id/restore"]);
+  it("finds the moves", () => {
+    expect(MOVES).toEqual(["/cases/:id/archive", "/cases/:id/delete", "/cases/:id/restore"]);
   });
 
-  it("archive and restore each run once", { timeout: timeBudget(60_000) }, async () => {
+  it("archive, restore and delete each run once", { timeout: timeBudget(60_000) }, async () => {
     const closed = await fetch(`${server.base}/cases/${caseId}/status`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -43,5 +71,11 @@ describe("two starts of one case move", () => {
     expect(succeeded(archived), `archive answered ${archived.join(", ")}`).toBe(1);
     const restored = await twice("/cases/:id/restore", {});
     expect(succeeded(restored), `restore answered ${restored.join(", ")}`).toBe(1);
+    // Delete answers 200 either way; the body says whether this press deleted the case.
+    const url = `/cases/${caseId}/delete`;
+    const answers = await Promise.all([1, 2].map(() => server.post(url, { archiveFirst: "none" })));
+    const bodies = await Promise.all(answers.map((r) => r.text()));
+    const gone = bodies.filter((body) => /"deleted":true/.test(body));
+    expect(gone, `delete answered ${bodies.join(" | ")}`).toHaveLength(1);
   });
 });
