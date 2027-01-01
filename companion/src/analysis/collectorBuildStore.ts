@@ -107,8 +107,8 @@ export function isBuildActive(buildId: string): boolean {
 
 export const INTERRUPTED_ERROR = "Interrupted: the companion stopped while this collector was building";
 
-function settled(b: CollectorBuild): CollectorBuild {
-  return b.state === "building" && !activeBuilds.has(b.buildId)
+function settled(b: CollectorBuild, activeBefore?: ReadonlySet<string>): CollectorBuild {
+  return b.state === "building" && !activeBuilds.has(b.buildId) && !activeBefore?.has(b.buildId)
     ? { ...b, state: "failed", error: INTERRUPTED_ERROR }
     : b;
 }
@@ -142,7 +142,9 @@ export class CollectorBuildStore {
 
   /** The case's builds, newest first. A build orphaned by a restart reads as failed. */
   async list(caseId: string): Promise<CollectorBuild[]> {
-    return (await this.rawList(caseId)).map(settled);
+    // A build that ends during the read is not interrupted: the next read shows how it ended (#4443).
+    const activeBefore = new Set(activeBuilds);
+    return (await this.rawList(caseId)).map((b) => settled(b, activeBefore));
   }
 
   async get(caseId: string, buildId: string): Promise<CollectorBuild | null> {
@@ -194,7 +196,7 @@ export class CollectorBuildStore {
     const cur = { ...(await readJson<Record<string, string>>(this.secretsPath(caseId), {})), ...add };
     const live = new Set(
       builds
-        .map(settled)
+        .map((b) => settled(b))
         .filter((b) => b.state === "building" || b.state === "finalizing" || b.state === "ready")
         .map((b) => b.buildId),
     );

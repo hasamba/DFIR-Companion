@@ -47,6 +47,16 @@ async function fresh() {
 }
 
 describe("CollectorBuildStore", () => {
+  it("does not call a build interrupted when it ends while its record is read (#4443)", async () => {
+    const { builds } = await fresh();
+    markBuildActive("a");
+    await builds.create("c1", build("a"));
+    const reading = builds.list("c1");
+    markBuildInactive("a"); // it ended after the read began, before the record was judged
+    expect((await reading)[0]).toMatchObject({ buildId: "a", state: "building" });
+    expect((await builds.list("c1"))[0]).toMatchObject({ state: "failed", error: INTERRUPTED_ERROR });
+  });
+
   it("returns only READY builds to the import, the password only for auto builds", async () => {
     const { builds } = await fresh();
     markBuildActive("a");

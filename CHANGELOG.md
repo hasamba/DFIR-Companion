@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Collector build no longer shown as interrupted** — a build that ended at the moment the page asked for its state could be reported as "Interrupted: the companion stopped" (closes #4443)
+- **Reason for a refused upload always arrives** — on Windows the connection could close before the client read why a file up to 16 MB was refused (closes #4444)
 - **International phone numbers masked** — a `+` number written with spaces, dashes or dots went to the AI in clear when phone masking was on (closes #4435)
 - **Cisco ASA logs with a year** — `logging timestamp` and RFC 5424 lines are now stored with their own year, and lines that cannot be read are counted in the import note (closes #4433)
 - **Two machines never share a grouped row** — a Falco alert seen on two machines at once, or one flow denied by two Cisco ASA firewalls, showed only the first; the grouping step now keeps machines apart for every importer that uses it
