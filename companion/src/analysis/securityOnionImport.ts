@@ -404,7 +404,7 @@ function mapSecurityOnionRow(row: Row, sink: Map<string, SiemIoc>, debug?: Impor
     ),
     sources: ["Security Onion"],
     ...matched.process,
-    ...(host ? { asset: host, ...(hostKey ? {} : { sensorAsset: true }) } : {}),
+    ...(host ? { asset: host, ...(hostKey ? {} : { keyedWithoutAsset: true }) } : {}),
     ...(src ? { srcIp: src } : {}),
     ...(dst ? { dstIp: dst } : {}),
     ...(dp && Number.isFinite(Number(dp)) ? { port: Number(dp) } : {}),

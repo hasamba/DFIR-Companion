@@ -1,7 +1,7 @@
 // Two machines never share a grouped row, whatever key the importer built (the shared rule in
 // eventAggregate.ts). tests/guardrails/importLaws.test.ts asks the same of each import format.
 import { describe, expect, it } from "vitest";
-import { aggregateEvents, groupKeyOf } from "../../src/analysis/eventAggregate.js";
+import { aggregateEvents, createEventAggregator, groupKeyOf } from "../../src/analysis/eventAggregate.js";
 import type { MappedEvent } from "../../src/analysis/siemImport.js";
 
 const row = (over: Partial<MappedEvent>): MappedEvent => ({
@@ -35,7 +35,7 @@ describe("grouping keeps machines apart", () => {
     expect(groupKeyOf(row({ asset: "ACME-WS01", aggKey: "tool|acme-ws01|rule" }))).toBe(
       "tool|acme-ws01|rule",
     );
-    const seen = (asset: string) => row({ asset, sensorAsset: true });
+    const seen = (asset: string) => row({ asset, keyedWithoutAsset: true });
     expect(aggregateEvents([seen("sensor-a"), seen("sensor-b")]).events).toHaveLength(1);
   });
 
@@ -44,5 +44,11 @@ describe("grouping keeps machines apart", () => {
     expect(key("web")).not.toBe(key("www2"));
     expect(key("web")).toContain("web|falco");
     expect(groupKeyOf({ aggKey: "falco|web|rule", asset: "WEB" })).toBe("falco|web|rule");
+  });
+
+  it("uses a budget's own keys as they are, so its row limit holds", () => {
+    const agg = createEventAggregator({ finalKeys: true });
+    for (const asset of ["ACME-WS01", "ACME-WS02"]) agg.add(row({ asset, aggKey: "budget|Low|*" }));
+    expect(agg.finish().events).toHaveLength(1);
   });
 });

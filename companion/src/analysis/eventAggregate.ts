@@ -201,6 +201,8 @@ export interface AggregateProvenance {
 }
 
 export interface AggregateOptions {
+  /** The caller's keys are counted against a row budget and may fold machines on purpose: use them as they are. */
+  finalKeys?: boolean;
   aggregate?: boolean;
   minSeverity?: Severity;
   maxEvents?: number;
@@ -279,10 +281,10 @@ function namesWhole(key: string, name: string): boolean {
  * Importers build aggKey by hand and left the machine out, or cut it off with a length cap, one after
  * another; each time two machines became one row that named only the first. So the rule is kept here. A
  * key that already holds the name is returned as it is, which keeps the record groups stored in a case.
- * A row whose asset is only the sensor that watched says so (sensorAsset) and is left alone.
+ * A row whose asset is only a label on it (the sensor that watched a flow) says so with keyedWithoutAsset.
  */
-export function groupKeyOf(row: Pick<MappedEvent, "aggKey" | "asset" | "sensorAsset">): string {
-  if (row.sensorAsset) return row.aggKey;
+export function groupKeyOf(row: Pick<MappedEvent, "aggKey" | "asset" | "keyedWithoutAsset">): string {
+  if (row.keyedWithoutAsset) return row.aggKey;
   const machine = row.asset?.trim().toLowerCase();
   if (!machine || namesWhole(row.aggKey.toLowerCase(), machine)) return row.aggKey;
   return `${machine}|${row.aggKey}`;
@@ -326,7 +328,7 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
         below?.add(m); // below the severity floor
         return;
       }
-      const key = aggregate ? groupKeyOf(m) : `${order.length}`; // no-agg ⇒ unique key per row
+      const key = aggregate ? (opts.finalKeys ? m.aggKey : groupKeyOf(m)) : `${order.length}`; // no-agg ⇒ unique key per row
       const existing = byKey.get(key);
       if (existing) {
         existing.count = (existing.count ?? 1) + 1;
