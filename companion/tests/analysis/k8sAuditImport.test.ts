@@ -1,3 +1,4 @@
+import { collapseForPrompt } from "../../src/analysis/synthGroup.js";
 import { describe, it, expect } from "vitest";
 import { parseK8sAudit, parseK8sAuditGated } from "../../src/analysis/k8sAuditImport.js";
 import { canonicalConformanceIssues } from "../../src/analysis/canonicalEvent.js";
@@ -531,5 +532,42 @@ describe("parseK8sAudit — structured record (#4418)", () => {
       "record:1",
     ]);
     expect(located.sort()).toEqual(["record:0", "record:1"]);
+  });
+});
+
+// #4418: burst grouping reads a name's number as noise, so four accounts became one row naming one.
+describe("Kubernetes accounts that differ only by a number", () => {
+  const listing = (i: number, username: string, namespace: string) =>
+    JSON.stringify({
+      kind: "Event",
+      apiVersion: "audit.k8s.io/v1",
+      auditID: `demo-${i}`,
+      stage: "ResponseComplete",
+      verb: "list",
+      user: { username },
+      objectRef: { resource: "secrets", namespace },
+      responseStatus: { code: 200 },
+      requestReceivedTimestamp: `2026-03-08T10:00:0${i}.000000Z`,
+    });
+  const promptRows = (lines: string[]) =>
+    collapseForPrompt(
+      parseK8sAudit(lines.join("\n")).events.map((e, i) => ({
+        ...e,
+        id: `k${i}`,
+        relatedFindingIds: [],
+        sourceScreenshots: [],
+      })),
+    ).events;
+
+  it("each keep a row of their own", () => {
+    const rows = promptRows(
+      [1, 2, 3, 4].map((i) => listing(i, `system:serviceaccount:demo:alice-${i}`, "demo")),
+    );
+    expect(rows).toHaveLength(4);
+  });
+
+  it("while one account's repeats still share a row", () => {
+    const rows = promptRows([1, 2, 3, 4].map((i) => listing(i, "alice", `demo-${i}`)));
+    expect(rows).toHaveLength(1);
   });
 });

@@ -113,7 +113,9 @@ function groupPatternKey(e: ForensicEvent): string {
   if (hash) return `hash:${hash}`;
   const head = detectionRuleHead(e.description, e.canonical?.producer?.sigmaMatches);
   if (head) return `rule:${commandShape(head)}`;
-  return patternKey(e);
+  // patternKey reads `runner-1` and `runner-2` as one shape, and a group's suffix names no account (#4418).
+  const k8sAccount = e.canonical?.producer?.importer === "k8s-audit" ? e.canonical.actor?.name : undefined;
+  return k8sAccount ? `${patternKey(e)}|by:${k8sAccount.toLowerCase()}` : patternKey(e);
 }
 
 function eventMs(e: ForensicEvent): number {
