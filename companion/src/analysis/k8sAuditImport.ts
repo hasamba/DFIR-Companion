@@ -338,12 +338,11 @@ export async function parseK8sAuditGated(
   const identify = createProviderIdentifier("k8s-audit");
   const time = (rec: Row): string =>
     str(getCI(rec, "requestReceivedTimestamp")) || str(getCI(rec, "stageTimestamp"));
-  const indexOf = new Map(records.map((rec, i) => [rec, i]));
   const { rows, duplicates } = await gateMappedRecords(
     opts.recordLedger,
-    records,
-    (rec) => identify(rec, k8sRecordId(rec), time(rec)),
-    (rec) => mapOrSkip(rec, indexOf.get(rec)!, iocSink, refused, opts.debug),
+    records.keys(),
+    (i) => identify(records[i], k8sRecordId(records[i]), time(records[i])),
+    (i) => mapOrSkip(records[i], i, iocSink, refused, opts.debug),
   );
   return finishK8s(records.length, rows, iocSink, opts, duplicates, opts.recordLedger.provenance);
 }

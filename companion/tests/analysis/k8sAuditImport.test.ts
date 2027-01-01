@@ -4,6 +4,7 @@ import { parseK8sAudit, parseK8sAuditGated } from "../../src/analysis/k8sAuditIm
 import { canonicalConformanceIssues } from "../../src/analysis/canonicalEvent.js";
 import { stampLabelAddresses } from "../../src/analysis/labelAddressStamp.js";
 import { detectImportKind } from "../../src/analysis/importDetect.js";
+import { LINE_GATE_BATCH } from "../../src/analysis/lineRecordGate.js";
 
 // A minimal audit.k8s.io Event; `over` overrides the interesting fields per test.
 function event(over: object): object {
@@ -532,6 +533,27 @@ describe("parseK8sAudit — structured record (#4418)", () => {
       "record:1",
     ]);
     expect(located.sort()).toEqual(["record:0", "record:1"]);
+  });
+
+  // #4426: each locator is the record's own position, past a skipped record and a batch boundary.
+  it("numbers every record by its place in the file across a duplicate and a batch boundary", async () => {
+    const total = LINE_GATE_BATCH + 3;
+    const text = ndjson(...Array.from({ length: total }, (_, i) => listing("bob", { auditID: `demo-${i}` })));
+    const located: (string | undefined)[] = [];
+    let seen = 0;
+    const r = await parseK8sAuditGated(text, {
+      recordLedger: {
+        // Only the first record of the file is already held.
+        classify: async (identities) => identities.map(() => (seen++ === 0 ? "duplicate" : "new")),
+        provenance: {
+          groupOf: (key: string) => key,
+          onMember: (_group: string, _ref: unknown, locator?: string) => located.push(locator),
+        },
+      },
+    });
+    expect(seen).toBe(total);
+    expect(r.dropped).toBe(0);
+    expect(located).toEqual(Array.from({ length: total - 1 }, (_, i) => `record:${i + 1}`));
   });
 });
 
