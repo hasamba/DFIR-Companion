@@ -41,7 +41,7 @@ const HANDLES_IT = /\bthrow\b|log|warn|note|report|error\s*\(|Error\(|reject|fai
 
 // Tidying up, or asking whether something is there: a failure is an expected answer or changes nothing.
 const TIDY_OR_PROBE =
-  /^(rm|rmdir|unlink|rmSync|unlinkSync|close|closeSync|destroy|cancel|abort|kill|release|end|terminate|stat|lstat|statSync|lstatSync|access|accessSync|existsSync|realpath|realpathSync|URL|parse|decodeURIComponent|test|BigInt)$/;
+  /^(rm|rmdir|unlink|rmSync|unlinkSync|close|closeSync|destroy|cancel|abort|kill|release|end|terminate|stat|lstat|statSync|lstatSync|access|accessSync|existsSync|realpath|realpathSync|URL|parse|decodeURIComponent|test|BigInt|stripBom)$/;
 
 /** True when every call in the guarded code only tidies up or probes. */
 function onlyTidiesOrProbes(sourceCode, node) {

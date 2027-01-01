@@ -79,6 +79,7 @@ const CASES: Readonly<Record<string, { bad: readonly string[]; good: readonly st
       "store.save().catch((err) => keep(err))",
       "await rm(tmp).catch(() => {})",
       "try { await stat(path); } catch { return false; }",
+      "try { root = JSON.parse(stripBom(text).body); } catch { return null; }",
     ],
   },
   "no-case-path-join": { bad: ["join(root, caseId)"], good: ["store.caseDir(caseId)"] },

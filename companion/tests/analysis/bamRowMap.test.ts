@@ -78,10 +78,13 @@ describe("BAM grouping key", () => {
   it("keeps two programs apart whose long paths differ only at the end", () => {
     const folder = `\\Device\\HarddiskVolume3\\${"deep\\".repeat(90)}`;
     const key = (name: string) =>
-      bamFields({ SID: "S-1-5-21-1-2-3-1001", Binary: folder + name, Bam_time: "2026-05-14T12:05:00Z" }, {
-        artifact: "Windows.Forensics.Bam",
-        host: "ACME-DC01",
-      } as never)?.aggKey;
+      bamFields(
+        { SID: "S-1-5-21-1-2-3-1001", Binary: folder + name, Bam_time: "2026-05-14T12:05:00Z" },
+        {
+          artifact: "Windows.Forensics.Bam",
+          host: "ACME-DC01",
+        },
+      )?.aggKey;
     expect(key("a.exe")).toBeDefined();
     expect(key("a.exe")).not.toBe(key("b.exe"));
   });
