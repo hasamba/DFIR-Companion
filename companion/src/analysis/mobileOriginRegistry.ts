@@ -621,6 +621,15 @@ export function registryEntry(artifact: string): RegistryEntry | undefined {
   return REGISTRY.find((e) => e.name === norm(artifact));
 }
 
+/** The same characters an import's stored file name keeps (routes/import.ts). */
+const storedForm = (s: string) => s.replace(/[^\w.\-]+/g, "_");
+
+/** The registry's spelling of an artifact read from a stored file name, where "Installed Apps" is
+ * "Installed_Apps". Undefined when the registry does not know it. */
+export function registryNameOfStored(artifact: string): string | undefined {
+  return REGISTRY.find((e) => storedForm(e.name) === storedForm(artifact))?.name;
+}
+
 /** Whether a TSV's headers are the pinned tuple, in order, exactly. */
 export function headersMatch(entry: RegistryEntry, headers: readonly string[]): boolean {
   const have = headers.map(norm);
