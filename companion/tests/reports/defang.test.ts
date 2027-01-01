@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { timeBudget } from "../helpers/poll.js";
 import { defangIndicators } from "../../src/reports/defang.js";
 import { escapeHtmlMd } from "../../src/reports/mdInline.js";
 import { refangIocValue } from "../../src/analysis/iocValue.js";
@@ -135,7 +136,7 @@ describe("defangIndicators runs in linear time on adversarial text (#1907)", () 
   it.each(shapes)("%s: 200 KB finishes in well under a second", (_name, text) => {
     const t0 = performance.now();
     defangIndicators(text, ["evil.example"]);
-    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(performance.now() - t0).toBeLessThan(timeBudget(1000));
   });
 
   it("still defangs an indicator that follows a long run", () => {
@@ -193,7 +194,7 @@ describe("defangIndicators defangs known domains with underscores or wrapper cha
   it("strips a long run of wrapper characters from a known value in linear time", () => {
     const t0 = performance.now();
     defangIndicators("evil.example", ["a" + "%".repeat(200_000) + "a"]);
-    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(performance.now() - t0).toBeLessThan(timeBudget(1000));
   });
 
   it("still leaves underscore filenames the case never called domains alone", () => {
