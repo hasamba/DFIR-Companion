@@ -42,6 +42,7 @@ const ADDED_LATER = [
   "/data-leaving",
   "/indicator-check", // #4385
   "/indicator-check/rows",
+  "/login-graph/edge-events", // found by routeContractReads
 ];
 const GATED_READS = [...LISTED_IN_ISSUE, ...ADDED_LATER];
 
