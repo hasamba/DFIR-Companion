@@ -80,6 +80,28 @@ function stripRepeatedImage(cmd: string, e: ForensicEvent): string {
   return cmd;
 }
 
+// A synthesis renders this tag for every row, twice, and one agent or script starts the same command
+// thousands of times. Masking is pure, so a text already masked is not read again. Emptied when full.
+const MASKED_MAX_TOTAL_CHARS = 8_000_000;
+const MASKED_MAX_CHARS = 4_000;
+const maskedTexts = new Map<string, string>();
+let maskedChars = 0;
+
+function maskOnce(text: string): string {
+  const known = maskedTexts.get(text);
+  if (known !== undefined) return known;
+  const masked = maskForCut(text);
+  if (text.length > MASKED_MAX_CHARS) return masked;
+  const size = text.length + masked.length;
+  if (maskedChars + size > MASKED_MAX_TOTAL_CHARS) {
+    maskedTexts.clear();
+    maskedChars = 0;
+  }
+  maskedTexts.set(text, masked);
+  maskedChars += size;
+  return masked;
+}
+
 /** The arguments as the tag prints them: one line, without the image the row already names. */
 const tagArgs = (cmd: string, e: ForensicEvent): string =>
   cleanTagText(stripRepeatedImage(cleanTagText(cmd), e));
@@ -92,11 +114,11 @@ const tagArgs = (cmd: string, e: ForensicEvent): string =>
 function argsKeepingMasks(cmd: string, args: string, e: ForensicEvent): string {
   const oneLine = cleanTagText(cmd);
   // Read as stored and as one line: a bracket or a line break can hide a program name in either form.
-  const stored = cleanTagText(maskForCut(cmd));
-  const masked = oneLine === cmd ? stored : maskForCut(stored);
+  const stored = cleanTagText(maskOnce(cmd));
+  const masked = oneLine === cmd ? stored : maskOnce(stored);
   if (masked === oneLine) return args;
   const maskedArgs = tagArgs(masked, e);
-  return maskForCut(args) === maskedArgs ? args : maskedArgs;
+  return maskOnce(args) === maskedArgs ? args : maskedArgs;
 }
 
 /**
