@@ -206,12 +206,41 @@ function personSignInCount(dbPath) {
   }
 }
 
+// Moves with every change to what the three reads above can return (#4427): rows and holds are only
+// added or deleted (a differing copy is a new hold), each attempt has its own batch, and a batch is
+// switched by its inactive flag, which can go back (Redo), so the switches are counted too
+// (caseSqliteSchema.ts). Settling a batch moves nothing. A read runs in one transaction.
+function personSignInStamp(dbPath) {
+  if (!existsSync(dbPath)) return "";
+  const db = openDatabase(dbPath);
+  try {
+    const rows = db.prepare(
+      "SELECT kind, count(*) AS n, max(row_id) AS top FROM entities " +
+      "WHERE kind IN ('personSignIn', 'personSignInHold') GROUP BY kind ORDER BY kind"
+    ).all();
+    const batches = db.prepare(
+      "SELECT entity_id, json_extract(payload, '$.inactive')=1 AS off FROM entities INDEXED BY entities_id_idx " +
+      "WHERE kind='cloudRecordBatch' AND entity_id >= 'signin:person:' AND entity_id < 'signin:person;' " +
+      "ORDER BY entity_id"
+    ).all();
+    const switches = db.prepare("SELECT value FROM storage_meta WHERE key='person_batch_switches'").get();
+    return JSON.stringify([
+      rows.map((r) => [r.kind, Number(r.n), Number(r.top)]),
+      batches.map((b) => [b.entity_id, Number(b.off)]),
+      switches ? String(switches.value) : "0",
+    ]);
+  } finally {
+    db.close();
+  }
+}
+
 function dispatchPersonSignIns(message) {
   switch (message.op) {
     case "personSignInsAppend": return personSignInsAppend(message.dbPath, message.entities, message.batch, message.label, message.pending);
     case "personSignInsForget": return personSignInsForget(message.dbPath, message.batch);
     case "personSignInPage": return personSignInPage(message.dbPath, message.after, message.limit);
     case "personSignInMarks": return personSignInMarks(message.dbPath);
+    case "personSignInStamp": return personSignInStamp(message.dbPath);
     case "personSignInCount": return personSignInCount(message.dbPath);
     default: throw new Error("unknown SQLite worker operation: " + message.op);
   }
