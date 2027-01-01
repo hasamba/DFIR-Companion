@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Push and replay say when they finish** — both now send the "Import finished" notification, as an upload does
 - **Pushed, tool-run and dropped imports can be replayed** — each is now listed under Analysis runs
 - **Replay can be undone** — a replayed import now gets an Undo step and its own import card
 - **Replayed LEAPP import no longer doubles its rows** — a replay names the artifact as the first import did

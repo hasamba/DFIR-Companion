@@ -15,7 +15,8 @@ export function trackRouteImport(
 /**
  * A dashboard run of a local tool (#3036): one message per run, sent at most once. The counts are the
  * settled diff's; a run whose import returned none says they are not available, never zero. The drop
- * sweep runs the same tool path and reports its files itself, so only the routes call this.
+ * sweep runs the same tool path and reports its files itself, so only the routes call this. A push
+ * and a failed replay report through it too.
  */
 export function trackToolRun(
   ctx: Pick<RouteContext, "dispatchNotify" | "serverLogger">,

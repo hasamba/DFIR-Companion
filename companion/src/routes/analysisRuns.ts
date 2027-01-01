@@ -18,6 +18,7 @@ import { runAndApplyTagger, type TaggerScope } from "../analysis/taggerRun.js";
 import { defaultReportTemplate } from "../reports/reportTemplate.js";
 import { markFailedSynthesisOutOfDate } from "./analystGate.js";
 import type { RouteContext } from "./context.js";
+import { trackToolRun } from "./importNotify.js";
 import { recordReplayedImport } from "./importReplayRecords.js";
 import { loadPreGradeRules, withPinnedPreGrade } from "../analysis/importPreGrade.js";
 import { activeRulesHash, importReceiptOfCase } from "./importRunRecorder.js";
@@ -485,6 +486,7 @@ export function registerAnalysisRunRoutes(app: Express, ctx: RouteContext): void
       const status = await executeReplay(ctx, run, debug);
       return res.status(status === "accepted" ? 202 : 200).json({ accepted: true, parentRunId: run.id });
     } catch (err) {
+      if (run.kind === "import") trackToolRun(ctx, run.caseId, `replay of run ${run.sequence}`).failed(err);
       ctx.recordImportFailure(run.caseId, "replay", `replay-${run.id}`, err, debug); // the [import] FAILED line (#1438)
       return res.status(500).json({ error: (err as Error).message });
     }

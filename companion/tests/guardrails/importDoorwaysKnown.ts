@@ -11,10 +11,6 @@ export interface Known {
 
 const known = (why: string, expect: Known["expect"]): Known => ({ why, expect });
 const sha = (f: Fixture): string => createHash("sha256").update(f.text).digest("hex");
-const NO_MESSAGE = known(
-  "DEFECT, open: no `import finished` message reaches the notification channels",
-  () => [],
-);
 const NO_SUPER_ONLY_META = known(
   "DEFECT, open for super-timeline rows only: no import-meta. A file with no record writes none by " +
     "design (importIngestSettle.ts)",
@@ -96,7 +92,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
   push: {
     importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
-    notified: NO_MESSAGE,
     undo: NO_UNDO,
   },
   toolRun: {
@@ -153,6 +148,9 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
   },
   replay: {
+    notified: known("by design, as above: no new super-timeline row", (u) =>
+      u.notified.map((m) => m.replace(/Super-timeline: \+\d+ rows?/, "Super-timeline: +0 rows")),
+    ),
     importMeta: known("by design: Undo leaves the super-timeline rows, so a replay adds none to it", (u) => {
       const [kind, added, , iocs] = u.importMeta as [string, number, number, number];
       return [kind, added, 0, iocs];
@@ -162,6 +160,5 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     received: known("by design: a replay re-reads stored evidence", () => 0),
     custody: known("by design: a replay re-reads stored evidence", () => []),
     jobs: known("by design: a replay is not an import job", () => []),
-    notified: NO_MESSAGE,
   },
 };

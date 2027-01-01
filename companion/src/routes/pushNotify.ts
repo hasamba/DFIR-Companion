@@ -11,6 +11,7 @@ import { requestAuthentication } from "../auth/types.js";
 import { createImportDebugRecorder } from "../analysis/importDebug.js";
 import { emitImportDebug, logSiemFallback } from "./importDebugEmit.js";
 import { siemFallbackWarning } from "./importNotes.js";
+import { trackToolRun } from "./importNotify.js";
 import { pushImportJobHook } from "./pushImportJob.js";
 import { sendPipelineError } from "./presidioApproval.js";
 
@@ -124,20 +125,26 @@ export function registerPushNotifyRoutes(app: Express, ctx: RouteContext): void 
       jobHook,
       undefined,
       "push",
-    ).catch((err) => {
-      ctx.recordImportFailure(caseId, kind, filename, err, debug);
-      if (!acknowledged) {
-        const status = (err as { httpStatus?: number }).httpStatus;
-        if (status === 409 || status === 423)
-          return res.status(status).json({ error: (err as Error).message });
-        return sendPipelineError(res, err);
-      }
-      options.onAiStatus?.(caseId, {
-        status: "error",
-        at: new Date().toISOString(),
-        detail: `push import failed: ${(err as Error).message}`,
+    )
+      .then((r) => {
+        // The "import finished" message (#2978); none when AI is off and nothing was analyzed.
+        if (r.analyzed) trackToolRun(ctx, caseId, r.storedName).finished(r.counts);
+      })
+      .catch((err) => {
+        ctx.recordImportFailure(caseId, kind, filename, err, debug);
+        if (!acknowledged) {
+          const status = (err as { httpStatus?: number }).httpStatus;
+          if (status === 409 || status === 423)
+            return res.status(status).json({ error: (err as Error).message });
+          return sendPipelineError(res, err);
+        }
+        trackToolRun(ctx, caseId, filename).failed(err);
+        options.onAiStatus?.(caseId, {
+          status: "error",
+          at: new Date().toISOString(),
+          detail: `push import failed: ${(err as Error).message}`,
+        });
       });
-    });
   });
 
   // Per-case push token management (#84). GET returns the case token's EXISTENCE (never the secret —

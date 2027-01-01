@@ -1,4 +1,5 @@
 import type { ImportDebugRecorder } from "../analysis/importDebug.js";
+import { countsFromSettled, notifyImport } from "../analysis/importNotification.js";
 import { aiExtractionFromDebug, cutAtLimitFromDebug } from "../analysis/importMeta.js";
 import type { ImportBaseline } from "../analysis/importBaseline.js";
 import type { RouteContext } from "./context.js";
@@ -33,6 +34,8 @@ export async function recordReplayedImport(
     iocs: iDiff.added.length,
     cutAtLimit,
   });
+  const counts = { ...countsFromSettled(settled), ...(cutAtLimit ? { cutAtLimit } : {}) };
+  notifyImport(ctx.dispatchNotify, { caseId, source: storedName, ok: true, counts });
   try {
     if (options.importMetaStore) {
       await options.importMetaStore.record(caseId, {
