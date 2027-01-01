@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Replay can be undone** — a replayed import now gets an Undo step and its own import card
+- **Replayed LEAPP import no longer doubles its rows** — a replay names the artifact as the first import did
 - **Activity log for every import** — a push, tool run, Watson paste or replay now leaves the same import entry the Import button leaves
 - **Internal names are not looked up outside** — enrichment no longer sends the case's own machine and domain names to external services; the row says so
 - **DeHashed and ServiceNow errors without the key** — error text from the service can no longer show the API key or sign-in

@@ -161,25 +161,15 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
   },
   replay: {
+    importMeta: known("by design: Undo leaves the super-timeline rows, so a replay adds none to it", (u) => {
+      const [kind, added, , iocs] = u.importMeta as [string, number, number, number];
+      return [kind, added, 0, iocs];
+    }),
     indexed: known("by design: a replay stores no new evidence", () => []),
     guessWarning: NO_GUESS,
     received: known("by design: a replay re-reads stored evidence", () => 0),
     custody: known("by design: a replay re-reads stored evidence", () => []),
     jobs: known("by design: a replay is not an import job", () => []),
     notified: NO_MESSAGE,
-    // Where the first import had nothing to undo, its own record stays.
-    importMeta: known("DEFECT, open: after a replay the case says nothing about what it added", (u) =>
-      u.undo ? null : u.importMeta,
-    ),
-    super: known(
-      "DEFECT, open: a replayed LEAPP import names its artifact after the replay, so every row comes twice",
-      (u, f, got) => {
-        const renamed = got.super.filter((row) => row.includes("LEAPP replay-"));
-        const both = u.super.every((row) => got.super.includes(row));
-        const doubled = got.super.length === 2 * u.super.length && renamed.length === u.super.length;
-        return f.name === "superonly" && both && doubled ? got.super : u.super;
-      },
-    ),
-    undo: known("DEFECT, open: a replay adds rows to the case and pushes no Undo step", () => 0),
   },
 };

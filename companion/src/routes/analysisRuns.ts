@@ -4,7 +4,7 @@ import { resyncAttackerRows } from "./attackerRows.js";
 import type { Express, Request, Response } from "express";
 import { constants } from "node:buffer";
 import { readFile, stat } from "node:fs/promises";
-import { resolve, sep } from "node:path";
+import { resolve, sep, basename } from "node:path";
 import { compareAnalysisRuns } from "../analysis/analysisRunCompare.js";
 import { hashManifestValue } from "../analysis/analysisRunHash.js";
 import { checkReplayAvailability, type ReplayEnvironment } from "../analysis/analysisRunReplay.js";
@@ -18,8 +18,7 @@ import { runAndApplyTagger, type TaggerScope } from "../analysis/taggerRun.js";
 import { defaultReportTemplate } from "../reports/reportTemplate.js";
 import { markFailedSynthesisOutOfDate } from "./analystGate.js";
 import type { RouteContext } from "./context.js";
-import { logImportCounts } from "./importActivity.js";
-import { cutAtLimitFromDebug } from "../analysis/importMeta.js";
+import { recordReplayedImport } from "./importReplayRecords.js";
 import { loadPreGradeRules, withPinnedPreGrade } from "../analysis/importPreGrade.js";
 import { activeRulesHash, importReceiptOfCase } from "./importRunRecorder.js";
 import { beginImportSection, type ImportSection } from "./importSection.js";
@@ -222,7 +221,9 @@ async function replayImportSection(
   }
   const text = await readFile(path, "utf8");
   const startedAt = new Date().toISOString();
-  const label = `replay-${run.id}`;
+  // The stored file's own name, as the first import had it: an importer that names its artifact after
+  // the label (LEAPP) would otherwise bring every row in a second time under another name.
+  const label = basename(path);
   // The kind is the recorded run's, so nothing was sniffed (#1736).
   debug?.detected(kind, { confident: true, decision: "replay" });
   await withPinnedPreGrade(preGrade, () =>
@@ -237,10 +238,14 @@ async function replayImportSection(
   // replay, after its rows are graded so the next demote cannot move them untagged (#2891).
   const target = { caseId: run.caseId, storedNames: [label], tag: "replay" };
   const settled = await settleImportOrRecoverThenThrow(settleDeps, target, baseline, label);
-  logImportCounts(ctx.options, run.caseId, `${kind} (${label})`, {
-    events: settled.timelineDiff.added.length,
-    iocs: settled.iocsDiff.added.length,
-    cutAtLimit: cutAtLimitFromDebug(debug),
+  await recordReplayedImport(ctx, {
+    caseId: run.caseId,
+    kind,
+    storedName: label,
+    linesIn: text.split(/\r?\n/).length,
+    baseline,
+    settled,
+    debug,
   });
   // #1887: the same changed-only receipt a live import records (routes/importRunRecorder.ts).
   const receipt = await importReceiptOfCase(ctx, stateStore, run.caseId, baseline);
