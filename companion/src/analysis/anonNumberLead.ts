@@ -19,7 +19,7 @@ export type NumberReaders = Readonly<{ CARD: boolean; PHONE: boolean }>;
 
 const NO_NAMES: ReadonlySet<string> = new Set();
 const MARK = ""; // stands in for a number a pass reads, one per character
-const REACH = 24; // the longest grouped card or phone shape is under 24 characters
+const REACH = 32; // the longest grouped card or phone shape is under 32 characters
 const MORE = 40; // how far a window grows to reach the edge of a word
 const WORD = /\w/;
 const BEFORE = /[\d) \t/-]/; // what stands before a group inside a card or phone number

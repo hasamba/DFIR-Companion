@@ -203,6 +203,7 @@
     "anonAtScan.ts": "analysis/privacy",
     "anonGluedKnown.ts": "analysis/privacy",
     "anonPhonePass.ts": "analysis/privacy",
+    "anonPhoneShape.ts": "analysis/privacy",
     "anonKnownFqdn.ts": "analysis/privacy",
     "anonKnownValues.ts": "analysis/privacy",
     "anonCustomSpans.ts": "analysis/privacy",
