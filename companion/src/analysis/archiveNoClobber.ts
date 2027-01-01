@@ -8,9 +8,10 @@
 // fsynced so the new name survives a power loss or OS crash too. A sync that fails fails the write —
 // the published name is removed and the caller keeps the case.
 import { constants } from "node:fs";
-import { copyFile, link, open, unlink } from "node:fs/promises";
+import { copyFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { linkIfFree, syncDir, syncPath, writeSynced } from "../storage/publishNewFile.js";
 
 /** Give up after this many taken names rather than loop forever on a broken folder. */
 export const MAX_ARCHIVE_COPY_NUMBER = 1000;
@@ -36,48 +37,12 @@ function errCode(err: unknown): string | undefined {
   return (err as NodeJS.ErrnoException | undefined)?.code;
 }
 
-// A folder fsync some platforms refuse: Windows cannot open a directory for writing (EPERM/EISDIR)
-// and some filesystems reject fsync on one (EINVAL, ENOTSUP). There the folder sync is best effort —
-// the file itself is already synced, and nothing more can be done from Node. Any other error fails.
-const NO_DIR_FSYNC_CODES = new Set(["EPERM", "EISDIR", "EINVAL", "ENOTSUP", "EOPNOTSUPP"]);
-
-async function syncPath(path: string, flags: string): Promise<void> {
-  const fh = await open(path, flags);
-  try {
-    await fh.sync();
-  } finally {
-    await fh.close();
-  }
-}
-
-async function syncDir(dir: string): Promise<void> {
-  try {
-    await syncPath(dir, "r");
-  } catch (err) {
-    if (!NO_DIR_FSYNC_CODES.has(errCode(err) ?? "")) throw err;
-  }
-}
-
-// Write `data` to a new file at `tmp` and fsync it, so the bytes are on disk before any name for
-// them is published.
-async function writeSynced(tmp: string, data: Buffer): Promise<void> {
-  const fh = await open(tmp, "wx");
-  try {
-    await fh.writeFile(data);
-    await fh.sync();
-  } finally {
-    await fh.close();
-  }
-}
-
 // Publish `tmp` at `target` only if nothing is there. True when published, false when taken.
 // A hard link shares the already-synced bytes; a copy is new data and is synced itself.
 async function publishIfFree(tmp: string, target: string): Promise<boolean> {
   try {
-    await link(tmp, target);
-    return true;
+    return await linkIfFree(tmp, target);
   } catch (err) {
-    if (errCode(err) === "EEXIST") return false;
     if (!NO_HARDLINK_CODES.has(errCode(err) ?? "")) throw err;
   }
   try {
