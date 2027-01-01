@@ -12,6 +12,8 @@ import { SIEM_FALLBACK_WARNING } from "../../src/routes/importNotes.js";
 import { pollBudget, pollFor } from "../helpers/poll.js";
 import { startGuardServer, type GuardServer } from "./guardServer.js";
 import { sayings, type Event } from "./snapshot.js";
+import { readImportRows, withRecordedRows } from "../../src/storage/importRowsLog.js";
+import type { ImportMetadata } from "../../src/types.js";
 
 export interface Fixture {
   name: string;
@@ -41,7 +43,7 @@ export interface Seen {
   /** "Conclusions out of date": the cases run with AI off, so an import must leave this mark. */
   stale: boolean;
   guessWarning: boolean;
-  /** The row count of each entry in the case's import index. */
+  /** The row count Case Statistics reads for each entry of the case's import index. */
   indexed: number[];
   /** The hosts the case ranks. */
   hosts: string[];
@@ -138,6 +140,14 @@ async function startStub(): Promise<{ server: Server; origin: string; prompts: s
   await once(server, "listening");
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return { server, origin, prompts, hooks };
+}
+
+async function readAuditLines<T>(path: string): Promise<T[]> {
+  const text = await readFile(path, "utf8").catch(() => "");
+  return text
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as T);
 }
 
 export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
@@ -321,15 +331,16 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
     const ai = await get<Record<string, unknown>>(`/cases/${caseId}/ai-state`);
     const jobs = await jobsOf(caseId);
     const told = [said.body, JSON.stringify(meta), JSON.stringify(log), JSON.stringify(jobs)];
-    const index = await readFile(join(server.casesRoot, caseId, "metadata", "imports.jsonl"), "utf8").catch(
-      () => "",
+    const metadata = join(server.casesRoot, caseId, "metadata");
+    const index = await readAuditLines<ImportMetadata>(join(metadata, "imports.jsonl"));
+    // As Case Statistics reads it: a count recorded after the audit line is laid over its `rows: 0`.
+    const counted = await readImportRows(
+      { metadataDir: () => metadata, withCaseWrite: (_p, fn) => fn() },
+      caseId,
     );
     const ranked = await get<{ ranks: Record<string, unknown>[] }>(`/cases/${caseId}/host-ranking`);
     return {
-      indexed: index
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => (JSON.parse(line) as { rows: number }).rows),
+      indexed: withRecordedRows(index, counted).map((entry) => entry.rows),
       hosts: ranked.ranks.map((r) => String(r.host ?? r.asset ?? r.name)).sort(),
       notices: [meta.cutAtLimit ?? null, meta.truncation ?? null, meta.superTimelineEvicted ?? null],
       refused: said.status >= 400,

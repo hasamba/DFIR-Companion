@@ -72,10 +72,8 @@ const FAILED_MESSAGE = known(
 
 export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>>> = {
   dedicated: {
-    indexed: known(
-      "DEFECT, open: the import index shows a row count here and 0 for the same file elsewhere",
-      (u, f, got) =>
-        f.name === "norows" ? [] : got.indexed.length === 1 && got.indexed[0] > 0 ? got.indexed : u.indexed,
+    indexed: known("as above: a refused file leaves no index entry", (u, f) =>
+      f.name === "norows" ? [] : u.indexed,
     ),
     guessWarning: known("by design: the analyst named the format, so nothing was guessed", () => false),
     refused: emptyRefused((u) => u.refused, true),
@@ -115,6 +113,10 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     undo: NO_UNDO,
   },
   toolRun: {
+    indexed: known(
+      "by design: a tool's output is detected from the output, so this file is not read",
+      (u, f) => (f.name === "superonly" ? [0] : u.indexed),
+    ),
     importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
     activity: NO_ACTIVITY,
@@ -123,9 +125,10 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     jobs: NO_JOB,
   },
   toolUpload: {
-    indexed: known("by design: the preserved original has its own index entry", (u) =>
-      u.refused ? [0] : [0, 0],
-    ),
+    indexed: known("by design: the preserved original has its own index entry", (u, f) => {
+      if (u.refused) return [0];
+      return [0, ...(f.name === "superonly" ? [0] : u.indexed)];
+    }),
     importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
     activity: NO_ACTIVITY,
@@ -138,9 +141,9 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
   },
   paste: {
-    indexed: known("as above: a paste indexes the rows it read", (u, f, got) => {
+    indexed: known("DEFECT, open: a paste indexes the rows it offers, not the rows it read", (u, f, got) => {
       if (f.name === "unrecognised") return [0];
-      return got.indexed.length === 1 && got.indexed[0] > 0 ? got.indexed : u.indexed;
+      return f.name === "graded" ? got.indexed : u.indexed;
     }),
     guessWarning: NO_GUESS,
     received: NO_RECEIPT,

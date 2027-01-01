@@ -134,9 +134,6 @@ function plaso(): [string, string] {
 }
 
 const EXTRA_RUN = "the streamed reader records a `deterministic` run of its own (bulkImportSink.ts)";
-const NO_INDEX_ROWS =
-  "DEFECT, open: read by path the import index shows 0 rows; the format route, reading the whole text, " +
-  "shows the count";
 
 const UNCOUNTED =
   "DEFECT, open: rows the streamed reader writes straight to the super-timeline are not counted, so the " +
@@ -152,7 +149,11 @@ DIFFERS[`velociraptor, at ${CAP_BYTES} bytes`] = {
   ...DIFFERS[`velociraptor, at ${CAP_BYTES} bytes`],
   runs: EXTRA_RUN,
 };
-DIFFERS["plaso, dedicated route"] = { indexed: NO_INDEX_ROWS };
+for (const pair of ["graph, gzip", `graph, at ${CLOUD_STREAM_MIN_BYTES} bytes`])
+  DIFFERS[pair] = {
+    ...DIFFERS[pair],
+    indexed: "DEFECT, open: the streamed Graph reader records no row count",
+  };
 DIFFERS["azurestoragelog, gzip"] = { ...DIFFERS["azurestoragelog, gzip"], runs: EXTRA_RUN };
 
 /** The stored bytes differ by design (gzip, white space), so their hash is not compared. */
