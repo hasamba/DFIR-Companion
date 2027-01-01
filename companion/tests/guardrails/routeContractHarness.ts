@@ -19,11 +19,13 @@ const SRC = join(import.meta.dirname, "..", "..", "src");
 /** Every route of the recorded table, which routeInventory.test.ts keeps equal to the live router. */
 export function allRoutes(): Route[] {
   const { stack } = JSON.parse(readFileSync(INVENTORY, "utf8")) as { stack: string[] };
-  return stack.flatMap((entry) => {
+  const routes = stack.flatMap((entry) => {
     const [, method, paths] = /^ROUTE ([A-Z]+) (.+)$/.exec(entry) ?? [];
     if (!method || method === "_ALL" || method === "HEAD") return [];
     return paths.split(",").map((path) => ({ method, path, key: `${method} ${path}` }));
   });
+  // A guard mounted on a list of paths is a line of its own; each route is walked once.
+  return [...new Map(routes.map((r) => [r.key, r])).values()];
 }
 export const isCaseRoute = (r: Route): boolean => r.path.startsWith("/cases/:id");
 export const isRead = (r: Route): boolean => r.method === "GET";

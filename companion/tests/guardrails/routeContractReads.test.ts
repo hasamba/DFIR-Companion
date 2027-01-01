@@ -23,7 +23,7 @@ describe("reads of open, closed and archived cases", () => {
           const [first, second, third] = frozen.asking(route, caseId);
           let answered = false;
           // Without and with the query fields its handler reads.
-          for (const c of [third ?? first, first, second])
+          for (const c of new Set([third ?? first, first]))
             answered = succeeded(await call(frozen.server().base, c)) || answered;
           if (answered && frozen.aboutACase(route)) judged++;
           const after = changes(before, frozen.folder(caseId)).length

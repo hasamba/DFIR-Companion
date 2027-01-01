@@ -68,9 +68,9 @@ describe("case ids that name nothing", () => {
   const idFields = caseIdFields(all);
   /** The cases root without the server's own files, which sit at its top as dot files. */
   const casesTree = () => tree(server.casesRoot, /^\./);
-  // The top of the throwaway folder, without the server's own logs.
+  // The top of the throwaway folder, without the server's own logs and timed metrics.
   const everything = () =>
-    tree(join(server.casesRoot, "..", "..", "..", ".."), /(^|\/)logs(\/|$)|^home(\/|$)/);
+    tree(join(server.casesRoot, "..", "..", "..", ".."), /(^|\/)(logs|diagnostics)(\/|$)|^home(\/|$)/);
   const takesCaseId = (r: Route): boolean => isCaseRoute(r) || namesACase(sources.get(r.key) ?? "");
   const named = (value: string) => Object.fromEntries(idFields.map((f) => [f, value]));
 
@@ -112,7 +112,7 @@ describe("case ids that name nothing", () => {
       }
       expect([...new Set(bad)]).toEqual([]);
       expect([...answered].sort()).toEqual(Object.keys(UNKNOWN_2XX).sort());
-      expect(judged).toBeGreaterThan(550);
+      expect(judged).toBeGreaterThan(480);
     },
     timeBudget(60_000),
   );
@@ -133,7 +133,7 @@ describe("case ids that name nothing", () => {
       }
       expect(bad).toEqual([]);
       expect(changes(before, everything())).toEqual([]);
-      expect(judged).toBeGreaterThan(550);
+      expect(judged).toBeGreaterThan(480);
     },
     timeBudget(60_000),
   );

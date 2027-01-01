@@ -146,8 +146,16 @@ export function candidates(
 ): Record<string, unknown>[] {
   const own = bodyFrom(fieldsOf(sources.get(route.key) ?? ""), ids);
   const hint = HINTS[route.key]?.(ids);
-  const list = [...(hint ? [hint] : []), own, {}, bodyFrom(all, ids)];
-  return list.map((b) => ({ ...b, ...extra }));
+  // Every import route takes a file's text and name; the text is read elsewhere than the handler.
+  const file = { text: plausible("text", ids), filename: "alpha.csv" };
+  // assetHost is refused by all but two import routes, and would hide the rest of the body.
+  const rest = bodyFrom(
+    all.filter((f) => f !== "assetHost"),
+    ids,
+  );
+  const list = [...(hint ? [hint] : []), own, {}, file, rest];
+  // A route that reads no field has the same body several times over; send it once.
+  return [...new Map(list.map((b) => ({ ...b, ...extra })).map((b) => [JSON.stringify(b), b])).values()];
 }
 
 const when = { from: "2026-05-14T11:00:00.000Z", to: WHEN };
