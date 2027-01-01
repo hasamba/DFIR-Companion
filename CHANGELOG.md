@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Disk-image acquisition times** — times written as `Mon Jan 12 10:00:00 2026` are read, and a log with no time is no longer given the import time
 - **Result files with a byte-order mark** — capa, FLOSS, olevba and MobSF results saved with one are imported instead of refused
 - **THOR findings from two machines** — the same finding on two hosts stays two rows
 - **Amcache file replaced at the same path** — both hashes are kept instead of one row
