@@ -1,6 +1,6 @@
 // #4433: an ASA line whose header states a year, names no host, or uses another documented time form.
 import { describe, expect, it } from "vitest";
-import { mapCiscoAsaLine, parseCiscoAsaLog } from "../../src/analysis/ciscoAsaImport.js";
+import { looksLikeCiscoAsa, mapCiscoAsaLine, parseCiscoAsaLog } from "../../src/analysis/ciscoAsaImport.js";
 import { detectImportKind } from "../../src/analysis/importDetect.js";
 
 const TAIL =
@@ -100,6 +100,13 @@ describe("Cisco ASA header forms (#4433)", () => {
       ["2026", false],
       ["2030", true],
     ]);
+  });
+
+  it("detects a file with mostly EMBLEM lines as ASA, and one with only them as before", () => {
+    const emblem = "<166>:May 14 12:05:00 UTC: %ASA-session-6-302013: Built outbound TCP connection 1";
+    const mixed = [emblem, emblem, line("May 14 2026 12:05:00 fw01 : ")].join("\n");
+    expect(detectImportKind("asa.log", mixed)).toBe("asa");
+    expect(looksLikeCiscoAsa([emblem, emblem].join("\n"))).toBe(false);
   });
 
   it("counts the lines it cannot read, and not the NAT lines it drops on purpose", () => {

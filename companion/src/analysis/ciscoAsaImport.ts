@@ -64,6 +64,7 @@ export const CISCO_ASA_SOURCE = "Cisco ASA";
 // practice (a raw `logging host` export may omit the `<PRI>` framing), but the "%ASA-#-######:"
 // tag is unique enough on its own to anchor the line.
 const ASA_LINE = /%ASA-\d-\d{6}:/;
+
 // EMBLEM puts the facility in the tag. Not read; counted as unread in a file that is detected.
 const ASA_EMBLEM_LINE = /%ASA-[a-z][\w-]*-\d-\d{6}:/;
 
@@ -76,8 +77,11 @@ export function looksLikeCiscoAsa(text: string): boolean {
     .filter(Boolean)
     .slice(0, 50);
   if (!lines.length) return false;
+  // At least one readable tag. EMBLEM lines count toward the share: a file of mostly those would
+  // otherwise go to another detector, which reads its lines as something else (#4433).
   const hits = lines.filter((l) => ASA_LINE.test(l)).length;
-  return hits >= 1 && hits >= lines.length * 0.5;
+  const emblem = lines.filter((l) => ASA_EMBLEM_LINE.test(l)).length;
+  return hits >= 1 && hits + emblem >= lines.length * 0.5;
 }
 
 // The header (read by readAsaHeader), then the ASA tag and message body.
