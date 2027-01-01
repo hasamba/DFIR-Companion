@@ -8,12 +8,14 @@ const NOT_QUAD = String.raw`(?!\d{1,3}\.\d{1,3}\.\d)`;
 // An area code, one "/", the number (`+49 30/5550100`, #4441). Not a year, the start of an IPv4, or a
 // run that goes on as a path or a date.
 const AREA_SLASH = String.raw`\d{1,5}\/(?!(?:19|20)\d\d(?!\d))${NOT_QUAD}\d{3,}(?![\d/])`;
+// The same with a space on both sides (`+49 30 / 5550100`): five digits, so a count (`100 / 300`) is not read.
+const AREA_SPACED_SLASH = String.raw`\d{1,5} \/ ${NOT_QUAD}\d{5,}(?![\d/])`;
 
 /**
  * The number body after a plus. `sep` is what may stand between groups, and `spaceOrDash` the part of
- * it that may not lead into an IPv4 address.
+ * it that may not lead into an IPv4 address; `area` is an area code with its slash.
  */
-function body(sep: string, spaceOrDash: string): string {
+function body(sep: string, spaceOrDash: string, area = AREA_SLASH): string {
   const gap = String.raw`${spaceOrDash}${NOT_QUAD}`;
   // North America (country code 1): only 3-3-4, so a column of numbers after "+1" is not read.
   // Digits glued after a number are taken with it (here and below): a token followed by a digit would
@@ -23,12 +25,12 @@ function body(sep: string, spaceOrDash: string): string {
   // separator or an area code in parentheses (`(0)`, `(495)`), then groups of digits. A later group
   // after a space is checked so that a following time, date or address is left out. A dotted quad
   // (`+203.0.113.77`) is an address.
-  const intl = String.raw`(?!\d{1,3}(?:\.\d{1,3}){3}(?![.\d]))[2-9]\d{0,2}(?:${sep}?\(\d{1,4}\)${sep}?|\.|${gap})${NOT_WHEN}(?:${AREA_SLASH}|\d+)(?:(?:${gap}|\.)${NOT_WHEN}\d{2,}){0,4}`;
+  const intl = String.raw`(?!\d{1,3}(?:\.\d{1,3}){3}(?![.\d]))[2-9]\d{0,2}(?:${sep}?\(\d{1,4}\)${sep}?|\.|${gap})${NOT_WHEN}(?:${area}|\d+)(?:(?:${gap}|\.)${NOT_WHEN}\d{2,}){0,4}`;
   return String.raw`(?:${nanp}|${intl}|\d{7,15}\b)`;
 }
 
 /** What follows a literal "+": a number written with separators, or 7-15 contiguous digits. */
-export const PLUS_NUMBER = body("[ .-]", "[ -]");
+export const PLUS_NUMBER = body("[ .-]", "[ -]", `${AREA_SLASH}|${AREA_SPACED_SLASH}`);
 // A query string writes a space as "+" (`phone=+44+20+7946+0958`, #4441). "+" also joins search words,
 // so only right after "=", and only when a "+" follows the first digits (`=+44(0)20 7946 0958` is read
 // as written).

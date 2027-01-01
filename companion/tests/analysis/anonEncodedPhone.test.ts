@@ -100,13 +100,18 @@ describe("phone numbers with + as the space in a query string", () => {
 });
 
 describe("international numbers with a slash after the area code", () => {
-  it.each(["+49 (0)30/5550100", "+49 30/5550100", "+49(0)30/5550100", "+43 1/5550100", "+49 30/555 01 00"])(
-    "masks %s whole",
-    (n) => {
-      expect(mask(`Tel ${n}`)).toBe("Tel ANON_PHONE_1");
-      expect(mask(`Tel: ${n}.`)).toBe("Tel: ANON_PHONE_1.");
-    },
-  );
+  it.each([
+    "+49 (0)30/5550100",
+    "+49 30/5550100",
+    "+49(0)30/5550100",
+    "+43 1/5550100",
+    "+49 30/555 01 00",
+    "+49 30 / 5550100",
+    "+49 (0)30 / 5550100",
+  ])("masks %s whole", (n) => {
+    expect(mask(`Tel ${n}`)).toBe("Tel ANON_PHONE_1");
+    expect(mask(`Tel: ${n}.`)).toBe("Tel: ANON_PHONE_1.");
+  });
 
   it.each([
     "+49 14/05/2026",
@@ -117,6 +122,10 @@ describe("international numbers with a slash after the area code", () => {
     "+44 20/10.20.30",
     "GET /2026/05/14/ +0200",
     "path=/a/+49/5550100",
+    "moved +200 100 / 300",
+    "+49 30 / 5550100/logs",
+    "+49 30 / 10.20.30",
+    "to=%2B49%2030 / 5550100",
   ])("leaves %s alone", (text) => {
     expect(mask(text, false)).toBe(text);
   });
