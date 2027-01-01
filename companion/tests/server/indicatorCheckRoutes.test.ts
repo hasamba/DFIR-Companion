@@ -79,6 +79,15 @@ const settled = (): Promise<View & { stale: boolean; verifying?: boolean }> =>
     return body.run.status !== "running" && !body.verifying ? body : undefined;
   });
 
+/**
+ * The status reads "done" before the result is saved, and the job is marked finished after the save.
+ * Wait for the job before rebuilding the app or touching the saved file.
+ */
+const jobEnded = () =>
+  pollFor("the indicator-check job to end", async () =>
+    jobManager.list("c1").find((j) => j.status !== "running"),
+  );
+
 const digests = () => {
   const spy = vi.spyOn(caseSqliteWorker, "request");
   return {
@@ -109,10 +118,7 @@ describe("indicator check routes (#4385)", () => {
     });
     expect(ip).not.toHaveProperty("superIds");
     expect((await stateStore.load("c1")).forensicTimeline.map((e) => e.id)).toEqual(["f1"]);
-    // The result is saved just before the job is marked finished, so wait for the job itself.
-    const job = await pollFor("the indicator-check job to end", async () =>
-      jobManager.list("c1").find((j) => j.status !== "running"),
-    );
+    const job = await jobEnded();
     expect(job).toMatchObject({ kind: "indicator-check", status: "succeeded" });
     await build(); // a restart: the side file is all there is
     expect((await finished()).results[0].rows).toBe(1);
@@ -257,6 +263,7 @@ describe("indicator check routes (#4385)", () => {
   it("computes no digest when the case has not changed", async () => {
     await start().expect(202);
     await finished();
+    await jobEnded();
     const seen = digests();
     for (let i = 0; i < 3; i++) {
       const res = await request(app).get("/cases/c1/indicator-check").expect(200);
@@ -264,7 +271,9 @@ describe("indicator check routes (#4385)", () => {
       expect(res.body.verifying).toBeUndefined();
     }
     await build(); // a restart reads the gate from the kept result
-    expect((await settled()).stale).toBe(false);
+    const restarted = await settled();
+    expect(restarted.run.status).toBe("done"); // an unfinished record would prove nothing here
+    expect(restarted.stale).toBe(false);
     expect(seen.count()).toBe(0);
     seen.restore();
   });
@@ -300,6 +309,19 @@ describe("indicator check routes (#4385)", () => {
   it("does not call the case changed when only an IOC is added", async () => {
     await start().expect(202);
     await finished();
+    await jobEnded();
+    // The look answers before it saves the new counter value, so watch the file for it. A read
+    // during the replace can fail; that only means "ask again".
+    const keptGate = async (): Promise<string | undefined> => {
+      try {
+        const path = join(cases.stateDir("c1"), "indicator-check.json");
+        return JSON.stringify(JSON.parse(await readFile(path, "utf8")).run.forensic);
+      } catch {
+        return undefined;
+      }
+    };
+    const checkedGate = await keptGate();
+    expect(checkedGate).toBeDefined();
     const state = await stateStore.loadOverview("c1");
     state.iocs = [...state.iocs, { id: "i9", type: "ip", value: "192.0.2.44", firstSeen: "2026-07-31" }];
     await stateStore.saveOverview(state);
@@ -307,6 +329,10 @@ describe("indicator check routes (#4385)", () => {
     expect((await settled()).stale).toBe(false);
     expect(seen.count()).toBe(1);
     expect((await settled()).stale).toBe(false);
+    await pollFor("the new counter value to be saved", async () => {
+      const gate = await keptGate();
+      return gate === checkedGate ? undefined : gate;
+    });
     await build(); // the new counter value was kept with the result
     expect((await settled()).stale).toBe(false);
     expect(seen.count()).toBe(1);
@@ -409,6 +435,7 @@ describe("indicator check routes (#4385)", () => {
   it("loads a run the server never finished as not fully checked, and a damaged file as empty", async () => {
     await start().expect(202);
     await finished();
+    await jobEnded();
     const path = join(cases.stateDir("c1"), "indicator-check.json");
     const record = JSON.parse(await readFile(path, "utf8"));
     await writeFile(
