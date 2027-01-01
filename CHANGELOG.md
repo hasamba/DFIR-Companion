@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Large cases open faster** — the host list, duplicate hosts and IOC badges appear sooner on the first open after a start or an import
+- **Faster asset graph** — large cases with many repeated events build it sooner
 - **The AI sees more of the proof** — a successful action, another cloud account or a flagged file the web server handed out no longer loses its place to a similar row, and shorter name lists leave room for more timeline rows
 - **Six cloud actions graded Medium instead of Low** — Azure storage SAS tokens, web app credentials and SQL firewall rules; AWS S3 public access block removed, role attached to a running server, and DynamoDB table export
 - **Calmer dashboard** — normal-case headings, fewer emoji, stripes and blue buttons, long explanations moved into "?" tooltips, panel titles that show only the name and "?" with filters and buttons on the line below, real plurals instead of "(s)", and long session and phase lists start with 10 rows

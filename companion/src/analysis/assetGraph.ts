@@ -129,6 +129,9 @@ function buildDescIndex(iocs: readonly IOC[]): DescIndex {
   return { index: new SubstringIndex(values), patterns };
 }
 
+/** Matches (plus one per text) one graph build may remember: about 8 MB of references. */
+const MAX_REMEMBERED_MATCHES = 1_000_000;
+
 const IP_NEIGHBOR = /[\d.]/;
 // IoCs in pattern (= IoC list) order, not text order, so edges and asset IoC lists come out in the
 // same order the old per-IoC loop produced.
@@ -201,7 +204,7 @@ export function createAssetGraphAccumulator(
   const descIndex = buildDescIndex(iocs);
 
   const assetMap = new Map<string, GraphAsset>();
-  const edgeSet = new Set<string>();
+  const linkedIocs = new Map<string, Set<string>>(); // asset id → the IoC ids already linked to it
   const edges: AssetGraphEdge[] = [];
   // Asset id → its finding ids, for an O(1) dedupe beside the ordered `findingIds` array (#2058).
   const assetFindings = new Map<string, Set<string>>();
@@ -225,9 +228,10 @@ export function createAssetGraphAccumulator(
     return a;
   }
   function link(a: GraphAsset, ioc: IOC): void {
-    const key = `${a.id}|${ioc.id}`;
-    if (edgeSet.has(key)) return;
-    edgeSet.add(key);
+    let linked = linkedIocs.get(a.id);
+    if (!linked) linkedIocs.set(a.id, (linked = new Set()));
+    if (linked.has(ioc.id)) return;
+    linked.add(ioc.id);
     edges.push({ asset: a.id, ioc: ioc.id, ...(isMentionedIoc(ioc) ? { referenced: true } : {}) });
     a.iocIds.push(ioc.id);
   }
@@ -240,6 +244,21 @@ export function createAssetGraphAccumulator(
       seen.add(fid);
       a.findingIds.push(fid);
     }
+  }
+
+  // Telemetry repeats its descriptions (a large case had 73k events and 16k texts), so each text is
+  // searched once per graph. Keyed on the exact text; dies with the accumulator. Past
+  // MAX_REMEMBERED_MATCHES no further text is kept, so many unique, match-heavy texts stay bounded.
+  const iocsByDescription = new Map<string, readonly IOC[]>();
+  let remembered = 0;
+  function iocsInDescription(description: string): readonly IOC[] {
+    let hits = iocsByDescription.get(description);
+    if (!hits) {
+      hits = descriptionIocs(descIndex, description.toLowerCase());
+      remembered += hits.length + 1;
+      if (remembered <= MAX_REMEMBERED_MATCHES) iocsByDescription.set(description, hits);
+    }
+    return hits;
   }
 
   // Which IoCs an event references: structured fields, IoCs from its findings, and IoC
@@ -260,7 +279,7 @@ export function createAssetGraphAccumulator(
       const f = findingById.get(fid);
       if (f) for (const iid of f.relatedIocs) add(byId.get(iid));
     }
-    for (const i of descriptionIocs(descIndex, e.description.toLowerCase())) add(i);
+    for (const i of iocsInDescription(e.description)) add(i);
     return [...found.values()];
   }
 

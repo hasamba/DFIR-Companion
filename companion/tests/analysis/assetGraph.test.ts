@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { buildAssetGraph } from "../../src/analysis/assetGraph.js";
+import { SubstringIndex } from "../../src/analysis/substringIndex.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
 
 const HASH = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
@@ -309,5 +310,41 @@ describe("#1461 -- a mentioned network IoC links as a reference, not a connectio
     // Both still reach the host — the reference is a lead on WIN-01, not nothing.
     expect(byId["i-ment"].assetIds).toEqual(["host:win-01"]);
     expect(byId["i-plain"].assetIds).toEqual(["host:win-01"]);
+  });
+});
+
+describe("buildAssetGraph — repeated descriptions", () => {
+  it("searches each distinct text once and still links every event's own asset", () => {
+    const event = (id: string, asset: string, description: string) => ({
+      ...{ id, asset, description, timestamp: "2026-06-01T00:00:00Z", severity: "Low" as const },
+      ...{ mitreTechniques: [], relatedFindingIds: [], sourceScreenshots: [] },
+    });
+    const text = "connection to 10.0.0.5 and Files.Example";
+    const search = vi.spyOn(SubstringIndex.prototype, "forEachMatch");
+    try {
+      const graph = buildAssetGraph({
+        ...emptyState("c"),
+        iocs: [
+          { id: "i1", type: "ip", value: "10.0.0.5", firstSeen: "" },
+          { id: "i2", type: "domain", value: "files.example", firstSeen: "" },
+        ],
+        forensicTimeline: [
+          event("e1", "ACME-WS01", text),
+          event("e2", "ACME-WS02", text),
+          event("e3", "ACME-WS01", text),
+          event("e4", "ACME-WS02", "connection to 10.0.0.55"),
+        ],
+      });
+      expect(search).toHaveBeenCalledTimes(2);
+      expect(graph.edges.map((e) => `${e.asset}>${e.ioc}`)).toEqual([
+        "host:acme-ws01>i1",
+        "host:acme-ws01>i2",
+        "host:acme-ws02>i1",
+        "host:acme-ws02>i2",
+      ]);
+      expect(graph.assets.map((a) => a.eventCount)).toEqual([2, 2]);
+    } finally {
+      search.mockRestore();
+    }
   });
 });
