@@ -80,7 +80,7 @@ const keyOf = dormantAccountKey;
 const domainOf = (key: string): string => key.split("@")[1] ?? "";
 const dayOf = (ms: number): number => Math.floor(ms / DAY_MS);
 
-const identityOf = (r: PersonSignIn): string =>
+export const identityOf = (r: PersonSignIn): string =>
   createHash("sha256")
     .update(`${keyOf(r.account)}|${r.timestamp.slice(0, 10)}`)
     .digest("hex")
@@ -168,7 +168,8 @@ export class DormantMfaBuilder {
       episodes.push(episode);
       verdicts.set(identity, { state: "supported" });
     }
-    return { episodes, unchecked, verdicts };
+    // An account-day that any of its records judged is not "unchecked".
+    return { episodes, unchecked: unchecked.filter((r) => !verdicts.has(identityOf(r))), verdicts };
   }
 
   private cover(key: string, ms: number): void {
@@ -235,7 +236,7 @@ function describe(e: DormantEpisode): string {
   return boundedTextTo(
     `MFA method registered on a long-unused account: ${plain(r.account)} registered a new MFA method ${quiet}` +
       `; registered at ${r.timestamp}${r.by ? ` by ${plain(r.by)}` : ""}${from(r.ip)}` +
-      (e.back ? `; signed in again at ${pointText(e.back)}` : ""),
+      (e.back ? `; signed in ${e.last ? "again " : ""}at ${pointText(e.back)}` : ""),
     600,
   );
 }

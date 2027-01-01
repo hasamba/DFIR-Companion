@@ -12,6 +12,10 @@ import { SuperTimelineStore } from "../../src/analysis/superTimelineStore.js";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { SignInLeadBuilder } from "../../src/analysis/signInLeads.js";
 import { mfaMarks } from "../../src/analysis/mfaRegistration.js";
+import { DormantMfaBuilder } from "../../src/analysis/dormantMfa.js";
+import { dormantMfaPass } from "../../src/analysis/ingest/dormantMfaRows.js";
+import type { ImportContext } from "../../src/analysis/ingest/importContext.js";
+import type { PersonSignIn } from "../../src/analysis/personSignInRow.js";
 
 const DAY = 86_400_000;
 const REG = Date.parse("2026-12-20T10:00:00Z");
@@ -49,6 +53,20 @@ const audit = (activityDisplayName: string, at = iso(0), extra: Record<string, u
 });
 const registered = (at = iso(0), extra: Record<string, unknown> = {}) =>
   audit("User registered security info", at, extra);
+/** The same action as Microsoft's own service records it: no person and no address. */
+const serviceRecord = (at: string) =>
+  audit("Update user", at, {
+    initiatedBy: { app: { displayName: "Azure MFA StrongAuthenticationService" } },
+    targetResources: [
+      {
+        type: "User",
+        userPrincipalName: upn("alice"),
+        modifiedProperties: [
+          { displayName: "StrongAuthenticationMethod", oldValue: "[]", newValue: '[{"MethodType":6}]' },
+        ],
+      },
+    ],
+  });
 
 async function harness() {
   const root = await mkdtemp(join(tmpdir(), "dfir-dormant-"));
@@ -100,6 +118,8 @@ describe("a long-unused account registers MFA", () => {
     expect(rows[0].description).toMatch(/\b46 days\b/);
     expect(rows[0].description).toContain("198.51.100.9");
     expect(rows[0].description).toContain("203.0.113.9");
+    expect(rows[0].description).toContain("(last:");
+    expect(rows[0].description).toContain("signed in again at");
   });
 
   it("does not depend on the order of the uploads", async () => {
@@ -139,18 +159,7 @@ describe("a long-unused account registers MFA", () => {
 
   it("shows the person's own registration, not the service record written a second before", async () => {
     const h = await harness();
-    const service = audit("Update user", iso(0, -1), {
-      initiatedBy: { app: { displayName: "Azure MFA StrongAuthenticationService" } },
-      targetResources: [
-        {
-          type: "User",
-          userPrincipalName: upn("alice"),
-          modifiedProperties: [
-            { displayName: "StrongAuthenticationMethod", oldValue: "[]", newValue: '[{"MethodType":6}]' },
-          ],
-        },
-      ],
-    });
+    const service = serviceRecord(iso(0, -1));
     await h.add([...colleagues(), signIn("alice", iso(47)), service, registered()]);
     const rows = await h.rows();
     expect(rows).toHaveLength(1);
@@ -181,6 +190,65 @@ describe("a long-unused account registers MFA", () => {
     const [row] = await h.rows();
     expect(row.description).toMatch(/no earlier successful sign-in/);
     expect(row.description).toMatch(/weaker evidence/);
+  });
+
+  it("does not say 'again' of the first sign-in the logs hold", async () => {
+    const h = await harness();
+    await h.add([...colleagues(), signIn("alice", iso(0, -5)), registered()]);
+    const [row] = await h.rows();
+    expect(row.description).toMatch(/no earlier successful sign-in/);
+    expect(row.description).toContain(`; signed in at ${iso(0, -5)}`);
+    expect(row.description).not.toContain("signed in again");
+  });
+});
+
+describe("how many registrations were not checked (#4428)", () => {
+  const notChecked = (n: number) =>
+    new RegExp(`(?<!\\d)${n} MFA registration\\(s\\) in this case not checked`);
+
+  it("counts one action written as several records once", async () => {
+    const h = await harness();
+    await h.add([
+      ...colleagues(10),
+      serviceRecord(iso(0, -1)),
+      registered(),
+      audit("User registered all required security info", iso(0, 1)),
+    ]);
+    expect(await h.notes()).toMatch(notChecked(1));
+  });
+
+  it("counts the same account on two days twice", async () => {
+    const h = await harness();
+    await h.add([...colleagues(10), registered(iso(1)), registered()]);
+    expect(await h.notes()).toMatch(notChecked(2));
+  });
+
+  const mark = (timestamp: string): PersonSignIn => ({
+    timestamp,
+    provider: "entra",
+    account: upn("alice"),
+    ip: "203.0.113.9",
+    mark: "mfa-registered",
+  });
+
+  it("does not count an account-day that another record of it did judge", () => {
+    const builder = new DormantMfaBuilder([mark(iso(0, -60)), mark(iso(0, 300))]);
+    // Exactly 7 days back, between the two times of day: the 09:00 record reads it as the return
+    // and cannot be checked, the 15:00 record reads it as use.
+    builder.add([{ timestamp: iso(7, 120), provider: "entra", account: upn("alice"), ip: "192.0.2.10" }]);
+    const report = builder.finish();
+    expect([...report.verdicts.values()].map((v) => v.state)).toEqual(["unsupported"]);
+    expect(report.unchecked).toEqual([]);
+  });
+
+  it("counts account-days when the case holds too many sign-ins to read", async () => {
+    const marks = [mark(iso(0, -1)), mark(iso(0)), mark(iso(0, 1))];
+    const store = { personSignInMarks: async () => marks, personSignInCount: async () => 2_000_001 };
+    const ctx = { opts: { authObservationStore: store } } as unknown as ImportContext;
+    const at = Date.parse(iso(0));
+    const { note } = await dormantMfaPass(ctx, "c1", { span: { lo: at, hi: at }, accounts: new Map() });
+    expect(note).toMatch(notChecked(1));
+    expect(note).toContain("too many sign-ins");
   });
 });
 

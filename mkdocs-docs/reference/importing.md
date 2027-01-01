@@ -3423,8 +3423,8 @@ ordinary registration stays Info.
   log shows that it was created in the 30 days before.
 - The sign-in logs must cover those 30 days: at least two other people of the same domain must sign in
   during every 6 days of them. If not, there is no row, and the import note says how many registrations
-  were not checked. Entra keeps sign-in logs for 30 days or less, so one portal export is often too short.
-  A Unified Audit Log export or logs from a SIEM reach back further.
+  were not checked (counted once for each account and day). Entra keeps sign-in logs for 30 days or less,
+  so one portal export is often too short. A Unified Audit Log export or logs from a SIEM reach back further.
 - The sign-in log and the audit log can be imported in any order. If a later upload shows that the account
   was in use, the row stays and says that it is no longer supported.
 - A person who returns from long leave gives the same row. Check with them.

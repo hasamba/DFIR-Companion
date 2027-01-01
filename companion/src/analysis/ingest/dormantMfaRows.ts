@@ -11,6 +11,7 @@ import {
   DormantMfaBuilder,
   dormantAccountKey,
   dormantMfaRows,
+  identityOf,
   type DormantEpisode,
   type DormantReport,
 } from "../dormantMfa.js";
@@ -32,16 +33,20 @@ const DORMANT_ROW_ID = /^dormant-mfa-([0-9a-f]{16})$/;
 
 type Reading = { report: DormantReport } | { tooLarge: number } | null;
 
+/** One action is often several records: a note counts each account and day once, as the rows do. */
+const accountDays = (registrations: readonly PersonSignIn[]): number =>
+  new Set(registrations.map(identityOf)).size;
+
 /** `from`: the import's earliest evidence. A registration before it cannot be affected by the import. */
 async function readReport(store: AuthObservationStore, caseId: string, from = -Infinity): Promise<Reading> {
   const marks = await store.personSignInMarks(caseId);
-  const registrations = marks.filter((m) => m.mark === "mfa-registered").length;
+  const registrations = marks.filter((m) => m.mark === "mfa-registered");
   const newest = marks.reduce(
     (max, m) => (m.mark === "mfa-registered" ? Math.max(max, Date.parse(m.timestamp)) : max),
     -Infinity,
   );
-  if (!registrations || newest < from) return null;
-  if ((await store.personSignInCount(caseId)) > READ_MAX) return { tooLarge: registrations };
+  if (!registrations.length || newest < from) return null;
+  if ((await store.personSignInCount(caseId)) > READ_MAX) return { tooLarge: accountDays(registrations) };
   const builder = new DormantMfaBuilder(marks);
   let after: AuthObservationCursor | undefined;
   for (;;) {
@@ -100,7 +105,7 @@ export async function dormantMfaPass(
   if ("tooLarge" in reading)
     return { events: [], note: uncheckedNote(reading.tooLarge, "the case holds too many sign-ins") };
   const episodes = await broughtBy(ctx, caseId, evidence, reading.report.episodes);
-  const unchecked = reading.report.unchecked.filter((r) => meets(evidence.span, windowOf(r))).length;
+  const unchecked = accountDays(reading.report.unchecked.filter((r) => meets(evidence.span, windowOf(r))));
   const omitted = episodes.length - DORMANT_MFA_ROWS_MAX;
   const note = [
     unchecked
