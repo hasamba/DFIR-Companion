@@ -142,7 +142,9 @@ export class CollectorBuildStore {
 
   /** The case's builds, newest first. A build orphaned by a restart reads as failed. */
   async list(caseId: string): Promise<CollectorBuild[]> {
-    return (await this.rawList(caseId)).map(settled);
+    // Under the lock a build's last write takes: read without it, a build that ends between the read and
+    // the verdict is "building" on disk and no longer active, which looks like a restart (#4443).
+    return lock.runExclusive(caseId, async () => (await this.rawList(caseId)).map(settled));
   }
 
   async get(caseId: string, buildId: string): Promise<CollectorBuild | null> {

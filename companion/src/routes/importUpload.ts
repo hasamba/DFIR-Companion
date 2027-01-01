@@ -44,8 +44,9 @@ export const IMPORT_UPLOAD_ROUTE = "import-upload";
 const OCTET_STREAM = "application/octet-stream";
 
 /**
- * Answer without reading the body. `Connection: close` stops Node from draining the rest of an
- * unread upload after the answer, so a refused 2 GB body is not received anyway.
+ * Answer a body that was read in part. `Connection: close` stops Node from draining the rest of it
+ * after the answer. A refusal before the read needs nothing here: the first layer has set the header
+ * for a body too large to discard (http/rawUploadPath.ts).
  */
 function refuse(res: Response, status: number, error: string): Response {
   res.setHeader("Connection", "close");
@@ -72,20 +73,22 @@ export function registerImportUploadRoute(app: Express, ctx: RouteContext): void
   const { store, options } = ctx;
 
   app.post(`/cases/:id/${IMPORT_UPLOAD_ROUTE}`, async (req: Request, res: Response) => {
-    if (!options.pipeline) return refuse(res, 501, "AI pipeline not configured");
+    if (!options.pipeline) return res.status(501).json({ error: "AI pipeline not configured" });
     const caseId = req.params.id;
     const type = String(req.headers["content-type"] ?? "")
       .split(";")[0]
       .trim()
       .toLowerCase();
     if (type !== OCTET_STREAM) {
-      return refuse(res, 415, `send the file as the raw request body with content-type ${OCTET_STREAM}`);
+      return res
+        .status(415)
+        .json({ error: `send the file as the raw request body with content-type ${OCTET_STREAM}` });
     }
     const opts = readOptions(req);
-    if ("error" in opts) return refuse(res, 400, opts.error);
+    if ("error" in opts) return res.status(400).json({ error: opts.error });
     const maxBytes = maxUploadBytes();
     if (Number(req.headers["content-length"]) > maxBytes) {
-      return refuse(res, 413, uploadTooLargeMessage(maxBytes));
+      return res.status(413).json({ error: uploadTooLargeMessage(maxBytes) });
     }
 
     const dir = join(store.caseDir(caseId), UPLOAD_SPOOL_DIR);
