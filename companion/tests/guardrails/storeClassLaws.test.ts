@@ -18,7 +18,7 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { timeBudget } from "../helpers/poll.js";
 import { STORES, type Recipe, type Store, type StoreEnv } from "./storeRecipes.js";
 
-const fault = vi.hoisted(() => ({ mode: "" as "" | "write" | "rename", hits: 0 }));
+const fault = vi.hoisted(() => ({ mode: "", hits: 0 }));
 
 // A disk that fails halfway. EIO, because EPERM/EBUSY/EACCES are retried as Windows locks.
 vi.mock("node:fs/promises", async (importOriginal) => {

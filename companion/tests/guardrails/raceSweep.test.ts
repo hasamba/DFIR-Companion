@@ -109,7 +109,8 @@ describe("the sweep sees each shape", () => {
       "async function go(id) { if (busy.has(id)) return; await check(id); busy.add(id); }",
     ],
   ];
-  it.each(cases)("%s", (_name, rules, text, path) => {
+  const rows = cases.map(([name, rules, text, path]) => ({ name, rules, text, path }));
+  it.each(rows)("$name", ({ rules, text, path }) => {
     expect(one(text, path)).toEqual(rules);
   });
 });
