@@ -18,6 +18,8 @@ export interface Fixture {
   kind: string;
   file: string;
   text: string;
+  /** The file's bytes, where they are not the text (a gzip): read by `upload` and `path`. */
+  bytes?: Buffer;
 }
 
 /** What an import left, as the analyst reads it. One key per observable. */
@@ -76,12 +78,16 @@ const GUESS = /without a confident|guess/i;
 
 export interface Rig {
   server: GuardServer;
-  /** Model requests the server made, by case. */
-  modelCalls(): number;
+  /** Model requests the server made that carried this text. */
+  modelCalls(carrying: string): number;
   open(doorway: string, fixture: Fixture, ai?: boolean): Promise<string>;
   /** Bring the fixture in through one doorway; answers what the doorway itself said. */
   send(doorway: Doorway, caseId: string, fixture: Fixture): Promise<Answer>;
   drop(caseId: string, files: readonly Fixture[]): Promise<void>;
+  /** As `send`, at a case that is already closed: nothing is expected to be taken in. */
+  /** What a doorway needs while the case is still open (a push token). */
+  prepare(doorway: Doorway, caseId: string): Promise<void>;
+  sendClosed(doorway: Doorway, caseId: string, fixture: Fixture): Promise<Answer>;
   see(caseId: string, answer: Answer): Promise<Seen>;
   stop(): Promise<void>;
 }
@@ -102,8 +108,8 @@ const headline = (text: string): string =>
     .replace(/(Import \w+): .*/, "$1")
     .replace(/^\S+ /, "");
 
-async function startStub(): Promise<{ server: Server; origin: string; calls: () => number; hooks: string[] }> {
-  let calls = 0;
+async function startStub(): Promise<{ server: Server; origin: string; prompts: string[]; hooks: string[] }> {
+  const prompts: string[] = [];
   const hooks: string[] = [];
   const server = createServer((req, res) => {
     let body = "";
@@ -114,14 +120,14 @@ async function startStub(): Promise<{ server: Server; origin: string; calls: () 
         res.writeHead(200).end("ok");
         return;
       }
-      calls += 1;
+      prompts.push(body);
       res.writeHead(400, { "content-type": "application/json" }).end('{"error":{"message":"stub"}}');
     });
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { server, origin, calls: () => calls, hooks };
+  return { server, origin, prompts, hooks };
 }
 
 export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
@@ -168,6 +174,19 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
     return caseId;
   }
 
+  const tokens = new Map<string, string>();
+  async function pushToken(caseId: string): Promise<string> {
+    const made =
+      tokens.get(caseId) ??
+      (
+        (await (await must(await server.post(`/cases/${caseId}/push-token/generate`, {}))).json()) as {
+          token: string;
+        }
+      ).token;
+    tokens.set(caseId, made);
+    return made;
+  }
+
   async function stored(caseId: string, fixture: Fixture): Promise<string> {
     const path = join(server.casesRoot, caseId, "input", fixture.file);
     await mkdir(join(server.casesRoot, caseId, "input"), { recursive: true });
@@ -178,7 +197,7 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
   async function drop(caseId: string, dropped: readonly Fixture[]): Promise<void> {
     const dir = join(server.casesRoot, caseId, "drop");
     await mkdir(dir, { recursive: true });
-    for (const f of dropped) await writeFile(join(dir, f.file), f.text);
+    for (const f of dropped) await writeFile(join(dir, f.file), f.bytes ?? f.text);
     // A file the drop folder will not import stays where it is and is listed as pending instead.
     await pollFor(
       `the drop folder of ${caseId} to handle its files`,
@@ -199,7 +218,7 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
         await fetch(`${server.base}/cases/${caseId}/import-upload?filename=${encodeURIComponent(f.file)}`, {
           method: "POST",
           headers: { "content-type": "application/octet-stream" },
-          body: f.text,
+          body: f.bytes ? new Uint8Array(f.bytes) : f.text,
         }),
       ),
     text: async (caseId, f) =>
@@ -207,7 +226,7 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
     path: async (caseId, f) => {
       const dir = join(files, caseId);
       await mkdir(dir, { recursive: true });
-      await writeFile(join(dir, f.file), f.text);
+      await writeFile(join(dir, f.file), f.bytes ?? f.text);
       return answer(await server.post(`/cases/${caseId}/import-file`, { path: join(dir, f.file) }));
     },
     dedicated: async (caseId, f) => {
@@ -221,18 +240,14 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
       const { status } = await get<{ status: { failedCount: number } }>(`/cases/${caseId}/drop-status`);
       return { status: status.failedCount ? 400 : 200, body: log + JSON.stringify(status) };
     },
-    push: async (caseId, f) => {
-      const { token } = (await (
-        await must(await server.post(`/cases/${caseId}/push-token/generate`, {}))
-      ).json()) as { token: string };
-      return answer(
+    push: async (caseId, f) =>
+      answer(
         await fetch(`${server.base}/cases/${caseId}/push`, {
           method: "POST",
-          headers: { "content-type": "application/json", "x-dfir-key": token },
+          headers: { "content-type": "application/json", "x-dfir-key": await pushToken(caseId) },
           body: JSON.stringify({ text: f.text, filename: f.file, source: "guard" }),
         }),
-      );
-    },
+      ),
     toolRun: async (caseId, f) =>
       answer(
         await server.post(`/cases/${caseId}/tools/${tool.tool.id}/run`, { path: await stored(caseId, f) }),
@@ -266,8 +281,9 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
   }
 
   async function jobsOf(caseId: string): Promise<{ kind: string; status: string; detail?: string }[]> {
-    return (await get<{ jobs: { kind: string; status: string; detail?: string }[] }>(`/api/jobs?caseId=${caseId}`))
-      .jobs;
+    return (
+      await get<{ jobs: { kind: string; status: string; detail?: string }[] }>(`/api/jobs?caseId=${caseId}`)
+    ).jobs;
   }
 
   // Import jobs only: the synthesis an import starts queues behind every other case of the run.
@@ -348,10 +364,28 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
 
   return {
     server,
-    modelCalls: stub.calls,
+    modelCalls: (carrying) => stub.prompts.filter((p) => p.includes(carrying)).length,
     open,
     drop,
     send: (doorway, caseId, f) => ways[doorway](caseId, f),
+    async prepare(doorway, caseId) {
+      if (doorway === "push") await pushToken(caseId);
+    },
+    async sendClosed(doorway, caseId, f) {
+      if (doorway === "drop") {
+        const dir = join(server.casesRoot, caseId, "drop");
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(dir, f.file), f.text);
+        await sleep(5_000); // two sweeps
+        return { status: 200, body: "" };
+      }
+      if (doorway === "replay") {
+        const runs = await get<{ id: string; kind: string }[]>(`/cases/${caseId}/analysis-runs`);
+        const run = runs.find((r) => r.kind === "import");
+        return answer(await server.post(`/cases/${caseId}/analysis-runs/${run!.id}/replay`, {}));
+      }
+      return ways[doorway](caseId, f);
+    },
     // Everything after the answer is fire-and-forget somewhere, so wait until two reads agree.
     async see(caseId, said) {
       await idle(caseId);

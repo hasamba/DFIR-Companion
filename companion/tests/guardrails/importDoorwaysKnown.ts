@@ -26,7 +26,10 @@ const NO_MESSAGE = known(
 );
 const NO_UNDO = known("by design: an unattended import has no Undo step", () => 0);
 const NO_RECEIPT = known("by design: a `received` custody entry is written for web uploads only", () => 0);
-const NO_JOB = known("by design: a tool run answers inside the request and registers no import job", () => []);
+const NO_JOB = known(
+  "by design: a tool run answers inside the request and registers no import job",
+  () => [],
+);
 const FAILED_MESSAGE = known(
   "by design: nobody waits on the answer of this doorway, so a refused file is also notified",
   (u) => (u.refused ? ["Import failed"] : u.notified),
