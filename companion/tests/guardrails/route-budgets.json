@@ -1,0 +1,422 @@
+{
+  "why": {
+    "export": "An export: the file holds every row of the case, so reading and answering all of them is the request.",
+    "analysis": "The view is computed from every forensic row on each read (or on the first read after a change); no stored aggregate exists.",
+    "view": "The answer carries one entry per row, host or indicator of the case and is not paged by the server at this size.",
+    "scan": "Scans the stored rows (forensic or super-timeline) for its matches; the answer is filtered from all of them.",
+    "side-file": "Reads the per-import records kept beside the case, which grow with the rows imported; no index narrows them.",
+    "verify": "Re-hashes the stored evidence files: its cost is their size, by definition.",
+    "import-meta": "OPEN: answers the whole import record of the case, which grows with the rows imported, unpaged.",
+    "whole-action": "The request asks for work over the whole case (a re-grade, re-tag, re-read or sync of every row).",
+    "one-item": "OPEN: a change of one item, or one case-wide list, reads the forensic rows to apply it."
+  },
+  "routes": {
+    "GET /cases/:id/import-meta": {
+      "grows": ["disk", "reply"],
+      "why": "import-meta"
+    },
+    "GET /cases/:id/ioc-sources": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/ioc-provenance": {
+      "grows": ["rows"],
+      "why": "scan"
+    },
+    "GET /cases/:id/ioc-risk": {
+      "grows": ["rows", "reply"],
+      "why": "view"
+    },
+    "GET /cases/:id/ioc-provenance-chain": {
+      "grows": ["rows"],
+      "why": "scan"
+    },
+    "GET /cases/:id/customer-exposure": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/ioc-exclude": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/anon-entities": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/export/redacted": {
+      "grows": ["rows", "disk", "reply"],
+      "why": "export"
+    },
+    "GET /cases/:id/swimlane": {
+      "grows": ["rows", "reply"],
+      "why": "view"
+    },
+    "GET /cases/:id/timeline-gaps": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/known-unknowns": {
+      "grows": ["rows", "disk"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/collect-requests": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/incident-timeline.csv": {
+      "grows": ["rows", "reply"],
+      "why": "export"
+    },
+    "GET /cases/:id/timeline.jsonl": {
+      "grows": ["rows", "reply"],
+      "why": "export"
+    },
+    "GET /cases/:id/super-timeline.jsonl": {
+      "grows": ["rows", "reply"],
+      "why": "export"
+    },
+    "GET /cases/:id/timesketch-omitted": {
+      "grows": ["rows"],
+      "why": "export"
+    },
+    "GET /cases/:id/asset-graph": {
+      "grows": ["rows", "reply"],
+      "why": "view"
+    },
+    "GET /cases/:id/login-graph": {
+      "grows": ["rows"],
+      "why": "scan"
+    },
+    "GET /cases/:id/login-graph/edge-events": {
+      "grows": ["rows"],
+      "why": "scan"
+    },
+    "GET /cases/:id/evidence-graph": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/lateral-paths": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/phases": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/beacon-candidates": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/anomalies": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/host-ranking": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/d3fend-countermeasures": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/attack-mitigations": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/geo-map": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/geo-map.csv": {
+      "grows": ["rows"],
+      "why": "export"
+    },
+    "GET /cases/:id/attack-layer.json": {
+      "grows": ["rows"],
+      "why": "export"
+    },
+    "GET /cases/:id/sessions": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/main-source": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/sign-in-leads": {
+      "grows": ["rows"],
+      "why": "scan"
+    },
+    "GET /cases/:id/campaign-scope": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/served-exposure": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/kerberoast-chain": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/sensitive-access": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/data-leaving": {
+      "grows": ["rows"],
+      "why": "scan"
+    },
+    "GET /cases/:id/intel-retirement": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/sigma/regrade": {
+      "grows": ["rows"],
+      "why": "scan"
+    },
+    "GET /cases/:id/custody/verify": {
+      "grows": ["disk"],
+      "why": "verify"
+    },
+    "GET /cases/:id/playbook": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/playbook-match": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/second-opinion": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/adversary-hints": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/mobile-summary": {
+      "grows": ["rows", "reply"],
+      "why": "view"
+    },
+    "GET /cases/:id/presentation": {
+      "grows": ["rows", "reply"],
+      "why": "view"
+    },
+    "GET /cases/:id/present/export": {
+      "grows": ["rows", "reply"],
+      "why": "export"
+    },
+    "GET /cases/:id/hypotheses": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/deep-pass/preview": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/second-look/preview": {
+      "grows": ["rows"],
+      "why": "scan"
+    },
+    "GET /cases/:id/report/interactive": {
+      "grows": ["rows", "reply"],
+      "why": "export"
+    },
+    "GET /cases/:id/report.docx": {
+      "grows": ["rows", "reply"],
+      "why": "export"
+    },
+    "GET /cases/:id/export/stix": {
+      "grows": ["rows", "reply"],
+      "why": "export"
+    },
+    "GET /cases/:id/state": {
+      "grows": ["rows", "reply"],
+      "why": "view"
+    },
+    "GET /cases/:id/stats": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/export/ioc-blocklist": {
+      "grows": ["rows"],
+      "why": "export"
+    },
+    "GET /cases/:id/host-scope": {
+      "grows": ["rows"],
+      "why": "scan"
+    },
+    "GET /cases/:id/mobile-backup-generations/candidate-imports": {
+      "grows": ["disk"],
+      "why": "side-file"
+    },
+    "GET /cases/:id/static-report-attestations": {
+      "grows": ["rows"],
+      "why": "scan"
+    },
+    "GET /cases/:id/mobile-permission-chains": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/proxy-host-identity-matches": {
+      "grows": ["rows", "reply"],
+      "why": "view"
+    },
+    "GET /cases/:id/resolver-endpoint-matches": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/tls-graph": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/handoff": {
+      "grows": ["rows", "disk"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/attribution-gap-leads": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/dns-connection-cross-upload-matches": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/endpoint-dns-connection-cross-upload-matches": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/coach/next-actions": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/coach/next-action": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/cockpit": {
+      "grows": ["rows", "disk"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/drop/run-pending": {
+      "grows": ["rows"],
+      "why": "whole-action"
+    },
+    "POST /cases/:id/iocs": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/ioc-exclude": {
+      "grows": ["rows", "statements"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/enrich": {
+      "grows": ["rows", "statements"],
+      "why": "whole-action"
+    },
+    "POST /cases/:id/false-positive": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "PUT /cases/:id/main-source": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/simulation-override": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "DELETE /cases/:id/findings/:findingId/severity-restore": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/served-locations": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/tagger/run": {
+      "grows": ["rows"],
+      "why": "whole-action"
+    },
+    "POST /cases/:id/tagger/clear": {
+      "grows": ["rows"],
+      "why": "whole-action"
+    },
+    "POST /cases/:id/tagger/preview": {
+      "grows": ["rows"],
+      "why": "whole-action"
+    },
+    "POST /cases/:id/sigma/regrade": {
+      "grows": ["rows"],
+      "why": "whole-action"
+    },
+    "POST /cases/:id/custody/verify": {
+      "grows": ["disk"],
+      "why": "verify"
+    },
+    "PUT /cases/:id/playbook/control": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/playbook/sync": {
+      "grows": ["rows"],
+      "why": "whole-action"
+    },
+    "POST /cases/:id/second-opinion/apply-all": {
+      "grows": ["rows"],
+      "why": "whole-action"
+    },
+    "PUT /cases/:id/narrative": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "PUT /cases/:id/attack-path": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/questions": {
+      "grows": ["rows", "statements"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/jev/promote": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/export/encrypted": {
+      "grows": ["disk", "reply"],
+      "why": "export"
+    },
+    "POST /cases/:id/host-scope/:host": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/handoff/checkpoints": {
+      "grows": ["rows", "disk"],
+      "why": "whole-action"
+    },
+    "POST /cases/:id/clock-skew/recompute": {
+      "grows": ["rows"],
+      "why": "whole-action"
+    }
+  },
+  "ungated": {
+    "GET /cases/:id/deep-pass/preview": "OPEN: a whole-case load that the heavy-read gate does not admit.",
+    "GET /cases/:id/export/redacted": "OPEN: a whole-case load outside the heavy-read gate. Gating it would also let identical requests share one answer, and each one records a custody event.",
+    "GET /cases/:id/static-report-attestations": "OPEN: a whole-case load that the heavy-read gate does not admit."
+  },
+  "unshared": {
+    "GET /cases/:id/anon-entities": "Limited by the heavy-read gate, not shared: the handler loads the case itself, not through the coalescer (reports/stateLoadGate.ts).",
+    "GET /cases/:id/attribution-gap-leads": "Limited by the heavy-read gate, not shared: the handler loads the case itself, not through the coalescer (reports/stateLoadGate.ts).",
+    "GET /cases/:id/deep-pass/preview": "Outside the heavy-read gate and the coalescer (see ungated): every request loads the case.",
+    "GET /cases/:id/dns-connection-cross-upload-matches": "Limited by the heavy-read gate, not shared: the handler loads the case itself, not through the coalescer (reports/stateLoadGate.ts).",
+    "GET /cases/:id/endpoint-dns-connection-cross-upload-matches": "Limited by the heavy-read gate, not shared: the handler loads the case itself, not through the coalescer (reports/stateLoadGate.ts).",
+    "GET /cases/:id/export/redacted": "Outside the heavy-read gate and the coalescer (see ungated): every request loads the case.",
+    "GET /cases/:id/mobile-permission-chains": "Limited by the heavy-read gate, not shared: the handler loads the case itself, not through the coalescer (reports/stateLoadGate.ts).",
+    "GET /cases/:id/proxy-host-identity-matches": "Limited by the heavy-read gate, not shared: the handler loads the case itself, not through the coalescer (reports/stateLoadGate.ts).",
+    "GET /cases/:id/report.docx": "Limited by the heavy-read gate, not shared: the handler loads the case itself, not through the coalescer (reports/stateLoadGate.ts).",
+    "GET /cases/:id/resolver-endpoint-matches": "Limited by the heavy-read gate, not shared: the handler loads the case itself, not through the coalescer (reports/stateLoadGate.ts).",
+    "GET /cases/:id/static-report-attestations": "Outside the heavy-read gate and the coalescer (see ungated): every request loads the case.",
+    "GET /cases/:id/stats": "Limited by the heavy-read gate, not shared: the handler loads the case itself, not through the coalescer (reports/stateLoadGate.ts)."
+  }
+}

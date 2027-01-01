@@ -51,18 +51,20 @@ export interface GuardOptions extends EntryOptions {
   nest?: number;
   /** No programs on PATH and a throwaway home: for a test that presses every button. */
   sealed?: boolean;
+  /** Node flags of the server process, such as a preload that counts its work. */
+  execArgv?: readonly string[];
 }
 
 export async function startGuardServer(options: GuardOptions = {}): Promise<GuardServer> {
   const { file, dir } = await bundleEntry(join(import.meta.dirname, "serverEntry.ts"));
-  const { nest = 0, sealed = false, ...entry } = options;
+  const { nest = 0, sealed = false, execArgv = [], ...entry } = options;
   const top = await tempCasesRoot();
   const casesRoot = join(dirname(top), ...Array<string>(nest).fill("n"), "cases");
   mkdirSync(casesRoot, { recursive: true });
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const home = join(dirname(top), "home");
-  const child = spawn(process.execPath, [file, casesRoot, String(port), JSON.stringify(entry)], {
+  const child = spawn(process.execPath, [...execArgv, file, casesRoot, String(port), JSON.stringify(entry)], {
     stdio: ["pipe", "ignore", "ignore"],
     ...(sealed ? { env: { PATH: home, HOME: home, USERPROFILE: home, TMPDIR: tmpdir() } } : {}),
   });

@@ -1,0 +1,269 @@
+// Two real servers with one case each, the same but for the number of unrelated evidence rows, and
+// what one request to each made the server do (workCounter.mjs counts it).
+import { mkdtempSync, openSync, readSync, closeSync, fstatSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { WebSocket } from "ws";
+import { pollBudget, pollFor } from "../helpers/poll.js";
+import { IMPORT_SAMPLES } from "./importSamples.js";
+import { requestFieldNames } from "./routeInputHarness.js";
+import { startContractServer, type ContractServer } from "./routeContractServer.js";
+import {
+  call,
+  handlerSources,
+  idle,
+  isRead,
+  succeeded,
+  type Call,
+  type Route,
+} from "./routeContractHarness.js";
+import { candidates, request, seedCase, type Ids } from "./routeContractSeed.js";
+
+export const CASE = "c1";
+/** Filler rows in the small and the large case. */
+export const FILLER = { small: 10, large: 410 } as const;
+export const METRICS = ["loads", "rows", "statements", "disk", "reply", "push"] as const;
+export type Metric = (typeof METRICS)[number];
+export type Work = Record<Metric, number>;
+
+/** How much more the large case may cost. Anything over it grew with the case. */
+export const SLACK: Readonly<Work> = {
+  loads: 0,
+  rows: 150,
+  statements: 150,
+  disk: 30_000,
+  reply: 16_000,
+  push: 4_000,
+};
+export const grown = (small: Work, large: Work): Metric[] =>
+  METRICS.filter((m) => large[m] - small[m] > SLACK[m]);
+
+const nothing = (): Work => ({ loads: 0, rows: 0, statements: 0, disk: 0, reply: 0, push: 0 });
+
+const fillerRows = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    host: "ZULU-VICTOR-DC08",
+    // The three documentation networks, so every row is its own event and indicator.
+    addr: `${["192.0.2", "198.51.100", "203.0.113"][Math.floor(i / 250) % 3]}.${(i % 250) + 1}`,
+    minute: 10 + i,
+  }));
+
+export interface Sides {
+  small: Side;
+  large: Side;
+}
+
+export interface Side {
+  server: ContractServer;
+  ids: Ids;
+  /** Do `c` and answer what the server did for it. `null` when it was not a 2xx. */
+  measure(c: Call): Promise<{ work: Work; status: number; body: string }>;
+  /** Bytes pushed to the socket since the server started. */
+  pushed(): number;
+  /** `c` sent `times` at once, and what all of them together made the server do. */
+  burst(c: Call, times: number): Promise<{ work: Work }>;
+  /** Change one row, so that the next read cannot be answered from memory. */
+  touch(): Promise<void>;
+  rows(): Promise<{ forensic: number; super: number }>;
+  stop(): Promise<void>;
+}
+
+export async function startSide(filler: number): Promise<Side> {
+  const dir = mkdtempSync(join(tmpdir(), "dfir-budget-"));
+  const counts = join(dir, "work.jsonl");
+  writeFileSync(counts, "");
+  const preload = pathToFileURL(join(import.meta.dirname, "workCounter.mjs"));
+  preload.searchParams.set("out", counts);
+  const server = await startContractServer({ execArgv: ["--import", preload.href] });
+  const ids = await seedCase(server, CASE);
+  const winlog = IMPORT_SAMPLES.find((s) => s.kind === "siem")!;
+  const imported = await call(server.base, {
+    method: "POST",
+    path: `/cases/${CASE}/import`,
+    body: { filename: winlog.file, text: winlog.render(fillerRows(filler)) },
+  });
+  if (!succeeded(imported)) throw new Error(`filler: ${imported.status} ${imported.body.slice(0, 200)}`);
+  await idle(server, CASE);
+
+  let frames = 0;
+  let pushed = 0;
+  const socket = new WebSocket(`${server.base.replace("http", "ws")}/ws?caseId=${CASE}`);
+  socket.on("message", (data: Buffer) => {
+    frames += data.length;
+    pushed += data.length;
+  });
+  await new Promise((done, fail) => socket.once("open", done).once("error", fail));
+
+  let offset = 0;
+  const drain = (): Work => {
+    const fd = openSync(counts, "r");
+    const text = Buffer.alloc(fstatSync(fd).size - offset);
+    readSync(fd, text, 0, text.length, offset);
+    closeSync(fd);
+    const end = text.lastIndexOf(10) + 1;
+    offset += end;
+    const work = nothing();
+    for (const line of text.subarray(0, end).toString().split("\n")) {
+      if (!line) continue;
+      for (const [k, v] of Object.entries(JSON.parse(line) as Partial<Work>)) work[k as Metric] += v;
+    }
+    return work;
+  };
+  /** Until the counters say nothing new for a moment. A write also waits for the jobs it started. */
+  async function settle(into: Work, writes: boolean): Promise<void> {
+    if (writes) await idle(server, CASE);
+    await pollFor(
+      "the server's work to stop",
+      async () => {
+        await new Promise((done) => setTimeout(done, writes ? 25 : 8));
+        const more = drain();
+        for (const m of METRICS) into[m] += more[m];
+        return more.rows || more.statements || more.disk ? null : true;
+      },
+      { intervalMs: 1, timeoutMs: pollBudget(20_000) },
+    );
+  }
+
+  const measure: Side["measure"] = async (c) => {
+    drain();
+    frames = 0;
+    const res = await call(server.base, { ...c, timeoutMs: 60_000 });
+    const work = nothing();
+    await settle(work, c.method !== "GET");
+    work.reply = Buffer.byteLength(res.body);
+    work.push = frames;
+    return { work, status: res.status, body: res.body };
+  };
+  const burst: Side["burst"] = async (c, times) => {
+    drain();
+    const sent = Array.from({ length: times }, () => call(server.base, { ...c, timeoutMs: 60_000 }));
+    await Promise.all(sent);
+    const work = nothing();
+    await settle(work, false);
+    return { work };
+  };
+  return {
+    server,
+    ids,
+    measure,
+    burst,
+    pushed: () => pushed,
+    async touch() {
+      // A tag added and taken away again: the database's write revision moves, and the case does not grow.
+      const tags = `/cases/${CASE}/tags`;
+      const body = { targetType: "event", targetId: ids.eventId, label: "alpha" };
+      const res = await call(server.base, { method: "POST", path: tags, body });
+      if (!succeeded(res)) throw new Error(`touch: ${res.status} ${res.body.slice(0, 200)}`);
+      const { id } = JSON.parse(res.body) as { id: string };
+      await call(server.base, { method: "DELETE", path: `${tags}/${id}` });
+      // Waits as after any write: what the tag sets off must not be counted against the next read.
+      await settle(nothing(), true);
+    },
+    async rows() {
+      const read = async (path: string) =>
+        JSON.parse((await call(server.base, { method: "GET", path: `/cases/${CASE}${path}` })).body) as {
+          total?: number;
+          forensicTimeline?: unknown[];
+          forensicTotal?: number;
+          forensicTimelineTotal?: number;
+        };
+      const state = await read("/state");
+      const superRows = await read("/super-timeline?limit=1");
+      return {
+        forensic: state.forensicTimelineTotal ?? state.forensicTotal ?? state.forensicTimeline!.length,
+        super: superRows.total!,
+      };
+    },
+    async stop() {
+      socket.terminate();
+      await server.stop();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+export async function startSides(): Promise<Sides> {
+  const [small, large] = await Promise.all([startSide(FILLER.small), startSide(FILLER.large)]);
+  return { small, large };
+}
+
+const sources = handlerSources();
+const fields = requestFieldNames(join(import.meta.dirname, "..", "..", "src", "routes"));
+
+/** The requests to try for one route, the likeliest first. */
+export const asking = (side: Side, route: Route): Call[] =>
+  candidates(route, sources, fields, side.ids).map((b) => request(route, CASE, side.ids, b));
+
+/** Program files the server hands out as they are: nothing of a case is read to answer them. */
+export const isStatic = (r: Route): boolean => /^\/(js|css|vendor)\//.test(r.path);
+
+export interface Judged {
+  /** Route key to the metrics that grew with the case. */
+  grew: Map<string, Metric[]>;
+  /** Route key to the whole-case loads one request made on the large case. */
+  loads: Map<string, number>;
+  /** The request each judged route was judged by, as the large case is asked it. */
+  asked: Map<string, Call>;
+  unjudged: string[];
+}
+
+/** Each route once on both cases with the same request; a route is judged only when both answer 2xx. */
+export async function walk(sides: Sides, routes: readonly Route[]): Promise<Judged> {
+  const out: Judged = { grew: new Map(), loads: new Map(), asked: new Map(), unjudged: [] };
+  const { small, large } = sides;
+  for (const route of routes) {
+    // Only a read of the case can be answered from what an earlier one left in memory.
+    if (isRead(route) && route.path.startsWith("/cases/:id"))
+      await Promise.all([small.touch(), large.touch()]);
+    const [a, b] = [asking(small, route), asking(large, route)];
+    let judged = false;
+    for (let i = 0; i < a.length && !judged; i++) {
+      const [x, y] = await Promise.all([small.measure(a[i]), large.measure(b[i])]);
+      if (!succeeded(x)) continue;
+      if (!succeeded(y)) break;
+      judged = true;
+      let metrics = grown(x.work, y.work);
+      // A route outside a case keeps nothing of one in memory, so a second look costs it nothing and
+      // tells its own work from work an earlier request left behind.
+      if (metrics.length && !route.path.startsWith("/cases/:id")) {
+        const [x2, y2] = await Promise.all([small.measure(a[i]), large.measure(b[i])]);
+        const again = grown(x2.work, y2.work);
+        metrics = metrics.filter((m) => again.includes(m));
+      }
+      if (metrics.length) out.grew.set(route.key, metrics);
+      out.loads.set(route.key, y.work.loads);
+      out.asked.set(route.key, b[i]);
+    }
+    if (!judged) out.unjudged.push(route.key);
+  }
+  return out;
+}
+
+export interface Ledger {
+  /** Reason name to the reason. */
+  why: Record<string, string>;
+  routes: Record<string, { grows: Metric[]; why: string }>;
+}
+
+/** Both ways: growth that is not listed, and a listed growth that no longer happens. */
+export function against(
+  ledger: Ledger["routes"],
+  grew: Judged["grew"],
+): { unlisted: string[]; noLongerGrows: string[] } {
+  const show = (key: string, metrics: readonly Metric[]) => metrics.map((m) => `${key}: ${m}`);
+  return {
+    unlisted: [...grew].flatMap(([k, ms]) =>
+      show(
+        k,
+        ms.filter((m) => !ledger[k]?.grows.includes(m)),
+      ),
+    ),
+    noLongerGrows: Object.entries(ledger).flatMap(([k, e]) =>
+      show(
+        k,
+        e.grows.filter((m) => !grew.get(k)?.includes(m)),
+      ),
+    ),
+  };
+}
