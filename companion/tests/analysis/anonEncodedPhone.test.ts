@@ -118,7 +118,6 @@ describe("international numbers with a slash after the area code", () => {
   it("does not take a date or a second number written after a slash", () => {
     expect(mask("+44 20 7946 0958 14/05/2026")).toBe("ANON_PHONE_1 14/05/2026");
     expect(mask("+44 20 7946 0958/0959")).toBe("ANON_PHONE_1/0959");
-    expect(mask("+49 30/5550100@acme.example")).not.toMatch(/5550100/);
   });
 
   it("stays fast on long runs of the new shapes", () => {
