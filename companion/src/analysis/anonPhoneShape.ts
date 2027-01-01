@@ -33,8 +33,9 @@ export const PLUS_NUMBER = body("[ .-]", "[ -]");
 // so only right after "=", and only when a "+" follows the first digits (`=+44(0)20 7946 0958` is read
 // as written).
 const QUERY_NUMBER = String.raw`(?<==\+)(?=[\d().-]{1,24}\+)${body("[+.-]", "[+-]")}`;
-// "%2B" is an encoded "+" (#4441): the groups may be joined by an encoded space, "+" or as written.
-const ENCODED_NUMBER = String.raw`%2[Bb]${body("(?:%20|[ +.-])", "(?:%20|[ +-])")}`;
+// "%2B" is an encoded "+" (#4441). A URL holds no plain space, and in a web log one starts the next
+// column, so the groups are joined only by "%20", "+", "-" or ".".
+const ENCODED_NUMBER = String.raw`%2[Bb]${body("(?:%20|[+.-])", "(?:%20|[+-])")}`;
 
 /** A number with its opener: "+" (as written or as a query space) or "%2B". */
 export const OPENED_NUMBER = String.raw`(?:\+(?:${QUERY_NUMBER}|${PLUS_NUMBER})|${ENCODED_NUMBER})`;

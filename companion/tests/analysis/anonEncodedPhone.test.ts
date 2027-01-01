@@ -33,6 +33,12 @@ describe("phone numbers with an encoded plus", () => {
     expect(mask(`GET /send?to=${n} HTTP/1.1`)).toBe("GET /send?to=ANON_PHONE_1 HTTP/1.1");
   });
 
+  it("leaves the next column of a web log outside the number", () => {
+    const n = "%2B44%2020%207946%200958";
+    expect(mask(`to=${n} 443 - 203.0.113.77`)).toBe("to=ANON_PHONE_1 443 - ANON_EXTIP_1");
+    expect(mask("to=%2B44-20-7946-0958 200 512")).toBe("to=ANON_PHONE_1 200 512");
+  });
+
   it("restores each spelling of the encoded plus as written, also from saved tokens", () => {
     const text = "a=%2B442079460958 b=%2b442079460958";
     const a = createAnonymizer(POLICY, KNOWN);
