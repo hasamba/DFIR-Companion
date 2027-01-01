@@ -108,6 +108,16 @@ describe("the sweep sees each shape", () => {
       ["late-claim"],
       "async function go(id) { if (busy.has(id)) return; await check(id); busy.add(id); }",
     ],
+    [
+      "a job handed to runAsRouteJob by name",
+      ["unguarded-start"],
+      'async function go(res, id) { const job = { caseId: id, kind: "x" }; return runAsRouteJob(jobs, res, { ...job, model }, "failed", work); }',
+    ],
+    [
+      "the same behind a running set",
+      [],
+      'async function go(res, id) { if (busy.has(id)) return; busy.add(id); const job = { caseId: id, kind: "x" }; return runAsRouteJob(jobs, res, job, "failed", work); }',
+    ],
   ];
   const rows = cases.map(([name, rules, text, path]) => ({ name, rules, text, path }));
   it.each(rows)("$name", ({ rules, text, path }) => {

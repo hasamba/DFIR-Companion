@@ -71,6 +71,10 @@
     "broken": "the damaged file was replaced",
     "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
   },
+  "FindingTaskStore:round-trip": {
+    "broken": "lost __proto__",
+    "why": "a record keyed __proto__ is dropped (zod record or object spread); ids are server-made or analyst text"
+  },
   "HuntClientLinkStore:damaged": {
     "broken": "the damaged file was replaced",
     "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"

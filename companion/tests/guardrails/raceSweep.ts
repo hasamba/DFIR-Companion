@@ -534,16 +534,35 @@ function claims(source: ts.SourceFile, f: FileFacts): Claim[] {
 }
 
 /** The object literal of a `…jobs.register({ kind: "…" })` call. */
-function jobOf(call: ts.CallExpression): ts.ObjectLiteralExpression | undefined {
+/** The object literals a job argument is written as, through `const job = {…}` and `{ ...job }`. */
+function literalsOf(node: ts.Expression, depth = 0): ts.ObjectLiteralExpression[] {
+  if (ts.isAsExpression(node)) return literalsOf(node.expression, depth);
+  if (ts.isObjectLiteralExpression(node))
+    return [
+      node,
+      ...node.properties.flatMap((p) =>
+        ts.isSpreadAssignment(p) && depth < 2 ? literalsOf(p.expression, depth + 1) : [],
+      ),
+    ];
+  if (!ts.isIdentifier(node) || depth >= 2) return [];
+  let found: ts.Expression | undefined;
+  const walk = (n: ts.Node): void => {
+    // The nearest declaration above the use: the same name may be declared again elsewhere.
+    if (ts.isVariableDeclaration(n) && n.name.getText() === node.text && n.pos < node.pos)
+      found = n.initializer ?? found;
+    ts.forEachChild(n, walk);
+  };
+  walk(node.getSourceFile());
+  return found ? literalsOf(found, depth + 1) : [];
+}
+
+function jobOf(call: ts.CallExpression): ts.ObjectLiteralExpression[] | undefined {
   const name = calleeName(call);
+  if (name !== "register" && name !== "runAsRouteJob") return undefined;
   // runAsRouteJob(jobs, res, job, …) registers `job` for its caller.
-  const first = call.arguments[name === "runAsRouteJob" ? 2 : 0];
-  return (name === "register" || name === "runAsRouteJob") &&
-    first &&
-    ts.isObjectLiteralExpression(first) &&
-    /\bkind\b/.test(first.getText())
-    ? first
-    : undefined;
+  const arg = call.arguments[name === "runAsRouteJob" ? 2 : 0];
+  const job = arg ? literalsOf(arg) : [];
+  return job.some((o) => /\bkind\b/.test(o.getText())) ? job : undefined;
 }
 
 function starts(source: ts.SourceFile, f: FileFacts, report: Report): void {
@@ -558,8 +577,9 @@ function starts(source: ts.SourceFile, f: FileFacts, report: Report): void {
   for (const call of f.calls) {
     const job = jobOf(call);
     if (!job) continue;
-    const named = job.properties.map((p) => (p.name ? p.name.getText() : ""));
-    const exclusive = /\bexclusive:\s*true\b/.test(job.getText()) || named.includes("idempotencyKey");
+    const named = job.flatMap((o) => o.properties.map((p) => (p.name ? p.name.getText() : "")));
+    const exclusive =
+      job.some((o) => /\bexclusive:\s*true\b/.test(o.getText())) || named.includes("idempotencyKey");
     const claimed = found.some((c) => !c.late && c.take.end <= call.pos && unitOf(c.take) === unitOf(call));
     if (!exclusive && !claimed && !regionOf(call, f.held, f.isLock))
       report("unguarded-start", call, "a second call while this job runs starts another one");
@@ -570,19 +590,19 @@ function starts(source: ts.SourceFile, f: FileFacts, report: Report): void {
 export function exclusiveKinds(path: string, text: string): string[] {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   return facts(source).calls.flatMap((call) => {
-    const job = jobOf(call);
-    const kind = job && /\bkind:\s*"([\w-]+)"/.exec(job.getText())?.[1];
-    return kind && /\bexclusive:\s*true\b/.test(job.getText()) ? [kind] : [];
+    const job = (jobOf(call) ?? []).map((o) => o.getText()).join("\n");
+    const kind = /\bkind:\s*"([\w-]+)"/.exec(job)?.[1];
+    return kind && /\bexclusive:\s*true\b/.test(job) ? [kind] : [];
   });
 }
 
 export function sweepSource(path: string, text: string): Finding[] {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const findings: Finding[] = [];
-  const seen = new Set<ts.Node>();
+  const seen = new Map<Rule, Set<ts.Node>>();
   const report: Report = (rule, node, detail) => {
-    if (seen.has(node) && findings.some((x) => x.rule === rule)) return;
-    seen.add(node);
+    if (seen.get(rule)?.has(node)) return;
+    seen.set(rule, (seen.get(rule) ?? new Set<ts.Node>()).add(node));
     const first = `${path}:${unitName(node)}:${rule}`;
     // A second finding in the same function has its own key, so one allow entry cannot hide it.
     const same = findings.filter((x) => x.key === first || x.key.startsWith(`${first}#`)).length;

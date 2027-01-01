@@ -35,6 +35,17 @@ describe("an exclusive job", () => {
   });
 });
 
+describe("a second exclusive start", () => {
+  it.each(KINDS)("of kind %s stops the run already under way", async (kind) => {
+    const jobs = new JobManager();
+    const input = { caseId: "c1", kind, label: kind, cancellable: true, exclusive: true } as RegisterInput;
+    const first = jobs.register(input);
+    await first.ready;
+    jobs.register(input).ready.catch(() => undefined);
+    expect(first.signal?.aborted).toBe(true);
+  });
+});
+
 const MOVES = caseRoutes()
   .filter((r) => r.method === "post" && /^\/cases\/:id\/(archive|restore|delete)$/.test(r.path))
   .map((r) => r.path)

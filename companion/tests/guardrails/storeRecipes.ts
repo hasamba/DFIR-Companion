@@ -7,6 +7,12 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../../src/storage/caseStore.js";
 
+/** Every record id the laws use. */
+const EVERY_ID = [
+  ..."alpha bravo charlie delta echo foxtrot".split(" ").map((n) => `token${n}`),
+  ..."__proto__ constructor toString".split(" "),
+];
+
 export interface StoreEnv {
   readonly cases: CaseStore;
   readonly caseId: string;
@@ -286,9 +292,10 @@ export const STORES: Readonly<Record<string, Entry>> = {
     [{ value: t, category: "HOST" }],
     "synthesis",
   ]),
-  FindingTaskStore: one("analysis/findingTaskStore.ts", "upsert", (t) => [
-    { [t]: { title: t, task: t } },
-    [t],
+  FindingTaskStore: perCase("analysis/findingTaskStore.ts", "upsert", (t) => [
+    { [t]: { title: t, steps: [], doneWhen: t, sourceHash: t, writtenAt: AT, engine: "ai" } },
+    // Every id the laws use is live: upsert drops the rest on purpose.
+    EVERY_ID,
   ]),
   SynthMetaStore: one("analysis/synthMeta.ts", "markOutOfDate", (t) => [t]),
   UpdateCheckStore: {
