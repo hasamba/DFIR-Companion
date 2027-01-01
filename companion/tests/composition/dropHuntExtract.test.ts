@@ -26,7 +26,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 
 const { extractHeldMember, extractFailedMember, moveStagedToFailed, createStagingFile } =
   await import("../../src/composition/dropHuntExtract.js");
-const { listHeld } = await import("../../src/analysis/dropHeldFiles.js");
+const { listHeld, decideHeldFile } = await import("../../src/analysis/dropHeldFiles.js");
+const { HuntHeldStore } = await import("../../src/analysis/huntHeldStore.js");
 const { isTransientCasePath } = await import("../../src/analysis/caseTransientPaths.js");
 const { DROP_FAILED, DROP_HELD } = await import("../../src/analysis/dropScan.js");
 
@@ -163,5 +164,27 @@ describe("hunt zip member extraction publishes only complete files (#4442)", () 
     fsState.renameErrors = ["EXDEV"];
     await expect(moveStagedToFailed(drop, ZIP, MEMBER, staged.path)).rejects.toThrow("EXDEV");
     expect((await walk(drop)).filter((f) => f.startsWith("_failed/"))).toEqual([]);
+  });
+
+  it("refuses a decision on a file still being written or a reserved name", async () => {
+    const drop = await newDrop();
+    const store = new HuntHeldStore(() => join(drop, "..", "state"));
+    const errors: (string | undefined)[] = [];
+    const decide = async (rel: string): Promise<void> => {
+      errors.push((await decideHeldFile(store, "c1", drop, rel, "skip")).error);
+    };
+    fsState.beforeRename = async () => {
+      fsState.beforeRename = null;
+      await decide(HELD);
+    };
+    await extractHeldMember(
+      drop,
+      ZIP,
+      MEMBER,
+      slowFill(async () => decide((await walk(drop))[0])),
+    );
+    expect(errors).toEqual(["not a held file", "not a held file"]);
+    expect(await walk(drop)).toEqual([HELD]);
+    expect(await readFile(join(drop, HELD), "utf8")).toBe(BODY);
   });
 });

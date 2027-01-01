@@ -138,6 +138,11 @@ export interface HeldDecisionResult {
   error?: string;
 }
 
+/** A hidden or empty file is a write in progress (#4442): the list leaves it out, a decision refuses it. */
+async function isUnfinished(path: string): Promise<boolean> {
+  return basename(path).startsWith(".") || (await lstat(path)).size === 0;
+}
+
 /**
  * Carry out the analyst's decision on one held file (#2755): move it back into drop/ (import) or to
  * `_skipped/` (skip), approve it where it can be imported from (its drop path; for Skip, once moved back
@@ -153,6 +158,7 @@ export async function decideHeldFile(
   if (!isSafeDropRelpath(rel) || !rel.startsWith(`${DROP_HELD}/`)) return { rel, error: "not a held file" };
   const info = (await store.load(caseId)).held.find((h) => h.rel === rel);
   try {
+    if (await isUnfinished(join(dropDir, ...rel.split("/")))) return { rel, error: "not a held file" };
     const to = await moveWithinDrop(dropDir, rel, releaseTarget(rel, decision));
     const st = await lstat(join(dropDir, ...to.split("/")));
     const approvedPath = decision === "import" ? to : to.slice(`${DROP_SKIPPED}/`.length);
