@@ -213,7 +213,7 @@ describe("stripAiExtractedFrom", () => {
         yearInferred,
       })),
     });
-    const [stated, assumed] = stripAiExtractedFrom(parsed).forensicEvents;
+    const [stated, assumed] = stripAiExtractedFrom(parsed).forensicEvents!;
     expect("yearInferred" in stated).toBe(false);
     expect(assumed.yearInferred).toBe(true);
   });

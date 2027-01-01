@@ -7,20 +7,24 @@
 import { describe, it, expect } from "vitest";
 import { correlateEvents } from "../../src/analysis/correlate.js";
 import { mergeDelta } from "../../src/analysis/stateMerge.js";
+import { deltaSchema } from "../../src/analysis/responseSchema.js";
 import { emptyState, type ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { logLedgerApp, importLog, undoStep, type LogLedgerApp } from "../helpers/logLedgerApp.js";
 
+// A server reads a yearless line in an empty case as this year, so the dated copies state it too.
+const YEAR = new Date().getUTCFullYear();
+const DAY = `${YEAR}-05-14`;
 const ACCESS = 'by access-group "outside_in"';
 const asa = (header: string, dst = "192.0.2.200"): string =>
   `${header}%ASA-4-106023: Deny tcp src outside:203.0.113.7/51542 dst inside:${dst}/22 ${ACCESS}`;
-const syslogDated = "<36>1 2027-05-14T12:05:00Z web01 sshd - - - Failed password for alice from 203.0.113.7";
+const syslogDated = `<36>1 ${DAY}T12:05:00Z web01 sshd - - - Failed password for alice from 203.0.113.7`;
 const syslogYearless = "<36>May 14 12:05:00 web01 sshd: Failed password for alice from 203.0.113.7";
-const datedAsa = asa("May 14 2027 12:05:00 fw01 : ");
+const datedAsa = asa(`May 14 ${YEAR} 12:05:00 fw01 : `);
 const yearlessAsa = asa("May 14 12:05:00 fw01 ");
 
 // 200 rows of another year: enough for the year-clamp to move every assumed year onto it.
 const otherYear = Array.from({ length: 200 }, (_, i) =>
-  asa(`May 14 2025 13:${String(i % 60).padStart(2, "0")}:00 fw01 : `, `198.51.100.${i + 1}`),
+  asa(`May 14 ${YEAR - 2} 13:${String(i % 60).padStart(2, "0")}:00 fw01 : `, `198.51.100.${i + 1}`),
 ).join("\n");
 
 const OWN = /192\.0\.2\.200|Failed password/;
@@ -51,9 +55,9 @@ describe("a year stated by a later import (#4440)", () => {
       await importLog(h, yearless, "a.log");
       await forgetGroups(h);
       await importLog(h, dated, "b.log");
-      expect(await rows(h)).toEqual([["2027-05-14", false]]);
+      expect(await rows(h)).toEqual([[DAY, false]]);
       await importLog(h, otherYear, "c.log");
-      expect(await rows(h)).toEqual([["2027-05-14", false]]);
+      expect(await rows(h)).toEqual([[DAY, false]]);
     },
     120_000,
   );
@@ -64,7 +68,7 @@ describe("a year stated by a later import (#4440)", () => {
     await forgetGroups(h);
     await importLog(h, datedAsa, "b.log");
     await undoStep(h, "undo");
-    expect(await rows(h)).toEqual([["2027-05-14", true]]);
+    expect(await rows(h)).toEqual([[DAY, true]]);
   }, 120_000);
 
   it("stays unmarked when the dated copy came first", async () => {
@@ -73,7 +77,7 @@ describe("a year stated by a later import (#4440)", () => {
     await forgetGroups(h);
     await importLog(h, yearlessAsa, "b.log");
     await importLog(h, otherYear, "c.log");
-    expect(await rows(h)).toEqual([["2027-05-14", false]]);
+    expect(await rows(h)).toEqual([[DAY, false]]);
   }, 120_000);
 
   it("leaves an old row with no mark as it is when a yearless copy arrives", async () => {
@@ -81,7 +85,7 @@ describe("a year stated by a later import (#4440)", () => {
     await importLog(h, yearlessAsa, "a.log");
     await forgetGroups(h, ["yearInferred"]);
     await importLog(h, yearlessAsa.replace("fw01 ", "fw01  "), "b.log");
-    expect(await rows(h)).toEqual([["2027-05-14", null]]);
+    expect(await rows(h)).toEqual([[DAY, null]]);
   }, 120_000);
 });
 
@@ -101,22 +105,20 @@ describe("the stated year through the merge (#4440)", () => {
   const ctx = { windowSequence: -1, timestamp: "2027-06-01T00:00:00.000Z", sourceScreenshots: [] };
 
   it("keeps an explicit statement on a new row, and on the same id updated", () => {
-    const delta = {
-      findings: [],
-      iocs: [],
-      mitreTechniques: [],
-      threadsOpened: [],
-      threadsClosed: [],
-      timelineNote: "",
-      summary: "",
-    };
-    const first = mergeDelta(
-      emptyState("c1"),
-      { ...delta, forensicEvents: [row("e1", at, { yearInferred: false })] },
-      ctx,
-    );
+    const delta = (e: ForensicEvent) =>
+      deltaSchema.parse({
+        findings: [],
+        iocs: [],
+        mitreTechniques: [],
+        forensicEvents: [e],
+        threadsOpened: [],
+        threadsClosed: [],
+        timelineNote: "",
+        summary: "",
+      });
+    const first = mergeDelta(emptyState("c1"), delta(row("e1", at, { yearInferred: false })), ctx);
     expect(first.forensicTimeline[0].yearInferred).toBe(false);
-    const second = mergeDelta(first, { ...delta, forensicEvents: [row("e1", at)] }, ctx);
+    const second = mergeDelta(first, delta(row("e1", at)), ctx);
     expect(second.forensicTimeline[0].yearInferred).toBe(false);
   });
 
