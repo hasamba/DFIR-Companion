@@ -167,6 +167,15 @@ const event = { timestamp: WHEN, description: "alpha" };
  * add its body here. The AI test fails until a new POST route is judged or listed there.
  */
 export const HINTS: Readonly<Record<string, (ids: Ids) => Record<string, unknown>>> = {
+  // The browser extension's upload: the one write outside /cases/:id that names its case in the body.
+  "POST /captures": () => ({
+    imageBase64:
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    url: "https://tango.example/x",
+    tabTitle: "alpha",
+    timestamp: "2026-05-14T12:00:00.000Z",
+    triggerType: "manual",
+  }),
   "POST /cases/:id/events": () => event,
   "POST /cases/:id/ioc-exclude": () => ({ match: "exact", pattern: "evil.example", value: "evil.example" }),
   "POST /cases/:id/presidio-pending/suppress": () => ({ value: "alpha" }),

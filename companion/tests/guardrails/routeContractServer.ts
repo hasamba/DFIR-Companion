@@ -1,5 +1,6 @@
 // The real server with a counting stand-in for every model it can call.
-import { createServer, type AddressInfo } from "node:http";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { startGuardServer, type GuardOptions, type GuardServer } from "./guardServer.js";
 
 const ANSWER = {
@@ -22,6 +23,15 @@ const ANSWER = {
   narrativeTimeline: "alpha",
 };
 
+/** What the second-opinion model says: one finding more, so the two disagree and there is something to referee. */
+const SECOND_ANSWER = {
+  ...ANSWER,
+  findings: [
+    ...ANSWER.findings,
+    { ...ANSWER.findings[0], id: "f2", title: "Lateral movement", mitreTechniques: ["T1021"] },
+  ],
+};
+
 export interface ContractServer extends GuardServer {
   /** Requests the stand-in model has received. */
   modelCalls(): number;
@@ -31,7 +41,10 @@ export async function startContractServer(options: GuardOptions = {}): Promise<C
   let calls = 0;
   const stub = createServer((req, res) => {
     calls++;
-    req.resume().on("end", () => {
+    let asked = "";
+    req.setEncoding("utf8").on("data", (chunk: string) => (asked += chunk));
+    req.on("end", () => {
+      const answer = asked.includes('"model":"second"') ? SECOND_ANSWER : ANSWER;
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
@@ -41,7 +54,7 @@ export async function startContractServer(options: GuardOptions = {}): Promise<C
             {
               index: 0,
               finish_reason: "stop",
-              message: { role: "assistant", content: JSON.stringify(ANSWER) },
+              message: { role: "assistant", content: JSON.stringify(answer) },
             },
           ],
           usage: { prompt_tokens: 1, completion_tokens: 1 },
@@ -58,7 +71,7 @@ export async function startContractServer(options: GuardOptions = {}): Promise<C
     ...options,
     env: {
       DFIR_AI_SECOND_OPINION_PROVIDER: "openai",
-      DFIR_AI_SECOND_OPINION_MODEL: "stub",
+      DFIR_AI_SECOND_OPINION_MODEL: "second",
       DFIR_AI_SECOND_OPINION_BASE_URL: `${origin}/v1`,
       DFIR_AI_SECOND_OPINION_KEY: "stub",
       DFIR_JEV_ENABLED: "1",

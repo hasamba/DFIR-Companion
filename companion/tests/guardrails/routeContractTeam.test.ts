@@ -175,6 +175,8 @@ describe("team mode", () => {
         const { identityId, user, identity } = JSON.parse(made);
         const id = identityId ?? user?.identityId ?? identity?.identityId ?? JSON.parse(made).id ?? user?.id;
         await send("PUT", `/auth/cases/${CASE_ID}/roles/${id}`, { role: "reader" });
+        // The role routes are asked about the reader's own role on the case they can read.
+        Object.assign(ids, { caseId: CASE_ID, identityId: id });
       }
       headers[actor] = await signIn(username, secret);
     }

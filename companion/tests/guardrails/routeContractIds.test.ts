@@ -4,7 +4,7 @@
 // its own. This walks the whole recorded route table on the real server, and judges by what was
 // written. caseWriteExistsGate.test.ts and caseReadExistsGate.test.ts cover only /cases/:id/, and
 // judge a skeleton app by its status.
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { timeBudget } from "../helpers/poll.js";
 import { requestFieldNames } from "./routeInputHarness.js";
