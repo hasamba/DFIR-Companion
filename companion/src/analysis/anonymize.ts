@@ -18,7 +18,7 @@ import { redactSecretsWithCustom } from "./anonSecretCustom.js";
 import { createOneWayCheck, growGluedRemnants } from "./anonGluedSecret.js";
 import { learnRedactedEntities } from "./anonSecretEntities.js"; // a user inside a redacted value (#3039)
 import { NATID_RE, PHONE_IL, PHONE_NANP, replaceCards } from "./anonPiiPatterns.js";
-import { replacePhones } from "./anonPhonePass.js";
+import { replaceDottedPlusPhones, replacePhones } from "./anonPhonePass.js";
 import { replaceEncodedCommands } from "./anonEncodedCmd.js";
 import { replaceGluedIpv4Runs } from "./anonGluedPairs.js"; // + the card reading master had (#3068)
 import { keepWordGlued, replaceCardOnlyPairs, replaceGluedPairs, type PairRules } from "./anonGluedPairs.js";
@@ -638,10 +638,9 @@ export function createAnonymizer(
       );
       t = remnants.mark(t, growGluedRemnants(t, red, { remember: oneWay.claim, compiled }), SECRET_SENTINEL);
     }
-    // Then reserve IPv6 literals — before anonCustom or any other pass — so nothing can substitute
-    // inside one. Only when IP masking is active: if the IP category is off, no later step ever
-    // reparses an IPv6 literal, so there is nothing to protect it FROM. A custom value that extends
-    // past an address is reserved with it as one group (#2950).
+    // Then reserve IPv6 literals — before anonCustom or any other pass — so nothing can substitute inside
+    // one. Only when IP masking is active: with it off, no later step reparses an IPv6 literal, so there
+    // is nothing to protect it FROM. A custom value that extends past an address joins its group (#2950).
     let ipv6Literals: Reserved[] = [];
     if (policy.categories.IP) {
       const reserved = reserveIpv6Literals(t);
@@ -651,6 +650,7 @@ export function createAnonymizer(
     // Values glued to each other (#3062): split first, since no saved value can cut a glued run.
     if (policy.categories.IP || policy.categories.CARD) t = replaceGluedPairs(t, pairRules());
     t = anonCustom(t, ipv6Literals); // analyst-added entities win over every detector
+    if (policy.categories.PHONE) t = replaceDottedPlusPhones(t, (m) => assign("PHONE", m)); // #4435
     // Encoded blobs first: an account, profile path or server read across a cue would hide it (#3060).
     if (policy.categories.CMD) t = anonEncodedCmd(t);
     // UNC server names before accounts, or \\DC-QA-01\C$ reads as an account (#2073).

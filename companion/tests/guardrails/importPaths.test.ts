@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pollBudget, pollFor, timeBudget } from "../helpers/poll.js";
 import { startGuardServer, type GuardServer } from "./guardServer.js";
-import { IMPORT_SAMPLES, TAGGED_SAMPLES, type ImportSample } from "./importSamples.js";
+import { IMPORT_SAMPLES, TAGGED_SAMPLES, VARIANT_SAMPLES, type ImportSample } from "./importSamples.js";
 import { caseRoutes } from "./routeInputHarness.js";
 import { sayings, type Event } from "./snapshot.js";
 
@@ -123,7 +123,11 @@ describe("every way in leaves the same case", () => {
   }
 
   const limit = { timeout: timeBudget(60_000) };
-  it.concurrent.each(IMPORT_SAMPLES)("$kind", limit, async (s) => void (await sameOnEveryWay(s)));
+  it.concurrent.each([...IMPORT_SAMPLES, ...VARIANT_SAMPLES])(
+    "$kind $file",
+    limit,
+    async (s) => void (await sameOnEveryWay(s)),
+  );
   it.concurrent.each(TAGGED_SAMPLES)("$kind, with a tag", limit, async (s) =>
     expect((await sameOnEveryWay(s)).tags).not.toHaveLength(0),
   );

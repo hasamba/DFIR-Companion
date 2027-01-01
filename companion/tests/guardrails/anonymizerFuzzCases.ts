@@ -33,6 +33,7 @@ export const ATOMS: readonly Atom[] = [
   atom("user", "alice"),
   atom("card", "4111111111111111", ["41111111", "11111111"]),
   atom("phone", "+972521234567", ["1234567"]),
+  atom("phone-intl", "+44 20 7946 0958", ["7946 0958", "20 7946"]),
   atom("sid", "S-1-5-21-1111111111-2222222222-3333333333-1105", ["1111111111-2222222222"]),
   atom("path", "C:\\Users\\alice\\x.exe", ["alice"]),
   { ...atom("aws", AWS), oneWay: true },

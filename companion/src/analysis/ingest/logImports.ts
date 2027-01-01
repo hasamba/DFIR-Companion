@@ -202,7 +202,8 @@ export async function importCombinedLog(
 
 // Import a Cisco ASA firewall syslog export. Deterministic (no AI): Built/Teardown telemetry
 // stays Info, an explicit Deny bumps to Low, dynamic-NAT-translation noise is dropped,
-// year-less timestamps are re-anchored by the mergeDelta year-clamp. See ciscoAsaImport.ts.
+// year-less timestamps are re-anchored by the mergeDelta year-clamp (a stated year is kept).
+// See ciscoAsaImport.ts.
 export async function importCiscoAsa(
   ctx: ImportContext,
   caseId: string,
@@ -235,8 +236,16 @@ export async function importCiscoAsa(
   const plan = ledgerPlan.result();
   recordCloudRecordDebug(plan, opts.debug);
   const dedupNote = cloudRecordNote(plan);
-  if (parsed.events.length === 0 && parsed.iocs.length === 0)
-    return noteEmptyImport(ctx, caseId, opts, "Cisco ASA", parsed.total, dedupNote || undefined);
+  const unreadNote = [
+    parsedRaw.unreadLines ? `${parsedRaw.unreadLines} line(s) could not be read` : "",
+    parsedRaw.undatedLines ? `${parsedRaw.undatedLines} line(s) have no readable date` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+  if (parsed.events.length === 0 && parsed.iocs.length === 0) {
+    const gap = [unreadNote, dedupNote].filter(Boolean).join("; ") || undefined;
+    return noteEmptyImport(ctx, caseId, opts, "Cisco ASA", parsed.total, gap);
+  }
   const overlapNote = await legacyOverlapNote(ctx, caseId, "asa", parsed.events);
 
   const raw = {
@@ -247,10 +256,9 @@ export async function importCiscoAsa(
       ...e,
       id: `${opts.idPrefix}e${i + 1}`,
       sources: e.sources?.length ? e.sources : [CISCO_ASA_SOURCE],
-      // An ASA line carries no year, so `assumeYear` above supplied one. Mark it a guess: this is
-      // what makes the event eligible for the merge's year-clamp, and what keeps the clamp off
-      // every importer that DID read a year out of the record (#739).
-      yearInferred: true,
+      // Per line, from the parser: only a line with no year of its own got `assumeYear`, and only such
+      // an event may be moved by the merge's year-clamp (#739, #4433).
+      ...(e.yearInferred ? { yearInferred: true } : {}),
     })),
     threadsOpened: [],
     threadsClosed: [],
@@ -258,6 +266,7 @@ export async function importCiscoAsa(
       `Cisco ASA import (${parsed.format}): ${parsed.events.length} event(s) from ${parsed.total} line(s)` +
       describeFloor(parsedRaw.events.length, parsed.events.length) +
       overCapNote(parsed, opts.debug) +
+      (unreadNote ? `, ${unreadNote}` : "") +
       (dedupNote ? `, ${dedupNote}` : "") +
       (overlapNote ? `; ${overlapNote}` : ""),
     summary: "",

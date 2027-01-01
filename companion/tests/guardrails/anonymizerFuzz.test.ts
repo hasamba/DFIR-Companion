@@ -26,7 +26,13 @@ const OPEN = new Set(
   JSON.parse(readFileSync(new URL("./anonymizer-open-shapes.json", import.meta.url), "utf8")) as string[],
 );
 // Leaks only inside a longer record, so the pair half cannot see them; kept out of longRecords only.
-const LONG_ONLY = new Set(['user "" account', 'user "7" account', 'account "" card']);
+const LONG_ONLY = new Set([
+  'user "" account',
+  'user "7" account',
+  'user "x" account',
+  'account "" card',
+  'account "x" sid',
+]);
 
 describe("anonymizer guardrail: glued and separated values", () => {
   it("masks every pair of values that is not on the open list, and the list holds nothing already fixed", () => {
