@@ -697,8 +697,9 @@ export function stripAiExtractedFrom(delta: AnalysisDelta): AnalysisDelta {
         viewFields,
         taggerRaisedFrom,
         aiExtraction,
+        yearInferred, // #4440: only a parser states a year; a model's `false` would clear a mark
         ...rest
-      }) => withoutPostureClaim(withoutModelCounters(rest)),
+      }) => withoutPostureClaim(withoutModelCounters({ ...rest, ...(yearInferred ? { yearInferred } : {}) })),
     ),
   };
 }

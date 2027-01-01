@@ -66,6 +66,19 @@ export function timeBasisOf(events: readonly ForensicEvent[], timestamp: string)
 }
 
 /**
+ * The time marks a correlation merge keeps. A member that STATES the year of the kept moment
+ * (`yearInferred: false`) settles it for the whole row, whichever member is shown (#4440); a member that
+ * says nothing settles nothing, and then the shown member's own mark stands.
+ */
+export function keptTimeMarks(
+  events: readonly ForensicEvent[],
+  timestamp: string,
+): Pick<ForensicEvent, "timeBasis" | "yearInferred"> {
+  const stated = events.some((e) => e.yearInferred === false && compareTimes(e.timestamp, timestamp) === 0);
+  return { timeBasis: timeBasisOf(events, timestamp), ...(stated ? { yearInferred: false } : {}) };
+}
+
+/**
  * The grade mark a correlation merge keeps (#2891, #2909; analysis/gradeMark.ts): any member still
  * waiting for the tagger → the merged row waits too. "held" wins over true, so a fold never lets a
  * plain re-grade apply a raise a Watson paste only proposed.

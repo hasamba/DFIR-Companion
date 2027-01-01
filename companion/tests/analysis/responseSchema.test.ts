@@ -199,6 +199,25 @@ describe("stripAiExtractedFrom", () => {
     forensicEvents: [],
   };
 
+  it("drops a model's claim that a year was stated (#4440)", () => {
+    const parsed = deltaSchema.parse({
+      ...base,
+      iocs: [],
+      forensicEvents: [false, true].map((yearInferred, i) => ({
+        id: `e${i}`,
+        timestamp: "2026-05-14T12:05:00Z",
+        description: "x",
+        severity: "Low",
+        mitreTechniques: [],
+        relatedFindingIds: [],
+        yearInferred,
+      })),
+    });
+    const [stated, assumed] = stripAiExtractedFrom(parsed).forensicEvents;
+    expect("yearInferred" in stated).toBe(false);
+    expect(assumed.yearInferred).toBe(true);
+  });
+
   it("removes a forged extractedFrom from every ioc", () => {
     // Simulates a model (possibly influenced by prompt-injected evidence content) fabricating
     // extractedFrom pointing at a real event id it read from the prompt context, to be rendered

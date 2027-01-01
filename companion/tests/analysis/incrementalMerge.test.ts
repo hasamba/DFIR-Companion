@@ -280,6 +280,27 @@ describe("incremental importer merge — same result as the full merge", () => {
     expect(moved.forensicTimeline.find((e) => e.id === "g1")?.timestamp.startsWith("2025")).toBe(true);
   });
 
+  it("clears a year mark when a later import states the year, on both paths", async () => {
+    await importBoth(delta(batch("a", 30)));
+    const line = { timestamp: "2026-07-05T08:00:00.000Z", description: "syslog sshd: Failed password" };
+    await importBoth(delta([{ id: "g1", ...line, yearInferred: true }]));
+    await importBoth(delta([{ id: "d1", ...line, yearInferred: false }]));
+    let state = await expectSame();
+    expect(state.forensicTimeline.filter((e) => e.description === line.description)).toMatchObject([
+      { yearInferred: false },
+    ]);
+    const later = Array.from({ length: 400 }, (_, i) => ({
+      id: `y${i}`,
+      timestamp: `2025-03-${String(1 + (i % 28)).padStart(2, "0")}T10:${String(i % 60).padStart(2, "0")}:00.000Z`,
+      description: `older evidence ${i}`,
+    }));
+    await importBoth(delta(later));
+    state = await expectSame();
+    expect(state.forensicTimeline.find((e) => e.description === line.description)?.timestamp).toBe(
+      line.timestamp,
+    );
+  });
+
   it("merges IOCs case-insensitively, through aliases, past exclusions, continuing the id sequence", async () => {
     await importBoth(
       delta(batch("a", 5), {
