@@ -56,7 +56,6 @@ function settings(origin: string): Record<string, string> {
   const env: Record<string, string> = {
     DFIR_OCR_SEARCH: "off",
     DFIR_LOG_LEVEL: "debug",
-    DFIR_AI_RETRIES: "0",
     DFIR_ENRICH_RETRIES: "0",
     DFIR_ENRICH_DELAY_MS: "0",
     DFIR_JEV_ENABLED: "1",
@@ -221,6 +220,9 @@ describe("no key from the settings comes back out", () => {
 
   it("puts no key in any answer", () => {
     const answers = runs().flatMap((r) => r.server.answers);
+    // An answer that never came was not checked. Only a live stream may have none.
+    const missing = answers.filter((x) => x.status === 0 && !/stream that stays open/.test(x.text));
+    expect(missing.map((x) => `${x.method} ${x.path}: ${x.text}`)).toEqual([]);
     expect(answers.some((a) => a.path === "/settings/env" && a.status === 200)).toBe(true);
     expect(where(answers.map((a) => ({ at: `${a.method} ${a.path} ${a.status}`, text: a.text })))).toEqual(
       [],

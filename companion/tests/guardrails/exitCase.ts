@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { StateStore } from "../../src/analysis/stateStore.js";
 import { emptyState } from "../../src/analysis/stateTypes.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
+import { pollFor } from "../helpers/poll.js";
 import type { ExitServer, Stub } from "./exitHarness.js";
 import type { Method } from "./routeInputHarness.js";
 
@@ -68,7 +69,17 @@ export async function seedCase(server: ExitServer, caseId: string = CASE): Promi
     attackerPath: LINES[0],
     lastSummary: LINES[1],
   };
-  await new StateStore(new CaseStore(server.casesRoot)).save(state as never);
+  // The server may be creating the same database at this moment, and SQLite refuses the second one at once.
+  const store = new StateStore(new CaseStore(server.casesRoot));
+  await pollFor("the case database to be free for the seed", () =>
+    store.save(state as never).then(
+      () => true,
+      (err: unknown) => {
+        if (/database is locked/.test(String(err))) return null;
+        throw err;
+      },
+    ),
+  );
   const note = { text: `peggy said ${LINES[1]}`, title: "peggy", body: LINES[1] };
   await server.ask("post", `/cases/${caseId}/notebook`, note);
   await server.ask("post", `/cases/${caseId}/hypotheses`, { ...note, statement: LINES[0] });
@@ -136,6 +147,8 @@ const BODY = {
   enabled: true,
 };
 
+const READS_AT_ONCE = 6;
+
 /**
  * Ask every route: the writes first, then the reads. With `atOnce` 1 each write that reached a model has its
  * jobs ended before the next one; a drive that does not need that order asks several at once.
@@ -153,7 +166,12 @@ export async function askEveryRoute(server: ExitServer, stub: Stub, atOnce = 1):
     await seedCase(server, `${CASE}${i}`);
     refused = await askWrites(server, stub, refused, `${CASE}${i}`, atOnce);
   }
-  for (const [method, path] of routes) if (method === "get") await server.ask(method, concrete(path));
+  // Reads change nothing another read depends on, so they are asked side by side.
+  const reads = routes.filter(([method]) => method === "get");
+  const reader = async () => {
+    for (let route = reads.shift(); route; route = reads.shift()) await server.ask("get", concrete(route[1]));
+  };
+  await Promise.all(Array.from({ length: READS_AT_ONCE }, reader));
 }
 
 /** Ask the writing routes of one case; returns those the rate limit refused. */

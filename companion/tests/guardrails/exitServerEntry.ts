@@ -39,4 +39,13 @@ dns.lookup = ((host: string, ...args: unknown[]) => {
   process.nextTick(done, refused(host));
 }) as typeof dns.lookup;
 dns.promises.lookup = ((host: string) => Promise.reject(refused(host))) as typeof dns.promises.lookup;
+// The product waits 0.5, 1 and 2 seconds between the tries of a failed AI call, with no setting for it.
+// What leaves is the same after a short wait, so waits of that size are ten times shorter here.
+const realTimeout = globalThis.setTimeout;
+const shorter = (ms = 0) => (ms >= 500 && ms <= 4000 ? ms / 10 : ms);
+globalThis.setTimeout = Object.assign(
+  (run: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) =>
+    realTimeout(run, shorter(ms), ...args),
+  realTimeout,
+) as typeof setTimeout;
 startServer(casesRoot, Number(port), "127.0.0.1", join(dirname(casesRoot), "logs"));

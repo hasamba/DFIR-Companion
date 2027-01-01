@@ -159,13 +159,18 @@ export async function startExitServer(
           method: method.toUpperCase(),
           headers: body === undefined ? {} : { "content-type": "application/json" },
           body: body === undefined ? undefined : JSON.stringify(body),
-          signal: AbortSignal.timeout(pollBudget(5_000)),
+          signal: AbortSignal.timeout(pollBudget(20_000)),
         });
+        // A live stream never ends; everything else gets the time a busy machine needs.
+        if (res.headers.get("content-type")?.startsWith("text/event-stream")) {
+          await res.body?.cancel();
+          throw new Error("a stream that stays open");
+        }
         const raw = Buffer.from(await res.arrayBuffer());
         const text = raw.subarray(0, 2).toString() === "PK" ? unzipped(raw) : raw.toString("utf8");
         answer = { method, path, status: res.status, text };
       } catch (err) {
-        answer = { method, path, status: 0, text: String(err) }; // a stream that stays open
+        answer = { method, path, status: 0, text: String(err) };
       }
       answers.push(answer);
       return answer;
