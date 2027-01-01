@@ -480,6 +480,22 @@ export const IMPORT_SAMPLES: readonly ImportSample[] = [
   ),
 ];
 
+/** A second form of a sampled format, asked the same laws. Same kind, its own file name. */
+export const VARIANT_SAMPLES: readonly ImportSample[] = [
+  sample(
+    "asa",
+    "asa-dated.log",
+    lines(
+      (r) =>
+        `May 14 2026 ${clock(r)} ${r.host} : %ASA-4-106023: Deny tcp src outside:${r.addr}/51542 dst inside:192.0.2.200/22 by access-group "outside_in"`,
+    ),
+  ),
+];
+
+/** What makes a sample's case ids its own: the kind, plus the file name for a second form. */
+export const sampleId = (s: ImportSample): string =>
+  VARIANT_SAMPLES.includes(s) ? `${s.kind}-${s.file.replace(".", "-")}` : s.kind;
+
 /** Records the content tagger grades and tags, so a way in that skips it shows. */
 export const TAGGED_SAMPLES: readonly ImportSample[] = [
   sample(
