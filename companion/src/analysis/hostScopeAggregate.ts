@@ -1,3 +1,4 @@
+import type { HostEvidenceFields } from "./superTimelineHostScan.js";
 import type { ForensicEvent, Severity } from "./stateTypes.js";
 import { SEVERITY_RANK } from "./stateTypes.js";
 import { resolveHost, type HostAliasIndex } from "./hostAlias.js";
@@ -56,7 +57,7 @@ function entry(acc: HostEvidenceMap, host: string): HostEvidence {
 }
 
 // Every host name this event NAMES other than its own asset.
-function referencedHosts(event: ForensicEvent): string[] {
+function referencedHosts(event: HostEvidenceFields): string[] {
   const c = event.canonical;
   if (!c) return [];
   const names = [
@@ -156,7 +157,7 @@ function isSevere(severity: Severity): boolean {
   return SEVERITY_RANK[severity] <= SEVERITY_RANK.High;
 }
 
-function recordSeverity(asset: RawAssetEvidence, event: ForensicEvent): void {
+function recordSeverity(asset: RawAssetEvidence, event: HostEvidenceFields): void {
   if (!isSevere(event.severity)) {
     asset.maxSeverityBelowHigh = worse(asset.maxSeverityBelowHigh, event.severity);
   } else if (asset.severeRows.length < MAX_SEVERE_IDS_PER_ASSET) {
@@ -166,7 +167,7 @@ function recordSeverity(asset: RawAssetEvidence, event: ForensicEvent): void {
   }
 }
 
-function recordLinks(asset: RawAssetEvidence, event: ForensicEvent): void {
+function recordLinks(asset: RawAssetEvidence, event: HostEvidenceFields): void {
   if (event.relatedFindingIds.length === 0) return;
   if (asset.linkedRows.length < MAX_LINKED_ROWS_PER_ASSET) {
     asset.linkedRows.push({ id: event.id.trim().toLowerCase(), findingIds: [...event.relatedFindingIds] });
@@ -199,7 +200,7 @@ function effectiveSeverity(evidence: RawAssetEvidence, falsePositiveIds?: Readon
 // Fold a batch into `raw` (a new accumulator when absent). Call once per batch; the result is the
 // same however the events are split.
 export function collectRawHostEvidence(
-  events: readonly ForensicEvent[],
+  events: readonly HostEvidenceFields[],
   raw: RawHostEvidence = emptyRawHostEvidence(),
 ): RawHostEvidence {
   for (const event of events) {

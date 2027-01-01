@@ -20,7 +20,7 @@ export interface RawSuperScanRow {
 
 // Two phases, one per kind of row, so each page is a range read of the time index (#1429):
 // dated rows by (timestamp_ms, row_id), then undated rows by row_id.
-interface SuperScanCursor {
+export interface SuperScanCursor {
   phase: "dated" | "undated";
   afterMs: number;
   afterRowId: number;
@@ -78,6 +78,22 @@ export async function* superScanPages(
     yield result;
     cursor = result.nextCursor;
   } while (cursor);
+}
+
+/** The rows' events, `batchSize` at a time. */
+export async function* eventsInBatches(
+  rows: AsyncIterable<{ event: ForensicEvent }>,
+  batchSize: number,
+): AsyncGenerator<ForensicEvent[]> {
+  let batch: ForensicEvent[] = [];
+  for await (const row of rows) {
+    batch.push(row.event);
+    if (batch.length >= batchSize) {
+      yield batch;
+      batch = [];
+    }
+  }
+  if (batch.length) yield batch;
 }
 
 /**

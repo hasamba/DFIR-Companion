@@ -216,7 +216,13 @@ function gradedFileIdentity(dbPath) {
   }
 }
 
-function iocProvenanceGradedPage(dbPath, severities, afterRowId, maxRows, maxChars) {
+// Each row comes as one JSON array of the fields the severity-rank index reads, picked out here: a
+// whole row is ~3 KB, and parsing them all on the main thread took ~2.5 s on a 170,000-row case.
+// A row whose envelope is not at the current version is sent whole, for upgradeForensicEvent.
+const GRADED_FIELDS =
+  "CASE WHEN json_extract(payload,'$.canonical.schemaVersion')=? THEN json_extract(payload,'$.id','$.severity','$.description','$.sha256','$.md5','$.srcIp','$.dstIp','$.path') ELSE payload END";
+
+function iocProvenanceGradedPage(dbPath, severities, afterRowId, maxRows, maxChars, schemaVersion) {
   const after = Number.isSafeInteger(afterRowId) && afterRowId > 0 ? afterRowId : 0;
   const rowCap = Number.isSafeInteger(maxRows) && maxRows > 0 ? maxRows : 1;
   const charCap = Number.isSafeInteger(maxChars) && maxChars > 0 ? maxChars : Number.MAX_SAFE_INTEGER;
@@ -236,9 +242,9 @@ function iocProvenanceGradedPage(dbPath, severities, afterRowId, maxRows, maxCha
   try {
     const file = gradedFileIdentity(dbPath);
     const rows = db.prepare(
-      "SELECT row_id, payload FROM entities WHERE row_id IN (" + arms.join(" UNION ALL ") + ") " +
+      "SELECT row_id, " + GRADED_FIELDS + " AS payload FROM entities WHERE row_id IN (" + arms.join(" UNION ALL ") + ") " +
       "ORDER BY row_id LIMIT ?"
-    ).iterate(...params, rowCap);
+    ).iterate(String(schemaVersion), ...params, rowCap);
     const payloads = [];
     let lastRowId = after;
     let chars = 0;

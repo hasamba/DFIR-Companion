@@ -419,6 +419,8 @@ GCP flow logs, VMConnection, nfdump, SRUM, rclone run summaries). Most of those 
 they live only in the super-timeline; a forensic-only read would call almost every host "unknown". It
 reads the raw record the way the Host Scope ledger does:
 
+- The ledger's own scan (`hostEvidenceBatches`, `analysis/superTimelineHostScan.ts`) reads only the
+  fields it counts. Only the store calls it, through `memoizeScan`; no AI module may.
 - `analysis/dataLeavingLoad.ts` is the only module that touches the store: one memoized scan
   (`memoizeScan`, or `eventBatches` without a cache) that keeps a projection of the byte-bearing rows
   and the host names, plus `meta().evictedTotal` so an evicted record is disclosed.

@@ -14,8 +14,14 @@ export type IocProvenance = "detection" | "telemetry";
 // Incremental (#1444): the index is keyed by the IOC values up front and remembers ONE number per
 // value, so feeding it a 900k-row super-timeline batch by batch costs the IOC count, never the
 // case. The whole-array `deriveIocSeverityRank` below is this builder fed once.
+/** The fields of a row the index reads. */
+export type IocRankFields = Pick<
+  ForensicEvent,
+  "severity" | "description" | "sha256" | "md5" | "srcIp" | "dstIp" | "path"
+>;
+
 export interface IocSeverityRankIndex {
-  add(events: readonly ForensicEvent[]): void;
+  add(events: readonly IocRankFields[]): void;
   finish(): Record<string, number>;
   /** How many IOC values have been seen in at least one event — a memory bound, for tests. */
   trackedKeys(): number;

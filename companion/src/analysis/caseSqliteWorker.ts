@@ -6,6 +6,7 @@ import { SUPER_RELINK_WORKER_SOURCE } from "./caseSqliteWorkerSuperRelink.js";
 import { SUPER_ADOPT_WORKER_SOURCE } from "./caseSqliteWorkerSuperAdopt.js";
 import { SUPER_QUERY_WORKER_SOURCE } from "./caseSqliteWorkerSuperQuery.js";
 import { SUPER_SORT_WORKER_SOURCE } from "./caseSqliteWorkerSuperSort.js";
+import { HOST_SCAN_WORKER_SOURCE } from "./caseSqliteWorkerHostScan.js";
 import { TERMS_WORKER_SOURCE } from "./caseSqliteWorkerTerms.js";
 import { IOC_CHAIN_WORKER_SOURCE } from "./caseSqliteWorkerIocChain.js";
 import { TEXT_IOC_WORKER_SOURCE } from "./caseSqliteWorkerTextIoc.js";
@@ -570,6 +571,7 @@ function rollbackImportBatch(dbPath, kinds, afterRowId, importBatchId) {
   SUPER_ADOPT_WORKER_SOURCE +
   SUPER_SORT_WORKER_SOURCE +
   SUPER_QUERY_WORKER_SOURCE +
+  HOST_SCAN_WORKER_SOURCE +
   TERMS_WORKER_SOURCE +
   IOC_CHAIN_WORKER_SOURCE +
   TEXT_IOC_WORKER_SOURCE +
@@ -715,6 +717,7 @@ async function dispatch(message) {
     case "rehomeSuper": return rehomeSuper(message.dbPath, message.events, message.setAsideMarkers);
     case "dropSummaryRows": return dropSummaryRows(message.dbPath, message.prefix, message.keepIds);
     case "scanSuper": return scanSuper(message.dbPath, message.query || {});
+    case "hostEvidencePage": return hostEvidencePage(message.dbPath, message.query || {});
     case "querySuper": return querySuper(message.dbPath, message.query || {});
     case "pageSuperWindow": return pageSuperWindow(message.dbPath, message.query || {}); // #3345
     case "getSuperMany": return getSuperMany(message.dbPath, message.ids);
@@ -727,7 +730,7 @@ async function dispatch(message) {
     case "superMigrateNeeded": return superMigrateNeeded(message.dbPath, message.tagsPath, message.setAsideMarkers, message.setAsideVersion);
     case "iocCandidates": return iocCandidates(message.dbPath, message.keys, message.ids);
     case "iocCandidatesRead": return iocCandidatesRead(message.dbPath, message.keys, message.ids);
-    case "iocProvenanceGradedPage": return iocProvenanceGradedPage(message.dbPath, message.severities, message.afterRowId, message.maxRows, message.maxChars); // #3503, paged #3660
+    case "iocProvenanceGradedPage": return iocProvenanceGradedPage(message.dbPath, message.severities, message.afterRowId, message.maxRows, message.maxChars, message.schemaVersion); // #3503, paged #3660
     case "iocChainRows": case "iocChainRowsRead": return (message.op === "iocChainRows" ? iocChainRows : iocChainRowsRead)(message.dbPath, message.key, message.ids, message.limit); // #3528
     case "ensureEventIocText": return ensureEventIocText(message.dbPath); // #3456
     case "eventIocTextState": return eventIocTextState(message.dbPath);
