@@ -226,6 +226,13 @@ export const CASE_SQLITE_SCHEMA_SQL =
   "WHEN new.key = 'investigation' BEGIN UPDATE merge_generation SET n = n + 1 WHERE id = 1; END;" +
   "CREATE TRIGGER IF NOT EXISTS meta_merge_gen_update AFTER UPDATE ON storage_meta " +
   "WHEN new.key = 'investigation' BEGIN UPDATE merge_generation SET n = n + 1 WHERE id = 1; END;" +
+  // #4427: each switch of a person sign-in batch, off or back on. The flag alone can return to its old
+  // value between two looks (Undo, Redo), and a read in between saw other rows.
+  "CREATE TRIGGER IF NOT EXISTS entities_person_batch_switch AFTER UPDATE OF payload ON entities " +
+  "WHEN new.kind = 'cloudRecordBatch' AND new.entity_id >= 'signin:person:' AND new.entity_id < 'signin:person;' " +
+  "AND json_extract(new.payload, '$.inactive') IS NOT json_extract(old.payload, '$.inactive') BEGIN " +
+  "INSERT INTO storage_meta(key, value) VALUES('person_batch_switches', '1') " +
+  "ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1; END;" +
   // #1874: the timeline's ids in order, read from the index alone (the settle and the run record
   // read them on every import; reading the rows themselves touched every page of the case).
   "CREATE INDEX IF NOT EXISTS entities_order_idx ON entities(kind, ordinal, entity_id);" +

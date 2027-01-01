@@ -8,7 +8,7 @@ import { currentMergeSession } from "../mergeSession.js";
 import { dormantAccountKey } from "../dormantMfa.js";
 import type { PersonSignIn } from "../personSignInRow.js";
 import type { ImportContext } from "./importContext.js";
-import { reviewDormantMfa } from "./dormantMfaRows.js";
+import { reviewDormantMfa, type DormantRead } from "./dormantMfaRows.js";
 import { releaseIfNotLanded } from "./signInAttempt.js";
 
 type Row = Record<string, unknown>;
@@ -20,6 +20,8 @@ const CHUNK = 5_000;
 export interface PersonEvidence {
   span?: EvidenceSpan;
   accounts: ReadonlyMap<string, EvidenceSpan>;
+  /** Gives the attempt the pass's read of the store, for its own review of the held rows (#4427). */
+  keep?(read: DormantRead): void;
 }
 
 export interface EvidenceSpan {
@@ -50,6 +52,7 @@ export function personSignInAttempt(
   const store = ctx.opts.authObservationStore;
   let stored = false;
   let brought = 0;
+  let kept: DormantRead | undefined;
   let span: EvidenceSpan | undefined;
   const accounts = new Map<string, EvidenceSpan>();
   const append = async (rows: PersonSignIn[]) => {
@@ -64,7 +67,7 @@ export function personSignInAttempt(
     brought += await store.appendPersonSignIns(caseId, rows, { batch, label: opts.label });
   };
   return {
-    evidence: () => ({ span, accounts }),
+    evidence: () => ({ span, accounts, keep: (read) => void (kept = read) }),
     async add(records, read) {
       let rows: PersonSignIn[] = [];
       for (const rec of records) {
@@ -77,12 +80,15 @@ export function personSignInAttempt(
       await append(rows);
     },
     async landed() {
+      const prior = kept;
+      kept = undefined;
       if (!stored) return;
       if (!brought) return void (await store?.forgetPersonSignIns(caseId, batch));
       if (!currentMergeSession(caseId)?.heldLabels.includes(opts.label)) await store?.settle(caseId, batch);
-      await reviewDormantMfa(ctx, caseId); // new sign-ins can show an account was in use
+      await reviewDormantMfa(ctx, caseId, prior); // new sign-ins can show an account was in use
     },
     async failed() {
+      kept = undefined;
       if (stored) await releaseIfNotLanded(ctx, caseId, opts.label, batch);
     },
   };

@@ -14,6 +14,7 @@ import {
   identityOf,
   type DormantEpisode,
   type DormantReport,
+  type DormantVerdict,
 } from "../dormantMfa.js";
 import { rewriteRows } from "../forensicRowRewrite.js";
 import { SCAN_PAGE_ROWS } from "../forensicRows.js";
@@ -33,6 +34,12 @@ const DORMANT_ROW_ID = /^dormant-mfa-([0-9a-f]{16})$/;
 
 type Reading = { report: DormantReport } | { tooLarge: number } | null;
 
+/** What one attempt keeps of its pass for its review: the verdicts, and the store they came from. */
+export interface DormantRead {
+  stamp: string;
+  verdicts: ReadonlyMap<string, DormantVerdict>;
+}
+
 /** One action is often several records: a note counts each account and day once, as the rows do. */
 const accountDays = (registrations: readonly PersonSignIn[]): number =>
   new Set(registrations.map(identityOf)).size;
@@ -41,10 +48,7 @@ const accountDays = (registrations: readonly PersonSignIn[]): number =>
 async function readReport(store: AuthObservationStore, caseId: string, from = -Infinity): Promise<Reading> {
   const marks = await store.personSignInMarks(caseId);
   const registrations = marks.filter((m) => m.mark === "mfa-registered");
-  const newest = marks.reduce(
-    (max, m) => (m.mark === "mfa-registered" ? Math.max(max, Date.parse(m.timestamp)) : max),
-    -Infinity,
-  );
+  const newest = newestRegistration(marks);
   if (!registrations.length || newest < from) return null;
   if ((await store.personSignInCount(caseId)) > READ_MAX) return { tooLarge: accountDays(registrations) };
   const builder = new DormantMfaBuilder(marks);
@@ -56,6 +60,42 @@ async function readReport(store: AuthObservationStore, caseId: string, from = -I
     if (!page.next || page.next.ms > newest) return { report: builder.finish() };
     after = page.next;
   }
+}
+
+const newestRegistration = (marks: readonly PersonSignIn[]): number =>
+  marks.reduce(
+    (max, m) => (m.mark === "mfa-registered" ? Math.max(max, Date.parse(m.timestamp)) : max),
+    -Infinity,
+  );
+
+// "" on any doubt: it matches nothing, so the store is read in full.
+async function stampOf(store: AuthObservationStore, caseId: string): Promise<string> {
+  try {
+    return await store.personSignInStamp(caseId);
+  } catch (error) {
+    getServerLogger().debug(
+      `[import] ${caseId}: person sign-in stamp not read — ${error instanceof Error ? error.message : String(error)}`,
+      { caseId },
+    );
+    return "";
+  }
+}
+
+// Read with the stamp taken before it, so anything that lands during the read shows at the review.
+// A case with no registration for this import pays for the marks alone.
+async function readForPass(
+  store: AuthObservationStore,
+  caseId: string,
+  from: number,
+  keep: PersonEvidence["keep"],
+): Promise<Reading> {
+  const newest = newestRegistration(await store.personSignInMarks(caseId));
+  if (newest === -Infinity || newest < from) return null;
+  const stamp = await stampOf(store, caseId);
+  const reading = await readReport(store, caseId, from);
+  if (stamp && reading && "report" in reading)
+    keep?.({ stamp, verdicts: new Map([...reading.report.verdicts].map(([id, v]) => [id, { ...v }])) });
+  return reading;
 }
 
 const uncheckedNote = (n: number, why: string): string =>
@@ -100,7 +140,8 @@ export async function dormantMfaPass(
   evidence: PersonEvidence,
 ): Promise<{ events: SiemEvent[]; note: string }> {
   const store = ctx.opts.authObservationStore;
-  const reading = store && evidence.span ? await readReport(store, caseId, evidence.span.lo) : null;
+  const reading =
+    store && evidence.span ? await readForPass(store, caseId, evidence.span.lo, evidence.keep) : null;
   if (!reading) return { events: [], note: "" };
   if ("tooLarge" in reading)
     return { events: [], note: uncheckedNote(reading.tooLarge, "the case holds too many sign-ins") };
@@ -126,8 +167,23 @@ async function dormantRowIds(ctx: ImportContext, caseId: string): Promise<string
   return ids;
 }
 
+// The pass's verdicts while the store is as it was before that read; else a full read.
+async function currentVerdicts(
+  store: AuthObservationStore,
+  caseId: string,
+  prior: DormantRead | undefined,
+): Promise<DormantRead["verdicts"] | null> {
+  if (prior && prior.stamp === (await stampOf(store, caseId))) return prior.verdicts;
+  const reading = await readReport(store, caseId);
+  return reading && "report" in reading ? reading.report.verdicts : null;
+}
+
 /** Call after an import that stored sign-ins landed. Non-fatal: the next such import judges again. */
-export async function reviewDormantMfa(ctx: ImportContext, caseId: string): Promise<void> {
+export async function reviewDormantMfa(
+  ctx: ImportContext,
+  caseId: string,
+  prior?: DormantRead,
+): Promise<void> {
   const store = ctx.opts.authObservationStore;
   if (!store) return;
   try {
@@ -135,9 +191,8 @@ export async function reviewDormantMfa(ctx: ImportContext, caseId: string): Prom
     const written = await ctx.withStateLock(caseId, async () => {
       const ids = await dormantRowIds(ctx, caseId);
       if (!ids.length) return 0;
-      const reading = await readReport(store, caseId);
-      if (!reading || "tooLarge" in reading) return 0;
-      const { verdicts } = reading.report;
+      const verdicts = await currentVerdicts(store, caseId, prior);
+      if (!verdicts) return 0;
       const rows = await ctx.opts.stateStore.forensicRowsById(caseId, ids);
       const changed = await rewriteRows(ctx.opts.stateStore, caseId, rows, (e) => {
         const verdict = verdicts.get(DORMANT_ROW_ID.exec(e.id)?.[1] ?? "");

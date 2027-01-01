@@ -262,6 +262,11 @@ export class AuthObservationStore {
     });
   }
 
+  /** Equal before and after: the three reads above return what they returned. "" with no database. */
+  async personSignInStamp(caseId: string): Promise<string> {
+    return caseSqliteWorker.request<string>({ op: "personSignInStamp", dbPath: this.databasePath(caseId) });
+  }
+
   async personSignInCount(caseId: string): Promise<number> {
     return caseSqliteWorker.request<number>({ op: "personSignInCount", dbPath: this.databasePath(caseId) });
   }
