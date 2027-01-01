@@ -13,8 +13,9 @@ const known = (why: string, expect: Known["expect"]): Known => ({ why, expect })
 const sha = (f: Fixture): string => createHash("sha256").update(f.text).digest("hex");
 /** The dedicated route refuses a file with no record; the Import button takes it and reports +0. */
 const emptyRefused = (left: (u: Seen) => unknown, refused: unknown): Known =>
-  known("DEFECT, open: a file with no record is refused here and accepted by the Import button", (u, f) =>
-    f.name === "norows" ? refused : left(u),
+  known(
+    "open question: the format routes refuse a file with no finding, with the reason; the Import button takes it",
+    (u, f) => (f.name === "norows" ? refused : left(u)),
   );
 /** A tool's output is named after the tool, so a format told by its file name is not recognised. */
 const BY_NAME = (left: (u: Seen) => unknown, seen: unknown): Known =>
@@ -81,14 +82,13 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
   },
   drop: {
+    jobs: known("by design: the sweep has a job of its own, which fails when every file was refused", (u) =>
+      u.refused ? ["failed"] : u.jobs,
+    ),
     importMeta: NO_CARD_FOR_NOTHING,
     received: NO_RECEIPT,
     undo: NO_UNDO,
     notified: FAILED_MESSAGE,
-    jobs: known(
-      "DEFECT, open (minor): the sweep's job ends `succeeded` when every file in it was refused",
-      (u) => (u.refused ? ["succeeded"] : u.jobs),
-    ),
   },
   push: {
     received: NO_EMPTY_RECEIPT,
