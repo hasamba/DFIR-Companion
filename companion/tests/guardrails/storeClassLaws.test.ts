@@ -195,7 +195,7 @@ const damaged: Law = async (name, recipe) => {
 
 const halfWrite: Law = async (name, recipe) => {
   const broken: string[] = [];
-  for (const mode of ["write", "rename"] as const) {
+  for (const mode of recipe.appends ? ["write"] : ["write", "rename"]) {
     const s = await subject(name, recipe);
     await s.add("tokenalpha");
     const before = snapshot(s.base);

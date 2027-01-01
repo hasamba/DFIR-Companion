@@ -1,6 +1,6 @@
 {
   "ActivityLogStore:half-write": {
-    "broken": "write: after the disk works again, tokencharlie is lost; rename: not reached",
+    "broken": "write: after the disk works again, tokencharlie is lost",
     "why": "DEFECT, open: a half-written log line swallows the next entry appended after it"
   },
   "AnonControlStore:damaged": {
@@ -252,7 +252,7 @@
     "why": "DEFECT, open: a damaged file reads as empty and the next save replaces it with no copy"
   },
   "WatsonHistoryStore:half-write": {
-    "broken": "write: after the disk works again, tokencharlie is lost; rename: not reached",
+    "broken": "write: after the disk works again, tokencharlie is lost",
     "why": "DEFECT, open: a half-written log line swallows the next entry appended after it"
   }
 }

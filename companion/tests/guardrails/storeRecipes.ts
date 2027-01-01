@@ -37,6 +37,8 @@ export interface Recipe {
   readonly single?: boolean;
   /** `sample` only gets past an empty load(); it is not a whole record, so it is not compared. */
   readonly partialSample?: boolean;
+  /** An append-only log: it never renames, so the rename fault does not apply. */
+  readonly appends?: boolean;
   /** The store takes no case id: load() and save(value). */
   readonly global?: boolean;
 }
@@ -72,9 +74,10 @@ const plain = (path: string, extra: Omit<Recipe, "file"> = {}): Recipe => ({ fil
 const skip = (path: string, reason: string): Entry => ({ file: path, skip: reason });
 
 export const STORES: Readonly<Record<string, Entry>> = {
-  ActivityLogStore: perCase("analysis/activityLog.ts", "add", (t) => [
-    { category: "ai", action: "a", detail: t },
-  ]),
+  ActivityLogStore: {
+    ...perCase("analysis/activityLog.ts", "add", (t) => [{ category: "ai", action: "a", detail: t }]),
+    appends: true,
+  },
   CommentsStore: perCase("analysis/comments.ts", "add", (t) => [
     { targetType: "case", targetId: "case", author: "alice", text: t },
   ]),
@@ -308,12 +311,15 @@ export const STORES: Readonly<Record<string, Entry>> = {
   HostDuplicateDismissalStore: perCase("analysis/hostDuplicateDismissals.ts", "append", (t) => [
     { canonical: t, other: "acme-dc01", dismissedAt: AT, dismissedBy: "alice" },
   ]),
-  WatsonHistoryStore: perCase(
-    "analysis/ai/watson/historyStore.ts",
-    "append",
-    (t) => [[{ id: t, role: "analyst", text: t, at: AT }]],
-    (s, env) => s.page(env.caseId, { limit: 50 }),
-  ),
+  WatsonHistoryStore: {
+    ...perCase(
+      "analysis/ai/watson/historyStore.ts",
+      "append",
+      (t) => [[{ id: t, role: "analyst", text: t, at: AT }]],
+      (s, env) => s.page(env.caseId, { limit: 50 }),
+    ),
+    appends: true,
+  },
 
   // No recipe. Each reason says what stands in the way.
   AiAgentPackStore: skip("analysis/aiAgentPack.ts", "installs a signed rule pack; needs a release fixture"),
