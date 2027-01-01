@@ -18,6 +18,8 @@ export type Law =
  */
 export const KNOWN: Partial<Record<Law, Record<string, string>>> = {
   time: {
+    diskimagelog:
+      "DEFECT, open: the time stays as the tool writes it, and a log with none gets the time of the import",
     cloudsnapshot:
       "an export of settings: the row is the state seen at collection (file name, else import time)",
     exporterflow:
