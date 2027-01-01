@@ -20,6 +20,7 @@ describe("international phone numbers written with separators", () => {
     "+972 52 1234567",
     "+44 2079460958",
     "+44.2079460958",
+    "+354.5551234",
     "+44.20.7946.0958",
     "+33 1 23 45 67 89",
     "+33.1.23.45.67.89",
@@ -56,6 +57,9 @@ describe("international phone numbers written with separators", () => {
     "delta +0.000123456 s",
     "took +1.234567 s",
     "+44 20 794",
+    "[  +12.123456] usb 1-1: new device",
+    "[  +123.123456] eth0 up",
+    "clock +3.14159265",
     "col +44\t20\t7946\t0958",
     "+44\n20 7946 0958",
   ])("leaves %s alone", (text) => {

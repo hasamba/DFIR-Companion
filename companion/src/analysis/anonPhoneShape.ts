@@ -22,6 +22,10 @@ export const PLUS_NUMBER = String.raw`(?:${NANP}|${INTL}|\d{7,15}\b)`;
 const SEPARATED = /[ .()-]/;
 const MIN_DIGITS = 8;
 const MAX_DIGITS = 15;
+// "+12.123456" is a signed decimal (a `dmesg` time delta), not a number: with one dot and nothing else
+// it needs ten digits, as the registry form `+44.2079460958` has.
+const ONE_DOT = /^\+\d+\.\d+$/;
+const MIN_ONE_DOT_DIGITS = 10;
 // A short last group can be a column after the number (an event ID, a port). A longer one is not
 // dropped: it may be the number's own last digits with something glued to them.
 const LAST_SHORT_GROUP = /[ .-]\d{1,5}$/;
@@ -34,6 +38,7 @@ const digitCount = (s: string) => s.replace(/\D/g, "").length;
 export function mintPlusNumber(mint: (m: string) => string): (m: string) => string {
   return (m) => {
     if (!m.startsWith("+") || !SEPARATED.test(m)) return mint(m);
+    if (ONE_DOT.test(m) && digitCount(m) < MIN_ONE_DOT_DIGITS) return m;
     let number = m;
     while (digitCount(number) > MAX_DIGITS && LAST_SHORT_GROUP.test(number))
       number = number.replace(LAST_SHORT_GROUP, "");
