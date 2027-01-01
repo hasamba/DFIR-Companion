@@ -15,6 +15,7 @@ import { logActivity } from "../analysis/activityLog.js";
 import type { Severity } from "../analysis/stateTypes.js";
 import type { RouteContext } from "./context.js";
 import { createImportDebugRecorder } from "../analysis/importDebug.js";
+import { receiveWebEvidence } from "./importReceipt.js";
 import { trackToolRun } from "./importNotify.js";
 import { answerCaseFailure } from "./archiveFailure.js";
 
@@ -230,6 +231,7 @@ export function registerToolsRoutes(app: Express, ctx: RouteContext): void {
       stageDir = await mkdtemp(join(toolWork, "up-"));
       const staged = join(stageDir, safe);
       const bytes = Buffer.from(dataBase64, "base64");
+      await receiveWebEvidence(options.custodyStore, caseId, "run-upload", bytes, filename);
       await writeFile(staged, bytes);
       const r = await runToolAndIngest(caseId, toolId, staged, {
         undoLabel: `Tool: ${toolId} — ${basename(filename)}`,

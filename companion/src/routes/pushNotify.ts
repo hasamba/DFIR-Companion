@@ -11,6 +11,7 @@ import { requestAuthentication } from "../auth/types.js";
 import { createImportDebugRecorder } from "../analysis/importDebug.js";
 import { emitImportDebug, logSiemFallback } from "./importDebugEmit.js";
 import { siemFallbackWarning } from "./importNotes.js";
+import { receiveWebEvidence } from "./importReceipt.js";
 import { trackToolRun } from "./importNotify.js";
 import { pushImportJobHook } from "./pushImportJob.js";
 import { sendPipelineError } from "./presidioApproval.js";
@@ -76,6 +77,11 @@ export function registerPushNotifyRoutes(app: Express, ctx: RouteContext): void 
     const { text, source, filename } = extractPushPayload(req.body);
     if (!text.trim()) return res.status(400).json({ error: "empty push payload" });
     // One recorder for this push (#1736): the detection decision, the importer's choices, the failure.
+    try {
+      await receiveWebEvidence(options.custodyStore, caseId, "push", Buffer.from(text, "utf8"), filename);
+    } catch (err) {
+      return res.status(500).json({ error: (err as Error).message });
+    }
     const debug = createImportDebugRecorder();
     const kind = ctx.resolveImportKind()(filename, text, debug);
     if (kind === "unknown") {

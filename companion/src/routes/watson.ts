@@ -40,6 +40,7 @@ import {
   watsonModePatch,
   watsonRunMode,
 } from "../analysis/ai/watson/runMode.js";
+import { receiveWebEvidence } from "./importReceipt.js";
 import { ingestRows, withPasteIngest } from "../analysis/ai/watson/pasteIngestChat.js";
 
 /**
@@ -233,6 +234,8 @@ export function registerWatsonRoutes(app: Express, ctx: RouteContext): void {
     const safeName = filename.replace(/[^\w.-]+/g, "_").slice(0, 80) || DEFAULT_PASTE_NAME;
     const storedName = `${String(seq).padStart(4, "0")}_${safeName}`;
     const at = new Date().toISOString();
+    const arrived = original ?? Buffer.from(text, "utf8");
+    await receiveWebEvidence(options.custodyStore, caseId, "watson-paste", arrived, filename);
     const provenance = { source: "watson-chat", trigger: "watson-paste", collectedBy: actor };
     if (original) await store.saveRawImport(caseId, storedName, original, provenance);
     else await store.saveImport(caseId, storedName, text, provenance);

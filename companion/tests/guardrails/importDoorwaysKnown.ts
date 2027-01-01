@@ -40,10 +40,12 @@ const NO_CARD_FOR_NOTHING = known(
   "by design: a file that added nothing at all opens no import card",
   (u, f) => (f.name === "norows" ? null : u.importMeta),
 );
+const NO_EMPTY_RECEIPT = known("by design: an empty body is refused before anything of it is kept", (u, f) =>
+  f.name === "empty" ? 0 : u.received,
+);
 const NO_UNDO = known("by design: an unattended import has no Undo step", () => 0);
 const NO_RECEIPT = known(
-  "open question: only the upload, path and format-route doorways write a `received` custody entry; push, " +
-    "tool upload and paste are web requests carrying evidence too",
+  "by design: `received` records bytes that arrived over the web; a file the server already holds did not",
   () => 0,
 );
 const NO_JOB = known(
@@ -89,8 +91,8 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
   },
   push: {
+    received: NO_EMPTY_RECEIPT,
     importMeta: NO_CARD_FOR_NOTHING,
-    received: NO_RECEIPT,
     undo: NO_UNDO,
   },
   toolRun: {
@@ -107,7 +109,6 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
       if (u.refused) return [0];
       return [0, ...(f.name === "superonly" ? [0] : u.indexed)];
     }),
-    received: NO_RECEIPT,
     ...TOOL_BY_NAME,
     jobs: NO_JOB,
     custody: known(
@@ -116,10 +117,10 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
   },
   paste: {
+    received: NO_EMPTY_RECEIPT,
     indexed: known("by design: a paste that stays text is indexed with no rows", (u, f) =>
       f.name === "unrecognised" ? [0] : u.indexed,
     ),
-    received: NO_RECEIPT,
     runs: known("by design: a paste records no run of any kind before a synthesis", () => []),
     jobs: NO_JOB,
     notified: known("by design: the chat answers the paste, so no message is sent", () => []),
