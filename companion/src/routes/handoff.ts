@@ -105,6 +105,9 @@ export function registerHandoffRoutes(app: Express, ctx: RouteContext): void {
           targetType: "handoff",
           targetId: checkpoint.id,
         });
+      // The note went to the notebook, which the next synthesis reads when the case says so.
+      if (created && note && noteSaved && (await ctx.getControl(caseId)).includeNotebook)
+        await ctx.markConclusionsOutOfDate(caseId, "handoff note added");
       return res.status(created ? 201 : 200).json({ checkpoint: summary(checkpoint), created, noteSaved });
     } catch (err) {
       if (err instanceof HandoffCheckpointConflict) return res.status(409).json({ error: err.message });

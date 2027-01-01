@@ -30,6 +30,7 @@ import {
   parseTechniqueHuntBody,
   parseViewSummaryFilters,
 } from "./aiActionArgs.js";
+import { recordAnalystInput } from "./analystInput.js";
 import type { RouteContext } from "./context.js";
 import { CaseFrozenWhileWaitingError, runUnfrozenExclusive } from "./importCaseGuard.js";
 import { renderStandalonePresentationChecked } from "../reports/presentationExport.js";
@@ -561,6 +562,7 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
         return { newQuestion, next };
       });
       options.onState?.(result.next);
+      await recordAnalystInput(ctx, req.params.id, "triage", "question-added", "question added");
       return res.status(201).json(result.newQuestion);
     } catch (err) {
       if (err instanceof CaseFrozenWhileWaitingError) return res.status(423).json({ error: err.message });
@@ -615,6 +617,7 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
     try {
       const hypothesis = await options.hypothesisStore.add(req.params.id, input);
       options.onHypotheses?.(req.params.id);
+      await recordAnalystInput(ctx, req.params.id, "triage", "hypothesis-added", "hypothesis added");
       return res.status(201).json(hypothesis);
     } catch (err) {
       return sendPipelineError(res, err);
@@ -641,6 +644,7 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       const updated = await options.hypothesisStore.update(req.params.id, req.params.hid, patch);
       if (!updated) return res.status(404).json({ error: "hypothesis not found" });
       options.onHypotheses?.(req.params.id);
+      await recordAnalystInput(ctx, req.params.id, "triage", "hypothesis-edited", "hypothesis edited");
       return res.status(200).json(updated);
     } catch (err) {
       return sendPipelineError(res, err);
@@ -653,6 +657,7 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
       const removed = await options.hypothesisStore.remove(req.params.id, req.params.hid);
       if (!removed) return res.status(404).json({ error: "hypothesis not found" });
       options.onHypotheses?.(req.params.id);
+      await recordAnalystInput(ctx, req.params.id, "triage", "hypothesis-removed", "hypothesis removed");
       return res.status(204).end();
     } catch (err) {
       return sendPipelineError(res, err);
