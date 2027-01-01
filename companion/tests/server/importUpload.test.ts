@@ -423,6 +423,19 @@ describe("POST /cases/:id/import-upload — refusals close the connection (#2353
     });
   });
 
+  // #4444: closing on a client that is still sending can throw the answer away (seen on Windows).
+  it("takes the rest of a moderate refused upload, so the reason always arrives", async () => {
+    const { app } = await makeApp();
+    const json = {
+      body: Buffer.alloc(2 * 1024 * 1024, 0x41),
+      headers: { "content-type": "application/json" },
+    };
+    const wrongType = await post(app, "/cases/c1/import-upload?filename=a.csv", json);
+    expect(wrongType).toEqual({ status: 415, connection: "keep-alive", hungUp: false });
+    const noCase = await post(app, "/cases/nope/import-upload?filename=a.csv", { body: json.body });
+    expect(noCase).toEqual({ status: 404, connection: "keep-alive", hungUp: false });
+  });
+
   it("keeps the connection for an upload whose body was read", async () => {
     const { app } = await makeApp();
     const got = await post(app, "/cases/c1/import-upload?filename=supertimeline.csv", {
