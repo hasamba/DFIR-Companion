@@ -15,9 +15,9 @@
 // mapping — so they're dropped as pure noise; their paired Built/Teardown already carries the
 // same source AND the real destination.
 //
-// Like Snort, the ASA timestamp carries NO YEAR (`MMM DD HH:MM:SS`); an assumed year is stamped
-// and the `mergeDelta` year-clamp re-anchors it once dated evidence lands (see the branch-office
-// benchmark's ASA-no-year gotcha). PUBLIC destination IPs become IOCs (RFC1918/loopback/CGNAT
+// The classic header carries NO YEAR (`MMM DD HH:MM:SS`); an assumed year is stamped and the
+// `mergeDelta` year-clamp re-anchors it once dated evidence lands (see the branch-office benchmark's
+// ASA-no-year gotcha). A header that states its year keeps it (ciscoAsaHeader.ts, #4433). PUBLIC destination IPs become IOCs (RFC1918/loopback/CGNAT
 // skipped, like the Snort/ECAR importers, to keep the list tight). Pure, no AI. Reuses
 // siemImport's aggregation + IOC sink.
 
@@ -35,13 +35,13 @@ import {
   cleanIp,
   isInternalIpv4,
   oneLine,
-  parseBsdTime,
   type MappedEvent,
   type SiemIoc,
   type SiemParseResult,
   maxEventsDefault,
 } from "./siemImport.js";
 import { viewFieldsOf } from "./viewFields.js";
+import { readAsaHeader } from "./ciscoAsaHeader.js";
 
 export interface CiscoAsaImportOptions {
   aggregate?: boolean;
@@ -53,7 +53,10 @@ export interface CiscoAsaImportOptions {
   recordLedger?: LineRecordLedger; // the case's record ledger (#3294); parseCiscoAsaLogGated only
 }
 
-export type CiscoAsaParseResult = SiemParseResult;
+export interface CiscoAsaParseResult extends SiemParseResult {
+  unreadLines: number; // ASA lines whose header could not be read (not the NAT lines dropped on purpose)
+  undatedLines: number; // lines kept without a time: the written date does not exist
+}
 
 export const CISCO_ASA_SOURCE = "Cisco ASA";
 
@@ -61,6 +64,8 @@ export const CISCO_ASA_SOURCE = "Cisco ASA";
 // practice (a raw `logging host` export may omit the `<PRI>` framing), but the "%ASA-#-######:"
 // tag is unique enough on its own to anchor the line.
 const ASA_LINE = /%ASA-\d-\d{6}:/;
+// EMBLEM puts the facility in the tag. Not read; counted as unread in a file that is detected.
+const ASA_EMBLEM_LINE = /%ASA-[a-z][\w-]*-\d-\d{6}:/;
 
 // Is this text a Cisco ASA syslog export? True when a meaningful share of the first non-blank
 // lines carry the `%ASA-#-######:` tag.
@@ -75,10 +80,8 @@ export function looksLikeCiscoAsa(text: string): boolean {
   return hits >= 1 && hits >= lines.length * 0.5;
 }
 
-// Full line shape: optional `<PRI>` framing, the year-less timestamp, hostname, then the ASA tag
-// and message body.
-const LINE_RE =
-  /^(?:<\d+>)?\s*([A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s+(\S+)\s+%ASA-(\d)-(\d{6}):\s*(.*)$/;
+// The header (read by readAsaHeader), then the ASA tag and message body.
+const LINE_RE = /^(.*?)%ASA-\d-(\d{6}):\s*(.*)$/;
 
 // Any `<zone>:<ip>/<port>` token — the shared shape across "for inside:X/Y to outside:A/B",
 // "src inside:X/Y dst outside:A/B", regardless of the exact phrasing per message id. The FIRST
@@ -119,16 +122,22 @@ function classifyAction(body: string): Action {
   return "other";
 }
 
-// Map one ASA syslog line to a forensic event (collecting IOCs), or null if it isn't an ASA line,
-// or is pure NAT-translation noise with no destination IP.
-export function mapCiscoAsaLine(line: string, year: number, sink: Map<string, SiemIoc>): MappedEvent | null {
+// One ASA line: its event; "noise" for a NAT translation, which is dropped on purpose; "unread" for a
+// line that is not ASA or whose header cannot be read.
+function readAsaLine(
+  line: string,
+  year: number,
+  sink: Map<string, SiemIoc>,
+): MappedEvent | "noise" | "unread" {
   const m = LINE_RE.exec(line.trim());
-  if (!m) return null;
-  const [, tsRaw, host, , msgId, body] = m;
+  const header = m && readAsaHeader(m[1], year);
+  if (!m || !header) return "unread";
+  const [, , msgId, body] = m;
+  const { timestamp, host, yearInferred } = header;
 
   // Dynamic NAT translation (305011/305012 and friends) carries only the NAT mapping, never the
   // real remote destination — its paired Built/Teardown message already has both. Pure noise.
-  if (/dynamic\s+(?:TCP|UDP)\s+translation/i.test(body)) return null;
+  if (/dynamic\s+(?:TCP|UDP)\s+translation/i.test(body)) return "noise";
 
   const action = classifyAction(body);
   const flow = extractFlow(body);
@@ -149,27 +158,39 @@ export function mapCiscoAsaLine(line: string, year: number, sink: Map<string, Si
           ? "Denied"
           : oneLine(body).slice(0, 60);
   const detail = durMatch ? ` (duration ${durMatch[1]}${durMatch[2] ? `, ${durMatch[2]}b` : ""})` : "";
-  const description = `ASA: ${verb}${proto ? ` ${proto}` : ""} connection${flowStr}${detail} @ ${host}`.slice(
+  const at = host ? ` @ ${host}` : "";
+  const description = `ASA: ${verb}${proto ? ` ${proto}` : ""} connection${flowStr}${detail}${at}`.slice(
     0,
     600,
   );
-
-  const timestamp = parseBsdTime(tsRaw, year);
   const port = flow?.dstPort && flow.dstPort > 0 && flow.dstPort <= 65535 ? flow.dstPort : undefined;
+
+  // A row with an assumed year is clamp-eligible, and one collapsed group shares that flag: rows with a
+  // stated year, or none, are keyed apart. The yearless key is unchanged.
+  const dating = !timestamp ? "|undated" : yearInferred ? "" : "|dated";
 
   return {
     timestamp,
+    ...(yearInferred ? { yearInferred: true } : {}),
     description,
     severity: action === "deny" ? "Low" : "Info",
     mitre: [],
     // The firewall first: two of them denying the same flow are two facts.
-    aggKey: `asa|${host}|${msgId}|${flow?.srcIp ?? ""}|${flow?.dstIp ?? ""}|${port ?? ""}`.toLowerCase(),
+    aggKey:
+      `asa|${host}|${msgId}|${flow?.srcIp ?? ""}|${flow?.dstIp ?? ""}|${port ?? ""}${dating}`.toLowerCase(),
     sources: [CISCO_ASA_SOURCE],
     ...(flow?.srcIp ? { srcIp: flow.srcIp } : {}),
     ...(flow?.dstIp ? { dstIp: flow.dstIp } : {}),
     ...(port ? { port } : {}),
     ...viewFieldsOf({ protocol: proto, action: action === "other" ? undefined : action }),
   };
+}
+
+// Map one ASA syslog line to a forensic event (collecting IOCs), or null if it cannot be read or is
+// pure NAT-translation noise with no destination IP.
+export function mapCiscoAsaLine(line: string, year: number, sink: Map<string, SiemIoc>): MappedEvent | null {
+  const read = readAsaLine(line, year, sink);
+  return typeof read === "string" ? null : read;
 }
 
 // One ASA line, mapped, with its own IOCs (merged only if the record is kept, #3294).
@@ -183,26 +204,29 @@ interface AsaLines {
   lines: AsaLine[];
   total: number;
   notAsa: number;
-  unmapped: number;
+  noise: number;
+  unread: number;
 }
 
 function mapAsaLines(text: string, year: number): AsaLines {
   const lines: AsaLine[] = [];
-  let [total, notAsa, unmapped] = [0, 0, 0];
+  let [total, notAsa, noise, unread] = [0, 0, 0, 0];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
-    if (!ASA_LINE.test(line)) {
+    const tagged = ASA_LINE.test(line);
+    if (!tagged && !ASA_EMBLEM_LINE.test(line)) {
       notAsa++;
       continue;
     }
     total++;
     const iocs = new Map<string, SiemIoc>();
-    const event = mapCiscoAsaLine(line, year, iocs);
-    if (event) lines.push({ line, event, iocs });
-    else unmapped++;
+    const event = tagged ? readAsaLine(line, year, iocs) : "unread";
+    if (event === "noise") noise++;
+    else if (event === "unread") unread++;
+    else lines.push({ line, event, iocs });
   }
-  return { lines, total, notAsa, unmapped };
+  return { lines, total, notAsa, noise, unread };
 }
 
 // The ledger's verdict per mapped line (#3294), classified LINE_GATE_BATCH records at a time.
@@ -240,7 +264,8 @@ function finishAsa(
   });
   const represented = events.reduce((n, e) => n + (e.count ?? 1), 0);
   opts.debug?.skipped("not_asa_line", mappedLines.notAsa);
-  opts.debug?.skipped("unmapped_message", mappedLines.unmapped);
+  opts.debug?.skipped("unmapped_message", mappedLines.noise);
+  opts.debug?.skipped("unreadable_line", mappedLines.unread);
   recordMappedAggregation(opts.debug, mapped, opts.minSeverity, { groups, kept: events.length });
 
   return {
@@ -252,6 +277,8 @@ function finishAsa(
     groups,
     format: "cisco-asa",
     hostname: "",
+    unreadLines: mappedLines.unread,
+    undatedLines: mapped.filter((e) => !e.timestamp).length,
   };
 }
 

@@ -159,6 +159,28 @@ import.
 
 All of the above except CSV/log/DFIR-IRIS are **fully deterministic — no AI call** — they map the tool's own verdict/fields, not re-detect threats.
 
+### Cisco ASA time and host
+
+Companion reads these ASA headers:
+
+| Header in front of `%ASA-` | Where it comes from |
+|---|---|
+| `May 14 12:05:00 fw01` | the classic syslog header, with no year |
+| `May 14 2026 12:05:00 fw01 :` or `May 14 2026 12:05:00:` | `logging timestamp`, with or without `logging device-id` |
+| `May 14 12:05:00 UTC fw01 :` | a UTC or GMT marker |
+| `2026-05-14T12:05:00Z fw01 :` | `logging timestamp rfc5424` |
+
+Each of them is also read behind one header that a syslog relay added.
+
+- **Year.** A year in the ASA header is kept. With no year, Companion assumes one and can move it later to the
+  year of the case's other evidence. The relay's year is not used, because a relay can replay old lines.
+- **Firewall name.** It is the name in the ASA header. If that header has none, it is the relay header's name.
+  If neither has one, the event names no firewall.
+- **Lines that are not read.** Another time zone (for example `CST`), a line with no time, and the EMBLEM
+  format (`%ASA-session-6-302013`) are not read. The case note for the import says
+  `N line(s) could not be read`. A date that does not exist keeps the event without a time, and the note says
+  `N line(s) have no readable date`. A file with only EMBLEM lines is not detected as ASA.
+
 ### FortiGate and PAN-OS firewall and VPN logs
 
 These logs are read without an AI call. The import button detects each format by the device's own fields, so the
