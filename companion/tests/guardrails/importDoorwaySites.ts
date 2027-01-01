@@ -6,27 +6,28 @@ import ts from "typescript";
 
 export const SRC = join(import.meta.dirname, "../../src");
 
-/** Calls that hand a file (or rows) to an importer. */
-export const ENTRIES = [
-  "commitDedicatedImport",
-  "dispatchImport",
-  "importFromHandle",
-  "ingest",
-  "ingestBinary",
-  "ingestDiskBatch",
-  "ingestDiskFile",
-  "ingestDropBinary",
-  "ingestDropText",
-  "ingestMacLoginItemStreamed",
-  "ingestStreamed",
-  "ingestTextBatch",
-  "ingestWatsonPaste",
-  "runDiskImport",
-  "runDropToolAndIngest",
-  "runStored",
-  "runStoredFile",
-  "runToolAndIngest",
-] as const;
+/**
+ * Calls that hand a file (or rows) to an importer, by the shape of their name: a new `ingest…` or
+ * `…Import` wrapper is found without being listed here.
+ */
+export const ENTRY_NAME =
+  /^(ingest([A-Z]\w*)?|dispatch\w*Import|commit\w*Import|run\w*(Import\w*|AndIngest)|runStored\w*|importFromHandle|importArtifactsUnderJob|importExternal\w*)$/;
+
+/** Names of that shape which hand no evidence to an importer. */
+export const NOT_EVIDENCE: Record<string, string> = {
+  ingestCapture: "a screenshot, not an import",
+  ingestDroppedImage: "a screenshot dropped in the folder",
+  ingestCookies: "reads a Timesketch session",
+  ingestInFlight: "asks whether an import is running",
+  ingestNsrlFiles: "a global known-good list, no case",
+  ingestRaw: "the global KEV list, no case",
+  ingestRows: "counts the rows of a finished paste",
+  runBatchedImport: "the AI extraction inside an importer",
+  runInImportPreGrade: "runs an importer under the tagger's grader; the importer call is inside",
+  runWithoutImportPreGrade: "the same, without the grader",
+  runImportAttempt: "the drop folder's retry wrapper around its own ingest",
+  runImportStage: "the cloud collector's stage, which calls its importer",
+};
 
 /** The one seam (importSettle.ts) and the named wrappers that reach it. */
 export const SETTLES = [
@@ -38,7 +39,6 @@ export const SETTLES = [
   "settleStreamedImport",
 ] as const;
 
-const ENTRY_SET: ReadonlySet<string> = new Set(ENTRIES);
 const SETTLE_SET: ReadonlySet<string> = new Set(SETTLES);
 
 export interface Site {
@@ -70,7 +70,7 @@ function roleOf(call: ts.CallExpression): Omit<Site, "file"> | null {
     return { callee: "superTimeline.append", role: "writer" };
   // A bare `ingest` is too common a word: only a function handed in through deps counts.
   if (name === "ingest" && !/(^|\.)deps$/.test(owner)) return null;
-  return ENTRY_SET.has(name) ? { callee: name, role: "entry" } : null;
+  return ENTRY_NAME.test(name) && !(name in NOT_EVIDENCE) ? { callee: name, role: "entry" } : null;
 }
 
 /** One row per file and callee: "routes/import.ts commitDedicatedImport". */
@@ -89,4 +89,39 @@ export function doorwaySites(): Site[] {
     visit(tree);
   }
   return [...found.values()].sort((a, b) => `${a.file} ${a.callee}`.localeCompare(`${b.file} ${b.callee}`));
+}
+
+export interface Handler {
+  file: string;
+  path: string;
+  /** The names the handler calls, callbacks included. */
+  calls: Site[];
+}
+
+/** Every `app.post` / `app.put` handler in the routes, with what it calls. */
+export function routeHandlers(): Handler[] {
+  const handlers: Handler[] = [];
+  for (const path of sources(join(SRC, "routes"))) {
+    const file = relative(SRC, path).split(sep).join("/");
+    const tree = ts.createSourceFile(file, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node): void => {
+      const route = ts.isCallExpression(node) && /^app\.(post|put)$/.test(node.expression.getText());
+      const first = route ? node.arguments[0] : undefined;
+      if (route && first && (ts.isStringLiteral(first) || ts.isTemplateLiteral(first))) {
+        const calls: Site[] = [];
+        const inside = (child: ts.Node): void => {
+          if (ts.isCallExpression(child)) {
+            const site = roleOf(child);
+            if (site) calls.push({ file, ...site });
+          }
+          ts.forEachChild(child, inside);
+        };
+        node.arguments.slice(1).forEach(inside);
+        handlers.push({ file, path: first.getText().slice(1, -1), calls });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(tree);
+  }
+  return handlers;
 }

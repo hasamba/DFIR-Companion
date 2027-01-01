@@ -4,12 +4,12 @@
 // crosses the settle seam. Each must be listed here: driven by a doorway of importDoorways.ts, or
 // excluded with the reason. A file that writes rows must also cross the seam, or name the file that
 // does it for it; and every file that settles an import must hold the case's import section.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { caseRoutes } from "./routeInputHarness.js";
 import { DOORWAYS, type Doorway } from "./importDoorways.js";
-import { doorwaySites, SRC } from "./importDoorwaySites.js";
+import { doorwaySites, NOT_EVIDENCE, routeHandlers, SRC } from "./importDoorwaySites.js";
 
 type Cover = { via: readonly Doorway[] } | { excluded: string };
 
@@ -24,6 +24,27 @@ const FORMAT = "one format's own step inside a doorway; importPaths*.test.ts bri
 /** Every "file callee" the source walk finds that hands on evidence or writes rows. */
 const SITES: Record<string, Cover> = {
   "analysis/ingest/platformImports.ts superTimeline.append": excluded(FORMAT),
+  "composition/importIngest.ts ingestMacLoginItemAdmitted": excluded("the binary login-item file"),
+  "composition/importIngest.ts ingestStreamedAdmitted": via("push"),
+  "composition/offlineCollectionRows.ts ingestVeloArtifactFile": excluded(
+    "a large result file of an offline collection: tests/server/importOfflineCollection*.test.ts",
+  ),
+  "composition/offlineCollectionRows.ts ingestVeloArtifactMap": via("upload", "drop"),
+  "composition/veloExternalIngest.ts ingestVeloArtifactFile": excluded(VELO),
+  "composition/veloExternalIngest.ts ingestVeloArtifactMap": via("upload", "drop"),
+  "composition/veloExternalIngest.ts ingestVeloUploads": excluded(VELO),
+  "composition/veloMonitors.ts ingestMonitorRows": excluded("needs a Velociraptor server"),
+  "composition/watsonVeloResultsWiring.ts ingestFlowRows": excluded("rows of a query Watson ran"),
+  "integrations/velociraptor/aiAgentRuns.ts ingestVeloArtifactMap": excluded(VELO),
+  "routes/aiAgentForensics.ts ingestVeloArtifactMap": excluded(VELO),
+  "routes/importCloudStream.ts runDiskImportOf": excluded("importStreams*.test.ts drive it"),
+  "routes/mcp.ts ingestMcpOutput": excluded("needs an MCP server"),
+  "routes/velociraptor.ts importArtifactsUnderJob": excluded(VELO),
+  "routes/velociraptor.ts importExternalUploads": excluded(VELO),
+  "routes/velociraptor.ts ingestVeloArtifactMap": excluded(VELO),
+  "routes/veloExternalHolds.ts ingestVeloUploads": excluded(VELO),
+  "server.ts ingestVeloArtifactFile": excluded("wiring: hands the offline collection its ingest"),
+  "server.ts ingestVeloArtifactMap": excluded("wiring, as above"),
   "composition/bulkImportSink.ts superTimeline.append": excluded(
     "the streamed Velociraptor batch sink; importStreams*.test.ts drives the streamed reader",
   ),
@@ -131,6 +152,9 @@ const SETTLED_BY: Record<string, string> = {
   "routes/importWindowsLogStream.ts": "routes/importFromHandle.ts",
 };
 
+/** Code that takes the case's import section: a call, so a comment or an unused field does not count. */
+const HELD = /^(?!\s*(\/\/|\*)).*(importLock\??\.\w+\(|beginImportSection\()/m;
+
 /** The seam and its wrappers, which are handed a section their caller holds. */
 const SECTION_HELD_BY_CALLER = [
   "composition/importIngestBatchTail.ts",
@@ -169,6 +193,11 @@ const INTAKE = /import|ingest|replay|rescan|upload|paste|collect$|\/run$|run-pen
 const DEDICATED = /^\/cases\/:id\/import-(?!file$|upload$|binary$)[a-z0-9-]+$/;
 
 const read = (file: string): string => readFileSync(join(SRC, file), "utf8");
+const readAll = (): string =>
+  (readdirSync(SRC, { recursive: true }) as string[])
+    .filter((f) => f.endsWith(".ts"))
+    .map(read)
+    .join("\n");
 
 describe("no doorway goes undriven", () => {
   const sites = doorwaySites();
@@ -218,14 +247,32 @@ describe("no doorway goes undriven", () => {
     expect(Object.values(SETTLED_BY).filter((f) => f !== seam && !settling.has(f))).toEqual([]);
   });
 
+  // A route added to a file that already has a doorway passes the file-wide checks, so each handler
+  // is judged on its own.
+  it("commits every dedicated route and every handler that writes rows through the seam", () => {
+    const shared = (calls: readonly { callee: string; role: string }[]): boolean =>
+      calls.some((c) => c.role === "settle" || c.callee === "commitDedicatedImport");
+    const handlers = routeHandlers();
+    const writing = handlers.filter((h) => h.calls.some((c) => c.role === "writer"));
+    expect(writing.length).toBeGreaterThan(20);
+    expect(
+      writing.filter((h) => !shared(h.calls)).map((h) => h.path),
+      "writes rows without commitDedicatedImport or the settle seam",
+    ).toEqual([]);
+    const bare = handlers.filter((h) => DEDICATED.test(h.path) && !shared(h.calls)).map((h) => h.path);
+    // The two login-item routes share one named handler, which commits.
+    expect(bare.filter((p) => p !== "/cases/:id/import-mac-login-item")).toEqual([]);
+  });
+
+  it("skips no name that the code no longer calls", () => {
+    const code = readAll();
+    expect(Object.keys(NOT_EVIDENCE).filter((n) => !new RegExp(`\\b${n}\\(`).test(code))).toEqual([]);
+  });
+
   it("holds the case's import section wherever an import is settled", () => {
-    const open = [...settling].filter(
-      (f) => !/importLock|beginImportSection/.test(read(f)) && !SECTION_HELD_BY_CALLER.includes(f),
-    );
+    const open = [...settling].filter((f) => !HELD.test(read(f)) && !SECTION_HELD_BY_CALLER.includes(f));
     expect(open, "settles outside the per-case import lock (analysis/importLock.ts)").toEqual([]);
-    const stale = SECTION_HELD_BY_CALLER.filter(
-      (f) => !settling.has(f) || /importLock|beginImportSection/.test(read(f)),
-    );
+    const stale = SECTION_HELD_BY_CALLER.filter((f) => !settling.has(f) || HELD.test(read(f)));
     expect(stale).toEqual([]);
   });
 });

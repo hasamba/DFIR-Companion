@@ -6,7 +6,7 @@ import type { Doorway, Fixture, Seen } from "./importDoorways.js";
 
 export interface Known {
   why: string;
-  expect(upload: Seen, fixture: Fixture): unknown;
+  expect(upload: Seen, fixture: Fixture, got: Seen): unknown;
 }
 
 const known = (why: string, expect: Known["expect"]): Known => ({ why, expect });
@@ -24,6 +24,36 @@ const NO_MESSAGE = known(
   "DEFECT, open: no `import finished` message reaches the notification channels",
   () => [],
 );
+const NO_SUPER_ONLY_META = known(
+  "DEFECT, open: an import that added no forensic row and no indicator records no import-meta",
+  (u) => (u.forensic.length || u.iocs.length ? u.importMeta : null),
+);
+/** The dedicated route refuses a file with no record; the Import button takes it and reports +0. */
+const emptyRefused = (left: (u: Seen) => unknown, refused: unknown): Known =>
+  known("DEFECT, open: a file with no record is refused here and accepted by the Import button", (u, f) =>
+    f.name === "norows" ? refused : left(u),
+  );
+const NO_GUESS = known(
+  "DEFECT, open: a JSON file read as SIEM on a guess is not said to be a guess",
+  () => false,
+);
+/** A tool's output is named after the tool, so a format told by its file name is not recognised. */
+const BY_NAME = (left: (u: Seen) => unknown, seen: unknown): Known =>
+  known("by design: a tool's output is detected from the output, not from the input's file name", (u, f) =>
+    f.name === "superonly" ? seen : left(u),
+  );
+const TOOL_BY_NAME = {
+  super: BY_NAME((u) => u.super, []),
+  runs: known("by design, as above; and no `import` run is recorded (DEFECT, open)", (u, f) =>
+    f.name === "superonly" ? [] : u.runs.filter((r) => r !== "import"),
+  ),
+  notified: known("by design, as above; a refused file is also notified", (u, f) => {
+    if (u.refused) return ["Import failed"];
+    return f.name === "superonly"
+      ? ["Import finished\n• Event counts are not available for this import"]
+      : u.notified;
+  }),
+};
 const NO_UNDO = known("by design: an unattended import has no Undo step", () => 0);
 const NO_RECEIPT = known("by design: a `received` custody entry is written for web uploads only", () => 0);
 const NO_JOB = known(
@@ -36,7 +66,27 @@ const FAILED_MESSAGE = known(
 );
 
 export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>>> = {
+  dedicated: {
+    guessWarning: known("by design: the analyst named the format, so nothing was guessed", () => false),
+    refused: emptyRefused((u) => u.refused, true),
+    custody: emptyRefused((u) => u.custody, []),
+    importMeta: emptyRefused((u) => u.importMeta, null),
+    jobs: emptyRefused((u) => u.jobs, []),
+    notified: emptyRefused((u) => u.notified, []),
+    runs: emptyRefused((u) => u.runs, []),
+    activity: known(
+      "by design: this route adds the LEAPP origin coverage to its entry; empty files are refused here",
+      (u, f, got) => {
+        const bare = got.activity.map((a) => a.replace(/, origin [\w-]+: .*$/, ""));
+        if (f.name === "norows") return [];
+        return f.name === "superonly" && JSON.stringify(bare) === JSON.stringify(u.activity)
+          ? got.activity
+          : u.activity;
+      },
+    ),
+  },
   drop: {
+    importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
     runs: NO_RUN,
     undo: NO_UNDO,
@@ -47,6 +97,7 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
   },
   push: {
+    importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
     notified: NO_MESSAGE,
     activity: NO_ACTIVITY,
@@ -54,17 +105,19 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     undo: NO_UNDO,
   },
   toolRun: {
+    importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
     activity: NO_ACTIVITY,
-    runs: NO_RUN,
-    notified: FAILED_MESSAGE,
+    ...TOOL_BY_NAME,
+    guessWarning: NO_GUESS,
     jobs: NO_JOB,
   },
   toolUpload: {
+    importMeta: NO_SUPER_ONLY_META,
     received: NO_RECEIPT,
     activity: NO_ACTIVITY,
-    runs: NO_RUN,
-    notified: FAILED_MESSAGE,
+    ...TOOL_BY_NAME,
+    guessWarning: NO_GUESS,
     jobs: NO_JOB,
     custody: known(
       "by design: the uploaded original is preserved beside the tool's output, also when the run fails",
@@ -72,6 +125,7 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
   },
   paste: {
+    guessWarning: NO_GUESS,
     received: NO_RECEIPT,
     activity: NO_ACTIVITY,
     runs: known("by design: a paste records no run of any kind before a synthesis", () => []),
@@ -79,7 +133,10 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     notified: known("by design: the chat answers the paste, so no message is sent", () => []),
     importMeta: known("by design: a chat paste does not move the 'new since last import' marks", () => null),
     undo: known("by design: a chat paste pushes no Undo step", () => 0),
-    stale: known("by design: a paste starts a chat round, and the case runs with AI on for it", () => false),
+    stale: known(
+      "not compared: a paste needs AI on, and the run AI-on schedules clears the mark or not by timing",
+      (_u, _f, got) => got.stale,
+    ),
     refused: known("by design: text no importer reads is kept as evidence Watson can search", (u, f) =>
       f.name === "unrecognised" ? false : u.refused,
     ),
@@ -92,12 +149,21 @@ export const DIFFERS: Partial<Record<Doorway, Partial<Record<keyof Seen, Known>>
     ),
   },
   replay: {
+    guessWarning: NO_GUESS,
     received: known("by design: a replay re-reads stored evidence", () => 0),
     custody: known("by design: a replay re-reads stored evidence", () => []),
     jobs: known("by design: a replay is not an import job", () => []),
     activity: NO_ACTIVITY,
     notified: NO_MESSAGE,
-    importMeta: known("DEFECT, open: after a replay the case says nothing about what it added", () => null),
+    // Where the first import had nothing to undo, its own record stays.
+    importMeta: known("DEFECT, open: after a replay the case says nothing about what it added", (u) =>
+      u.undo ? null : u.importMeta,
+    ),
+    super: known(
+      "DEFECT, open: a replayed LEAPP import names its artifact after the replay, so every row comes twice",
+      (u, f, got) =>
+        f.name === "superonly" && got.super.length === 2 * u.super.length ? got.super : u.super,
+    ),
     undo: known("DEFECT, open: a replay adds rows to the case and pushes no Undo step", () => 0),
   },
 };

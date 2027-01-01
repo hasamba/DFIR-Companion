@@ -8,6 +8,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { SIEM_FALLBACK_WARNING } from "../../src/routes/importNotes.js";
 import { pollBudget, pollFor } from "../helpers/poll.js";
 import { startGuardServer, type GuardServer } from "./guardServer.js";
 import { sayings, type Event } from "./snapshot.js";
@@ -74,7 +75,8 @@ export const DOORWAYS = [
 ] as const;
 export type Doorway = (typeof DOORWAYS)[number];
 
-const GUESS = /without a confident|guess/i;
+/** The words of SIEM_FALLBACK_WARNING (routes/importNotes.ts). */
+const GUESS = SIEM_FALLBACK_WARNING.slice(0, SIEM_FALLBACK_WARNING.indexOf(" ("));
 
 export interface Rig {
   server: GuardServer;
@@ -263,12 +265,14 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
       answer(await server.post(`/cases/${caseId}/watson/paste`, { filename: f.file, text: f.text })),
     // Upload, take it back with Undo, then replay the recorded run: the replay alone fills the case.
     replay: async (caseId, f) => {
-      await must((await ways.upload(caseId, f)) as unknown as Response).catch(() => undefined);
+      await ways.upload(caseId, f);
       await idle(caseId);
+      const stack = await get<{ canUndo: boolean }>(`/cases/${caseId}/import/undo-stack`);
       const runs = await get<{ id: string; kind: string }[]>(`/cases/${caseId}/analysis-runs`);
       const first = runs.find((r) => r.kind === "import");
       if (!first) return { status: 409, body: "no import run to replay" };
-      await must(await server.post(`/cases/${caseId}/import/undo`, {}));
+      // An import that changed nothing has nothing to undo; the replay then repeats it.
+      if (stack.canUndo) await must(await server.post(`/cases/${caseId}/import/undo`, {}));
       const before = await read(caseId, { status: 200, body: "" });
       const said = await answer(await server.post(`/cases/${caseId}/analysis-runs/${first.id}/replay`, {}));
       return { ...said, before };
@@ -335,7 +339,7 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
       undo: undo.undo.length,
       jobs: jobs.filter((j) => j.kind === "import").map((j) => j.status),
       stale: ai.outOfDate !== null && ai.outOfDate !== undefined && ai.outOfDate !== false,
-      guessWarning: told.some((t) => GUESS.test(t)),
+      guessWarning: told.some((t) => t.includes(GUESS)),
     };
   }
 
@@ -376,8 +380,11 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
         const dir = join(server.casesRoot, caseId, "drop");
         await mkdir(dir, { recursive: true });
         await writeFile(join(dir, f.file), f.text);
-        await sleep(5_000); // two sweeps
-        return { status: 200, body: "" };
+        // A file dropped afterwards into an open case is imported by the same poll, two sweeps or more
+        // later: by then the closed case's file has had its chance.
+        await drop(await open("sentinel", f), [f]);
+        const body = JSON.stringify(await get(`/cases/${caseId}/drop-status`));
+        return { status: 200, body };
       }
       if (doorway === "replay") {
         const runs = await get<{ id: string; kind: string }[]>(`/cases/${caseId}/analysis-runs`);
