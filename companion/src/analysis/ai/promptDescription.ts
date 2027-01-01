@@ -49,14 +49,29 @@ function runAcross(text: string, at: number): [number, number] | null {
   return end - start > MAX_NAME_RUN ? null : [start, end];
 }
 
+// An IPv6 address holds colons, which end a name run: a cut through one left its prefix, which no detector
+// reads as an address, so an internal prefix went to the provider in clear. It is dropped whole too.
+const IPV6_CHAR = /[0-9A-Fa-f:.]/;
+const MAX_IPV6 = 45;
+
+function ipv6Across(text: string, at: number): [number, number] | null {
+  let start = at;
+  while (start > 0 && at - start <= MAX_IPV6 && IPV6_CHAR.test(text.charAt(start - 1))) start--;
+  let end = at;
+  while (end < text.length && end - start <= MAX_IPV6 && IPV6_CHAR.test(text.charAt(end))) end++;
+  if (start === at || end === at || end - start > MAX_IPV6) return null;
+  return text.slice(start, end).split(":").length > 2 ? [start, end] : null;
+}
+
 type HeadAndTail = (text: string, max: number, tailLength?: number) => string;
 
 function keptHeadAndTail(text: string, max: number, tailLength?: number): KeptText {
   if (text.length <= max) return { text, head: text, tail: "" };
   const tail = Math.min(tailLength ?? PROMPT_DESCRIPTION_TAIL, Math.max(0, max - HEAD_MIN - ELLIPSIS.length));
   const head = Math.max(HEAD_MIN, max - tail - ELLIPSIS.length);
-  const headEnd = runAcross(text, head)?.[0] ?? head;
-  const tailStart = runAcross(text, text.length - tail)?.[1] ?? text.length - tail;
+  const headEnd = (ipv6Across(text, head) ?? runAcross(text, head))?.[0] ?? head;
+  const tailAt = text.length - tail;
+  const tailStart = (ipv6Across(text, tailAt) ?? runAcross(text, tailAt))?.[1] ?? tailAt;
   // A dropped name can empty the head or the tail; no space is left dangling at either end.
   const kept = { head: text.slice(0, headEnd).trimEnd(), tail: text.slice(tailStart).trimStart() };
   return { ...kept, text: `${kept.head}${ELLIPSIS}${kept.tail}`.trim() };
