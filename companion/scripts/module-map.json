@@ -536,6 +536,7 @@
     "certutilTransfer.ts": "analysis/timeline",
     "chainSignature.ts": "analysis/detect",
     "chainsawImport.ts": "analysis/ingest",
+    "ciscoAsaHeader.ts": "analysis/ingest",
     "ciscoAsaImport.ts": "analysis/ingest",
     "firewallDetect.ts": "analysis/ingest",
     "firewallVpn.ts": "analysis/ingest",
