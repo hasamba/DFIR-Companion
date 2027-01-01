@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Held files listed only when complete** — a file still being extracted from a hunt zip no longer shows in the held list with a partial size (closes #4442)
 - **Collector build no longer shown as interrupted** — a build that ended at the moment the page asked for its state could be reported as "Interrupted: the companion stopped" (closes #4443)
 - **Reason for a refused upload always arrives** — on Windows the connection could close before the client read why a file up to 16 MB was refused (closes #4444)
 - **Analysis runs readable while one is recorded** — the run list no longer fails, and the integrity check no longer reports an unreadable or mismatched ledger, during an import or AI run (closes #4436)
