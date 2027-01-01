@@ -52,6 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Long-unused account note counts correctly** — MFA registrations that were not checked count once for each account and day, and the row says "signed in again" only after an earlier sign-in (closes #4428)
+- **Faster Microsoft 365 imports in a case with a long-unused account row** — the import reads the stored sign-ins once, not twice (closes #4427)
+- **Kubernetes audit imports use a little less memory** — same rows, no extra index of every record (closes #4426)
 - **Every Kubernetes account keeps its own line in the AI's input** — one user's secret listing no longer hides another's; import the audit log into a new case to get it (closes #4418)
 - **A prompt that the model refuses as too long** — synthesis cuts it and sends it again, a deep pass splits the batch, and the coverage line shows the real token count and the rows left out (closes #4417)
 - **Watson answers after a "too long" refusal** — it cuts the timeline once and sends again, instead of an error on each question (closes #4421)
