@@ -357,16 +357,27 @@ export function rankConnectiveIocs(
   return anchors.slice(0, max);
 }
 
+// Names listed per indicator. A shared address reached 47 hosts and 108 accounts, and its one line took
+// the prompt room of a dozen timeline rows; the count carries the weight, the first names the lead.
+const DIGEST_NAMES = 8;
+const nameList = (names: readonly string[]): string =>
+  names.length > DIGEST_NAMES
+    ? `${names.slice(0, DIGEST_NAMES).join(", ")}, +${names.length - DIGEST_NAMES} more`
+    : names.join(", ");
+
 // Compact prompt digest of the top connective indicators, for buildSynthesisContext.
 export function buildConnectiveIocDigest(anchors: IocAnchor[], total: number = anchors.length): string {
   if (!anchors.length) return "";
   const lines = anchors.map((a) => {
     const parts: string[] = [];
     if (a.hosts.length)
-      parts.push(`${a.hosts.length} host${a.hosts.length > 1 ? "s" : ""}: ${a.hosts.join(", ")}`);
+      parts.push(`${a.hosts.length} host${a.hosts.length > 1 ? "s" : ""}: ${nameList(a.hosts)}`);
     if (a.tools.length)
       parts.push(`${a.tools.length} tool${a.tools.length > 1 ? "s" : ""}: ${a.tools.join(", ")}`);
-    if (a.accounts.length) parts.push(`accounts: ${a.accounts.join(", ")}`);
+    if (a.accounts.length)
+      parts.push(
+        `${a.accounts.length > DIGEST_NAMES ? `${a.accounts.length} ` : ""}accounts: ${nameList(a.accounts)}`,
+      );
     const flags = [a.malicious ? "threat-intel: malicious" : "", a.suspicious ? "suspicious indicator" : ""]
       .filter(Boolean)
       .join(", ");

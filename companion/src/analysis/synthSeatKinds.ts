@@ -23,6 +23,12 @@ import type { HourSpread } from "./synthHourSpread.js";
  * shows, it takes the seat of a row from the most seated KIND, one for one, so the row count does not
  * change. With no unit missing nothing moves.
  *
+ * Two finer walks use the seats left: first what was done, whether it worked and what a detection rule
+ * raised the row for, then which cloud account did it. Without them a refused key vault listing stood
+ * for a successful secret read, and an administrator's key listing for an attacker's. Rows of the
+ * busiest suspicious period go first there. A walk protects its own units and the coarser ones only, so
+ * one deed repeated by many accounts still gives its seats to a deed nothing shows.
+ *
  * Kinds are walked rarest first, so the ceiling cuts the common ones. Reads only the rows it is
  * given, the scoped forensic timeline (CLAUDE.md §7).
  */
@@ -35,6 +41,10 @@ export interface KindReader {
   kindOf: (e: ForensicEvent) => string;
   /** What the row is evidence of. Empty: the row earns no seat. Rows of one kind show the same. */
   unitsOf: (e: ForensicEvent) => readonly string[];
+  /** Finer units: the action and outcome, and what a rule raised the row for. */
+  deedsOf: (e: ForensicEvent) => readonly string[];
+  /** Finest: the deed by one cloud account. */
+  actorsOf: (e: ForensicEvent) => readonly string[];
   /** The row's cloud operation, outcome and sign-in pair keys. */
   evidenceOf: (e: ForensicEvent) => readonly string[];
 }
@@ -50,10 +60,27 @@ export interface KindSeats extends KindReader {
 
 const lower = (s: string | undefined): string => (s ?? "").toLowerCase();
 
-function readRow(e: ForensicEvent): { kind: string; units: string[] } {
+interface RowUnits {
+  kind: string;
+  units: string[];
+  deeds: string[];
+  actors: string[];
+}
+
+/** The file a flagged request was answered with, without its query. "" when the server refused it. */
+function servedTarget(e: ForensicEvent): string {
+  const web = e.canonical?.web;
+  const served = web?.statusCode !== undefined && web.statusCode >= 200 && web.statusCode < 300;
+  return served ? lower(web.target).split("?")[0] : "";
+}
+
+function readRow(e: ForensicEvent): RowUnits {
   const c = e.canonical;
   const rule = shownRuleNames(e)[0] ?? c?.producer?.sigmaMatches?.find((m) => m.graded)?.title;
-  if (rule) return { kind: `${e.severity}|rule:${lower(rule)}`, units: [`rule:${lower(rule)}`] };
+  if (rule) {
+    const unit = `rule:${lower(rule)}`;
+    return { kind: `${e.severity}|${unit}`, units: [unit], deeds: [], actors: [] };
+  }
   // A type the read boundary derived from legacy fields is not the importer's.
   const event = c && c.producer?.importer !== LEGACY_UPGRADE_IMPORTER ? c.event : undefined;
   const type = lower(event?.type);
@@ -61,14 +88,23 @@ function readRow(e: ForensicEvent): { kind: string; units: string[] } {
   const outcome = lower(event?.outcome);
   const techniques = [...new Set((e.mitreTechniques ?? []).map(lower))].sort();
   const kind = `${e.severity}|${type}|${action}|${outcome}|${techniques.join(",")}`;
-  if (techniques.length) return { kind, units: techniques.map((t) => `${type}|${t}`) };
-  return { kind, units: type ? [`${type}|${action}|${outcome}`] : [] };
+  const deed = `${type}|${action}|${outcome}`;
+  const actor = event?.category === "cloud" ? lower(c?.actor?.name) : "";
+  const deeds = [
+    ...(action || outcome ? [`deed|${deed}`] : []),
+    ...(e.taggerRaisedFrom && techniques.length
+      ? [`raised|${type}|${techniques.join(",")}|${servedTarget(e)}`]
+      : []),
+  ];
+  const actors = action && actor ? [`actor|${deed}|${actor}`] : [];
+  const units = techniques.length ? techniques.map((t) => `${type}|${t}`) : type ? [deed] : [];
+  return { kind, units, deeds, actors };
 }
 
 /** One answer per row id: the selection runs again each time the prompt is cut to size. */
 export function kindReader(): KindReader {
-  const cache = new Map<string, { kind: string; units: string[] }>();
-  const read = (e: ForensicEvent): { kind: string; units: string[] } => {
+  const cache = new Map<string, RowUnits>();
+  const read = (e: ForensicEvent): RowUnits => {
     let row = cache.get(e.id);
     if (!row) cache.set(e.id, (row = readRow(e)));
     return row;
@@ -80,14 +116,28 @@ export function kindReader(): KindReader {
     if (!keys) evidence.set(e.id, (keys = evidenceKeys(e)));
     return keys;
   };
-  return { kindOf: (e) => read(e).kind, unitsOf: (e) => read(e).units, evidenceOf };
+  return {
+    kindOf: (e) => read(e).kind,
+    unitsOf: (e) => read(e).units,
+    deedsOf: (e) => read(e).deeds,
+    actorsOf: (e) => read(e).actors,
+    evidenceOf,
+  };
 }
 
 const sevRank = (e: ForensicEvent): number => (SEVERITY_RANK as Record<string, number>)[e.severity] ?? 9;
 const isGraded = (e: ForensicEvent): boolean => sevRank(e) <= SEVERITY_RANK.Medium;
 
-const byRepresentative = (a: ForensicEvent, b: ForensicEvent): number =>
-  sevRank(a) - sevRank(b) || byEventTime(a, b) || a.id.localeCompare(b.id);
+type RowOrder = (a: ForensicEvent, b: ForensicEvent) => number;
+
+/** The row that stands for its kind. Of equal grades, one from the busiest suspicious period. */
+const representativeOrder =
+  (inWindow: (e: ForensicEvent) => boolean = () => false): RowOrder =>
+  (a, b) =>
+    sevRank(a) - sevRank(b) ||
+    Number(inWindow(b)) - Number(inWindow(a)) ||
+    byEventTime(a, b) ||
+    a.id.localeCompare(b.id);
 
 /** How many seated or pinned rows show each key. */
 type Tally = Map<string, number>;
@@ -100,20 +150,32 @@ interface MissingKind {
   rows: ForensicEvent[];
 }
 
+/** One walk over the missing rows: which units it asks for, how rows group, and what goes first. */
+interface Walk {
+  /** 0 is the coarsest. A row leaves when its units up to this level stay shown. */
+  level: number;
+  unitsOf: (e: ForensicEvent) => readonly string[];
+  /** Rows of one group show the same units. */
+  groupOf: (e: ForensicEvent) => string;
+  first?: (e: ForensicEvent) => boolean;
+}
+
 /** The graded rows with a unit nothing shows, per kind: rarest kind first. */
 function missingKinds(
   events: readonly ForensicEvent[],
   covered: ReadonlySet<string>,
   kinds: KindSeats,
+  walk: Walk,
+  byRepresentative: RowOrder,
 ): MissingKind[] {
   const size: Tally = new Map();
   const byKind = new Map<string, MissingKind>();
   for (const e of events) {
     if (!isGraded(e)) continue;
-    const kind = kinds.kindOf(e);
+    const kind = walk.groupOf(e);
     size.set(kind, (size.get(kind) ?? 0) + kinds.membersOf(e.id));
     // A completion's start row is sent in its place, so it is never seated itself.
-    if (kinds.completions.has(e.id) || !kinds.unitsOf(e).some((u) => !covered.has(u))) continue;
+    if (kinds.completions.has(e.id) || !walk.unitsOf(e).some((u) => !covered.has(u))) continue;
     const found = byKind.get(kind);
     if (!found) byKind.set(kind, { best: e, rows: [e] });
     else {
@@ -121,10 +183,14 @@ function missingKinds(
       if (byRepresentative(e, found.best) < 0) found.best = e;
     }
   }
+  const late = (k: MissingKind): number => Number(walk.first ? !k.rows.some(walk.first) : false);
   return [...byKind]
     .sort(
       ([a, x], [b, y]) =>
-        (size.get(a) ?? 0) - (size.get(b) ?? 0) || byRepresentative(x.best, y.best) || a.localeCompare(b),
+        late(x) - late(y) ||
+        (size.get(a) ?? 0) - (size.get(b) ?? 0) ||
+        byRepresentative(x.best, y.best) ||
+        a.localeCompare(b),
     )
     .map(([, found]) => found);
 }
@@ -134,8 +200,10 @@ const HELD: ReadonlySet<SelectionClass> = new Set(["earliest", "command", "opera
 
 interface SeatKeys {
   kind: string;
-  /** The units and hour lines this row shows: each must stay shown when the row leaves. */
-  guard: string[];
+  /** Per walk level, the units and hour lines this row shows: each must stay shown when it leaves. */
+  guards: string[][];
+  /** Every key above, once. */
+  shows: string[];
   /** Its cloud operation, outcome and sign-in pair. */
   evidence: string[];
 }
@@ -145,10 +213,15 @@ function seatKeys(e: ForensicEvent, kinds: KindSeats, spread?: HourSpread): Seat
     const hour = Math.floor(m.ms / 3_600_000);
     return [`hour|${hour}`, `host|${hour}|${m.host}`];
   });
-  const units = isGraded(e) ? kinds.unitsOf(e).map((u) => `unit|${u}`) : [];
+  const graded = (read: KindReader["unitsOf"]): string[] =>
+    isGraded(e) ? read(e).map((u) => `unit|${u}`) : [];
+  const coarse = [...new Set([...graded(kinds.unitsOf), ...hours])];
+  const deeds = [...coarse, ...graded(kinds.deedsOf)];
+  const shows = [...deeds, ...graded(kinds.actorsOf)];
   return {
     kind: kinds.kindOf(e),
-    guard: [...new Set([...units, ...hours])],
+    guards: [coarse, deeds, shows],
+    shows,
     evidence: [...kinds.evidenceOf(e)],
   };
 }
@@ -172,9 +245,23 @@ export function seatKinds(
   const seatedIds = new Set([...classOf.keys()].flatMap((id) => [id, starts.get(id) ?? id]));
   const seated = events.filter((e) => classOf.has(e.id));
   const shown = [...events.filter((e) => seatedIds.has(e.id)), ...kinds.shown];
-  const covered = new Set(shown.filter(isGraded).flatMap((e) => kinds.unitsOf(e)));
-  const missing = missingKinds(events, covered, kinds);
-  if (!missing.length) return;
+  const inWindow = options.priorityWindow?.inWindow;
+  const byRepresentative = representativeOrder(inWindow);
+  const finer = (level: number, unitsOf: KindReader["unitsOf"]): Walk => ({
+    level,
+    unitsOf,
+    groupOf: (e) => JSON.stringify([kinds.kindOf(e), ...unitsOf(e)]),
+    ...(inWindow ? { first: inWindow } : {}),
+  });
+  const walks: Walk[] = [
+    { level: 0, unitsOf: kinds.unitsOf, groupOf: kinds.kindOf },
+    finer(1, kinds.deedsOf),
+    finer(2, kinds.actorsOf),
+  ];
+  const coveredBy = (walk: Walk, rows: readonly ForensicEvent[]): Set<string> =>
+    new Set(rows.filter(isGraded).flatMap((e) => walk.unitsOf(e)));
+  if (!walks.some((w) => missingKinds(events, coveredBy(w, shown), kinds, w, byRepresentative).length))
+    return;
 
   const perKind: Tally = new Map();
   const perKey: Tally = new Map();
@@ -189,13 +276,14 @@ export function seatKinds(
   const tally = (e: ForensicEvent, step: 1 | -1): void => {
     const k = keysOf(e);
     count(perKind, [k.kind], step);
-    count(perKey, k.guard, step);
+    count(perKey, k.shows, step);
     count(perEvidence, k.evidence, step);
   };
   for (const e of [...seated, ...kinds.shown]) tally(e, 1);
   const pinned = pinnedKeys(options);
   // A completion or its start would change how many rows are sent, so neither gives its seat.
   const paired = new Set([...starts.keys(), ...starts.values()]);
+  const shownStarts = new Set([...starts].filter(([done]) => classOf.has(done)).map(([, start]) => start));
   // Rarity reads the description, so it is asked once per row, not once per comparison.
   const rarity = new Map(rarityOf ? seated.map((e) => [e.id, rarityOf(e)] as const) : []);
   const rank = anchorRank(rarityOf && ((e) => rarity.get(e.id) ?? 0));
@@ -216,7 +304,7 @@ export function seatKinds(
   // Keys carry names from the evidence, so the memo key is encoded, never split back.
   const askedBy = (e: ForensicEvent): string => JSON.stringify(soleShown(e));
   const refused = new Set<string>(); // answers that found no seat since the last swap
-  const seat = (e: ForensicEvent): boolean => {
+  const seat = (e: ForensicEvent, level: number): boolean => {
     const sole = soleShown(e);
     const asked = JSON.stringify(sole);
     if (refused.has(asked)) return false;
@@ -225,9 +313,9 @@ export function seatKinds(
     let most = 1; // a kind's last seated row stays
     for (const g of givers) {
       if (classOf.get(g.id) === undefined || classOf.get(g.id) === "kind") continue;
-      const { kind, guard, evidence } = keysOf(g);
+      const { kind, guards, evidence } = keysOf(g);
       const rows = perKind.get(kind) ?? 0;
-      if (rows <= most || guard.some((k) => (perKey.get(k) ?? 0) < 2)) continue;
+      if (rows <= most || guards[level].some((k) => (perKey.get(k) ?? 0) < 2)) continue;
       if (evidence.some((k) => perEvidence.get(k) === 1 && !pinned.has(k) && !added.has(k))) continue;
       out = g;
       most = rows;
@@ -244,8 +332,8 @@ export function seatKinds(
     return true;
   };
   // The best row of a kind, else the best row for each other answer: linear in the kind's rows.
-  const seatOne = ({ best, rows }: MissingKind): boolean => {
-    if (seat(best)) return true;
+  const seatOne = ({ best, rows }: MissingKind, level: number): boolean => {
+    if (seat(best, level)) return true;
     if (rows.length === 1) return false;
     const others = new Map<string, ForensicEvent>();
     for (const e of rows) {
@@ -254,17 +342,23 @@ export function seatKinds(
       const prev = others.get(asked);
       if (!prev || byRepresentative(e, prev) < 0) others.set(asked, e);
     }
-    return [...others.values()].sort(byRepresentative).some(seat);
+    return [...others.values()].sort(byRepresentative).some((e) => seat(e, level));
   };
 
   // A unit is covered, and a seat counted against the share, only when a row is seated (#4321).
   let left = Math.max(1, Math.floor(max * KIND_SEAT_SHARE));
-  for (const found of missing) {
-    if (left <= 0) break;
-    // Every row of a kind shows the same units.
-    const units = kinds.unitsOf(found.best);
-    if (!units.some((u) => !covered.has(u)) || !seatOne(found)) continue;
-    for (const u of units) covered.add(u);
-    left--;
+  for (const walk of walks) {
+    refused.clear(); // a finer walk guards more, and its rows ask for other seats
+    // Read again: the first walk's swaps show finer units too, and a guarded one never leaves.
+    const now = events.filter((e) => classOf.has(e.id) || shownStarts.has(e.id));
+    const covered = coveredBy(walk, [...now, ...kinds.shown]);
+    for (const found of missingKinds(events, covered, kinds, walk, byRepresentative)) {
+      if (left <= 0) return;
+      // Every row of a group shows the same units.
+      const units = walk.unitsOf(found.best);
+      if (!units.some((u) => !covered.has(u)) || !seatOne(found, walk.level)) continue;
+      for (const u of units) covered.add(u);
+      left--;
+    }
   }
 }

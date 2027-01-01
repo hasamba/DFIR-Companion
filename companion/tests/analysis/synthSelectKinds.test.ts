@@ -383,3 +383,98 @@ describe("a row with no free seat does not claim its evidence or a seat of the s
     expect(seatedBy([stuck, fits], 5)).toEqual(["fits"]);
   });
 });
+
+describe("a row that shows a different deed, actor or flagged file gets a line", () => {
+  type Canon = NonNullable<ForensicEvent["canonical"]>;
+  const withCanonical = (e: ForensicEvent, extra: Record<string, unknown>): ForensicEvent => ({
+    ...e,
+    canonical: { ...e.canonical, ...extra } as unknown as Canon,
+  });
+  const vault = (id: string, ms: number, action: string, outcome: string, actor: string): ForensicEvent =>
+    withCanonical(ev(id, ms, "Medium", { type: "activity-operation", mitreTechniques: ["T1555.006"] }), {
+      event: { category: "cloud", type: "activity-operation", action, outcome },
+      actor: { kind: "account", name: actor },
+    });
+  const served = (id: string, ms: number, target: string, statusCode = 200): ForensicEvent =>
+    withCanonical(
+      ev(id, ms, "Medium", {
+        type: "web-request",
+        mitreTechniques: ["T1190", "T1552.001"],
+        taggerRaisedFrom: "Info",
+      }),
+      { web: { target, statusCode } },
+    );
+  const sent = (extra: ForensicEvent[]): string[] => {
+    vi.stubEnv("DFIR_AI_SYNTH_MAX_EVENTS", "600");
+    return ids(timeline([...flood(), ...extra]).promptEvents);
+  };
+
+  it("a refused listing does not stand for a successful secret read", () => {
+    const rows = [
+      vault("refused", 41 * MINUTE, "SecretList", "failure", "app-1"),
+      vault("read", 42 * MINUTE, "SecretGet", "success", "app-1"),
+    ];
+    expect(sent(rows)).toEqual(expect.arrayContaining(["refused", "read"]));
+  });
+
+  it("one account's action does not stand for another account's", () => {
+    const rows = [
+      vault("by-admin", 41 * MINUTE, "ListKeys", "success", "admin"),
+      vault("by-app", 42 * MINUTE, "ListKeys", "success", "app-1"),
+    ];
+    expect(sent(rows)).toEqual(expect.arrayContaining(["by-admin", "by-app"]));
+  });
+
+  it("each flagged file the server handed out has a line; a refused one asks for none", () => {
+    const { deedsOf } = kindReader();
+    const rows = [
+      served("dump", 41 * MINUTE, "/backups/db.sql?x=1"),
+      served("settings", 42 * MINUTE, "/appsettings.json"),
+    ];
+    expect(sent(rows)).toEqual(expect.arrayContaining(["dump", "settings"]));
+    expect(deedsOf(served("a", 0, "/backups/db.sql?x=1"))).toEqual(
+      deedsOf(served("b", 0, "/backups/DB.sql")),
+    );
+    expect(deedsOf(served("c", 0, "/one", 404))).toEqual(deedsOf(served("d", 0, "/two", 404)));
+  });
+
+  it("the row from the busiest period stands for its kind, not an earlier look-alike", () => {
+    const early = served("rehearsal", 1 * MINUTE, "/backups/db.sql");
+    const attack = served("attack", 200 * MINUTE, "/backups/db.sql");
+    const filler = Array.from({ length: 40 }, (_, i) =>
+      ev(`run-${i}`, (150 + i) * MINUTE, "High", { type: "process-start", mitreTechniques: ["T1059"] }),
+    );
+    const classOf = new Map<string, SelectionClass>(filler.map((e) => [e.id, "anchor"]));
+    seatKinds([early, ...filler, attack], classOf, 40, {
+      kinds: kindSeats(),
+      priorityWindow: {
+        window: findBusyPeriod(flood())!,
+        inWindow: (e) => e.id === "attack" || e.id.startsWith("run-"),
+        seatedAs: () => undefined,
+      },
+    });
+    expect(classOf.get("attack")).toBe("kind");
+    expect(classOf.has("rehearsal")).toBe(false);
+    expect(classOf.size).toBe(40);
+  });
+
+  it("one action by many accounts still gives its seats to an action nothing shows", () => {
+    const spray = Array.from({ length: 40 }, (_, i) =>
+      vault(`grant-${i}`, i * MINUTE, "Consent", "success", `user-${word(i)}`),
+    );
+    const other = vault("other", 50 * MINUTE, "SecretGet", "success", "user-a");
+    const classOf = new Map<string, SelectionClass>(spray.map((e) => [e.id, "anchor"]));
+    seatKinds([...spray, other], classOf, 40, { kinds: kindSeats() });
+    expect(classOf.get("other")).toBe("kind");
+  });
+
+  it("the finer walk stays inside the share of seats", () => {
+    const actors = Array.from({ length: 300 }, (_, i) =>
+      vault(`call-${i}`, 30 * MINUTE + i * 1000, "ListKeys", "success", `app-${word(i)}`),
+    );
+    vi.stubEnv("DFIR_AI_SYNTH_MAX_EVENTS", "600");
+    const t = timeline([...flood(), ...actors]);
+    expect(t.promptEvents).toHaveLength(600);
+    expect(t.selection.counts.kind).toBeLessThanOrEqual(600 * KIND_SEAT_SHARE);
+  });
+});
