@@ -57,7 +57,8 @@ interface DeepPassRecord {
 // which reads another model answered (#2076), so the record never credits the primary with them.
 function deepPassWarnings(input: DeepPassRecord): string[] {
   const warnings: string[] = [];
-  if (input.batchesFailed) warnings.push(`${input.batchesFailed} batch(es) produced no usable observations`);
+  if (input.batchesFailed)
+    warnings.push(`${input.batchesFailed} batch(es) were not read in full; the server log says why`);
   if (input.batchesOnFallback && input.fallbackModel) {
     warnings.push(
       `${input.batchesOnFallback} batch(es) answered by the fallback model ${input.fallbackModel} ` +

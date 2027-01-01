@@ -138,7 +138,7 @@ export async function executeDeepPassBatches(
       }
       batchesFailed++;
       input.onFailure(
-        `batch ${index + 1}/${input.batches.length} produced no usable observations — ${(error as Error).message}`,
+        `batch ${index + 1}/${input.batches.length} was not read in full — ${(error as Error).message}`,
       );
     }
     await saveCheckpoint(input, index + 1, observations, batchesFailed);
