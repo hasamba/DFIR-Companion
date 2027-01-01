@@ -10,6 +10,10 @@ arbitrary places, and the tangle regrows. So the map came first, the extractions
 
 #384 is closed. See [Who owns what](#who-owns-what) for where the remaining size targets live.
 
+**To find existing code,** run `npm run find-code -- <words>` from `companion/`. It searches the glossary
+(`scripts/code-glossary.json`), the feature list (`feature-user-stories.csv`) and every source file's own
+description, read live on each run.
+
 **How to use it:** before adding a module, find its domain below. Before adding an import, check the
 edge is allowed. If the code you want to write does not fit any domain, that is worth a conversation
 in the PR — not a new top-level directory.
