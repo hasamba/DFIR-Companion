@@ -175,17 +175,19 @@ describe("previewFloors token estimate", () => {
     expect(high(events, 1000).estimatedInputTokens).toBe(without + 3 * 1000);
   });
 
-  it("counts a grouped row with its fold count on every floor", () => {
+  it("counts a grouped row with its group details on every floor", () => {
     const repeat = (i: number, sev: Severity) => ev(`g${i}`, at(i), sev, "repeated demo detection");
     const events = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => repeat(i, i < 4 ? "High" : "Medium"));
     for (const option of previewFloors(events, { cap: 100 })) {
       const kept = applySeverityFloor(events, option.floor);
-      const rows = collapseForPrompt(kept, groupEnvOptions()).events;
+      const { events: rows, groupById } = collapseForPrompt(kept, groupEnvOptions());
       if (kept.length) {
         expect(rows.length).toBeLessThan(kept.length); // the rows do collapse
-        expect(renderDeepPassLine(rows[0])).toContain("⟨4 times");
+        expect(renderDeepPassLine(rows[0], groupById.get(rows[0].id))).toContain("⟨grouped: 4×");
       }
-      expect(option.estimatedInputTokens).toBe(renderedTokens(rows));
+      expect(option.estimatedInputTokens).toBe(
+        rows.reduce((sum, e) => sum + shownTokens(renderDeepPassLine(e, groupById.get(e.id))), 0),
+      );
     }
   });
 });

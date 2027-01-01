@@ -269,6 +269,10 @@ export function renderGroupSuffix(g: DetectionGroup, maxHostsNamed = DEFAULT_MAX
   return ` ⟨grouped: ${g.count}× ${sameness}${records}${where}${callers}${span}${members}⟩`;
 }
 
+/** What a prompt row stands for: its whole burst when grouped, else the records its importer folded. */
+export const renderRowSuffix = (e: ForensicEvent, group: DetectionGroup | undefined): string =>
+  group ? renderGroupSuffix(group) : renderFoldSuffix(e);
+
 /** Grouping is ON unless explicitly disabled, so existing deployments get the fix without config. */
 export function groupingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return !/^(0|false|off|no)$/i.test((env.DFIR_SYNTH_GROUP ?? "").trim());

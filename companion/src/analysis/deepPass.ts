@@ -18,7 +18,13 @@ import type { SynthesisCoverage } from "./synthMeta.js";
 import { z } from "zod";
 import { SEVERITY_RANK } from "./stateTypes.js";
 import { applySeverityFloor } from "./severityFloor.js";
-import { collapseForPrompt, groupEnvOptions, promptCandidates, renderFoldSuffix } from "./synthGroup.js";
+import {
+  collapseForPrompt,
+  groupEnvOptions,
+  promptCandidates,
+  renderRowSuffix,
+  type DetectionGroup,
+} from "./synthGroup.js";
 import { estimateTokens, SHOWN_CHARS_PER_TOKEN, shownTokens } from "./promptBudget.js";
 import { byEventTime } from "./forensicSort.js";
 import { fenceEvidence } from "./ai/evidenceRule.js";
@@ -62,11 +68,15 @@ function cheapRowTokens(e: ForensicEvent): number {
  * that, evenly spaced rows (the same ones on every call) correct the cheap sum of all rows.
  * `bodyLengths` reuses rows across floors and must not outlive one preview: a row's text can change.
  */
-function estimateRowTokens(rows: readonly ForensicEvent[], bodyLengths: Map<string, number>): number {
+function estimateRowTokens(
+  rows: readonly ForensicEvent[],
+  groups: ReadonlyMap<string, DetectionGroup>,
+  bodyLengths: Map<string, number>,
+): number {
   const sentTokens = (e: ForensicEvent): number => {
     const body = bodyLengths.get(e.id) ?? renderDeepPassBody(e).length;
     bodyLengths.set(e.id, body);
-    return Math.ceil((body + renderFoldSuffix(e).length) / SHOWN_CHARS_PER_TOKEN);
+    return Math.ceil((body + renderRowSuffix(e, groups.get(e.id)).length) / SHOWN_CHARS_PER_TOKEN);
   };
   const total = (list: readonly ForensicEvent[], measure: (e: ForensicEvent) => number): number =>
     list.reduce((sum, e) => sum + measure(e), 0);
@@ -93,14 +103,15 @@ export function previewFloors(events: readonly ForensicEvent[], opts: PreviewOpt
   const bodyLengths = new Map<string, number>();
   return FLOOR_CHOICES.map((floor) => {
     const kept = applySeverityFloor([...graded], floor);
-    const { events: rows } = collapseForPrompt(kept, groupEnvOptions(env));
+    const { events: rows, groupById } = collapseForPrompt(kept, groupEnvOptions(env));
     const batches = Math.ceil(rows.length / cap);
     return {
       floor,
       events: kept.length,
       rows: rows.length,
       batches,
-      estimatedInputTokens: estimateRowTokens(rows, bodyLengths) + batches * (opts.batchOverheadTokens ?? 0),
+      estimatedInputTokens:
+        estimateRowTokens(rows, groupById, bodyLengths) + batches * (opts.batchOverheadTokens ?? 0),
     };
   });
 }

@@ -1,6 +1,6 @@
 import type { ForensicEvent } from "../stateTypes.js";
 import { renderStructuredTags } from "../synthEvidence.js";
-import { renderFoldSuffix } from "../synthGroup.js";
+import { renderFoldSuffix, renderRowSuffix, type DetectionGroup } from "../synthGroup.js";
 import { promptRowText } from "../outcomeTag.js";
 import { promptDescription, PROMPT_DESCRIPTION_MAX } from "./promptDescription.js";
 
@@ -33,15 +33,18 @@ export function renderTaggedEventLine(e: ForensicEvent): string {
 }
 
 /**
- * A deep-pass batch row without its import fold count. Apart from deepPassLine below so the preview
- * can keep one row's length and add the count per floor (a grouped representative's differs, #4422).
+ * A deep-pass batch row without the suffix that says what it stands for. Apart from renderDeepPassLine
+ * so the preview can keep one row's length and add the suffix per floor (a group's differs, #4422).
  */
 export function renderDeepPassBody(e: ForensicEvent): string {
   // No alias index here: the deep pass renders raw evidence excerpts, not the synthesis prompt.
   return `[${e.id}] ${e.timestamp || "(undated)"} [${e.severity}] ${promptDescription(e.description)}${renderStructuredTags(e)}`;
 }
 
-/** One deep-pass batch row as sent; the preview measures the same text (#4422). */
-export function renderDeepPassLine(e: ForensicEvent): string {
-  return `${renderDeepPassBody(e)}${renderFoldSuffix(e)}`;
+/**
+ * One deep-pass batch row as sent; the preview measures the same text (#4422). A grouped row names its
+ * hosts and its members' own commands, as in synthesis (#4423).
+ */
+export function renderDeepPassLine(e: ForensicEvent, group?: DetectionGroup): string {
+  return `${renderDeepPassBody(e)}${renderRowSuffix(e, group)}`;
 }

@@ -135,6 +135,39 @@ describe("deepPass", () => {
     expect(provider.observeRequests[0].userPrompt).toContain("⟨30 times, last at 2026-05-20T05:48:00Z⟩");
   });
 
+  // #4423: synthesis and Watson name what a grouped row stands for; the deep pass said "6 times" on one host.
+  it("names the hosts of a grouped row, and each member's own command", async () => {
+    const hosts = ["ACME-WS01", "ACME-WS02", "ACME-WS03", "ACME-WS04", "ACME-WS05", "ACME-WS06"];
+    const row = (i: number, over: Partial<ForensicEvent>): ForensicEvent => ({
+      ...seedEvents(1)[0],
+      id: `g${i}`,
+      timestamp: `2026-05-20T10:00:${String(i).padStart(2, "0")}Z`,
+      ...over,
+    });
+    await seed(hosts.map((asset, i) => row(i, { asset, description: "Suspicious service installed" })));
+    const provider = new ScriptedProvider(OBSERVATIONS, SYNTH_DELTA);
+    await makePipeline(provider).deepPass("c1", { minSeverity: "High" });
+    const prompt = provider.observeRequests[0].userPrompt;
+    expect(prompt).toContain(
+      "⟨grouped: 6× identical detection on 6 hosts (ACME-WS01, ACME-WS02, ACME-WS03, ACME-WS04, +2 more)",
+    );
+
+    const commands = ["/c whoami /all", "/c net view", "/c ipconfig /all", "/c systeminfo"];
+    await seed(
+      commands.map((args, i) =>
+        row(i, {
+          asset: "ACME-WS01",
+          description: "Discovery command",
+          processName: "cmd.exe",
+          commandLine: `cmd.exe ${args}`,
+        }),
+      ),
+    );
+    const second = new ScriptedProvider(OBSERVATIONS, SYNTH_DELTA);
+    await makePipeline(second).deepPass("c1", { minSeverity: "High" });
+    for (const command of commands) expect(second.observeRequests[0].userPrompt).toContain(command);
+  });
+
   // #4422: the batch text is pinned byte for byte, written out here and not through the renderer.
   it("sends each row as id, time, severity, description, tags and fold count (#4422)", async () => {
     const rows = seedEvents(5);
@@ -165,7 +198,12 @@ describe("deepPass", () => {
     await makePipeline(provider).deepPass("c1", { minSeverity: "High" });
 
     // The preview measures with this function.
-    expect([...stored].sort(byEventTime).map(renderDeepPassLine).join("\n")).toBe(expected);
+    expect(
+      [...stored]
+        .sort(byEventTime)
+        .map((e) => renderDeepPassLine(e))
+        .join("\n"),
+    ).toBe(expected);
     expect(provider.observeRequests[0].userPrompt).toBe(fenceEvidence("timeline", expected));
     expect(expected).toContain("first  line\nsecond line");
     expect(expected).toContain("(undated)");
