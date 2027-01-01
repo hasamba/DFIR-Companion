@@ -500,7 +500,7 @@ export interface ForensicEvent extends EventRevisionFields, EventSourceFields {
   promotedAt?: string;
   // TRUE when the YEAR in `timestamp` was GUESSED by the importer (RFC 3164 syslog, Cisco ASA, Snort, AI
   // log/CSV), not read from the record. Only these may be re-anchored by clampOutlierYears (#739): a year
-  // from the record is EVIDENCE. FALSE: a syslog/ASA line stated it (#4440). Absent: says nothing.
+  // from the record is EVIDENCE. FALSE: a syslog/ASA record stated it (#4440). Absent: says nothing.
   yearInferred?: boolean;
   // What `timestamp` said BEFORE clampOutlierYears re-anchored its year. Set only on events the
   // clamp actually rewrote, and never overwritten once set, so the adjustment stays auditable and

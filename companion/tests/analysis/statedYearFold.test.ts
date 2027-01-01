@@ -62,6 +62,28 @@ describe("a year stated by a later import (#4440)", () => {
     120_000,
   );
 
+  // A Sentinel export's rows carry no record group, so this one folds on a server as it is. The yearless
+  // line's PRI grades it above the Sentinel row, which makes it the shown member of the fold.
+  it("clears the mark when a Sentinel Syslog export states the year", async () => {
+    const h = await logLedgerApp();
+    await importLog(h, "<34>May 14 12:05:00 web01 sshd: Server restarted by alice", "a.log");
+    const sentinel = {
+      TimeGenerated: `${DAY}T12:05:00Z`,
+      Computer: "web01",
+      Facility: "auth",
+      SeverityLevel: "info",
+      ProcessName: "sshd",
+      SyslogMessage: "Server restarted by alice",
+      Type: "Syslog",
+    };
+    await importLog(h, JSON.stringify([sentinel]), "b.json");
+    await importLog(h, otherYear, "c.log");
+    const restarted = (await h.stateStore.load("c1")).forensicTimeline.filter((e) =>
+      e.description.includes("restarted"),
+    );
+    expect(restarted.map((e) => [e.timestamp.slice(0, 10), e.yearInferred])).toEqual([[DAY, false]]);
+  }, 120_000);
+
   it("puts the mark back when the dated import is undone", async () => {
     const h = await logLedgerApp();
     await importLog(h, yearlessAsa, "a.log");
@@ -120,6 +142,23 @@ describe("the stated year through the merge (#4440)", () => {
     expect(first.forensicTimeline[0].yearInferred).toBe(false);
     const second = mergeDelta(first, delta(row("e1", at)), ctx);
     expect(second.forensicTimeline[0].yearInferred).toBe(false);
+  });
+
+  it("lets the same id mark a row that had no mark (#739)", () => {
+    const delta = (e: ForensicEvent) =>
+      deltaSchema.parse({
+        findings: [],
+        iocs: [],
+        mitreTechniques: [],
+        forensicEvents: [e],
+        threadsOpened: [],
+        threadsClosed: [],
+        timelineNote: "",
+        summary: "",
+      });
+    const first = mergeDelta(emptyState("c1"), delta(row("e1", at)), ctx);
+    const second = mergeDelta(first, delta(row("e1", at, { yearInferred: true })), ctx);
+    expect(second.forensicTimeline[0].yearInferred).toBe(true);
   });
 
   it.each([

@@ -411,6 +411,7 @@ export async function importSentinelLinux(
         ...e,
         id: `${opts.idPrefix}e${i + 1}`,
         sources: e.sources?.length ? e.sources : [SENTINEL_SYSLOG_SOURCE],
+        ...yearStatement(e), // every time here comes from the export, with its year (#4440)
       }),
     ),
     threadsOpened: [],
