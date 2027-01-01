@@ -173,11 +173,11 @@ export class AnthropicProvider implements AIProvider {
     const res = await this.post(body, o.signal);
     if (!res.ok) {
       // 529 = Anthropic overloaded — treat as rate limit so the caller can retry/wait
-      const kind = res.status === 529 ? "rate_limit" : httpErrorKind(res.status);
       const text = await readBoundedText(res, {
         maxBytes: RESPONSE_SIZE_LIMITS.text,
         context: "Anthropic",
       }).catch(() => "");
+      const kind = res.status === 529 ? "rate_limit" : httpErrorKind(res.status, text);
       const message = httpErrorMessage("Anthropic", res.status, text);
       if (o.tools && isToolsRejection(res.status, text)) throw new ToolsUnsupportedError(message);
       if (o.tools && isThinkingRejection(res.status, text)) throw new ThinkingBindingError(message);

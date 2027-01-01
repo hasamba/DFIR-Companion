@@ -18,6 +18,8 @@ import { authoredStrings, withGateProbe, withoutVisible } from "./presidioAuthor
 import { anonRevision } from "../anonRevision.js";
 import { toReadableAiError } from "./aiReplyUnreadable.js";
 import type { PromptEntities } from "./maskRequest.js";
+import { inUsageScope, newUsageTally } from "./usageScope.js";
+import { sendShrinking, type ShrunkPrompt } from "./synthesisShrink.js";
 
 // The synthesis model call and its answer parsing, moved out of synthesis.ts (#1734) when the
 // safety-stop fallback pushed that file past its size budget. synthesis.ts is the only caller.
@@ -50,6 +52,8 @@ export interface SynthesisCall {
   primaryLabel: string; // #1740: the synthesis model's label, for the log line
   citationRetriedAfter?: CitationCounts["retriedAfter"]; // #1754: set when the citation retry ran
   citationRetries: number; // #1754: 0 or 1 — the extra model call, kept apart from parseRetries
+  shrunkTo?: ShrunkPrompt; // #4417: the accepted answer read this smaller prompt, not the first
+  inputTokens?: number; // #4417: the provider's input count for the accepted call, when it sent one
 }
 
 // One accepted answer and the model that gave it. Snapshotted per answer: the citation retry can
@@ -60,6 +64,9 @@ interface Answer {
   answeredBy: AIProvider;
   answeredByLabel: string;
   fallbackFrom: string | undefined;
+  shownEventIds: ReadonlySet<string> | undefined; // of the prompt this answer read (#4417)
+  shrunkTo: ShrunkPrompt | undefined;
+  inputTokens: number | undefined;
 }
 
 export async function callSynthesisModel(
@@ -78,6 +85,8 @@ export async function callSynthesisModel(
     shownEventIds?: ReadonlySet<string>;
     /** #3140: host names the prompt renders that the case state does not know; masked for this call. */
     promptEntities?: PromptEntities;
+    /** #4417: the same prompt at about half the size, for a model that refused it as too long. */
+    shrink?: () => Promise<ShrunkPrompt | undefined>;
   } & SynthThinkingInput,
 ): Promise<SynthesisCall> {
   const { tokens: thinkingTokens, source: thinkingSource } = resolveSynthThinking(
@@ -99,8 +108,13 @@ export async function callSynthesisModel(
     opts.provider ? undefined : ctx.opts.synthesisFallback,
     ctx.opts.synthesisSafetyRetries,
   );
-  const ask = (p: AIProvider) =>
-    collectServedModel(() =>
+  let shrunkTo: ShrunkPrompt | undefined; // set once; every later send of this call keeps it
+  let inputTokens: number | undefined;
+  const send = async (p: AIProvider) => {
+    const prompt = shrunkTo?.prompt.userPrompt ?? userPrompt;
+    const promptEntities = shrunkTo ? shrunkTo.promptEntities : opts.promptEntities;
+    const usage = newUsageTally();
+    const value = await inUsageScope(usage, () =>
       ctx.analyzeRestored(
         caseId,
         state,
@@ -108,15 +122,34 @@ export async function callSynthesisModel(
         {
           systemPrompt: getSynthesisPrompt(),
           // Appended at the END so the cached prompt prefix is unchanged on the retry.
-          userPrompt: [userPrompt, citationNote, retryNote].filter(Boolean).join("\n\n"),
+          userPrompt: [prompt, citationNote, retryNote].filter(Boolean).join("\n\n"),
           images: [],
           ...(thinkingTokens > 0 ? { thinkingTokens } : {}),
           rejectTruncated: true, // a cut-off synthesis is never merged; say why instead
           ...(opts.signal ? { signal: opts.signal } : {}),
-          ...(opts.promptEntities ? { promptEntities: opts.promptEntities } : {}),
+          ...(promptEntities ? { promptEntities } : {}),
         },
         "synthesis",
       ),
+    );
+    inputTokens = usage.reported ? usage.promptTokens : undefined;
+    return value;
+  };
+  const ask = (p: AIProvider) =>
+    collectServedModel(() =>
+      sendShrinking(() => send(p), {
+        shrunk: () => shrunkTo !== undefined,
+        shrink: opts.shrink,
+        keep: (smaller, err) => {
+          shrunkTo = smaller;
+          ctx.log.warn(
+            `[synthesis] the model refused the prompt as too long — sending it again at about half the size`,
+            { caseId },
+          );
+          ctx.recordRetry?.(caseId, "synthesis", err); // counted like any retry (ai_retry)
+        },
+        stillWanted: () => throwIfSuperseded(opts.signal),
+      }),
     );
   const answerOnce = async (): Promise<Answer> => {
     resolvedModel = undefined;
@@ -178,13 +211,15 @@ export async function callSynthesisModel(
       answeredBy: choice.answeredBy,
       answeredByLabel: choice.answeredByLabel,
       fallbackFrom: choice.fallbackFrom,
+      shownEventIds: shrunkTo?.prompt.shownIds ?? opts.shownEventIds,
+      shrunkTo,
+      inputTokens,
     };
   };
   const maskedAt = anonRevision(caseId); // read BEFORE any call loads the entity lists
   const gated = await withGateProbe(() =>
     answerWithCitations(ctx, caseId, {
       answerOnce,
-      shown: opts.shownEventIds,
       signal: opts.signal,
       attempt: () => attempt,
       setNote: (note) => (citationNote = note),
@@ -206,6 +241,8 @@ export async function callSynthesisModel(
     primaryLabel: choice.primaryName,
     ...(retriedAfter ? { citationRetriedAfter: retriedAfter } : {}),
     citationRetries: retriedAfter ? 1 : 0,
+    ...(answer.shrunkTo ? { shrunkTo: answer.shrunkTo } : {}),
+    ...(answer.inputTokens ? { inputTokens: answer.inputTokens } : {}),
   };
 }
 
@@ -260,16 +297,15 @@ async function answerWithCitations(
   caseId: string,
   o: {
     answerOnce: () => Promise<Answer>;
-    shown: ReadonlySet<string> | undefined;
     signal: AbortSignal | undefined;
     attempt: () => number;
     setNote: (note: string) => void;
   },
 ): Promise<{ answer: Answer; retriedAfter?: { uncited: number; total: number } }> {
   const first = await o.answerOnce();
-  if (!o.shown) return { answer: first };
+  if (!first.shownEventIds) return { answer: first };
   const total = first.delta.findings.length;
-  const uncited = uncitedFindingIds(first.delta, o.shown).length;
+  const uncited = uncitedFindingIds(first.delta, first.shownEventIds).length;
   if (!needsCitationRetry(uncited, total)) return { answer: first };
   const err = new UncitedAnswerError(uncited, total);
   const deps = { log: ctx.log, store: ctx.opts.synthMetaStore };
@@ -289,7 +325,7 @@ async function answerWithCitations(
     });
     return { answer: first, retriedAfter };
   }
-  const again = uncitedFindingIds(second.delta, o.shown).length;
+  const again = uncitedFindingIds(second.delta, second.shownEventIds ?? first.shownEventIds).length;
   if (needsCitationRetry(again, second.delta.findings.length))
     ctx.log.warn(
       `[synthesis] the citation retry still left ${again} of ${second.delta.findings.length} findings citing no event`,

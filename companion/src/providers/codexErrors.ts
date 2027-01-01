@@ -1,3 +1,4 @@
+import { isContextRefusal } from "./contextRefusal.js";
 import type { ProviderErrorKind } from "./provider.js";
 
 /**
@@ -70,6 +71,11 @@ const isWarningOnly = (m: string): boolean => WARNING_ONLY.some((rx) => rx.test(
 /** A described API refusal (4xx, not 429) whose text says the model itself is the problem (#2051). */
 const isModelRefusal = (m: string): boolean => API_CLIENT_REFUSAL.test(m) && UNSUPPORTED_MODEL.test(m);
 
+// #4417: Codex's own over-long message, or the API's refusal behind a 4xx (the #2051 rule).
+const CODEX_TOO_LONG = /ran out of room in the model's context window/i;
+const isTooLong = (m: string): boolean =>
+  CODEX_TOO_LONG.test(m) || (API_CLIENT_REFUSAL.test(m) && isContextRefusal(m));
+
 /** A raw API error envelope whose 4xx status (not 429) and `error.code` say the safety filter refused. */
 function isSafetyRefusal(raw: string): boolean {
   const text = raw.trim();
@@ -95,6 +101,7 @@ export function codexFailure(errors: readonly string[]): CodexFailure {
   const chosen = [...new Set(real.length ? real : described)];
   const joined = chosen.join("; ").replace(/\s+/g, " ").trim().slice(0, MAX_MESSAGE_CHARS);
   if (errors.some(isSafetyRefusal)) return { message: joined, kind: "safety_stop" };
+  if (real.some(isTooLong)) return { message: joined, kind: "context" };
   const unsupportedModel = real.some(isModelRefusal);
   return unsupportedModel
     ? { message: `${joined} ${MODEL_SETTING_HINT}`, kind: "model" }

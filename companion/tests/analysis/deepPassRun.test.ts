@@ -7,7 +7,12 @@ import { StateStore } from "../../src/analysis/stateStore.js";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import type { DeepPassCheckpoint } from "../../src/analysis/deepPass.js";
 import { emptyState, type ForensicEvent, type InvestigationState } from "../../src/analysis/stateTypes.js";
-import type { AIProvider, AnalyzeRequest, AnalyzeResult } from "../../src/providers/provider.js";
+import {
+  ProviderError,
+  type AIProvider,
+  type AnalyzeRequest,
+  type AnalyzeResult,
+} from "../../src/providers/provider.js";
 import { PresidioApprovalRequired, type PresidioClient } from "../../src/analysis/presidio.js";
 import { AnonControlStore } from "../../src/analysis/anonControl.js";
 
@@ -387,5 +392,31 @@ describe("deepPass + Presidio approval gate", () => {
     } finally {
       delete process.env.DFIR_AI_CONTEXT_TOKENS;
     }
+  });
+});
+
+describe("deep pass: a provider's too-long refusal reaches the batch split (#4417)", () => {
+  it("reads a refused batch as two halves through the real observer", async () => {
+    await seed(seedEvents(40));
+    const observed: number[] = [];
+    const provider: AIProvider = {
+      name: "scripted",
+      model: "mock-model",
+      analyze: async (req) => {
+        if (!/ONE SLICE/i.test(req.systemPrompt)) return { rawText: SYNTH_DELTA };
+        observed.push([...req.userPrompt.matchAll(/^\[e\d+\]/gm)].length);
+        if (observed.length === 1) throw new ProviderError("prompt is too long", "context");
+        return { rawText: OBSERVATIONS };
+      },
+    };
+    const pipeline = new AnalysisPipeline({
+      provider,
+      stateStore,
+      imageLoader: async () => ({ base64: "AAAA", mimeType: "image/webp" }),
+      backoffMs: 0,
+    });
+    const result = await pipeline.deepPass("c1", { minSeverity: "Low" });
+    expect(observed).toEqual([40, 20, 20]);
+    expect(result.batchesFailed).toBe(0);
   });
 });

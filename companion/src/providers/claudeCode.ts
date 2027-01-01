@@ -9,6 +9,7 @@ import {
   cancelledError,
   safetyStopError,
 } from "./provider.js";
+import { isContextRefusal } from "./contextRefusal.js";
 import { type ClaudeRunner, defaultClaudeRunner } from "./claudeRunner.js";
 import { extractJsonText } from "../analysis/extractJson.js";
 import { effortForBudget } from "./claudeEffort.js";
@@ -295,6 +296,7 @@ function classify(e: ClaudeResultEvent, rateLimited: boolean): ProviderErrorKind
   if (status === 429) return "rate_limit";
   if (status !== undefined && status >= 500) return "transport";
   const msg = (e.result ?? "").toLowerCase();
+  if ((status === undefined || status === 400) && isContextRefusal(msg)) return "context"; // #4417
   if (/log ?in|unauthor|not signed in|authenticate|auth/.test(msg)) return "auth";
   if (/rate limit|quota|usage limit/.test(msg)) return "rate_limit";
   return "other";

@@ -56,6 +56,7 @@ import { getSynthesisPrompt } from "./prompts/index.js";
 import type { AiCallContext } from "./aiContext.js";
 import { type HuntContext } from "./hunts.js";
 import { buildSynthesisPrompt, type SynthesisPromptContext } from "./synthesisPrompt.js";
+import { answeredPrompt, halvedPrompt } from "./synthesisShrink.js";
 import type { TrustedRows } from "./synthesisTrust.js";
 import { newPromotedIds, nextPromotedSeen, promotedSignature } from "./promotedEvidence.js";
 import { writeFindingTasks } from "./findingTaskPass.js";
@@ -610,7 +611,7 @@ async function synthesizeInScope(
 
   // The prompt, and the coverage audit that describes exactly what it showed the model. Kept whole
   // because the run record describes the prompt, so it wants nearly every field.
-  const prompt = await buildSynthesisPrompt(ctx, {
+  const promptInput = {
     caseId,
     state: withCloudSeedQuestions(state, cloudOnly),
     scope,
@@ -623,15 +624,18 @@ async function synthesizeInScope(
     collectionInventory: run.inventory,
     trusted: run.trusted,
     ...run.blocks,
-  });
+  };
+  const firstPrompt = await buildSynthesisPrompt(ctx, promptInput);
 
   const synthStart = Date.now();
   throwIfSuperseded(opts.signal); // building the prompt takes seconds on a large case
-  const call = await callSynthesisModel(ctx, caseId, state, synthProvider, prompt.userPrompt, {
+  const call = await callSynthesisModel(ctx, caseId, state, synthProvider, firstPrompt.userPrompt, {
     ...opts,
-    shownEventIds: prompt.shownIds,
-    promptEntities: aliasPromptEntities(prompt.userPrompt, aliasIndex), // #3140: rendered FQDNs masked whole
+    shownEventIds: firstPrompt.shownIds,
+    promptEntities: aliasPromptEntities(firstPrompt.userPrompt, aliasIndex), // #3140: rendered FQDNs masked whole
+    shrink: () => halvedPrompt(ctx, promptInput), // #4417
   });
+  const prompt = answeredPrompt(call, firstPrompt); // everything below describes what was ANSWERED
   const { delta } = call;
 
   // THE ONE THAT MATTERS. Everything below writes: the fold grades findings, persistSynthesis saves

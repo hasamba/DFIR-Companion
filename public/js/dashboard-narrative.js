@@ -306,9 +306,15 @@
       }
       if (cv.foldedCopies > 0)
         txt += ` · ${cv.foldedCopies.toLocaleString()} duplicate export cop${cv.foldedCopies === 1 ? "y" : "ies"} folded`;
-      if (cv.promptTokensEstimate > 0)
+      // #4417: rows dropped because the model refused the larger prompt; then the provider's own
+      // input count when it sent one, else the estimate.
+      if (cv.refusedRows > 0)
+        txt += ` · ${Number(cv.refusedRows).toLocaleString()} timeline row${cv.refusedRows === 1 ? "" : "s"} left out because the model refused the larger prompt`;
+      if (cv.promptTokensReported > 0)
+        txt += ` · ${Math.round(cv.promptTokensReported / 1000)}k input tokens (provider's count)`;
+      else if (cv.promptTokensEstimate > 0)
         txt += ` · ~${Math.round(cv.promptTokensEstimate / 1000)}k tokens`;
-      const warn = cv.omittedBudget > 0;
+      const warn = cv.omittedBudget > 0 || cv.refusedRows > 0;
       coverage = `<div class="sm-perf" data-safe-style="margin-top:4px${warn ? ";color:var(--sev-medium)" : ""}" title="How much of the in-scope timeline the AI actually read this run. Events omitted for the size limit are still in the case; any Critical/High among them is still covered by the deterministic safety-net backfill.">${txt}</div>`;
     }
     // Per-model quality telemetry (#74): the synthesis model used this run, how many findings it

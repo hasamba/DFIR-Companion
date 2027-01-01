@@ -206,7 +206,7 @@ describe("tool rejection → ToolsUnsupportedError (recorded shapes)", () => {
         "openrouter",
         400,
         { error: { message: "This endpoint's maximum context length is 8192 tokens.", code: 400 } },
-        "other",
+        "context", // #4417: not resent unchanged
       ],
       [
         "openrouter",
@@ -233,7 +233,7 @@ describe("tool rejection → ToolsUnsupportedError (recorded shapes)", () => {
       expect(err).toBeInstanceOf(ProviderError);
       expect(err).not.toBeInstanceOf(ToolsUnsupportedError);
       expect((err as ProviderError).kind).toBe(expected);
-      expect((err as ProviderError).kind).toBe(httpErrorKind(status));
+      expect((err as ProviderError).kind).toBe(httpErrorKind(status, JSON.stringify(body)));
     }
   });
 

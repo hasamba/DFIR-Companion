@@ -19,7 +19,7 @@ import { z } from "zod";
 import { SEVERITY_RANK } from "./stateTypes.js";
 import { applySeverityFloor } from "./severityFloor.js";
 import { collapseForPrompt, groupEnvOptions, promptCandidates } from "./synthGroup.js";
-import { estimateTokens } from "./promptBudget.js";
+import { estimateTokens, shownTokens } from "./promptBudget.js";
 import { byEventTime } from "./forensicSort.js";
 import { fenceEvidence } from "./ai/evidenceRule.js";
 
@@ -47,7 +47,7 @@ export interface PreviewOptions {
 // One prompt line's worth of text, for estimation only — mirrors the shape pipeline.renderEvent
 // produces (id + timestamp + severity + description + tags) without importing it.
 function estimateRow(e: ForensicEvent): number {
-  return estimateTokens(`[${e.id}] ${e.timestamp} [${e.severity}] ${e.description.slice(0, 240)}`) + 30;
+  return shownTokens(`[${e.id}] ${e.timestamp} [${e.severity}] ${e.description.slice(0, 240)}`) + 30;
 }
 
 /**

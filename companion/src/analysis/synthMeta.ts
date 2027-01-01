@@ -11,6 +11,8 @@ import {
   busyPeriodSplit,
   duplicateCopiesFolded,
   periodMediumLeftOut,
+  promptSizeText,
+  refusedRowsLeftOut,
   type PeriodMediumCut,
 } from "./synthCoverageText.js";
 
@@ -152,6 +154,10 @@ const synthesisCoverageSchema = z.object({
   sentOutsideBusyPeriod: z.number().catch(0), // dated prompt rows outside it
   signInSeatsOutsideBusyPeriod: z.number().catch(0), // reserved seats for suspicious sign-ins outside it (#3733)
   promptTokensEstimate: z.number().catch(0), // ~size of the assembled synthesis prompt, in tokens
+  // #4417: absent on runs that report neither. The provider's own input count for the accepted call,
+  // and the rows left out because the model refused the larger prompt.
+  promptTokensReported: z.number().optional().catch(undefined),
+  refusedRows: z.number().optional().catch(undefined),
 });
 
 export type SynthesisCoverage = z.infer<typeof synthesisCoverageSchema>;
@@ -242,7 +248,10 @@ export function coverageLabel(c: SynthesisCoverage): string {
   if (cut) s += ` · ${cut}`;
   if (c.foldedCopies > 0) s += ` · ${duplicateCopiesFolded(c.foldedCopies)}`;
   if (c.omittedScope > 0) s += ` · ${c.omittedScope} outside scope window`;
-  if (c.promptTokensEstimate > 0) s += ` · ~${Math.round(c.promptTokensEstimate / 1000)}k prompt tokens`;
+  const refused = refusedRowsLeftOut(c.refusedRows);
+  if (refused) s += ` · ${refused}`;
+  const size = promptSizeText(c);
+  if (size) s += ` · ${size}`;
   return s;
 }
 

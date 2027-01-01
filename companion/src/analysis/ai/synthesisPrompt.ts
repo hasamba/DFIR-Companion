@@ -2,7 +2,14 @@ import { periodMediumCut, periodMediumPromptNote } from "../synthPeriodMedium.js
 import type { FalsePositiveMarker } from "../falsePositive.js";
 import type { TrustedRows } from "./synthesisTrust.js";
 import type { HostAliasIndex } from "../hostAlias.js";
-import { estimateTokens, remainingBudget, fitItemsToBudget } from "../promptBudget.js";
+import {
+  estimateTokens,
+  remainingBudget,
+  fitItemsToBudget,
+  halvedRowBudget,
+  shownTokens,
+} from "../promptBudget.js";
+import { withEvidenceRule } from "./evidenceRule.js";
 import type { ScopeWindow } from "../scope.js";
 import type { CollectionInventory } from "../collectionInventory.js";
 import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
@@ -74,6 +81,8 @@ export interface SynthesisPromptInput {
   collectionInventory?: CollectionInventory;
   /** Rows from an analyst-marked trusted source (#2561) — the prompt marker; hashed by the caller. */
   trusted?: TrustedRows;
+  /** #4417: the model refused this prompt as too long — build it again at about half the size. */
+  halve?: boolean;
 }
 
 /** The prompt, plus what the run record and the second-look sweep need to describe it. */
@@ -123,7 +132,12 @@ function trimTimelineToBudget(
     estimateTokens(overheadSourceText(blocks, lastSummary)) +
     estimateTokens(renderNewPromotedBlock(timeline.shownNew(), timeline.newLeftOut())) +
     OVERHEAD_SLACK_TOKENS;
-  const budget = remainingBudget(overhead);
+  fitRows(timeline, remainingBudget(overhead));
+  return overhead;
+}
+
+/** Re-select until the rendered rows fit `budget` tokens. */
+function fitRows(timeline: TimelineSelection, budget: number): void {
   // Re-measure after each re-selection: fitTo picks a DIFFERENT set of that size (pinned promoted
   // rows first, #1586), so one measurement of the old set does not prove the new one fits.
   for (let pass = 0; pass < MAX_FIT_PASSES; pass++) {
@@ -131,7 +145,20 @@ function trimTimelineToBudget(
     if (fits >= timeline.promptEvents.length) break;
     timeline.fitTo(fits);
   }
-  return overhead;
+}
+
+/**
+ * #4417: cut the prompt that was refused to about half its size, measured on what it WAS, not on the
+ * setting: with a large window the refused prompt sat far under the budget. Returns the rows dropped.
+ */
+function halveRows(timeline: TimelineSelection, overhead: number): number {
+  const before = timeline.promptEvents.length;
+  const rowTokens = timeline.promptEvents.reduce(
+    (sum, e) => sum + estimateTokens(timeline.renderEvent(e)) + 1,
+    0,
+  );
+  fitRows(timeline, halvedRowBudget(overhead, rowTokens));
+  return Math.max(0, before - timeline.promptEvents.length);
 }
 
 const MAX_FIT_PASSES = 4;
@@ -151,6 +178,7 @@ export async function buildSynthesisPrompt(
     newPromotedIds: _n,
     collectionInventory,
     trusted,
+    halve,
     ...preloaded
   } = input;
   const { newPromotedIds } = input;
@@ -168,6 +196,7 @@ export async function buildSynthesisPrompt(
   });
 
   const overhead = trimTimelineToBudget(timeline, blocks, state.lastSummary || "");
+  const refusedRows = halve ? halveRows(timeline, overhead) : 0;
   const timelineText = timeline.promptEvents.map((e) => timeline.renderEvent(e)).join("\n");
   // The spike leads were sized before the trim; re-cite them from the rows the trim kept, so no lead
   // points at a row the model cannot read. The re-cited block differs from the measured one by at most
@@ -200,13 +229,20 @@ export async function buildSynthesisPrompt(
     promotedBlock: renderNewPromotedBlock(timeline.shownNew(), timeline.newLeftOut()),
   });
 
+  // Shown, never used to fit: the whole prompt as sent, at the measured ratio (#4417).
+  const coverage: SynthesisCoverage = {
+    ...audit.coverage,
+    promptTokensEstimate: shownTokens(withEvidenceRule(getSynthesisPrompt()) + userPrompt),
+    ...(refusedRows ? { refusedRows } : {}),
+  };
+
   return {
     userPrompt,
     promptEvents: timeline.promptEvents,
     representedEvents: audit.representedEvents,
     shownIds: audit.shownIds,
     selection: timeline.selection,
-    coverage: audit.coverage,
+    coverage,
     maxEvents: timeline.maxEvents,
     omittedInfo: timeline.omittedInfo,
     promotedPinned: timeline.pinnedCount(),

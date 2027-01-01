@@ -1,3 +1,4 @@
+import { isContextRefusal } from "./contextRefusal.js";
 import type { ConverseRequest, ConverseResult } from "./toolCalling.js";
 
 export interface AnalyzeImage {
@@ -149,7 +150,9 @@ export function billedChecks<T>(usage: ProviderUsage | undefined, run: () => T):
 }
 
 // Map an HTTP status from a chat-completions call to an error kind.
-export function httpErrorKind(status: number): ProviderErrorKind {
+export function httpErrorKind(status: number, body = ""): ProviderErrorKind {
+  // #4417: only a 400 — a 429 that names a token limit is a rate limit.
+  if (status === 400 && isContextRefusal(body)) return "context";
   if (status === 402) return "billing";
   if (status === 401 || status === 403) return "auth";
   if (status === 429) return "rate_limit";
@@ -166,12 +169,12 @@ export function httpErrorMessage(provider: string, status: number, body?: string
   if (
     status === 400 &&
     body &&
-    /context length|maximum context|too many tokens|reduce the length/i.test(body)
+    (isContextRefusal(body) || /context length|maximum context|too many tokens|reduce the length/i.test(body))
   ) {
     return (
       `${provider} HTTP 400 (context too large): the prompt exceeds the model's context window. ` +
       `Reduce the input (lower DFIR_AI_SYNTH_MAX_EVENTS, split the import into smaller files / fewer rows per batch) ` +
-      `or set DFIR_AI_CONTEXT_TOKENS to your model's real window so the tool trims to fit.${snippet}`
+      `or lower DFIR_AI_CONTEXT_TOKENS (an approximate size limit) so the tool trims more.${snippet}`
     );
   }
   switch (status) {

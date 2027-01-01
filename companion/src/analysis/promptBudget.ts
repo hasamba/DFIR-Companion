@@ -10,6 +10,15 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
+// #4417: the ratio for token numbers SHOWN to the analyst (the coverage line, the deep pass's Est.
+// input) when the provider reported none. DFIR rows are dense with ids, hashes and paths: about 1.7
+// characters per token, measured on one Claude model. Display only — the fitting arithmetic above and
+// below keeps 4, and a provider's "too long" refusal is what shrinks a prompt (ai/synthesisShrink.ts).
+export const SHOWN_CHARS_PER_TOKEN = 1.7;
+export function shownTokens(text: string): number {
+  return Math.ceil(text.length / SHOWN_CHARS_PER_TOKEN);
+}
+
 // The model's usable context window, in tokens. Default 128000 — the common OpenRouter
 // ceiling and exactly the limit that 400'd in the field. Raise via DFIR_AI_CONTEXT_TOKENS
 // for a bigger-context model (Claude 200k, Gemini 1M). The default is safe: it only ever
@@ -39,6 +48,15 @@ export function inputTokenBudget(ctx = contextTokens(), maxOut = maxOutputTokens
 // must still trim (to the one-item minimum) instead of sending the whole timeline (#2000).
 export function remainingBudget(overheadTokens: number): number {
   return Math.max(1, inputTokenBudget() - overheadTokens);
+}
+
+/**
+ * #4417: row tokens for a prompt rebuilt after a "too long" refusal: half of the whole refused prompt, less the fixed part. The fixed
+ * part does not shrink, so the rows keep at least a quarter of what they were.
+ */
+export function halvedRowBudget(overheadTokens: number, rowTokens: number): number {
+  const half = Math.floor((overheadTokens + rowTokens) / 2) - overheadTokens;
+  return Math.max(1, Math.floor(rowTokens / 4), half);
 }
 
 // How many items from the FRONT of an already-prioritized list fit within a token budget.

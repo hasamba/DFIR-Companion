@@ -109,7 +109,10 @@ export class WatsonNoAnswer extends Error {
 export function hopFallback(err: unknown): "remember" | "once" | null {
   if (err instanceof ToolsUnsupportedError) return "remember";
   if (err instanceof ThinkingBindingError || err instanceof TurnBindingError) return "once";
-  if (!(err instanceof ProviderError) || err.kind !== "other" || err.notAboutTools) return null;
+  if (!(err instanceof ProviderError) || err.notAboutTools) return null;
+  // #4417: an over-long tool turn not marked above (Anthropic's) still drops to the smaller hop, as before.
+  if (err.kind === "context") return /HTTP 400/.test(err.message) ? "once" : null;
+  if (err.kind !== "other") return null;
   return /HTTP 4\d\d/.test(err.message) && !/HTTP 408|context too large/i.test(err.message) ? "once" : null;
 }
 

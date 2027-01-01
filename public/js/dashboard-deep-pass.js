@@ -289,7 +289,7 @@
     const partial = Number(r.batchesFailed) > 0;
     const head = partial
       ? `<span class="dp-partial-hd">⚠ Partial coverage — ${Number(r.batchesFailed).toLocaleString()} of ${Number(r.batches).toLocaleString()} batch${r.batches === 1 ? "" : "es"} failed</span><br>`
-        + `This run read LESS of the case than the numbers below suggest; the failed batches contributed no observations. Re-run to cover them.<br>`
+        + `This run read LESS of the case than the numbers below suggest; the failed batches were not read in full. Re-run to cover them.<br>`
       : "";
     // #2076: batches another model read after the configured model's safety filter stopped them.
     const fellBack = Number(r.batchesOnFallback) > 0 && r.fallbackModel

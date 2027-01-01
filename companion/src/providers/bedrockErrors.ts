@@ -92,7 +92,7 @@ function adviceFor(kind: ProviderErrorKind, name: string, model: string, message
         return "No AWS credentials were found for Bedrock. Use an IAM role on this machine, AWS environment keys, an AWS profile (DFIR_AI_BEDROCK_PROFILE or AWS_PROFILE, including SSO — run aws sso login), or a Bedrock API key (DFIR_AI_KEY_BEDROCK).";
       return "The AWS credentials were refused or are not allowed to call Bedrock. Check that they are current (an SSO session may need aws sso login) and that IAM allows bedrock:InvokeModel. A Bedrock API key set for this role is used instead of IAM — clear it to use the AWS credential chain.";
     case "context":
-      return "The prompt exceeds the model's context window. Reduce the input (lower DFIR_AI_SYNTH_MAX_EVENTS, smaller imports) or set DFIR_AI_CONTEXT_TOKENS to the model's real window.";
+      return "The prompt exceeds the model's context window. Reduce the input (lower DFIR_AI_SYNTH_MAX_EVENTS, smaller imports) or lower DFIR_AI_CONTEXT_TOKENS (an approximate size limit).";
     case "timeout":
       return "The model took too long to answer inside Bedrock. Retry later or choose a faster model.";
     case "transport":

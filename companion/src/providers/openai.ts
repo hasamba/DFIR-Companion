@@ -333,7 +333,9 @@ export class OpenAIProvider implements AIProvider {
         throw tools && isToolsRejection(res.status, text) ? new ToolsUnsupportedError(own.message) : own;
       const message = httpErrorMessage(this.label, res.status, text);
       if (tools && isToolsRejection(res.status, text)) throw new ToolsUnsupportedError(message);
-      throw new ProviderError(message, httpErrorKind(res.status));
+      const failed = new ProviderError(message, httpErrorKind(res.status, text));
+      if (tools && failed.kind === "context") failed.notAboutTools = true;
+      throw failed;
     }
     return readBoundedJson<ChatCompletion>(res, { maxBytes: RESPONSE_SIZE_LIMITS.json, context: this.label });
   }
