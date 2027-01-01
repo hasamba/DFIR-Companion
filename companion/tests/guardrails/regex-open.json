@@ -1,0 +1,502 @@
+{
+  "why": "Polynomial backtracking: on the recorded text the time grows with the square of its length or worse. Found by the first run of this check; not yet rewritten.",
+  "open": {
+    "companion/src/analysis/accountExtract.ts /([A-Za-z0-9._-]{2,}@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+)/g": [
+      "",
+      "a"
+    ],
+    "companion/src/analysis/agwJoinMerge.ts /\\s*\\[waf verdict: [^\\]]*\\]/g": ["", " "],
+    "companion/src/analysis/ai/previewLeaks.ts /(?<=ANON_[A-Z]+_\\d+)(?:\\.\\d{1,3}){1,3}(?![\\w-]|\\.\\d)/g": [
+      "",
+      "1"
+    ],
+    "companion/src/analysis/ai/watson/rowTextHosts.ts /[._-]+$/": ["", "."],
+    "companion/src/analysis/ai/watson/rowTextVocab.ts /\\d+$/": ["", "1"],
+    "companion/src/analysis/ai/watson/velo/vqlArgs.ts /\\[[^\\]]*[\\\\/][^\\]]*\\]/": ["", "["],
+    "companion/src/analysis/ai/watson/velo/vqlArgs.ts /\\{[^}]*[\\\\/][^}]*\\}/": ["", "{"],
+    "companion/src/analysis/ai/watson/velo/vqlArgs.ts /^\\s*select\\s+[\\s\\S]+?\\s+from\\s+([A-Za-z0-9_]+)\\s*(?:where\\b[\\s\\S]*)?$/i": [
+      "select",
+      " "
+    ],
+    "companion/src/analysis/aiAgentRows.ts /\\b(?:sk-|gh[pousr]_|github_pat_|hf_|AKIA|AIza|xox[abprs]-|eyJ)[A-Za-z0-9._-]*$/": [
+      "",
+      "github_pat_."
+    ],
+    "companion/src/analysis/analysisRunHash.ts /([a-z][a-z0-9+.-]*:\\/\\/)[^/@\\s]+@/gi": ["", "a"],
+    "companion/src/analysis/anonAtScan.ts /\\b[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\\.)*[A-Za-z0-9-]+(?:\\.[A-Za-z]{2,}|\\.xn--[A-Za-z0-9-]+)\\b/g": [
+      "",
+      "Za."
+    ],
+    "companion/src/analysis/anonCustomSpans.ts /\\.+$/": ["", "."],
+    "companion/src/analysis/anonGluedPhone.ts /\\d+((?:\\.\\d+)+)$/": ["", "1"],
+    "companion/src/analysis/anonKnownFqdn.ts /(?<![\\p{L}\\p{N}.-])([A-Za-z0-9_-]+)((?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+)/gu": [
+      "",
+      "_"
+    ],
+    "companion/src/analysis/anonPatterns.ts /[.,;:)\\]}\\-]+$/u": ["", "."],
+    "companion/src/analysis/anonSecretCommands.ts /(?:^|[\\\\/\"'=;|&(:{>\u2026]\\s*|\\/[ck]\\s+|\\s-(?:command|c)\\s+|\\n\\s*)$/i": [
+      "",
+      "\n"
+    ],
+    "companion/src/analysis/anonSecretEntities.ts /\\\\+[nrt]/g": ["", "\\"],
+    "companion/src/analysis/anonSecretKeys.ts /\\d*$/": ["", "1"],
+    "companion/src/analysis/anonSecretRegPairs.ts /\\r|\\n| \u00a6 | @ |[ \\t]+(?:- )?[A-Za-z][A-Za-z0-9_]{0,63}(?:=|: )/": [
+      "",
+      " "
+    ],
+    "companion/src/analysis/anonSecretRegPairs.ts /\\r|\\n|[ \\t]{2,}(?=[^\\s]{1,128}(?:[ \\t]{2,}|\\t)REG_[A-Z_]{2,24}\\b|HKEY_)/": [
+      "",
+      " \t"
+    ],
+    "companion/src/analysis/anonSecretSpaced.ts /[.,;:)\\]}\\\\]+$/": ["", "."],
+    "companion/src/analysis/anonUsernames.ts /[.:]+$/": ["", "."],
+    "companion/src/analysis/anonUsernames.ts /\\b[a-z][a-z0-9+.-]*:\\/\\/[^\\s\"'<>()]+/gi": ["", "z0."],
+    "companion/src/analysis/anonUsernames.ts /\\b[A-Za-z0-9._%+-]{2,}@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+\\b/g": [
+      "",
+      "Za."
+    ],
+    "companion/src/analysis/anonWordGluedIpv4.ts /\\d+$/": ["", "1"],
+    "companion/src/analysis/auditdImport.ts /([A-Za-z0-9_-]+)=(\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'|\\S+)/g": [
+      "",
+      "a"
+    ],
+    "companion/src/analysis/auditdImport.ts /\\b(?:curl|wget)\\b[^|]*\\|\\s*(?:ba)?sh\\b|base64\\s+(?:-d|--decode)[^|]*\\|\\s*(?:ba)?sh\\b/i": [
+      "",
+      "curl "
+    ],
+    "companion/src/analysis/auditExport.ts /\\/+$/": ["", "/"],
+    "companion/src/analysis/auditPaths.ts /\\/+$/": ["", "/"],
+    "companion/src/analysis/autoFindingRows.ts /^\\S+@\\S+\\.\\S+$/": ["", "@"],
+    "companion/src/analysis/awsComputeState.ts /(\\d+)$/": ["", "1"],
+    "companion/src/analysis/awsFlowIdentityExecutionJoin.ts /\\s*\\[flow identity\\/execution:[^\\]]*\\]/gu": [
+      "",
+      " "
+    ],
+    "companion/src/analysis/awsFlowResourceAttribution.ts /\\s*\\[flow resource attribution:[^\\]]*\\]/g": [
+      "",
+      " "
+    ],
+    "companion/src/analysis/awsFlowSensitiveDataJoin.ts /\\s*\\[flow sensitive-data:[^\\]]*\\]/gu": [
+      "",
+      "\n"
+    ],
+    "companion/src/analysis/azureComputeState.ts /(\\d+)$/": ["", "1"],
+    "companion/src/analysis/azureConfigSnapshot.ts /\\/+$/": ["/", "/"],
+    "companion/src/analysis/azureGradeRules.ts /(networksecuritygroups|securityrules).*\\/write/": [
+      "",
+      "networksecuritygroups"
+    ],
+    "companion/src/analysis/azureGradeRules.ts /keyvault.*\\/(accesspolicies\\/write|write|action)/": [
+      "",
+      "keyvault"
+    ],
+    "companion/src/analysis/azureKeyVaultRead.ts /[.\\s]+$/": ["", " "],
+    "companion/src/analysis/azureRoleAssignment.ts /\\/+$/": ["", "/"],
+    "companion/src/analysis/bashHistoryImport.ts /\\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}\\b/gi": [
+      "",
+      "z0."
+    ],
+    "companion/src/analysis/bashHistoryImport.ts /\\b(?:curl|wget)\\b[^|\\n]*\\|\\s*(?:sudo\\s+)?(?:ba)?sh\\b/i": [
+      "",
+      "curl "
+    ],
+    "companion/src/analysis/bashHistoryImport.ts /\\s+$/": ["", " "],
+    "companion/src/analysis/buildTimeWindow.ts /\\s*\\[build-time:[^\\]]*\\]/gu": ["", " "],
+    "companion/src/analysis/caseFilename.ts /[ .]+$/": ["", " "],
+    "companion/src/analysis/certutilTransfer.ts /\\s*\\[certutil transfer:[\\s\\S]*?\\]\\s*$/u": ["", "\n"],
+    "companion/src/analysis/ciscoAsaHeader.ts /(?:\\s+:|(?<!:):)$|^:$/": ["", " "],
+    "companion/src/analysis/ciscoAsaImport.ts /\\b[a-zA-Z][\\w-]*:(\\d{1,3}(?:\\.\\d{1,3}){3})\\/(\\d+)\\b/g": [
+      "",
+      "a-"
+    ],
+    "companion/src/analysis/cloudMetadataAccess.ts /\\?[^\\s]*(?:169\\.254\\.\\d{1,3}\\.\\d{1,3}|metadata\\.google\\.internal)/i": [
+      "",
+      "?"
+    ],
+    "companion/src/analysis/cloudSnapshotModel.ts /[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/g": [
+      "",
+      "a"
+    ],
+    "companion/src/analysis/cockpitStory.ts /^\\s*(?:\\d+[.)]|[-*\u2022#]+)\\s+/gm": ["", "\n"],
+    "companion/src/analysis/collectorDeployment.ts /^\\s*api_connection_string:\\s*[\"']?([^\\s\"'#]+)/m": [
+      "",
+      "\n"
+    ],
+    "companion/src/analysis/collectRequestText.ts /\\(\\s*[,;/\\s]*\\)/g": ["(", " "],
+    "companion/src/analysis/collectRequestText.ts /\\s+([,;.)?!])/g": ["", " "],
+    "companion/src/analysis/containerEscape.ts /\\/+$/": ["", "/"],
+    "companion/src/analysis/correlate.ts /\\s*\\[origin: [^\\]]{0,260}\\]/u": ["", " "],
+    "companion/src/analysis/correlateHost.ts /\\.+$/": ["", "."],
+    "companion/src/analysis/customerStore.ts /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/g": ["", "a"],
+    "companion/src/analysis/cybertriageImport.ts /lsass|mimikatz|credential|dump.*password|secretsdump/": [
+      "",
+      "dump"
+    ],
+    "companion/src/analysis/declarativeImporter.ts /\\{\\{\\s*([^}]+?)\\s*\\}\\}/g": ["{{", " "],
+    "companion/src/analysis/defenderEngineBoot.ts /^\\s*[\"']?\\s*(?:\\(EID \\d+\\)\\s*)?(?:@\\s*[\\w.-]+\\s*)?$/i": [
+      "",
+      " "
+    ],
+    "companion/src/analysis/defenderEpisodes.ts /\\s*\\[after Defender:[\\s\\S]{0,1200}?\\]/gu": ["", " "],
+    "companion/src/analysis/destinationFacts.ts /[.!?:]+$/u": ["", "."],
+    "companion/src/analysis/detectionRuleHead.ts /\\[[^\\]]+\\]/": ["", "["],
+    "companion/src/analysis/diskImageAcquisitionLog.ts /([0-9a-f]+)\\s*\\((md5|sha1|sha256|sha512)\\)/gi": [
+      "",
+      "a"
+    ],
+    "companion/src/analysis/diskImageAcquisitionLog.ts /(\\d+)\\s+bad sectors replaced by zeros/i": ["", "1"],
+    "companion/src/analysis/diskImageAcquisitionLog.ts /(\\d+)\\s+sectors\\s*\\+\\s*(\\d+)\\s+bytes\\s+(?:in|out)/i": [
+      "",
+      "1"
+    ],
+    "companion/src/analysis/diskImageAcquisitionLog.ts /(\\d+)\\s+sectors\\s+(?:in|out)/i": ["", "1"],
+    "companion/src/analysis/diskImageAcquisitionLog.ts /(\\d+)\\s+through\\s+(\\d+)/i": ["", "1"],
+    "companion/src/analysis/dismissedClusterFold.ts /\\s+@\\s+\\S+\\s*$/": ["", " "],
+    "companion/src/analysis/downloadExecution.ts /(?:^|[\\s\"'=,(])((?:[A-Za-z]:\\\\|\\\\\\\\|\\.{1,2}\\\\)?(?!\\.[A-Za-z0-9]{1,8}:)(?=([^\\s\"'<>|:*?]+))\\2(?<=[^\\s\"'<>|:*?\\\\]\\.[A-Za-z0-9]{1,8})):([A-Za-z0-9_$.\\-{}]{1,255})(?=[\\s\"',)]|$)/g": [
+      "",
+      "="
+    ],
+    "companion/src/analysis/downloadExecution.ts /[.,;]+$/": ["", "."],
+    "companion/src/analysis/downloadVisitOrigin.ts /[.,;]+$/": ["", "."],
+    "companion/src/analysis/downloadVisitOrigin.ts /\\/+$/": ["", "/"],
+    "companion/src/analysis/dropLog.ts /\\s*[\\r\\n]+\\s*/g": ["", " "],
+    "companion/src/analysis/dropReviewRules.ts /^(AAD\\w*SignIn\\w*|SigninLogs|ADFSSignInLogs|EntraIdS\\w*SignIn\\w*|EntraIdSignInEvents)$/i": [
+      "AAD",
+      "SignIn"
+    ],
+    "companion/src/analysis/dropReviewRules.ts /^(NTANetAnalytics|AzureNetworkAnalytics\\w*|\\w*VPCFlow\\w*|VMConnection|ASimNetworkSession\\w*)$/i": [
+      "",
+      "VPCFlow"
+    ],
+    "companion/src/analysis/echoOnlyCommand.ts /[/\\\\]+$/u": ["", "/"],
+    "companion/src/analysis/emailImport.ts /([A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,})/": [
+      "",
+      "a"
+    ],
+    "companion/src/analysis/emailImport.ts /[).,;'\"]+$/": ["", "."],
+    "companion/src/analysis/emailImport.ts /\\s*\\([^)]*\\)\\s*$/": ["", " "],
+    "companion/src/analysis/emailImport.ts /<([^>]+)>/": ["", "<"],
+    "companion/src/analysis/findingTasks.ts /\\s*\\n\\s*/g": ["", " "],
+    "companion/src/analysis/fortigateImport.ts /([A-Za-z_][\\w-]*)=(\"((?:[^\"\\\\]|\\\\.)*)\"|[^\\s\"]*)/g": [
+      "",
+      "a"
+    ],
+    "companion/src/analysis/gcpComputeState.ts /(\\d+)$/": ["", "1"],
+    "companion/src/analysis/gcpSeverityRules.ts /sinks?\\.(delete|update)|logentries.*delete/": [
+      "",
+      "logentries"
+    ],
+    "companion/src/analysis/highSeverityFindings.ts /\\s+@\\s+\\S+\\s*$/": ["", "\n"],
+    "companion/src/analysis/hostAlias.ts /\\.+$/": ["", "."],
+    "companion/src/analysis/hostRenameCarry.ts /\\s*\\[logged under former hostname [^\\]]*\\]/g": ["", " "],
+    "companion/src/analysis/huntArtifactFields.ts /[),.]+$/": ["", "."],
+    "companion/src/analysis/huntArtifactFields.ts /\\[[^\\]]*(?:Startup|Autorun|TaskScheduler)/i": ["", "["],
+    "companion/src/analysis/huntArtifactFields.ts /\\s*\\([^()]+\\)\\s*$/": ["", " "],
+    "companion/src/analysis/huntArtifactFields.ts /\\s+v\\S+$/": ["", " "],
+    "companion/src/analysis/huntConfirmRows.ts /\\s*\\(\\d+\\)\\s*$/": ["", " "],
+    "companion/src/analysis/huntConfirmRows.ts /\\s+v?\\d+(?:\\.\\d+)+\\s*$/": ["", " "],
+    "companion/src/analysis/huntQueryEvaluate.ts /\\s+(?:to|\\.\\.)\\s+/i": ["", " "],
+    "companion/src/analysis/huntQueryExecutor.ts /[.\\s]+$/": ["", " "],
+    "companion/src/analysis/huntQueryTokenizer.ts /^-?(?:\\d+\\.?\\d*|\\.\\d+)$/": ["", "1"],
+    "companion/src/analysis/huntRarity.ts /browserdownload|evidence.*download|zone\\.?identifier/": [
+      "",
+      "evidence"
+    ],
+    "companion/src/analysis/iocAnchors.ts /\\.+$/": ["", "."],
+    "companion/src/analysis/ipHygiene.ts /version\\s*['\"=:\\s]*$/": ["version", " "],
+    "companion/src/analysis/journaldImport.ts /\\b(?=[a-z0-9.-]{4,253}\\b)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:com|net|org|io|ru|cn|info|biz|top|xyz|co|de|uk|club|online|site|live|shop|tk|ml|ga|cf|gq)\\b/gi": [
+      "",
+      "253."
+    ],
+    "companion/src/analysis/journaldImport.ts /\\bsudo\\b.*command=|sudo:session.*opened for user root|\\bCOMMAND=/i": [
+      "",
+      "sudo "
+    ],
+    "companion/src/analysis/journaldImport.ts /audit.*\\bavc\\b.*denied|apparmor=.?denied/i": ["", "audit"],
+    "companion/src/analysis/kapeImport.ts /[\\\\/]+$/": ["", "/"],
+    "companion/src/analysis/labSetupTransfer.ts /\\s*\\[lab-setup:[^\\]]*\\]/gu": ["", " "],
+    "companion/src/analysis/languageHuntSuggest.ts /\\b[A-Za-z_][\\w-]*(?:\\.[\\w-]+)+\\s*:/": ["", "Za."],
+    "companion/src/analysis/languageHuntSuggest.ts /^\\s*let\\s+[^;]*;\\s*/i": ["let", " "],
+    "companion/src/analysis/liteLlmLocality.ts /\\/+$/": ["", "/"],
+    "companion/src/analysis/lookalikeAccount.ts /[._-]?\\d+$/": ["", "1"],
+    "companion/src/analysis/m365Import.ts /service principal|application.*(secret|credential|certificat)/": [
+      "",
+      "application"
+    ],
+    "companion/src/analysis/macosLaunchTarget.ts /\\/+$/": ["", "/"],
+    "companion/src/analysis/mdeHuntingProcess.ts /[\\\\/]+$/": ["", "/"],
+    "companion/src/analysis/memoryImport.ts /([A-Za-z]:\\\\[^\\s]+|\\\\[^\\s]+\\.(?:dll|exe|sys))\\s*$/": [
+      "",
+      "\\"
+    ],
+    "companion/src/analysis/memoryImport.ts /^(.*?)\\s+-\\s+\\[(.+?)\\]\\s*(?:\\(([^)]+)\\))?$/": ["", " "],
+    "companion/src/analysis/memoryTables.ts /\\s+$/": ["", " "],
+    "companion/src/analysis/metadataTarget.ts /\\.+$/": ["", "."],
+    "companion/src/analysis/mitreTactics.ts /\\b(regsvr32\\b[^\\n]*(\\/i:|scrobj)|mshta\\b[^\\n]*(https?:|javascript:|vbscript:)|rundll32\\b[^\\n]*(javascript:|vbscript:))/i": [
+      "",
+      "regsvr32 "
+    ],
+    "companion/src/analysis/mobileBackgroundActivity.ts /\\s*\\[app corroboration:[\\s\\S]{0,600}?\\]/gu": [
+      "",
+      " "
+    ],
+    "companion/src/analysis/mobileInfectionWindow.ts /\\s*\\[infection window:[\\s\\S]{0,600}?\\]/gu": [
+      "",
+      " "
+    ],
+    "companion/src/analysis/nucleiImport.ts /\\b([a-z][a-z0-9+.-]*:\\/\\/)[^/@\\s]*@/gi": ["", "z0."],
+    "companion/src/analysis/oneCommand.ts /[ \\t]+(?:-[bcDEeFIiJLlmOopQRSWw][ \\t]+[^\\s\"'-][^\\s\"']*|-[A-Za-z0-9]+)/": [
+      "",
+      " "
+    ],
+    "companion/src/analysis/presidio.ts /\\/+$/": ["", "/"],
+    "companion/src/analysis/presidioPersonFilter.ts /[\\s,;:.!?]+$/": ["", " "],
+    "companion/src/analysis/psTranscriptParse.ts /\\s*\\(.*$/": ["", " "],
+    "companion/src/analysis/ransomwareDetect.ts /how[\\s_-]*to[\\s_-]*(?:decrypt|restore|recover|unlock|back)|(?:decrypt|restore|recover|unlock)[\\s_-]*(?:your|my|the|all)?[\\s_-]*files?|your[\\s_-]*files?[\\s_-]*(?:are|have|were)?[\\s_-]*(?:been[\\s_-]*)?(?:encrypted|locked|stolen)|ransom[\\s_-]*note|read[\\s_-]*me[\\s_-]*(?:to[\\s_-]*)?(?:decrypt|restore|recover)|(?:decrypt|recover)[\\s_-]*instruction|^!+.*(?:readme|recover|restore|decrypt)|_readme_|restore[\\s_-]*my[\\s_-]*files/i": [
+      "",
+      "!"
+    ],
+    "companion/src/analysis/rcloneImport.ts /((?:^|[?&#;\\s])[\\w.-]*(?:sig|signature|tok|token|key|secret|password|passwd|pwd|credential|auth|sas|session|access)[\\w.-]*\\s*=\\s*)[^&\\s#;]+/gi": [
+      "",
+      "sig"
+    ],
+    "companion/src/analysis/rcloneImport.ts /(\\b[a-z][\\w+.-]*:\\/\\/)([^/@\\s]+)@/gi": ["", "a."],
+    "companion/src/analysis/rcloneImport.ts /^([^=]+?)\\s*=\\s*(.*)$/": ["", " "],
+    "companion/src/analysis/reconTechniques.ts /\\bhistory\\s+-c\\b|unset\\s+histfile|histfile=\\/dev\\/null|histsize=0\\b|histignore=\\*|(?:rm|truncate|>\\s*)\\s*[^\\n]*\\.bash_history|clear-history/i": [
+      "",
+      ">"
+    ],
+    "companion/src/analysis/reconTechniques.ts /\\bwevtutil\\b\\s+cl\\b|clear-eventlog|remove-eventlog|wevtutil\\b[^\\n]*clear-log/i": [
+      "",
+      "bwevtutil "
+    ],
+    "companion/src/analysis/reconTechniques.ts /securitycenter2[^\\n]*antivirusproduct|antivirusproduct[^\\n]*get|get-mpcomputerstatus|get-mpthreat|\\bsc\\b[^\\n]*query[^\\n]*windefend/i": [
+      "",
+      "securitycenter2"
+    ],
+    "companion/src/analysis/redactPaths.ts /\\b(?!file:)[a-z][a-z0-9+.-]*:\\/\\/[^\\s'\"<>]+/gi": [
+      "",
+      "file."
+    ],
+    "companion/src/analysis/renamedBinaryNote.ts /[/\\\\]+$/u": ["", "/"],
+    "companion/src/analysis/renamedBinaryNote.ts /\\[renamed binary:\\s*(.+?)\\s+is really\\s+(.+?)\\]/u": [
+      "[renamed binary:",
+      " "
+    ],
+    "companion/src/analysis/runKeyExecution.ts /\\s*\\[persistence executed:[\\s\\S]{0,900}?\\]/gu": [
+      "",
+      " "
+    ],
+    "companion/src/analysis/secondLook.ts /[.,:;]+$/": ["", "."],
+    "companion/src/analysis/secondOpinionGuard.ts /\"([^\"]+)\"|\u201c([^\u201d]+)\u201d|`([^`]+)`|'([^']+)'/g": [
+      "",
+      "\u201c"
+    ],
+    "companion/src/analysis/secretSpillRules.ts /\\b(?:pass(?:word|wd|phrase)?|pwd|secret|api[_-]?key|api[_-]?token|auth[_-]?token|access[_-]?token|bearer)\\b[\"']?\\s*[=:]?\\s*[\"']?([A-Za-z0-9][A-Za-z0-9!@#$%^&*()_+=.,\\/~-]{11,})/i": [
+      "pass",
+      " "
+    ],
+    "companion/src/analysis/sensitiveLocation.ts /\\\\+$/": ["", "\\"],
+    "companion/src/analysis/servedLocation.ts /[\\\\/]+$/": ["", "/"],
+    "companion/src/analysis/servedLocation.ts /\\/+$/": ["", "/"],
+    "companion/src/analysis/serviceAccountBrowsing.ts /\\[user:\\s*([^\\]]+?)\\s*\\]/i": ["[user:", " "],
+    "companion/src/analysis/siemSearch.ts /([A-Za-z_][\\w:]*)\\s*\\(/g": ["", "a"],
+    "companion/src/analysis/sigmaImportGrade.ts /\\s*[\\r\\n]+\\s*/g": ["", " "],
+    "companion/src/analysis/simulationVerdict.ts /\\b((reset|re-?image|revert|restore|rebuild|clean(\\s+|-)?up)\\b[^.;]*\\blab\\s+(hosts?|machines?|vms?|systems?)|keep\\s+the\\s+lab\\s+(hosts?|machines?|vms?)\\s+isolated|(write|document|brief|report)\\b[^.;]*\\b(report|findings|results|lessons learned|debrief)|schedule\\s+the\\s+next\\s+(exercise|simulation)|(keep|retain|archive)\\s+the\\s+(collected\\s+)?(logs|artifacts)|collect\\s+memory|(rerun|re-run|tune)\\s+(the\\s+)?(detection|sigma)\\s+rules)\\b/i": [
+      "",
+      "reset "
+    ],
+    "companion/src/analysis/slackSocketMode.ts /\\/+$/": ["", "/"],
+    "companion/src/analysis/slashCommandAuth.ts /\\.+$/": ["", "."],
+    "companion/src/analysis/snortImport.ts /\\[Classification:\\s*([^\\]]+)\\]/i": ["[Classification:", " "],
+    "companion/src/analysis/staticReportAttestationStore.ts /[\\\\/]+$/": ["", "/"],
+    "companion/src/analysis/supportBundleZip.ts /\\b(?:line|row|record)\\s*[:#]?\\s*(\\d{1,12})\\b/i": [
+      "line",
+      " "
+    ],
+    "companion/src/analysis/supportLogRedact.ts /[.,;:!?)\\]}]+$/": ["", "."],
+    "companion/src/analysis/supportLogRedact.ts /=+$/": ["", "="],
+    "companion/src/analysis/telegramPoller.ts /\\/+$/": ["", "/"],
+    "companion/src/analysis/thorRowMap.ts /thorzip[^/]*(?:\\/|%2f)debug$/i": ["", "thorzip"],
+    "companion/src/analysis/toolStoreFolder.ts /\\s*\\[attack tool store:[^\\]]*\\]/gu": ["", " "],
+    "companion/src/analysis/tradecraftRules.ts /(?:\\btruncate\\b|\\brm\\b|\\bshred\\b|>(?:\\s*\\n)?|\\bln\\s+-s\\s+\\/dev\\/null\\s+)[^\\n]*(?:\\.bash_history|\\.zsh_history|\\.sh_history)\\b/i": [
+      "",
+      ">"
+    ],
+    "companion/src/analysis/tradecraftRules.ts /\\b(?:anydesk|rustdesk)\\b[^\\n]*(?:--set-password|--start-with-win|--tray|--silent)/i": [
+      "",
+      "anydesk "
+    ],
+    "companion/src/analysis/tradecraftRules.ts /\\b(?:cat|less|more|head|tail|strings|nl|xxd|od)\\b[^\\n]*(?:\\/\\.env\\b|[\\w.-]+\\.env\\b|\\/\\.ssh\\/id_(?:rsa|dsa|ecdsa|ed25519)\\b|\\.my\\.cnf\\b|\\.pgpass\\b|\\.aws\\/credentials\\b|credentials\\.json\\b)/i": [
+      "",
+      "cat."
+    ],
+    "companion/src/analysis/tradecraftRules.ts /\\b(?:copy|xcopy|robocopy)\\b[^\\n]*\\\\(?:login data|cookies|web data)\\b/i": [
+      "",
+      "copy "
+    ],
+    "companion/src/analysis/tradecraftRules.ts /\\b(?:curl|wget)\\b[^\\n]*\\|\\s*(?:sudo\\s+)?(?:ba)?sh\\b/i": [
+      "",
+      "curl "
+    ],
+    "companion/src/analysis/tradecraftRules.ts /\\b(?:gzip|bzip2|xz|zip|tar|7za?)\\b[^\\n]*(?:\\.sql\\b|\\/tmp\\/)/i": [
+      "",
+      "gzip "
+    ],
+    "companion/src/analysis/tradecraftRules.ts /\\b(?:gzip|bzip2|xz|zip|tar|7za?)\\b\\s+(?:-{0,2}[A-Za-z0-9]+\\s+)*(?:\\/home\\/[^\\s/]+\\/|\\/Users\\/[^\\s/]+\\/|~\\/)/i": [
+      "",
+      "gzip "
+    ],
+    "companion/src/analysis/tradecraftRules.ts /\\b(?:net|net1|sc)(?:\\.exe)?\\b[^\\n]*\\b(?:stop|config|delete|disabled)\\b[^\\n]*\\b(?:windefend|wdnissvc|wdfilter|wdboot|sense|securityhealthservice|wscsvc|mpssvc)\\b/i": [
+      "",
+      "net "
+    ],
+    "companion/src/analysis/tradecraftRules.ts /\\b(?:nxc|netexec|crackmapexec|cme)\\b[^\\n]*(?:--ntds|-m\\s+lsassy|--sam|--lsa|--dpapi)/i": [
+      "",
+      "nxc "
+    ],
+    "companion/src/analysis/tradecraftRules.ts /\\b(?:winrar|rar)(?:\\.exe)?\\b[^\\n]*\\s-(?:ep1|scul|iext|imon1)\\b/i": [
+      "",
+      "winrar "
+    ],
+    "companion/src/analysis/transferToolStaging.ts /\\s*\\[transfer tool staged:[^\\]]*\\]/gu": ["", " "],
+    "companion/src/analysis/ualSignInObservation.ts /UserStrongAuth\\w*(Required|Interrupt)/i": [
+      "",
+      "UserStrongAuth"
+    ],
+    "companion/src/analysis/velociraptorImport.ts /browserdownload|evidence.*download/i": ["", "evidence"],
+    "companion/src/analysis/vqlInput.ts /;+\\s*$/": ["", ";"],
+    "companion/src/analysis/webShownMatch.ts /[=:][=:\\s]*$/": ["", ":"],
+    "companion/src/analysis/webTransferFold.ts /\\s*\\[also in the gateway log: [^\\]]*\\]/g": ["", " "],
+    "companion/src/analysis/webTransferFold.ts /\\s*\\[also in the web server log: [^\\]]*\\]/g": ["", " "],
+    "companion/src/analysis/werImport.ts /[\\\\/]+$/": ["", "/"],
+    "companion/src/analysis/werImport.ts /^\\s*(?:\\uFEFF)?[\\s\\S]{0,2000}?\\bEventType=/": ["", "\n"],
+    "companion/src/analysis/workLogFilter.ts /\\b(initial|ongoing|further|continued|final|completed|preliminary)\\b[^.]*\\banaly[sz]\\w*\\b/i": [
+      "",
+      "initial "
+    ],
+    "companion/src/analysis/workLogFilter.ts /\\b(survey\\w*|review\\w*|investigat\\w*|analy[sz]\\w*|collect\\w*)\\b[^.]*\\b(velociraptor|dashboard|companion|notebook)\\b/i": [
+      "",
+      "survey "
+    ],
+    "companion/src/analysis/workLogFilter.ts /\\b(velociraptor|dashboard|companion|notebook)\\b[^.]*\\b(survey\\w*|review\\w*|data collection|analy[sz]\\w*|collect\\w*)\\b/i": [
+      "",
+      "velociraptor "
+    ],
+    "companion/src/analysis/yaraImport.ts /\\s+$/": ["", " "],
+    "companion/src/auth/authConfig.ts /\\/+$/": ["", "/"],
+    "companion/src/auth/authFactory.ts /\\/+$/": ["", "/"],
+    "companion/src/auth/authRoutes.ts /\\/+$/": ["", "/"],
+    "companion/src/auth/oidcClient.ts /\\/+$/": ["", "/"],
+    "companion/src/auth/policy.ts /\\/+$/": ["", "/"],
+    "companion/src/composition/aiOffGate.ts /\\/+$/": ["", "/"],
+    "companion/src/composition/aiRateLimit.ts /\\/+$/": ["", "/"],
+    "companion/src/composition/caseNotifier.ts /\\/+$/": ["", "/"],
+    "companion/src/composition/caseWriteExistsGate.ts /\\/+$/": ["", "/"],
+    "companion/src/composition/caseWriteGuard.ts /\\/+$/": ["", "/"],
+    "companion/src/composition/heavyReadCoalescer.ts /\\/+$/": ["", "/"],
+    "companion/src/composition/runtimeStores.ts /\\/+$/": ["", "/"],
+    "companion/src/enrichment/geoip.ts /\\/+$/": ["", "/"],
+    "companion/src/enrichment/hashlookup.ts /\\/+$/": ["", "/"],
+    "companion/src/enrichment/misp.ts /\\/+$/": ["", "/"],
+    "companion/src/enrichment/netapi.ts /\\.+$/": ["", "."],
+    "companion/src/enrichment/netapi.ts /\\/+$/": ["", "/"],
+    "companion/src/enrichment/opencti.ts /\\/+$/": ["", "/"],
+    "companion/src/enrichment/rdap.ts /\\/+$/": ["", "/"],
+    "companion/src/enrichment/rockyraccoon.ts /\\/+$/": ["", "/"],
+    "companion/src/enrichment/shodan.ts /\\/+$/": ["", "/"],
+    "companion/src/enrichment/yeti.ts /\\/+$/": ["", "/"],
+    "companion/src/http/originGuard.ts /\\/+$/": ["", "/"],
+    "companion/src/ingest/titleSlug.ts /[-._]+$/g": ["", "."],
+    "companion/src/integrations/audit/elasticBulkFormat.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/audit/splunkHecFormat.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/clickup/clickupClient.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/cloudCollect/aws/awsTrailDiscovery.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/cloudCollectGcp/gcpSinkFilter.ts /^\\(\\s*(.*?)\\s*\\)$/": ["(", " "],
+    "companion/src/integrations/crowdstrike/falconAuth.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/crowdstrike/ngsiemConfig.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/customerExposureProviders.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/iris/irisMap.ts /\\s*,\\s*/g": ["", " "],
+    "companion/src/integrations/iris/irisPush.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/iris/irisTransport.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/jira/jiraClient.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/jira/jiraPush.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/leakcheck/leakcheckClient.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/mcp/mcpAgentRunner.ts /\\s*```$/": ["", " "],
+    "companion/src/integrations/misp/mispPush.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/misp/mispPushClient.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/notify/notifyDispatch.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/notion/notionClient.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/serverSets/veloGuiUrl.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/servicenow/servicenowClient.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/socrates/socratesApi.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/telegram/watsonMirrorFormat.ts /[\\\\/]+$/": ["", "/"],
+    "companion/src/integrations/telegram/watsonMirrorFormat.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/telegram/watsonMirrorSender.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/timesketch/timesketchClient.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/timesketch/timesketchPush.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/tools/toolConfig.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/velociraptor/aiAgentArtifact.ts /^\\s+([A-Za-z][A-Za-z0-9_]*)(?:\\|[a-z|]+)?\\s*:/gm": [
+      "",
+      "\n"
+    ],
+    "companion/src/integrations/velociraptor/velociraptorApi.ts /\\/+$/": ["", "/"],
+    "companion/src/integrations/velociraptor/vqlDiagnostics.ts /[^\\n]*received message larger than max[^\\n]*/i": [
+      "",
+      "a"
+    ],
+    "companion/src/providers/anthropic.ts /\\/+$/": ["", "/"],
+    "companion/src/providers/azureEndpoint.ts /\\/+$/": ["", "/"],
+    "companion/src/providers/bedrockErrors.ts /model identifier is invalid|invalid model identifier|on-demand throughput isn.?t supported|inference profile|model.*(not found|does not exist|is not supported|end of its life|legacy)/i": [
+      "",
+      "model"
+    ],
+    "companion/src/providers/bedrockErrors.ts /region is missing|could not load region|region.*(not|un)(set|defined|resolved)/i": [
+      "",
+      "region"
+    ],
+    "companion/src/providers/modelCatalog.ts /\\/+$/": ["", "/"],
+    "companion/src/providers/openai.ts /\\/+$/": ["", "/"],
+    "companion/src/reports/docx.ts /=+$/": ["", "="],
+    "companion/src/routes/containmentCheckPlaybook.ts /\\/+$/": ["", "/"],
+    "companion/src/routes/playbookHunts.ts /\\/+$/": ["", "/"],
+    "companion/src/routes/pushNotify.ts /\\/+$/": ["", "/"],
+    "companion/src/routes/secondLookLeads.ts /\\/+$/": ["", "/"],
+    "companion/src/routes/serverSetBody.ts /([a-z][a-z0-9+.-]*:\\/\\/)[^\\s/@]+@/gi": ["", "a"],
+    "companion/src/storage/portableFilename.ts /[.\\s]+$/": ["", " "],
+    "public/js/dashboard-ai-status.js /\\d+ file\\(s\\) failed|screenshot\\(s\\)[^\u00b7]*, \\d+ failed/": [
+      "",
+      "1"
+    ],
+    "public/js/dashboard-attack-path.js /[\\s.,;:]+$/": ["", " "],
+    "public/js/dashboard-attack-path.js /^(.+?)\\s*\\(\\s*T\\d{4}[^)]*\\)\\s*(?:[\u2014\u2013:-]\\s*)?/": [
+      "",
+      " "
+    ],
+    "public/js/dashboard-attack-phases.js /\\s*\\[corroborated by \\d+ sources?:[^\\]]*\\]\\s*$/i": ["", " "],
+    "public/js/dashboard-attack-phases.js /\\s*\\[more\\]$/": ["", " "],
+    "public/js/dashboard-bulk-findings.js /[).,]+$/": ["", "."],
+    "public/js/dashboard-derived-panels.js /(\\d+) lookalike group\\(s\\)/g": ["", "1"],
+    "public/js/dashboard-facet-filters.js /\\.+$/": ["", "."],
+    "public/js/dashboard-host-scope.js /(\\d+) finding\\(s\\) reference/g": ["", "1"],
+    "public/js/dashboard-ioc-provenance.js /\\s*\\[corroborated by \\d+ sources?:[^\\]]*\\]\\s*$/i": [
+      "",
+      " "
+    ],
+    "public/js/dashboard-ioc-provenance.js /\\s*\\[more\\]$/": ["", " "],
+    "public/js/dashboard-ioc-quick-actions.js /\\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}\\b/gi": [
+      "",
+      "z0."
+    ],
+    "public/js/dashboard-kill-chain.js /\\s*\\[corroborated by \\d+ sources?:[^\\]]*\\]\\s*$/i": ["", " "],
+    "public/js/dashboard-kill-chain.js /\\s*\\[more\\]$/": ["", " "],
+    "public/js/dashboard-oos-filter.js /\\.+$/": ["", "."],
+    "public/js/dashboard-render.js /^\\s*(unknown)?\\s*$/i": ["", " "],
+    "public/js/dashboard-swimlane.js /\\s*\\[corroborated by \\d+ sources?:[^\\]]*\\]\\s*$/i": ["", " "],
+    "public/js/dashboard-text.js /\\s*\\.\\s*/g": ["", " "],
+    "public/js/dashboard-text.js /\\s+$/": ["", " "],
+    "public/js/dashboard-watson-run.js /=+$/": ["", "="],
+    "public/js/hunt-completion.js /([A-Za-z0-9_.-]*)$/": ["", "a"],
+    "public/js/safe-dom.js /\\s*!important\\s*$/i": ["", " "]
+  }
+}
