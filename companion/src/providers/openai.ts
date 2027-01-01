@@ -316,7 +316,7 @@ export class OpenAIProvider implements AIProvider {
         maxBytes: RESPONSE_SIZE_LIMITS.text,
         context: this.label,
       }).catch(() => "");
-      const text = withoutSecrets(raw, Object.values(auth));
+      const text = withoutSecrets(raw, [auth.authorization, auth["api-key"]]);
       // #3111: Azure's prompt filter answers HTTP 400 with error.code "content_filter" — the safety filter,
       // raised as safety_stop so the synthesis safety fallback runs, whichever provider points at Azure.
       if (res.status === 400 && isContentFilterRejection(text)) {

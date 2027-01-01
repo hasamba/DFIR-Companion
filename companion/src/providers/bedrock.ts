@@ -269,9 +269,9 @@ export class BedrockProvider implements AIProvider {
       const name = (err as Error | undefined)?.name;
       if (name === "AbortError" || name === "TimeoutError")
         throw new ProviderError(`Bedrock request timed out after ${timeoutMs}ms`, "transport");
-      const failed = bedrockError(err, this.model, tools);
-      failed.message = withoutSecrets(failed.message, [this.opts.apiKey?.trim()]);
-      throw failed;
+      // Before the message is shortened, so a key the cut would split is still found whole.
+      if (err instanceof Error) err.message = withoutSecrets(err.message, [this.opts.apiKey?.trim()]);
+      throw bedrockError(err, this.model, tools);
     }
   }
 }

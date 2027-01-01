@@ -57,7 +57,9 @@ describe("a write that changes the conclusions' ground says so", () => {
       body: { action: "synthesis" },
     });
     const answer = JSON.parse(res.body) as { call?: unknown; error?: string };
-    return JSON.stringify(answer.call ?? answer.error)
+    // An erroring preview would read the same forever, and every later route would pass unjudged.
+    expect(answer.call, answer.error).toBeDefined();
+    return JSON.stringify(answer.call)
       .replace(/id=[a-z]{8}/g, "id=-")
       .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, "now");
   }
@@ -94,6 +96,7 @@ describe("a write that changes the conclusions' ground says so", () => {
         .sort((a, b) => Number(a.method === "DELETE") - Number(b.method === "DELETE"));
       expect(await ground()).toBe(await ground()); // control: an unchanged case reads the same
       let before = await ground();
+      let reached = 0;
       for (const route of writes) {
         const marked = { revision: revision(), activity: activity(), notices, calls: server.modelCalls() };
         let accepted = false;
@@ -105,6 +108,7 @@ describe("a write that changes the conclusions' ground says so", () => {
           break;
         }
         if (!accepted) continue;
+        reached++;
         await idle(server, CASE);
         const after = await ground();
         const same = after === before;
@@ -121,7 +125,8 @@ describe("a write that changes the conclusions' ground says so", () => {
         if (!told) missing.push("live notice");
         if (missing.length) silent[route.key] = missing;
       }
-      if (process.env.DEBUG_EFFECTS) console.log(JSON.stringify({ changed, silent }, null, 1));
+      if (process.env.DEBUG_EFFECTS)
+        console.log(JSON.stringify({ walked: writes.length, accepted: reached, changed, silent }, null, 1));
       // Without these the walk no longer changes anything, and the check below proves nothing.
       expect(changed.length).toBeGreaterThan(8);
       expect(changed.some((key) => !silent[key])).toBe(true);
