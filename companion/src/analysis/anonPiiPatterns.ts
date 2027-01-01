@@ -1,6 +1,6 @@
 import { luhnValid } from "./anonChecksums.js";
 import { opensCardAt } from "./anonCardEdges.js";
-import { PLUS_NUMBER } from "./anonPhoneShape.js";
+import { OPENED_NUMBER, OPENS_NUMBER } from "./anonPhoneShape.js";
 
 // The card, phone and national-id detectors of the anonymizer. Moved out of anonymize.ts so the
 // glued-remnant pass (anonGluedSecret.ts, #3028) can stop at the same matches. The glued card and
@@ -33,7 +33,7 @@ export const CARD_RE =
 // bare "+<digits>" suffix directly onto a preceding identifier. A genuine E.164 number is never
 // preceded by a letter, digit, dot, underscore or dash — it follows whitespace, line start, or
 // punctuation such as a label colon ("Tel:+972...") — so those are the only characters excluded.
-export const PHONE_E164 = new RegExp(String.raw`(?<![A-Za-z0-9._-])\+${PLUS_NUMBER}`, "g");
+export const PHONE_E164 = new RegExp(String.raw`${OPENS_NUMBER}${OPENED_NUMBER}`, "g");
 // The phone pass runs last, when an address, account or host before a glued "+<number>" is already a
 // token ending in a digit, which the guard above refuses (#3075). After an identity, custom or IP token
 // (#3079), or an address left in clear (its category off), the "+" starts a phone number. So it does after
@@ -55,7 +55,10 @@ const GLUED_BEFORE = [
   String.raw`@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}`,
 ].join("|");
 export const E164 = {
-  glued: new RegExp(String.raw`(?=\+\d)(?:(?<![A-Za-z0-9._-])|(?<=${GLUED_BEFORE}))\+${PLUS_NUMBER}`, "g"),
+  glued: new RegExp(
+    String.raw`(?=\+\d|%2[Bb]\d)(?:${OPENS_NUMBER}|(?<=${GLUED_BEFORE}))${OPENED_NUMBER}`,
+    "g",
+  ),
   plain: PHONE_E164,
 };
 export const PHONE_IL = /\b0(?:5\d|[2-46-9])-?\d{7}\b/g;

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Encoded and slash phone numbers masked** — numbers in web-log form (`%2B`, `+` as the space) and `+49 30/…` went to the AI in clear when phone masking was on (closes #4441)
 - **International phone numbers masked** — a `+` number written with spaces, dashes or dots went to the AI in clear when phone masking was on (closes #4435)
 - **Cisco ASA logs with a year** — `logging timestamp` and RFC 5424 lines are now stored with their own year, and lines that cannot be read are counted in the import note (closes #4433)
 - **Two machines never share a grouped row** — a Falco alert seen on two machines at once, or one flow denied by two Cisco ASA firewalls, showed only the first; the grouping step now keeps machines apart for every importer that uses it
