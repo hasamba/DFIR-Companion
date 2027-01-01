@@ -167,7 +167,11 @@ async function press(page: Page, kind: string): Promise<Outcome | null> {
     const url = location.href;
     // The current tab or choice, and "Fit" on a graph already fitted, rightly do nothing when pressed.
     // A help dot only shows its card on hover or focus; a11y/tooltips.spec.ts holds that.
-    if (el.matches('.q-tip, [aria-selected="true"], [aria-pressed="true"], .active, [aria-current], [id$="Fit"]'))
+    if (
+      el.matches(
+        '.q-tip, [aria-selected="true"], [aria-pressed="true"], .active, [aria-current], [id$="Fit"]',
+      )
+    )
       w.__side++;
     el.click();
     await new Promise((r) => setTimeout(r, 120));
