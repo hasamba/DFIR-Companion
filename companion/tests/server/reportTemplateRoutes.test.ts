@@ -157,3 +157,13 @@ describe("per-case template selection drives report rendering", () => {
     expect(md).toContain("## 3 Timeline of events"); // default restored, timeline present again
   });
 });
+
+// Found by tests/guardrails/routeInput.test.ts: the id was saved, and every later report of the case failed.
+describe("a template id the store cannot hold", () => {
+  it.each(["../x", "x".repeat(400)])("is refused, and the report still builds", async (templateId) => {
+    const { app } = await harness();
+    const put = await request(app).put("/cases/c1/report-template").send({ templateId });
+    expect(put.status).toBe(400);
+    expect((await request(app).post("/cases/c1/report").send({})).status).toBe(200);
+  });
+});

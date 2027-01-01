@@ -2,13 +2,14 @@
 
 ## The gates
 
-Seven checks run in CI on every pull request. All seven run locally, and all seven are fast enough to
+Eight checks run in CI on every pull request. All eight run locally, and all eight are fast enough to
 run before you push. Everything below is from `companion/` unless it says otherwise.
 
 ```bash
 npm run build          # tsc: compiles src/ to dist/. This is the production build.
 npm run typecheck      # tsc: type-checks src/ + tests/ + scripts/, emitting nothing.
 npm run lint           # eslint: typed rules over the same three trees.
+npm run lint:browser   # eslint: the dashboard's scripts and the extension.
 npm run format:check   # prettier, on the files THIS BRANCH changed.
 npm run check:size     # no source file grew past its recorded size.
 npm run check:imports  # no new runtime import cycle.
@@ -19,7 +20,7 @@ npm test               # vitest: 486 files, ~6,200 tests.
 Run the whole set in one go:
 
 ```bash
-cd companion && npm run build && npm run typecheck && npm run lint && npm run format:check && npm run check:size && npm run check:imports && npm run check:boundaries && npm test
+cd companion && npm run build && npm run typecheck && npm run lint && npm run lint:browser && npm run format:check && npm run check:size && npm run check:imports && npm run check:boundaries && npm test
 ```
 
 CI splits these across two jobs on purpose. **Companion build + test** failing means the code is
@@ -68,9 +69,9 @@ reviewer will see. If a file genuinely cannot be checked, say why in the PR.
 
 ## `npm run lint` — ESLint
 
-`eslint.config.mjs` is a deliberately small, fully-enforced rule set: everything is `error` and the
-tree is clean, so there is no baseline file to rot. Adding a rule means fixing its violations in the
-same PR.
+`eslint.config.mjs` is a deliberately small, fully-enforced rule set: everything is `error`. Adding a
+rule means fixing its violations in the same PR. The project's own `dfir/*` rules are the one exception
+(see "The `dfir/*` rules and their ledgers" below).
 
 `npm run lint:fix` handles the autofixable half. **Re-run `npm run typecheck` after `lint:fix`** —
 `no-unnecessary-type-assertion`'s autofix can remove an assertion that was supplying a contextual
@@ -145,6 +146,37 @@ ledgers, `encoded_rules.yml`).
 Scope is `companion/` only — `extension/` is a separate package with its own CI job, and `public/`
 is served static assets. Markdown is deliberately **not** formatted: the README and CHANGELOG
 are hand-laid-out prose with alignment Prettier would destroy.
+
+### The `dfir/*` rules and their ledgers
+
+`eslint-rules/` holds the project's own rules. Each one is a defect that shipped more than once, and its
+comment names the fixes. Sites that existed when a rule arrived are counted per file in
+`eslint-suppressions.json` (server) and `eslint-suppressions.browser.json` (dashboard and extension).
+
+- New code may not add a violation: lint fails when a file goes over its count.
+- When you fix one, lint also fails until the count goes down: run `npm run lint:prune`.
+- Never raise a count by hand.
+
+`npm run lint:browser` lints `public/js`, the inline script of `public/dashboard.html`, and
+`extension/src`. The names the dashboard scripts share are read from the scripts, so a call to a
+function that no longer exists fails here.
+
+## `tests/guardrails/` — laws that hold for every route, format and store
+
+These run with `npm test`. They were derived from the project's bug history, and name no feature:
+they walk the route table, the import samples or the field names the handlers read.
+
+| File | The law |
+|---|---|
+| `routeInput` | no route answers wrong-typed input with a 500 or saves `[object Object]` |
+| `importPaths` | for every format with a sample: upload, server path, its own route, the drop folder and push leave the same rows, IOCs, tags and custody record |
+| `importLaws` | for every format with a sample: machines stay apart, no record vanishes, undo restores, a second import adds nothing, and the path, line ends and order change nothing |
+| `exportSinks` | no CSV, HTML or Markdown the server returns runs an attacker's text |
+| `storeLaws` | saves that overlap are all kept |
+| `anonymizerFuzz` | no private value reaches the AI beside any other value; `anonymizer-open-shapes.json` lists what still does and can only shrink |
+
+**A new importer needs one entry in `importSamples.ts`.** A test fails until it has one. The formats that
+had none when the laws arrived are in `WITHOUT_A_SAMPLE`, and the laws do not reach them.
 
 ## `npm run check:size` — the file-size ratchet
 
@@ -260,6 +292,6 @@ them were caught by review, and all of them are trivially caught by a machine.
 ## Known follow-ups
 
 - `@typescript-eslint/no-base-to-string` (119 sites) and `unbound-method` (45) both find real
-  fragility. They are not enabled because adopting them would have meant shipping a legacy-baseline
-  file — the exact mechanism that let ~250 test type errors accumulate unnoticed in the first place.
+  fragility and are not enabled yet. They can arrive the way the `dfir/*` rules did, with a per-file
+  count that only goes down.
 - The 14 ledgered oversized files shrink under #384.

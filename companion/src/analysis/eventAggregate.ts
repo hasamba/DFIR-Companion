@@ -264,6 +264,21 @@ export function prepareAggregatedRow(
   annotateBidiMasquerade(row); // a bidi control in a file/process name: T1036.002, escaped text (#2027)
 }
 
+/**
+ * The key a row is grouped under: its importer's own key, and always the whole machine name.
+ *
+ * Importers build aggKey by hand and left the machine out, or cut it off with a length cap, one after
+ * another; each time two machines became one row that named only the first. So the rule is kept here. A
+ * key that already holds the name is returned as it is, which keeps the record groups stored in a case.
+ * A row whose asset is only the sensor that watched says so (sensorAsset) and is left alone.
+ */
+export function groupKeyOf(row: Pick<MappedEvent, "aggKey" | "asset" | "sensorAsset">): string {
+  if (row.sensorAsset) return row.aggKey;
+  const machine = row.asset?.trim().toLowerCase();
+  if (!machine || row.aggKey.toLowerCase().includes(machine)) return row.aggKey;
+  return `${machine}|${row.aggKey}`;
+}
+
 export function createEventAggregator(opts: AggregateOptions = {}): EventAggregator {
   const aggregate = opts.aggregate ?? true;
   const maxEvents = opts.maxEvents ?? maxEventsDefault();
@@ -302,7 +317,7 @@ export function createEventAggregator(opts: AggregateOptions = {}): EventAggrega
         below?.add(m); // below the severity floor
         return;
       }
-      const key = aggregate ? m.aggKey : `${order.length}`; // no-agg ⇒ unique key per row
+      const key = aggregate ? groupKeyOf(m) : `${order.length}`; // no-agg ⇒ unique key per row
       const existing = byKey.get(key);
       if (existing) {
         existing.count = (existing.count ?? 1) + 1;

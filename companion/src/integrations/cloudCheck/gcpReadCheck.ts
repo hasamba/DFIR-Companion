@@ -126,7 +126,7 @@ async function checkOne(
     });
     const entries = (res.data as { entries?: unknown[] } | undefined)?.entries;
     const empty = !Array.isArray(entries) || entries.length === 0;
-    if (source === "data-access-logs" && empty) return emptyDataAccess(client, input);
+    if (source === "data-access-logs" && empty) return await emptyDataAccess(client, input);
     return sourceResult(source, "succeeded");
   } catch (err) {
     return sourceResult(source, "failed", checkFailureReason(err, input.secrets));

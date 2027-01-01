@@ -125,7 +125,6 @@ export function sigmaKevNote(titles: readonly string[]): string {
 // CISA values (a typical requiredAction is ~170 characters), so real entries are never cut.
 const DIGEST_NAME_MAX = 200;
 const DIGEST_ACTION_MAX = 400;
-// eslint-disable-next-line no-control-regex -- control characters are exactly what this strips
 const DIGEST_BREAK_RE = /[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g;
 
 // One feed field as digest text (#3845): line breaks, tabs and other control characters become a

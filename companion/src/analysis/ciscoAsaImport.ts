@@ -162,7 +162,8 @@ export function mapCiscoAsaLine(line: string, year: number, sink: Map<string, Si
     description,
     severity: action === "deny" ? "Low" : "Info",
     mitre: [],
-    aggKey: `asa|${msgId}|${flow?.srcIp ?? ""}|${flow?.dstIp ?? ""}|${port ?? ""}`.toLowerCase(),
+    // The firewall first: two of them denying the same flow are two facts.
+    aggKey: `asa|${host}|${msgId}|${flow?.srcIp ?? ""}|${flow?.dstIp ?? ""}|${port ?? ""}`.toLowerCase(),
     sources: [CISCO_ASA_SOURCE],
     ...(flow?.srcIp ? { srcIp: flow.srcIp } : {}),
     ...(flow?.dstIp ? { dstIp: flow.dstIp } : {}),

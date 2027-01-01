@@ -118,7 +118,7 @@ export function registerSecondOpinionRoutes(app: Express, ctx: RouteContext): vo
       return res.status(200).json(await marked(caseId, record));
     } catch (err) {
       if (err instanceof CaseClosedDuringRunError || closeStop.signal.aborted)
-        return closedDuringRun(res, caseId, job?.jobId);
+        return await closedDuringRun(res, caseId, job?.jobId);
       // secondOpinion() calls synthesize() twice (secondOpinionRun.ts), so it inherits the merge
       // gate — and a gate is a question, not a failed second opinion. The job still has to END:
       // hold() ends it with the same encoding the synthesis routes use (#1801) — cancel() would

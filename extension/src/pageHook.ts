@@ -77,7 +77,6 @@
     const origSend = XHR.prototype.send;
     XHR.prototype.open = function (this: XMLHttpRequest & { __dfirUrl?: string }, method: string, url: string, ...rest: unknown[]) {
       this.__dfirUrl = String(url);
-      // eslint-disable-next-line prefer-rest-params
       return (origOpen as (...a: unknown[]) => void).apply(this, [method, url, ...rest]);
     };
     XHR.prototype.send = function (this: XMLHttpRequest & { __dfirUrl?: string }, ...sendArgs: unknown[]) {

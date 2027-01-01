@@ -31,6 +31,7 @@ import {
 } from "./siemImport.js";
 import { aggregateEvents } from "./eventAggregate.js";
 import type { ForensicEvent } from "./stateTypes.js";
+import { stripBom } from "./tolerantJson.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 
 export const MAX_RECORDS_SCANNED = 20_000; // report-wide
@@ -365,7 +366,9 @@ export function parseExporterFlowNdjson(
   text: string,
   opts: ExporterFlowOptions = {},
 ): ExporterFlowResult | null {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  const lines = stripBom(text)
+    .body.split(/\r?\n/)
+    .filter((l) => l.trim().length > 0);
   if (lines.length === 0) return null;
 
   let firstValid = false;

@@ -50,9 +50,11 @@ export function parseList(input: unknown): string[] {
 export function parseTargetsBody(raw: unknown): CustomerTargets | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
-  const listShaped = (["domains", "emails", "providers"] as const).every(
-    (k) => r[k] === undefined || typeof r[k] === "string" || Array.isArray(r[k]),
-  );
+  const isText = (v: unknown): boolean => typeof v === "string";
+  const listShaped = (["domains", "emails", "providers"] as const).every((k) => {
+    const v = r[k];
+    return v === undefined || isText(v) || (Array.isArray(v) && v.every(isText));
+  });
   return listShaped ? sanitizeTargets(r) : null;
 }
 

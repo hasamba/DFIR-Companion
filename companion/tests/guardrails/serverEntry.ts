@@ -1,0 +1,27 @@
+// The real server in its own process, on a throwaway root, with nothing it could reach.
+//
+// startServer, not createApp: createApp(store) alone builds a skeleton whose routes answer "not
+// configured" before they read a field, so a sweep over it proves nothing. A child process, because
+// startServer returns no handle to close.
+import { dirname, join } from "node:path";
+import { startServer } from "../../src/server.js";
+
+// The pipe closes when the test process ends, however it ends, so no server outlives its test.
+process.stdin.on("close", () => process.exit(0)).resume();
+
+const [casesRoot, port] = process.argv.slice(2);
+for (const key of Object.keys(process.env)) if (key.startsWith("DFIR_")) delete process.env[key];
+// Never the developer's .env: it holds real provider keys.
+process.env.DFIR_ENV_FILE = join(dirname(casesRoot), "none.env");
+process.env.DFIR_OCR_SEARCH = "off";
+process.env.DFIR_DROP_ENABLED = "on";
+process.env.DFIR_DROP_POLL_S = "2";
+// Every provider family points at a closed local port, so no body a route accepts can leave the machine.
+for (const family of ["DFIR_AI", "DFIR_AI_SYNTH", "DFIR_VISION"]) {
+  process.env[`${family}_PROVIDER`] = "openai";
+  process.env[`${family}_BASE_URL`] = "http://127.0.0.1:9/v1";
+  process.env[`${family}_KEY`] = "stub";
+  process.env[`${family}_MODEL`] = "stub";
+}
+globalThis.fetch = () => Promise.reject(new Error("network is off in the guardrail server"));
+startServer(casesRoot, Number(port), "127.0.0.1", join(dirname(casesRoot), "logs"));
