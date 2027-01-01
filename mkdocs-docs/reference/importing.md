@@ -2174,6 +2174,9 @@ more:
   `iam:CreatePolicyVersion`, …), `denies 1 statement`. A broad grant is High; a Deny-only document
   keeps the call's grade. A managed policy's document is **not in the record** — the row says so and
   claims nothing about it, `AdministratorAccess` included.
+- **The AWS quarantine policy** — when `AWSCompromisedKeyQuarantine` (any version) is attached to a
+  user, the row adds `AWS attaches this policy when it finds the user's access key exposed`. Look for
+  what that user's keys did before this row.
 - **Who a role trusts** — `allows sts:AssumeRole to external account 999988887777` (High), `to any
   principal — unrestricted public assumption` (High), `to same-account`, `to service
   lambda.amazonaws.com`. A statement with a Condition is marked `(conditional)` and the row carries

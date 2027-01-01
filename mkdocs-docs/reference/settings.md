@@ -1252,7 +1252,8 @@ JSON result per size with import events/second, cold-open latency, filtered-quer
 duration and peak memory. Use the same event sizes, query-run count, hardware and filesystem when
 comparing releases.
 - **Per-case backup list** — state backups with one-click restore
-- **State backup configuration** (backup before each synthesis on/off, retention counts, interval)
+- **State backup configuration** (backup before each synthesis on/off with
+  `DFIR_STATE_BACKUP_BEFORE_SYNTH`, retention counts, interval)
 - **Background-job limits** — durable history retention, total concurrency, and a per-case running
   cap. The per-case cap keeps one large investigation from occupying every worker.
 - **Evidence integrity** — the result of the last chain-of-custody verification: which triggers are

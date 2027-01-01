@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.52.0] - 2027-01-01
+
 ### Added
 
 - **Long-unused account registers MFA** — a Medium row when a Microsoft 365 account adds an MFA method after 30 days or more without a sign-in
@@ -46,19 +48,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Large cases open faster** — the host list, duplicate hosts and IOC badges appear sooner on the first open after a start or an import
 - **Faster asset graph** — large cases with many repeated events build it sooner
-- **The AI sees more of the proof** — a successful action, another cloud account or a flagged file the web server handed out no longer loses its place to a similar row, and shorter name lists leave room for more timeline rows
-- **Six cloud actions graded Medium instead of Low** — Azure storage SAS tokens, web app credentials and SQL firewall rules; AWS S3 public access block removed, role attached to a running server, and DynamoDB table export
-- **Calmer dashboard** — normal-case headings, fewer emoji, stripes and blue buttons, long explanations moved into "?" tooltips, panel titles that show only the name and "?" with filters and buttons on the line below, real plurals instead of "(s)", and long session and phase lists start with 10 rows
+- **The AI sees more of the proof** — a successful action, another cloud account or a file the web server handed out no longer loses its place to a similar row
+- **Six cloud actions graded Medium instead of Low** — Azure SAS tokens, web app credentials, SQL firewall rules; AWS S3 public access, server roles, DynamoDB exports
+- **Calmer dashboard** — fewer emoji, stripes and capital letters, explanations in "?" tooltips, real plurals, and long lists that start with 10 rows
 - **Faster synthesis on large cases** — the Companion no longer repeats the same work for equal rows before and after the AI answers
-- **Faster dashboard** — repeat visits reuse the browser's copy of every unchanged file, redrawing a large case takes less time, and opening a case redraws the page far less often and no longer asks for the case summary twice
+- **Faster dashboard** — repeat visits reuse unchanged files, and a large case opens and redraws with less work
 
 ### Fixed
 
-- **Long-unused account note counts correctly** — MFA registrations that were not checked count once for each account and day, and the row says "signed in again" only after an earlier sign-in (closes #4428)
+- **Long-unused account note counts correctly** — unchecked MFA registrations count once per account and day, and "signed in again" needs an earlier sign-in (closes #4428)
 - **Faster Microsoft 365 imports in a case with a long-unused account row** — the import reads the stored sign-ins once, not twice (closes #4427)
 - **Kubernetes audit imports use a little less memory** — same rows, no extra index of every record (closes #4426)
 - **Every Kubernetes account keeps its own line in the AI's input** — one user's secret listing no longer hides another's; import the audit log into a new case to get it (closes #4418)
-- **A prompt that the model refuses as too long** — synthesis cuts it and sends it again, a deep pass splits the batch, and the coverage line shows the real token count and the rows left out (closes #4417)
+- **A prompt that the model refuses as too long** — synthesis cuts it and sends it again, a deep pass splits the batch, and the coverage line shows what was left out (closes #4417)
 - **Watson answers after a "too long" refusal** — it cuts the timeline once and sends again, instead of an error on each question (closes #4421)
 - **Deep pass names all hosts of a grouped row** — and the commands that differ, as synthesis does (closes #4423)
 - **Deep pass token estimate** — measures the text that is sent, system prompt included (closes #4422)
@@ -70,11 +72,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Save hunt keeps your earlier hunts** — a new name now saves a new hunt instead of replacing the selected one, and replacing a saved query asks first
 - **Quoted Windows paths in hunts** — a hunt for "C:\temp\tool.exe" keeps its backslashes and finds the rows; before, it found nothing without a warning (closes #4396)
 - **Detection rules box collapses fully** — collapsed, it hides the rule versions and update buttons too
-- **Import from DFIR-IRIS** — events are graded like in every other import, with the text of the event body, and Info events move to the super-timeline instead of staying where the AI reads them (closes #4379)
+- **Import from DFIR-IRIS** — events are graded like in every other import, and Info events move to the super-timeline (closes #4379)
 - **IRIS v3** — push, import and the connection test work with DFIR-IRIS v3 as well as v2.4 (closes #4376)
 - **Pushing to IRIS again** — a second push updates the same IRIS case instead of making a new one, and import by name finds the case (part of #4376)
 - **Import line of a file with many hosts** — it says how many hosts the file holds instead of naming only the busiest one (closes #4374)
-- **Dropped files stay in the drop folder** — a subfolder replaced by a link is no longer read or moved, and a file no longer leaves through a link in `_processed/` or `_failed/`; a `_processed/` that is itself a link to another disk is refused (closes #4357)
+- **Dropped files stay in the drop folder** — a subfolder or `_processed/` that is a link can no longer make the Companion read or move files elsewhere (closes #4357)
 - **Unlocked collection that cannot be moved** — logged and shown as imported, with a warning not to unlock it again (closes #4365)
 - **Hunts that wait in the drop folder** — the drop log names the file that could not be moved to `_skipped/` and why (closes #4366)
 - **Large drop samples and links** — the review of a large drop no longer reads through a subfolder that was replaced by a link (closes #4348)
@@ -101,7 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **GKE add-on changes with host access** — the Info row names the workload and what gives the access, and two workloads are two rows (closes #4315)
 - **Kubernetes impersonated calls** — the row names the account and groups a call impersonated, and each account keeps its own row (closes #4320)
 - **Kubernetes debug containers with host access** — a `kubectl debug` container that can reach the host is High like the pod, and the row says why (closes #4311)
-- **Application changes in the unified audit log** — a change made by an application joins its Entra privilege path, so the path has the same grade from either Microsoft log, whatever the application is called (closes #4225, #4325)
+- **Application changes in the unified audit log** — a change made by an application joins its Entra privilege path, with the same grade from either Microsoft log (closes #4225, #4325)
 - **Kubernetes workloads with host access** — a DaemonSet, Deployment, Job or CronJob whose pods can reach the host is High like the pod, and the row says why (closes #4308)
 - **Google Cloud logs other than audit logs** — Cloud SQL, GKE, VM and request logs keep their message, host and own row, start at Info, and raise clear security lines (closes #4305)
 - **GKE calls in GCP audit logs** — graded by the same rules as a Kubernetes audit log, with the cluster, namespace, object and role in the row (closes #4304)
@@ -129,7 +131,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **One finding per attacker action** — auto-flagged rows of one action are one finding, one person's process starts and scripts are one finding, and two accounts stay two (closes #4169, #4212, #4234)
 - **False-positive marks** — a mark hides only the finding it was put on, not another account's or host's (closes #4170, #4192)
 - **Failed Azure call and usual addresses** — a failed call no longer makes its address usual for a later VM extension write (closes #4173)
-- **Linux audit rows kept apart** — a failed and a later successful run, different addresses, ports and accounts, and sign-ins from different addresses are separate rows (closes #4177, #4183, #4190, #4194)
+- **Linux audit rows kept apart** — failed and later successful runs, and different addresses, ports and accounts, are separate rows (closes #4177, #4183, #4190, #4194)
 - **Failed Google Takeout job and Okta results** — a failed job is stored as failed, and each Okta event keeps its result (closes #4178)
 - **Rejected script uploads** — a burst is Medium in a large streamed log too, a name sent with `::$DATA` is read as the server file, and indicators lead to their own rows (closes #4179, #4205)
 - **Shortened text and secrets** — a cut in an event, finding, task, paste or import no longer sends part of a password, key or encoded block to the AI (closes #4182, #4211, #4222)
@@ -138,7 +140,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CrowdStrike export record places** — third-party rows cite the record's place in the uploaded file (closes #4191)
 - **Program named with `.exe`** — log clearing, backup deletion, service stops, credential listing and Run keys grade the same however the program is written (closes #4193, #4203, #4213)
 - **Group Policy password file** — a read is reported whatever the computer is called (closes #4195)
-- **Rule names on joined rows** — a row joined from several tools names every Sigma, YARA, THOR, SO-CRATES and DetectRaptor rule that matched, and a Chainsaw title shows the whole rule name (closes #4196, #4249)
+- **Rule names on joined rows** — a joined row names every rule that matched, and a Chainsaw title shows the whole rule name (closes #4196, #4249)
 - **Password-spray record places** — a spray row of a streamed or collected sign-in log cites each record under its own import (closes #4199)
 - **Google Workspace exports** — activities saved one per line, in a CrowdStrike export, or as API pages one after another are all read (closes #4200, #4206)
 - **Names that are not evidence** — a computer, transcript or scan template name no longer counts as collected evidence (closes #4202)
@@ -146,7 +148,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Source file hash on more imports** — Defender, Okta, Graph, web, gateway, storage, firewall and flow log rows name their source file by its SHA-256 (closes #4214, #4228)
 - **Refused Linux sign-ins and connections** — a refused sign-in for an unknown account is Medium, and audit rows show the remote address, the right direction and readable names (closes #4215, #4231)
 - **Long commands that differ near the end** — two long osquery commands are two rows (closes #4216)
-- **Different web commands on one page** — requests that run different commands or SQL statements are separate rows, a folder change joined to a command with one `&` is Medium, and adding a Windows account through a command parameter is labelled (closes #4217, #4232, #4247, #4257)
+- **Different web commands on one page** — different commands or SQL statements are separate rows, and adding a Windows account this way is labelled (closes #4217, #4232, #4247, #4257)
 - **Notes kept through a Sigma re-grade** — Azure result, look-alike and named-location notes stay, and a lowered grade is recorded in the change history (closes #4218, #4233)
 - **PowerShell console history** — typed attack commands are graded like in a transcript (closes #4220)
 - **osquery command rows** — shell history, crontab and container rows show and grade their command, and history rows stand at the time the command was typed (closes #4221, #4242)
@@ -155,10 +157,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Very long command lines** — no longer hold up an import (closes #4227)
 - **Velociraptor shell history** — collected Linux and macOS shell history gets the grade of the imported history file (closes #4229)
 - **Key Vault reads per identity** — a large cloud import counts secret reads for each identity, and a counted GuardDuty row says when its addresses differ (closes #4235)
-- **Secrets in logs** — a database address with a password and no user name, and a secret in a journal export or Linux audit command, are Medium; a PuTTY key is hidden from the AI (closes #4236, #4254)
+- **Secrets in logs** — a database address with a password, and secrets in journal or audit logs, are Medium; a PuTTY key is hidden from the AI (closes #4236, #4254)
 - **Readable Linux audit export** — `ausearch -i` output is imported with whole commands and times marked as local (closes #4237)
-- **Google Cloud callers behind one service account** — each federated identity, person or pipeline has its own row that names it, and the virtual machine summary names each identity behind the account (closes #4241, #4258, #4266)
-- **Passwords in commands** — the password in account, database, SSH, curl and PowerShell commands, and directly after a database client's short option, is hidden from the AI, as are passwords for share mapping, remote execution, scheduled tasks and archives (closes #4243, #4256, #4265)
+- **Google Cloud callers behind one service account** — each federated identity, person or pipeline has its own row, and the virtual machine summary names each one (closes #4241, #4258, #4266)
+- **Passwords in commands** — hidden from the AI in account, database, SSH, curl, PowerShell, share, remote, scheduled-task and archive commands (closes #4243, #4256, #4265)
 - **Falcon process rows** — a CrowdStrike Falcon process record joins the same process from Sysmon, Security 4688 or Chainsaw, and starts from two disk volumes stay two rows (closes #4248)
 - **Collector's own activity** — text inside a PowerShell command or a process command line can no longer mark the row as the collector's own (part of #4260)
 - **Older PowerShell log** — command records show their command, are separate rows and are graded like script blocks (closes #4252)
@@ -2657,7 +2659,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Localhost companion server; evidence-first ingest; two-phase AI analysis; provider abstraction; investigation scope; CSV (Velociraptor/EDR) import.
 
-[Unreleased]: https://github.com/hasamba/DFIR-Companion/compare/v0.51.0...HEAD
+[Unreleased]: https://github.com/hasamba/DFIR-Companion/compare/v0.52.0...HEAD
+[0.52.0]: https://github.com/hasamba/DFIR-Companion/compare/v0.51.0...v0.52.0
 [0.51.0]: https://github.com/hasamba/DFIR-Companion/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/hasamba/DFIR-Companion/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/hasamba/DFIR-Companion/compare/v0.48.0...v0.49.0
