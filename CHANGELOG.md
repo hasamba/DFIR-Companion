@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Checks built from the bug history** — CI now tests general rules for the routes, 30 import formats, the exports and the stores, and lints the dashboard and extension code; see `CONTRIBUTING.md`
+
+### Fixed
+
+- **Two machines never share a grouped row** — a Falco alert seen on two machines at once, or one flow denied by two Cisco ASA firewalls, showed only the first; the grouping step now keeps machines apart for every importer that uses it
+- **First nfdump record lost** — an nfdump JSON file that starts with a byte-order mark no longer loses its first flow
+- **Report template id that broke reports** — an id that cannot be stored is refused, instead of being saved and failing every later report of the case
+- **Exposure targets and false positives take text only** — a wrong-typed value is refused, instead of being saved as `[object Object]`
+- **Failures that skipped their own handling** — an error while promoting served-file downloads or checking Google Data Access logs is now reported as that step's failure
+
 ## [0.52.0] - 2027-01-01
 
 ### Added

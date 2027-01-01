@@ -27,6 +27,7 @@ describe("PUT /cases/:id/customer-exposure/targets body shape (#3841)", () => {
     ["an array body", [1]],
     ["a numeric list field", { domains: "example.org", emails: 5 }],
     ["an object list field", { providers: { a: 1 } }],
+    ["a list holding something that is not text", { providers: [{ a: 1 }, null, 7] }],
   ])("refuses %s with 400 and keeps the saved targets", async (_label, body) => {
     const app = await makeApp();
     expect((await request(app).put("/cases/c1/customer-exposure/targets").send(SAVED)).status).toBe(200);

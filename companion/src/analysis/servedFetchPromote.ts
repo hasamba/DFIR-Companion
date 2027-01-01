@@ -156,11 +156,11 @@ export async function promoteServedFetchesAfterImport(
     const declared = deps.servedLocationStore ? await deps.servedLocationStore.load(caseId) : [];
     if (!declared.length) return null;
     if (imported.kind && SERVED_FETCH_IMPORT_KINDS.has(imported.kind))
-      return promoteServedFetches(deps, caseId, { trigger: "import", locations: declared });
+      return await promoteServedFetches(deps, caseId, { trigger: "import", locations: declared });
     const added = imported.added ? await imported.added() : [];
     const locations = declared.filter((l) => added.some((e) => fileEvidenceUnder(l, e) !== null));
     if (!locations.length) return null;
-    return promoteServedFetches(deps, caseId, { trigger: "import", locations });
+    return await promoteServedFetches(deps, caseId, { trigger: "import", locations });
   } catch (err) {
     warnLine(`[served-fetch] ${caseId}: import trigger failed: ${(err as Error).message}`);
     return null;

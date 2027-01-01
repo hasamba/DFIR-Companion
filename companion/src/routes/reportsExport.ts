@@ -17,6 +17,7 @@ import { buildCustodyManifest, CUSTODY_MANIFEST_FILENAME } from "../analysis/cus
 import { attachmentContentDisposition } from "../analysis/caseExportArchive.js";
 import type { RouteContext } from "./context.js";
 import { isPlainObject } from "./bodyShape.js";
+import { assertSafeStoreId, UnsafeStoreIdError } from "../storage/safeStoreId.js";
 import { withNonce } from "../http/securityHeaders.js";
 
 /**
@@ -227,10 +228,14 @@ export function registerReportsExportRoutes(app: Express, ctx: RouteContext): vo
       return res.status(501).json({ error: "report templates not configured" });
     const templateId = typeof req.body?.templateId === "string" ? req.body.templateId : undefined;
     try {
+      // A saved id the template store refuses would fail every later report of the case.
+      if (templateId?.trim()) assertSafeStoreId(templateId);
       const saved = await options.reportTemplateControlStore.set(req.params.id, { templateId });
       options.onReportTemplate?.(req.params.id);
       return res.status(200).json(saved);
     } catch (err) {
+      if (err instanceof UnsafeStoreIdError)
+        return res.status(400).json({ error: "templateId is not a valid template id" });
       return res.status(500).json({ error: (err as Error).message });
     }
   });

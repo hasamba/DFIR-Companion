@@ -44,3 +44,7 @@ scripts/boundary-violations.json
 # those bytes — so a formatting pass would report a prompt change that did not happen, and cost a
 # full evaluation run to clear. Same reasoning as examples/ above: the byte layout is load-bearing.
 src/analysis/ai/prompts/
+
+# Written by `eslint --suppress-all` / `--prune-suppressions` in its own layout.
+eslint-suppressions.json
+eslint-suppressions.browser.json

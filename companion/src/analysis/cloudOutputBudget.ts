@@ -187,6 +187,7 @@ export function createOutputBudget(opts: {
   // In-budget Medium rows merge by the importer's aggKey (#2502); Critical/High above stay one each.
   const mediumAgg = createEventAggregator({
     aggregate: true,
+    finalKeys: true,
     maxEvents: Infinity,
     provenance: opts.provenance,
   });
@@ -194,12 +195,14 @@ export function createOutputBudget(opts: {
   const callRows: MappedEvent[] = [];
   const callAgg = createEventAggregator({
     aggregate: true,
+    finalKeys: true,
     maxEvents: Infinity,
     provenance: opts.provenance,
   });
   // Critical/High alert records merge by alert id, as a whole-file import merges them (#4154).
   const alertAgg = createEventAggregator({
     aggregate: true,
+    finalKeys: true,
     maxEvents: Infinity,
     provenance: opts.provenance,
   });
@@ -207,6 +210,7 @@ export function createOutputBudget(opts: {
   const mediumKeys = new Set<string>();
   const aggregateAgg: EventAggregator = createEventAggregator({
     aggregate: true,
+    finalKeys: true,
     maxEvents: Infinity,
     provenance: opts.provenance,
   });

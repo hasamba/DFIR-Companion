@@ -64,6 +64,12 @@ jobs:
         working-directory: companion
         run: npm run lint
 
+      # The dashboard's scripts and the extension. `no-undef` over the scripts' shared global scope,
+      # and the project rules in companion/eslint-rules/. See companion/eslint.browser.config.mjs.
+      - name: Lint (browser code)
+        working-directory: companion
+        run: npm run lint:browser
+
       # Only files this branch changed, so adopting Prettier did not require reformatting 877 files.
       # See the header of companion/scripts/format-changed.mjs.
       - name: Format check (prettier, changed files)

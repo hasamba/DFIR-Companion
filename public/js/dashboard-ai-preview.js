@@ -73,8 +73,7 @@
   };
 
   const $ = (id) => document.getElementById(id);
-  const caseNow = () =>
-    typeof currentCase === "function" ? currentCase() : ($("caseId") || { value: "" }).value.trim();
+  const caseNow = () => ($("caseId") || { value: "" }).value.trim();
 
   function paramInput(name) {
     const id = `aiPreviewParam-${name}`;

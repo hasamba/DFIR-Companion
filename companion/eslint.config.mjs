@@ -1,13 +1,12 @@
 // ESLint gate for the companion (issue #385). Before this, the repo had no lint config at all —
 // only stray `// eslint-disable-next-line` comments that nothing was reading.
 //
-// DESIGN: a SMALL, FULLY-ENFORCED rule set. Every rule here is at "error" and the tree is clean, so
-// there is no baseline file and no suppression list to rot. That is a deliberate trade against the
-// bigger option: `no-base-to-string` (119 hits) and `unbound-method` (45) both find real fragility
-// and both are worth doing, but adopting them here would have meant shipping a legacy-baseline
-// file, which is exactly the mechanism that let ~250 test type errors accumulate unnoticed. They
-// are a tracked follow-up instead. Adding a rule to this file means fixing its violations in the
-// same PR.
+// DESIGN: a SMALL, FULLY-ENFORCED rule set. Every rule here is at "error". A new rule's violations
+// are fixed in the same PR, unless fixing them would change behaviour all over the product. Only the
+// `dfir/*` rules (eslint-rules/) are in that position: each comes from bugs that shipped, and its old
+// sites are counted per file in eslint-suppressions.json. That file can only shrink. ESLint fails on a
+// new violation, and also on a count that is higher than the file now needs, so a fix must lower it:
+// `npm run lint:prune`. Never add to it by hand.
 //
 // Type-aware rules run against tsconfig.test.json, not tsconfig.json, because that is the project
 // that contains the tests — linting src/ under the build config would leave the whole suite
@@ -18,6 +17,7 @@
 import js from "@eslint/js";
 import globals from "globals";
 import tseslint from "typescript-eslint";
+import { serverRules } from "./eslint-rules/server.mjs";
 
 // The `no-restricted-syntax` selectors that apply to every linted tree (src, scripts, tests).
 //
@@ -295,6 +295,25 @@ export default tseslint.config(
     files: ["tests/**/*.ts"],
     rules: {
       "no-restricted-syntax": ["error", ...SHARED_RESTRICTED_SYNTAX, NO_HAND_ROLLED_POLL_LOOP],
+    },
+  },
+
+  {
+    files: ["src/**/*.ts"],
+    plugins: { dfir: { rules: serverRules } },
+    rules: {
+      ...Object.fromEntries(Object.keys(serverRules).map((name) => [`dfir/${name}`, "error"])),
+      // a3ad4c133: `return promise` inside try leaves before the promise fails, so the catch never runs.
+      "@typescript-eslint/return-await": ["error", "error-handling-correctness-only"],
+      // A new member of a union must be handled wherever the union is switched on.
+      "@typescript-eslint/switch-exhaustiveness-check": [
+        "error",
+        { considerDefaultExhaustiveForUnions: true },
+      ],
+      "@typescript-eslint/require-array-sort-compare": ["error", { ignoreStringArrays: true }],
+      "array-callback-return": "error",
+      "no-constant-binary-expression": "error",
+      "no-self-compare": "error",
     },
   },
 );

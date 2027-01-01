@@ -1,0 +1,546 @@
+{
+  "public/js/dashboard-adversary-hints.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-ai-agent.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-ai-preview.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-ai-toggle.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-analysis-runs.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 3
+    }
+  },
+  "public/js/dashboard-asset-graph.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-asset-overrides.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-backup.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-bulk-findings.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-bulk-ioc.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-bulk-select.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-case-connect.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-case-lifecycle.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-case-password.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 2
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-case-template-picker.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-case-templates.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-case-unlock.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-cockpit.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-collection-plan.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-comments.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-compliance.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-correlation-profile.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-custody.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-d3fend.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-deep-pass.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-delete-case.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-derived-panels.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-diagnostics.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 4
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-disk-warning.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-drop-held.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-encrypted-export.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-enrichment.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-env-settings.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-evidence-graph.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-evidence-trail.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-exec-summary.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-explain-event.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-exposure-fp.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 3
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-false-positive.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-finding-outcome.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-finding-workflow.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-gap-hypotheses.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-hunt-profile.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-hunts-jumps.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-hypotheses.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-import-changes.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 3
+    }
+  },
+  "public/js/dashboard-import-undo.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-ioc-attribution.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-ioc-quick-actions.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-ioc-whitelist.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-kev-entry-points.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-main-source.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-mcp.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 5
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 6
+    }
+  },
+  "public/js/dashboard-memory-next-steps.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-mitre-matrix.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-narrative.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-new-case.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-notebook.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-nsrl.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-ocr-search.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-offline-collection.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-oos-filter.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-playbook.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 3
+    }
+  },
+  "public/js/dashboard-preflight-banner.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-presidio.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 5
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-push-token.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 2
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-query-translator.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-redacted-export.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-report-meta.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-report-templates.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-report-versions.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 4
+    }
+  },
+  "public/js/dashboard-save-template.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-scope-apply.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-search-scope.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-second-opinion.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-sessions.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-settings-tools.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 4
+    }
+  },
+  "public/js/dashboard-siem-search.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-sigma-dryrun.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-sigma-hunt.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-super-timeline.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-swimlane.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-tagger.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-tags.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-tickets.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 3
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-timeline-controls.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-timeline-gaps.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-unified-export.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 2
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-unified-import.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-velo-collect.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-velo-collector.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-velo-monitors.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 4
+    }
+  },
+  "public/js/dashboard-velo-triage.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 3
+    },
+    "dfir/no-failure-as-empty": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-views-editor.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-watson-mirror.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-watson-velo.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-watson.js": {
+    "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-zip-archive.js": {
+    "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  }
+}

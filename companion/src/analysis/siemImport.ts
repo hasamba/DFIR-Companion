@@ -531,6 +531,7 @@ export interface MappedEvent
   labelAddresses?: LabelAddress[]; // #4029: read, but not stated as the network peer (labelAddressStamp.ts)
   mitre: string[];
   aggKey: string;
+  keyedWithoutAsset?: boolean; // the asset is a label, not what tells rows apart: the sensor or VM name on a flow
   canonical?: CanonicalEventEnvelope;
   sha256?: string;
   md5?: string;

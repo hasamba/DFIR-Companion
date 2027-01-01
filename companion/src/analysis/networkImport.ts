@@ -382,7 +382,7 @@ function mapSuricataAlert(row: Row, host: string, sink: Map<string, SiemIoc>, re
     canonical,
     aggKey: `suricata|${sigId || sig.toLowerCase()}|${src}|${dst}|${dp}`.slice(0, 400),
     sources: ["Suricata"],
-    ...(host ? { asset: host } : {}),
+    ...(host ? { asset: host, keyedWithoutAsset: true } : {}),
     ...(src ? { srcIp: src } : {}),
     ...(dst ? { dstIp: dst } : {}),
     ...(dp && Number.isFinite(Number(dp)) ? { port: Number(dp) } : {}),
@@ -471,7 +471,7 @@ function mapZeekNotice(row: Row, host: string, sink: Map<string, SiemIoc>, recor
     canonical,
     aggKey: `zeek|${note.toLowerCase()}|${src}|${dst}`.slice(0, 400),
     sources: ["Zeek"],
-    ...(host ? { asset: host } : {}),
+    ...(host ? { asset: host, keyedWithoutAsset: true } : {}),
     ...(src ? { srcIp: src } : {}),
     ...(dst ? { dstIp: dst } : {}),
   };

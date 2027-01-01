@@ -183,7 +183,7 @@ function pairRow(item: PairItem, aggKey: string, first: boolean): MappedEvent {
     srcIp: pair.src,
     dstIp: pair.dst,
     ...(f.port ? { port: f.port } : {}),
-    ...(vm ? { asset: vm } : {}),
+    ...(vm ? { asset: vm, keyedWithoutAsset: true } : {}),
     ...flowTransfer(pair.bytesSrcToDest, pair.bytesDestToSrc),
     ...(first ? { canonical: flowEnvelope(item, subscription) } : {}),
   };

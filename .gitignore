@@ -42,6 +42,8 @@ companion/updates/
 # Node
 node_modules
 dist/
+# Throwaway bundles of the guardrail tests (companion/tests/guardrails/bundle.ts)
+.guard/
 *.timestamp-*.mjs
 .gstack/
 

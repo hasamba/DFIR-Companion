@@ -28,6 +28,9 @@ function ruleFindingId(kind: FalsePositiveMarker["kind"], raw: unknown): string 
 // Build a marker from one request item (kind/ref/reason/note/label/markedBy/findingId). Returns null when ref is
 // empty, or when reason is "other" with no note, so the caller can reject (single) or skip (batch).
 export function buildFalsePositiveMarker(item: FalsePositiveItemInput): FalsePositiveMarker | null {
+  // A nested value would be saved as the text "[object Object]" and hide nothing the analyst named.
+  if ([item?.ref, item?.note, item?.label, item?.markedBy].some((v) => typeof v === "object" && v !== null))
+    return null;
   const rawKind = item?.kind;
   const kind: FalsePositiveMarker["kind"] =
     rawKind === "ioc" ? "ioc" : rawKind === "event" ? "event" : "finding";
