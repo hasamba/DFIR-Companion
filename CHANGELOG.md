@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **International phone numbers masked** — a `+` number written with spaces, dashes or dots went to the AI in clear when phone masking was on (closes #4435)
 - **Two machines never share a grouped row** — a Falco alert seen on two machines at once, or one flow denied by two Cisco ASA firewalls, showed only the first; the grouping step now keeps machines apart for every importer that uses it
 - **First nfdump record lost** — an nfdump JSON file that starts with a byte-order mark no longer loses its first flow
 - **Report template id that broke reports** — an id that cannot be stored is refused, instead of being saved and failing every later report of the case
