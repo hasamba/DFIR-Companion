@@ -260,7 +260,7 @@ export async function importFromHandle(
         // from the POST-demote state. No snapshot / a failed settle → WARN + recovery (#2890).
         const settleTarget = { caseId, storedNames: [storedName], tag: "import" };
         const settled = await settleImportOrRecover(settleDeps, settleTarget, baseline, storedName);
-        outcome.settled(settled);
+        outcome.settled(settled, cutAtLimitFromDebug(debug));
         if (baseline && settled) {
           try {
             const { superTimelineAddedCount, superTimelineEvicted } = settled;

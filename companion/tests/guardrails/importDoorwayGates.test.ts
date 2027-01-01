@@ -115,7 +115,7 @@ describe("every doorway refuses the same things", () => {
     try {
       const said = await Promise.all(
         DOORWAYS.map(async (doorway) => {
-          const caseId = await low.open(`cut-${doorway}`, FIXTURES[0]);
+          const caseId = await low.open(doorway, FIXTURES[0]);
           const seen = await low.see(caseId, await low.send(doorway, caseId, FIXTURES[0]));
           const record = (seen.notices as unknown[])[0] !== null;
           const activity = seen.activity.some((line) => /cut by the row limit/.test(line));
@@ -123,22 +123,20 @@ describe("every doorway refuses the same things", () => {
           return [doorway, { record, activity, message }] as const;
         }),
       );
-      // `upload` is the reference. DEFECT, open: the rows are gone and wherever this says `false`
-      // nothing says so there. The finished message names no cut on any doorway.
-      const full = { record: true, activity: true, message: false };
-      const recordOnly = { record: true, activity: false, message: false };
-      const silent = { record: false, activity: false, message: false };
+      // `upload` is the reference. A paste is answered in the chat: it has no finished message, and it
+      // writes no import card.
+      const full = { record: true, activity: true, message: true };
       expect(Object.fromEntries(said)).toEqual({
         upload: full,
         text: full,
         path: full,
         dedicated: full,
         drop: full,
-        push: recordOnly,
-        toolRun: recordOnly,
-        toolUpload: recordOnly,
-        paste: silent,
-        replay: silent,
+        push: full,
+        toolRun: full,
+        toolUpload: full,
+        paste: { record: false, activity: true, message: false },
+        replay: full,
       });
     } finally {
       await low.stop();

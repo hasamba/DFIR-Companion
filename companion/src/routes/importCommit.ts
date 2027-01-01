@@ -236,7 +236,7 @@ export function commitDedicatedImport(
         const settled = await settleImportOrRecoverThenThrow(settleDeps, target, baseline, storedName);
         added = settled.addedEvents;
         const { timelineDiff: tDiff, iocsDiff: iDiff } = settled;
-        outcome.settled(settled);
+        outcome.settled(settled, cutAtLimitFromDebug(debug));
         ctx.serverLogger.debug(
           `[import-debug] ${caseId}: commit kind=${safeKind(kind)} settled forensicNow=${settled.forensicCount} ` +
             `superRetained=${settled.superTimelineAddedCount} superEvicted=${settled.superTimelineEvicted?.count ?? 0}`,
