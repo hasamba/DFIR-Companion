@@ -150,7 +150,7 @@ are hand-laid-out prose with alignment Prettier would destroy.
 ### The `dfir/*` rules and their ledgers
 
 `eslint-rules/` holds the project's own rules. Each one is a defect that shipped more than once, and its
-comment names the fixes. Sites that existed when a rule arrived are counted per file in
+comment names the fixes. Sites that existed when a rule arrived or was widened are counted per file in
 `eslint-suppressions.json` (server) and `eslint-suppressions.browser.json` (dashboard and extension).
 
 - New code may not add a violation: lint fails when a file goes over its count.

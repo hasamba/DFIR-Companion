@@ -15,6 +15,9 @@ const ban = (selectors, message, { allow = [] } = {}) => ({
   },
 });
 
+// A string flag that creates, truncates or appends: "w", "wx", "a+", "xw", "as". "r" and "r+" do not.
+const WRITE_FLAG = "/^[xs]*[wa][x+s]*$/";
+
 const TIME_FIELD =
   "/^(timestamp|createdAt|updatedAt|markedAt|importedAt|startedAt|finishedAt|firstSeen|lastSeen)$/";
 
@@ -40,13 +43,24 @@ export const serverRules = {
 
   // #251 #2152 #2764 #3181 #3191 3d67fd9e4 9f1c3b643: a crash mid-write leaves half a file, a bare rename
   // fails while a Windows sync client holds the target, and neither asks whether the case still exists.
+  // #4436: open(path, "wx") then write shows every reader an empty file under its final name.
   "no-raw-state-write": ban(
     [
       "CallExpression[callee.name=/^(writeFile|appendFile|rename|writeFileSync|appendFileSync|renameSync)$/]",
       "CallExpression[callee.object.name=/^(fs|fsp|promises|fsPromises)$/][callee.property.name=/^(writeFile|appendFile|rename|writeFileSync|appendFileSync|renameSync)$/]",
+      `CallExpression[callee.name=/^open(Sync)?$/][arguments.1.value=${WRITE_FLAG}]`,
+      `CallExpression[callee.object.name=/^(fs|fsp|promises|fsPromises)$/][callee.property.name='open'][arguments.1.value=${WRITE_FLAG}]`,
+      // Any object: an injected fs (`this.fs.openSync`) writes the same file.
+      `CallExpression[callee.property.name='openSync'][arguments.1.value=${WRITE_FLAG}]`,
     ],
-    "Raw file write: use atomicWrite (storage/atomicWrite.ts). It writes beside the target, syncs, renames with a retry, and refuses a deleted case.",
-    { allow: ["src/storage/atomicWrite.ts", "src/storage/atomicWriteSync.ts"] },
+    "Raw file write: use atomicWrite (storage/atomicWrite.ts). It writes beside the target, renames with a retry, and refuses a deleted case. For a file that must not replace another, use publishNewFile (storage/publishNewFile.ts).",
+    {
+      allow: [
+        "src/storage/atomicWrite.ts",
+        "src/storage/atomicWriteSync.ts",
+        "src/storage/publishNewFile.ts",
+      ],
+    },
   ),
 
   // #862 #863: scryptSync on a request path stops every other request while it runs.
