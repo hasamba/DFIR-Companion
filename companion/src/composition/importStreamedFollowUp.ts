@@ -1,6 +1,6 @@
 import { getServerLogger } from "../logging/serverLogger.js";
 import { recordImportRun, type ImportRunContext, type ImportRunRecord } from "../routes/importRunRecorder.js";
-import type { AppOptions } from "../routes/appOptions.js";
+import type { AppOptions } from "./appOptions.js";
 import type { StreamedDoorway } from "../routes/context.js";
 import { logImportCounts } from "../routes/importActivity.js";
 import type { StreamedSettled } from "./importIngestSettle.js";

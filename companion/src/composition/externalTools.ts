@@ -20,6 +20,7 @@
  * server-side from the filename (an analyst-supplied password cannot reach it), and it extracts
  * through Python's zipfile, which cannot open AES archives at all.
  */
+import type { StreamedDoorway } from "../routes/context.js";
 import { siemFallbackWarning } from "../routes/importNotes.js";
 import { logSiemFallback } from "../routes/importDebugEmit.js";
 import { basename, join, resolve } from "node:path";
@@ -84,6 +85,7 @@ export interface ExternalToolsDeps {
     undoLabel?: string, // set → the ingest pushes the undo checkpoint inside its own section (#3340)
     onEvidenceStored?: OnEvidenceStored, // #3901: a drop auto-run records the output's stored copy
     reuse?: ReusedEvidence, // #3901: a drop retry re-imports that copy instead of storing a new one
+    doorway?: StreamedDoorway,
   ) => Promise<StreamedIngestResult>;
   /** Persist a binary original verbatim as evidence (see ImportIngest.persistRawEvidence). */
   persistRawEvidence: (

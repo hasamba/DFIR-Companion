@@ -1,4 +1,5 @@
 import { hashFile } from "../analysis/custody.js";
+import { readFileNoFollow } from "../storage/noFollowRead.js";
 import { liftRaises, relayRaises } from "../analysis/attackerAddressRaise.js";
 import { resyncAttackerRows } from "./attackerRows.js";
 import type { Express, Request, Response } from "express";
@@ -146,7 +147,7 @@ async function replayImport(
   ctx: RouteContext,
   run: AnalysisRunManifest,
   debug?: ImportDebugRecorder,
-): Promise<void> {
+): Promise<{ warning?: string }> {
   const { options, store } = ctx;
   if (!options.stateStore || !options.analysisRunStore) throw new Error("analysis runs not configured");
   const artifact = run.input.artifacts[0];
@@ -188,7 +189,8 @@ async function replayImport(
 async function replayWarning(ctx: RouteContext, kind: string, path: string): Promise<{ warning?: string }> {
   if (kind !== "siem") return {};
   const detection = createImportDebugRecorder();
-  ctx.resolveImportKind()(basename(path), await readFile(path, "utf8"), detection);
+  const text = (await readFileNoFollow(path)).toString("utf8");
+  ctx.resolveImportKind()(basename(path), text, detection);
   return siemFallbackWarning(kind, detection);
 }
 
