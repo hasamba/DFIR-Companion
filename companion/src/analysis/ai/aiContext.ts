@@ -281,8 +281,17 @@ export async function loadScopedEvents(
   const scope = ctx.opts.scopeStore ? await ctx.opts.scopeStore.load(caseId) : NO_SCOPE;
   const inWindow = filterEventsByScope(state.forensicTimeline, scope);
   const scoped = filterFalsePositiveEvents(inWindow, markers);
-  const projected = { ...projectScope(state, scope), forensicTimeline: scoped };
-  return { markers, scope, inWindow, scoped, reported: applyFalsePositive(projected, markers) };
+  return {
+    markers,
+    scope,
+    inWindow,
+    scoped,
+    // Built only when read: most callers want the events, and some hold only those.
+    get reported() {
+      const projected = { ...projectScope(state, scope), forensicTimeline: scoped };
+      return applyFalsePositive(projected, markers);
+    },
+  };
 }
 
 /**
