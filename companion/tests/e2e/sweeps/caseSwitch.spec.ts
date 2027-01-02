@@ -319,3 +319,45 @@ for (const [name, scenario] of Object.entries(SCENARIOS)) {
     expectLedger("case-switch", found, (k) => k.startsWith(`${name} `));
   });
 }
+
+// An answer to something the analyst pressed, not a read the switch itself starts: the marked reads
+// above never hold it. The panel stays when the case changes, so only the page's own check of the
+// case keeps the old answer out of it.
+const LATE = "zzlate answer for the case left behind";
+
+for (const [name, leaves] of [
+  ["stays", false],
+  ["leaves", true],
+] as const) {
+  test(`case switch: a late answer to a button press (analyst ${name})`, async ({ page, context }, info) => {
+    test.setTimeout(240_000);
+    await guardEgress(context);
+    const cases = await seedPair(info);
+    let release: () => Promise<void> = async () => {};
+    const asked = new Promise<void>((heard) => {
+      void context.route(
+        (url) => url.pathname === `/cases/${cases.a}/memory/next-steps`,
+        (route) => {
+          release = () => route.fulfill({ status: 500, json: { error: LATE } });
+          heard();
+        },
+      );
+    });
+    await openCase(page, cases.a);
+    expect(await page.evaluate(() => typeof (globalThis as { DfirCaseGone?: unknown }).DfirCaseGone)).toBe(
+      "function",
+    );
+    await page.evaluate(() => (globalThis as unknown as { doMemNextSteps(): void }).doMemNextSteps());
+    await asked;
+    if (leaves) {
+      await connect(page, cases.b);
+      await expect(page.locator("#sec-timeline .ev-row").first()).toBeAttached({ timeout: 30_000 });
+      await settle(page);
+    }
+    await release();
+    await settle(page);
+    const panel = page.locator("#memNextSteps");
+    if (leaves) await expect(panel).not.toContainText(LATE);
+    else await expect(panel).toContainText(LATE);
+  });
+}
