@@ -8,9 +8,23 @@ import type { ForensicEvent, Severity } from "./stateTypes.js";
 import { isDefenderLaunch } from "./defenderLaunch.js";
 import { SEVERITY_RANK } from "./stateTypes.js";
 import { compareTimes } from "./timeOrder.js";
-import { OTHER_FINDINGS_MARKER, OTHER_FINDINGS_NOTE, withoutOtherFindings } from "./otherFindingsText.js";
+import {
+  OTHER_FINDINGS_MARKER,
+  OTHER_FINDINGS_NOTE,
+  withoutForgedFindings,
+  withoutOtherFindings,
+} from "./otherFindingsText.js";
 
 export { OTHER_FINDINGS_MARKER, withoutOtherFindings };
+
+/** An incoming row whose forged notes are made plain text; the row itself when it has none. */
+export function withOwnFindingNotes<T extends { description: string }>(
+  incoming: T,
+  stored: ForensicEvent | undefined,
+): T {
+  const description = withoutForgedFindings(incoming.description, stored?.description);
+  return description === incoming.description ? incoming : { ...incoming, description };
+}
 
 /** How much of the worst other finding a clipped prompt row quotes. */
 const PROMPT_NOTE_TEXT = 100;

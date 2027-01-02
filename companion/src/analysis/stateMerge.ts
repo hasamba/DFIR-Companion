@@ -7,7 +7,7 @@ import {
 } from "./responseSchema.js";
 import { combineMarkings } from "./tlp.js";
 import { carryLaterEvidenceNote, withoutLaterEvidenceNote } from "./derivedNote.js";
-import { keptOnRestate } from "./otherFindingsNote.js";
+import { keptOnRestate, withOwnFindingNotes } from "./otherFindingsNote.js";
 import { cleanDescription } from "./correlate.js";
 import { vendorNote } from "./ipHygiene.js";
 import type {
@@ -253,7 +253,8 @@ export function upsertForensicEvents(
   // raised to hundreds of thousands → ~10¹¹ comparisons, minutes-to-hours of blocked CPU). The map is
   // kept in sync on every push so newly-added events dedup against each other too.
   const byId = new Map<string, ForensicEvent>(forensicTimeline.map((e) => [e.id, e]));
-  for (const incoming of delta.forensicEvents ?? []) {
+  for (const given of delta.forensicEvents ?? []) {
+    const incoming = withOwnFindingNotes(given, byId.get(given.id));
     // Hard guard: a weak model may narrate the analyst operating the tool
     // ("Velociraptor Response and Monitoring session continued") as an event.
     // Never let tool-usage narration into the forensic timeline. Pass the whole event so
