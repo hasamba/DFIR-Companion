@@ -1,4 +1,4 @@
 // GUARDRAIL: one field of an unexpected kind does not cost the record. See importShapes.ts.
 import { importShapes } from "./importShapes.js";
 
-importShapes(2, 4);
+importShapes(2, 5);

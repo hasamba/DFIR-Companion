@@ -104,3 +104,12 @@ describe("a row with one damaged field", () => {
     expect(read({ id: "a", note: 42, url: 7 })).toEqual([]);
   });
 });
+
+describe("the file of a row that lost a field", () => {
+  it("is copied aside before a write", async () => {
+    const path = join(dir, "rows.json");
+    await writeFile(path, JSON.stringify([{ id: "a", note: 42 }]));
+    await preserveIfDamaged(path, z.object({ id: z.string(), note: z.string().optional() }));
+    expect((await readdir(dir)).filter((f) => f.includes(".corrupt-"))).toHaveLength(1);
+  });
+});

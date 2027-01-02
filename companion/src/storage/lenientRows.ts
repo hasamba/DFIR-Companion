@@ -31,7 +31,7 @@ import { StateFileCorruptError } from "./stateFileCorrupt.js";
  * unlocked or run that the saved value said otherwise about.
  */
 const DECIDES =
-  /status|state|lock|closed|mask|exclu|false|verdict|outcome|decision|enabled|disabled|dismiss|approv|suppress|autorun|hidden|archived|pinned|resolved|done|reviewed|remov|label|reason|match|severity|confidence|kind|type/i;
+  /status|state|lock|closed|mask|exclu|false|verdict|outcome|decision|enabled|disabled|dismiss|approv|suppress|autorun|hidden|archived|pinned|resolved|done|reviewed|remov|label|reason|match|severity|confidence|kind|type|touched|review|defer|exhaust|restor|contain|execut/i;
 
 /**
  * `value` read through `row`. When exactly one field is damaged, that field decides nothing and the

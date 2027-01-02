@@ -93,7 +93,7 @@
     "sysdig priority": "counted as dropped; not triaged",
     "sysdig rule": "counted as dropped; not triaged",
     "thehive _type": "counted as dropped; not triaged",
-    "thor ip": "not lost by the parser: its row is there, and the timeline then folds rows of one file on one host into one event (same hash correlation); the damaged address was the only thing that found this row",
+    "thor ip": "UNVERIFIED: the parser keeps this row (5 events, one counted 8) but the case ends with one event and no count; presumably the timeline's correlation of one file on one host, not confirmed",
     "wazuh data": "counted as dropped; not triaged",
     "wazuh data.srcip": "counted as dropped; not triaged",
     "wazuh rule": "counted as dropped; not triaged",
