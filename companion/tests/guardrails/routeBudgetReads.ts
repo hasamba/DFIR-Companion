@@ -42,7 +42,7 @@ export function budgetReads(index: number, of: number): void {
     let judged: Judged;
 
     beforeAll(async () => {
-      sides = await startSides();
+      sides = await startSides(true);
       judged = await walk(sides, routes);
     }, timeBudget(300_000));
     afterAll(async () => {

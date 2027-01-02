@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AI_EXTRACTIONS } from "./aiRowTypes.js";
 import { answerText, answerTextList } from "./looseAnswer.js";
 import { canonicalEventEnvelopeSchema } from "./canonicalEvent.js";
-import { tagNaiveAsUtc } from "./naiveTimestamp.js";
+import { settleEventTimes } from "./recordedTime.js";
 import { fileIdentitySchema } from "./fileIdentity.js";
 import { importerDisplaySchema } from "./viewFields.js";
 import { withoutPostureClaim } from "./postureRows.js";
@@ -230,91 +230,90 @@ export const deltaSchema = z.object({
     .optional(),
   forensicEvents: z
     .array(
-      z.object({
-        id: z.string().min(1),
-        // Evidence origin (#932 item 5). Promotion parses through this schema; without the field
-        // a promoted lab row would arrive in the forensic timeline as a host observation.
-        origin: z.enum(["lab", "collector"]).optional().catch(undefined),
-        // Importer-only (#2684): the timestamp is the scanner's time, not the artifact's own.
-        timeBasis: z.literal("scan").optional().catch(undefined),
-        // The name the record wrote (#1495); importer-only provenance, stripped from a model response.
-        assetRecord: z.string().optional().catch(undefined),
-        // Event's real time as shown in the artifact. A model that returns a NAIVE stamp (no "Z", no
-        // offset) is tagged UTC here, at the one boundary every AI event crosses (#757) — otherwise
-        // each downstream Date.parse reads it in the server's own zone, and the same delta yields a
-        // different year on a non-UTC host. Lexical, so nothing is shifted; see timeUtc.ts.
-        timestamp: z.string().transform(tagNaiveAsUtc),
-        description: z.string().min(1),
-        severity: severity.default("Info").catch("Info"),
-        // Importer-only (#3727): the grade the import-time pre-grade raised this row from (#2182).
-        taggerRaisedFrom: severity.optional().catch(undefined),
-        mitreTechniques: answerTextList.default([]),
-        relatedFindingIds: answerTextList.default([]),
-        // Deterministic importers attach the canonical envelope. It remains optional so AI output and
-        // legacy cases keep parsing; persistence upgrades legacy events at the read boundary.
-        canonical: canonicalEventEnvelopeSchema.optional(),
-        // Aggregation: when one event represents many collapsed occurrences (e.g. "20
-        // failed logins"), count is the number of occurrences and endTimestamp the time
-        // of the last one. Absent/1 means a single discrete event.
-        count: z.number().int().positive().optional().catch(undefined),
-        endTimestamp: z.string().transform(tagNaiveAsUtc).optional().catch(undefined), // tagged UTC like `timestamp` (#757)
-        // Set by the DETERMINISTIC importers whose source has no year of its own (RFC 3164 syslog,
-        // Cisco ASA, Snort) and by the AI log/CSV imports, which infer one. It marks the year in
-        // `timestamp` as a guess, and it is the ONLY thing clampOutlierYears is allowed to re-anchor
-        // (#739). Never emitted by the model — a synthesis delta that sets it is ignored downstream
-        // because synthesis does not carry forensic events into the merge's create path.
-        yearInferred: z.boolean().optional(),
-        // Correlation identifiers (let the model tie an event to a concrete file/hash).
-        sha256: z.string().optional().catch(undefined),
-        md5: z.string().optional().catch(undefined),
-        path: z.string().optional().catch(undefined),
-        asset: z.string().optional().catch(undefined), // host/computer/FQDN the event pertains to
-        sources: answerTextList.optional(),
-        artifactName: z.string().optional(),
-        // Identity of the single source log record (`evtx:<channel>:<EventRecordID>`) — the key
-        // cross-parser correlation uses to fold one EVTX record reported by two parsers into one
-        // event (#688). Set by the EVTX-derived importers; absent everywhere else.
-        sourceRecordId: z.string().optional(),
-        // Importer-only (#2301): the cloud source records an aggregated event stands for.
-        sourceRecords: z
-          .object({
-            group: z.string(),
-            count: z.number().int().nonnegative(),
-            refs: z.array(z.string()),
-            conflict: z.boolean().optional(),
-            hashIdentified: z.boolean().optional(),
-          })
-          .optional(),
-        message: z.string().optional().catch(undefined),
-        veloUrl: z.string().optional(),
-        // Importer-only (#1651): the partly read artifact this row came from. Stripped from model
-        // deltas by stripAiExtractedFrom; carried here so a deterministic promotion keeps it.
-        partlyReadArtifact: z.string().optional(),
-        processName: z.string().optional().catch(undefined),
-        parentName: z.string().optional().catch(undefined),
-        pid: z.number().int().positive().optional().catch(undefined), // subject pid on process-creation events (cross-tool correlation)
-        commandLine: z.string().optional().catch(undefined), // process-creation command line (#68 chainSignature)
-        // The modification time the source artifact recorded for this file (#909 item 8). A field
-        // that is not in this schema is stripped at the merge, so it would never reach the timeline.
-        fileModified: z.string().optional(),
-        // Importer-only (#2731): the Amcache SHA1 + size and the Autoruns signer verdict a client
-        // approval can match. Stripped from model deltas by stripAiExtractedFrom.
-        fileIdentity: fileIdentitySchema.optional().catch(undefined),
-        ...importerDisplaySchema, // #3235, #4389: importer-only byte counters and column values
-        chainSignature: z.string().optional(), // time-independent process-creation identity (#68)
-        // Set only by an importer whose source carries a distribution marking (theHiveImport.ts). A
-        // fabricated value REMOVES a safety gate (a made-up GREEN/CLEAR clears the analyst
-        // confirmation an unmarked event requires), so ai/extraction.ts strips any model-asserted one
-        // (#933 item 21, like `yearInferred`). `.catch(undefined)`: a malformed value degrades to
-        // unmarked (confirmation-required) rather than rejecting the whole delta.
-        sharingMarking: tlpMarking.optional().catch(undefined),
-        // Phase 2 evidence-chain fields.
-        action: z.enum(["write", "execute", "network_send", "network_receive"]).optional().catch(undefined),
-        srcIp: z.string().optional().catch(undefined),
-        dstIp: z.string().optional().catch(undefined),
-        port: z.number().int().positive().optional().catch(undefined),
-        aiExtraction: z.enum(AI_EXTRACTIONS).optional(), // #4064: code-stamped, never the model's
-      }),
+      z
+        .object({
+          id: z.string().min(1),
+          // Evidence origin (#932 item 5). Promotion parses through this schema; without the field
+          // a promoted lab row would arrive in the forensic timeline as a host observation.
+          origin: z.enum(["lab", "collector"]).optional().catch(undefined),
+          // Importer-only (#2684): the timestamp is the scanner's time, not the artifact's own.
+          timeBasis: z.literal("scan").optional().catch(undefined),
+          // The name the record wrote (#1495); importer-only provenance, stripped from a model response.
+          assetRecord: z.string().optional().catch(undefined),
+          // Event's real time as shown in the artifact; settled below (settleEventTimes, #757).
+          timestamp: z.string(),
+          description: z.string().min(1),
+          severity: severity.default("Info").catch("Info"),
+          // Importer-only (#3727): the grade the import-time pre-grade raised this row from (#2182).
+          taggerRaisedFrom: severity.optional().catch(undefined),
+          mitreTechniques: answerTextList.default([]),
+          relatedFindingIds: answerTextList.default([]),
+          // Deterministic importers attach the canonical envelope. It remains optional so AI output and
+          // legacy cases keep parsing; persistence upgrades legacy events at the read boundary.
+          canonical: canonicalEventEnvelopeSchema.optional(),
+          // Aggregation: when one event represents many collapsed occurrences (e.g. "20
+          // failed logins"), count is the number of occurrences and endTimestamp the time
+          // of the last one. Absent/1 means a single discrete event.
+          count: z.number().int().positive().optional().catch(undefined),
+          endTimestamp: z.string().optional().catch(undefined), // settled like `timestamp` (#757)
+          // Set by the DETERMINISTIC importers whose source has no year of its own (RFC 3164 syslog,
+          // Cisco ASA, Snort) and by the AI log/CSV imports, which infer one. It marks the year in
+          // `timestamp` as a guess, and it is the ONLY thing clampOutlierYears is allowed to re-anchor
+          // (#739). Never emitted by the model — a synthesis delta that sets it is ignored downstream
+          // because synthesis does not carry forensic events into the merge's create path.
+          yearInferred: z.boolean().optional(),
+          // Correlation identifiers (let the model tie an event to a concrete file/hash).
+          sha256: z.string().optional().catch(undefined),
+          md5: z.string().optional().catch(undefined),
+          path: z.string().optional().catch(undefined),
+          asset: z.string().optional().catch(undefined), // host/computer/FQDN the event pertains to
+          sources: answerTextList.optional(),
+          artifactName: z.string().optional(),
+          // Identity of the single source log record (`evtx:<channel>:<EventRecordID>`) — the key
+          // cross-parser correlation uses to fold one EVTX record reported by two parsers into one
+          // event (#688). Set by the EVTX-derived importers; absent everywhere else.
+          sourceRecordId: z.string().optional(),
+          // Importer-only (#2301): the cloud source records an aggregated event stands for.
+          sourceRecords: z
+            .object({
+              group: z.string(),
+              count: z.number().int().nonnegative(),
+              refs: z.array(z.string()),
+              conflict: z.boolean().optional(),
+              hashIdentified: z.boolean().optional(),
+            })
+            .optional(),
+          message: z.string().optional().catch(undefined),
+          veloUrl: z.string().optional(),
+          // Importer-only (#1651): the partly read artifact this row came from. Stripped from model
+          // deltas by stripAiExtractedFrom; carried here so a deterministic promotion keeps it.
+          partlyReadArtifact: z.string().optional(),
+          processName: z.string().optional().catch(undefined),
+          parentName: z.string().optional().catch(undefined),
+          pid: z.number().int().positive().optional().catch(undefined), // subject pid on process-creation events (cross-tool correlation)
+          commandLine: z.string().optional().catch(undefined), // process-creation command line (#68 chainSignature)
+          // The modification time the source artifact recorded for this file (#909 item 8). A field
+          // that is not in this schema is stripped at the merge, so it would never reach the timeline.
+          fileModified: z.string().optional(),
+          // Importer-only (#2731): the Amcache SHA1 + size and the Autoruns signer verdict a client
+          // approval can match. Stripped from model deltas by stripAiExtractedFrom.
+          fileIdentity: fileIdentitySchema.optional().catch(undefined),
+          ...importerDisplaySchema, // #3235, #4389: importer-only byte counters and column values
+          chainSignature: z.string().optional(), // time-independent process-creation identity (#68)
+          // Set only by an importer whose source carries a distribution marking (theHiveImport.ts). A
+          // fabricated value REMOVES a safety gate (a made-up GREEN/CLEAR clears the analyst
+          // confirmation an unmarked event requires), so ai/extraction.ts strips any model-asserted one
+          // (#933 item 21, like `yearInferred`). `.catch(undefined)`: a malformed value degrades to
+          // unmarked (confirmation-required) rather than rejecting the whole delta.
+          sharingMarking: tlpMarking.optional().catch(undefined),
+          // Phase 2 evidence-chain fields.
+          action: z.enum(["write", "execute", "network_send", "network_receive"]).optional().catch(undefined),
+          srcIp: z.string().optional().catch(undefined),
+          dstIp: z.string().optional().catch(undefined),
+          port: z.number().int().positive().optional().catch(undefined),
+          aiExtraction: z.enum(AI_EXTRACTIONS).optional(), // #4064: code-stamped, never the model's
+        })
+        .transform(settleEventTimes),
     )
     .optional(),
   // Narrative reconstruction of the attacker's path (kill-chain story).

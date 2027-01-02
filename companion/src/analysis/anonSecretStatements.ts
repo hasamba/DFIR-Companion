@@ -7,7 +7,7 @@
 //
 // PURE — no I/O.
 
-import { readBare, readQuoted, type Span } from "./anonSecretValues.js";
+import { readBare, type Span, readValueQuoted } from "./anonSecretValues.js";
 import { isQuoted, quoteAt, replaceSpans, wordsAt } from "./anonSecretWords.js";
 
 // ---- PowerShell
@@ -24,7 +24,7 @@ function parameterPasswords(text: string): Span[] {
   const spans: Span[] = [];
   for (let m = re.exec(text); m; m = re.exec(text)) {
     const at = re.lastIndex;
-    const quoted = readQuoted(text, at);
+    const quoted = readValueQuoted(text, at);
     const span = quoted ? quoted.span : readBare(text, at, true);
     if (!span) continue;
     spans.push([span[0], span[1]]);

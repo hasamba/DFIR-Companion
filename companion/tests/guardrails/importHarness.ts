@@ -24,7 +24,8 @@ export interface Parsed {
 }
 
 export interface ImportHarness {
-  parse(s: Pick<ImportSample, "kind" | "file">, text: string): Promise<Parsed>;
+  /** `times`: how often the same file is imported into the one case. */
+  parse(s: Pick<ImportSample, "kind" | "file">, text: string, times?: number): Promise<Parsed>;
   stop(): Promise<void>;
 }
 
@@ -47,16 +48,17 @@ export async function startImportHarness(): Promise<ImportHarness> {
   } as unknown as ImportIngestDeps);
   let n = 0;
   return {
-    async parse(s, text) {
+    async parse(s, text, times = 1) {
       const caseId = `p${++n}`;
       await cases.createCase({ caseId, name: "n", investigator: "alice", aiProvider: null });
       const debug = createImportDebugRecorder();
-      await ingest.dispatchImport(s.kind, caseId, text, {
-        label: s.file,
-        idPrefix: "t1",
-        importedAt: "2031-02-03T04:05:06.000Z",
-        debug,
-      });
+      for (let i = 1; i <= times; i++)
+        await ingest.dispatchImport(s.kind, caseId, text, {
+          label: s.file,
+          idPrefix: `t${i}`,
+          importedAt: "2031-02-03T04:05:06.000Z",
+          debug,
+        });
       const state = await stateStore.load(caseId);
       const { counts, skipped, omitted } = debug.summary();
       // A format whose rows are lab output writes them to the super-timeline only.

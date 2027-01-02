@@ -1,0 +1,12 @@
+{
+  "not-open sec-host-duplicates": "The demo case gives it nothing to show, so it stays hidden; the sweep does not look inside it.",
+  "not-open sec-mem-nextsteps": "The demo case gives it nothing to show, so it stays hidden; the sweep does not look inside it.",
+  "not-open sec-next-steps": "The demo case gives it nothing to show, so it stays hidden; the sweep does not look inside it.",
+  "not-open sec-collection-plan": "The demo case gives it nothing to show, so it stays hidden; the sweep does not look inside it.",
+  "not-open sec-kev-entry-points": "The demo case gives it nothing to show, so it stays hidden; the sweep does not look inside it.",
+  "not-open sec-related-cases": "The demo case gives it nothing to show, so it stays hidden; the sweep does not look inside it.",
+  "not-open sec-hunt-case": "The demo case gives it nothing to show, so it stays hidden; the sweep does not look inside it.",
+  "not-open sec-client-baseline": "The demo case gives it nothing to show, so it stays hidden; the sweep does not look inside it.",
+  "not-open sec-aiagent": "The demo case gives it nothing to show, so it stays hidden; the sweep does not look inside it.",
+  "not-open sec-activity": "The demo case gives it nothing to show, so it stays hidden; the sweep does not look inside it."
+}

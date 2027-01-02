@@ -28,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **No lost updates in side records** — two AI calls ending together no longer lose one's cost, a drop sweep no longer brings back a removed file's waiting row, and saving a bundle's time-scope correction no longer overwrites a bundle edit
 - **A removed IOC stays removed** — an IOC you remove, or an exclude rule you add, while synthesis or a second opinion runs is no longer undone when the run is saved
 - **Both compliance settings are kept** — the discovery date and the frameworks saved at the same moment no longer overwrite each other
+- **Evidence rows name their source file** — 16 import types (Chainsaw, k8s audit, LEAPP, PowerShell transcript and others) now record the hash of the file each row came from
+- **Cloud bulk reads by different readers stay separate** — two clients, or two GCP projects, reading at the same moment are no longer merged into one
+- **A Kubernetes audit time with no year is no longer dated 2001** — the current year is assumed and marked, as for syslog
+- **Text that is not a time is no longer stored as one** — the event is kept undated and shows the text; ctime, RFC 1123, web-log and compact times are read as UTC
+- **Times with no zone no longer depend on the server** — Application Gateway, Azure DNS and traffic analytics, exporter flow, GCP flow log and Nuclei times are read as UTC
+- **More passwords are masked** — piped into `--password-stdin`, set with `reg add /ve` under a password key, on a one-line Sysmon registry record, or holding a doubled quote
+- **Times with a zone word are read** — "2026-05-14 12:10:00 UTC" and similar forms are stored as UTC times, and an iLEAPP or macOS display date is no longer rewritten into garbled text
 - **A list or an object sent as a text field is no longer saved as "[object Object]"** — remediation, sensitive locations, IOC whitelist rules, custom tools and hunt bundles
 - **A screenshot with a very long or odd timestamp is stored** — it answered with a server error before
 - **A refused template or bundle id is no longer repeated in full in the error**

@@ -189,6 +189,7 @@
     "storage/importRowsLog.ts": [1, "state"],
     "storage/lenientRows.ts": [3, "state"],
     "storage/noFollowRead.ts": [1, "state"],
+    "storage/preserveUnlessRead.ts": [1, "state"],
     "storage/stateFileCorrupt.ts": [1, "state"],
     "storage/usedCaseIds.ts": [2, "state"],
     "version.ts": [1, "shipped"]

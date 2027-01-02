@@ -42,6 +42,13 @@ export const grown = (small: Work, large: Work): Metric[] =>
 
 const nothing = (): Work => ({ loads: 0, rows: 0, statements: 0, disk: 0, reply: 0, push: 0 });
 
+const FILLER_RULE = `budget_filler:
+  description: Every filler row
+  any:
+    - { field: description, contains: ['4625', 'ogon'] }
+  tags: [budget-filler]
+`;
+
 const fillerRows = (count: number) =>
   Array.from({ length: count }, (_, i) => ({
     host: "ZULU-VICTOR-DC08",
@@ -73,7 +80,8 @@ export interface Side {
   stop(): Promise<void>;
 }
 
-export async function startSide(filler: number): Promise<Side> {
+/** `tagged` gives every filler row a tagger tag, for the reads. */
+export async function startSide(filler: number, tagged = false): Promise<Side> {
   const dir = mkdtempSync(join(tmpdir(), "dfir-budget-"));
   const counts = join(dir, "work.jsonl");
   writeFileSync(counts, "");
@@ -96,6 +104,17 @@ export async function startSide(filler: number): Promise<Side> {
     body: { filename: winlog.file, text: winlog.render(fillerRows(filler)) },
   });
   if (!succeeded(imported)) throw new Error(`filler: ${imported.status} ${imported.body.slice(0, 200)}`);
+  await idle(server, CASE);
+  // A rule that matches every filler row: its tags grow with the case, and a GET that lists them all shows.
+  for (const [path, body] of [
+    ["/tagger/rules/add", { ruleYaml: FILLER_RULE }],
+    [`/cases/${CASE}/tagger/run`, {}],
+  ] as const) {
+    if (!tagged) break;
+    const res = await call(server.base, { method: "POST", path, body });
+    if (!succeeded(res)) throw new Error(`${path}: ${res.status} ${res.body.slice(0, 200)}`);
+    if (path.endsWith("run") && !/"matched":[1-9]/.test(res.body)) throw new Error(res.body.slice(0, 200));
+  }
   await idle(server, CASE);
 
   let frames = 0;
@@ -215,8 +234,11 @@ export async function startSide(filler: number): Promise<Side> {
   };
 }
 
-export async function startSides(): Promise<Sides> {
-  const [small, large] = await Promise.all([startSide(FILLER.small), startSide(FILLER.large)]);
+export async function startSides(tagged = false): Promise<Sides> {
+  const [small, large] = await Promise.all([
+    startSide(FILLER.small, tagged),
+    startSide(FILLER.large, tagged),
+  ]);
   return { small, large };
 }
 

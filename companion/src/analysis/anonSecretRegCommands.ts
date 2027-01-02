@@ -109,12 +109,15 @@ interface CommandGrammar {
   start: RegExp;
   name: RegExp;
   data: RegExp;
+  /** The flag for the key's default value: the key's own last segment names it. */
+  unnamed?: RegExp;
   stops: string;
 }
 const REG_ADD: CommandGrammar = {
   start: /(?:(?<![\w.-])|(?<=\\[nrt]))reg(?:\.exe)?(?:\\?")?[ \t]+add(?=[ \t])/gi,
   name: /^[/-]v$/i,
   data: /^[/-]d$/i,
+  unnamed: /^[/-]ve$/i,
   stops: "&|<>",
 };
 // PowerShell binds a parameter by any unique prefix (`-N`, `-Va`; a bare `-V` is ambiguous with
@@ -313,6 +316,8 @@ function commandSpan(
   let name: string | null = null;
   let data: Span | null = null;
   let pending: "name" | "data" | null = null;
+  let key: string | null = null; // the first word of the command
+  let unnamed = false;
   let i = from;
   let t: Token | null = nextToken(text, i, end, nested, g.stops);
   while (t && t.after > i) {
@@ -324,9 +329,12 @@ function commandSpan(
     else if (pending === "data")
       data ??= beforeCue(text, t.quoted ? reread(text, t) : withDigitRun(text, t.span, end, g.stops));
     const flag: boolean = pending === null && !t.quoted;
+    key ??= value;
+    if (flag && g.unnamed?.test(value)) unnamed = true;
     pending = flag && g.name.test(value) ? "name" : flag && g.data.test(value) ? "data" : null;
     t = nextToken(text, i, end, nested, g.stops);
   }
+  if (unnamed) name ??= key?.slice(key.lastIndexOf("\\") + 1) ?? null;
   const ok = name !== null && data !== null && isRegistryCredentialName(name);
   if (!ok || !data) return { span: null, after: i };
   if (isLiteral(text.slice(data[0], data[1]))) return { span: data, after: i };

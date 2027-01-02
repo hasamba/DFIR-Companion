@@ -52,6 +52,7 @@
 //
 // Pure, deterministic, NO AI call.
 
+import { recordedMillis } from "./siemTime.js";
 import type { Severity } from "./stateTypes.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
 import { stampSourceArtifactHash } from "./canonicalArtifactHash.js";
@@ -225,9 +226,9 @@ function parseEntry(entry: Row): Flow | null {
   if ((srcPort ?? 0) > MAX_PORT || (dstPort ?? 0) > MAX_PORT) return null;
   const reporter = str(getCI(p, "reporter")).trim().toUpperCase();
   if (!REPORTERS.has(reporter)) return null;
-  const startMs = Date.parse(str(getCI(p, "start_time")));
+  const startMs = recordedMillis(str(getCI(p, "start_time")));
   if (!Number.isFinite(startMs) || startMs < MIN_MILLIS || startMs > MAX_MILLIS) return null;
-  const endMs = Date.parse(str(getCI(p, "end_time")));
+  const endMs = recordedMillis(str(getCI(p, "end_time")));
   const dropped = str(getCI(p, "disposition")).trim().toUpperCase() === "DROPPED";
   const packets = int(getCI(p, dropped ? "packets_dropped" : "packets_sent"));
   const bytes = int(getCI(p, dropped ? "bytes_dropped" : "bytes_sent"));

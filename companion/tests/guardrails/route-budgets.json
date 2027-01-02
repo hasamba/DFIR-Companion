@@ -224,7 +224,7 @@
       "why": "export"
     },
     "GET /cases/:id/report.docx": {
-      "grows": ["rows", "reply"],
+      "grows": ["rows", "reply", "disk"],
       "why": "export"
     },
     "GET /cases/:id/export/stix": {
@@ -576,6 +576,14 @@
       "grows": [],
       "why": "one-item",
       "sometimes": ["rows"]
+    },
+    "GET /cases/:id/analysis-runs": {
+      "grows": ["disk"],
+      "why": "side-file"
+    },
+    "GET /cases/:id/analysis-runs/integrity": {
+      "grows": ["disk"],
+      "why": "side-file"
     }
   },
   "ungated": {},

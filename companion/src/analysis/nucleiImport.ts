@@ -22,15 +22,9 @@
 // findings, `cve-id: null` rather than `[]`, and an RFC 3339 timestamp with nanoseconds and a local
 // offset.
 
+import { recordedMillis } from "./siemTime.js";
 import { boundedTextTo } from "./aggKey.js";
-import {
-  addIoc,
-  cleanIp,
-  normalizeTime,
-  type SiemEvent,
-  type SiemIoc,
-  type SiemParseResult,
-} from "./siemImport.js";
+import { addIoc, cleanIp, type SiemEvent, type SiemIoc, type SiemParseResult } from "./siemImport.js";
 import type { Severity } from "./stateTypes.js";
 import { NUCLEI_SOURCE } from "./vendorGrade.js";
 
@@ -96,8 +90,7 @@ function mapSeverity(raw: unknown): Severity {
 
 /** Nuclei's timestamp → millisecond UTC ISO, or "" when it does not parse. */
 function scanTime(raw: unknown): string {
-  const t = normalizeTime(text(raw));
-  const ms = t ? Date.parse(t) : NaN;
+  const ms = recordedMillis(text(raw));
   return Number.isFinite(ms) ? new Date(ms).toISOString() : "";
 }
 

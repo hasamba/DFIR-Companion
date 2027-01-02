@@ -151,7 +151,8 @@ export function readCloudRecord(e: ForensicEvent): ReadRecord | null {
     provider: (c?.cloud?.provider ?? "").trim(),
     account: (c?.cloud?.accountId ?? c?.cloud?.tenant ?? "").trim(),
     sourceIp: (c?.network?.source?.address ?? e.srcIp ?? sourceFromDescription(e.description ?? "")).trim(),
-    userAgent: clientFromDescription(e.description ?? ""),
+    userAgent:
+      clientFromDescription(e.description ?? "") || (c?.gcp?.principal?.userAgent ?? "").slice(0, 120),
     claimsTerraform: client.claimsTerraform(e.description),
     action: action.trim(),
     container,
@@ -681,6 +682,7 @@ export function summarizeBulkReads(
     const id = summaryId(group);
     replaced.add(id);
     replaced.add(legacySummaryId(group));
+    if (group.provider === "gcp") replaced.add(summaryId({ ...group, userAgent: "" })); // the id without a client
     summaries.push({
       id,
       timestamp: group.first,
