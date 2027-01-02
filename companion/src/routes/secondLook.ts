@@ -111,6 +111,8 @@ export function registerSecondLookRoutes(app: Express, ctx: RouteContext): void 
         resynthesize,
         ...(job?.signal ? { signal: job.signal } : {}),
         guardWrite: (write) => guardPromotion(ctx, caseId, job, write),
+        // Cancel is closed around the promotion, so the lock wait is covered by this check instead.
+        assertWritable: () => assertStillOpen(store, caseId, "second look"),
         onPromotionStarted: (count) => {
           promotionStarted = true;
           promoted = count;

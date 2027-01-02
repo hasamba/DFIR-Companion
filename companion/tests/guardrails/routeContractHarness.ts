@@ -68,7 +68,13 @@ export interface Call {
 /** node:http, not fetch: fetch rewrites "../" in a path before it is sent. */
 export function call(base: string, c: Call): Promise<Reply> {
   const url = new URL(base);
-  const text = c.body === undefined ? undefined : JSON.stringify(c.body);
+  // A string with its own content type (a signed form) is sent as it is.
+  const text =
+    typeof c.body === "string" && c.headers?.["content-type"]
+      ? c.body
+      : c.body === undefined
+        ? undefined
+        : JSON.stringify(c.body);
   return new Promise((resolve, reject) => {
     const req = httpRequest(
       {
@@ -182,3 +188,7 @@ export function changes(before: Map<string, string>, after: Map<string, string>)
 }
 
 export const succeeded = (r: Reply): boolean => r.status >= 200 && r.status < 300;
+
+/** A handler whose source matches this checks a password, token or shared secret of its caller. */
+export const VERIFIES =
+  /(verify|check|authorize|resolve)\w*(Password|Credentials?|Token|Signature|Secret|PushAuth)\w*\(|\bpassphrase\b|importEncryptedCase|port\.unlock\(|safeStringEqual|timingSafeEqual|TokenMatches/;

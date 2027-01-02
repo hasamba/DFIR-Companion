@@ -162,6 +162,7 @@
   "tests/guardrails/routeBudgetShared.test.ts": 39,
   "tests/guardrails/routeContractAi.test.ts": 58,
   "tests/guardrails/routeContractAiRest.test.ts": 32,
+  "tests/guardrails/routeContractClosedMidway.test.ts": 80,
   "tests/guardrails/routeContractCredentials.test.ts": 11,
   "tests/guardrails/routeContractFrozen.test.ts": 16,
   "tests/guardrails/routeContractIds.test.ts": 37,

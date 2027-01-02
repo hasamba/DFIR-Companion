@@ -37,11 +37,20 @@ export interface ContractServer extends GuardServer {
   modelCalls(): number;
   /** Which model each request named, and whether it carried a picture, in order. */
   asked(): readonly { model: string; image: boolean }[];
+  /** Holds the stand-in model's answers until released, and reports each request it holds. */
+  model: {
+    hold(): void;
+    release(): void;
+    onHeld(heard: () => void): () => void;
+  };
 }
 
 export async function startContractServer(options: GuardOptions = {}): Promise<ContractServer> {
   let calls = 0;
   const log: { model: string; image: boolean }[] = [];
+  let holding = false;
+  const held: (() => void)[] = [];
+  const listeners = new Set<() => void>();
   const stub = createServer((req, res) => {
     calls++;
     let asked = "";
@@ -49,21 +58,27 @@ export async function startContractServer(options: GuardOptions = {}): Promise<C
     req.on("end", () => {
       log.push({ model: /"model":"([^"]*)"/.exec(asked)?.[1] ?? "", image: asked.includes('"image_url"') });
       const answer = asked.includes('"model":"second"') ? SECOND_ANSWER : ANSWER;
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(
-        JSON.stringify({
-          id: "stub",
-          model: "stub",
-          choices: [
-            {
-              index: 0,
-              finish_reason: "stop",
-              message: { role: "assistant", content: JSON.stringify(answer) },
-            },
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1 },
-        }),
-      );
+      const reply = () => {
+        if (res.destroyed) return; // the run gave up while it waited
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            id: "stub",
+            model: "stub",
+            choices: [
+              {
+                index: 0,
+                finish_reason: "stop",
+                message: { role: "assistant", content: JSON.stringify(answer) },
+              },
+            ],
+            usage: { prompt_tokens: 1, completion_tokens: 1 },
+          }),
+        );
+      };
+      if (!holding) return reply();
+      held.push(reply);
+      for (const heard of listeners) heard();
     });
   });
   await new Promise<void>((done) => stub.listen(0, "127.0.0.1", done));
@@ -91,6 +106,17 @@ export async function startContractServer(options: GuardOptions = {}): Promise<C
     ...server,
     modelCalls: () => calls,
     asked: () => log,
+    model: {
+      hold: () => void (holding = true),
+      release() {
+        holding = false;
+        for (const reply of held.splice(0)) reply();
+      },
+      onHeld(heard) {
+        listeners.add(heard);
+        return () => void listeners.delete(heard);
+      },
+    },
     async stop() {
       stub.closeAllConnections();
       stub.close();

@@ -303,7 +303,7 @@ export function registerPlaybookHuntsRoutes(app: Express, ctx: RouteContext): vo
         logLine(
           `[velociraptor] playbook hunt regen for task ${regenTaskId} in ${req.params.id}: ${newSuggestions.length} suggestion(s)`,
         );
-        if (options.playbookHuntStore) {
+        if (options.playbookHuntStore && !(await isFrozenCase(ctx.store, req.params.id))) {
           try {
             await options.playbookHuntStore.save(req.params.id, merged);
           } catch (e) {
@@ -362,7 +362,7 @@ export function registerPlaybookHuntsRoutes(app: Express, ctx: RouteContext): vo
         `[velociraptor] playbook hunts for ${req.params.id}: ${newSuggestions.length} new (of ${pending.length} pending task(s))${truncated ? " [cap hit — press again for more]" : ""}, ${merged.suggestions.length} total`,
       );
       // Persist so the set survives a refresh + future incremental generates. Best-effort.
-      if (options.playbookHuntStore) {
+      if (options.playbookHuntStore && !(await isFrozenCase(ctx.store, req.params.id))) {
         try {
           await options.playbookHuntStore.save(req.params.id, merged);
         } catch (e) {

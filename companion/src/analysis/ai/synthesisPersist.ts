@@ -1,4 +1,5 @@
 import type { FindingsDiff } from "../findingsDiff.js";
+import { throwIfSuperseded } from "./synthesisCall.js";
 import { sortByEventTime } from "../forensicSort.js";
 import type { StateLock } from "../stateLock.js";
 import type { StateStore } from "../stateStore.js";
@@ -60,6 +61,8 @@ export interface SynthesisPersistInput {
   reconcile?: (merged: InvestigationState) => Promise<InvestigationState>;
   /** #1734: appended to the Investigation-Log line — e.g. that a fallback model wrote this run. */
   logNote?: string;
+  /** The run's signal: a run cancelled while this save waited for the lock saves nothing. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -76,6 +79,7 @@ export async function persistSynthesis(
 ): Promise<InvestigationState> {
   let persisted = input.next;
   const write = async (): Promise<void> => {
+    throwIfSuperseded(input.signal); // a Close cancels the run while this save waits for the lock
     const latest = await ctx.opts.stateStore.load(caseId);
     const concurrent = mergeConcurrentAdditions(input.loaded, input.next, latest);
     const reconciled = input.reconcile ? await input.reconcile(concurrent) : concurrent;

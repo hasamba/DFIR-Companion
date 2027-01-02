@@ -6,6 +6,7 @@
 import { dirname, join } from "node:path";
 import { getAiLimiter } from "../../src/http/rateLimiter.js";
 import { startServer } from "../../src/server.js";
+import { installStateLockHold } from "./stateLockHold.js";
 
 // The pipe closes when the test process ends, however it ends, so no server outlives its test.
 process.stdin.on("close", () => process.exit(0)).resume();
@@ -16,10 +17,12 @@ export interface EntryOptions {
   allowOrigin?: string;
   /** Lift the per-case cap on AI requests: a test that presses every button would be refused by speed. */
   noAiLimit?: boolean;
+  /** Let the test park the case state lock (stateLockHold.ts). */
+  holdLock?: boolean;
 }
 
 const [casesRoot, port, options = "{}"] = process.argv.slice(2);
-const { env = {}, allowOrigin, noAiLimit } = JSON.parse(options) as EntryOptions;
+const { env = {}, allowOrigin, noAiLimit, holdLock } = JSON.parse(options) as EntryOptions;
 for (const key of Object.keys(process.env)) if (key.startsWith("DFIR_")) delete process.env[key];
 // Never the developer's .env: it holds real provider keys.
 process.env.DFIR_ENV_FILE = join(dirname(casesRoot), "none.env");
@@ -44,5 +47,6 @@ globalThis.fetch = (input, init) => {
   if (allowOrigin && url.startsWith(`${allowOrigin}/`)) return network(input, init);
   return Promise.reject(new Error("network is off in the guardrail server"));
 };
+if (holdLock) installStateLockHold();
 if (noAiLimit) getAiLimiter().tryAcquire = () => true;
 startServer(casesRoot, Number(port), "127.0.0.1", join(dirname(casesRoot), "logs"));

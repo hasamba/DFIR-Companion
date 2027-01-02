@@ -1,0 +1,149 @@
+// GUARDRAIL: what happens while a request or an AI run is unfinished is kept. Once the close of a case
+// is saved, nothing in its folder changes; evidence changed under a run stays changed.
+//
+// routeContractFrozen.test.ts asks a case that is already closed. Here every writing route of the
+// route table is sent to an OPEN case, and the case is closed while the request is not finished:
+//   waiting    it queues for the case state lock, which the test holds
+//   running    its model call is under way, and the stand-in model holds the answer
+// Then the close is saved, the folder is hashed, the held work goes on, and the folder is hashed
+// again. The running ones are sent once more to an open case, and evidence is edited under them
+// (concurrentEdit.ts). Nothing is grouped by hand: which routes queue or call a model is learnt from what they do,
+// so a new one is judged the day it lands, and every job kind must have been caught running or say why.
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { JOB_KINDS, type JobKind } from "../../src/analysis/jobRegistry.js";
+import { StateStore } from "../../src/analysis/stateStore.js";
+import { CaseStore } from "../../src/storage/caseStore.js";
+import { timeBudget } from "../helpers/poll.js";
+import { midwaySession, midwayTimeout, writingRoutes, type Held, type Phase } from "./closedMidwayWalk.js";
+import { ALLOWED_WRITES } from "./routeContractStates.js";
+import { editEvidence } from "./concurrentEdit.js";
+
+/** Operating records, not case content: what the server did and what it cost, closed or not. */
+const RECORDS = /^(logs\/|state\/(jobs\.sqlite|ai-cost\.json)$)/;
+
+const IMPORT = {
+  files:
+    /^(state\/(investigation\.sqlite|import-meta\.json|synth-meta\.json|watson-chat\.json|analysis-runs\/)|metadata\/activity\.jsonl$)/,
+  why: "an import accepted while the case was open finishes and is recorded",
+};
+const AI_READ = {
+  files: /^metadata\/activity\.jsonl$/,
+  why: "a read sent as POST, which a closed case answers too: it records that it ran",
+};
+const STOPPED_CHAT = {
+  files: /^state\/watson-(chat\.json|history\.jsonl)$/,
+  why: "the chat says that the close stopped the answer",
+};
+const ACCEPTED = "what follows from a decision accepted while the case was open";
+
+/**
+ * What a request that started on an open case may still write after the close, and why. Each entry is
+ * a product decision, and each must be used.
+ */
+const FINISHES: Readonly<Record<string, { files: RegExp; why: string }>> = {
+  "POST /cases/:id/import": IMPORT,
+  "POST /cases/:id/import-csv": IMPORT,
+  "POST /cases/:id/import-log": IMPORT,
+  "POST /cases/:id/import-velociraptor": IMPORT,
+  "POST /cases/:id/import-leapp": IMPORT,
+  "POST /cases/:id/import-wazuh": IMPORT,
+  "POST /cases/:id/translate-query": AI_READ,
+  "POST /cases/:id/tagger/suggest-rule": AI_READ,
+  "POST /cases/:id/false-positive": { files: /^state\/synth-meta\.json$/, why: ACCEPTED },
+  "POST /cases/:id/second-opinion/apply-all": { files: /^metadata\/activity\.jsonl$/, why: ACCEPTED },
+  "POST /cases/:id/watson/message": STOPPED_CHAT,
+  "POST /cases/:id/watson/paste": STOPPED_CHAT,
+};
+
+/** Job kinds no walk here catches unfinished, and why. A new kind fails until a route drives it. */
+const NOT_CAUGHT: Readonly<Partial<Record<JobKind, string>>> = {
+  "cloud-collect": "needs a cloud account; a running collection refuses the close",
+  "indicator-check": "answers before it could be held, and saves nothing on a closed case ",
+  mcp: "needs an MCP server or a command-line agent; none is set up here",
+  "siem-search": "needs a CrowdStrike connection; none is set up here",
+  "sigma-regrade": "refused here: the seeded rows have no stored Sigma input to re-grade",
+};
+
+describe("a case closed, or edited, while work on it is unfinished", () => {
+  const sessions: Partial<Record<Phase, Awaited<ReturnType<typeof midwaySession>>>> = {};
+  const used = new Set<string>();
+  const kinds = new Set<string>();
+  let runs: Held[] = [];
+
+  beforeAll(async () => {
+    sessions.waiting = await midwaySession();
+    sessions.running = await midwaySession();
+  }, timeBudget(60_000));
+  afterAll(async () => {
+    await sessions.waiting?.stop();
+    await sessions.running?.stop();
+  });
+
+  /** One walk: what each held request changed in the closed case that no allowance covers. */
+  async function judged(phase: Phase) {
+    const bad: string[] = [];
+    const { caught, kinds: seen } = await sessions[phase]!.walk(phase, ({ route }, made) => {
+      const unexplained = made.filter((path) => {
+        const bare = path.replace(/^[+-]/, "");
+        if (RECORDS.test(bare) || ALLOWED_WRITES[route.key]?.files.test(bare)) return false;
+        if (!FINISHES[route.key]?.files.test(bare)) return true;
+        used.add(route.key);
+        return false;
+      });
+      if (unexplained.length)
+        bad.push(`${route.key} (closed while ${phase}) changed ${unexplained.join(", ")}`);
+    });
+    for (const kind of seen) kinds.add(kind);
+    return { bad, caught };
+  }
+
+  it(
+    "a request that waits for the case lock, or for its model, writes nothing once the case is closed",
+    async () => {
+      // Two servers, so the two walks run side by side.
+      const [waiting, running] = await Promise.all([judged("waiting"), judged("running")]);
+      runs = running.caught;
+      expect([...waiting.bad, ...running.bad]).toEqual([]);
+      expect(writingRoutes.length).toBeGreaterThan(300);
+      expect(waiting.caught.length).toBeGreaterThan(30);
+      expect(running.caught.length).toBeGreaterThan(7);
+    },
+    midwayTimeout,
+  );
+
+  it(
+    "evidence changed while a run waits for its model is still changed after the run",
+    async () => {
+      const session = sessions.running!;
+      await session.freshCase();
+      const store = new StateStore(new CaseStore(session.casesRoot));
+      const lost: string[] = [];
+      let saved = 0;
+      let round = 0;
+      for (const { route, body } of runs) {
+        const { held, answer } = await session.hold("running", route, body);
+        if (!held) {
+          session.release("running");
+          await answer;
+          continue;
+        }
+        const edit = await editEvidence(store, session.caseId(), ++round);
+        session.release("running");
+        await answer;
+        await session.idle();
+        await session.settled();
+        const after = await store.load(session.caseId());
+        if (after.updatedAt !== edit.updatedAt) saved++;
+        for (const what of edit.lost(after)) lost.push(`${route.key}: ${what}`);
+      }
+      expect(lost).toEqual([]);
+      expect(saved, "runs that saved the case over the edit").toBeGreaterThan(2);
+    },
+    midwayTimeout,
+  );
+
+  it("caught every kind of job unfinished, and used every allowance", () => {
+    expect(JOB_KINDS.filter((k) => !kinds.has(k)).sort()).toEqual(Object.keys(NOT_CAUGHT).sort());
+    expect([...used].sort()).toEqual(Object.keys(FINISHES).sort());
+  });
+});

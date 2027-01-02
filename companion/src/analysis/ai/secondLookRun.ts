@@ -504,6 +504,8 @@ export interface SecondLookRunOptions {
   signal?: AbortSignal;
   guardWrite?: <T>(write: () => Promise<T>) => Promise<T>;
   onPromotionStarted?: (count: number) => void;
+  /** Asked inside the promotion's state lock; throws when the case may no longer be written. */
+  assertWritable?: () => Promise<void>;
 }
 
 export async function secondLookRun(
@@ -539,16 +541,20 @@ export async function secondLookRun(
   try {
     if (plan.promotions.length) {
       const guard = opts.guardWrite ?? (<T>(write: () => Promise<T>) => write());
-      await guard(() => {
-        promotionStarted = true;
-        opts.onPromotionStarted?.(plan.promotions.length);
-        return ctx.promoteSuperTimeline(caseId, plan.promotions, {
+      await guard(() =>
+        ctx.promoteSuperTimeline(caseId, plan.promotions, {
           intent: "second-look",
           importedAt: new Date().toISOString(),
           tagById: plan.tagById,
+          // Asked inside the state lock. The promotion has started only once the case may be written.
+          assertWritable: async () => {
+            await opts.assertWritable?.();
+            promotionStarted = true;
+            opts.onPromotionStarted?.(plan.promotions.length);
+          },
           note: `Second look: promoted ${plan.promotions.length} raw event(s) matching open questions`,
-        });
-      });
+        }),
+      );
     }
     if (wantsResynthesis) {
       await synthesize(ctx, caseId, { force: true, ...(opts.signal ? { signal: opts.signal } : {}) });
