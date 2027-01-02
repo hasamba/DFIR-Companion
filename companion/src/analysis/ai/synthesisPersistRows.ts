@@ -131,14 +131,15 @@ export function keepIocRemovals(
 ): InvestigationState {
   const now = new Set(latest.iocs.map((i) => i.value.toLowerCase()));
   const gone = new Set(loaded.iocs.map((i) => i.value.toLowerCase()).filter((v) => !now.has(v)));
-  const ruled = purgeExcluded(merged, latest.iocExcludeRules).state;
+  const { state: ruled, purged } = purgeExcluded(merged, latest.iocExcludeRules ?? []);
   const removed = new Set(ruled.iocs.filter((i) => gone.has(i.value.toLowerCase())).map((i) => i.id));
+  const kept = { ...merged, iocExcludeRules: latest.iocExcludeRules };
+  if (!purged && !removed.size) return kept; // nothing was removed: nothing else is touched
   return {
-    ...ruled,
-    iocExcludeRules: latest.iocExcludeRules,
+    ...kept,
     iocs: ruled.iocs.filter((i) => !removed.has(i.id)),
     findings: ruled.findings.map((f) =>
-      f.relatedIocs.some((id) => removed.has(id))
+      f.relatedIocs?.some((id) => removed.has(id))
         ? { ...f, relatedIocs: f.relatedIocs.filter((id) => !removed.has(id)) }
         : f,
     ),
