@@ -506,13 +506,13 @@
     if (panel) { panel.hidden = true; panel.innerHTML = ""; }   // clear the previous case's panel
     lastStarredReport = null;
     fetch(`/cases/${caseId}/starred-report`)
-      .then(r => r.ok ? r.json() : null)
+      .then(r => r.status === 501 ? null : r.json().then(d => { if (!r.ok) throw new Error(d.error || "HTTP " + r.status); return d; }))
       .then(d => {
         if (!d || !d.markdown) return;
         const when = d.savedAt ? new Date(d.savedAt).toLocaleString() : "";
         stRenderAiPanel("✨ Starred events report", d.markdown, `saved${when ? " " + when : ""}${d.eventCount ? ` — ${d.eventCount} starred events` : ""}`, null);
       })
-      .catch(() => {});
+      .catch(e => superCaseId() === caseId && stRenderNote("the saved starred report could not be read: " + e.message, true));
   }
 
   function genStarredReport() {

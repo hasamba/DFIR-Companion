@@ -2,8 +2,8 @@ import { readFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // How far each destination has forwarded each case's activity log (#929).
 //
@@ -44,7 +44,7 @@ export class AuditCursorStore {
   private async persist(all: Record<string, number>): Promise<void> {
     const dir = dirname(this.file);
     if (dir && !existsSync(dir)) await mkdir(dir, { recursive: true });
-    await atomicWrite(this.file, JSON.stringify(all, null, 2));
+    await replaceStateFile(this.file, JSON.stringify(all, null, 2), isPlainObject);
   }
 
   /** Lines already forwarded. 0 for a pair never seen, which is also "send everything". */

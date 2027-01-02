@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import type { CaseStore } from "../storage/caseStore.js";
+import { isPlainObject, replaceStateFile } from "../storage/lenientRows.js";
 
 /**
  * Which client a hunt case belongs to (#2670), in the case's own `state/hunt-client.json`. Linking
@@ -38,7 +38,11 @@ export class HuntClientLinkStore {
   }
 
   async save(caseId: string, link: HuntClientLink): Promise<HuntClientLink> {
-    await atomicWrite(this.path(caseId), JSON.stringify(link, null, 2));
+    await replaceStateFile(
+      this.path(caseId),
+      JSON.stringify(link, null, 2),
+      (v) => isPlainObject(v) && typeof v.clientId === "string",
+    );
     return link;
   }
 }

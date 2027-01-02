@@ -1,8 +1,9 @@
-import { readFile, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../../storage/caseStore.js";
-import { atomicWrite } from "../../storage/atomicWrite.js";
+import { readStateJson } from "../../storage/stateFileCorrupt.js";
+import { replaceStateFile } from "../../storage/lenientRows.js";
 
 // Per-case memory of the DFIR-IRIS case name used on the LAST push, so a re-push with no
 // explicit override keeps targeting the SAME IRIS case (find-or-create is name-based) instead
@@ -26,7 +27,12 @@ export class IrisExportStore {
 
   async load(caseId: string): Promise<IrisExport> {
     try {
-      return irisExportSchema.parse(JSON.parse(await readFile(this.path(caseId), "utf8")));
+      const raw = await readStateJson(this.path(caseId), {
+        caseId,
+        file: "iris-export.json",
+        consequence: "Push to DFIR-IRIS again with the case name typed in.",
+      });
+      return raw === undefined ? { ...EMPTY } : irisExportSchema.parse(raw);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return { ...EMPTY };
       throw err;
@@ -35,7 +41,11 @@ export class IrisExportStore {
 
   async record(caseId: string, caseName: string): Promise<IrisExport> {
     const next: IrisExport = { caseName };
-    await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+    await replaceStateFile(
+      this.path(caseId),
+      JSON.stringify(next, null, 2),
+      (v) => irisExportSchema.safeParse(v).success,
+    );
     return next;
   }
 

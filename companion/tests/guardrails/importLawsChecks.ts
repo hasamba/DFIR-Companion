@@ -8,7 +8,7 @@
 import { writeFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { IMPORT_KINDS } from "../../src/analysis/importerSpec.js";
 import { timeBudget } from "../helpers/poll.js";
 import { startGuardServer, type GuardServer } from "./guardServer.js";
@@ -71,6 +71,9 @@ const BROKEN: Record<string, readonly string[]> = {
     "sqliterowstate",
   ],
 };
+// A hang guard only. A slow Windows runner takes three times as long as a good one for these.
+vi.setConfig({ testTimeout: timeBudget(60_000) });
+
 const law = (name: string, s: ImportSample) =>
   (BROKEN[name] ?? []).includes(sampleId(s)) ? it.fails : it.concurrent;
 
@@ -86,7 +89,7 @@ export function runImportLaws(part: number, of: number): void {
     }, timeBudget(60_000));
     afterAll(async () => {
       await server?.stop();
-      await rm(dropDir, { recursive: true, force: true });
+      await rm(dropDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     });
 
     const getJson = async <T>(path: string): Promise<T> =>

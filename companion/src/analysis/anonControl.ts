@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { createHash } from "node:crypto";
 import type { AnonCategory, AnonPolicy } from "./anonymize.js";
 import { bumpAnonRevision } from "./anonRevision.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // Per-case anonymization control. Default ON (privacy-first) — flip the default for NEW cases
 // with DFIR_ANONYMIZE=off. Real values always stay in state; this only governs the wire to the
@@ -100,7 +100,7 @@ export class AnonControlStore {
 
   async save(caseId: string, control: AnonControl): Promise<void> {
     try {
-      await atomicWrite(this.path(caseId), JSON.stringify(control, null, 2));
+      await replaceStateFile(this.path(caseId), JSON.stringify(control, null, 2), isPlainObject);
     } finally {
       bumpAnonRevision(caseId); // #1840: an AI call being prepared masks again before it sends
     }

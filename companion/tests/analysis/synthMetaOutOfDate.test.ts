@@ -2,7 +2,7 @@
 // out of date instead of starting a paid run. The marker lives in synth-meta and a real synthesis
 // clears it — unless the change landed while that run was in flight, which the run could not see.
 import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -108,5 +108,20 @@ describe("SynthMetaStore — conclusions out of date", () => {
     await writeFile(join(cases.stateDir("c1"), "synth-meta.json"), "{not json", "utf8");
     await store.record("c1", DIFF, "2026-09-25T09:00:00.000Z");
     expect((await store.load("c1")).lastSynthesizedAt).toBe("2026-09-25T09:00:00.000Z");
+    const kept = (await readdir(cases.stateDir("c1"))).filter((f) =>
+      f.startsWith("synth-meta.json.corrupt-"),
+    );
+    expect(kept).toHaveLength(1);
+  });
+
+  it("no writer replaces a synth-meta file that cannot be read", async () => {
+    await mkdir(join(cases.stateDir("c1"), "synth-meta.json")); // reading a folder fails (EISDIR)
+    const failed = { code: "EISDIR" };
+    await expect(store.load("c1")).rejects.toMatchObject(failed);
+    await expect(store.record("c1", DIFF, "2026-09-25T09:00:00.000Z")).rejects.toMatchObject(failed);
+    await expect(store.revision("c1")).rejects.toMatchObject(failed);
+    await expect(store.markOutOfDate("c1", "x")).rejects.toMatchObject(failed);
+    await expect(store.clearOutOfDate("c1", 0)).rejects.toMatchObject(failed);
+    expect(await store.treatAsReal("c1")).toBe(true);
   });
 });

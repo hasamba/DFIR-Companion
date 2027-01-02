@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import { isNoiseDomain } from "./anonymize.js";
 import { redactTextSecrets } from "./destinationFacts.js";
 import type { InvestigationState } from "./stateTypes.js";
 import { extractCaseEmails, normalizeEmail, sanitizeTargets, type CustomerTargets } from "./customerStore.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 export type ExposureTargetType = "domain" | "email";
 
@@ -293,7 +293,7 @@ export class CustomerExposureStore {
   }
 
   async save(caseId: string, summary: CustomerExposureSummary): Promise<void> {
-    await atomicWrite(
+    await replaceStateFile(
       this.path(caseId),
       JSON.stringify(
         {
@@ -304,6 +304,7 @@ export class CustomerExposureStore {
         null,
         2,
       ),
+      isPlainObject,
     );
   }
 }

@@ -444,11 +444,6 @@
       "count": 1
     }
   },
-  "public/js/dashboard-super-timeline.js": {
-    "dfir/no-failure-as-empty": {
-      "count": 1
-    }
-  },
   "public/js/dashboard-swimlane.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1

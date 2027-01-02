@@ -245,7 +245,7 @@ export const STORES: Readonly<Record<string, Entry>> = {
   CorrelationProfileStore: plain("analysis/correlationProfile.ts"),
   CustomerExposureStore: plain("analysis/customerExposure.ts", { sample: { results: [] } }),
   CustomerStore: plain("analysis/customerStore.ts"),
-  EnrichControlStore: plain("enrichment/enrichControl.ts"),
+  EnrichControlStore: plain("enrichment/enrichControl.ts", { sample: { providers: ["misp"] } }),
   FalsePositiveStore: plain("analysis/falsePositive.ts"),
   HuntClientLinkStore: plain("analysis/huntClientLink.ts", {
     sample: { clientId: "C.1", linkedAt: AT },
@@ -268,7 +268,13 @@ export const STORES: Readonly<Record<string, Entry>> = {
   StarredReportStore: plain("analysis/starredReportStore.ts", {
     sample: { markdown: "x", savedAt: AT, eventCount: 1 },
   }),
-  WatsonChatStore: plain("analysis/ai/watson/chatStore.ts"),
+  // update() commits two files (the history, then the chat): the second-write law needs both.
+  WatsonChatStore: perCase("analysis/ai/watson/chatStore.ts", "update", (t) => [
+    (chat: { turns: unknown[] }) => ({
+      ...chat,
+      turns: [...chat.turns, { id: t, role: "analyst", text: t, at: AT }],
+    }),
+  ]),
   VelociraptorClientStore: {
     file: "analysis/velociraptorClientStore.ts",
     args: file,

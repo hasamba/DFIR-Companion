@@ -1,8 +1,9 @@
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
-import { readStateJson } from "../storage/stateFileCorrupt.js";
+import { StateFileCorruptError } from "../storage/stateFileCorrupt.js";
+import { isCaseWriteRefused } from "../storage/caseIncarnation.js";
+import { getServerLogger } from "../logging/serverLogger.js";
 import { StateLock } from "./stateLock.js";
 import type { FindingsDiff } from "./findingsDiff.js";
 import { writeFailedAnswer, type FailedAnswer } from "./ai/failedAnswerLog.js";
@@ -15,6 +16,7 @@ import {
   refusedRowsLeftOut,
   type PeriodMediumCut,
 } from "./synthCoverageText.js";
+import { isPlainObject, replaceStateFile, readStateKeeping } from "../storage/lenientRows.js";
 
 export { busyPeriodSplit, duplicateCopiesFolded };
 
@@ -423,6 +425,39 @@ export function modelPerfLabel(m: ModelPerfSnapshot): string | null {
 // paths that collide here are exactly synthesis and an on-demand route.
 const synthMetaLock = new StateLock();
 
+const isSynthMeta = (v: unknown): boolean => isPlainObject(v) && synthMetaSchema.safeParse(v).success;
+
+const notSavedListeners = new Map<string, (caseId: string, warning: string) => void>();
+
+/** Hear about a synthesis card that was not saved. One listener per cases root. */
+export function onSynthMetaNotSaved(casesRoot: string, listener: (caseId: string, warning: string) => void) {
+  notSavedListeners.set(casesRoot, listener);
+}
+
+/**
+ * For a card write that follows work already saved: it must not fail that work, so the failure comes
+ * back as a warning saying what was not saved, and the case activity log gets it too. A case that no
+ * longer takes writes still throws.
+ */
+export async function orWarn(
+  meta: Pick<SynthMetaStore, "reportNotSaved">,
+  caseId: string,
+  what: string,
+  write: Promise<unknown>,
+): Promise<string[]> {
+  try {
+    await write;
+    return [];
+  } catch (err) {
+    if (isCaseWriteRefused(err)) throw err;
+    const code = (err as NodeJS.ErrnoException).code ?? "write failed";
+    const warning = `Not saved: ${what} (state/synth-meta.json, ${code}). The case results are saved.`;
+    getServerLogger().warn(`[synthesis] ${caseId}: ${warning} ${(err as Error).message}`);
+    meta.reportNotSaved(caseId, warning);
+    return [warning];
+  }
+}
+
 export class SynthMetaStore {
   constructor(private readonly cases: CaseStore) {}
 
@@ -430,13 +465,26 @@ export class SynthMetaStore {
     return join(this.cases.stateDir(caseId), "synth-meta.json");
   }
 
+  // A file that cannot be read throws. So does damaged text, naming the file, after its copy is kept.
   async load(caseId: string): Promise<SynthMeta> {
-    const raw = await readStateJson(this.path(caseId), {
-      caseId,
-      file: "synth-meta.json",
-      consequence: "Restore it from a backup; until then this case's synthesis history cannot be read.",
-    });
-    return raw === undefined ? { ...EMPTY } : synthMetaSchema.parse(raw);
+    const { value, damaged } = await readStateKeeping(this.path(caseId), isSynthMeta);
+    if (value === undefined && damaged) {
+      const consequence = "The next change or synthesis starts a new history; the damaged copy is kept.";
+      throw new StateFileCorruptError(caseId, "synth-meta.json", consequence, "it is not valid JSON");
+    }
+    return value === undefined ? { ...EMPTY } : synthMetaSchema.parse(value);
+  }
+
+  // What the writers start from: damaged content (its copy is kept) is no history, so a damaged file
+  // never stops the case. A file that cannot be read still throws, and nothing is written.
+  private async current(caseId: string): Promise<SynthMeta> {
+    const { value } = await readStateKeeping(this.path(caseId), isSynthMeta);
+    const parsed = synthMetaSchema.safeParse(value);
+    return parsed.success ? parsed.data : { ...EMPTY };
+  }
+
+  reportNotSaved(caseId: string, warning: string): void {
+    notSavedListeners.get(this.cases.casesRoot)?.(caseId, warning);
   }
 
   // Record a completed synthesis run: stamp the time, store the findings diff, and
@@ -454,8 +502,8 @@ export class SynthMetaStore {
   ): Promise<SynthMeta> {
     const { startRevision, ...perf } = perfIn ?? {};
     return synthMetaLock.runExclusive(caseId, async () => {
-      // An unreadable file must not stop a run from being recorded — that was never a failure here.
-      const cur = await this.load(caseId).catch(() => ({ ...EMPTY }));
+      // An unreadable file fails the record: writing over it would drop the analyst's override.
+      const cur = await this.current(caseId);
       const pending = cur.outOfDate;
       const keep = pending && startRevision !== undefined && pending.revision > startRevision;
       const meta: SynthMeta = {
@@ -466,7 +514,7 @@ export class SynthMetaStore {
         ...(keep ? { outOfDate: pending } : {}),
         ...(cur.simulationOverride ? { simulationOverride: cur.simulationOverride } : {}),
       };
-      await atomicWrite(this.path(caseId), JSON.stringify(meta, null, 2));
+      await this.write(caseId, meta);
       return meta;
     });
   }
@@ -482,16 +530,18 @@ export class SynthMetaStore {
     return synthMetaLock.runExclusive(caseId, async () => {
       const cur = await this.load(caseId);
       const meta: SynthMeta = { ...cur, simulationOverride: { treatAsReal, at, by } };
-      await atomicWrite(this.path(caseId), JSON.stringify(meta, null, 2));
+      await this.write(caseId, meta);
       return meta;
     });
   }
 
-  // #1595: whether the analyst said "treat as real intrusion". An UNREADABLE file answers true: a
-  // read failure must never quietly turn an analyst's decision back into capped severities.
+  // #1595: whether the analyst said "treat as real intrusion". An UNREADABLE or DAMAGED file answers
+  // true: it must never quietly turn an analyst's decision back into capped severities.
   async treatAsReal(caseId: string): Promise<boolean> {
     try {
-      return (await this.load(caseId)).simulationOverride?.treatAsReal === true;
+      const { value, damaged } = await readStateKeeping(this.path(caseId), isSynthMeta);
+      if (damaged) return true;
+      return value !== undefined && synthMetaSchema.parse(value).simulationOverride?.treatAsReal === true;
     } catch {
       return true;
     }
@@ -499,17 +549,17 @@ export class SynthMetaStore {
 
   /** The current out-of-date revision (0 before any mark). Read by synthesize() before it loads the case. */
   async revision(caseId: string): Promise<number> {
-    return (await this.load(caseId).catch(() => ({ ...EMPTY }))).revision ?? 0;
+    return (await this.current(caseId)).revision ?? 0;
   }
 
   // #1599: the case changed in a way the stored conclusions do not reflect. Load-merge-save like the
   // two methods below, so the rest of the card survives. The newest reason wins.
   markOutOfDate(caseId: string, reason: string, at: string = new Date().toISOString()): Promise<SynthMeta> {
     return synthMetaLock.runExclusive(caseId, async () => {
-      const cur = await this.load(caseId).catch(() => ({ ...EMPTY }));
+      const cur = await this.current(caseId);
       const revision = (cur.revision ?? 0) + 1;
       const meta: SynthMeta = { ...cur, revision, outOfDate: { reason, at, revision } };
-      await atomicWrite(this.path(caseId), JSON.stringify(meta, null, 2));
+      await this.write(caseId, meta);
       return meta;
     });
   }
@@ -521,13 +571,18 @@ export class SynthMetaStore {
   // `onlyReason` (#3818): clear only a marker with that reason, leaving any other one in place.
   clearOutOfDate(caseId: string, startRevision: number, onlyReason?: string): Promise<SynthMeta> {
     return synthMetaLock.runExclusive(caseId, async () => {
-      const cur = await this.load(caseId).catch(() => ({ ...EMPTY }));
+      const cur = await this.current(caseId);
       if (!cur.outOfDate || cur.outOfDate.revision > startRevision) return cur;
       if (onlyReason !== undefined && cur.outOfDate.reason !== onlyReason) return cur;
       const { outOfDate: _cleared, ...rest } = cur;
-      await atomicWrite(this.path(caseId), JSON.stringify(rest, null, 2));
+      await this.write(caseId, rest);
       return rest;
     });
+  }
+
+  // Every writer above loads first, so a file that cannot be read is never written over.
+  private async write(caseId: string, meta: object): Promise<void> {
+    await replaceStateFile(this.path(caseId), JSON.stringify(meta, null, 2), isPlainObject);
   }
 
   // Keep a synthesis answer that failed parsing or validation in the case's logs folder (#1602), so
@@ -544,7 +599,7 @@ export class SynthMetaStore {
     return synthMetaLock.runExclusive(caseId, async () => {
       const cur = await this.load(caseId);
       const meta: SynthMeta = { ...cur, secondLook };
-      await atomicWrite(this.path(caseId), JSON.stringify(meta, null, 2));
+      await this.write(caseId, meta);
       return meta;
     });
   }
@@ -556,7 +611,7 @@ export class SynthMetaStore {
     return synthMetaLock.runExclusive(caseId, async () => {
       const cur = await this.load(caseId);
       const meta: SynthMeta = { ...cur, secondOpinionPerf: perf };
-      await atomicWrite(this.path(caseId), JSON.stringify(meta, null, 2));
+      await this.write(caseId, meta);
       return meta;
     });
   }

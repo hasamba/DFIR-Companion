@@ -1,8 +1,8 @@
 import { readFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // Per-channel case binding store for the war-room slash-command bot (#235). A channel can bind
 // to a default case (`/dfir bind <caseId>`) so subsequent commands omit the caseId. Stored in a
@@ -48,7 +48,7 @@ export class SlashCommandChannelStore {
   private async write(map: ChannelBindingMap): Promise<void> {
     const dir = dirname(this.file);
     if (dir) await mkdir(dir, { recursive: true });
-    await atomicWrite(this.file, JSON.stringify(map, null, 2));
+    await replaceStateFile(this.file, JSON.stringify(map, null, 2), isPlainObject);
   }
 
   bind(

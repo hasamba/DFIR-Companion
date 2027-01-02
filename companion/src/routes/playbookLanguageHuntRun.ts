@@ -63,8 +63,9 @@ export async function runLanguageHunts(
     regen?: { task: PlaybookTask; language: CopyHuntLanguage; exclude?: string };
   } = {},
 ): Promise<LanguageRunResult> {
-  const stored = deps.store ? await deps.store.load(caseId) : EMPTY_LANGUAGE_HUNTS;
-  let data = selectFreshLanguageHunts(opts.force ? EMPTY_LANGUAGE_HUNTS : stored, tasks, languages);
+  // "Regenerate all" discards what is stored, so it does not need to read it.
+  const stored = deps.store && !opts.force ? await deps.store.load(caseId) : EMPTY_LANGUAGE_HUNTS;
+  let data = selectFreshLanguageHunts(stored, tasks, languages);
   let generated = 0;
   let more = false;
   const cap = Number(process.env.DFIR_PBHUNT_SUGGEST_MAX) || PLAYBOOK_HUNT_SUGGEST_MAX_DEFAULT;
@@ -102,9 +103,5 @@ export async function freshLanguageHunts(
   languages: Readonly<Record<string, HuntLanguage | null>>,
 ): Promise<PlaybookLanguageHunt[]> {
   if (!store) return [];
-  try {
-    return languageHuntView(selectFreshLanguageHunts(await store.load(caseId), tasks, languages));
-  } catch {
-    return [];
-  }
+  return languageHuntView(selectFreshLanguageHunts(await store.load(caseId), tasks, languages));
 }

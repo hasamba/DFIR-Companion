@@ -78,8 +78,8 @@ describe("HandoffCheckpointStore", () => {
   });
 
   it("is never snapshotted or restored by a backup (a restore must not erase a handoff)", () => {
-    const all = [...SNAPSHOT_STATE_FILES, ...NEVER_SNAPSHOT_STATE_FILES] as string[];
-    expect(all.some((f) => f.startsWith(HANDOFF_CHECKPOINT_DIR))).toBe(false);
+    expect(SNAPSHOT_STATE_FILES.some((f) => f.startsWith(HANDOFF_CHECKPOINT_DIR))).toBe(false);
+    expect(NEVER_SNAPSHOT_STATE_FILES).toContain(HANDOFF_CHECKPOINT_DIR);
   });
 
   it("survives .dfircase export and import, frozen content untouched under a new case id", async () => {

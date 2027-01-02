@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Times with no zone no longer depend on the server** — Application Gateway, Azure DNS and traffic analytics, exporter flow, GCP flow log and Nuclei times are read as UTC
 - **More passwords are masked** — piped into `--password-stdin`, set with `reg add /ve` under a password key, on a one-line Sysmon registry record, or holding a doubled quote
 - **Times with a zone word are read** — "2026-05-14 12:10:00 UTC" and similar forms are stored as UTC times, and an iLEAPP or macOS display date is no longer rewritten into garbled text
+- **A damaged case file is kept, and you are told** — a copy is kept beside a damaged or wrong-shaped state file, and the case activity log names it
+- **A file that cannot be read is no longer saved over** — playbook hunts, the starred report, finding tasks, synthesis history and "different hosts" decisions report it instead of reading as empty
+- **A synthesis whose history cannot be saved still succeeds** — a warning says what was not saved, and no second run is needed
+- **A case opens when its host decisions cannot be read** — clock alignment is switched off for the view and the page says why
+- **A state restore brings your decisions back too** — finding outcome, assignment, restored severity, merged IOCs, dismissals, remediation boundaries, attribution, source trust, clock offsets and more are now in backups; backups made before this leave them as they are
 - **Containment form keeps what you type** — a live update no longer empties the name, proof and note of a containment record being written
 - **A log's pattern-cap warning stays on its own import** — a capped log brought in by push, drop or tool run no longer puts the warning on the next upload
 - **Refused drop files fail the job** — a drop-folder import in which every file was refused no longer shows as succeeded

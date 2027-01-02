@@ -60,6 +60,10 @@ describe("HostDuplicateDismissalStore", () => {
     const { writeFile } = await import("node:fs/promises");
     await writeFile(join(cases.stateDir("c1"), "host-duplicate-dismissals.json"), "{ not json");
     expect(await store.load("c1")).toEqual([]);
+    expect(await store.load("c1")).toEqual([]);
+    const { readdir } = await import("node:fs/promises");
+    const kept = (await readdir(cases.stateDir("c1"))).filter((f) => f.includes(".json.corrupt-"));
+    expect(kept).toHaveLength(1); // copied at the read that found it, once
   });
 
   it("dismissalKey is order-sensitive and case-insensitive", () => {

@@ -2,7 +2,6 @@ import type { HuntUpstreamRecord } from "./bundleUpstream.js";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
 import type { Severity } from "./stateTypes.js";
 import type {
@@ -11,6 +10,7 @@ import type {
   HuntTarget,
   SkippedArtifact,
 } from "../integrations/velociraptor/velociraptorApi.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // The per-case record of Velociraptor BUNDLE hunts: which bundle was launched, the returned hunt id,
 // when results should be collected, and the outcome once they are. Persisted to a side file
@@ -341,7 +341,11 @@ export class VeloHuntStore {
       const jobs = await this.list(caseId);
       const idx = jobs.findIndex((j) => j.huntId === job.huntId);
       const next = idx >= 0 ? jobs.map((j, i) => (i === idx ? job : j)) : [job, ...jobs].slice(0, MAX_JOBS);
-      await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+      await replaceStateFile(
+        this.path(caseId),
+        JSON.stringify(next, null, 2),
+        (v) => Array.isArray(v) || (isPlainObject(v) && typeof v.huntId === "string"),
+      );
       return job;
     });
   }
@@ -363,13 +367,14 @@ export class VeloHuntStore {
       const next = fn(jobs[idx]);
       if (!next) return jobs[idx];
       const written = { ...next, huntId };
-      await atomicWrite(
+      await replaceStateFile(
         this.path(caseId),
         JSON.stringify(
           jobs.map((x, i) => (i === idx ? written : x)),
           null,
           2,
         ),
+        (v) => Array.isArray(v) || (isPlainObject(v) && typeof v.huntId === "string"),
       );
       return written;
     });

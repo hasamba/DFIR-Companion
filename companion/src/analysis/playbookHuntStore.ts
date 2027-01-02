@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { EMPTY_PERSISTED_HUNTS, type PersistedPlaybookHunts } from "./playbookHunt.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // Per-case store for the AI-suggested Velociraptor hunts (#70) so they SURVIVE a page refresh instead
 // of living only in dashboard memory. Kept in `state/playbook-hunts.json` (a side file, like
@@ -33,6 +33,6 @@ export class PlaybookHuntStore {
   }
 
   async save(caseId: string, data: PersistedPlaybookHunts): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(data, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(data, null, 2), isPlainObject);
   }
 }
