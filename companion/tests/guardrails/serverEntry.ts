@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { getAiLimiter } from "../../src/http/rateLimiter.js";
 import { startServer } from "../../src/server.js";
+import { installOpenFilesProbe } from "./openFilesProbe.js";
 import { installStateLockHold } from "./stateLockHold.js";
 
 // The pipe closes when the test process ends, however it ends, so no server outlives its test.
@@ -20,12 +21,21 @@ export interface EntryOptions {
   noAiLimit?: boolean;
   /** Let the test park the case state lock (stateLockHold.ts). */
   holdLock?: boolean;
+  /** Write to this file what the server holds open under a folder at each move or removal of it. */
+  openFilesLog?: string;
   /** Wait 1 ms, not 500 ms and doubling, before an AI call is tried again. As many tries are made. */
   shortRetries?: boolean;
 }
 
 const [casesRoot, port, options = "{}"] = process.argv.slice(2);
-const { env = {}, allowOrigin, noAiLimit, holdLock, shortRetries } = JSON.parse(options) as EntryOptions;
+const {
+  env = {},
+  allowOrigin,
+  noAiLimit,
+  holdLock,
+  shortRetries,
+  openFilesLog,
+} = JSON.parse(options) as EntryOptions;
 for (const key of Object.keys(process.env)) if (key.startsWith("DFIR_")) delete process.env[key];
 // Never the developer's .env: it holds real provider keys.
 process.env.DFIR_ENV_FILE = join(dirname(casesRoot), "none.env");
@@ -51,6 +61,7 @@ globalThis.fetch = (input, init) => {
   return Promise.reject(new Error("network is off in the guardrail server"));
 };
 if (holdLock) installStateLockHold();
+if (openFilesLog) installOpenFilesProbe(openFilesLog, casesRoot);
 if (noAiLimit) getAiLimiter().tryAcquire = () => true;
 if (shortRetries) {
   // The one method every AI call of the pipeline is retried through.

@@ -1,6 +1,6 @@
 import { mkdirSync, createWriteStream, type WriteStream } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
-import { caseDirsOf, caseWriteRefusalFor } from "../storage/caseIncarnation.js";
+import { caseDirsOf, caseWriteRefusalFor, onCaseFoldersClosing } from "../storage/caseIncarnation.js";
 import { onCaseForgotten } from "../storage/caseKeyedState.js";
 import type { DebugLogSink } from "./debugLogSink.js";
 
@@ -113,9 +113,15 @@ export interface LoggerOptions {
 // #1866: a line for a case that was deleted (or whose folder is closing) is dropped rather than
 // recreating `<case>/logs/`, and the delete closes that case's cached streams, so a same-id
 // successor's lines open a fresh file instead of landing in the deleted case's unlinked one.
+// Before a case folder is moved or removed its streams are closed too: an open file holds the folder
+// on Windows. The next line opens the file again, wherever the case is by then.
 class FileLogWriter implements LogWriter {
   private readonly streams = new Map<string, WriteStream | null>();
-  private readonly unsubscribe = onCaseForgotten((root, caseId) => this.closeUnder(root, caseId));
+  private readonly unsubscribe = onCaseForgotten((root, caseId) => {
+    const { active, archived } = caseDirsOf(root, caseId);
+    void this.closeUnder([active, archived]);
+  });
+  private readonly unhold = onCaseFoldersClosing((dirs) => this.closeUnder(dirs));
 
   write(path: string, line: string): void {
     let stream = this.streams.get(path);
@@ -147,18 +153,23 @@ class FileLogWriter implements LogWriter {
     }
   }
 
-  private closeUnder(root: string, caseId: string): void {
-    const { active, archived } = caseDirsOf(root, caseId);
+  /** Ends the streams under `dirs`; resolves once their files are closed, not merely flushed. */
+  private async closeUnder(dirs: readonly string[]): Promise<void> {
+    const closed: Promise<void>[] = [];
     for (const [path, stream] of [...this.streams]) {
       const at = resolve(path);
-      if (!at.startsWith(active + sep) && !at.startsWith(archived + sep)) continue;
+      if (!dirs.some((dir) => at.startsWith(dir + sep))) continue;
       this.streams.delete(path);
-      stream?.end();
+      if (!stream || stream.closed) continue;
+      closed.push(new Promise((done) => stream.once("close", () => done())));
+      stream.end();
     }
+    await Promise.all(closed);
   }
 
   async close(): Promise<void> {
     this.unsubscribe();
+    this.unhold();
     const open = [...this.streams.values()].filter((s): s is WriteStream => s !== null);
     this.streams.clear();
     await Promise.all(open.map((s) => new Promise<void>((resolve) => s.end(resolve))));

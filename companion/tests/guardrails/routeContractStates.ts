@@ -2,6 +2,7 @@
 import { join } from "node:path";
 import { timeBudget } from "../helpers/poll.js";
 import { requestFieldNames } from "./routeInputHarness.js";
+import type { GuardOptions } from "./guardServer.js";
 import { startContractServer, type ContractServer } from "./routeContractServer.js";
 import {
   allRoutes,
@@ -47,8 +48,8 @@ export function frozenCases() {
   const folder = (caseId: string) => ghost(caseId, tree(home(caseId)));
   const settled = async (caseId: string) => ghost(caseId, await quiet(home(caseId), 40));
 
-  async function start(caseIds: readonly ("open" | "closed" | "archived")[]) {
-    server = await startContractServer();
+  async function start(caseIds: readonly ("open" | "closed" | "archived")[], options: GuardOptions = {}) {
+    server = await startContractServer(options);
     for (const caseId of caseIds) cases.set(caseId, await seedCase(server, caseId));
     const status = async (method: string, path: string, body: unknown) => {
       const res = await call(server.base, { method, path, body });
@@ -96,7 +97,7 @@ export function frozenCases() {
   }
 
   return {
-    start: (ids: Parameters<typeof start>[0]) => start(ids),
+    start,
     timeout: timeBudget(60_000),
     stop: () => server?.stop(),
     server: () => server,

@@ -173,6 +173,7 @@
   "tests/guardrails/routeContractAiRest.test.ts": 32,
   "tests/guardrails/routeContractClosedMidway.test.ts": 48,
   "tests/guardrails/routeContractCredentials.test.ts": 11,
+  "tests/guardrails/caseFolderHandles.test.ts": 23,
   "tests/guardrails/routeContractFrozen.test.ts": 16,
   "tests/guardrails/routeContractFrozenKeys.test.ts": 20,
   "tests/guardrails/routeContractIds.test.ts": 37,
