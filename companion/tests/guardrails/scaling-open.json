@@ -1,11 +1,5 @@
 {
-  "grows": {
-    "analysis/accountExtract.ts#extractAccounts": "Quadratic: 4x the text costs about 16x (seconds at 64,000 characters). A run of letters is rescanned from every start.",
-    "analysis/accountExtract.ts#learnableAccounts": "Quadratic: 4x the text costs about 16x (seconds at 64,000 characters). Same scan as extractAccounts.",
-    "analysis/agwJoinMerge.ts#withAgwNote": "Quadratic: 4x the text costs about 16x (seconds at 64,000 characters). The note pattern opens with \\s*, retried at every line break.",
-    "analysis/anonUsernames.ts#preservedSpans": "Quadratic: 4x the text costs about 16x (seconds at 64,000 characters). A run of dotted labels is rescanned from every label.",
-    "analysis/redactPaths.ts#redactPaths": "Quadratic: 4x the text costs about 16x (seconds at 64,000 characters). A run of dotted labels is rescanned from every label."
-  },
+  "grows": {},
   "unmade": {
     "analysis/agwJoinMerge.ts#agwCaseFacts": "Needs an argument of type readonly { canonical?: CanonicalEventEnvelope }[], which the check cannot build.",
     "analysis/agwJoinMerge.ts#raiseCaseAgwJoins": "Needs an argument of type readonly T[], which the check cannot build.",
@@ -101,7 +95,8 @@
     "composition/dropHuntExtract.ts#moveStagedToFailed": "Async: a cut-off and a plain time cannot judge it.",
     "composition/dropHuntExtract.ts#createStagingFile": "Async: a cut-off and a plain time cannot judge it.",
     "composition/dropHuntExtract.ts#clearStaging": "Async: a cut-off and a plain time cannot judge it.",
-    "integrations/notify/secretRedact.ts#redactSecrets": "Needs an argument of type readonly (string | undefined)[], which the check cannot build."
+    "integrations/notify/secretRedact.ts#redactSecrets": "Needs an argument of type readonly (string | undefined)[], which the check cannot build.",
+    "analysis/correlatePathWindow.ts#unionWithinWindow": "Needs rows of step 2, which the check cannot build. linearFunctions.test.ts compares it with the pairwise walk."
   },
   "notRun": [
     "analysis/anonRevision.ts#assertAnonRevision",

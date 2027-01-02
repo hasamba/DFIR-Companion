@@ -25,7 +25,10 @@ const SEG = String.raw`[^\s/\\:*?"'<>|]+`;
  * `ai.baseUrl` is already a deliberate diagnostics field, so flattening it to <path> would make
  * those errors unactionable. `file:` is deliberately absent — that is a filesystem path in a
  * scheme's clothing and gets redacted like any other. */
-const URL_RE = /\b(?!file:)[a-z][a-z0-9+.-]*:\/\/[^\s'"<>]+/gi;
+// The URL is the second group. The search starts only at the head of a run of scheme characters: see
+// URL_SPAN in anonUsernames.ts.
+const URL_RE =
+  /(?<![a-z0-9+.-])(?=([a-z0-9+.-]*?(?=\b(?!file:)[a-z])))\1([a-z][a-z0-9+.-]*:\/\/[^\s'"<>]+)/gi;
 
 /**
  * First segment of an absolute POSIX path that is plausibly a FILESYSTEM path. Without this
@@ -85,6 +88,11 @@ function knownRoots(extraRoots: readonly string[]): string[] {
     .sort((a, b) => b.length - a.length);
 }
 
+/** The URLs that are left as they are, each with where it starts. */
+export function keptUrls(text: string): Array<[at: number, url: string]> {
+  return [...text.matchAll(URL_RE)].map((m) => [m.index + m[1].length, m[2]]);
+}
+
 function redactOutsideUrls(text: string, roots: readonly string[]): string {
   let out = text;
   // Configured roots first: they catch an installation living somewhere FS_TOP_LEVEL doesn't
@@ -112,11 +120,10 @@ export function redactPaths(text: string, extraRoots: readonly string[] = []): s
   // each protected URL through verbatim and redact only the gaps between them.
   let out = "";
   let last = 0;
-  for (const m of text.matchAll(URL_RE)) {
-    const at = m.index ?? 0;
+  for (const [at, url] of keptUrls(text)) {
     out += redactOutsideUrls(text.slice(last, at), roots);
-    out += m[0];
-    last = at + m[0].length;
+    out += url;
+    last = at + url.length;
   }
   return out + redactOutsideUrls(text.slice(last), roots);
 }

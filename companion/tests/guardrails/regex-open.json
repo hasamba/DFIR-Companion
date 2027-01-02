@@ -1,11 +1,6 @@
 {
   "why": "Polynomial backtracking: on the recorded text the time grows with the square of its length or worse. Found by the first run of this check; not yet rewritten.",
   "open": {
-    "companion/src/analysis/accountExtract.ts /([A-Za-z0-9._-]{2,}@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+)/g": [
-      "",
-      "a"
-    ],
-    "companion/src/analysis/agwJoinMerge.ts /\\s*\\[waf verdict: [^\\]]*\\]/g": ["", " "],
     "companion/src/analysis/ai/previewLeaks.ts /(?<=ANON_[A-Z]+_\\d+)(?:\\.\\d{1,3}){1,3}(?![\\w-]|\\.\\d)/g": [
       "",
       "1"
@@ -46,7 +41,6 @@
     ],
     "companion/src/analysis/anonSecretSpaced.ts /[.,;:)\\]}\\\\]+$/": ["", "."],
     "companion/src/analysis/anonUsernames.ts /[.:]+$/": ["", "."],
-    "companion/src/analysis/anonUsernames.ts /\\b[a-z][a-z0-9+.-]*:\\/\\/[^\\s\"'<>()]+/gi": ["", "z0."],
     "companion/src/analysis/anonUsernames.ts /\\b[A-Za-z0-9._%+-]{2,}@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+\\b/g": [
       "",
       "Za."
@@ -268,10 +262,6 @@
     "companion/src/analysis/reconTechniques.ts /securitycenter2[^\\n]*antivirusproduct|antivirusproduct[^\\n]*get|get-mpcomputerstatus|get-mpthreat|\\bsc\\b[^\\n]*query[^\\n]*windefend/i": [
       "",
       "securitycenter2"
-    ],
-    "companion/src/analysis/redactPaths.ts /\\b(?!file:)[a-z][a-z0-9+.-]*:\\/\\/[^\\s'\"<>]+/gi": [
-      "",
-      "file."
     ],
     "companion/src/analysis/renamedBinaryNote.ts /[/\\\\]+$/u": ["", "/"],
     "companion/src/analysis/runKeyExecution.ts /\\s*\\[persistence executed:[\\s\\S]{0,900}?\\]/gu": [

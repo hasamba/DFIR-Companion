@@ -487,18 +487,20 @@ export function replaceBareNames(
 // most likely adversary infrastructure — which the redacted export promises to keep intact. A
 // victim username that happens to be one label of it ("jdoe.evil.example", ".../u/jdoe/payload")
 // must not be rewritten, or the recipient receives an indicator that blocks nothing.
-const URL_SPAN = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>()]+/gi;
+// The URL is the second group. The search starts only at the head of a run of scheme characters and
+// takes the first word there that starts with a letter: every later one would read the same run again.
+const URL_SPAN = /(?<![a-z0-9+.-])(?=([a-z0-9+.-]*?(?=\b[a-z])))\1([a-z][a-z0-9+.-]*:\/\/[^\s"'<>()]+)/gi;
 const HOST_SPAN = /(?<![\p{L}\p{N}_.-])(?:[A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]{1,62}(?![\p{L}\p{N}_-])/gu;
 const ANY_TOKEN = /ANON_[A-Z]+_\d+/;
 
 /** The [start, end) spans of untokenized URLs and dotted host names in the text. */
 export function preservedSpans(text: string): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
-  for (const re of [URL_SPAN, HOST_SPAN]) {
-    for (const m of text.matchAll(re)) {
-      if (!ANY_TOKEN.test(m[0])) spans.push([m.index, m.index + m[0].length]);
-    }
-  }
+  const add = (at: number, found: string): void => {
+    if (!ANY_TOKEN.test(found)) spans.push([at, at + found.length]);
+  };
+  for (const m of text.matchAll(URL_SPAN)) add(m.index + m[1].length, m[2]);
+  for (const m of text.matchAll(HOST_SPAN)) add(m.index, m[0]);
   return spans;
 }
 

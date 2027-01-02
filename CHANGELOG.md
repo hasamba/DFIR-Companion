@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Fast on many events from one moment** — merging thousands of events that share a path, host and time no longer grows with the square of their number
+- **Fast on long unbroken text** — account extraction, anonymization and path redaction no longer take seconds on very long runs of characters
 - **No stall on long runs of spaces** — a description, template, query or command line with very long blank runs or a repeated word no longer holds up import or analysis
 - **Internal names are not looked up outside** — enrichment no longer sends the case's own machine and domain names to external services; the row says so
 - **DeHashed and ServiceNow errors without the key** — error text from the service can no longer show the API key or sign-in
