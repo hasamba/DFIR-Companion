@@ -682,8 +682,7 @@ export function summarizeBulkReads(
     const id = summaryId(group);
     replaced.add(id);
     replaced.add(legacySummaryId(group));
-    // A GCP group stored before its client was part of it (canonical.gcp) was named without one.
-    if (group.provider === "gcp") replaced.add(summaryId({ ...group, userAgent: "" }));
+    if (group.provider === "gcp") replaced.add(summaryId({ ...group, userAgent: "" })); // the id without a client
     summaries.push({
       id,
       timestamp: group.first,

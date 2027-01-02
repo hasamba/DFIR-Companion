@@ -24,13 +24,7 @@
 
 import { recordedMillis } from "./siemTime.js";
 import { boundedTextTo } from "./aggKey.js";
-import {
-  addIoc,
-  cleanIp,
-  type SiemEvent,
-  type SiemIoc,
-  type SiemParseResult,
-} from "./siemImport.js";
+import { addIoc, cleanIp, type SiemEvent, type SiemIoc, type SiemParseResult } from "./siemImport.js";
 import type { Severity } from "./stateTypes.js";
 import { NUCLEI_SOURCE } from "./vendorGrade.js";
 

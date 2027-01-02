@@ -15,6 +15,7 @@ import { type SuggestOutcome } from "./taggerRuleSuggest.js";
 import { type GapHypothesesResult } from "./gapHypothesis.js";
 import { type KnownUnknownItem } from "./knownUnknowns.js";
 import { hashedImports as ingest } from "./ingest/hashedImports.js";
+import type { CollectionSummaryResult } from "./ingest/cloudCollectionSummary.js";
 import { describeCloudStreamDisclosure, type CloudStreamDisclosure } from "./cloudStreamDisclosure.js";
 // The options bag and the retry policy moved out with the families that read them (#418).
 import type { PipelineOptions } from "./ai/pipelineOptions.js";
@@ -578,7 +579,7 @@ export class AnalysisPipeline {
   // A live collection's whole-export summaries, once over every page of the run (#2482).
   importCloudCollectionSummary(
     ...args: ImporterArgs<typeof ingest.importCloudCollectionSummary>
-  ): Promise<ingest.CollectionSummaryResult> {
+  ): Promise<CollectionSummaryResult> {
     return ingest.importCloudCollectionSummary(this.importCtx, ...args);
   }
 

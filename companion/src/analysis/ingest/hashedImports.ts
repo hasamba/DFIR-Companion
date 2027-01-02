@@ -11,7 +11,7 @@ type Delta = Parameters<typeof mergeDelta>[1];
 function stamp(delta: Delta, hash: () => string): Delta {
   return {
     ...delta,
-    forensicEvents: delta.forensicEvents.map((e) =>
+    forensicEvents: delta.forensicEvents?.map((e) =>
       !e.canonical || e.canonical.evidence.sourceArtifactHash
         ? e
         : {
