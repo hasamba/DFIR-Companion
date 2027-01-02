@@ -223,19 +223,20 @@ const called = new Set<string>();
 
 /** "script: route" for every POST of a held route whose answer is read without the hold check. */
 function unhandled(routes: readonly string[], check: RegExp): string[] {
+  // Only the lines that name a case route can match, so no other line is tried.
   const scripts = readdirSync(SCRIPTS)
     .filter((f) => f.endsWith(".js"))
-    .map((f) => [f, readFileSync(join(SCRIPTS, f), "utf8")] as const);
+    .map((f) => [f, readFileSync(join(SCRIPTS, f), "utf8").split("\n")] as const);
   return routes.flatMap((path) => {
     const tail = relative(path)
       .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
       .replace(/:\w+/g, "\\$\\{[^}]+\\}");
     const address = new RegExp(`\`/cases/\\$\\{[^\`]*?\\}${tail}[\`?]`);
-    return scripts.flatMap(([name, text]) => {
-      const lines = text.split("\n");
+    return scripts.flatMap(([name, lines]) => {
       return lines.flatMap((line, i) => {
+        if (!line.includes("/cases/") || !address.test(line)) return [];
         const window = lines.slice(Math.max(0, i - 5), i + READS_WITHIN).join("\n");
-        const posts = address.test(line) && /POST|postJson|post\(/i.test(window);
+        const posts = /POST|postJson|post\(/i.test(window);
         // A request sent through the script's own helper is read by the helper.
         const helper = /(\w+)\(`\/cases\//.exec(line)?.[1];
         const at = helper ? lines.findIndex((l) => l.includes(`function ${helper}(`)) : -1;
