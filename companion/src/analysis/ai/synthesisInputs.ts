@@ -1,3 +1,4 @@
+import { assetEditsOf, type AssetOverrides } from "../assetOverrides.js";
 import { createHash } from "node:crypto";
 import {
   loadTrustedRows,
@@ -219,6 +220,25 @@ export interface SynthHashInput {
  * would make two consecutive runs hash differently and never skip. If the inputs are identical to
  * the last successful run, the caller returns the saved state and makes no AI call.
  */
+/** The asset edits as a part of the synthesis hash; nothing when the analyst made none. */
+function assetEditsHashPart(edits: AssetOverrides | undefined): { ae?: string } {
+  const text = assetEditsText(edits);
+  return text ? { ae: text } : {};
+}
+
+/** The asset edits that change the prompt's host list, as text; "" when there are none. */
+export function assetEditsText(edits: AssetOverrides | undefined): string {
+  if (!edits) return "";
+  const { renames, removed, addedLinks, removedLinks } = edits;
+  const parts = [
+    Object.entries(renames).sort(([a], [b]) => a.localeCompare(b)),
+    [...removed].sort((a, b) => a.localeCompare(b)),
+    addedLinks,
+    removedLinks,
+  ];
+  return parts.some((part) => part.length) ? JSON.stringify(parts) : "";
+}
+
 export function computeSynthHash(i: SynthHashInput): string {
   const b = i.blocks;
   return createHash("sha1")
@@ -250,6 +270,8 @@ export function computeSynthHash(i: SynthHashInput): string {
         ]),
         sc: i.scope,
         lg: i.markers.map((m) => m.id),
+        // The asset edits the prompt's host list follows. Absent without one, so older hashes hold.
+        ...assetEditsHashPart(assetEditsOf(i.aliasIndex)),
         nb: b.notebookBlock,
         hy: b.analystHypothesesBlock,
         // Prior-work feedback (#2): completing a task, collecting a hunt, or refuting a hypothesis

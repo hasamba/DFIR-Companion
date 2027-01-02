@@ -29,7 +29,6 @@ interface Keep {
 
 const FP = ["false-positive event", "false-positive finding", "false-positive IOC"];
 const SCOPE = ["out-of-scope event", "out-of-scope finding", "out-of-scope IOC"];
-const ASSETS = ["removed asset", "renamed asset"];
 
 const keeps = (why: string, decisions: readonly string[], ...names: string[]): [string, Keep][] =>
   names.map((name) => [name, { decisions, why }]);
@@ -77,8 +76,8 @@ export const KEEPS: Readonly<Record<string, Keep>> = merged([
     "GET /cases/:id/ioc-provenance-chain",
   ),
   ...keeps(
-    "revises the stored findings: the marks are named in the prompt and the merge applies marks and scope",
-    ["false-positive finding", "false-positive IOC", "out-of-scope finding"],
+    "the prompt names the marks, as false positives it must not bring back",
+    ["false-positive finding", "false-positive IOC"],
     "AI synthesis",
     "AI second-opinion",
   ),
@@ -99,26 +98,5 @@ export const KEEPS: Readonly<Record<string, Keep>> = merged([
     "FILE report.md",
     "FILE report.html",
     "FILE state-export.json",
-  ),
-  // Open: the report's asset table applies the analyst's asset edits and these do not.
-  ...keeps(
-    "ranks the hosts the evidence names; ignores the asset edits",
-    ASSETS,
-    "GET /cases/:id/host-ranking",
-  ),
-  ...keeps(
-    "the prompt's host list uses the names the evidence records; ignores the asset edits",
-    ASSETS,
-    ...[
-      "synthesis",
-      "second-opinion",
-      "narrative",
-      "executive-summary",
-      "remediation-plan",
-      "hypothesis-review",
-      "explain-event",
-      "velociraptor-hunts",
-      "playbook-hunts",
-    ].map((a) => `AI ${a}`),
   ),
 ]);

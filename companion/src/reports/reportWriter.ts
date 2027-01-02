@@ -83,7 +83,12 @@ import {
 } from "../analysis/synthMeta.js";
 import type { PlaybookStore } from "../analysis/playbookStore.js";
 import { tasksOfShownFindings, type PlaybookTask } from "../analysis/playbook.js";
-import { AssetOverridesStore, applyAssetOverrides, emptyOverrides } from "../analysis/assetOverrides.js";
+import {
+  AssetOverridesStore,
+  applyAssetOverrides,
+  applyEditsToRanking,
+  emptyOverrides,
+} from "../analysis/assetOverrides.js";
 import {
   LateralPathDismissStore,
   filterDismissedPaths,
@@ -499,7 +504,8 @@ export class ReportWriter {
       { assetOverrides: this.assetOverrides, fleet: this.fleet },
       caseId,
     );
-    return trackedWork(() => rankHostsYielding(state, { aliasIndex })); // sliced and tracked
+    const ranking = await trackedWork(() => rankHostsYielding(state, { aliasIndex })); // sliced, tracked
+    return applyEditsToRanking(ranking, aliasIndex);
   }
 
   // D3FEND defensive countermeasures (#178): for each ATT&CK technique the case identified, the

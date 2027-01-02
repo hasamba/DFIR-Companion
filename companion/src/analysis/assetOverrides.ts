@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import type { HostAliasIndex } from "./hostAlias.js";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
@@ -166,6 +167,31 @@ export function applyAssetOverrides(graph: AssetGraph, overrides: AssetOverrides
   iocs.sort((a, b) => a.value.localeCompare(b.value));
 
   return { assets, iocs, edges };
+}
+
+/** The alias index as loaded for a case: it carries the asset edits, for the host lists. */
+export type EditedAliasIndex = HostAliasIndex & { assetEdits?: AssetOverrides };
+
+export function assetEditsOf(index: HostAliasIndex | undefined): AssetOverrides | undefined {
+  const edited: EditedAliasIndex | undefined = index;
+  return edited?.assetEdits;
+}
+
+/** A host ranking as the analyst's asset edits name it: removed assets out, renames applied. */
+export function applyEditsToRanking<
+  T extends { ranks: readonly { name: string; type: string }[]; topHosts: readonly string[] },
+>(result: T, index: HostAliasIndex | undefined): T {
+  const edits = assetEditsOf(index);
+  if (!edits) return result;
+  const named = (type: string, name: string): string[] => {
+    const id = `${type}:${name.toLowerCase()}`;
+    return edits.removed.includes(id) ? [] : [edits.renames[id] ?? name];
+  };
+  return {
+    ...result,
+    ranks: result.ranks.flatMap((r) => named(r.type, r.name).map((name) => ({ ...r, name }))),
+    topHosts: result.topHosts.flatMap((host) => named("host", host)),
+  };
 }
 
 // Serializes a case's load->modify->save section on asset-overrides.json (follow-up to #682). Every

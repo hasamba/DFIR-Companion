@@ -29,7 +29,11 @@ const CASE = "effects";
 const QUIET: Readonly<Record<string, { missing: string; why: string }>> = {};
 /** Ends, hides or locks the case the walk stands on, or is an import. */
 /** Routes that mark although the preview reads the same, each with why. */
+const NO_SUCH_ASSET = "the walk names an asset the case does not hold; the edit list is read, not the graph";
 const MARKS_ANYWAY: Readonly<Record<string, string>> = {
+  "PUT /cases/:id/asset-overrides/assets/:assetId": NO_SUCH_ASSET,
+  "DELETE /cases/:id/asset-overrides/assets/:assetId": NO_SUCH_ASSET,
+  "POST /cases/:id/asset-overrides/links": NO_SUCH_ASSET,
   "PUT /cases/:id/source-trust": "trust weights act when the answer is folded in, not in the prompt",
 };
 const SKIPPED =
@@ -145,7 +149,7 @@ describe("a write that changes the conclusions' ground says so", () => {
   );
 
   it("leaves the conclusions alone when the next synthesis would read the same", async () => {
-    const send = (method: "POST" | "PATCH", path: string, body: Record<string, unknown>) =>
+    const send = (method: "POST" | "PATCH" | "PUT", path: string, body: Record<string, unknown>) =>
       call(server.base, { method, path: `/cases/${CASE}${path}`, body });
     const added = await send("POST", "/hypotheses", { title: "held for the bookkeeping check" });
     const other = await send("POST", "/hypotheses", { title: "a second, so that an edit can reorder" });
@@ -159,6 +163,10 @@ describe("a write that changes the conclusions' ground says so", () => {
     expect(revision()).toBe(marked);
     await send("PATCH", `/hypotheses/${id}`, { title: "reworded for the bookkeeping check" });
     expect(revision()).toBeGreaterThan(marked);
+    const renamed = revision();
+    const rename = await send("PUT", "/asset-overrides/assets/host%3Aacme-wks1", { name: "ACME-WKS2" });
+    expect(rename.status).toBe(200);
+    expect(revision()).toBeGreaterThan(renamed);
     expect(overmarked.filter((key) => !Object.hasOwn(MARKS_ANYWAY, key))).toEqual([]);
     expect(Object.keys(MARKS_ANYWAY).filter((key) => !overmarked.includes(key))).toEqual([]);
   });

@@ -1,20 +1,24 @@
 import { logActivity, type ActivityCategory } from "../analysis/activityLog.js";
-import { renderHypothesisBlocks, renderNotebookBlock } from "../analysis/ai/synthesisInputs.js";
+import {
+  assetEditsText,
+  renderHypothesisBlocks,
+  renderNotebookBlock,
+} from "../analysis/ai/synthesisInputs.js";
 import type { RouteContext } from "./context.js";
 
 /**
- * What the next synthesis reads of the analyst's notebook and hypotheses, as the prompt words it.
+ * What the next synthesis reads of the analyst's notebook, hypotheses and asset edits.
  * The lines are sorted: an edit moves an entry up the list, which is no news to the conclusions.
  * A notebook entry counts only while the case sends its notebook to the model.
  */
 export async function analystPromptText(ctx: RouteContext, caseId: string): Promise<string> {
-  const { hypothesisStore, notebookStore } = ctx.options;
+  const { assetOverridesStore, hypothesisStore, notebookStore } = ctx.options;
+  const assets = assetOverridesStore ? assetEditsText(await assetOverridesStore.load(caseId)) : "";
   const hypotheses = renderHypothesisBlocks(hypothesisStore ? await hypothesisStore.load(caseId) : []);
   const withNotebook = notebookStore && (await ctx.getControl(caseId)).includeNotebook;
   const notebook = withNotebook ? renderNotebookBlock(await notebookStore.load(caseId)) : "";
-  return [notebook, hypotheses.analyst, hypotheses.refuted]
-    .map((block) => block.split("\n").sort().join("\n"))
-    .join("\n");
+  const blocks = [notebook, hypotheses.analyst, hypotheses.refuted, assets];
+  return blocks.map((block) => block.split("\n").sort().join("\n")).join("\n");
 }
 
 /**

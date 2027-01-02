@@ -1,3 +1,4 @@
+import { projectScope } from "../scopeProject.js";
 import { renderCollectionInventory, type CollectionInventory } from "../collectionInventory.js";
 import { caseBeacons } from "../beaconDetect.js";
 import { buildAttackPhases } from "../burstDetect.js";
@@ -190,7 +191,7 @@ export async function buildSynthesisBlocks(
       buildCurrentKeyQuestionsBlock(state) +
       buildPinnedBlock(state),
     reanswerBlock: buildReanswerBlock(state, markers, satisfied.questionIds),
-    existingFindings: buildFindingsEcho(state),
+    existingFindings: buildFindingsEcho(findingsInPlay(state, markers, scope)),
     openThreads: buildOpenThreads(state),
     falsePositiveBlock: buildFalsePositiveContext(markers, cover),
     // Rabbit-hole detection (#13): authorized-test / known-good-tool markers are RETAINED as shaping
@@ -211,6 +212,20 @@ function buildScopeNote(scope: ScopeWindow): string {
     `INVESTIGATION SCOPE: only consider activity from ${scope.start ?? "the beginning"} to ` +
     `${scope.end ?? "now"}. Events outside this window have already been removed below.\n\n`
   );
+}
+
+/**
+ * The case without the findings the analyst cleared as false positive and those only out-of-scope
+ * evidence backs. Only these may be echoed to the model as its previous findings; the ones left out
+ * are not re-issued, and the unshown carry keeps those that are merely out of scope.
+ */
+export function findingsInPlay(
+  state: InvestigationState,
+  markers: FalsePositiveMarker[],
+  scope: ScopeWindow,
+): InvestigationState {
+  const inScope = projectScope(state, scope).findings;
+  return { ...state, findings: applyFalsePositive({ ...state, findings: inScope }, markers).findings };
 }
 
 /**
