@@ -28,7 +28,9 @@ describe("graph PNG export buttons", () => {
 
   it("are on only while a graph is drawn", async () => {
     vi.stubGlobal("cytoscape", () => chain());
-    const { createGraphView } = await import("../../../public/js/graph-view.js");
+    const { createGraphView } = (await import("../../../public/js/graph-view.js")) as unknown as {
+      createGraphView: (options: unknown) => { render(): void; destroy(): void };
+    };
     const exportBtn = { disabled: false, addEventListener: () => {} };
     let elements: unknown[] = [{ data: { id: "a" } }];
     const view = createGraphView({
