@@ -99,6 +99,8 @@ const findingsPlain = (state: InvestigationState): string =>
     .map((f) => `[${f.severity}] ${f.title}`)
     .join("\n") || "(none)";
 
+export const narrativeSchema = z.object({ narrativeTimeline: z.string().catch("") });
+
 // Write the case's narrative timeline — the prose account that leads the report. The ONE report here
 // that persists: it re-reads state after the AI call so imports/edits that arrived during it aren't
 // clobbered, then saves only its own field.
@@ -128,7 +130,6 @@ export async function generateNarrative(
     `FORENSIC TIMELINE (${scoped.length} in-scope events):\n${timelineText}\n\n` +
     `Write the narrative timeline as JSON.`;
 
-  const narrativeSchema = z.object({ narrativeTimeline: z.string().catch("") });
   const result = await callAiJson(
     ctx,
     caseId,

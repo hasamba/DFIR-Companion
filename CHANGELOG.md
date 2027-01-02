@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **One odd value no longer loses a whole AI answer** — a null or number where a model should write text empties that field and keeps every other row
 - **A request field of the wrong kind is no longer saved as "[object Object]"** — timeframe labels, import file names, the LEAPP device name and IOC exclude patterns; an exclude pattern must be text, so a stray value can no longer purge indicators
 - **Imports cope with an odd field** — a list or object where text belongs no longer shows as "[object Object]", and a very long address no longer fails a whole flow file
 - **Report layout survives hostile evidence text** — host names, MITRE tags, times, screenshot names and the summary can no longer add headings, links or break a table row in the report and its Word copy
