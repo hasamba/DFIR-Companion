@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { parseMainSourceOverride, type MainSourceOverride } from "./caseMainSource.js";
+import { isPlainObject, replaceStateFile } from "../storage/lenientRows.js";
 
 // The analyst's per-case override of the main evidence source (#2559). Only the override is stored;
 // the automatic choice is computed on read from the forensic timeline (caseMainSource.ts). Same
@@ -38,6 +38,10 @@ export class CaseMainSourceStore {
 
   async save(caseId: string, override: MainSourceOverride): Promise<void> {
     const body: StoredMainSource = { override };
-    await atomicWrite(this.path(caseId), JSON.stringify(body, null, 2));
+    await replaceStateFile(
+      this.path(caseId),
+      JSON.stringify(body, null, 2),
+      (v) => isPlainObject(v) && parseMainSourceOverride(v.override).ok,
+    );
   }
 }

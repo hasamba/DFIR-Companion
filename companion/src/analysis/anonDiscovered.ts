@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
 import { bumpAnonRevision } from "./anonRevision.js";
 import { sanitizeCustomEntities } from "./anonEntities.js";
 import type { CustomEntity } from "./anonymize.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // Entities the companion DISCOVERED while anonymizing screenshots (the OCR pass reports which
 // values it tokenized), plus the values the analyst REMOVED from that list. Persisted per case so
@@ -122,7 +122,11 @@ export class DiscoveredEntitiesStore {
   // PRIVATE, so the lock above cannot be walked around: a caller holding this store could otherwise
   // load, mutate and save outside the critical section and reintroduce the exact race.
   private async save(caseId: string, data: AnonDiscovered): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(sanitizeDiscovered(data), null, 2));
+    await replaceStateFile(
+      this.path(caseId),
+      JSON.stringify(sanitizeDiscovered(data), null, 2),
+      isPlainObject,
+    );
   }
 
   addDiscovered(caseId: string, entities: CustomEntity[]): Promise<AnonDiscovered> {

@@ -3,10 +3,10 @@ import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { atomicWrite } from "../../storage/atomicWrite.js";
 import { StateLock } from "../../analysis/stateLock.js";
 import type { ToolConfig } from "./toolConfig.js";
 import { tokenizeArgs } from "./toolRunner.js";
+import { replaceStateFile } from "../../storage/lenientRows.js";
 
 // User-defined external tools (#211) — the extensible counterpart to the built-in Hayabusa/Velociraptor
 // CLI/Suricata/Snort/YARA. The analyst adds their OWN tool (name, binary, run command, optional update
@@ -146,7 +146,7 @@ export class CustomToolStore {
   private async save(list: CustomTool[]): Promise<void> {
     const dir = dirname(this.file);
     if (dir && !existsSync(dir)) await mkdir(dir, { recursive: true });
-    await atomicWrite(this.file, JSON.stringify(list, null, 2));
+    await replaceStateFile(this.file, JSON.stringify(list, null, 2), Array.isArray);
   }
 
   // Add (or, when the name slugifies to an existing id, replace) a custom tool. Validates required

@@ -2,9 +2,9 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
 import { type DwellWindow, type DwellWindowInput, sanitizeDwellWindowInput } from "./dwellWindow.js";
+import { replaceStateFile } from "../storage/lenientRows.js";
 
 // Per-case dwell-time-window store (state/dwell-windows.json). Mirrors HypothesisStore: a thin
 // I/O wrapper (atomic-write, which retries the rename through transient Dropbox/OneDrive/AV locks)
@@ -39,7 +39,7 @@ export class DwellWindowStore {
   }
 
   private async save(caseId: string, windows: DwellWindow[]): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(windows, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(windows, null, 2), Array.isArray);
   }
 
   // Create a window (server-assigned id + createdAt). Throws sanitizeDwellWindowInput's descriptive

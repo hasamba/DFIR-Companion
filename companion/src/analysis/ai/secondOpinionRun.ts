@@ -1,3 +1,4 @@
+import { orWarn } from "../synthMeta.js";
 import {
   buildSecondOpinion,
   buildReconcilePrompt,
@@ -411,7 +412,8 @@ async function recordAgreementRate(
 ): Promise<void> {
   const deltaCount = freshDeltas(record).length; // carried decisions are not this run's (#1590)
   const denom = record.agreementCount + deltaCount;
-  await ctx.opts.synthMetaStore?.recordSecondOpinionPerf(caseId, {
+  const card = ctx.opts.synthMetaStore;
+  const perf = card?.recordSecondOpinionPerf(caseId, {
     modelA,
     modelB,
     referee: record.referee,
@@ -420,6 +422,7 @@ async function recordAgreementRate(
     agreementRate: denom > 0 ? record.agreementCount / denom : 0,
     at: record.generatedAt,
   });
+  if (perf) await orWarn(card!, caseId, "the second-opinion figures", perf);
 }
 
 export async function applySecondOpinion(

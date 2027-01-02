@@ -2,9 +2,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "../analysis/stateLock.js";
 import { DEFAULT_TEMPLATE_ID } from "./reportTemplate.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // Per-case selection of which report template (issue #60) renders the case's report. The templates
 // themselves are global (ReportTemplateStore); this just records the chosen id per case in
@@ -67,7 +67,7 @@ export class ReportTemplateControlStore {
         ? { templateId: patch.templateId.trim() || DEFAULT_TEMPLATE_ID }
         : {}),
     };
-    await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), isPlainObject);
     return next;
   }
 }

@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import { sanitizeTrustOverrides, type SourceTrustMap } from "./sourceTrust.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // Per-case source-trust OVERRIDES (issue #66), in state/source-trust.json. Only the analyst's deltas from
 // the built-in DEFAULT_SOURCE_TRUST are stored here (e.g. "velociraptor: 0.4 on THIS engagement, the hunt
@@ -28,7 +28,7 @@ export class SourceTrustStore {
   // Replace the override map (validated/clamped). Returns the persisted sanitized map.
   async save(caseId: string, overrides: unknown): Promise<SourceTrustMap> {
     const clean = sanitizeTrustOverrides(overrides);
-    await atomicWrite(this.path(caseId), JSON.stringify(clean, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(clean, null, 2), isPlainObject);
     return clean;
   }
 }

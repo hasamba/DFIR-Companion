@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { InvestigationState } from "./stateTypes.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // The CUSTOMER's own assets for the breach/leak check — deliberately separate from IOCs.
 // `domains` are the victim org's domains (NEVER adversary/IOC domains); `emails` are specific
@@ -124,6 +124,10 @@ export class CustomerStore {
   }
 
   async save(caseId: string, targets: CustomerTargets): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(sanitizeTargets(targets), null, 2));
+    await replaceStateFile(
+      this.path(caseId),
+      JSON.stringify(sanitizeTargets(targets), null, 2),
+      isPlainObject,
+    );
   }
 }

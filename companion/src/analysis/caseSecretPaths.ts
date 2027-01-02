@@ -34,5 +34,7 @@ const SECRET_DIRS: readonly string[] = [`drop/${HUNT_ZIP_STAGING}`];
 /** True for a case-relative path ("/" or "\\" separated) that holds a secret and is never archived. */
 export function isCaseSecretPath(rel: string): boolean {
   const norm = String(rel ?? "").replace(/\\/g, "/");
-  return SECRET_PATHS.includes(norm) || SECRET_DIRS.some((d) => norm === d || norm.startsWith(`${d}/`));
+  // A damaged secret file is kept aside as `<file>.corrupt-<stamp>`: the copy is just as secret.
+  const named = norm.replace(/\.corrupt-[0-9TZ-]+$/, "");
+  return SECRET_PATHS.includes(named) || SECRET_DIRS.some((d) => norm === d || norm.startsWith(`${d}/`));
 }

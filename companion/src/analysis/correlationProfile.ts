@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { readStateJson } from "../storage/stateFileCorrupt.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 export type CorrelationProfileName = "strict" | "moderate" | "aggressive" | "custom";
 
@@ -46,6 +46,6 @@ export class CorrelationProfileStore {
   }
 
   async save(caseId: string, profile: CorrelationProfile): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(profile, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(profile, null, 2), isPlainObject);
   }
 }

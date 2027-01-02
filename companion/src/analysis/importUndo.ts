@@ -20,6 +20,7 @@ import { namedLocationLedgerChanged, type NamedLocationLedger } from "./namedLoc
 import { labelNamedAddresses } from "./namedLocationCarry.js";
 import { isPatternRowId, planPatternRestate } from "./patternRowRestate.js";
 import { planAiReadingRestate } from "./aiPartnerRestate.js";
+import { keepIfNotObjectText } from "../storage/lenientRows.js";
 
 // Per-case UNDO / REDO of imports (#76). A single import can flood the dashboard — it grows the
 // forensic timeline + IOCs, and the synthesis that follows rewrites the findings / MITRE / attacker
@@ -433,6 +434,7 @@ export class ImportUndoStore {
   }
 
   async save(caseId: string, stack: ImportUndoStack): Promise<void> {
+    await keepIfNotObjectText(this.path(caseId));
     await atomicWrite(this.path(caseId), encodeStack(stack));
   }
 

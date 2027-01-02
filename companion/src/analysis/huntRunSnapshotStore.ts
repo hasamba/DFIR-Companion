@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import type { HuntRunRecord } from "./huntRunDiff.js";
+import { replaceStateFile } from "../storage/lenientRows.js";
 
 // Per-case persistence for run-to-run hunt diffing (#80): the latest result-row snapshot recorded per
 // VQL fingerprint (state/hunt-run-snapshots.json), so a re-run of the same hunt can show what's new
@@ -31,6 +31,6 @@ export class HuntRunSnapshotStore {
   }
 
   async save(caseId: string, records: readonly HuntRunRecord[]): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(records, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(records, null, 2), Array.isArray);
   }
 }
