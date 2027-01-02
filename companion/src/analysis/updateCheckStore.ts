@@ -2,9 +2,9 @@
 import { readFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
 import type { UpdateResult } from "./updateCheck.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // GLOBAL store for the update-check feature (issue #127). Shared across cases — the running
 // version + "is a newer release out?" are environment-level, like NSRL / KEV / the IOC whitelist.
@@ -35,7 +35,7 @@ export class UpdateCheckStore {
   private async persist(next: UpdateCheckRecord): Promise<void> {
     const dir = dirname(this.file);
     if (dir && !existsSync(dir)) await mkdir(dir, { recursive: true });
-    await atomicWrite(this.file, JSON.stringify(next, null, 2));
+    await replaceStateFile(this.file, JSON.stringify(next, null, 2), isPlainObject);
     this.cache = next;
   }
 

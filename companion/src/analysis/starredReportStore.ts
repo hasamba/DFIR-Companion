@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
+import { isPlainObject, replaceStateFile } from "../storage/lenientRows.js";
 
 // The analyst-saved Starred Events Report (the TimeSketch-style AI summary over starred events).
 // A per-case side file (state/starred-report.json) — NOT in InvestigationState, so synthesis never
@@ -36,6 +36,10 @@ export class StarredReportStore {
   }
 
   async save(caseId: string, report: SavedStarredReport): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(report, null, 2));
+    await replaceStateFile(
+      this.path(caseId),
+      JSON.stringify(report, null, 2),
+      (v) => isPlainObject(v) && typeof v.markdown === "string",
+    );
   }
 }

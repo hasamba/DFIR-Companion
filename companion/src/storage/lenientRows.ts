@@ -7,10 +7,15 @@
  * a backup from another version) into an empty list, and the next load→modify→save then writes
  * that empty list back: every valid row is gone. `lenientRows` keeps each row that parses and drops
  * only the bad ones; `preserveIfDamaged` keeps the original bytes as `<file>.corrupt-<stamp>`
- * (same naming as the Watson chat store) so a dropped row can still be recovered by hand.
+ * so a dropped row can still be recovered by hand.
+ *
+ * The same copy protects every other side file that a store reads leniently (`replaceStateFile`):
+ * a damaged file loads as empty, and the next write would replace it. Each copy is announced to
+ * the listeners of `onDamagedCopy`, which is how the analyst hears about it.
  */
-import { copyFile, readFile } from "node:fs/promises";
+import { copyFile, open, readFile } from "node:fs/promises";
 import { z } from "zod";
+import { atomicWrite } from "./atomicWrite.js";
 import { withCaseWrite } from "./caseIncarnation.js";
 import { StateFileCorruptError } from "./stateFileCorrupt.js";
 
@@ -32,6 +37,14 @@ function corruptCopyPath(path: string): string {
   return `${path}.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}`;
 }
 
+type DamagedCopyListener = (path: string, copy: string) => void;
+const listeners = new Map<string, DamagedCopyListener>();
+
+/** Hear about every damaged file kept aside. One listener per key; registering again replaces it. */
+export function onDamagedCopy(key: string, listener: DamagedCopyListener): void {
+  listeners.set(key, listener);
+}
+
 /**
  * Copy `path` aside as `<path>.corrupt-<stamp>`, as one admitted case write, so a deleted case's
  * folder is never recreated. Returns the copy's path.
@@ -39,7 +52,13 @@ function corruptCopyPath(path: string): string {
 export async function keepDamagedCopy(path: string): Promise<string> {
   const copy = corruptCopyPath(path);
   await withCaseWrite(copy, () => copyFile(path, copy));
+  for (const listener of listeners.values()) listener(path, copy);
   return copy;
+}
+
+/** A JSON value that is an object, not null and not an array. */
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** True when `raw` is not an array, or holds a row `row` rejects. */
@@ -48,12 +67,14 @@ function isDamaged(raw: unknown, row: z.ZodTypeAny): boolean {
 }
 
 /**
- * Before a store rewrites `path`: if the file on disk is unparseable JSON, not an array, or holds a
- * row `row` rejects, keep a copy of it aside. A missing file does nothing. Call it inside the
- * store's own lock, right before the write. After that write the file is clean, so only the first
- * write after the damage makes a copy. Returns the copy's path, or null when none was needed.
+ * Copy `path` aside when its text is not JSON, or `readable` rejects the value. A missing file does
+ * nothing; any other read error is thrown, so the caller never writes over a file it could not read.
+ * Returns the copy's path, or null when none was needed.
  */
-export async function preserveIfDamaged(path: string, row: z.ZodTypeAny): Promise<string | null> {
+export async function keepIfUnreadable(
+  path: string,
+  readable: (value: unknown) => boolean,
+): Promise<string | null> {
   let text: string;
   try {
     text = await readFile(path, "utf8");
@@ -67,7 +88,48 @@ export async function preserveIfDamaged(path: string, row: z.ZodTypeAny): Promis
   } catch {
     return keepDamagedCopy(path);
   }
-  return isDamaged(raw, row) ? keepDamagedCopy(path) : null;
+  return readable(raw) ? null : keepDamagedCopy(path);
+}
+
+/**
+ * The same for a file too large to parse twice: only its start is read, and it is kept when it does
+ * not begin as a JSON object. For a store whose own read already refuses text that does not parse.
+ */
+export async function keepIfNotObjectText(path: string): Promise<string | null> {
+  let start: string;
+  try {
+    const handle = await open(path, "r");
+    try {
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(64), 0, 64, 0);
+      start = buffer.toString("utf8", 0, bytesRead);
+    } finally {
+      await handle.close();
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+  return start.trimStart().startsWith("{") ? null : keepDamagedCopy(path);
+}
+
+/**
+ * Before a store rewrites `path`: keep a copy of a file that is unparseable, not an array, or holds a
+ * row `row` rejects. Call it inside the store's own lock, right before the write. After that write
+ * the file is clean, so only the first write after the damage makes a copy.
+ */
+export async function preserveIfDamaged(path: string, row: z.ZodTypeAny): Promise<string | null> {
+  return keepIfUnreadable(path, (raw) => !isDamaged(raw, row));
+}
+
+/** atomicWrite for a state file whose current content, if the store cannot read it, is kept first. */
+export async function replaceStateFile(
+  path: string,
+  content: string,
+  readable: (value: unknown) => boolean,
+  options?: Parameters<typeof atomicWrite>[2],
+): Promise<void> {
+  await keepIfUnreadable(path, readable);
+  await atomicWrite(path, content, options);
 }
 
 /**

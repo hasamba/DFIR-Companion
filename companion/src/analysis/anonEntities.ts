@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import type { AnonTokenCategory, CustomEntity } from "./anonymize.js";
 import { bumpAnonRevision } from "./anonRevision.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 const VALID: readonly AnonTokenCategory[] = [
   "IP",
@@ -99,9 +99,10 @@ export class CustomEntitiesStore {
   async save(caseId: string, entities: CustomEntity[]): Promise<number> {
     try {
       const version = (await this.loadVersioned(caseId)).version + 1;
-      await atomicWrite(
+      await replaceStateFile(
         this.path(caseId),
         JSON.stringify({ entities: sanitizeCustomEntities(entities), version }, null, 2),
+        (v) => (Array.isArray(v) ? v.every(isPlainObject) : isPlainObject(v) && Array.isArray(v.entities)),
       );
       return version;
     } finally {

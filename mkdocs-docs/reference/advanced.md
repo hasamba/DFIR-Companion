@@ -269,7 +269,7 @@ A backup that fails partway leaves nothing behind, and the next prune removes an
 
 ### Damaged analyst files
 
-Comments, finding assignments and outcomes, pins, the notebook, hypotheses, saved hunts, playbook tasks and host-duplicate dismissals each live in their own file under the case's `state/` folder. If one entry in such a file is damaged (a hand edit, a sync conflict, or a file from another version), only that entry is skipped; the others still load. Before the next edit saves the file, the server keeps a copy of the damaged file beside it as `<file>.corrupt-<date-time>`, so you can recover the skipped entry by hand. These copies are not in the state backups.
+Comments, finding assignments and outcomes, pins, the notebook, hypotheses, saved hunts, playbook tasks and host-duplicate dismissals each live in their own file under the case's `state/` folder. If one entry in such a file is damaged (a hand edit, a sync conflict, or a file from another version), only that entry is skipped; the others still load. Before the next edit saves the file, the server keeps a copy of the damaged file beside it as `<file>.corrupt-<date-time>`, so you can recover the skipped entry by hand. These copies are not in the state backups. The same copy is kept for the other state files, also when a file does not parse or has the wrong shape, and each copy is written to the case activity log.
 
 ---
 

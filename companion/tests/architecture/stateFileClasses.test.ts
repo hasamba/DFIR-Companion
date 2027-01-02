@@ -185,35 +185,31 @@ describe("every state file of a case", () => {
     expect(SNAPSHOT_STATE_FILES.filter((n) => !/\.json$/.test(n))).toEqual([]);
   });
 
-  it(
-    "covers the files the stores really create",
-    { timeout: timeBudget(60_000) },
-    async () => {
-      const created: string[] = [];
-      let driven = 0;
-      for (const [name, recipe] of Object.entries(STORES)) {
-        if ("skip" in recipe || recipe.global) continue;
-        const { base, cases } = await newCase();
-        mkdirSync(join(base, "own"));
-        const env: StoreEnv = { cases, caseId: "c1", dir: join(base, "own") };
-        const module = (await import(`../../src/${recipe.file.replace(/\.ts$/, ".js")}`)) as Record<
-          string,
-          new (...args: unknown[]) => Store
-        >;
-        const store = new module[name](...(recipe.args?.(env) ?? [cases]));
-        try {
-          if (recipe.add) await recipe.add(store, env, "tokenalpha");
-          else await store.save("c1", recipe.sample ?? (await store.load("c1")));
-          driven++;
-        } catch {
-          continue; // storeClassLaws.test.ts owns a store that cannot be driven
-        }
-        created.push(...readdirSync(cases.stateDir("c1")));
+  it("covers the files the stores really create", { timeout: timeBudget(60_000) }, async () => {
+    const created: string[] = [];
+    let driven = 0;
+    for (const [name, recipe] of Object.entries(STORES)) {
+      if ("skip" in recipe || recipe.global) continue;
+      const { base, cases } = await newCase();
+      mkdirSync(join(base, "own"));
+      const env: StoreEnv = { cases, caseId: "c1", dir: join(base, "own") };
+      const module = (await import(`../../src/${recipe.file.replace(/\.ts$/, ".js")}`)) as Record<
+        string,
+        new (...args: unknown[]) => Store
+      >;
+      const store = new module[name](...(recipe.args?.(env) ?? [cases]));
+      try {
+        if (recipe.add) await recipe.add(store, env, "tokenalpha");
+        else await store.save("c1", recipe.sample ?? (await store.load("c1")));
+        driven++;
+      } catch {
+        continue; // storeClassLaws.test.ts owns a store that cannot be driven
       }
-      expect(driven).toBeGreaterThan(40);
-      expect(unclassified(created), ADD_A_LINE).toEqual([]);
-    },
-  );
+      created.push(...readdirSync(cases.stateDir("c1")));
+    }
+    expect(driven).toBeGreaterThan(40);
+    expect(unclassified(created), ADD_A_LINE).toEqual([]);
+  });
 });
 
 describe("a restore and the restored list", () => {
@@ -228,7 +224,7 @@ describe("a restore and the restored list", () => {
 
     await put("finding-outcome.json", "at backup");
     // An older server did not list finding-workflow.json: its bundle lacks it, as this one does.
-    const { filename } = await backups.createBackup("c1", "interval");
+    const { filename } = await backups.createBackup("c1", "scheduled");
     await put("finding-outcome.json", "later");
     await put("finding-workflow.json", "not in the backup");
     await put("containment.json", "done in the real world");

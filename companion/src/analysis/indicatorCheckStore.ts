@@ -5,10 +5,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { withCaseWrite } from "../storage/caseIncarnation.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import { MAX_LIST_BYTES, MAX_LIST_VALUES } from "./indicatorList.js";
+import { replaceStateFile } from "../storage/lenientRows.js";
 
 export const INDICATOR_CHECK_FILE = "indicator-check.json";
 
@@ -110,6 +110,8 @@ export class IndicatorCheckStore {
 
   async save(caseId: string, record: IndicatorCheckRecord): Promise<void> {
     const path = this.path(caseId);
-    await withCaseWrite(path, () => atomicWrite(path, JSON.stringify(record)));
+    await withCaseWrite(path, () =>
+      replaceStateFile(path, JSON.stringify(record), (v) => recordSchema.safeParse(v).success),
+    );
   }
 }

@@ -2,8 +2,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // Per-case Findings-panel display preferences. `minConfidence` undefined = show all (0);
 // each `hide…` undefined = show that origin. Machine/analyst display preferences, not
@@ -60,7 +60,7 @@ export class ConfidenceControlStore {
         ...("hideAutoFindings" in patch ? { hideAutoFindings: patch.hideAutoFindings } : {}),
         ...("hideGapFindings" in patch ? { hideGapFindings: patch.hideGapFindings } : {}),
       };
-      await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+      await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), isPlainObject);
       return next;
     });
   }

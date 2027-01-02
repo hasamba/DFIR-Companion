@@ -1,4 +1,6 @@
 {
+  "tests/architecture/stateFileClasses.test.ts": 6,
+  "tests/guardrails/storeFaultLaws.test.ts": 8,
   "tests/analysis/anonAtScan.test.ts": 8,
   "tests/analysis/anonReviewLinear.test.ts": 6,
   "tests/analysis/anonSecretArgForms.test.ts": 12,

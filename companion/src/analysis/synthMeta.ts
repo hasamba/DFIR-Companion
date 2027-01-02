@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { readStateJson } from "../storage/stateFileCorrupt.js";
 import { StateLock } from "./stateLock.js";
 import type { FindingsDiff } from "./findingsDiff.js";
@@ -15,6 +14,7 @@ import {
   refusedRowsLeftOut,
   type PeriodMediumCut,
 } from "./synthCoverageText.js";
+import { isPlainObject, replaceStateFile } from "../storage/lenientRows.js";
 
 export { busyPeriodSplit, duplicateCopiesFolded };
 
@@ -466,7 +466,7 @@ export class SynthMetaStore {
         ...(keep ? { outOfDate: pending } : {}),
         ...(cur.simulationOverride ? { simulationOverride: cur.simulationOverride } : {}),
       };
-      await atomicWrite(this.path(caseId), JSON.stringify(meta, null, 2));
+      await this.write(caseId, meta);
       return meta;
     });
   }
@@ -482,7 +482,7 @@ export class SynthMetaStore {
     return synthMetaLock.runExclusive(caseId, async () => {
       const cur = await this.load(caseId);
       const meta: SynthMeta = { ...cur, simulationOverride: { treatAsReal, at, by } };
-      await atomicWrite(this.path(caseId), JSON.stringify(meta, null, 2));
+      await this.write(caseId, meta);
       return meta;
     });
   }
@@ -509,7 +509,7 @@ export class SynthMetaStore {
       const cur = await this.load(caseId).catch(() => ({ ...EMPTY }));
       const revision = (cur.revision ?? 0) + 1;
       const meta: SynthMeta = { ...cur, revision, outOfDate: { reason, at, revision } };
-      await atomicWrite(this.path(caseId), JSON.stringify(meta, null, 2));
+      await this.write(caseId, meta);
       return meta;
     });
   }
@@ -525,9 +525,14 @@ export class SynthMetaStore {
       if (!cur.outOfDate || cur.outOfDate.revision > startRevision) return cur;
       if (onlyReason !== undefined && cur.outOfDate.reason !== onlyReason) return cur;
       const { outOfDate: _cleared, ...rest } = cur;
-      await atomicWrite(this.path(caseId), JSON.stringify(rest, null, 2));
+      await this.write(caseId, rest);
       return rest;
     });
+  }
+
+  // A file that cannot be read is kept as a copy before any of the writes above replaces it.
+  private async write(caseId: string, meta: object): Promise<void> {
+    await replaceStateFile(this.path(caseId), JSON.stringify(meta, null, 2), isPlainObject);
   }
 
   // Keep a synthesis answer that failed parsing or validation in the case's logs folder (#1602), so
@@ -544,7 +549,7 @@ export class SynthMetaStore {
     return synthMetaLock.runExclusive(caseId, async () => {
       const cur = await this.load(caseId);
       const meta: SynthMeta = { ...cur, secondLook };
-      await atomicWrite(this.path(caseId), JSON.stringify(meta, null, 2));
+      await this.write(caseId, meta);
       return meta;
     });
   }
@@ -556,7 +561,7 @@ export class SynthMetaStore {
     return synthMetaLock.runExclusive(caseId, async () => {
       const cur = await this.load(caseId);
       const meta: SynthMeta = { ...cur, secondOpinionPerf: perf };
-      await atomicWrite(this.path(caseId), JSON.stringify(meta, null, 2));
+      await this.write(caseId, meta);
       return meta;
     });
   }

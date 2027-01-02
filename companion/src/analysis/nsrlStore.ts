@@ -2,6 +2,7 @@ import { readFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { atomicWrite } from "../storage/atomicWrite.js";
+import { keepDamagedCopy } from "../storage/lenientRows.js";
 import { readOperatorTextFile } from "../storage/operatorTextFile.js";
 import { DROP_WHOLE_READ_SAFE_BYTES } from "./dropScan.js";
 import { StateLock } from "./stateLock.js";
@@ -26,6 +27,8 @@ export class NsrlStore {
 
   constructor(private readonly file: string) {}
 
+  private unreadLines = false;
+
   async load(): Promise<ReadonlySet<string>> {
     if (this.cache) return this.cache;
     try {
@@ -35,6 +38,7 @@ export class NsrlStore {
       for (const line of raw.split(/\r?\n/)) {
         const n = normalizeHash(line);
         if (n) set.add(n);
+        else if (line.trim()) this.unreadLines = true;
       }
       this.cache = set;
     } catch (err) {
@@ -53,6 +57,9 @@ export class NsrlStore {
     // cases root is C:\cases) throws EPERM on Windows, so guard on exists (mirrors IocWhitelistStore).
     const dir = dirname(this.file);
     if (dir && !existsSync(dir)) await mkdir(dir, { recursive: true });
+    // A line that is not a hash is not in the set, so this write would drop it: keep the file first.
+    if (this.unreadLines) await keepDamagedCopy(this.file);
+    this.unreadLines = false;
     await atomicWrite(this.file, set.size ? [...set].sort().join("\n") + "\n" : "");
     this.cache = set;
   }

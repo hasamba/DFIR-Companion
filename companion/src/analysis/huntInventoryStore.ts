@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import { StateLock } from "./stateLock.js";
 import { EMPTY_INVENTORY, type HuntInventory } from "./huntInventory.js";
 import { canonicalizeInventory } from "./huntInventoryCanon.js";
 import type { HuntGrade } from "./huntEntries.js";
+import { isPlainObject, replaceStateFile } from "../storage/lenientRows.js";
 
 /**
  * The per-case hunt inventory file (#2670), `state/hunt-inventory.json`, plus the bookkeeping the
@@ -93,7 +93,11 @@ export class HuntInventoryStore {
   ): Promise<HuntInventoryRecord> {
     return lock.runExclusive(caseId, async () => {
       const next = await fn(await this.load(caseId));
-      await atomicWrite(this.path(caseId), JSON.stringify(next));
+      await replaceStateFile(
+        this.path(caseId),
+        JSON.stringify(next),
+        (v) => isPlainObject(v) && isPlainObject(v.inventory),
+      );
       return next;
     });
   }

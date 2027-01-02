@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { HUNT_LANGUAGES, type CopyHuntLanguage, type HuntLanguage } from "./huntLanguage.js";
 import type { PlaybookLanguageHunt } from "./languageHuntSuggest.js";
 import type { PlaybookTask } from "./playbook.js";
 import { isOpenTask, taskFingerprint } from "./playbookHunt.js";
+import { isPlainObject, replaceStateFile } from "../storage/lenientRows.js";
 
 // Persisted per-task hunts in the case's main-source language (#2559) — the non-VQL sibling of the
 // VQL `playbook-hunts.json` (PlaybookHuntStore), kept in its own file so the VQL file and its
@@ -54,7 +54,11 @@ export class PlaybookLanguageHuntStore {
   }
 
   async save(caseId: string, data: PersistedLanguageHunts): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(data, null, 2));
+    await replaceStateFile(
+      this.path(caseId),
+      JSON.stringify(data, null, 2),
+      (v) => isPlainObject(v) && Array.isArray(v.hunts),
+    );
   }
 }
 

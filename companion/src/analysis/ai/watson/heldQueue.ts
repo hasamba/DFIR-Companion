@@ -1,7 +1,8 @@
-import { copyFile, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { atomicWrite } from "../../../storage/atomicWrite.js";
 import type { ForensicEvent } from "../../stateTypes.js";
+import { isPlainObject, keepDamagedCopy } from "../../../storage/lenientRows.js";
 
 // The per-case outbox of held Watson promotions a RE-GRADE found (#2918): rows of a Watson paste whose
 // grading finished later — at start-up, at the next import's sweep, or in a streamed / drop-folder
@@ -86,13 +87,15 @@ async function load(stateDir: string, log?: (line: string) => void): Promise<Que
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return EMPTY;
     if (!(err instanceof SyntaxError)) throw err;
-    const kept = `${pathOf(stateDir)}.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}`;
-    await copyFile(pathOf(stateDir), kept);
+    const kept = await keepDamagedCopy(pathOf(stateDir));
     log?.(`[watson] the held-promotion queue was unreadable; it is kept as ${kept}`);
     return EMPTY;
   }
-  if (typeof raw !== "object" || raw === null) return EMPTY;
-  const o = raw as Record<string, unknown>;
+  if (!isPlainObject(raw)) {
+    await keepDamagedCopy(pathOf(stateDir));
+    return EMPTY;
+  }
+  const o = raw;
   const entries = parseEntries(o.entries);
   const top = entries.reduce((m, e) => Math.max(m, e.seq), 0);
   const next = typeof o.next === "number" && Number.isInteger(o.next) && o.next > top ? o.next : top + 1;

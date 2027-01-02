@@ -2,9 +2,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
 import { storedFindingTaskSchema, type StoredFindingTask } from "./findingTasks.js";
+import { isPlainObject, replaceStateFile } from "../storage/lenientRows.js";
 
 // Per-case AI-written finding tasks (#1418), keyed by finding id. A side file
 // (`state/finding-tasks.json`) rather than a field on the finding: synthesis rebuilds findings from
@@ -73,7 +73,11 @@ export class FindingTaskStore {
     for (const [id, task] of Object.entries({ ...(await this.load(caseId)), ...fresh })) {
       if (live.has(id)) merged[id] = task;
     }
-    await atomicWrite(this.path(caseId), JSON.stringify({ version: 1, tasks: merged }, null, 2));
+    await replaceStateFile(
+      this.path(caseId),
+      JSON.stringify({ version: 1, tasks: merged }, null, 2),
+      (v) => isPlainObject(v) && isPlainObject(v.tasks),
+    );
     return merged;
   }
 }

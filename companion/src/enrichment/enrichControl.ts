@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
+import { isPlainObject, replaceStateFile } from "../storage/lenientRows.js";
 
 // Per-case threat-intel enrichment control. Instead of a single on/off, the case stores the
 // explicit set of ENABLED provider names. OPSEC default = local providers only (your own
@@ -57,6 +57,6 @@ export class EnrichControlStore {
   }
 
   async save(caseId: string, control: EnrichControl): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(control, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(control, null, 2), isPlainObject);
   }
 }
