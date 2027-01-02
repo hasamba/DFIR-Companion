@@ -9,7 +9,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "typecheck": "tsc -p tsconfig.test.json",
+    "typecheck": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.test.json",
     "lint": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js .",
     "lint:prune": "npm run lint -- --prune-suppressions && npm run lint:browser -- --prune-suppressions",
     "lint:browser": "cd .. && node companion/node_modules/eslint/bin/eslint.js -c companion/eslint.browser.config.mjs --suppressions-location companion/eslint-suppressions.browser.json public/js public/dashboard.html extension/src",
