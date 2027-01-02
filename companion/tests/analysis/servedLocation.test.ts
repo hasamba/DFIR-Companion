@@ -123,4 +123,13 @@ describe("validateServedLocation rejects wrong-typed fields by name", () => {
   it("a missing host is still reported as required", () => {
     expect(rejected({ host: undefined })).toBe("host is required");
   });
+
+  // An empty or "/" root passed the check, was saved, and then failed the stored schema on every read.
+  it.each(["", "   ", "/", "//", "\\"])(
+    "refuses the local root %j, which is nothing once trimmed",
+    (localRoot) => {
+      const result = validateServedLocation({ ...base, localRoot }, "2026-05-14T12:00:00.000Z");
+      expect(result).toEqual({ ok: false, error: "localRoot must be an absolute path below the root" });
+    },
+  );
 });

@@ -190,7 +190,7 @@ export const HINTS: Readonly<Record<string, (ids: Ids) => Record<string, unknown
     artifact: { kind: "domain", value: "evil.example" },
     at: WHEN,
   }),
-  "POST /cases/:id/served-locations": () => ({ host: MARKER, urlPrefix: "/alpha" }),
+  "POST /cases/:id/served-locations": () => ({ host: MARKER, urlPrefix: "/alpha", localRoot: "/srv/alpha" }),
   "POST /cases/:id/sensitive-locations": () => ({ host: MARKER, path: "C:\\alpha" }),
   "POST /cases/:id/intel-retirement/:findingId": () => ({ decision: "keep" }),
   "PUT /cases/:id/playbook/control": () => ({ useTemplates: true }),
