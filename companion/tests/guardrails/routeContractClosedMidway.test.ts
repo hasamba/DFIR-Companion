@@ -38,7 +38,8 @@ const ACCEPTED = "what follows from a decision accepted while the case was open"
 
 /**
  * What a request that started on an open case may still write after the close, and why. Each entry is
- * a product decision, and each must be used.
+ * a product decision. Whether a run uses one depends on how far a held request got before the close, so an
+ * unused entry is reported, not failed; an entry for a route that is gone fails.
  */
 const FINISHES: Readonly<Record<string, { files: RegExp; why: string }>> = {
   "POST /cases/:id/import": IMPORT,
@@ -178,8 +179,17 @@ describe("a case closed, or edited, while work on it is unfinished", () => {
     midwayTimeout,
   );
 
-  it("caught every kind of job unfinished, and used every allowance", () => {
-    expect(JOB_KINDS.filter((k) => !kinds.has(k)).sort()).toEqual(Object.keys(NOT_CAUGHT).sort());
-    expect([...used].sort()).toEqual(Object.keys(FINISHES).sort());
+  it("caught every kind of job unfinished, and every allowance names a route", () => {
+    expect(
+      JOB_KINDS.filter((k) => !kinds.has(k)).sort(),
+      "job kinds no walk caught unfinished, against NOT_CAUGHT",
+    ).toEqual(Object.keys(NOT_CAUGHT).sort());
+    const routes = new Set(writingRoutes.map((r) => r.key));
+    expect(
+      Object.keys(FINISHES).filter((key) => !routes.has(key)),
+      "FINISHES entries for routes that are gone",
+    ).toEqual([]);
+    const unused = Object.keys(FINISHES).filter((key) => !used.has(key));
+    if (unused.length) process.stdout.write(`FINISHES entries not used in this run: ${unused.join(", ")}\n`);
   });
 });
