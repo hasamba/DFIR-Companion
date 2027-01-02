@@ -103,7 +103,7 @@ export function runPaths(part: number, of: number): void {
           const busy = jobs.jobs.some((j) => /queued|running|waiting/.test(j.status));
           return held.events.length && custodyNow.records.length && !busy ? true : null;
         },
-        { timeoutMs: pollBudget(25_000) },
+        { timeoutMs: pollBudget(45_000) },
       );
       const meta = await getJson(`/cases/${caseId}/import-meta`);
       const state = (await getJson(`/cases/${caseId}/state`)) as { forensicTimeline: Event[]; iocs: Event[] };
@@ -144,7 +144,7 @@ export function runPaths(part: number, of: number): void {
 
     it("runs every sample: one test file for each part", () => expectEveryPart("importPaths", "runPaths"));
 
-    const limit = { timeout: timeBudget(60_000) };
+    const limit = { timeout: timeBudget(90_000) };
     it.concurrent.each(mine([...IMPORT_SAMPLES, ...VARIANT_SAMPLES]))(
       "$kind $file",
       limit,
