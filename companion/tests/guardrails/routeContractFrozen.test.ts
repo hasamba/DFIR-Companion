@@ -3,6 +3,8 @@
 // The real server, and the case folder hashed around every request: a route that answers 423 but
 // wrote first fails here. frozenCaseDenyByDefault.test.ts judges the /cases/:id/ writes of a
 // skeleton app by status only. Reads are in routeContractReads.test.ts.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { call, changes, idle, isCaseRoute, isRead } from "./routeContractHarness.js";
 import { ALLOWED_WRITES, frozenCases } from "./routeContractStates.js";
@@ -124,6 +126,50 @@ describe("writes to closed and archived cases", () => {
       frozen.timeout,
     );
   }
+
+  // The routes above that change a frozen case on purpose: none of them but these two may take an
+  // archived case out of the archive by relabelling it, which strands it where restore will not look.
+  it(
+    "leaves an archived case archived, whatever is asked of it",
+    async () => {
+      const bad: string[] = [];
+      /** Restore and delete are the ways out; a forced reseed replaces the case with a new one. */
+      const leaves = /\/(restore|delete|seed-demo)$/;
+      const status = () => {
+        const root = frozen.server().casesRoot;
+        const file = [join(root, "archived"), join(root, "_archived", "archived")]
+          .map((dir) => join(dir, "case.json"))
+          .find((path) => existsSync(path));
+        return file && (JSON.parse(readFileSync(file, "utf8")) as { status?: string }).status;
+      };
+      // The walks above archive without moving the case, so its status is still "closed".
+      await call(frozen.server().base, {
+        method: "POST",
+        path: "/cases/archived/archive",
+        body: { removeFromList: true },
+      });
+      expect(status()).toBe("archived");
+      for (const route of frozen.routes.filter(
+        (r) => !isRead(r) && CHANGES_ON_PURPOSE[r.key] && !leaves.test(r.path),
+      )) {
+        const sent = route.path.endsWith("/status")
+          ? ["open", "closed"].map((to) => ({
+              method: "PATCH",
+              path: "/cases/archived/status",
+              body: { status: to },
+            }))
+          : frozen.asking(route, "archived");
+        for (const c of sent) {
+          await call(frozen.server().base, c);
+          if (status() === "archived") continue;
+          bad.push(`${route.key} ${JSON.stringify(c.body).slice(0, 80)} left the case ${status()}`);
+          break;
+        }
+      }
+      expect(bad).toEqual([]);
+    },
+    frozen.timeout,
+  );
 
   it("uses every write allowance", () => {
     expect([...used].sort()).toEqual(

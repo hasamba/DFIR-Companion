@@ -35,7 +35,7 @@ export function wholeReads(): WholeRead[] {
     const source = ts.createSourceFile(full, readFileSync(full, "utf8"), ts.ScriptTarget.Latest, true);
     const visit = (node: ts.Node, fn: ts.Node): void => {
       const scope = ts.isFunctionLike(node) ? node : fn;
-      if (ts.isCallExpression(node) && /^readFile(Sync)?$/.test(calleeName(node))) {
+      if (ts.isCallExpression(node) && /^readFile(Sync|NoFollow|SyncNoFollow)?$/.test(calleeName(node))) {
         const before = source.text.slice(scope.getStart(source), node.getStart(source));
         out.push({
           file,
