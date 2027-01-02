@@ -13,6 +13,7 @@
 //
 // Everything here is pure and deterministic: no I/O, no AI, no state mutation.
 
+import { promptLine } from "./promptLine.js";
 import type { ForensicEvent, Severity } from "./stateTypes.js";
 import type { SynthesisCoverage } from "./synthMeta.js";
 import { z } from "zod";
@@ -289,7 +290,7 @@ export function renderObservationDigest(observations: readonly Observation[]): s
       ? ` (${o.firstSeen}${o.lastSeen && o.lastSeen !== o.firstSeen ? ` → ${o.lastSeen}` : ""})`
       : "";
     const why = o.whyItMatters ? ` — ${o.whyItMatters}` : "";
-    return `- ${o.summary}${where}${when}${why} [events: ${o.eventIds.join(", ")}]`;
+    return promptLine(`- ${o.summary}${where}${when}${why} [events: ${o.eventIds.join(", ")}]`);
   });
   return (
     "DEEP-PASS OBSERVATIONS (a batched read of the REST of the timeline — these events are NOT shown " +

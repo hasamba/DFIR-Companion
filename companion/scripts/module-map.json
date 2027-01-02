@@ -1257,6 +1257,7 @@
     "renderCommandLine.ts": "analysis/ingest",
     "looseAnswer.ts": "shared",
     "responseSchema.ts": "shared",
+    "promptLine.ts": "shared",
     "renamedBinaryNote.ts": "analysis/timeline",
     "sandboxImport.ts": "analysis/ingest",
     "labIntel.ts": "analysis/timeline",

@@ -1,24 +1,5 @@
 {
-  "_": "forges: blocks that copy a text with its line breaks into a prompt today; not yet sorted into defects and blocks where that is meant. notCalled: the generated values do not fit the builder. Both only shrink.",
-  "forges": [
-    "ai/askContext.ts renderAskHypothesesBlock",
-    "ai/askContext.ts renderAnalystMarksBlock",
-    "ai/synthesisInputs.ts renderNotebookBlock",
-    "ai/synthesisPromptBlocks.ts buildReanswerBlock",
-    "buildTimeWindow.ts buildTimeContextBlock",
-    "collectSatisfaction.ts buildSatisfiedCollectionsBlock",
-    "deepPass.ts renderObservationDigest",
-    "falsePositive.ts buildFalsePositiveContext",
-    "falsePositive.ts buildAuthorizedContextBlock",
-    "hostRanking.ts buildSignalConcentrationDigest",
-    "huntFramingLoad.ts renderApprovedBlock",
-    "huntOutcomes.ts renderPriorHuntsBlock",
-    "incidentTypes.ts renderIncidentTypeBlock",
-    "iocAnchors.ts buildConnectiveIocDigest",
-    "learnedPatterns.ts buildLearnedPatternsBlock",
-    "priorWork.ts renderPlaybookProgressBlock",
-    "synthEvidence.ts buildBeaconDigest",
-    "synthSelect.ts buildSynthesisContext"
-  ],
-  "notCalled": ["ai/jev/jevDecomposed.ts buildAnalystContext"]
+  "_": "forges: blocks that copy a text with its line breaks into a prompt; none today. notCalled: the generated values do not fit the builder. Both only shrink.",
+  "forges": [],
+  "notCalled": []
 }

@@ -1,3 +1,4 @@
+import { promptLine } from "./promptLine.js";
 import type { IncidentType } from "./incidentTypes.js";
 import { isHuntType } from "./incidentTypes.js";
 import { huntCoverageFromJobs, renderHuntFramingBlock } from "./huntFraming.js";
@@ -28,7 +29,7 @@ export function renderApprovedBlock(labels: readonly string[]): string {
   const shown = labels.slice(0, APPROVED_LISTED);
   const more = labels.length - shown.length;
   return (
-    `APPROVED BY CLIENT (the client's reviewed baseline; a detection on these still stands): ${shown.join("; ")}` +
+    `APPROVED BY CLIENT (the client's reviewed baseline; a detection on these still stands): ${promptLine(shown.join("; "))}` +
     `${more > 0 ? ` (+${more} more)` : ""}\n\n`
   );
 }

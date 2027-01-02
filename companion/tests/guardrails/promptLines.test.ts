@@ -58,6 +58,8 @@ function builders(): Builder[] {
       const args = () =>
         signature.getParameters().map((p) => {
           const type = checker.getTypeOfSymbolAtLocation(p, node);
+          // A function parameter is a transform of the text (a mask): pass it through.
+          if (type.getCallSignatures().length) return (text: string) => text;
           return build(checker.getNonNullableType(type), p.name, p.name, []);
         });
       const rel = relative(SRC, file).split(sep).join("/");
