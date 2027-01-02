@@ -676,7 +676,7 @@ export function registerAiSynthesisRoutes(app: Express, ctx: RouteContext): void
         deck,
         String(res.locals.cspNonce ?? ""),
       );
-      logEvidenceSafety(options, req.params.id, "presentation", evidenceSafety);
+      await logEvidenceSafety(options, req.params.id, "presentation", evidenceSafety);
       if (clientGone(res)) return;
       const filename = `presentation-${req.params.id.replace(/[^a-zA-Z0-9._-]/g, "_")}.html`;
       res.type("html").set("Content-Disposition", `attachment; filename="${filename}"`).send(html);

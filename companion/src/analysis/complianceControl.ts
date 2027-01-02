@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { StateLock } from "./stateLock.js";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -55,20 +56,25 @@ export class ComplianceControlStore {
     }
   }
 
+  private readonly lock = new StateLock();
+
   async set(caseId: string, patch: ComplianceControl): Promise<ComplianceControl> {
-    const current = await this.load(caseId);
-    const next: ComplianceControl = {
-      ...current,
-      // `in` rather than a truthiness test: passing an explicit undefined/empty is how the analyst
-      // CLEARS the date or narrows to no frameworks, and that must not read as "leave unchanged".
-      ...("discoveredAt" in patch ? { discoveredAt: normalizeDiscoveredAt(patch.discoveredAt) } : {}),
-      ...("frameworks" in patch
-        ? { frameworks: Array.isArray(patch.frameworks) ? patch.frameworks : undefined }
-        : {}),
-    };
-    if (next.discoveredAt === undefined) delete next.discoveredAt;
-    if (next.frameworks === undefined) delete next.frameworks;
-    await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), isPlainObject);
-    return next;
+    // Two PATCHes at once each change one field: read and write under one lock, or one is lost.
+    return this.lock.runExclusive(caseId, async () => {
+      const current = await this.load(caseId);
+      const next: ComplianceControl = {
+        ...current,
+        // `in` rather than a truthiness test: passing an explicit undefined/empty is how the analyst
+        // CLEARS the date or narrows to no frameworks, and that must not read as "leave unchanged".
+        ...("discoveredAt" in patch ? { discoveredAt: normalizeDiscoveredAt(patch.discoveredAt) } : {}),
+        ...("frameworks" in patch
+          ? { frameworks: Array.isArray(patch.frameworks) ? patch.frameworks : undefined }
+          : {}),
+      };
+      if (next.discoveredAt === undefined) delete next.discoveredAt;
+      if (next.frameworks === undefined) delete next.frameworks;
+      await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), isPlainObject);
+      return next;
+    });
   }
 }

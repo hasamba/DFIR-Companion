@@ -48,6 +48,7 @@
         const r = await fetch(
           `/cases/${encodeURIComponent(caseId)}/ocr-search?q=${encodeURIComponent(q)}`,
         );
+        if (globalThis.DfirCaseGone?.(caseId)) return;
         if (r.status === 404) {
           info.textContent = "no such case";
           results.hidden = true;
@@ -63,6 +64,7 @@
           return;
         }
         const data = await r.json();
+        if (globalThis.DfirCaseGone?.(caseId)) return;
         const hits = data.hits || [];
         info.textContent = `${hits.length} hit${hits.length === 1 ? "" : "s"} · ${data.indexed || 0} screenshot${(data.indexed || 0) === 1 ? "" : "s"} indexed${data.enabled === false ? " · OCR search OFF" : ""}`;
         if (hits.length === 0) {

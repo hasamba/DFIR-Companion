@@ -5,10 +5,11 @@
 
 /** A rule that reports every node a selector matches. */
 const ban = (selectors, message, { allow = [] } = {}) => ({
-  meta: { type: "problem", schema: [], messages: { banned: message } },
+  meta: { type: "problem", schema: [], messages: { banned: message }, docs: { allow } },
   create(context) {
     const file = context.filename.replace(/\\/g, "/");
-    if (allow.some((suffix) => file.endsWith(suffix))) return {};
+    // lintSites.test.ts asks for every site, the allowed files' too, and holds each one by name.
+    if (!context.settings?.dfirNoAllow && allow.some((suffix) => file.endsWith(suffix))) return {};
     return Object.fromEntries(
       [selectors].flat().map((s) => [s, (node) => context.report({ node, messageId: "banned" })]),
     );
@@ -59,7 +60,43 @@ function dropsTheError(sourceCode, body, param) {
   return !reads && !HANDLES_IT.test(text) && sourceCode.getCommentsInside(body).length === 0;
 }
 
+/** The executor's reject parameter, when it is kept for later instead of only called here. */
+function keptRejecter(sourceCode, executor) {
+  const reject = executor?.params?.[1];
+  if (reject?.type !== "Identifier") return false;
+  const [variable] = sourceCode.getDeclaredVariables(executor).filter((v) => v.name === reject.name);
+  return Boolean(
+    variable?.references.some(({ identifier }) => {
+      const up = identifier.parent;
+      return (
+        (up.type === "AssignmentExpression" && up.right === identifier) ||
+        (up.type === "Property" && up.value === identifier)
+      );
+    }),
+  );
+}
+
 export const serverRules = {
+  // A promise whose reject is kept may be rejected before anyone waits for it, and Node ends the
+  // process for an unhandled rejection.
+  "no-unhandled-deferred": problem(
+    "This promise can be rejected before anyone waits for it, and an unhandled rejection ends the server. Add `promise.catch(() => {})` where it is made; every real awaiter still sees the error.",
+    (context) => ({
+      "VariableDeclarator > NewExpression.init[callee.name='Promise']"(node) {
+        if (!keptRejecter(context.sourceCode, node.arguments[0])) return;
+        const name = node.parent.id.name;
+        let scope = node.parent;
+        while (scope.parent && !/Function|Program/.test(scope.type)) scope = scope.parent;
+        const rest = context.sourceCode.getText(scope);
+        if (
+          new RegExp(`\\b${name}\\s*\\.\\s*(catch|finally\\([^)]*\\)\\.catch|then\\([^)]*,)\\s*`).test(rest)
+        )
+          return;
+        context.report({ node, messageId: "banned" });
+      },
+    }),
+  ),
+
   // #760 #854 #855 #856 #927 #3136 #3158: a bare fetch has no deadline, follows redirects with its
   // credentials, and can reach the host's own network.
   "no-bare-fetch": ban(

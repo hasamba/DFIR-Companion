@@ -1,4 +1,5 @@
 import type { FindingsDiff } from "../findingsDiff.js";
+import { throwIfSuperseded } from "./synthesisCall.js";
 import { sortByEventTime } from "../forensicSort.js";
 import type { StateLock } from "../stateLock.js";
 import type { StateStore } from "../stateStore.js";
@@ -14,7 +15,7 @@ import { remapAbsorbedEventIds } from "../absorbedCitations.js";
 import { concurrentRejections } from "../rejectedTechniques.js";
 import { keepWatsonAnswers } from "../timeline/watsonQuestions.js";
 import { keepConcurrentAnalystText } from "../analystEdits.js";
-import { reconcileSnapshotRows, withoutUndoneFolds } from "./synthesisPersistRows.js";
+import { keepIocRemovals, reconcileSnapshotRows, withoutUndoneFolds } from "./synthesisPersistRows.js";
 import { keepWatsonItems } from "../timeline/watsonItems.js";
 import { followCoveringFindings } from "../autoFindingFollow.js";
 import {
@@ -60,6 +61,8 @@ export interface SynthesisPersistInput {
   reconcile?: (merged: InvestigationState) => Promise<InvestigationState>;
   /** #1734: appended to the Investigation-Log line — e.g. that a fallback model wrote this run. */
   logNote?: string;
+  /** The run's signal: a run cancelled while this save waited for the lock saves nothing. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -76,6 +79,7 @@ export async function persistSynthesis(
 ): Promise<InvestigationState> {
   let persisted = input.next;
   const write = async (): Promise<void> => {
+    throwIfSuperseded(input.signal); // a Close cancels the run while this save waits for the lock
     const latest = await ctx.opts.stateStore.load(caseId);
     const concurrent = mergeConcurrentAdditions(input.loaded, input.next, latest);
     const reconciled = input.reconcile ? await input.reconcile(concurrent) : concurrent;
@@ -127,7 +131,7 @@ const timelineKey = (t: TimelineEntry): string => `${t.timestamp}|${t.windowSequ
  * Pure. `next` keeps its own conclusions; `latest` contributes what neither the snapshot nor this run
  * already has. A snapshot event is three-way merged (#3205, `reconcileSnapshotRows`): `next` keeps its
  * copy only when the store's copy still equals the snapshot's; a row another writer rewrote takes the
- * store's copy, and one it removed (a demote) stays removed. An IOC present in both takes the LATEST
+ * store's copy, and one it removed (a demote) stays removed, as does a removed IOC. An IOC present in both takes the LATEST
  * copy, so enrichment that landed during the call is not reverted.
  */
 export function mergeConcurrentAdditions(
@@ -231,7 +235,11 @@ export function mergeConcurrentAdditions(
   // A technique removal the analyst accepted or reversed while synthesis ran is kept (#1742). Watson
   // findings, next steps and Watson-marked events applied or undone meanwhile: the store's copy wins.
   return keepWatsonItems(
-    concurrentRejections(loaded, withoutFoldedSnapshotEvents(merged, loaded, latest), latest),
+    keepIocRemovals(
+      loaded,
+      latest,
+      concurrentRejections(loaded, withoutFoldedSnapshotEvents(merged, loaded, latest), latest),
+    ),
     latest,
   );
 }

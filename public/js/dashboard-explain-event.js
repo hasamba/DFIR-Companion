@@ -11,7 +11,10 @@
   // ── Explain Event (#141) ─────────────────────────────────────────────────────────────────
   // Single AI call per click: what happened, why it matters, ATT&CK mapping, pivot queries,
   // and evidence for/against maliciousness. Ephemeral — no state change.
+  let explainSeq = 0; // only the explanation asked for last may paint
   function openExplainPanel(caseId, eventId) {
+    const seq = ++explainSeq;
+    const gone = () => seq !== explainSeq || !!globalThis.DfirCaseGone?.(caseId);
     const event =
       DfirState.lastState() &&
       DfirState.lastState().forensicTimeline &&
@@ -30,6 +33,7 @@
       .then(async (r) => {
         if (!r.ok) {
           const body = await r.json().catch(() => ({}));
+            if (gone()) return null;
           // A Presidio hold waits for the analyst — it is not a failure (#1782).
           if (typeof presidioHold === "function" && presidioHold(r.status, body)) {
             bodyEl.innerHTML = `<div data-safe-style="color:var(--text-muted)">${esc(presidioHoldText("Explain"))}</div>`;
@@ -50,6 +54,7 @@
         return r.json();
       })
       .then((result) => {
+        if (gone()) return;
         if (!result) return;
         const section = (label, content, color) =>
           content
@@ -120,6 +125,7 @@
         );
       })
       .catch((e) => {
+        if (gone()) return;
         const msg = String(e.message || e);
         // The hint comes from the HTTP status only. The message now carries server text, and a
         // network error carries none, so a "404" inside either must not pick the wrong hint.

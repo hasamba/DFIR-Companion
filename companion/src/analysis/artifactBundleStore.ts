@@ -1,4 +1,5 @@
 import { readFile, readdir, mkdir, unlink } from "node:fs/promises";
+import { StateLock } from "./stateLock.js";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { atomicWrite } from "../storage/atomicWrite.js";
@@ -149,6 +150,8 @@ export class ArtifactBundleStore {
     return storeFilePath(this.root, id);
   }
 
+  private readonly lock = new StateLock();
+
   // True when an id belongs to a shipped built-in (vs. a purely custom bundle). Built-ins are
   // editable: an edit saves an override file under the same id; deleting it resets to the default.
   isBuiltIn(id: string): boolean {
@@ -233,6 +236,26 @@ export class ArtifactBundleStore {
   // any other id creates/updates a custom bundle. `customized`/`builtIn` are derived from the id,
   // not trusted from input.
   async save(
+    input: Omit<ArtifactBundle, "id" | "builtIn" | "customized"> & { id?: string },
+  ): Promise<ArtifactBundle> {
+    return this.lock.runExclusive(this.root, () => this.saveUnlocked(input));
+  }
+
+  /**
+   * Replace a bundle's time-scope corrections and keep every other field as stored. Read and written
+   * under the save lock, so an edit saved at the same moment is not overwritten. Null: no such bundle.
+   */
+  async setTimeScopeParamNames(
+    id: string,
+    timeScopeParamNames: ArtifactBundle["timeScopeParamNames"],
+  ): Promise<ArtifactBundle | null> {
+    return this.lock.runExclusive(this.root, async () => {
+      const bundle = await this.get(id);
+      return bundle ? this.saveUnlocked({ ...bundle, timeScopeParamNames }) : null;
+    });
+  }
+
+  private async saveUnlocked(
     input: Omit<ArtifactBundle, "id" | "builtIn" | "customized"> & { id?: string },
   ): Promise<ArtifactBundle> {
     const id = input.id && String(input.id).trim() ? String(input.id).trim() : randomUUID();

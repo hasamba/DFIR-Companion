@@ -9,6 +9,7 @@ import { pollBudget, pollFor } from "../helpers/poll.js";
 import { bundleEntry } from "./bundle.js";
 import type { ImportSample } from "./importSamples.js";
 import type { EntryOptions } from "./serverEntry.js";
+import type { HoldNews } from "./stateLockHold.js";
 import { tempCasesRoot } from "./routeInputHarness.js";
 
 export interface GuardServer {
@@ -21,6 +22,13 @@ export interface GuardServer {
   /** Import a sample's text through POST /import, as the nth import of the case. */
   importText(caseId: string, sample: ImportSample, text: string, nth?: number): Promise<void>;
   stop(): Promise<void>;
+  /** With `holdLock`: park the case state lock, and hear each caller that queues for it. */
+  lock: {
+    hold(caseId: string): Promise<void>;
+    release(): void;
+    /** Calls `heard` for each queued caller, until the returned function is called. */
+    onQueued(heard: () => void): () => void;
+  };
   /** Kill the process and start it again on the same files: what was stored must still load. */
   restart(): Promise<void>;
 }
@@ -68,7 +76,7 @@ export async function startGuardServer(options: GuardOptions = {}): Promise<Guar
   const home = join(dirname(top), "home");
   const launch = () =>
     spawn(process.execPath, [...execArgv, file, casesRoot, String(port), JSON.stringify(entry)], {
-      stdio: ["pipe", "ignore", "ignore"],
+      stdio: ["pipe", "ignore", "ignore", ...(entry.holdLock ? (["ipc"] as const) : [])],
       ...(sealed ? { env: { PATH: home, HOME: home, USERPROFILE: home, TMPDIR: tmpdir() } } : {}),
     });
   let child = launch();
@@ -100,8 +108,23 @@ export async function startGuardServer(options: GuardOptions = {}): Promise<Guar
     });
   }
 
+  const lock: GuardServer["lock"] = {
+    async hold(caseId) {
+      const held = once(child, "message");
+      child.send({ hold: caseId });
+      await held;
+    },
+    release: () => void child.send({ release: true }),
+    onQueued(heard) {
+      const listen = (news: HoldNews) => "queued" in news && heard();
+      child.on("message", listen);
+      return () => void child.off("message", listen);
+    },
+  };
+
   return {
     base,
+    lock,
     casesRoot,
     post,
     settled,

@@ -174,6 +174,8 @@ function normalize(chat: WatsonChat): WatsonChat {
 
 export class WatsonChatStore {
   private readonly chains = new Map<string, Promise<unknown>>();
+  // Per case: the background note being written right now, which a Close waits for.
+  private readonly noting = new Map<string, Promise<void>>();
 
   /** Every turn ever, append-only; update() is its only writer. */
   readonly history: WatsonHistoryStore;
@@ -249,22 +251,55 @@ export class WatsonChatStore {
     await this.history.append(caseId, [...seed, ...added]);
   }
 
+  /**
+   * A background note on the chat (a case event): dropped when the case is closed or archived by the
+   * time its turn comes. The status is read at the write itself, and `notesWritten` covers the note
+   * that read it just before the Close was saved.
+   */
+  noteIfOpen(caseId: string, fn: (chat: WatsonChat) => WatsonChat): Promise<void> {
+    return this.inTurn(caseId, async () => {
+      let written = (): void => {};
+      this.noting.set(caseId, new Promise<void>((done) => (written = done))); // before the status read
+      try {
+        const status = (await this.cases.getCaseMeta(caseId))?.status;
+        if (status !== "closed" && status !== "archived") await this.apply(caseId, fn);
+      } finally {
+        this.noting.delete(caseId);
+        written();
+      }
+    });
+  }
+
+  /** Resolves once no background note is being written. Queued notes are not waited for: they read the status later. */
+  async notesWritten(caseId: string): Promise<void> {
+    await this.noting.get(caseId);
+  }
+
   // Load, apply fn, save, return the saved chat. Calls for one case run one at a time, so
   // concurrent writers never lose each other's writes. A throwing fn rejects only its own call.
   // Order (F3): the new roster goes to the durable sidecar first, then the turns to the history, then
   // the chat. A failed sidecar write stops the update, so history never holds a name both rosters lack.
   update(caseId: string, fn: (chat: WatsonChat) => WatsonChat | Promise<WatsonChat>): Promise<WatsonChat> {
+    return this.inTurn(caseId, () => this.apply(caseId, fn));
+  }
+
+  private async apply(
+    caseId: string,
+    fn: (chat: WatsonChat) => WatsonChat | Promise<WatsonChat>,
+  ): Promise<WatsonChat> {
+    const { chat, corrupt } = await this.read(caseId);
+    await this.refuseUnknownRoster(caseId, corrupt);
+    const changed = await fn(chat);
+    await keepRosterDurable(this.cases.stateDir(caseId), changed.maskRoster);
+    await this.keepHistory(caseId, chat, changed);
+    const next = normalize(changed);
+    await this.save(caseId, next);
+    return next;
+  }
+
+  private inTurn<T>(caseId: string, task: () => Promise<T>): Promise<T> {
     const prev = this.chains.get(caseId) ?? Promise.resolve();
-    const run = prev.then(async () => {
-      const { chat, corrupt } = await this.read(caseId);
-      await this.refuseUnknownRoster(caseId, corrupt);
-      const changed = await fn(chat);
-      await keepRosterDurable(this.cases.stateDir(caseId), changed.maskRoster);
-      await this.keepHistory(caseId, chat, changed);
-      const next = normalize(changed);
-      await this.save(caseId, next);
-      return next;
-    });
+    const run = prev.then(task);
     const tail = run.catch(() => undefined);
     this.chains.set(caseId, tail);
     void tail.then(() => {

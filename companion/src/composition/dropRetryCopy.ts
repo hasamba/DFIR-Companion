@@ -34,7 +34,7 @@ import { logLine } from "../logging/serverLogger.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { FileHandle } from "node:fs/promises";
 import { hashHandle } from "../analysis/custody.js";
-import { openNoFollow, readFileNoFollow } from "../storage/noFollowRead.js";
+import { openNoFollow } from "../storage/noFollowRead.js";
 import type {
   ImportHostInput,
   ModelCallHooks,
@@ -104,8 +104,12 @@ export async function reusableCopy(
 ): Promise<DropStoredCopy | undefined> {
   if (!prior || prior.sha256 !== sha256) return undefined;
   try {
-    const bytes = await readFileNoFollow(join(store.importsDir(caseId), prior.name));
-    return createHash("sha256").update(bytes).digest("hex") === sha256 ? prior : undefined;
+    const copy = await openNoFollow(join(store.importsDir(caseId), prior.name));
+    try {
+      return (await hashHandle(copy)) === sha256 ? prior : undefined; // streamed: never held whole
+    } finally {
+      await copy.close().catch(() => undefined);
+    }
   } catch {
     return undefined; // gone or unreadable: a new copy, never a skipped import
   }

@@ -369,8 +369,8 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
 
   // Save the analyst's per-artifact time-scope parameter CORRECTIONS on a bundle, without re-sending the
   // whole bundle — the preview is shown from the run form, which has no bundle editor around it, so a
-  // full POST /bundles would clobber fields it doesn't know about. Read-modify-write through the store
-  // so every other field is preserved verbatim. This is a full REPLACE of timeScopeParamNames, not a
+  // full POST /bundles would clobber fields it doesn't know about. The store reads and writes it
+  // in one locked step, so every other field is preserved verbatim. This is a full REPLACE of timeScopeParamNames, not a
   // merge: sending {} clears every correction, and sending ANY partial map silently drops every
   // correction absent from it (not just the ones you meant to touch). The caller (the dashboard's
   // veloSaveTimeScopeParamNames) is responsible for merging against the bundle's currently-stored
@@ -384,9 +384,11 @@ export function registerVelociraptorRoutes(app: Express, ctx: RouteContext): voi
         .status(400)
         .json({ error: "timeScopeParamNames must be an object of { start, end } strings" });
     try {
-      const bundle = await options.artifactBundleStore.get(req.params.id);
-      if (!bundle) return res.status(404).json({ error: `bundle "${req.params.id}" not found` });
-      const saved = await options.artifactBundleStore.save({ ...bundle, timeScopeParamNames });
+      const saved = await options.artifactBundleStore.setTimeScopeParamNames(
+        req.params.id,
+        timeScopeParamNames,
+      );
+      if (!saved) return res.status(404).json({ error: `bundle "${req.params.id}" not found` });
       return res.status(200).json(saved);
     } catch (err) {
       return res

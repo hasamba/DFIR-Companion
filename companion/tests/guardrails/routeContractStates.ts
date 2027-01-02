@@ -2,6 +2,7 @@
 import { join } from "node:path";
 import { timeBudget } from "../helpers/poll.js";
 import { requestFieldNames } from "./routeInputHarness.js";
+import type { GuardOptions } from "./guardServer.js";
 import { startContractServer, type ContractServer } from "./routeContractServer.js";
 import {
   allRoutes,
@@ -34,11 +35,21 @@ export function frozenCases() {
   const sources = handlerSources();
   const all = requestFieldNames(join(import.meta.dirname, "..", "..", "src", "routes"));
   const cases = new Map<string, Ids>();
-  const folder = (caseId: string) => tree(join(server.casesRoot, caseId));
-  const settled = (caseId: string) => quiet(join(server.casesRoot, caseId), 40);
+  // An archived case lives under _archived/; a route that moved it back shows as the whole tree lost.
+  const moved = new Set<string>();
+  const home = (caseId: string) =>
+    moved.has(caseId) ? join(server.casesRoot, "_archived", caseId) : join(server.casesRoot, caseId);
+  // Anything written where the case used to be is a change too: a ghost folder beside the archive.
+  const ghost = (caseId: string, files: Map<string, string>) => {
+    if (moved.has(caseId))
+      for (const [path, hash] of tree(join(server.casesRoot, caseId))) files.set(`ghost/${path}`, hash);
+    return files;
+  };
+  const folder = (caseId: string) => ghost(caseId, tree(home(caseId)));
+  const settled = async (caseId: string) => ghost(caseId, await quiet(home(caseId), 40));
 
-  async function start(caseIds: readonly ("open" | "closed" | "archived")[]) {
-    server = await startContractServer();
+  async function start(caseIds: readonly ("open" | "closed" | "archived")[], options: GuardOptions = {}) {
+    server = await startContractServer(options);
     for (const caseId of caseIds) cases.set(caseId, await seedCase(server, caseId));
     const status = async (method: string, path: string, body: unknown) => {
       const res = await call(server.base, { method, path, body });
@@ -46,7 +57,21 @@ export function frozenCases() {
     };
     for (const caseId of caseIds.filter((c) => c !== "open"))
       await status("PATCH", `/cases/${caseId}/status`, { status: "closed" });
-    if (caseIds.includes("archived")) await status("POST", "/cases/archived/archive", {});
+    // Without removeFromList the archive is only a zip, and the case stays a merely closed one.
+    if (caseIds.includes("archived")) {
+      // The seeded case's runs first: a run still at work holds files, and the move needs none held.
+      await idle(server, "archived");
+      const res = await call(server.base, {
+        method: "POST",
+        path: "/cases/archived/archive",
+        body: { removeFromList: true },
+      });
+      // The archive answers 200 when only the move failed, so the status alone proves nothing.
+      const { removedFromList, removeFromListError } = JSON.parse(res.body) as Record<string, unknown>;
+      if (removedFromList !== true)
+        throw new Error(`the case was not moved: ${res.status} ${String(removeFromListError)}`);
+      moved.add("archived");
+    }
     for (const caseId of caseIds) await idle(server, caseId);
   }
 
@@ -72,7 +97,7 @@ export function frozenCases() {
   }
 
   return {
-    start: (ids: Parameters<typeof start>[0]) => start(ids),
+    start,
     timeout: timeBudget(60_000),
     stop: () => server?.stop(),
     server: () => server,

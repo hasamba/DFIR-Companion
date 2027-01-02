@@ -271,7 +271,7 @@ async function world(
     huntId: "H.1",
     launchedAt: "2026-01-01T00:00:00Z",
     waitMinutes: 15,
-    collectAt: "2026-01-01T00:15:00Z",
+    collectAt: "2099-01-01T00:15:00Z", // a due one is collected by the starting server too, behind the test's own
     status: "running",
   };
   await veloHuntStore.upsert("c1", job);

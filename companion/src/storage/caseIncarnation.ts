@@ -296,6 +296,19 @@ function waitForSettle(deadline: number): Promise<boolean> {
   });
 }
 
+type Holder = (dirs: readonly string[]) => Promise<void>;
+const holders = new Set<Holder>();
+
+/**
+ * For whatever keeps a file open under a case folder between writes. `release` is awaited before the
+ * folder is moved or removed: Windows refuses both while one file in it is open, our own included. The
+ * folder is closed to new writes by then, so a holder reopens only through the late-write check.
+ */
+export function onCaseFoldersClosing(release: Holder): () => void {
+  holders.add(release);
+  return () => void holders.delete(release);
+}
+
 /**
  * Close the case folders to new writes and wait for the admitted ones to finish. On success returns
  * `reopen(tombstone?)`, which lifts the mark and, with a list, tombstones those folders. When writes
@@ -332,6 +345,8 @@ export async function closeCaseFolders(
       throw onTimeout();
     }
   }
+  // A holder that fails never blocks the step: the move or delete itself then says what is wrong.
+  await Promise.allSettled([...holders].map((release) => release(resolved)));
   return reopen;
 }
 

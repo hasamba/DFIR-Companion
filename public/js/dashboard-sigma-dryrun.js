@@ -125,8 +125,10 @@ async function runSigmaDryRun() {
       body = {};
     }
     if (!body.dryRun && !body.error && !res.ok) body = { error: `request failed (${res.status})` };
+    if (globalThis.DfirCaseGone?.(caseId)) return;
     renderSigmaDryRun(box, body);
   } catch (e) {
+    if (globalThis.DfirCaseGone?.(caseId)) return;
     box.textContent = `Dry-run failed: ${e.message}`;
   } finally {
     if (btn) btn.disabled = false;

@@ -14,7 +14,7 @@ import type { WatsonChat, WatsonReactionsPaused } from "./types.js";
 export const WATSON_REACT_REARM_MAX = 20;
 
 export interface WatsonReactorDeps {
-  chatStore: Pick<WatsonChatStore, "load" | "update">;
+  chatStore: Pick<WatsonChatStore, "load" | "update" | "noteIfOpen">;
   runRound(caseId: string, input: WatsonRoundInput): Promise<WatsonChat>;
   /** AI on for the case, and Watson has a model. */
   isAiEnabled(caseId: string): Promise<boolean>;
@@ -78,7 +78,7 @@ export class WatsonReactor {
   note(caseId: string, event: WatsonCaseEventNote): void {
     const at = new Date(this.now()).toISOString();
     void this.deps.chatStore
-      .update(caseId, (chat) => withCaseEvent(chat, event, at))
+      .noteIfOpen(caseId, (chat) => withCaseEvent(chat, event, at))
       .catch((err: unknown) => this.warn(caseId, "could not note a case event", err))
       .finally(() => this.deps.onChanged?.(caseId)); // the dashboards show the reaction as due
     this.arm(caseId, 0);

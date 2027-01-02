@@ -152,7 +152,14 @@ export interface SynthesisContext
   promoteSuperTimeline(
     caseId: string,
     events: ForensicEvent[],
-    opts: { importedAt: string; intent: PromotionIntent; tagById?: Record<string, string[]>; note?: string },
+    opts: {
+      importedAt: string;
+      intent: PromotionIntent;
+      tagById?: Record<string, string[]>;
+      note?: string;
+      /** Asked inside the state lock; throws when the case may no longer be written. */
+      assertWritable?: () => Promise<void>;
+    },
   ): Promise<InvestigationState>;
   /** Once per process: warn that a configured prompt override is missing shipped capabilities. */
   warnOnPromptDrift(): void;
@@ -741,6 +748,7 @@ async function synthesizeInScope(
     loaded,
     next,
     findingsDiff,
+    signal: opts.signal,
     reconcile: async (m) =>
       reconcileSimulation(ctx, caseId, await applyStoredSeverityRestores(ctx.opts, caseId, m), aliasIndex),
     ...logNoteFor(call, unshown.carriedCount),

@@ -705,10 +705,12 @@
     })
       .then((r) => r.json())
       .then((j) => {
+        if (globalThis.DfirCaseGone?.(caseId)) return;
         res.innerHTML = sigmaCompileResultHtml(j);
         bindSigmaResult(res, j, caseId);
       })
       .catch((e) => {
+        if (globalThis.DfirCaseGone?.(caseId)) return;
         res.innerHTML = sigmaCompileResultHtml({ error: e.message });
       })
       .finally(() => {

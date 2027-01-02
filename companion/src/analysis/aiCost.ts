@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { StateLock } from "./stateLock.js";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -133,6 +134,8 @@ function emptyModel(): AiCostModel {
 export class AiCostStore {
   constructor(private readonly cases: CaseStore) {}
 
+  private readonly lock = new StateLock();
+
   private path(caseId: string): string {
     return join(this.cases.stateDir(caseId), "ai-cost.json");
   }
@@ -148,10 +151,8 @@ export class AiCostStore {
 
   // Record one AI call. `usage` is whatever the provider reported (possibly undefined —
   // the call count still increments; cost/tokens simply don't move for that call).
-  // NOTE: load-mutate-write here is NOT wrapped in StateLock (unlike the higher-stakes
-  // forensic-evidence writes elsewhere). Two AI calls finishing for the same case at
-  // nearly the same moment could race and lose an increment. Accepted tradeoff for a
-  // diagnostics-only feature — worst case is undercounted cost/tokens, not data loss.
+  // Two calls of one case finish at the same moment (synthesis and Watson): read and write
+  // under one lock, or one call and its cost are lost.
   async record(
     caseId: string,
     bucket: AiCostBucketName,
@@ -159,31 +160,33 @@ export class AiCostStore {
     model: string,
     usage: ProviderUsage | undefined,
   ): Promise<AiCostState> {
-    const state = await this.load(caseId);
-    const b = state[bucket];
-    b.totalCalls += 1;
-    const key = `${providerName}/${model}`;
-    const m = b.byModel[key] ?? emptyModel();
-    m.calls += 1;
-    if (usage?.costUSD !== undefined) {
-      m.costUSD += usage.costUSD;
-      m.hasCost = true;
-      b.totalCostUSD += usage.costUSD;
-      b.hasCost = true;
-    }
-    if (usage?.inputTokens !== undefined || usage?.outputTokens !== undefined) {
-      m.inputTokens += usage.inputTokens ?? 0;
-      m.outputTokens += usage.outputTokens ?? 0;
-      m.hasTokens = true;
-      b.totalInputTokens += usage.inputTokens ?? 0;
-      b.totalOutputTokens += usage.outputTokens ?? 0;
-      b.hasTokens = true;
-      addCache(m, usage);
-      addCache(b, usage);
-      b.cacheSince ??= new Date().toISOString();
-    }
-    b.byModel[key] = m;
-    await atomicWrite(this.path(caseId), JSON.stringify(state, null, 2));
-    return state;
+    return this.lock.runExclusive(caseId, async () => {
+      const state = await this.load(caseId);
+      const b = state[bucket];
+      b.totalCalls += 1;
+      const key = `${providerName}/${model}`;
+      const m = b.byModel[key] ?? emptyModel();
+      m.calls += 1;
+      if (usage?.costUSD !== undefined) {
+        m.costUSD += usage.costUSD;
+        m.hasCost = true;
+        b.totalCostUSD += usage.costUSD;
+        b.hasCost = true;
+      }
+      if (usage?.inputTokens !== undefined || usage?.outputTokens !== undefined) {
+        m.inputTokens += usage.inputTokens ?? 0;
+        m.outputTokens += usage.outputTokens ?? 0;
+        m.hasTokens = true;
+        b.totalInputTokens += usage.inputTokens ?? 0;
+        b.totalOutputTokens += usage.outputTokens ?? 0;
+        b.hasTokens = true;
+        addCache(m, usage);
+        addCache(b, usage);
+        b.cacheSince ??= new Date().toISOString();
+      }
+      b.byModel[key] = m;
+      await atomicWrite(this.path(caseId), JSON.stringify(state, null, 2));
+      return state;
+    });
   }
 }

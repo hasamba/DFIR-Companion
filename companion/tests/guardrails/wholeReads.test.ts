@@ -1,6 +1,6 @@
 // GUARDRAIL: a file is read whole only after its size was looked at.
 //
-// Every readFile of companion/src is found by a source walk. One whose own function compares a size
+// Every readFile of companion/src, the link-refusing one too, is found by a source walk. One whose own function compares a size
 // or hands on a byte limit before it passes. The rest are counted per file in whole-reads.json with
 // what the file is; a new one fails until it reads through storage/boundedRead.ts or is added with a
 // reason. The counts only shrink: a file with fewer uncapped reads than listed fails too.

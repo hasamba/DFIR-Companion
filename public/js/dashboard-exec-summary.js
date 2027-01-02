@@ -46,6 +46,7 @@
         return d;
       })
       .then((d) => {
+        if (globalThis.DfirCaseGone?.(caseId)) return;
         msg.textContent = "";
         const text = d.summary || "(no summary returned)";
         out.innerHTML =
@@ -66,6 +67,7 @@
         };
       })
       .catch((e) => {
+        if (globalThis.DfirCaseGone?.(caseId)) return;
         msg.textContent = "";
         out.innerHTML = e.sectionDisabled || e.presidioHold
           ? `<div data-safe-style="color:var(--text-muted);margin-top:8px">${esc(e.message)}</div>`

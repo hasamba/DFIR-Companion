@@ -776,3 +776,6 @@ section#sec-sessions.ses-collapsed .ses-body { display: none; }
   .sl-table .sl-act { width: auto; text-align: left; }
   .sl-table button { width: 100%; min-height: 44px; }
 }
+
+/* Graph PNG export: off until the graph is drawn. */
+#assetExport:disabled, #evExport:disabled, #lgExport:disabled, #tlsExport:disabled { opacity: .45; cursor: not-allowed; }

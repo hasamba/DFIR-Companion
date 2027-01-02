@@ -310,6 +310,7 @@
         return r.json();
       })
       .then((j) => {
+        if (globalThis.DfirCaseGone?.(caseId)) return;
         const t = j.totals || {};
         const tiles = ["events", "findings", "iocs", "assets"]
           .map(
@@ -531,11 +532,12 @@
         return r.json();
       })
       .then((j) => {
+        if (globalThis.DfirCaseGone?.(caseId)) return;
         renderClockSkew(j);
         if (msg) msg.textContent = "";
         fetch(`/cases/${caseId}/state`)
           .then((r) => r.json())
-          .then(render)
+          .then((s) => globalThis.DfirCaseGone?.(caseId) || render(s))
           .catch(() => {});
       })
       .catch((e) => {

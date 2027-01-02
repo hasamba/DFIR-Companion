@@ -106,7 +106,11 @@ export function createGraphView(opts) {
     applyDim();
     cy.layout(layoutOptions(view)).run();
     wireInstanceEvents();
+    offerExport(elements.length > 0);
   }
+
+  // The button is off until there is a graph to save (it starts disabled in dashboard.html too).
+  function offerExport(on) { if (controls.exportBtn) controls.exportBtn.disabled = !on; }
 
   function fit() { if (cy) cy.fit(undefined, 30); }
   function resize() { if (cy) cy.resize(); }
@@ -131,6 +135,7 @@ export function createGraphView(opts) {
   const c = controls;
   if (c.fitBtn) c.fitBtn.addEventListener("click", fit);
   if (c.exportBtn) c.exportBtn.addEventListener("click", exportPng);
+  offerExport(!!cy);
   if (c.refreshBtn && onRefresh) c.refreshBtn.addEventListener("click", () => onRefresh());
   if (c.filterInput) c.filterInput.addEventListener("input", (e) => applyFilter(e.target.value));
   if (c.dimSlider) c.dimSlider.addEventListener("input", () => { view.dim = Number(c.dimSlider.value); saveView(); applyDim(); });
@@ -182,7 +187,7 @@ export function createGraphView(opts) {
     loadView, saveView, render, fit, resize, exportPng, dimExcept, applyFilter,
     // Called by the section's h2 click hook after setupCollapsible toggles .collapsed.
     onExpand() { if (pendingRender) render(); else if (cy) cy.resize(); },
-    destroy() { if (cy) { cy.destroy(); cy = null; } },
+    destroy() { if (cy) { cy.destroy(); cy = null; } offerExport(false); },
   };
   return api;
 }

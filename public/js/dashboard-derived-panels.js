@@ -463,6 +463,7 @@
     msg.textContent = "generating… (one AI call)";
     fetch(`/cases/${caseId}/remediation-plan`, { method: "POST" }).then(async r => {
       const j = await r.json().catch(() => ({}));
+        if (globalThis.DfirCaseGone?.(caseId)) return;
       // A Presidio hold waits for the analyst — it is not a failure (#1782).
       if (!r.ok && typeof presidioHold === "function" && presidioHold(r.status, j)) {
         msg.textContent = presidioHoldText("Remediation plan");
@@ -478,7 +479,7 @@
       out.innerHTML = (j.plan && j.plan.trim())
         ? `<div class="rem-h">✨ Incident remediation plan <span class="rem-sub">AI-generated from this case — review before acting</span></div>` + mdToHtml(j.plan)
         : `<p data-safe-style="color:var(--text-muted)">No plan returned.</p>`;
-    }).catch(e => { msg.textContent = "error: " + e.message; }).finally(() => { btn.disabled = false; });
+    }).catch(e => { if (!globalThis.DfirCaseGone?.(caseId)) msg.textContent = "error: " + e.message; }).finally(() => { btn.disabled = false; });
   }
 
   window.loadBeacons = loadBeacons;

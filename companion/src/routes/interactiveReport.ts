@@ -30,7 +30,7 @@ export function registerInteractiveReportRoutes(app: Express, ctx: RouteContext)
       // and a line on the activity log.
       const evidenceSafety = checkEvidenceSafety(state, rendered);
       const html = withEvidenceSafetyHtmlBanner(rendered, evidenceSafety);
-      logEvidenceSafety(options, caseId, "interactive-html", evidenceSafety);
+      await logEvidenceSafety(options, caseId, "interactive-html", evidenceSafety);
       res.type("text/html; charset=utf-8");
       res.setHeader("Cache-Control", "private, no-cache");
       // Stamp this response's CSP nonce into the inline stylesheet and scripts. Without it the

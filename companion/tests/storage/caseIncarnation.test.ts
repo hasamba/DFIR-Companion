@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
+import { pollFor } from "../helpers/poll.js";
 import { atomicWrite } from "../../src/storage/atomicWrite.js";
 import {
   LEGACY_GENERATION,
@@ -224,10 +225,18 @@ describe("the delete waits for writes already admitted (#1855)", () => {
     const release = beginCaseWrite(sidecar());
     let deleted = false;
     const pending = store.deleteCaseFolder("c1").then(() => (deleted = true));
-    await new Promise((ok) => setTimeout(ok, 20));
+    // The delete closes the folder some time after it is called: a write admitted meanwhile is released.
+    const refusal = await pollFor("the delete to refuse new writes", async () => {
+      try {
+        beginCaseWrite(sidecar())();
+        return null;
+      } catch (err) {
+        return err as Error;
+      }
+    });
+    expect(refusal.message).toMatch(/deleted/);
     expect(deleted).toBe(false);
     expect(existsSync(join(root, "c1", "case.json"))).toBe(true);
-    expect(() => beginCaseWrite(sidecar())).toThrow(/deleted/);
     release();
     await pending;
     expect(existsSync(join(root, "c1"))).toBe(false);

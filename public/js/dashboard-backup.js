@@ -25,6 +25,7 @@
     fetch(`/cases/${encodeURIComponent(caseId)}/backups`)
       .then(async r => { if (!r.ok) throw new Error(await r.text().catch(() => String(r.status))); return r.json(); })
       .then(j => {
+        if (globalThis.DfirCaseGone?.(caseId)) return;
         if (msg) { msg.style.color = ""; msg.textContent = ""; }
         const backups = j.backups || [];
         if (!backups.length) {
@@ -47,6 +48,7 @@
           }).join("");
       })
       .catch(e => {
+        if (globalThis.DfirCaseGone?.(caseId)) return;
         if (msg) { msg.style.color = "#ff9f9f"; msg.textContent = e.message + " — restart the companion server if this 404s"; }
       })
       .finally(() => { if (btn) btn.disabled = false; });

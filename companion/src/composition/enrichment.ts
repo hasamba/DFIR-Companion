@@ -16,6 +16,7 @@
  * skips the dead provider, the case is remembered in `pending`, and the poller resumes it on
  * recovery — so "the server was down for ten minutes" costs a delay instead of a silent gap.
  */
+import { isFrozenCase } from "../routes/importCaseGuard.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { AppOptions } from "./appOptions.js";
 import {
@@ -280,7 +281,12 @@ export function createEnrichmentEngine({
       if (summary.unavailable.length) pending.add(caseId);
       else pending.delete(caseId);
       const updates = enrichmentUpdates(state.iocs, iocs);
-      const saved = await runStateExclusive(caseId, () => saveEnrichment(caseId, updates, rocky, force));
+      // A case closed while the lookups ran, or while this save waited for the lock, keeps its IOCs.
+      const saved = await runStateExclusive(caseId, async (): Promise<SavedEnrichment> =>
+        (await isFrozenCase(store, caseId))
+          ? { eventIds: [] }
+          : saveEnrichment(caseId, updates, rocky, force),
+      );
       announce(caseId, saved.full);
       const { chainSummary } = saved;
       await atharAfterEnrich(caseId);

@@ -87,7 +87,7 @@ export function stripPurgedIocRefs(
 ): { findings: Finding[]; updated: number } {
   let updated = 0;
   const next = findings.map((f) => {
-    const hits = f.relatedIocs.filter((id) => purged.has(id));
+    const hits = (f.relatedIocs ?? []).filter((id) => purged.has(id)); // an older state has none
     if (hits.length === 0) return f;
     updated++;
     return {

@@ -119,6 +119,7 @@
         releasesRes.json(),
         integrityRes.json(),
       ]);
+        if (globalThis.DfirCaseGone?.(caseId)) return;
       if (!res.ok) throw new Error(versions.error || "HTTP " + res.status);
       if (!reviewersRes.ok)
         throw new Error(reviewers.error || "HTTP " + reviewersRes.status);
@@ -176,6 +177,7 @@
       fromSel.selectedIndex = Math.min(1, versions.length - 1); // default: previous version
       toSel.selectedIndex = 0; // default: most recent
     } catch (err) {
+      if (globalThis.DfirCaseGone?.(caseId)) return;
       list.textContent = "failed to load: " + err.message;
     }
   }
@@ -337,6 +339,7 @@
         `/cases/${encodeURIComponent(caseId)}/report-versions/diff?${q}`,
       );
       const d = await res.json();
+        if (globalThis.DfirCaseGone?.(caseId)) return;
       if (!res.ok) throw new Error(d.error || "HTTP " + res.status);
       const rows = [];
       if (d.findings.added.length)
@@ -373,6 +376,7 @@
         ? rows.join("")
         : "no finding, IOC or timeline differences, and the report text is unchanged";
     } catch (err) {
+      if (globalThis.DfirCaseGone?.(caseId)) return;
       out.textContent = "diff failed: " + err.message;
     }
   }

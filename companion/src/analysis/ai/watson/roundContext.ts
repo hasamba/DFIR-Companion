@@ -209,6 +209,9 @@ export const hasStandardQuestions = (s: Pick<InvestigationState, "keyQuestions">
 export async function seedStandardQuestions(ctx: WatsonRoundContext, caseId: string): Promise<boolean> {
   if (hasStandardQuestions(await ctx.stateStore.loadOverview(caseId))) return false;
   return ctx.stateLock.runExclusive(caseId, async () => {
+    // A case closed while this waited for the lock is not seeded.
+    const status = (await ctx.cases.getCaseMeta(caseId))?.status;
+    if (status === "closed" || status === "archived") return false;
     const state = await ctx.stateStore.loadOverview(caseId);
     if (hasStandardQuestions(state)) return false;
     await ctx.stateStore.saveOverview({

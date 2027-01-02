@@ -14,12 +14,11 @@ import {
   handlerSources,
   isCaseRoute,
   succeeded,
+  VERIFIES,
   type Call,
 } from "./routeContractHarness.js";
 import { concrete } from "./routeContractSeed.js";
 
-const VERIFIES =
-  /(verify|check|authorize|resolve)\w*(Password|Credentials?|Token|Signature|Secret|PushAuth)\w*\(|\bpassphrase\b|importEncryptedCase|port\.unlock\(|safeStringEqual|timingSafeEqual|TokenMatches/;
 const GUESSES = 45;
 
 const post = (path: string, body: unknown, headers?: Record<string, string>): Call => ({

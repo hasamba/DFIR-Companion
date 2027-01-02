@@ -62,7 +62,9 @@ async function harness(thrown: unknown) {
         .join(",")}`,
     async () => {
       const job = jobManager.list(CASE_ID).find((j) => j.kind === "synthesis");
-      return job && job.status !== "queued" && job.status !== "running" ? job : undefined;
+      // The job turns terminal first; the status follows the "out of date" mark, which is a file write.
+      const told = statuses.length && statuses[statuses.length - 1].status !== "analyzing";
+      return told && job && job.status !== "queued" && job.status !== "running" ? job : undefined;
     },
   );
   return { statuses, job: settled };

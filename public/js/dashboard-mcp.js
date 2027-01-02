@@ -75,6 +75,7 @@
     const cid = mcpRunCaseId();
     if (!dl || !cid) return;
     fetch(`/cases/${encodeURIComponent(cid)}/custody`).then(r => r.ok ? r.json() : null).then(j => {
+      if (globalThis.DfirCaseGone?.(cid)) return;
       const paths = [...new Set(((j && j.records) || []).map(r => r.artifactPath).filter(Boolean))];
       dl.innerHTML = paths.map(p => `<option value="${esc(p)}"></option>`).join("");
     }).catch(() => {});

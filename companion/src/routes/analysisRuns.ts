@@ -1,10 +1,11 @@
 import { hashFile } from "../analysis/custody.js";
-import { readFileNoFollow } from "../storage/noFollowRead.js";
+import { openNoFollow } from "../storage/noFollowRead.js";
+import { DROP_WHOLE_READ_SAFE_BYTES } from "../analysis/dropScan.js";
+import { readImportFileBounded } from "./importFileHead.js";
 import { liftRaises, relayRaises } from "../analysis/attackerAddressRaise.js";
 import { resyncAttackerRows } from "./attackerRows.js";
 import type { Express, Request, Response } from "express";
-import { constants } from "node:buffer";
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { resolve, sep, basename } from "node:path";
 import { compareAnalysisRuns } from "../analysis/analysisRunCompare.js";
 import { hashManifestValue } from "../analysis/analysisRunHash.js";
@@ -90,7 +91,7 @@ async function artifactHashes(
     const path = resolve(base, artifact.path);
     if (path !== base && !path.startsWith(`${base}${sep}`)) continue;
     try {
-      if (run.kind === "import" && (await stat(path)).size > constants.MAX_STRING_LENGTH)
+      if (run.kind === "import" && (await stat(path)).size > DROP_WHOLE_READ_SAFE_BYTES)
         oversizedArtifacts.push(artifact.path);
       else artifacts[artifact.path] = await hashFile(path);
     } catch {
@@ -185,11 +186,28 @@ async function replayImport(
   return warning;
 }
 
+/**
+ * The stored source as text, read and decoded as an import reads a file: bounded on the descriptor it
+ * reads from. The bound is the largest file that can be held whole at all, not the import setting, so
+ * a copy stored under a higher setting still replays.
+ */
+async function replayText(path: string, kind: string): Promise<string> {
+  const handle = await openNoFollow(path);
+  try {
+    const read = await readImportFileBounded(handle, kind, DROP_WHOLE_READ_SAFE_BYTES);
+    if (read.text === undefined)
+      throw new Error(read.tooLarge ?? "the stored source changed while it was read; replay the run again");
+    return read.text;
+  } finally {
+    await handle.close();
+  }
+}
+
 /** The guess warning the first import gave, for a SIEM replay of a JSON no importer recognises. */
 async function replayWarning(ctx: RouteContext, kind: string, path: string): Promise<{ warning?: string }> {
   if (kind !== "siem") return {};
   const detection = createImportDebugRecorder();
-  const text = (await readFileNoFollow(path)).toString("utf8");
+  const text = await replayText(path, kind);
   ctx.resolveImportKind()(basename(path), text, detection);
   return siemFallbackWarning(kind, detection);
 }
@@ -234,7 +252,7 @@ async function replayImportSection(
   if (run.versions.rules && rules !== run.versions.rules) {
     throw new Error("the tagger rules changed while the replay waited for the case");
   }
-  const text = await readFile(path, "utf8");
+  const text = await replayText(path, kind);
   const startedAt = new Date().toISOString();
   // The stored file's own name, as the first import had it: an importer that names its artifact after
   // the label (LEAPP) would otherwise bring every row in a second time under another name.

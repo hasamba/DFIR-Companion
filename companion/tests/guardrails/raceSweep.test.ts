@@ -17,6 +17,7 @@ const ALLOWED = JSON.parse(readFileSync(join(import.meta.dirname, "raceSweep.all
 
 const ADVICE: Record<Rule, string> = {
   "lost-update": "read and save inside one lock callback (StateLock.runExclusive)",
+  "stale-write": "read and write inside one lock callback (StateLock.runExclusive)",
   "locked-helper": "call it from inside the lock, or drop the Locked suffix",
   "optional-lock": "take the lock as a required dependency",
   "stale-status": "use runUnfrozenExclusive (routes/importCaseGuard.ts)",

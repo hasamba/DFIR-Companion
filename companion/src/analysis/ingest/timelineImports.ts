@@ -182,6 +182,8 @@ export interface PromotionOptions {
    * graded by the settle's own corrections). Never model output.
    */
   records?: Record<string, Readonly<Record<string, unknown>>>;
+  /** Asked inside the state lock; throws when the case may no longer be written. */
+  assertWritable?: () => Promise<void>;
 }
 
 export async function promoteSuperTimeline(
@@ -208,6 +210,7 @@ export async function promoteSuperTimelineWithOutcome(
   if (opts.intent === "manual" || opts.intent === "remediation-check")
     for (const e of events) marked[e.id] = [...new Set([...(marked[e.id] ?? []), PROMOTED_MARKER])];
   return ctx.withStateLock(caseId, async () => {
+    await opts.assertWritable?.();
     const before = await ctx.opts.stateStore.load(caseId);
     const live = new Set(before.forensicTimeline.map((e) => e.id));
     const canonical = stateEventResolver(before);

@@ -175,20 +175,23 @@ async function loadMarked(page: Page, id: string, word: string): Promise<void> {
   expect(shown.length, "the canary must be on screen, or this sweep proves nothing").toBeGreaterThan(10);
 }
 
+// The case on screen is the new one only once its state is painted. Side panels answer first, and rows of
+// the case being left are still attached under the loading overlay, so neither proves it.
+async function painted(page: Page, word: string): Promise<void> {
+  await expect(page.locator("#findings")).toContainText(word, { timeout: 30_000 });
+  await expect(page.locator("#caseLoadingOverlay")).toBeHidden({ timeout: 30_000 });
+}
+
 const SCENARIOS: Record<string, Scenario> = {
   "a-b-a-full": {
     async run(page, _net, cases, watch) {
       await loadMarked(page, cases.a, CANARY.a);
       await connect(page, cases.b);
-      await expect
-        .poll(async () => (await traces(page, [CANARY.b])).length, { timeout: 30_000 })
-        .toBeGreaterThan(10);
+      await painted(page, CANARY.b);
       await settle(page);
       watch();
       await connect(page, cases.a);
-      await expect
-        .poll(async () => (await traces(page, [CANARY.a])).length, { timeout: 30_000 })
-        .toBeGreaterThan(10);
+      await painted(page, CANARY.a);
       await settle(page);
       return { gone: "b" };
     },
@@ -201,7 +204,7 @@ const SCENARIOS: Record<string, Scenario> = {
       await page.waitForTimeout(1_500);
       watch();
       await connect(page, cases.a);
-      await expect(page.locator("#sec-timeline .ev-row").first()).toBeAttached({ timeout: 30_000 });
+      await painted(page, CANARY.a);
       await settle(page);
       expect(net.held.length, "answers of the case being left were held").toBeGreaterThan(3);
       net.mode[cases.b] = "pass";
@@ -217,7 +220,7 @@ const SCENARIOS: Record<string, Scenario> = {
       await page.waitForTimeout(700);
       watch();
       await connect(page, cases.a);
-      await expect(page.locator("#sec-timeline .ev-row").first()).toBeAttached({ timeout: 30_000 });
+      await painted(page, CANARY.a);
       await settle(page);
       return { gone: "b" };
     },
@@ -229,7 +232,7 @@ const SCENARIOS: Record<string, Scenario> = {
       expect(Object.keys(typed).length, "the page has fields to type into").toBeGreaterThan(60);
       watch();
       await connect(page, cases.b);
-      await expect(page.locator("#sec-timeline .ev-row").first()).toBeAttached({ timeout: 30_000 });
+      await painted(page, CANARY.b);
       await settle(page);
       const carried = await page.evaluate(
         (values) =>
@@ -250,7 +253,7 @@ const SCENARIOS: Record<string, Scenario> = {
       await page.waitForTimeout(1_500);
       watch();
       await connect(page, cases.b);
-      await expect(page.locator("#sec-timeline .ev-row").first()).toBeAttached({ timeout: 30_000 });
+      await painted(page, CANARY.b);
       await settle(page);
       expect(net.held.length, "answers of the case being left were held").toBeGreaterThan(3);
       net.mode[cases.a] = "pass";
@@ -267,7 +270,7 @@ const SCENARIOS: Record<string, Scenario> = {
       await page.waitForTimeout(1_500);
       watch();
       await connect(page, cases.b);
-      await expect(page.locator("#sec-timeline .ev-row").first()).toBeAttached({ timeout: 30_000 });
+      await painted(page, CANARY.b);
       await settle(page);
       expect(net.held.length, "answers of the case being left were held").toBeGreaterThan(3);
       net.mode[cases.a] = "pass";
@@ -317,5 +320,47 @@ for (const [name, scenario] of Object.entries(SCENARIOS)) {
       found.set(`${name} request ${request}`, s.slice(0, 160));
     }
     expectLedger("case-switch", found, (k) => k.startsWith(`${name} `));
+  });
+}
+
+// An answer to something the analyst pressed, not a read the switch itself starts: the marked reads
+// above never hold it. The panel stays when the case changes, so only the page's own check of the
+// case keeps the old answer out of it.
+const LATE = "zzlate answer for the case left behind";
+
+for (const [name, leaves] of [
+  ["stays", false],
+  ["leaves", true],
+] as const) {
+  test(`case switch: a late answer to a button press (analyst ${name})`, async ({ page, context }, info) => {
+    test.setTimeout(240_000);
+    await guardEgress(context);
+    const cases = await seedPair(info);
+    let release: () => Promise<void> = async () => {};
+    const asked = new Promise<void>((heard) => {
+      void context.route(
+        (url) => url.pathname === `/cases/${cases.a}/memory/next-steps`,
+        (route) => {
+          release = () => route.fulfill({ status: 500, json: { error: LATE } });
+          heard();
+        },
+      );
+    });
+    await openCase(page, cases.a);
+    expect(await page.evaluate(() => typeof (globalThis as { DfirCaseGone?: unknown }).DfirCaseGone)).toBe(
+      "function",
+    );
+    await page.evaluate(() => (globalThis as unknown as { doMemNextSteps(): void }).doMemNextSteps());
+    await asked;
+    if (leaves) {
+      await connect(page, cases.b);
+      await expect(page.locator("#caseLoadingOverlay")).toBeHidden({ timeout: 30_000 });
+      await settle(page);
+    }
+    await release();
+    await settle(page);
+    const panel = page.locator("#memNextSteps");
+    if (leaves) await expect(panel).not.toContainText(LATE);
+    else await expect(panel).toContainText(LATE);
   });
 }

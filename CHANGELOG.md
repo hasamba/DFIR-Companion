@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Closed cases and Watson** — a note about what the analyst just did no longer lands in the chat after the case is closed
+- **Graph PNG buttons** — disabled until the graph is drawn, not silently doing nothing
+- **Archiving on Windows** — the server closes the case's own log file before it archives, restores or deletes the case, which Windows refused while it was open; an export or custody check logs its line before it answers
+- **Answers stay with their case** — a late AI, export, backup, report-version or panel answer is no longer drawn after you open another case
+- **Closed cases stay closed** — work that was queued or running when a case is closed (edits, AI runs, second look, enrichment, hunt suggestions, Watson) no longer writes into it
+- **No lost updates in side records** — two AI calls ending together no longer lose one's cost, a drop sweep no longer brings back a removed file's waiting row, and saving a bundle's time-scope correction no longer overwrites a bundle edit
+- **A removed IOC stays removed** — an IOC you remove, or an exclude rule you add, while synthesis or a second opinion runs is no longer undone when the run is saved
+- **Both compliance settings are kept** — the discovery date and the frameworks saved at the same moment no longer overwrite each other
 - **Joined rows keep every finding** — a row joined with others about the same file now names each other finding and adds up repeats of its own
 - **Evidence rows name their source file** — 16 import types (Chainsaw, k8s audit, LEAPP, PowerShell transcript and others) now record the hash of the file each row came from
 - **Cloud bulk reads by different readers stay separate** — two clients, or two GCP projects, reading at the same moment are no longer merged into one

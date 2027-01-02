@@ -8,9 +8,13 @@ import { buildWatsonProvider } from "../../src/composition/watsonProvider.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
 
 async function chatStore(): Promise<WatsonChatStore> {
+  return (await chatAndCases()).chats;
+}
+
+async function chatAndCases() {
   const store = new CaseStore(await mkdtemp(join(tmpdir(), "dfir-watson-events-")));
   await store.createCase({ caseId: "c1", name: "n", investigator: "i", aiProvider: null });
-  return new WatsonChatStore(store);
+  return { chats: new WatsonChatStore(store), store };
 }
 
 // The notes are fire-and-forget; an update queued behind them runs after all of them.
@@ -34,6 +38,44 @@ describe("noteWatsonCaseEvent", () => {
     const events = (await chats.load("c1")).pendingCaseEvents;
     expect(events).toHaveLength(WATSON_PENDING_EVENTS_MAX);
     expect(events.at(-1)?.text).toBe(`event ${WATSON_PENDING_EVENTS_MAX + 9}`);
+  });
+
+  it("writes nothing on a case that was closed before the note's turn came", async () => {
+    const { chats, store } = await chatAndCases();
+    let open = (): void => {};
+    const gate = new Promise<void>((done) => (open = done));
+    const ahead = chats.update("c1", async (c) => (await gate, c));
+    noteWatsonCaseEvent(chats, "c1", { kind: "import", text: "queued while open" });
+    await store.setCaseStatus("c1", "closed");
+    await chats.notesWritten("c1"); // a queued note is not waited for, so a Close never hangs on one
+    open();
+    await ahead;
+    await settle(chats);
+    expect((await chats.load("c1")).pendingCaseEvents).toEqual([]);
+  });
+
+  it("has a Close wait for a note that found the case still open", async () => {
+    const { chats, store } = await chatAndCases();
+    let reached = (): void => {};
+    let open = (): void => {};
+    const writing = new Promise<void>((done) => (reached = done));
+    const gate = new Promise<void>((done) => (open = done));
+    const read = store.getCaseMeta.bind(store);
+    store.getCaseMeta = async (id) => {
+      const meta = await read(id);
+      reached(); // the note has read "open"; its write is still to come
+      await gate;
+      return meta;
+    };
+    noteWatsonCaseEvent(chats, "c1", { kind: "import", text: "read the case open" });
+    await writing;
+    let closeMayAnswer = false;
+    const waited = chats.notesWritten("c1").then(() => (closeMayAnswer = true));
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(closeMayAnswer).toBe(false);
+    open();
+    await waited;
+    expect((await chats.load("c1")).pendingCaseEvents).toMatchObject([{ text: "read the case open" }]);
   });
 
   it("makes no model call and leaves the turns alone", async () => {
