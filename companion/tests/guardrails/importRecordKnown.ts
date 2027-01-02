@@ -20,8 +20,6 @@ export const KNOWN: Partial<Record<Law, Record<string, string>>> = {
   time: {
     cloudsnapshot:
       "an export of settings: the row is the state seen at collection (file name, else import time)",
-    exporterflow:
-      "DEFECT, open: nfdump writes no zone and the importer reads the server's local zone, not UTC",
     macfsevent: "the record gives a day only (approx_dates_plus_minus_one_day)",
   },
   layout: {
