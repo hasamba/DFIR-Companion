@@ -454,8 +454,8 @@ export class SynthMetaStore {
   ): Promise<SynthMeta> {
     const { startRevision, ...perf } = perfIn ?? {};
     return synthMetaLock.runExclusive(caseId, async () => {
-      // An unreadable file must not stop a run from being recorded — that was never a failure here.
-      const cur = await this.load(caseId).catch(() => ({ ...EMPTY }));
+      // An unreadable file fails the record: writing over it would drop the analyst's override.
+      const cur = await this.load(caseId);
       const pending = cur.outOfDate;
       const keep = pending && startRevision !== undefined && pending.revision > startRevision;
       const meta: SynthMeta = {
@@ -499,14 +499,14 @@ export class SynthMetaStore {
 
   /** The current out-of-date revision (0 before any mark). Read by synthesize() before it loads the case. */
   async revision(caseId: string): Promise<number> {
-    return (await this.load(caseId).catch(() => ({ ...EMPTY }))).revision ?? 0;
+    return (await this.load(caseId)).revision ?? 0;
   }
 
   // #1599: the case changed in a way the stored conclusions do not reflect. Load-merge-save like the
   // two methods below, so the rest of the card survives. The newest reason wins.
   markOutOfDate(caseId: string, reason: string, at: string = new Date().toISOString()): Promise<SynthMeta> {
     return synthMetaLock.runExclusive(caseId, async () => {
-      const cur = await this.load(caseId).catch(() => ({ ...EMPTY }));
+      const cur = await this.load(caseId);
       const revision = (cur.revision ?? 0) + 1;
       const meta: SynthMeta = { ...cur, revision, outOfDate: { reason, at, revision } };
       await this.write(caseId, meta);
@@ -521,7 +521,7 @@ export class SynthMetaStore {
   // `onlyReason` (#3818): clear only a marker with that reason, leaving any other one in place.
   clearOutOfDate(caseId: string, startRevision: number, onlyReason?: string): Promise<SynthMeta> {
     return synthMetaLock.runExclusive(caseId, async () => {
-      const cur = await this.load(caseId).catch(() => ({ ...EMPTY }));
+      const cur = await this.load(caseId);
       if (!cur.outOfDate || cur.outOfDate.revision > startRevision) return cur;
       if (onlyReason !== undefined && cur.outOfDate.reason !== onlyReason) return cur;
       const { outOfDate: _cleared, ...rest } = cur;

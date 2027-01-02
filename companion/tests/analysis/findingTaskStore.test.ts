@@ -44,9 +44,9 @@ describe("FindingTaskStore", () => {
     expect(Object.keys(await store.load("c1"))).toEqual(["f2"]);
   });
 
-  it("treats a corrupt file as empty instead of throwing", async () => {
+  it("throws on a corrupt file instead of reading it as empty", async () => {
     await writeFile(join(cases.stateDir("c1"), "finding-tasks.json"), "{not json", "utf8");
-    expect(await store.load("c1")).toEqual({});
+    await expect(store.load("c1")).rejects.toMatchObject({ code: "state_file_corrupt" });
   });
 
   it("drops a malformed entry on load but keeps the valid ones", async () => {

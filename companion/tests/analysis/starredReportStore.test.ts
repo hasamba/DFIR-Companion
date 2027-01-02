@@ -41,10 +41,10 @@ describe("StarredReportStore", () => {
     expect((await store.load("c1"))!.markdown).toBe("second");
   });
 
-  it("returns null for a malformed file", async () => {
+  it("throws on a malformed file instead of reading it as nothing saved", async () => {
     const { store, path } = await makeStore();
     await writeFile(path, "{ not json", "utf8");
-    expect(await store.load("c1")).toBeNull();
+    await expect(store.load("c1")).rejects.toMatchObject({ code: "state_file_corrupt" });
   });
 
   it("returns null for valid JSON with no markdown", async () => {

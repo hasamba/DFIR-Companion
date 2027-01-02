@@ -1,10 +1,10 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { StateLock } from "./stateLock.js";
 import { storedFindingTaskSchema, type StoredFindingTask } from "./findingTasks.js";
 import { isPlainObject, replaceStateFile } from "../storage/lenientRows.js";
+import { readStateJson } from "../storage/stateFileCorrupt.js";
 
 // Per-case AI-written finding tasks (#1418), keyed by finding id. A side file
 // (`state/finding-tasks.json`) rather than a field on the finding: synthesis rebuilds findings from
@@ -42,14 +42,15 @@ export class FindingTaskStore {
     return join(this.cases.stateDir(caseId), FILE);
   }
 
+  // Only a missing file is empty. Any other read failure throws, so nothing is saved over the file.
   async load(caseId: string): Promise<FindingTaskMap> {
-    try {
-      return parseTasks(JSON.parse(await readFile(this.path(caseId), "utf8")));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
-      // A torn or hand-edited file reads as empty; the next pass rewrites it.
-      return {};
-    }
+    return parseTasks(
+      await readStateJson(this.path(caseId), {
+        caseId,
+        file: FILE,
+        consequence: "The playbook is not rebuilt until the file is repaired or removed.",
+      }),
+    );
   }
 
   // Merge `fresh` over what is stored, then drop every entry whose finding is not in

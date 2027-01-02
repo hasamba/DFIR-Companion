@@ -77,13 +77,21 @@ export class HuntInventoryStore {
   }
 
   async load(caseId: string): Promise<HuntInventoryRecord> {
+    return (await this.read(caseId)).record;
+  }
+
+  // `readable` is false when the file exists and holds no inventory: update() then keeps a copy. The
+  // file can be 100 MB, so it is not parsed a second time just to judge it.
+  private async read(caseId: string): Promise<{ record: HuntInventoryRecord; readable: boolean }> {
+    let value: unknown;
     try {
-      return parse(JSON.parse(await readFile(this.path(caseId), "utf8")));
+      value = JSON.parse(await readFile(this.path(caseId), "utf8"));
     } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code === "ENOENT" || err instanceof SyntaxError) return { ...EMPTY_RECORD };
+      const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
+      if (missing || err instanceof SyntaxError) return { record: { ...EMPTY_RECORD }, readable: missing };
       throw err;
     }
+    return { record: parse(value), readable: isPlainObject(value) && isPlainObject(value.inventory) };
   }
 
   /** Read-modify-write under the case's inventory lock. */
@@ -92,12 +100,9 @@ export class HuntInventoryStore {
     fn: (cur: HuntInventoryRecord) => HuntInventoryRecord | Promise<HuntInventoryRecord>,
   ): Promise<HuntInventoryRecord> {
     return lock.runExclusive(caseId, async () => {
-      const next = await fn(await this.load(caseId));
-      await replaceStateFile(
-        this.path(caseId),
-        JSON.stringify(next),
-        (v) => isPlainObject(v) && isPlainObject(v.inventory),
-      );
+      const { record, readable } = await this.read(caseId);
+      const next = await fn(record);
+      await replaceStateFile(this.path(caseId), JSON.stringify(next), readable);
       return next;
     });
   }

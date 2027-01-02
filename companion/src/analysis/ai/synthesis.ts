@@ -749,7 +749,6 @@ async function synthesizeInScope(
   // #1418: one more call turns each Critical/High finding into an analyst task for the playbook.
   await writeFindingTasks(ctx, caseId, next, { provider: synthProvider });
 
-  ctx.lastSynthHash.set(caseId, synthHash); // remember these inputs so an identical re-run skips the AI call
   await recordSynthesisOutcome(ctx, caseId, {
     next,
     run,
@@ -764,6 +763,7 @@ async function synthesizeInScope(
     startRevision,
     citationWarnings: uncitedFindingWarnings(ctx, caseId, next, foldedDelta, surviving, call),
   });
+  ctx.lastSynthHash.set(caseId, synthHash); // after the record: a run that failed to record re-runs
   // Notify on new/escalated findings (issue #58). Best-effort, fire-and-forget — never blocks or
   // fails synthesis. Only on a real run, so a skipped (unchanged) re-synthesis sends nothing.
   ctx.opts.onSynth?.(caseId, findingsDiff, next);

@@ -1,9 +1,9 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
 import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
+import { readStateJson } from "../storage/stateFileCorrupt.js";
 import { StateLock } from "./stateLock.js";
 import { canonicalHostName } from "./hostAlias.js";
 import { fqdnOf, shortHost } from "./correlateHost.js";
@@ -95,13 +95,16 @@ export class HostDuplicateDismissalStore {
     await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
   }
 
+  // Only a missing file is empty. Any other read failure throws: an import or a synthesis must not
+  // join two hosts the analyst called different, and nothing is saved over the file.
   async load(caseId: string): Promise<HostDuplicateDismissal[]> {
-    try {
-      return dismissalsSchema.parse(JSON.parse(await readFile(this.path(caseId), "utf8")));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-      return []; // malformed → treat as no dismissals (see the note above)
-    }
+    const stored = await readStateJson(this.path(caseId), {
+      caseId,
+      file: "host-duplicate-dismissals.json",
+      consequence: "Repair or remove the file: the hosts marked as different are not known.",
+    });
+    // A rejected row is dropped, and the next write keeps a copy of the file first.
+    return dismissalsSchema.parse(stored ?? []);
   }
 
   // Idempotent: re-dismissing a pair keeps the FIRST decision, so the recorded timestamp and

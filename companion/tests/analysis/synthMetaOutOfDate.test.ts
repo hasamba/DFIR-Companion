@@ -2,7 +2,7 @@
 // out of date instead of starting a paid run. The marker lives in synth-meta and a real synthesis
 // clears it — unless the change landed while that run was in flight, which the run could not see.
 import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -104,9 +104,14 @@ describe("SynthMetaStore — conclusions out of date", () => {
     expect((await store.load("c1")).outOfDate?.reason).toBe("row promoted");
   });
 
-  it("record() still writes over an unreadable synth-meta file", async () => {
-    await writeFile(join(cases.stateDir("c1"), "synth-meta.json"), "{not json", "utf8");
-    await store.record("c1", DIFF, "2026-09-25T09:00:00.000Z");
-    expect((await store.load("c1")).lastSynthesizedAt).toBe("2026-09-25T09:00:00.000Z");
+  it("no writer replaces an unreadable synth-meta file", async () => {
+    const path = join(cases.stateDir("c1"), "synth-meta.json");
+    await writeFile(path, "{not json", "utf8");
+    const damaged = { code: "state_file_corrupt" };
+    await expect(store.record("c1", DIFF, "2026-09-25T09:00:00.000Z")).rejects.toMatchObject(damaged);
+    await expect(store.revision("c1")).rejects.toMatchObject(damaged);
+    await expect(store.markOutOfDate("c1", "x")).rejects.toMatchObject(damaged);
+    await expect(store.clearOutOfDate("c1", 0)).rejects.toMatchObject(damaged);
+    expect(await readFile(path, "utf8")).toBe("{not json");
   });
 });

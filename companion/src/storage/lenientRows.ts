@@ -121,14 +121,19 @@ export async function preserveIfDamaged(path: string, row: z.ZodTypeAny): Promis
   return keepIfUnreadable(path, (raw) => !isDamaged(raw, row));
 }
 
-/** atomicWrite for a state file whose current content, if the store cannot read it, is kept first. */
+/**
+ * atomicWrite for a state file whose current content, if the store cannot read it, is kept first.
+ * `readable` judges the parsed file, which is read again for that. A store whose file is too large to
+ * parse twice passes the verdict of its own read instead (a boolean), taken under the same lock.
+ */
 export async function replaceStateFile(
   path: string,
   content: string,
-  readable: (value: unknown) => boolean,
+  readable: ((value: unknown) => boolean) | boolean,
   options?: Parameters<typeof atomicWrite>[2],
 ): Promise<void> {
-  await keepIfUnreadable(path, readable);
+  if (typeof readable === "function") await keepIfUnreadable(path, readable);
+  else if (!readable) await keepDamagedCopy(path);
   await atomicWrite(path, content, options);
 }
 

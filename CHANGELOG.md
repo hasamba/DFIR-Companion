@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A damaged case file is kept, and you are told** — before a damaged or wrong-shaped state file is written over, a copy is kept beside it and the case activity log names it
+- **A file that cannot be read is no longer saved over** — playbook hunts, the starred report, finding tasks, synthesis history and "different hosts" decisions now say so instead of reading as empty
 - **A state restore brings your decisions back too** — finding outcome, assignment, restored severity, merged IOCs, dismissals, remediation boundaries, attribution, source trust, clock offsets and more are now in backups; backups made before this leave them as they are
 - **Containment form keeps what you type** — a live update no longer empties the name, proof and note of a containment record being written
 - **A log's pattern-cap warning stays on its own import** — a capped log brought in by push, drop or tool run no longer puts the warning on the next upload

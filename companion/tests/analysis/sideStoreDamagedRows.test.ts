@@ -171,15 +171,15 @@ describe("side stores keep valid rows past one rejected row (#3188)", () => {
     }
   });
 
-  it("host duplicate dismissals: unparseable JSON reads as none and is copied before the next dismiss", async () => {
+  it("host duplicate dismissals: unparseable JSON is reported, and no dismiss writes over it", async () => {
     const store = new HostDuplicateDismissalStore(cases);
     const path = join(cases.stateDir(C), "host-duplicate-dismissals.json");
     await writeFile(path, "[{");
-    expect(await store.load(C)).toEqual([]);
-    await store.append(C, { canonical: "WS-A", other: "WS-B", dismissedAt: "t", dismissedBy: "alice" });
-    const copies = await copiesOf("host-duplicate-dismissals.json");
-    expect(copies).toHaveLength(1);
-    expect(await readFile(join(cases.stateDir(C), copies[0]), "utf8")).toBe("[{");
+    const damaged = { code: "state_file_corrupt" };
+    await expect(store.load(C)).rejects.toMatchObject(damaged);
+    const pair = { canonical: "WS-A", other: "WS-B", dismissedAt: "t", dismissedBy: "alice" };
+    await expect(store.append(C, pair)).rejects.toMatchObject(damaged);
+    expect(await readFile(path, "utf8")).toBe("[{");
   });
 
   it("cockpit: one bad history row keeps the others", async () => {

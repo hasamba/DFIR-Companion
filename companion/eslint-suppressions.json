@@ -1015,9 +1015,6 @@
   "src/analysis/findingTaskStore.ts": {
     "dfir/no-plain-object-map": {
       "count": 2
-    },
-    "dfir/no-raw-read": {
-      "count": 1
     }
   },
   "src/analysis/findingTasks.ts": {
@@ -1123,11 +1120,6 @@
   },
   "src/analysis/hostBinding.ts": {
     "dfir/no-silent-catch": {
-      "count": 1
-    }
-  },
-  "src/analysis/hostDuplicateDismissals.ts": {
-    "dfir/no-raw-read": {
       "count": 1
     }
   },
@@ -1713,9 +1705,6 @@
   "src/analysis/playbookLanguageHunts.ts": {
     "dfir/no-plain-object-map": {
       "count": 1
-    },
-    "dfir/no-raw-read": {
-      "count": 1
     }
   },
   "src/analysis/playbookMatch.ts": {
@@ -1985,11 +1974,6 @@
       "count": 1
     }
   },
-  "src/analysis/starredReportStore.ts": {
-    "dfir/no-raw-read": {
-      "count": 1
-    }
-  },
   "src/analysis/startProcessReading.ts": {
     "dfir/no-unbounded-spread": {
       "count": 1
@@ -2057,7 +2041,7 @@
   },
   "src/analysis/synthMeta.ts": {
     "dfir/no-silent-catch": {
-      "count": 5
+      "count": 1
     }
   },
   "src/analysis/taggerRulesBase.ts": {
@@ -3671,9 +3655,6 @@
     }
   },
   "src/routes/playbookLanguageHuntRun.ts": {
-    "dfir/no-silent-catch": {
-      "count": 1
-    },
     "dfir/no-zero-swallowing-default": {
       "count": 1
     }

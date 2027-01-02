@@ -200,8 +200,12 @@ export function registerPlaybookHuntsRoutes(app: Express, ctx: RouteContext): vo
       const plan = options.pipeline ? await planOf(options.pipeline, req.params.id, tasks, res) : null;
       if (clientGone(res)) return; // left while the shared load ran: build nothing for a closed socket
       const vqlIds = plan ? new Set(vqlTasksOf(tasks, plan).map((t) => t.id)) : null;
+      // A file that cannot be read is said on the panel, which keeps the cards it has.
+      let languageHuntError = "";
       const languageHuntSuggestions = plan
-        ? await freshLanguageHunts(languageHuntStore, req.params.id, tasks, plan.languages)
+        ? await freshLanguageHunts(languageHuntStore, req.params.id, tasks, plan.languages).catch(
+            (err: Error) => ((languageHuntError = err.message), []),
+          )
         : [];
       return res.status(200).json({
         tasks: withBlockedState(tasks),
@@ -209,6 +213,7 @@ export function registerPlaybookHuntsRoutes(app: Express, ctx: RouteContext): vo
         control: await loadPlaybookControl(req.params.id),
         huntSuggestions: vqlIds ? huntSuggestions.filter((h) => vqlIds.has(h.taskId)) : huntSuggestions,
         ...(languageHuntSuggestions.length ? { languageHuntSuggestions } : {}),
+        ...(languageHuntError ? { languageHuntError } : {}),
         ...(plan?.notes.length ? { huntLanguageNotes: plan.notes } : {}),
       });
     } catch (err) {

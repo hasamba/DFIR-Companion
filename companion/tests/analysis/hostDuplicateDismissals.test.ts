@@ -56,10 +56,10 @@ describe("HostDuplicateDismissalStore", () => {
     expect(await store.load("c1")).toHaveLength(1);
   });
 
-  it("returns an empty list rather than throwing on a corrupt file", async () => {
+  it("throws on a corrupt file rather than forgetting the decisions", async () => {
     const { writeFile } = await import("node:fs/promises");
     await writeFile(join(cases.stateDir("c1"), "host-duplicate-dismissals.json"), "{ not json");
-    expect(await store.load("c1")).toEqual([]);
+    await expect(store.load("c1")).rejects.toMatchObject({ code: "state_file_corrupt" });
   });
 
   it("dismissalKey is order-sensitive and case-insensitive", () => {
