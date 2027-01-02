@@ -164,9 +164,15 @@ function createKeyTally(debug: ImportDebugRecorder | undefined) {
 
 // Column-aware {{name}} substitution — column names may contain spaces, so we cannot reuse the
 // reportTemplate {{\w+}} engine. No helpers, no nested logic → no injection surface.
+// An opening with no "}}" is taken up to where its scan stopped and put back as it was, so that a run
+// of openings is read once.
+export const fillNames = (template: string, value: (name: string) => string): string =>
+  template.replace(/\{\{([^}]+)(\}\}|\}|$)/g, (whole, name: string, end: string) =>
+    end === "}}" ? value(name.trim()) : whole,
+  );
+
 function renderDesc(template: string, rec: Row): string {
-  return template
-    .replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_m, key: string) => str(getField(rec, key.trim())).trim())
+  return fillNames(template, (name) => str(getField(rec, name)).trim())
     .replace(/\s+/g, " ")
     .trim();
 }

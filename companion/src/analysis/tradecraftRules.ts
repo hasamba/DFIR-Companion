@@ -538,7 +538,7 @@ export const TRADECRAFT_RULES: TradecraftRule[] = [
   // Unsecured credentials: reading a credential-bearing file. Developers read .env files routinely,
   // so weak (Medium) — the point is that it becomes VISIBLE to synthesis, not that it is a verdict.
   {
-    re: /\b(?:cat|less|more|head|tail|strings|nl|xxd|od)\b[^\n]*(?:\/\.env\b|[\w.-]+\.env\b|\/\.ssh\/id_(?:rsa|dsa|ecdsa|ed25519)\b|\.my\.cnf\b|\.pgpass\b|\.aws\/credentials\b|credentials\.json\b)/i,
+    re: /\b(?:cat|less|more|head|tail|strings|nl|xxd|od)\b[^\n]*(?:\/\.env\b|[\w.-]\.env\b|\/\.ssh\/id_(?:rsa|dsa|ecdsa|ed25519)\b|\.my\.cnf\b|\.pgpass\b|\.aws\/credentials\b|credentials\.json\b)/i,
     weight: "weak",
     ids: ["T1552.001"],
   },

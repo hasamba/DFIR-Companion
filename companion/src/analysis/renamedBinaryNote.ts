@@ -16,7 +16,69 @@
 import type { ForensicEvent } from "./stateTypes.js";
 
 export const RENAMED_BINARY_MARKER = "[renamed binary:";
-const NOTE_RE = /\[renamed binary:\s*(.+?)\s+is really\s+(.+?)\]/u;
+const LINE_END = /[\n\r\u2028\u2029]/g;
+const SPACE = /\s/;
+
+/** `next(from)` is the first place at or after `from`; the last answer is kept while it still holds. */
+function remembered(next: (from: number) => number): (from: number) => number {
+  let asked = 0;
+  let found = -1;
+  return (from) => {
+    if (from < asked || from > found) found = next(from);
+    asked = from;
+    return found;
+  };
+}
+
+// Reads `[renamed binary: A is really B]` as the pattern
+// `\[renamed binary:\s*(.+?)\s+is really\s+(.+?)\]` read it, A and B trimmed, in one pass: as a
+// pattern its three repeats shared a run of spaces and took time with the cube of it.
+function readNote(text: string): { onDisk: string; original: string } | null {
+  const end = text.length;
+  const lineEnd = (from: number): number => {
+    LINE_END.lastIndex = from;
+    return LINE_END.exec(text)?.index ?? end;
+  };
+  const skip = (from: number): number => {
+    let i = from;
+    while (i < end && SPACE.test(text[i])) i++;
+    return i;
+  };
+  for (let s = text.indexOf(RENAMED_BINARY_MARKER); s >= 0; s = text.indexOf(RENAMED_BINARY_MARKER, s + 1)) {
+    const after = s + RENAMED_BINARY_MARKER.length;
+    const name = skip(after);
+    const close = remembered((from) => (text.indexOf("]", from) + end + 1) % (end + 1));
+    const broken = remembered(lineEnd);
+    // The text after "is really" when it ends in "]" on its line.
+    const original = (word: number): string | null => {
+      const first = word + "is really".length;
+      const value = skip(first);
+      if (value === first) return null;
+      const at = close(value + 1);
+      if (at < end && broken(value) >= at) return text.slice(value, at).trim();
+      return text[value] === "]" && value - first >= 2 && lineEnd(value - 1) !== value - 1 ? "" : null;
+    };
+    const stop = lineEnd(name);
+    for (
+      let word = text.indexOf("is really", name + 2);
+      word >= 0;
+      word = text.indexOf("is really", word + 1)
+    ) {
+      let space = word;
+      while (space > name && SPACE.test(text[space - 1])) space--;
+      if (space === word) continue;
+      if (space > stop) break;
+      const value = original(word);
+      if (value !== null) return { onDisk: text.slice(name, space).trim(), original: value };
+    }
+    // Nothing but space before "is really": the name is one of those spaces.
+    if (!text.startsWith("is really", name)) continue;
+    const blank = text.slice(after, Math.max(after, name - 1)).search(/[^\n\r\u2028\u2029]/);
+    const value = blank < 0 ? null : original(name);
+    if (value !== null) return { onDisk: "", original: value };
+  }
+  return null;
+}
 
 // The binaries a decoy can be. A file that identifies as one of these carries no capability of its
 // own: whatever the command line says, a shell ran it, not the named tool. mshta/wscript/rundll32
@@ -33,9 +95,7 @@ const leaf = (p: string): string =>
 export function parseRenamedBinaryNote(
   description: string | undefined,
 ): { onDisk: string; original: string } | null {
-  const m = NOTE_RE.exec(description ?? "");
-  if (!m) return null;
-  return { onDisk: m[1].trim(), original: m[2].trim() };
+  return readNote(description ?? "");
 }
 
 /**

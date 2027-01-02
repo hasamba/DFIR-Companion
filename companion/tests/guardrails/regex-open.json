@@ -14,10 +14,6 @@
     "companion/src/analysis/ai/watson/rowTextVocab.ts /\\d+$/": ["", "1"],
     "companion/src/analysis/ai/watson/velo/vqlArgs.ts /\\[[^\\]]*[\\\\/][^\\]]*\\]/": ["", "["],
     "companion/src/analysis/ai/watson/velo/vqlArgs.ts /\\{[^}]*[\\\\/][^}]*\\}/": ["", "{"],
-    "companion/src/analysis/ai/watson/velo/vqlArgs.ts /^\\s*select\\s+[\\s\\S]+?\\s+from\\s+([A-Za-z0-9_]+)\\s*(?:where\\b[\\s\\S]*)?$/i": [
-      "select",
-      " "
-    ],
     "companion/src/analysis/aiAgentRows.ts /\\b(?:sk-|gh[pousr]_|github_pat_|hf_|AKIA|AIza|xox[abprs]-|eyJ)[A-Za-z0-9._-]*$/": [
       "",
       "github_pat_."
@@ -34,13 +30,13 @@
       "_"
     ],
     "companion/src/analysis/anonPatterns.ts /[.,;:)\\]}\\-]+$/u": ["", "."],
-    "companion/src/analysis/anonSecretCommands.ts /(?:^|[\\\\/\"'=;|&(:{>\u2026]\\s*|\\/[ck]\\s+|\\s-(?:command|c)\\s+|\\n\\s*)$/i": [
+    "companion/src/analysis/anonSecretCommands.ts /(?:^|[\\\\/\"'=;|&(:{>…]\\s*|\\/[ck]\\s+|\\s-(?:command|c)\\s+|\\n\\s*)$/i": [
       "",
       "\n"
     ],
     "companion/src/analysis/anonSecretEntities.ts /\\\\+[nrt]/g": ["", "\\"],
     "companion/src/analysis/anonSecretKeys.ts /\\d*$/": ["", "1"],
-    "companion/src/analysis/anonSecretRegPairs.ts /\\r|\\n| \u00a6 | @ |[ \\t]+(?:- )?[A-Za-z][A-Za-z0-9_]{0,63}(?:=|: )/": [
+    "companion/src/analysis/anonSecretRegPairs.ts /\\r|\\n| ¦ | @ |[ \\t]+(?:- )?[A-Za-z][A-Za-z0-9_]{0,63}(?:=|: )/": [
       "",
       " "
     ],
@@ -117,7 +113,7 @@
       "",
       "a"
     ],
-    "companion/src/analysis/cockpitStory.ts /^\\s*(?:\\d+[.)]|[-*\u2022#]+)\\s+/gm": ["", "\n"],
+    "companion/src/analysis/cockpitStory.ts /^\\s*(?:\\d+[.)]|[-*•#]+)\\s+/gm": ["", "\n"],
     "companion/src/analysis/collectorDeployment.ts /^\\s*api_connection_string:\\s*[\"']?([^\\s\"'#]+)/m": [
       "",
       "\n"
@@ -132,7 +128,6 @@
       "",
       "dump"
     ],
-    "companion/src/analysis/declarativeImporter.ts /\\{\\{\\s*([^}]+?)\\s*\\}\\}/g": ["{{", " "],
     "companion/src/analysis/defenderEngineBoot.ts /^\\s*[\"']?\\s*(?:\\(EID \\d+\\)\\s*)?(?:@\\s*[\\w.-]+\\s*)?$/i": [
       "",
       " "
@@ -279,19 +274,12 @@
       "file."
     ],
     "companion/src/analysis/renamedBinaryNote.ts /[/\\\\]+$/u": ["", "/"],
-    "companion/src/analysis/renamedBinaryNote.ts /\\[renamed binary:\\s*(.+?)\\s+is really\\s+(.+?)\\]/u": [
-      "[renamed binary:",
-      " "
-    ],
     "companion/src/analysis/runKeyExecution.ts /\\s*\\[persistence executed:[\\s\\S]{0,900}?\\]/gu": [
       "",
       " "
     ],
     "companion/src/analysis/secondLook.ts /[.,:;]+$/": ["", "."],
-    "companion/src/analysis/secondOpinionGuard.ts /\"([^\"]+)\"|\u201c([^\u201d]+)\u201d|`([^`]+)`|'([^']+)'/g": [
-      "",
-      "\u201c"
-    ],
+    "companion/src/analysis/secondOpinionGuard.ts /\"([^\"]+)\"|“([^”]+)”|`([^`]+)`|'([^']+)'/g": ["", "“"],
     "companion/src/analysis/secretSpillRules.ts /\\b(?:pass(?:word|wd|phrase)?|pwd|secret|api[_-]?key|api[_-]?token|auth[_-]?token|access[_-]?token|bearer)\\b[\"']?\\s*[=:]?\\s*[\"']?([A-Za-z0-9][A-Za-z0-9!@#$%^&*()_+=.,\\/~-]{11,})/i": [
       "pass",
       " "
@@ -299,7 +287,6 @@
     "companion/src/analysis/sensitiveLocation.ts /\\\\+$/": ["", "\\"],
     "companion/src/analysis/servedLocation.ts /[\\\\/]+$/": ["", "/"],
     "companion/src/analysis/servedLocation.ts /\\/+$/": ["", "/"],
-    "companion/src/analysis/serviceAccountBrowsing.ts /\\[user:\\s*([^\\]]+?)\\s*\\]/i": ["[user:", " "],
     "companion/src/analysis/siemSearch.ts /([A-Za-z_][\\w:]*)\\s*\\(/g": ["", "a"],
     "companion/src/analysis/sigmaImportGrade.ts /\\s*[\\r\\n]+\\s*/g": ["", " "],
     "companion/src/analysis/simulationVerdict.ts /\\b((reset|re-?image|revert|restore|rebuild|clean(\\s+|-)?up)\\b[^.;]*\\blab\\s+(hosts?|machines?|vms?|systems?)|keep\\s+the\\s+lab\\s+(hosts?|machines?|vms?)\\s+isolated|(write|document|brief|report)\\b[^.;]*\\b(report|findings|results|lessons learned|debrief)|schedule\\s+the\\s+next\\s+(exercise|simulation)|(keep|retain|archive)\\s+the\\s+(collected\\s+)?(logs|artifacts)|collect\\s+memory|(rerun|re-run|tune)\\s+(the\\s+)?(detection|sigma)\\s+rules)\\b/i": [
@@ -319,45 +306,9 @@
     "companion/src/analysis/telegramPoller.ts /\\/+$/": ["", "/"],
     "companion/src/analysis/thorRowMap.ts /thorzip[^/]*(?:\\/|%2f)debug$/i": ["", "thorzip"],
     "companion/src/analysis/toolStoreFolder.ts /\\s*\\[attack tool store:[^\\]]*\\]/gu": ["", " "],
-    "companion/src/analysis/tradecraftRules.ts /(?:\\btruncate\\b|\\brm\\b|\\bshred\\b|>(?:\\s*\\n)?|\\bln\\s+-s\\s+\\/dev\\/null\\s+)[^\\n]*(?:\\.bash_history|\\.zsh_history|\\.sh_history)\\b/i": [
-      "",
-      ">"
-    ],
-    "companion/src/analysis/tradecraftRules.ts /\\b(?:anydesk|rustdesk)\\b[^\\n]*(?:--set-password|--start-with-win|--tray|--silent)/i": [
-      "",
-      "anydesk "
-    ],
-    "companion/src/analysis/tradecraftRules.ts /\\b(?:cat|less|more|head|tail|strings|nl|xxd|od)\\b[^\\n]*(?:\\/\\.env\\b|[\\w.-]+\\.env\\b|\\/\\.ssh\\/id_(?:rsa|dsa|ecdsa|ed25519)\\b|\\.my\\.cnf\\b|\\.pgpass\\b|\\.aws\\/credentials\\b|credentials\\.json\\b)/i": [
-      "",
-      "cat."
-    ],
-    "companion/src/analysis/tradecraftRules.ts /\\b(?:copy|xcopy|robocopy)\\b[^\\n]*\\\\(?:login data|cookies|web data)\\b/i": [
-      "",
-      "copy "
-    ],
-    "companion/src/analysis/tradecraftRules.ts /\\b(?:curl|wget)\\b[^\\n]*\\|\\s*(?:sudo\\s+)?(?:ba)?sh\\b/i": [
-      "",
-      "curl "
-    ],
-    "companion/src/analysis/tradecraftRules.ts /\\b(?:gzip|bzip2|xz|zip|tar|7za?)\\b[^\\n]*(?:\\.sql\\b|\\/tmp\\/)/i": [
-      "",
-      "gzip "
-    ],
     "companion/src/analysis/tradecraftRules.ts /\\b(?:gzip|bzip2|xz|zip|tar|7za?)\\b\\s+(?:-{0,2}[A-Za-z0-9]+\\s+)*(?:\\/home\\/[^\\s/]+\\/|\\/Users\\/[^\\s/]+\\/|~\\/)/i": [
       "",
       "gzip "
-    ],
-    "companion/src/analysis/tradecraftRules.ts /\\b(?:net|net1|sc)(?:\\.exe)?\\b[^\\n]*\\b(?:stop|config|delete|disabled)\\b[^\\n]*\\b(?:windefend|wdnissvc|wdfilter|wdboot|sense|securityhealthservice|wscsvc|mpssvc)\\b/i": [
-      "",
-      "net "
-    ],
-    "companion/src/analysis/tradecraftRules.ts /\\b(?:nxc|netexec|crackmapexec|cme)\\b[^\\n]*(?:--ntds|-m\\s+lsassy|--sam|--lsa|--dpapi)/i": [
-      "",
-      "nxc "
-    ],
-    "companion/src/analysis/tradecraftRules.ts /\\b(?:winrar|rar)(?:\\.exe)?\\b[^\\n]*\\s-(?:ep1|scul|iext|imon1)\\b/i": [
-      "",
-      "winrar "
     ],
     "companion/src/analysis/transferToolStaging.ts /\\s*\\[transfer tool staged:[^\\]]*\\]/gu": ["", " "],
     "companion/src/analysis/ualSignInObservation.ts /UserStrongAuth\\w*(Required|Interrupt)/i": [
@@ -412,7 +363,6 @@
     "companion/src/integrations/audit/splunkHecFormat.ts /\\/+$/": ["", "/"],
     "companion/src/integrations/clickup/clickupClient.ts /\\/+$/": ["", "/"],
     "companion/src/integrations/cloudCollect/aws/awsTrailDiscovery.ts /\\/+$/": ["", "/"],
-    "companion/src/integrations/cloudCollectGcp/gcpSinkFilter.ts /^\\(\\s*(.*?)\\s*\\)$/": ["(", " "],
     "companion/src/integrations/crowdstrike/falconAuth.ts /\\/+$/": ["", "/"],
     "companion/src/integrations/crowdstrike/ngsiemConfig.ts /\\/+$/": ["", "/"],
     "companion/src/integrations/customerExposureProviders.ts /\\/+$/": ["", "/"],
@@ -464,15 +414,12 @@
     "companion/src/routes/secondLookLeads.ts /\\/+$/": ["", "/"],
     "companion/src/routes/serverSetBody.ts /([a-z][a-z0-9+.-]*:\\/\\/)[^\\s/@]+@/gi": ["", "a"],
     "companion/src/storage/portableFilename.ts /[.\\s]+$/": ["", " "],
-    "public/js/dashboard-ai-status.js /\\d+ file\\(s\\) failed|screenshot\\(s\\)[^\u00b7]*, \\d+ failed/": [
+    "public/js/dashboard-ai-status.js /\\d+ file\\(s\\) failed|screenshot\\(s\\)[^·]*, \\d+ failed/": [
       "",
       "1"
     ],
     "public/js/dashboard-attack-path.js /[\\s.,;:]+$/": ["", " "],
-    "public/js/dashboard-attack-path.js /^(.+?)\\s*\\(\\s*T\\d{4}[^)]*\\)\\s*(?:[\u2014\u2013:-]\\s*)?/": [
-      "",
-      " "
-    ],
+    "public/js/dashboard-attack-path.js /^(.+?)\\s*\\(\\s*T\\d{4}[^)]*\\)\\s*(?:[—–:-]\\s*)?/": ["", " "],
     "public/js/dashboard-attack-phases.js /\\s*\\[corroborated by \\d+ sources?:[^\\]]*\\]\\s*$/i": ["", " "],
     "public/js/dashboard-attack-phases.js /\\s*\\[more\\]$/": ["", " "],
     "public/js/dashboard-bulk-findings.js /[).,]+$/": ["", "."],

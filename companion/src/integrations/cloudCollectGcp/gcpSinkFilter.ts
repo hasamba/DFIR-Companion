@@ -69,8 +69,15 @@ function parseTerms(text: string): Term[] | null {
 function parseFilter(normalised: string): Term[] | null {
   const direct = parseTerms(normalised);
   if (direct) return direct;
-  const wrapped = /^\(\s*(.*?)\s*\)$/.exec(normalised);
-  return wrapped ? parseTerms(wrapped[1]) : null;
+  const inner = insideParentheses(normalised);
+  return inner === null ? null : parseTerms(inner);
+}
+
+/** What one pair of parentheses around the whole text holds, without the space around it, on one line. */
+export function insideParentheses(text: string): string | null {
+  if (!text.startsWith("(") || !text.endsWith(")")) return null;
+  const inner = text.slice(1, -1).trim();
+  return /[\n\r\u2028\u2029]/.test(inner) ? null : inner;
 }
 
 /** Does one term keep every entry of `log`? */
