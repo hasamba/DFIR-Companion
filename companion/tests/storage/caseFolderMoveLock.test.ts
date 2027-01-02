@@ -29,7 +29,7 @@ describe("archiving a case while a file in it is held open", () => {
   it("tries the move again and archives the case", async () => {
     root = await tempCasesRoot();
     const store = new CaseStore(root);
-    await store.createCase({ caseId: "held", name: "Invented", investigator: "alice" });
+    await store.createCase({ caseId: "held", name: "Invented", investigator: "alice", aiProvider: null });
     await store.updateCaseMeta("held", { status: "closed" });
     refused.left = 2;
     await store.archiveCaseFolder("held", "archived", true);
