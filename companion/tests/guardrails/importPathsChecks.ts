@@ -13,13 +13,7 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pollBudget, pollFor, timeBudget } from "../helpers/poll.js";
 import { startGuardServer, type GuardServer } from "./guardServer.js";
-import {
-  IMPORT_SAMPLES,
-  TAGGED_SAMPLES,
-  VARIANT_SAMPLES,
-  type ImportSample,
-  sampleId,
-} from "./importSamples.js";
+import { IMPORT_SAMPLES, TAGGED_SAMPLES, VARIANT_SAMPLES, type ImportSample } from "./importSamples.js";
 import { caseRoutes } from "./routeInputHarness.js";
 import { expectEveryPart } from "./importParts.js";
 import { sayings, type Event } from "./snapshot.js";

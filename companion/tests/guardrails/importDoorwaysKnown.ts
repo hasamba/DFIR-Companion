@@ -14,7 +14,7 @@ const sha = (f: Fixture): string => createHash("sha256").update(f.text).digest("
 /** The dedicated route refuses a file with no record; the Import button takes it and reports +0. */
 const emptyRefused = (left: (u: Seen) => unknown, refused: unknown): Known =>
   known(
-    "open question: the format routes refuse a file with no finding, with the reason; the Import button takes it",
+    "DEFECT, open: the format routes refuse a file with no finding (about 27 refusals with their own tests); the Import button takes it",
     (u, f) => (f.name === "norows" ? refused : left(u)),
   );
 /** A tool's output is named after the tool, so a format told by its file name is not recognised. */
