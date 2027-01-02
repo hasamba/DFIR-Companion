@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **No second-look leads from the last case** — after a quick case switch, the previous case's collection leads could be read and drawn on the new one
 - **No cockpit counts from the last case** — after a case switch the Now header kept the other case's phase, new-item count and investigator until the new data landed
 - **Typed text stays with its case** — switching cases left drafts in the fields, where the next click could send them to the other case; each case now gets its own drafts back
 - **Internal names are not looked up outside** — enrichment no longer sends the case's own machine and domain names to external services; the row says so

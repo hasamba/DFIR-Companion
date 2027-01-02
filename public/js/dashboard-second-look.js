@@ -376,7 +376,7 @@
     renderSecondLook();
     // #3212; a read the case switch sends by itself, so a page-wide background lane (#3620)
     if (typeof loadSecondLookLeads === "function")
-      (typeof dfirBackgroundRead === "function" ? dfirBackgroundRead : (k, fn) => fn())("slLeads", () => loadSecondLookLeads(id));
+      (typeof dfirBackgroundRead === "function" ? dfirBackgroundRead : (k, fn) => fn())("slLeads", () => loadSecondLookLeads(id), id);
   }
 
   /** Measure, never spend. Called on case connect, and again after a run so the panel re-costs. */
