@@ -56,7 +56,10 @@
 
   // The controls the page bound at module scope. Order unchanged.
   function initZipArchive() {
-    document.getElementById("zaArchive").onclick = doZipArchive;
+    document.getElementById("zaArchive").onclick = DfirBusy.hold("zaArchive", doZipArchive, {
+      overlay: "zipArchiveOverlay",
+      closers: ["zaCancel"],
+    });
     document.getElementById("zaCancel").onclick = closeZipArchive;
     document
       .getElementById("zipArchiveOverlay")

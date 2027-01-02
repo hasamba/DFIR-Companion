@@ -96,7 +96,10 @@
   // The statements the inline block ran at module scope, in their original order.
   function initSettingsModal() {
     document.getElementById("settingsBtn").onclick = openSettingsModal;
-    document.getElementById("settingsSaveBtn").onclick = saveSettings;
+    document.getElementById("settingsSaveBtn").onclick = DfirBusy.hold("settingsSaveBtn", saveSettings, {
+      overlay: "settingsOverlay",
+      closers: ["settingsCloseBtn"],
+    });
     document.getElementById("settingsCloseBtn").onclick = closeSettingsModal;
     document.getElementById("settingsModeEssential").onclick = () =>
       applySettingsMode("essential");

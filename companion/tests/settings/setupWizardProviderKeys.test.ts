@@ -62,6 +62,7 @@ async function wizard(opts: { saveOk?: boolean } = {}) {
       return { ok: true, status: 200, json: async () => ({ ok: true, provider: "x", latencyMs: 1 }) };
     },
   };
+  sandbox.DfirBusy = { hold: (_id: string, action: () => unknown) => action }; // busyButton.test.ts
   runInNewContext(src, sandbox);
   (win.initWizardAiStep as () => void)();
   const saveVision = async (provider: string, key: string, baseUrl = "") => {

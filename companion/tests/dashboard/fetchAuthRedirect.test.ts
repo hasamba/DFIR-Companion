@@ -234,6 +234,7 @@ describe("case password dialog — Save asks for the new password at once (#3129
       alert: () => undefined,
       JSON,
     };
+    sandbox.DfirBusy = { hold: (_id: string, action: () => unknown) => action };
     runInNewContext(passwordModule, sandbox);
     (window.initCasePassword as () => void)();
     await handlers.cpSave();

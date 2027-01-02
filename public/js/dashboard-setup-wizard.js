@@ -704,7 +704,10 @@
 
   // Everything the inline block ran at module scope, in its original order.
   function initSetupWizard() {
-    wizEl("wizSynthSaveBtn").onclick = wizSaveSynth;
+    wizEl("wizSynthSaveBtn").onclick = DfirBusy.hold("wizSynthSaveBtn", wizSaveSynth, {
+      overlay: "wizOverlay",
+      closers: ["wizDismissBtn", "wizDoneBtn"],
+    });
     wizEl("wizDismissBtn").onclick = wizDismiss;
     wizEl("wizDoneBtn").onclick = wizDone;
     wizEl("wizBackBtn").onclick = () => {

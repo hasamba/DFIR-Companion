@@ -2807,6 +2807,7 @@ export { duplicateBindings };
  */
 export const NON_FEATURES = new Set([
   "dashboard-state.js",
+  "dashboard-busy-button.js", // publishes DfirBusy: holds a dialog button while its request runs (busyButton.test.ts)
   "dashboard-case-drafts.js", // publishes DfirCaseDrafts: the case load's one call for typed text (caseSwitchDrafts.test.ts)
   "dashboard-velo-case.js", // pure helper: the connected case, and whether a bundle may run
   "dashboard-velo-coverage.js", // pure helper: a hunt card's accounting + in-flight lines, holds nothing

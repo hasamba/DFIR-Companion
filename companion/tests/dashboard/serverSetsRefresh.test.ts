@@ -70,15 +70,19 @@ function load(routes: Routes) {
   markup(doc);
   const net = routedFetch({ "GET /server-sets": { body: LIST }, ...routes });
   let irisRefreshes = 0;
-  const api = loadDashboardModule<Api>("dashboard-case-servers.js", ["dashboard-server-sets.js"], {
-    document: doc,
-    fetch: net.fetch,
-    confirm: () => true,
-    veloEnabled: false,
-    applyVeloEnabled: () => {},
-    loadCaseList: () => {},
-    refreshIrisImportOption: () => void irisRefreshes++,
-  });
+  const api = loadDashboardModule<Api>(
+    "dashboard-case-servers.js",
+    ["dashboard-busy-button.js", "dashboard-server-sets.js"],
+    {
+      document: doc,
+      fetch: net.fetch,
+      confirm: () => true,
+      veloEnabled: false,
+      applyVeloEnabled: () => {},
+      loadCaseList: () => {},
+      refreshIrisImportOption: () => void irisRefreshes++,
+    },
+  );
   api.initCaseServers();
   api.initServerSets();
   const el = (id: string) => doc.getElementById(id) as FakeEl;
