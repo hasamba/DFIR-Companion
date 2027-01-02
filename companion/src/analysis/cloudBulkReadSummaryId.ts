@@ -30,7 +30,7 @@ export function summaryHead(group: BulkGroup): string {
   const account = group.account ? ` account ${group.account.slice(0, 32)}` : "";
   const where = group.provider ? ` in ${group.provider}${account}` : account ? ` in${account}` : "";
   // The client is the record's own text: brackets would read as a marker.
-  const client = group.userAgent.replace(/[[\]]/g, " ").slice(0, 120).trim();
+  const client = (group.userAgent ?? "").replace(/[[\]]/g, " ").slice(0, 120).trim();
   const using = client ? ` with ${client}` : "";
   // The principal comes from the canonical envelope, which no import seam rewrote (#2574).
   return neutraliseForgedNotes(
