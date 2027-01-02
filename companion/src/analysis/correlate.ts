@@ -32,13 +32,7 @@ import { isLabProduced } from "./labIntel.js";
 import { mergeGroupCanonical } from "./canonicalMerge.js";
 import { splitByCloudPlace } from "./cloudPlace.js";
 import { DERIVED_NOTE_NAMES } from "./derivedNote.js";
-import {
-  OTHER_FINDINGS_MARKER,
-  otherFindings,
-  sameFileAs,
-  withOtherFindings,
-  withoutOtherFindings,
-} from "./otherFindingsNote.js";
+import { otherFindings, sameFileAs, withOtherFindings, withoutOtherFindings } from "./otherFindingsNote.js";
 import { mergeDerivedNotes } from "./buildTimeMerge.js";
 import { collectorMergeView, splitCollectorHold } from "./collectorMerge.js";
 import { gradeMarkUnion, keptTimeMarks, partlyReadArtifactOf, promotionMarks } from "./promotionMerge.js";
@@ -340,9 +334,8 @@ function mergeGroup(
   const also = otherFindings(primary, events, sameFileAs(primary, eventHashes), (e) =>
     cleanDescription(e.description),
   );
-  const carried = notes.filter((n) => !n.startsWith(OTHER_FINDINGS_MARKER)); // `also` rewrites these
   const text = allNotes.length
-    ? `${cleanDescription(primary.description)} ${carried.join(" ")}`.trim()
+    ? `${cleanDescription(primary.description)} ${notes.join(" ")}`.trim() // its old "also reported" notes are replaced below
     : primary.description;
   const merged: ForensicEvent = {
     ...primaryFields,
