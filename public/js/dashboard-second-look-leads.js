@@ -64,8 +64,11 @@
   function loadSecondLookLeads(caseId) {
     const id = caseId || "";
     // A read queued for a lane can run after the analyst left its case: it must not take the panel.
-    const onScreen = document.getElementById("caseId");
-    if (id && onScreen && onScreen.value.trim() !== id) return Promise.resolve();
+    const left = () => {
+      const box = document.getElementById("caseId");
+      return !!id && !!box && box.value.trim() !== id;
+    };
+    if (left()) return Promise.resolve();
     const switched = id !== leCaseId;
     if (switched) {
       leData = null;
@@ -82,17 +85,17 @@
     return fetch(`/cases/${encodeURIComponent(id)}/second-look/leads`)
       .then((r) => r.json().then((body) => ({ ok: r.ok, code: r.status, body })))
       .then((r) => {
-        if (leCaseId !== id || leGen !== gen) return;
+        if (left() || leCaseId !== id || leGen !== gen) return;
         if (!r.ok) throw new Error(r.body && r.body.error ? String(r.body.error) : `HTTP ${r.code}`);
         leData = r.body && typeof r.body === "object" ? r.body : null;
       })
       .catch((err) => {
-        if (leCaseId !== id || leGen !== gen) return;
+        if (left() || leCaseId !== id || leGen !== gen) return;
         // The words already on screen stay; only the tracked state could not be refreshed.
         leLoadError = `Could not load the collection leads (${String((err && err.message) || err)}).`;
       })
       .finally(() => {
-        if (leCaseId === id && leGen === gen) renderSecondLookLeads();
+        if (!left() && leCaseId === id && leGen === gen) renderSecondLookLeads();
       });
   }
 

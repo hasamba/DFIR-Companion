@@ -27,4 +27,20 @@ describe("second-look leads queued during a case switch", () => {
     expect(p.urls().filter((u) => u.includes("CASE-B"))).toEqual([]);
     expect(p.urls().filter((u) => u.includes("CASE-A/second-look/leads"))).toHaveLength(1);
   });
+
+  it("draw nothing when they answer after the switch and before the next case's read", async () => {
+    const p = fakePage();
+    const api = loadDashboardModule<{ loadSecondLookLeads(id: string): Promise<void> }>(
+      "dashboard-second-look-leads.js",
+      ["dashboard-escape.js"],
+      p.globals,
+    );
+    const load = api.loadSecondLookLeads("CASE-A");
+    p.switchCase("CASE-B", api);
+    p.el("secondLookLeads").innerHTML = "";
+    p.requests[0].answer({ leads: [{ id: "aaaa", request: "alpha lead", trackable: true, task: null }] });
+    await load;
+    await drainAll();
+    expect(p.el("secondLookLeads").innerHTML).toBe("");
+  });
 });

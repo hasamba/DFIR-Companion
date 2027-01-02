@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A web page instead of data says so** — a proxy or sign-in page answering a read now shows an error sentence, not "undefined" or an empty panel
 - **A double click sends once** — case password, server set, AI preview, template, setup wizard, ZIP archive and Settings dialogs hold their buttons and stay open until the answer arrives
 - **Live updates leave your work alone** — scope dates being edited are no longer replaced, and the opened "what changed" blocks stay open
-- **No second-look leads from the last case** — after a quick case switch, the previous case's collection leads could be read and drawn on the new one
+- **Second-look leads stay with their case** — a read waiting or in flight at a case switch could take over the new case's collection-leads block
 - **No cockpit counts from the last case** — after a case switch the Now header kept the other case's phase, new-item count and investigator until the new data landed
 - **Typed text stays with its case** — switching cases left drafts in the fields, where the next click could send them to the other case; each case now gets its own drafts back
 - **Internal names are not looked up outside** — enrichment no longer sends the case's own machine and domain names to external services; the row says so

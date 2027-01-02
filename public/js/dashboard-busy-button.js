@@ -8,12 +8,17 @@
   "use strict";
 
   const waiting = new Map(); // overlay id -> requests out
+  const closed = new Map(); // overlay id -> closing buttons held until the last request is answered
   const byId = (id) => document.getElementById(id);
 
   function mark(overlayId, step) {
     const out = (waiting.get(overlayId) || 0) + step;
     if (out > 0) waiting.set(overlayId, out);
     else waiting.delete(overlayId);
+    if (out <= 0) {
+      for (const b of closed.get(overlayId) || []) b.disabled = false;
+      closed.delete(overlayId);
+    }
     const overlay = byId(overlayId);
     if (!overlay) return;
     if (out > 0) overlay.setAttribute("aria-busy", "true");
@@ -29,18 +34,22 @@
     return async function (...args) {
       if (out) return undefined;
       out = true;
-      let held = [];
+      let held = null;
       let marked = false;
       try {
         // Runs up to the action's first await, so its own checks see the buttons as the analyst did.
         const pending = action.apply(this, args);
-        held = [buttonId, ...closers].map(byId).filter((b) => b && !b.disabled);
-        for (const b of held) b.disabled = true;
+        const enabled = (id) => (byId(id) && !byId(id).disabled ? byId(id) : null);
+        held = enabled(buttonId);
+        if (held) held.disabled = true;
+        const shut = closers.map(enabled).filter(Boolean);
+        for (const b of shut) b.disabled = true;
+        closed.set(overlay, [...(closed.get(overlay) || []), ...shut]);
         mark(overlay, 1);
         marked = true;
         return await pending;
       } finally {
-        for (const b of held) b.disabled = false;
+        if (held) held.disabled = false;
         if (marked) mark(overlay, -1);
         out = false;
       }

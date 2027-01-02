@@ -75,7 +75,7 @@ describe("a repainted block keeps what the analyst opened", () => {
       querySelectorAll: () => parsed,
     };
   }
-  const { htmlKeepingOpen } = loadDashboardModule<{ htmlKeepingOpen(el: object, html: string): void }>(
+  const { setHtmlKeepingOpen } = loadDashboardModule<{ setHtmlKeepingOpen(el: object, html: string): void }>(
     "dashboard-values.js",
     [],
   );
@@ -84,9 +84,9 @@ describe("a repainted block keeps what the analyst opened", () => {
 
   it("reopens by title, and leaves the others closed", () => {
     const el = box();
-    htmlKeepingOpen(el, markup("changes", "how it was imported"));
+    setHtmlKeepingOpen(el, markup("changes", "how it was imported"));
     el.querySelectorAll()[1].open = true;
-    htmlKeepingOpen(el, markup("warnings", "changes", "how it was imported"));
+    setHtmlKeepingOpen(el, markup("warnings", "changes", "how it was imported"));
     expect(el.querySelectorAll().map((d) => d.open)).toEqual([false, false, true]);
   });
 });

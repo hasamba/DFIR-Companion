@@ -26,7 +26,7 @@ function pbLocalStats(tasks) {
 
 // Rewrites a block and keeps the <details> the analyst opened, matched by their summary: a live
 // update repaints these blocks while they are being read.
-function htmlKeepingOpen(el, html) {
+function setHtmlKeepingOpen(el, html) {
   const title = (d) => d.querySelector("summary")?.textContent || "";
   const open = new Set(Array.from(el.querySelectorAll?.("details") || []).filter((d) => d.open).map(title));
   el.innerHTML = html;
@@ -444,5 +444,5 @@ window.DfirValues = {
   ntfChannelToBody,
   ntfChatPrefill,
   ntfEventsSummary,
-  htmlKeepingOpen,
+  setHtmlKeepingOpen,
 };

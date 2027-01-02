@@ -287,7 +287,7 @@ describe("every moved function still resolves at its call sites", () => {
   // formatters now share (#3393); 153 with notCheckedLine, the providers that did not check an IOC;
   // 154 with isRuleFindingId, the findings a false-positive mark covers by exact title only (#4170); 155 with
   // iocTypeLabel, "ip" shown as "IP" now that CSS no longer upper-cases it; 156 with countText, real plurals for server text; 157 with
-  // htmlKeepingOpen, a repaint that keeps the analyst's opened blocks.
+  // setHtmlKeepingOpen, a repaint that keeps the analyst's opened blocks.
   // The number is a vacuity guard, not a budget.
   it("moved 157 functions, so the check below is not vacuous", () => {
     expect(MOVED.length).toBe(157);

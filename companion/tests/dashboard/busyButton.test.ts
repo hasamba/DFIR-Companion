@@ -103,6 +103,28 @@ describe("a held button", () => {
     expect([escape(), backdrop()]).toEqual([false, false]);
   });
 
+  it("keeps Cancel held until the dialog's last request is answered", async () => {
+    const p = page();
+    const { DfirBusy } = loadDashboardModule<{ DfirBusy: { hold: Hold } }>("dashboard-busy-button.js", [], {
+      document: p.document,
+    });
+    const answers: (() => void)[] = [];
+    const send = () => new Promise<void>((resolve) => answers.push(resolve));
+    const dialog = { overlay: "dialog", closers: ["cancel"] };
+    const first = DfirBusy.hold("one", send, dialog)();
+    const second = DfirBusy.hold("two", send, dialog)();
+    answers[0]();
+    await first;
+    expect([p.el("one").disabled, p.el("two").disabled, p.el("cancel").disabled]).toEqual([
+      false,
+      true,
+      true,
+    ]);
+    answers[1]();
+    await second;
+    expect([p.el("two").disabled, p.el("cancel").disabled]).toEqual([false, false]);
+  });
+
   it("lets go after a failure, and leaves a button the dialog had disabled as it was", async () => {
     const h = held();
     h.p.el("cancel").disabled = true;
