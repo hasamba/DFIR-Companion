@@ -1,3 +1,4 @@
+import { promptLine } from "./promptLine.js";
 import { applyAssetOverrides, applyEditsToRanking, assetEditsOf } from "./assetOverrides.js";
 import { SEVERITY_RANK, type ForensicEvent, type InvestigationState, type Severity } from "./stateTypes.js";
 import { buildTimeContextBlock } from "./buildTimeWindow.js";
@@ -639,7 +640,7 @@ export function buildSynthesisContext(
       .map((id) => iocVal.get(id) || id)
       .slice(0, 8)
       .join(", ");
-    return `- ${a.name} (${a.type})${iocs ? ` ← ${iocs}` : ""}`;
+    return promptLine(`- ${a.name} (${a.type})${iocs ? ` ← ${iocs}` : ""}`);
   });
   const assetCut = capDisclosure(assetLines.length, compromised.length, "compromised assets");
   if (assetCut) assetLines.push(assetCut);
@@ -689,9 +690,11 @@ export function buildSynthesisContext(
       verdict: hit.verdict,
       corroborated: cls === "corroborated",
       conflict,
-      line: conflict
-        ? `- ${base} ⚠ CONFLICT: also one of this case's OWN host assets or an internal address — this verdict is most likely stale/wrong; do NOT treat it as confirmed malicious or as external C2${when ? ` ${when}` : ""}`
-        : `- ${base} ${tag}${when ? ` ${when}` : ""}${note}`,
+      line: promptLine(
+        conflict
+          ? `- ${base} ⚠ CONFLICT: also one of this case's OWN host assets or an internal address — this verdict is most likely stale/wrong; do NOT treat it as confirmed malicious or as external C2${when ? ` ${when}` : ""}`
+          : `- ${base} ${tag}${when ? ` ${when}` : ""}${note}`,
+      ),
     });
   }
   // Collect every verdict, rank, then cap (#1999): an early break kept the first 25 in store order
@@ -746,7 +749,9 @@ export function buildSynthesisContext(
   const riskBlock = topRisk.length
     ? `HIGH-RISK INDICATORS (composite score — act on these first):\n${topRisk
         .slice(0, MAX_RISK_IOCS)
-        .map((x) => `- [${x.r.score}] ${x.i.value} (${x.i.type}) — ${x.r.factors.slice(0, 2).join("; ")}`)
+        .map((x) =>
+          promptLine(`- [${x.r.score}] ${x.i.value} (${x.i.type}) — ${x.r.factors.slice(0, 2).join("; ")}`),
+        )
         .join("\n")}\n${riskCut ? `${riskCut}\n` : ""}\n`
     : "";
 

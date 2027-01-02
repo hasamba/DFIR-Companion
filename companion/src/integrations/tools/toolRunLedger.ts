@@ -124,7 +124,8 @@ export class ToolRunLedger {
   /** Record a scan of a file (with the output it produced, if any). Re-scanning the same bytes updates it. */
   record(caseId: string, rec: ToolRunRecord): Promise<void> {
     return ledgerLock.runExclusive(caseId, async () => {
-      const next = upserted(await this.list(caseId), rec, new Date().toISOString());
+      const current = await this.list(caseId);
+      const next = upserted(current, rec, new Date().toISOString());
       await this.cases.mkdirInCase(this.cases.stateDir(caseId));
       await replaceStateLedger(this.path(caseId), JSON.stringify(next, null, 2));
     });

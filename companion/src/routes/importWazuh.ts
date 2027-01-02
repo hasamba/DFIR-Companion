@@ -5,6 +5,7 @@ import { parseMinSeverity } from "../analysis/severityFloor.js";
 import type { SettleDeps } from "./importSettle.js";
 import { commitDedicatedImport, importerParameter, persistImportEvidence } from "./importCommit.js";
 import { sendPipelineError } from "./presidioApproval.js";
+import { textOr } from "./clientText.js";
 
 /**
  * POST /cases/:id/import-wazuh — moved out of the size-ledgered routes/import.ts (#1736) so that
@@ -31,7 +32,7 @@ export function registerWazuhImportRoute(
         : typeof req.body?.json === "string"
           ? req.body.json
           : "";
-    const originalName = String(req.body?.filename ?? "wazuh-alerts.json");
+    const originalName = textOr(req.body?.filename, "wazuh-alerts.json");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     const minSeverity = parseMinSeverity(req.body?.minSeverity);

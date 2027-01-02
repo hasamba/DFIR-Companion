@@ -21,6 +21,7 @@ import { buildHuntingProfile } from "../analysis/huntOutcomes.js";
 import { playbookTaskEvent, type NotificationEvent } from "../analysis/notifications.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import { bodyTextList } from "./bodyTextList.js";
+import { idList } from "./clientText.js";
 import type { RouteContext } from "./context.js";
 import { isFrozenCase } from "./importCaseGuard.js";
 import { registerHuntRunReportRoute } from "./huntRunReport.js";
@@ -394,7 +395,7 @@ export function registerPlaybookHuntsRoutes(app: Express, ctx: RouteContext): vo
   // captured as a task id.
   app.patch("/cases/:id/playbook/order", async (req: Request, res: Response) => {
     if (!options.playbookStore) return res.status(501).json({ error: "playbook not configured" });
-    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : null;
+    const ids = Array.isArray(req.body?.ids) ? idList(req.body.ids) : null;
     if (!ids) return res.status(400).json({ error: "ids array is required" });
     try {
       const tasks = await options.playbookStore.reorder(req.params.id, ids);

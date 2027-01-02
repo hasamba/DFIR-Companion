@@ -35,7 +35,7 @@ const EVENTS_PER_FINDING = 8;
 const IOCS_PER_FINDING = 6;
 const AI_KIND = "finding-tasks";
 
-const responseSchema = z.object({ tasks: z.array(rawFindingTaskSchema).catch([]) });
+export const findingTaskResponseSchema = z.object({ tasks: z.array(rawFindingTaskSchema).catch([]) });
 
 const SEVERITY_RANK: Record<string, number> = { Critical: 0, High: 1 };
 
@@ -126,7 +126,7 @@ export async function writeFindingTasks(
       AI_KIND,
       getFindingTaskPrompt,
       buildFindingTaskPrompt(state, candidates),
-      (raw) => sanitizeFindingTasks(responseSchema.parse(raw).tasks, offered),
+      (raw) => sanitizeFindingTasks(findingTaskResponseSchema.parse(raw).tasks, offered),
     );
     const writtenAt = new Date().toISOString();
     const byId = new Map(candidates.map((f) => [f.id, f] as const));

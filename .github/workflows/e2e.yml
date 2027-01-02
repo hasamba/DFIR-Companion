@@ -96,7 +96,7 @@ jobs:
         working-directory: companion
         env:
           DFIR_NIGHTLY_CHECKS: "1"
-        run: npx vitest run tests/guardrails/routeBudgetWrites
+        run: npx vitest run tests/guardrails/routeBudgetWrites tests/guardrails/routeShapes
 
       - name: Upload report on failure
         if: failure()

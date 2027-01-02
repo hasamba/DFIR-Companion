@@ -11,6 +11,7 @@
 // PURE — no I/O, no clock. Every renderer returns "" when there is nothing to add (zero tokens on a
 // fresh case), else a legend + bullets ending in a blank line so the blocks concatenate cleanly.
 
+import { promptLine } from "../promptLine.js";
 import type { Hypothesis } from "../hypothesis.js";
 import type { HostScopeDecision } from "../hostScopeStore.js";
 import type { DwellWindow } from "../dwellWindow.js";
@@ -58,7 +59,7 @@ export function renderAskHypothesesBlock(
     const con = h.contradictingEventIds?.length ?? 0;
     const counts =
       sup || con ? ` (${sup} supporting, ${con} contradicting event${con === 1 ? "" : "s"})` : "";
-    return `- [${status}] ${h.title}${detail ? ` — ${detail}` : ""}${counts}`;
+    return promptLine(`- [${status}] ${h.title}${detail ? ` — ${detail}` : ""}${counts}`);
   });
   return (
     "ANALYST HYPOTHESES (the investigator's own theories and their current status — answer AGAINST these; " +
@@ -154,7 +155,7 @@ export function renderAnalystMarksBlock(
     const parts: string[] = [];
     if (labels.length) parts.push(`tags: ${labels.join(", ")}`);
     for (const c of m.comments) parts.push(`"${oneLine(c.text, 300)}" (${c.author || "analyst"})`);
-    return `- [${m.targetType} ${m.targetId}] ${parts.join(" · ")}`;
+    return promptLine(`- [${m.targetType} ${m.targetId}] ${parts.join(" · ")}`);
   });
   return (
     "ANALYST MARKS (what the investigator starred, tagged or commented on — weight these as the analyst's " +

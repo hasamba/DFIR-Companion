@@ -94,12 +94,12 @@ function tlpPapPrefix(rec: Row): string {
   const parts: string[] = [];
   const tlp = getCI(rec, "tlp");
   if (tlp != null) {
-    const label = TLP_MAP[Number(tlp)] ?? `TLP:${tlp}`;
+    const label = TLP_MAP[Number(tlp)] ?? `TLP:${str(tlp)}`;
     parts.push(label);
   }
   const pap = getCI(rec, "pap");
   if (pap != null) {
-    const label = PAP_MAP[Number(pap)] ?? `PAP:${pap}`;
+    const label = PAP_MAP[Number(pap)] ?? `PAP:${str(pap)}`;
     parts.push(label);
   }
   return parts.length ? `[${parts.join(" ")}] ` : "";

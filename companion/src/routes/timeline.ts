@@ -10,6 +10,7 @@ import { eventAliasSource } from "../analysis/eventAliasRead.js";
 import { taggerTagsForRows } from "../analysis/taggerRowTags.js";
 import { tagTableLabels } from "../analysis/superTimeline.js";
 import { SEARCH_TOTAL_CEILING } from "../analysis/forensicSearch.js";
+import { idList } from "./clientText.js";
 import type { RouteContext } from "./context.js";
 import { caseOpenStateOf, loadCaseOpenState } from "./caseOpenState.js";
 import { collectRequestsView } from "../analysis/collectRequests.js";
@@ -352,7 +353,7 @@ export function registerTimelineRoutes(app: Express, ctx: RouteContext): void {
   app.post("/cases/:id/super-timeline/promote", async (req: Request, res: Response) => {
     if (!options.superTimelineStore) return res.status(501).json({ error: "super-timeline not configured" });
     if (!options.pipeline) return res.status(501).json({ error: "pipeline not configured" });
-    const ids = Array.isArray(req.body?.eventIds) ? req.body.eventIds.map(String).filter(Boolean) : [];
+    const ids = idList(req.body?.eventIds);
     if (!ids.length) return res.status(400).json({ error: "eventIds is required" });
     try {
       const events: ForensicEvent[] = [];

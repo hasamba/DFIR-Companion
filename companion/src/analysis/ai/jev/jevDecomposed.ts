@@ -1,3 +1,4 @@
+import { promptLine } from "../../promptLine.js";
 import type { Severity } from "../../stateTypes.js";
 import { markDetail, type FalsePositiveCover, type FalsePositiveMarker } from "../../falsePositive.js";
 import type { JevAnswer, JevQuestion } from "./jevClient.js";
@@ -112,7 +113,7 @@ export function buildAnalystContext(
   let used = 0;
   for (const m of markers) {
     if ((m.kind !== "finding" && m.kind !== "ioc") || AUTOMATIC_NOTE.test(m.note ?? "")) continue;
-    const line = mask(`- ${m.kind}: ${m.ref} [${m.reason}]${markDetail(m, cover)}`).slice(
+    const line = mask(promptLine(`- ${m.kind}: ${m.ref} [${m.reason}]${markDetail(m, cover)}`)).slice(
       0,
       cover.has(m.id) ? CONTEXT_COVERED_RECORD_MAX_CHARS : CONTEXT_RECORD_MAX_CHARS,
     );

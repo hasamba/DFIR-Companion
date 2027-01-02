@@ -31,9 +31,10 @@ process.env.DFIR_TEST_TMP_ROOT = runTempRoot;
 // See tests/setup/isolation.ts for the rule and why it leans towards isolating.
 const { shared, isolated } = partitionTestFiles(fileURLToPath(new URL(".", import.meta.url)));
 
-// Checks that run at night (.github/workflows/e2e.yml), not on a pull request: they count the work of
-// every write route, take minutes, and now and then count a background write that is not the route's.
-const NIGHTLY = ["tests/guardrails/routeBudgetWrites*.test.ts"];
+// Checks that run at night (.github/workflows/e2e.yml), not on a pull request. Both ask every write
+// route and take minutes; routeBudgetWrites also now and then counts a background write that is not
+// the route's.
+const NIGHTLY = ["tests/guardrails/routeBudgetWrites*.test.ts", "tests/guardrails/routeShapes*.test.ts"];
 const nightly = process.env.DFIR_NIGHTLY_CHECKS === "1";
 
 export default defineConfig({

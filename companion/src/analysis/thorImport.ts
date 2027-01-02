@@ -21,6 +21,7 @@ import {
   THOR_LIFECYCLE_MODULES as LIFECYCLE_MODULES,
 } from "./thorRowMap.js";
 import { hostNames } from "./importHosts.js";
+import { fieldText } from "./siemFieldPick.js";
 
 // THOR level → our severity.
 const LEVEL_SEVERITY: Record<string, Severity> = {
@@ -87,12 +88,9 @@ export interface ThorParseResult {
 
 type Row = Record<string, unknown>;
 
-function str(v: unknown): string {
-  return typeof v === "string" ? v : v == null ? "" : String(v);
-}
 function firstStr(row: Row, keys: string[]): string {
   for (const k of keys) {
-    const v = str(row[k]).trim();
+    const v = fieldText(row[k]).trim();
     if (v) return v;
   }
   return "";
@@ -111,7 +109,7 @@ function pickTimestamp(row: Row): string {
 }
 // The key pickTimestamp read (#1736), for the import debug record. Key names only.
 function timestampKey(row: Row): string {
-  return TIME_KEYS.find((k) => str(row[k]).trim()) ?? "";
+  return TIME_KEYS.find((k) => fieldText(row[k]).trim()) ?? "";
 }
 // The scan-time key (#2684): a row dated by it says when THOR looked, not when anything happened, so
 // a coverage gap that closes on it is the wait before the collection, not a hole in the logs.
@@ -154,7 +152,7 @@ function foldTime(event: ThorEvent, last: LastTimes, timestamp: string, scanTime
 // Pull MITRE technique ids out of THOR tag/class fields (e.g. "ATTACK.T1059").
 function pickTechniques(row: Row): string[] {
   const blob = [row.tags_1, row.tags_2, row.sigclass_1, row.sigclass_2, row.ref_1, row.ref_2]
-    .map(str)
+    .map(fieldText)
     .join(" ");
   const ids = new Set<string>();
   for (const m of blob.matchAll(/\bT\d{4}(?:\.\d{3})?\b/gi)) ids.add(m[0].toUpperCase());
@@ -163,9 +161,9 @@ function pickTechniques(row: Row): string[] {
 
 // Build a concise, self-describing event description from a THOR finding row.
 function describe(row: Row): string {
-  const level = str(row.level) || "Finding";
-  const module = str(row.module) || "THOR";
-  const message = str(row.message) || "THOR finding";
+  const level = fieldText(row.level) || "Finding";
+  const module = fieldText(row.module) || "THOR";
+  const message = fieldText(row.message) || "THOR finding";
   const subject = firstStr(row, [
     "process_name",
     "image_file",
@@ -176,7 +174,7 @@ function describe(row: Row): string {
     "command",
   ]);
   const owner = firstStr(row, ["owner", "user", "image_owner"]);
-  const reasons = [str(row.reason_1), str(row.reason_2)].filter(Boolean).join("; ");
+  const reasons = [fieldText(row.reason_1), fieldText(row.reason_2)].filter(Boolean).join("; ");
   const rule = firstStr(row, ["rulename_1", "matched_1", "ref_1"]);
 
   let d = `THOR ${level} [${module}]: ${message}`;
@@ -209,17 +207,17 @@ function collectIocs(row: Row, sink: Map<string, ThorIoc>): void {
       sink.set(`${type}:${v.toLowerCase()}`, { type, value: v });
   };
   for (const k of HASH_KEYS) {
-    const v = str(row[k]).trim();
+    const v = fieldText(row[k]).trim();
     if (/^[a-f0-9]{32,64}$/i.test(v)) add("hash", v);
   }
   for (const k of FILE_KEYS) {
-    const v = str(row[k]).trim();
+    const v = fieldText(row[k]).trim();
     if (v) add("file", v);
   }
-  const proc = str(row.process_name).trim();
+  const proc = fieldText(row.process_name).trim();
   if (proc) add("process", proc);
   for (const k of ["ip", "rip"]) {
-    const v = str(row[k]).trim();
+    const v = fieldText(row[k]).trim();
     if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(v)) add("ip", v);
   }
 }
@@ -291,11 +289,11 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
     }
     const row = parsed as Row;
     total++;
-    if (!hostname) hostname = str(row.hostname);
-    hosts.add(str(row.hostname).trim());
+    if (!hostname) hostname = fieldText(row.hostname);
+    hosts.add(fieldText(row.hostname).trim());
 
-    const level = str(row.level);
-    const module = str(row.module);
+    const level = fieldText(row.level);
+    const module = fieldText(row.module);
     if (dropInfo && level === "Info") {
       dropped++;
       tally?.skipped.add("info_level");
@@ -327,11 +325,11 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
     const path = (
       firstStr(row, ["file", "image_file", "image_path", "filepath", "path"]) || undefined
     )?.trim();
-    const host = str(row.hostname).trim() || hostname;
+    const host = fieldText(row.hostname).trim() || hostname;
     const sig = [
       host, // two machines with the same finding stay two rows
       module,
-      str(row.message),
+      fieldText(row.message),
       firstStr(row, ["process_name", "image_file", "file", "entry"]),
       firstStr(row, ["rulename_1", "matched_1", "reason_1"]),
     ]
@@ -368,7 +366,7 @@ export function parseThorReport(jsonText: string, opts: ThorImportOptions = {}):
       const timeKey = timestampKey(row);
       if (timeKey) tally.fields.add("timestamp", timeKey);
       else tally.observed.add("empty_timestamp");
-      if (str(row.hostname).trim()) tally.fields.add("host", "hostname");
+      if (fieldText(row.hostname).trim()) tally.fields.add("host", "hostname");
       else tally.observed.add(host ? "host_from_earlier_row" : "missing_host");
     }
 
