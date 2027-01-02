@@ -76,7 +76,7 @@ export interface ExtractionContext extends AiCallContext, ProviderCallContext {
     ctx: WindowContext,
   ): Promise<InvestigationState>;
   /** Side channel for analyzeLog's distinct-template cap; null clears a previous run's warning. */
-  recordImportTruncation(caseId: string, stats: AggregateStats | null): void;
+  recordImportTruncation(caseId: string, stats: AggregateStats | null, file: string): void;
 }
 
 /** Options common to the two file-import extractions; each adds its own batch-size knob. */
@@ -575,7 +575,11 @@ export async function analyzeLog(
   const templates = aggregateLogLines(lines, { maxTemplates }, aggStats);
   // An in-memory side channel the next import route consumes — a preview (#2515) must not leave one.
   if (!activeAiPreview())
-    ctx.recordImportTruncation(caseId, aggStats.distinctTemplates > aggStats.keptTemplates ? aggStats : null);
+    ctx.recordImportTruncation(
+      caseId,
+      aggStats.distinctTemplates > aggStats.keptTemplates ? aggStats : null,
+      opts.label,
+    );
   // Patterns, not rows: the model sees the kept ones; the rest are over the template cap.
   opts.debug?.fallback("log_patterns", templates.length);
   opts.debug?.omitted("over_template_cap", aggStats.distinctTemplates - aggStats.keptTemplates);

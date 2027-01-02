@@ -90,6 +90,8 @@ export async function settleStreamedImport(
   if (!own) return counts;
   const settled = withDirectSuperRows(own, args.debug);
   const cutAtLimit = cutAtLimitFromDebug(args.debug);
+  // A log's pattern cap (#10): taken here, or it stays for the case's next web import to record.
+  const truncation = options.pipeline?.consumeImportTruncation?.(args.caseId, args.storedName) ?? null;
   // the post-tagger, post-demote diff (#2982)
   counts.counts = { ...countsFromSettled(settled), ...(cutAtLimit ? { cutAtLimit } : {}) };
   args.sink?.(settled.addedEvents);
@@ -102,7 +104,7 @@ export async function settleStreamedImport(
     const batchedDropped = args.superEvictions?.plus(undefined)?.count; // the runs' own, not the settle's
     // A monitor's poll names no doorway, so new super-timeline rows alone leave its card as it was.
     const superOnly = args.recordSuperOnly && settled.superTimelineAddedCount;
-    if ((changed || superOnly || cutAtLimit || batchedDropped) && options.importMetaStore) {
+    if ((changed || superOnly || cutAtLimit || truncation || batchedDropped) && options.importMetaStore) {
       await options.importMetaStore.record(args.caseId, {
         kind: args.kind,
         file: args.storedName,
@@ -114,6 +116,7 @@ export async function settleStreamedImport(
           : settled.superTimelineEvicted,
         iocsDiff: iDiff,
         cutAtLimit,
+        truncation,
         ...args.streamMeta,
       });
       options.onImportMeta?.(args.caseId);

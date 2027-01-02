@@ -406,7 +406,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
               if (options.importMetaStore) {
                 // Cap-hit truncation (#10 trigger b): consume the log-aggregation truncation the import
                 // method stashed (log path only; null otherwise) and stamp it onto import-meta.
-                const truncation = options.pipeline?.consumeImportTruncation?.(caseId) ?? null;
+                const truncation = options.pipeline?.consumeImportTruncation?.(caseId, storedName) ?? null;
                 await options.importMetaStore.record(caseId, {
                   kind,
                   file: storedName,

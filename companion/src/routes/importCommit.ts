@@ -266,7 +266,7 @@ export function commitDedicatedImport(
             // Cap-hit truncation (#10 trigger b): consume what the log importer stashed for this
             // case (null for every other kind). Consuming here, not only on the generic route, is
             // what keeps a capped `/import-log` from billing its truncation to the next import.
-            const truncation = options.pipeline?.consumeImportTruncation?.(caseId) ?? null;
+            const truncation = options.pipeline?.consumeImportTruncation?.(caseId, storedName) ?? null;
             await options.importMetaStore.record(caseId, {
               kind,
               file: storedName,

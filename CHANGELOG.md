@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A log's pattern-cap warning stays on its own import** — a capped log brought in by push, drop or tool run no longer puts the warning on the next upload
 - **Refused drop files fail the job** — a drop-folder import in which every file was refused no longer shows as succeeded
 - **Chain of custody records what arrived** — a push, tool upload or Watson paste now gets a "received" entry, as an upload does
 - **Import card for super-timeline-only imports** — a dropped, pushed or tool-run file that adds only super-timeline rows now shows what it added

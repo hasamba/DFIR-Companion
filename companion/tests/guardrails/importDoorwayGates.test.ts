@@ -142,4 +142,27 @@ describe("every doorway refuses the same things", () => {
       await low.stop();
     }
   });
+
+  // The log triage notes a hit pattern cap for "the next import of the case" to record.
+  it.concurrent("never records one import's pattern cap on another import's card", limit, async () => {
+    const low = await startRig({ DFIR_LOG_MAX_TEMPLATES: "1" });
+    try {
+      const text = "cutpattern alpha opened\nsecond shape: beta closed the door\n";
+      const log = { name: "cutlog", kind: "log", file: "notes.log", text };
+      const cards = await Promise.all(
+        (["push", "drop", "upload"] as const).map(async (doorway) => {
+          const caseId = await low.open(doorway, log, true);
+          const own = await low.see(caseId, await low.send(doorway, caseId, log));
+          const next = await low.see(caseId, await low.send("upload", caseId, FIXTURES[1]));
+          const cap = (seen: Seen) => (seen.notices as unknown[])[1] !== null;
+          return [doorway, { own: cap(own), next: cap(next) }] as const;
+        }),
+      );
+      expect(low.modelCalls("cutpattern")).toBeGreaterThan(0);
+      const own = { own: true, next: false };
+      expect(Object.fromEntries(cards)).toEqual({ push: own, drop: own, upload: own });
+    } finally {
+      await low.stop();
+    }
+  });
 });

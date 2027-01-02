@@ -133,6 +133,17 @@ async function startStub(): Promise<{ server: Server; origin: string; prompts: s
         return;
       }
       prompts.push(body);
+      // A log the truncation check sends is answered, so that its import succeeds.
+      if (body.includes("cutpattern")) {
+        const content = JSON.stringify({
+          ...{ forensicEvents: [], iocs: [], findings: [], mitreTechniques: [] },
+          ...{ threadsOpened: [], threadsClosed: [], timelineNote: "", summary: "" },
+        });
+        res
+          .writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ choices: [{ message: { content }, finish_reason: "stop" }] }));
+        return;
+      }
       res.writeHead(400, { "content-type": "application/json" }).end('{"error":{"message":"stub"}}');
     });
   });

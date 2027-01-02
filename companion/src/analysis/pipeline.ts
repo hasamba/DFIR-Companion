@@ -124,7 +124,8 @@ export class AnalysisPipeline {
         mergeModelDelta(opts.iocAttributionStore, state, delta, (d) => this.mergeWithAliases(state, d, c)), // #4029
       warnOnPromptDrift: () => this.warnOnPromptDrift(),
       lastSynthHash: this.lastSynthHash,
-      recordImportTruncation: (caseId, stats) => {
+      recordImportTruncation: (caseId, stats, file) => {
+        this.importTruncationFile.set(caseId, file);
         if (stats) this.importTruncation.set(caseId, stats);
         else this.importTruncation.delete(caseId);
       },
@@ -253,11 +254,16 @@ export class AnalysisPipeline {
   // Hash of the last successfully-synthesized inputs per case, to skip the (expensive) AI call when nothing changed since the last run. In-memory: a fresh process (or `force`) always synthesizes.
   private readonly lastSynthHash = new CaseKeyedMap<string>(() => this.opts.stateStore?.casesRoot); // #1866
   // Per-case log-aggregation truncation (investigation-guidance #10, trigger b): set by analyzeLog when the distinct-template cap dropped patterns the AI never saw; consumed once to stamp a cap-hit warning onto import-meta — a side channel since import methods return only the state.
-  private readonly importTruncation = new CaseKeyedMap<AggregateStats>(() => this.opts.stateStore?.casesRoot);
-  consumeImportTruncation(caseId: string): AggregateStats | undefined {
-    const v = this.importTruncation.get(caseId);
+  private readonly importTruncation = new CaseKeyedMap<{ file: string; stats: AggregateStats }>(
+    () => this.opts.stateStore?.casesRoot,
+  );
+  private readonly importTruncationFile = new CaseKeyedMap<string>(() => this.opts.stateStore?.casesRoot);
+  /** The pattern cap the named file's log triage hit. Another file's note is dropped, never lent. */
+  consumeImportTruncation(caseId: string, file?: string): AggregateStats | undefined {
+    const stats = this.importTruncation.get(caseId);
+    const owner = this.importTruncationFile.get(caseId);
     this.importTruncation.delete(caseId);
-    return v;
+    return file === undefined || owner === undefined || owner === file ? stats : undefined;
   }
   // Warn ONCE per process when a synthesis-prompt override is missing shipped capabilities (investigation-guidance #1) — preflight surfaces the same drift in the UI.
   private warnedPromptDrift = false;

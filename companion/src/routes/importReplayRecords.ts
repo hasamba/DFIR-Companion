@@ -48,7 +48,7 @@ export async function recordReplayedImport(
         iocsDiff: iDiff,
         linesIn: replay.linesIn,
         path,
-        truncation: options.pipeline?.consumeImportTruncation?.(caseId) ?? null,
+        truncation: options.pipeline?.consumeImportTruncation?.(caseId, storedName) ?? null,
         aiExtraction: aiExtractionFromDebug(path, debug),
         cutAtLimit,
       });
