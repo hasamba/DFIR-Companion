@@ -47,7 +47,11 @@ export async function startContractServer(options: GuardOptions = {}): Promise<C
     let asked = "";
     req.setEncoding("utf8").on("data", (chunk: string) => (asked += chunk));
     req.on("end", () => {
-      log.push({ model: /"model":"([^"]*)"/.exec(asked)?.[1] ?? "", image: asked.includes('"image_url"'), body: asked });
+      log.push({
+        model: /"model":"([^"]*)"/.exec(asked)?.[1] ?? "",
+        image: asked.includes('"image_url"'),
+        body: asked,
+      });
       const answer = asked.includes('"model":"second"') ? SECOND_ANSWER : ANSWER;
       res.writeHead(200, { "content-type": "application/json" });
       res.end(

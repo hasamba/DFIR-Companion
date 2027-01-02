@@ -203,7 +203,15 @@ export async function startExitServer(
     written: (skip) =>
       filesUnder(root)
         .filter((f) => f !== config && f !== outbound && !skip?.test(f))
-        .map((f) => ({ file: f.slice(root.length + 1), text: readFileSync(f, "latin1") })),
+        .flatMap((f) => {
+          try {
+            return [{ file: f.slice(root.length + 1), text: readFileSync(f, "latin1") }];
+          } catch (e) {
+            // SQLite removes its side files when a case store closes, which can be after the listing.
+            if ((e as NodeJS.ErrnoException).code === "ENOENT" && /-(shm|wal|journal)$/.test(f)) return [];
+            throw e;
+          }
+        }),
     async stop() {
       if (child.exitCode === null) {
         const gone = once(child, "exit");

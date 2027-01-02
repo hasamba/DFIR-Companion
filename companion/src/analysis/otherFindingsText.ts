@@ -11,14 +11,14 @@ export const OTHER_FINDINGS_MARKER = "[also reported:";
  * row's words are never quoted: nothing graded Info reaches a model); or a finding's grade, count, text.
  */
 export const OTHER_FINDINGS_NOTE =
-  /\s*\[also reported: (?:and (\d+) more findings|and (\d+) Info records? \(([^\]]*)\)|(Critical|High|Medium|Low) x(\d+) — ([^\]]*))\]/g;
+  / ?\[also reported: (?:and (\d+) more findings|and (\d+) Info records? \(([^\]]*)\)|(Critical|High|Medium|Low) x(\d+) — ([^\]]*))\]/g;
 
 export const withoutOtherFindings = (description: string): string =>
   description.includes(OTHER_FINDINGS_MARKER) ? description.replace(OTHER_FINDINGS_NOTE, "") : description;
 
 /** The row without the quoted findings of other rows. */
 export const ownWords = <T extends { description: string }>(e: T): T =>
-  e.description.includes(OTHER_FINDINGS_MARKER)
+  e.description?.includes(OTHER_FINDINGS_MARKER) // a damaged stored row can lack its text
     ? { ...e, description: withoutOtherFindings(e.description) }
     : e;
 
