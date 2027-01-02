@@ -30,6 +30,7 @@ import { mergedPathVolumes, rowPathFacts, shownPath } from "./correlatePath.js";
 import { corroboratingKeys, unionWithinWindow } from "./correlatePathWindow.js";
 import { isLabProduced } from "./labIntel.js";
 import { mergeGroupCanonical } from "./canonicalMerge.js";
+import { splitByCloudPlace } from "./cloudPlace.js";
 import { DERIVED_NOTE_NAMES } from "./derivedNote.js";
 import {
   OTHER_FINDINGS_MARKER,
@@ -510,7 +511,8 @@ function groupEvents(
   // Same short host is not same machine: each bucket is split by full host first (#3202).
   for (const idxs of byExact.values()) {
     if (idxs.length < 2) continue;
-    for (const [first, ...rest] of split(idxs)) for (const i of rest) union(first, i);
+    for (const place of splitByCloudPlace(idxs, evs))
+      for (const [first, ...rest] of split(place)) for (const i of rest) union(first, i);
   }
   unionHiddenReadings(evs, readingKey, split, union); // a re-import of a reading a merged row hides (#3261)
   for (const [k, olds] of legacyRows) {

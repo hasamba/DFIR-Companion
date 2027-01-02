@@ -8,7 +8,7 @@
 //
 // PURE — no I/O.
 
-import { readBare, readQuoted, type Span } from "./anonSecretValues.js";
+import { readBare, type Span, readValueQuoted } from "./anonSecretValues.js";
 
 interface Client {
   names: string;
@@ -114,11 +114,11 @@ function readPassword(
   }
   // sh -c "mysql -psecret": a quote that is already open closes the command, it does not open a value.
   const outer = quotes[quotes.length - 1]?.mark;
-  const quoted = outer && text.startsWith(outer, from) ? null : readQuoted(text, from);
+  const quoted = outer && text.startsWith(outer, from) ? null : readValueQuoted(text, from);
   if (quoted) return quoted;
   // "-pmy secret": the whole argument stands in quotes.
   const lead = /[ \t](\\?["'])$/.exec(text.slice(Math.max(0, at - 3), at))?.[1];
-  const whole = lead ? readQuoted(text, at - lead.length) : null;
+  const whole = lead ? readValueQuoted(text, at - lead.length) : null;
   const span: Span | null = whole ? [from, whole.span[1]] : readBare(text, from, true);
   return span && { span, after: span[1] };
 }

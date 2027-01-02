@@ -80,7 +80,7 @@ function pick(rec: Row, keys: readonly string[], onKey?: (key: string) => void):
 // `log show` writes "2026-05-02 10:00:00.123456+0000" — a space instead of the ISO 'T' and six
 // fractional digits. normalizeTime handles ISO; this makes the unified-log form ISO first.
 function normalizeUnifiedTime(raw: string): string {
-  const iso = raw.trim().replace(" ", "T");
+  const iso = raw.trim().replace(/^(\d{4}-\d{2}-\d{2}) /, "$1T");
   return normalizeTime(iso);
 }
 

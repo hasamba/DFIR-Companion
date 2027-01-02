@@ -13,5 +13,6 @@
   "leak|url-query|winpath",
   "restore|7z|password",
   "restore|mysql|password",
-  "restore|rar|password"
+  "restore|rar|password",
+  "restore|reg-sp-doubled-quote|password"
 ]

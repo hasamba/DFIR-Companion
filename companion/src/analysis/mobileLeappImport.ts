@@ -215,7 +215,7 @@ function rowClock(
     const raw = (cells[index] ?? "").trim();
     if (!raw) continue;
     const name = (headers[index] ?? "").trim().slice(0, CLOCK_NAME_MAX);
-    const timestamp = normalizeTime(raw.replace(" ", "T"));
+    const timestamp = normalizeTime(raw.replace(/^(\d{4}-\d{2}-\d{2}) /, "$1T"));
     if (isRealInstant(raw, timestamp)) return { index, name, raw, timestamp };
     unparsed ??= { index, name, raw, timestamp: "" };
   }

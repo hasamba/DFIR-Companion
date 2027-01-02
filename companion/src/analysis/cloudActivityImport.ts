@@ -233,9 +233,15 @@ function mapGcp(rec: Row, sink: Map<string, SiemIoc>, locator: string): MappedEv
     gke,
     severity,
     mitre,
-    baseKey: `gcp|${method}|${caller.key}|${ip}|${statusCode}${isObjectRead(method) && shortRes ? `|${shortRes}` : ""}${copySource(def).key}${gke?.keySegment ?? ""}`,
+    baseKey: `gcp|${method}|${caller.key}|${ip}|${statusCode}${isObjectRead(method) && shortRes ? `|${shortRes}|${gcpReader(rec, pp)}` : ""}${copySource(def).key}${gke?.keySegment ?? ""}`,
     locator,
   });
+}
+
+/** The project and client of an object read: two of either are two readers, and two bulk reads. */
+function gcpReader(rec: Row, pp: Row): string {
+  const project = str(getPath(rec, "resource.labels.project_id")) || str(getCI(rec, "logName")).split("/")[1];
+  return `${project ?? ""}|${str(getPath(pp, "requestMetadata.callerSuppliedUserAgent"))}`;
 }
 
 // ───────────────────────────── Azure ─────────────────────────────

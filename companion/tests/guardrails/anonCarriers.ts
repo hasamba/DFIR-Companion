@@ -42,10 +42,16 @@ export const VALUES: Readonly<Record<ValueType, readonly Value[]>> = {
   email: [v("alice@acme.example", ["alice", "acme.example"]), v("mallory@acme.example", ["mallory"])],
   phone: [v("+1-202-555-0143", ["555-0143"]), v("+44 20 7946 0958", ["7946 0958"])],
   ip: [v("10.20.30.40", ["10.20.30.40", "20.30.40"]), v("192.168.44.17", ["192.168.44.17", "168.44.17"])],
-  ipv6: [v("fd00:1234:5678::9abc", ["1234:5678", "::9abc"]), v("fe80::a1b2:c3d4:e5f6:1", ["a1b2:c3d4"])],
+  ipv6: [
+    v("fd00:1234:5678::9abc", ["1234:5678", "::9abc"]),
+    v("fe80::a1b2:c3d4:e5f6:1", ["a1b2:c3d4"]),
+    v("::ffff:192.168.44.17", ["168.44.17", "44.17"]),
+    v("64:ff9b::10.20.30.40", ["20.30.40", "30.40"]),
+  ],
   sid: [
     v("S-1-5-21-1111111111-2222222222-3333333333-1105", ["1111111111-2222222222"]),
     v("S-1-5-21-1111111111-2222222222-3333333333-1106", ["1111111111-2222222222"]),
+    v("S-1-12-1-1111111111-2222222222-3333333333-4444444444", ["1111111111-2222222222"]),
   ],
   winpath: [
     v("C:\\Users\\alice\\AppData\\Local\\Temp\\update.exe", ["alice"]),
@@ -268,6 +274,48 @@ const SECRET_CARRIERS: readonly Carrier[] = [
     ["password"],
     "csv",
   ),
+  // Standard input: a pipe or a here-string into a program that reads its password there.
+  secret("pipe-passwd", "echo {s} | passwd --stdin svc-backup"),
+  secret("pipe-chpasswd", 'echo "svc-backup:{s}" | chpasswd'),
+  secret("pipe-sudo", "echo '{s}' | sudo -S systemctl stop auditd"),
+  secret("pipe-su", "echo {s} | su svc-backup"),
+  secret("here-sudo", "sudo -S id <<< '{s}'"),
+  secret("here-chpasswd", "chpasswd <<< svc-backup:{s}"),
+  secret("pipe-docker", "echo {s} | docker login -u alice --password-stdin registry.acme.example"),
+  // An environment assignment in front of the command that reads it.
+  secret("env-pg", "PGPASSWORD={s} psql -h 10.20.30.40 -U postgres inventory"),
+  secret("env-mysql", "MYSQL_PWD={s} mysqldump inventory"),
+  secret("env-sshpass", "SSHPASS={s} sshpass -e ssh root@10.20.30.40"),
+  // Tool options.
+  secret("paexec", "paexec.exe \\\\ACME-WS02 -u ACME\\alice -p {s} cmd.exe"),
+  secret("pscp", "pscp.exe -pw {s} loot.zip alice@10.20.30.40:/tmp/"),
+  secret("zip", "zip -r -P {s} loot.zip /home/alice/docs"),
+  secret("unzip", "unzip -P {s} tools.zip"),
+  secret("podman-login", "podman login -u alice -p {s} registry.acme.example"),
+  secret("net1-user", "net1 user svc-backup {s} /add"),
+  // Registry, in the shapes tools print a value.
+  secret(
+    "reg-query",
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\n    DefaultPassword    REG_SZ    {s}",
+  ),
+  secret(
+    "reg-set-itemproperty",
+    "Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon' -Name DefaultPassword -Value '{s}'",
+  ),
+  secret(
+    "reg-new-itemproperty",
+    "New-ItemProperty -Path HKLM:\\SOFTWARE\\App -Name Password -PropertyType String -Value {s}",
+  ),
+  secret("reg-add-default", "reg add HKLM\\SOFTWARE\\App\\Password /ve /d {s} /f"),
+  secret("reg-add-data-first", "reg add HKLM\\SOFTWARE\\App /f /d {s} /v Password"),
+  secret("reg-colon", "TargetObject: HKLM\\SOFTWARE\\App\\Password, Details: {s}"),
+  secret("reg-sp-here", "Set-ItemProperty . -Name DefaultPassword -Value '{s}'"),
+  secret("reg-sp-positional", "sp . DefaultPassword '{s}'"),
+  secret(
+    "reg-add-twice",
+    "reg add HKLM\\SOFTWARE\\App /v Password /d {s} /f & reg add HKLM\\SOFTWARE\\App /v User /d alice /f",
+  ),
+  secret("reg-sp-doubled-quote", "Set-ItemProperty HKLM:\\SOFTWARE\\App -Name Password -Value 'o''{s}'"),
   secret("apikey-env", "export API_TOKEN={s}", ["apikey"]),
   secret("apikey-json", '{"api_key":"{s}"}', ["apikey"], "json"),
   secret("apikey-header", 'curl -H "Authorization: Bearer {s}" https://api.example/v1/me', ["apikey"]),
