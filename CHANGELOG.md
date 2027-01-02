@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Evidence rows name their source file** — 16 import types (Chainsaw, k8s audit, LEAPP, PowerShell transcript and others) now record the hash of the file each row came from
 - **Cloud bulk reads by different readers stay separate** — two clients, or two GCP projects, reading at the same moment are no longer merged into one
 - **A Kubernetes audit time with no year is no longer dated 2001** — the current year is assumed and marked, as for syslog
 - **Text that is not a time is no longer stored as one** — the event is kept undated and shows the text; ctime, RFC 1123, web-log and compact times are read as UTC

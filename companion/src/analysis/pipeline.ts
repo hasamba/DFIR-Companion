@@ -14,7 +14,7 @@ import { checkConfiguredPromptDrift } from "./promptCapabilities.js";
 import { type SuggestOutcome } from "./taggerRuleSuggest.js";
 import { type GapHypothesesResult } from "./gapHypothesis.js";
 import { type KnownUnknownItem } from "./knownUnknowns.js";
-import * as ingest from "./ingest/index.js";
+import { hashedImports as ingest } from "./ingest/hashedImports.js";
 import { describeCloudStreamDisclosure, type CloudStreamDisclosure } from "./cloudStreamDisclosure.js";
 // The options bag and the retry policy moved out with the families that read them (#418).
 import type { PipelineOptions } from "./ai/pipelineOptions.js";

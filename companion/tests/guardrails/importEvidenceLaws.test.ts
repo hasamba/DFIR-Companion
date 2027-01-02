@@ -113,25 +113,6 @@ const KNOWN: Readonly<Record<string, readonly string[]>> = {
     "cloud | event.outcome",
     "m365 | event.outcome",
   ],
-  // DEFECT, open: the parser builds an envelope and never stamps the file's hash on it.
-  "file hash": [
-    "azuretraffic",
-    "bulkextractorcarved",
-    "bulkextractorurl",
-    "caparesult",
-    "chainsaw",
-    "diskimagelog",
-    "exporterflow",
-    "flossresult",
-    "k8s",
-    "leapp",
-    "macfsevent",
-    "macspotlightusage",
-    "mobsfpermission",
-    "olevbaresult",
-    "pstranscript",
-    "sqliterowstate",
-  ],
 };
 
 let harness: ImportHarness;
