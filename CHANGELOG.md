@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The server stays responsive during redacted export** — it, the deep-pass preview and static report checks now wait their turn with the other whole-case reads
 - **Fast on many events from one moment** — merging thousands of events that share a path, host and time no longer grows with the square of their number
 - **Fast on long unbroken text** — account extraction, anonymization and path redaction no longer take seconds on very long runs of characters
 - **No stall on long runs of spaces** — a description, template, query or command line with very long blank runs or a repeated word no longer holds up import or analysis
