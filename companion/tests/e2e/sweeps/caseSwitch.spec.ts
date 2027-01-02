@@ -280,8 +280,9 @@ const SCENARIOS: Record<string, Scenario> = {
 };
 
 // A read already waiting for a free connection when the analyst leaves its case is still sent; the
-// Hunt Workbench drops the answer. Timing decides whether one is waiting, so no ledger entry fits.
-const QUEUED_AND_DROPPED = /^GET \/cases\/:old\/hunt-query\/(saved|catalog)$/;
+// Hunt Workbench and the second-look leads drop the answer. Timing decides whether one is waiting,
+// so no ledger entry fits.
+const QUEUED_AND_DROPPED = /^GET \/cases\/:old\/(hunt-query\/(saved|catalog)|second-look\/leads)$/;
 
 for (const [name, scenario] of Object.entries(SCENARIOS)) {
   test(`case switch: nothing is carried over (${name})`, async ({ page, context }, testInfo) => {
