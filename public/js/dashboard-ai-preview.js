@@ -214,6 +214,7 @@
         body: JSON.stringify({ action: key, params: await collectParams(key) }),
       });
       const d = await r.json().catch(() => ({}));
+        if (globalThis.DfirCaseGone?.(caseId)) return;
       if (d.outcome === "captured") {
         out.innerHTML = renderCall(d);
         if (d.call.diff && typeof window.aiPreviewDiffWire === "function") window.aiPreviewDiffWire(out, d.call);
@@ -221,6 +222,7 @@
       else if (d.outcome === "no-ai-call") out.innerHTML = `<div class="ai-preview-note">${esc(d.message)}</div>`;
       else out.innerHTML = `<div class="ai-preview-warn">${esc(d.error || "HTTP " + r.status)}</div>`;
     } catch (e) {
+      if (globalThis.DfirCaseGone?.(caseId)) return;
       out.innerHTML = `<div class="ai-preview-warn">${esc("preview failed: " + e.message)}</div>`;
     }
   }

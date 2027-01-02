@@ -305,6 +305,7 @@
     })
       .then((r) => r.json().then((j) => ({ ok: r.ok, status: r.status, j })))
       .then(({ ok, status, j }) => {
+        if (globalThis.DfirCaseGone?.(caseId)) return;
         // A Presidio hold waits for the analyst — it is not a failure (#1782).
         if (!ok && typeof presidioHold === "function" && presidioHold(status, j)) {
           const held = presidioHoldText("Technique hunt");
@@ -325,7 +326,7 @@
             : `no hunt generated for ${techId}`;
         revealHuntPanel();
       })
-      .catch((e) => showHuntError(msg, panel, e.message))
+      .catch((e) => globalThis.DfirCaseGone?.(caseId) || showHuntError(msg, panel, e.message))
       .finally(() => {
         if (btn) {
           btn.disabled = false;

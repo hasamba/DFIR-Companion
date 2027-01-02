@@ -192,6 +192,7 @@
         `/cases/${encodeURIComponent(caseId)}/analysis-runs/${encodeURIComponent(id)}`,
       );
       const run = await res.json();
+        if (globalThis.DfirCaseGone?.(caseId)) return;
       if (!res.ok) throw new Error(run.error || "HTTP " + res.status);
       const eventLinks = (ids) =>
         ids?.length
@@ -234,6 +235,7 @@
         detail.style.display = "none";
       };
     } catch (err) {
+      if (globalThis.DfirCaseGone?.(caseId)) return;
       detail.textContent = "manifest failed to load: " + err.message;
     }
   }
@@ -284,6 +286,7 @@
         `/cases/${encodeURIComponent(caseId)}/analysis-runs/compare?${q}`,
       );
       const diff = await res.json();
+        if (globalThis.DfirCaseGone?.(caseId)) return;
       if (!res.ok) throw new Error(diff.error || "HTTP " + res.status);
       const evidence = (ids) =>
         ids.length
@@ -312,6 +315,7 @@
         ? rows.join("")
         : "no claim changes between these runs";
     } catch (err) {
+      if (globalThis.DfirCaseGone?.(caseId)) return;
       out.textContent = "compare failed: " + err.message;
     }
   }

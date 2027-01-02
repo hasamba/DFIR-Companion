@@ -36,8 +36,8 @@
     }
     fetch(`/cases/${encodeURIComponent(caseId)}/push-token`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((info) => renderPushToken(info, caseId))
-      .catch(() => renderPushToken(null));
+      .then((info) => globalThis.DfirCaseGone?.(caseId) || renderPushToken(info, caseId))
+      .catch(() => globalThis.DfirCaseGone?.(caseId) || renderPushToken(null));
   }
   function renderPushToken(info, caseId) {
     _pushTokenInfo = info;

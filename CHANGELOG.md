@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Answers stay with their case** — a late AI, export, backup, report-version or panel answer is no longer drawn after you open another case
 - **Closed cases stay closed** — work that was queued or running when a case is closed (edits, AI runs, second look, enrichment, hunt suggestions, Watson) no longer writes into it
 - **No lost updates in side records** — two AI calls ending together no longer lose one's cost, a drop sweep no longer brings back a removed file's waiting row, and saving a bundle's time-scope correction no longer overwrites a bundle edit
 - **A removed IOC stays removed** — an IOC you remove, or an exclude rule you add, while synthesis or a second opinion runs is no longer undone when the run is saved

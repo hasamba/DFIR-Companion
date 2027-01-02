@@ -32,7 +32,7 @@
         const ref = (target === "jira" ? res.issue : res.incident) || {};
         const name = ref.key || ref.number || "ticket";
         showToast(`${label} ${name} ${res.created ? "created" : "updated"}`);
-        if (ref.url) document.getElementById("reportLinks").innerHTML =
+        if (ref.url && !globalThis.DfirCaseGone?.(caseId)) document.getElementById("reportLinks").innerHTML =
           `<a href="${escAttr(ref.url)}" target="_blank" rel="noopener">Open ${esc(label)} ${esc(name)}</a>`;
       })
       .catch((err) => showToast(`${label} push failed: ` + err.message, "warn"));
@@ -54,7 +54,7 @@
         showToast(`${label}: +${res.created} created, ${res.updated} updated` + (skipped ? `, ${skipped} skipped — see the browser console` : ""),
           skipped ? "warn" : undefined);
         const url = target === "jira" ? res.issueUrl : res.incidentUrl;
-        if (url) document.getElementById("reportLinks").innerHTML =
+        if (url && !globalThis.DfirCaseGone?.(caseId)) document.getElementById("reportLinks").innerHTML =
           `<a href="${escAttr(url)}" target="_blank" rel="noopener">Open in ${esc(label)}</a>`;
         if (res.warnings && res.warnings.length) console.warn(`${target} bulk push warnings:`, res.warnings);
       })
@@ -194,7 +194,7 @@
               // Undated rows cannot be Timesketch events; say how many stayed behind (#957).
               (res.omitted > 0 ? `, ${res.omitted} undated row${res.omitted === 1 ? "" : "s"} omitted` : "") +
               (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}` : "");
-            if (res.sketchUrl) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.sketchUrl)}" target="_blank" rel="noopener">Open in Timesketch</a>`;
+            if (res.sketchUrl && !globalThis.DfirCaseGone?.(caseId)) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.sketchUrl)}" target="_blank" rel="noopener">Open in Timesketch</a>`;
           } else {
             const verb = res.created ? "created" : "updated";
             document.getElementById("status").textContent =
@@ -204,7 +204,7 @@
               (res.timeline && res.timeline.existing ? ` (${res.timeline.existing} existing)` : "") +
               (res.tags ? `, ${res.tags} tag${res.tags === 1 ? "" : "s"}` : "") +
               (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}` : "");
-            if (res.eventUrl) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.eventUrl)}" target="_blank" rel="noopener">Open in MISP</a>`;
+            if (res.eventUrl && !globalThis.DfirCaseGone?.(caseId)) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.eventUrl)}" target="_blank" rel="noopener">Open in MISP</a>`;
           }
           if (res.warnings && res.warnings.length) console.warn("push warnings:", res.warnings);
         })
@@ -258,7 +258,7 @@
             `Notion page ${verb}: +${res.blocksAppended} block${res.blocksAppended === 1 ? "" : "s"}` +
             (res.containerRecreated ? " (managed block recreated)" : "") +
             (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}` : "");
-          if (res.pageUrl) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.pageUrl)}" target="_blank" rel="noopener">Open in Notion</a>`;
+          if (res.pageUrl && !globalThis.DfirCaseGone?.(caseId)) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.pageUrl)}" target="_blank" rel="noopener">Open in Notion</a>`;
           if (res.warnings && res.warnings.length) console.warn("notion export warnings:", res.warnings);
           closeNotionModal();
         })
@@ -500,7 +500,7 @@
             `ClickUp: +${res.created} created, ${res.updated} updated` +
             (res.skipped ? `, ${res.skipped} skipped` : "") +
             (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}` : "");
-          if (res.taskUrl) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.taskUrl)}" target="_blank" rel="noopener">Open in ClickUp</a>`;
+          if (res.taskUrl && !globalThis.DfirCaseGone?.(caseId)) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.taskUrl)}" target="_blank" rel="noopener">Open in ClickUp</a>`;
           if (res.warnings && res.warnings.length) console.warn("clickup push warnings:", res.warnings);
           closeClickupModal();
         })
@@ -540,7 +540,7 @@
             `IOCs +${res.iocs.added} (${res.iocs.existing} existing), timeline +${res.timeline.added}, ` +
             `tasks +${res.tasks.added}, notes ${res.notes}` +
             (res.warnings && res.warnings.length ? `, ${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}: ${res.warnings.slice(0, 2).join("; ")}` : "");
-          if (res.caseUrl) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.caseUrl)}" target="_blank" rel="noopener">Open in IRIS</a>`;
+          if (res.caseUrl && !globalThis.DfirCaseGone?.(caseId)) document.getElementById("reportLinks").innerHTML = `<a href="${escAttr(res.caseUrl)}" target="_blank" rel="noopener">Open in IRIS</a>`;
           if (res.warnings && res.warnings.length) console.warn("iris push warnings:", res.warnings);
           closeIrisPushModal();
         })

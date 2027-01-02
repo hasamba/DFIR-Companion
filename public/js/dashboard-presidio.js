@@ -168,8 +168,9 @@
         return r.json();
       })
       .then(() => loadAnonEntities(caseId))
-      .then(() => renderAutoEntities())
+      .then(() => globalThis.DfirCaseGone?.(caseId) || renderAutoEntities())
       .catch(() => {
+        if (globalThis.DfirCaseGone?.(caseId)) return;
         document.getElementById("anonMsg").textContent =
           "could not remove entity — restart the server if this persists";
       });
@@ -186,8 +187,9 @@
         return r.json();
       })
       .then(() => loadAnonEntities(caseId))
-      .then(() => renderAutoEntities())
+      .then(() => globalThis.DfirCaseGone?.(caseId) || renderAutoEntities())
       .catch(() => {
+        if (globalThis.DfirCaseGone?.(caseId)) return;
         document.getElementById("anonMsg").textContent =
           "could not restore entity — restart the server if this persists";
       });

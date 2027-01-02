@@ -103,6 +103,7 @@
     }
     if (gen < planPaintedGen) return;
     planPaintedGen = gen;
+      if (globalThis.DfirCaseGone?.(caseId)) return;
     if (!data || !data.plan) {
       sec.dataset.gateOpen = "";
       applySectionsVis();

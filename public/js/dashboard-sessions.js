@@ -150,6 +150,7 @@
         if (msg) msg.textContent = presidioHoldText("Session summary"); if (btn) btn.disabled = false; return;
       }
       if (!ok) { if (msg) msg.textContent = (b && b.error) || "summary failed"; if (btn) btn.disabled = false; return; }
+      if (globalThis.DfirCaseGone?.(caseId)) return; // another case may hold the same session id
       sessionSummaries.set(sid, { markdown: b.markdown || "", label: b.label || "" });
       if (msg) msg.textContent = b.truncated ? `(${b.usedEvents} of ${b.eventCount} events used)` : "";
       renderSessions();

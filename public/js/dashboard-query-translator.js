@@ -94,6 +94,7 @@
     })
       .then((r) => r.json().then((j) => ({ ok: r.ok, status: r.status, j })))
       .then(({ ok, status, j }) => {
+        if (globalThis.DfirCaseGone?.(caseId)) return;
         // A Presidio hold waits for the analyst — it is not a failure (#1782).
         if (!ok && typeof presidioHold === "function" && presidioHold(status, j)) {
           box.innerHTML = `<div class="nlq-empty" data-safe-style="color:var(--text-muted)">${esc(presidioHoldText("Query translation"))}</div>`;
@@ -107,6 +108,7 @@
       })
       .catch(
         (e) =>
+          globalThis.DfirCaseGone?.(caseId) ||
           (box.innerHTML = `<div class="nlq-empty" data-safe-style="color:var(--sev-high)">error: ${esc(e.message)}</div>`),
       )
       .finally(() => {

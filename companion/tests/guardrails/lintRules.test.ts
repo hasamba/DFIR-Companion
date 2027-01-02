@@ -139,3 +139,30 @@ describe("the stale-paint rule", () => {
     expect(messages(load("navigator.clipboard.writeText(d.name);"))).toBe(0);
   });
 });
+
+describe("the sequenced-load rule", () => {
+  const messages = (body: string) =>
+    new Linter()
+      .verify(`async function load(id) { const seq = ++n; ${body} }`, [
+        { plugins: { dfir: { rules: browserRules } }, rules: { "dfir/sequenced-load": "error" } },
+      ])
+      .map((m) => m.messageId);
+
+  it("reports a later answer drawn without the number, and a failure that changes nothing", () => {
+    expect(messages(`const d = await read(id); render(d);`)).toEqual(["unchecked"]);
+    expect(messages(`read(id).then((d) => { el.innerHTML = d; });`)).toEqual(["unchecked"]);
+    expect(messages(`read(id).catch(() => {});`)).toEqual(["swallowed"]);
+    expect(messages(`try { await read(id); } catch { return; }`)).toEqual(["swallowed"]);
+    expect(messages(`const r = await read(id); if (!r.ok) return;`)).toEqual(["swallowed"]);
+  });
+
+  it("accepts the number compared, directly or through a local check", () => {
+    expect(messages(`const d = await read(id); if (seq !== n) return; render(d);`)).toEqual([]);
+    expect(
+      messages(`const newest = () => seq === n; read(id).then((d) => { if (newest()) render(d); });`),
+    ).toEqual([]);
+    expect(messages(`read(id).catch(() => { if (seq !== n) return; el.innerHTML = "failed"; });`)).toEqual(
+      [],
+    );
+  });
+});

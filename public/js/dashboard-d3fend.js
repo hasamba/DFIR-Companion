@@ -28,6 +28,7 @@
   function loadD3fend(caseId) {
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("d3fend", caseId)) return; // #2854 hidden: load on reveal
     fetch(`/cases/${caseId}/d3fend-countermeasures`).then(r => r.json()).then(d => {
+      if (globalThis.DfirCaseGone?.(caseId)) return;
       d3fendData = (d && typeof d === "object") ? d : null;
       renderD3fend();
     }).catch(() => {});

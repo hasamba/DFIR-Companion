@@ -34,6 +34,7 @@
   function loadCompliance(caseId) {
     if (typeof DfirPanelDefer !== "undefined" && DfirPanelDefer.skip("compliance", caseId)) return; // #2854 hidden: load on reveal
     fetch(`/cases/${caseId}/compliance`).then(r => r.ok ? r.json() : null).then(d => {
+      if (globalThis.DfirCaseGone?.(caseId)) return;
       complianceData = (d && typeof d === "object" && Array.isArray(d.results)) ? d : null;
       renderCompliance();
     }).catch(() => {});

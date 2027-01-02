@@ -23,7 +23,7 @@ const ledger = JSON.parse(readFileSync(join(import.meta.dirname, "lintSites.json
 
 /** How many findings each rule had without a reason of its own. Lower these; never raise them. */
 const BASELINE: Readonly<Record<string, number>> = {
-  "case-answer-needs-guard": 116,
+  "case-answer-needs-guard": 84,
   "no-bare-fetch": 4,
   "no-case-path-join": 16,
   "no-failure-as-empty": 57,
@@ -38,7 +38,8 @@ const BASELINE: Readonly<Record<string, number>> = {
   "no-unbounded-spread": 131,
   "no-unguarded-decode": 3,
   "no-zero-swallowing-default": 82,
-  "stale-paint": 96,
+  "sequenced-load": 48,
+  "stale-paint": 0,
 };
 
 const countOf = (entry: number | { n: number }) => (typeof entry === "number" ? entry : entry.n);

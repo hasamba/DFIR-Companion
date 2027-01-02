@@ -240,9 +240,11 @@
     }
     if (btn) btn.disabled = true;
     if (sel) sel.innerHTML = `<option value="">loading…</option>`;
+    const asked = globalThis.DfirCaseNow?.(); // each case can name its own Velociraptor
     fetch("/velociraptor/event-artifacts?refresh=1" + (veloCaseId() ? `&caseId=${encodeURIComponent(veloCaseId())}` : ""))
       .then((r) => r.json().then((j) => ({ ok: r.ok, j }))) // see veloBrowseArtifacts: deliberate Browse bypasses the catalog cache
       .then(({ ok, j }) => {
+        if (globalThis.DfirCaseGone?.(asked)) return;
         if (!ok || j.error) {
           if (sel)
             sel.innerHTML = `<option value="">error: ${esc(j.error || "failed")}</option>`;

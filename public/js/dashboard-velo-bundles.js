@@ -25,9 +25,11 @@
     // refresh=1: a deliberate Browse bypasses the server-side catalog cache, so an artifact just
     // added on the Velociraptor server shows up immediately instead of after the cache TTL.
     // The open case's server set lists the artifacts; with no case open, the default set does.
+    const asked = globalThis.DfirCaseNow?.(); // each case can name its own Velociraptor
     fetch("/velociraptor/artifacts?refresh=1" + (veloCaseId() ? `&caseId=${encodeURIComponent(veloCaseId())}` : ""))
       .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
       .then(({ ok, j }) => {
+        if (globalThis.DfirCaseGone?.(asked)) return;
         if (!ok || j.error) {
           picker.innerHTML = `<span data-safe-style="color:var(--sev-high)">error: ${esc(j.error || "failed")}</span>`;
           return;

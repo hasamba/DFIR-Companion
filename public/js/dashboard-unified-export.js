@@ -115,7 +115,8 @@
           .then(reportPathsOf)
           .then((paths) => {
             document.getElementById("status").textContent = "report written" + evidenceSafetyNote(paths);
-            document.getElementById("reportLinks").innerHTML =
+            if (!globalThis.DfirCaseGone?.(caseId))
+              document.getElementById("reportLinks").innerHTML =
               `<a href="/cases/${c}/report/report.html" target="_blank" rel="noopener">Open HTML</a>` +
               ` · <a href="/cases/${c}/report/report.html?download=1">Download HTML</a>` +
               ` · <a href="/cases/${c}/report/report.html?print=1" target="_blank" rel="noopener">Print / Save as PDF</a>` +
@@ -141,7 +142,8 @@
               "report written — opening print dialog" + evidenceSafetyNote(paths);
             if (win && !win.closed) win.location.href = printUrl;
             else window.open(printUrl, "_blank", "noopener");
-            document.getElementById("reportLinks").innerHTML =
+            if (!globalThis.DfirCaseGone?.(caseId))
+              document.getElementById("reportLinks").innerHTML =
               `<a href="${printUrl}" target="_blank" rel="noopener">Print / Save as PDF</a>` +
               ` · <a href="/cases/${c}/report/report.html" target="_blank" rel="noopener">Open HTML</a>` +
               ` · <a href="/cases/${c}/report/report.md?download=1">Download Markdown</a>`;
