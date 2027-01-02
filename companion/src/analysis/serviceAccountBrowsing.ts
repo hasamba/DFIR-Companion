@@ -163,7 +163,13 @@ export function classifyAccount(account: string, ctx: BrowsingContext = {}): Acc
 // ─────────────────────────── reading the artifacts ───────────────────────────
 
 /** The account a Shellbag event was attributed to by the importer. */
-const SHELLBAG_USER_RE = /\[user:\s*([^\]]+?)\s*\]/i;
+const SHELLBAG_USER_RE = /\[user:([^\]]+)\]/i;
+
+/** The name in the tag without the space around it; of a tag of spaces only, its last one. */
+export function shellbagUser(description: string): string {
+  const inner = SHELLBAG_USER_RE.exec(description)?.[1] ?? "";
+  return inner.trim() || inner.slice(-1);
+}
 
 /**
  * The account a share-access record names.
@@ -221,7 +227,7 @@ export function readBrowsing(e: ForensicEvent): BrowsingRecord | null {
   if (!isShellbag && !isShare) return null;
   if (!Number.isFinite(time)) return null;
 
-  const tagged = SHELLBAG_USER_RE.exec(description)?.[1] ?? "";
+  const tagged = shellbagUser(description);
   const attributionMissing = /not recorded by this collection/i.test(tagged);
   // A share record carries its account in the EVENT LOG's own wording, not in a `[user: …]` tag —
   // only the Shellbags mapper writes that tag. Requiring it made the entire share half of this

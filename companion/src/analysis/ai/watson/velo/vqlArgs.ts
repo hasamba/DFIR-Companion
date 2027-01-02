@@ -110,15 +110,22 @@ function isSubquery(v: readonly VqlToken[]): boolean {
   return true;
 }
 
-const WQL = /^\s*select\s+[\s\S]+?\s+from\s+([A-Za-z0-9_]+)\s*(?:where\b[\s\S]*)?$/i;
+// Two forms, so that no two repeats can share one run of spaces. The first takes the spaces after
+// SELECT as one run; the second is the only other reading, three or more spaces and then FROM.
+const WQL = /^\s*select\s+(?=\S)[\s\S]+?\sfrom\s+([A-Za-z0-9_]+)\s*(?:where\b[\s\S]*)?$/i;
+const WQL_NO_COLUMNS = /^\s*select\s{3,}from\s+([A-Za-z0-9_]+)\s*(?:where\b[\s\S]*)?$/i;
+
+/** The class a `SELECT ... FROM class [WHERE ...]` query names, or null when it is not that shape. */
+export const wqlClass = (query: string): string | null =>
+  (WQL.exec(query) ?? WQL_NO_COLUMNS.exec(query))?.[1] ?? null;
 
 function wmiProblem(value: readonly VqlToken[]): string | null {
   const bad = "wmi needs one quoted WQL SELECT from a reviewed read-only class";
   if (!isLiteral(value)) return bad;
   const q = value[0].value ?? "";
-  const m = WQL.exec(q);
-  if (!m || (q.match(/\bfrom\b/gi) ?? []).length !== 1) return bad;
-  return has(WMI_CLASSES, m[1]) ? null : `wmi class ${m[1]} is not on Watson's read-only list`;
+  const name = wqlClass(q);
+  if (name === null || (q.match(/\bfrom\b/gi) ?? []).length !== 1) return bad;
+  return has(WMI_CLASSES, name) ? null : `wmi class ${name} is not on Watson's read-only list`;
 }
 
 function argProblem(callee: string, arg: Arg, lets: ReadonlyMap<string, LetDef>): string | null {

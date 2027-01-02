@@ -51,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Second-look leads stay with their case** — a read waiting or in flight at a case switch could take over the new case's collection-leads block
 - **No cockpit counts from the last case** — after a case switch the Now header kept the other case's phase, new-item count and investigator until the new data landed
 - **Typed text stays with its case** — switching cases left drafts in the fields, where the next click could send them to the other case; each case now gets its own drafts back
+- **Served location with root "/"** — it is now refused, where it was saved and then broke the case's served-locations list
+- **The server stays responsive during redacted export** — it, the deep-pass preview and static report checks now wait their turn with the other whole-case reads
+- **Fast on many events from one moment** — merging thousands of events that share a path, host and time no longer grows with the square of their number
+- **Fast on long unbroken text** — account extraction, anonymization and path redaction no longer take seconds on very long runs of characters
+- **No stall on long runs of spaces** — a description, template, query or command line with very long blank runs or a repeated word no longer holds up import or analysis
 - **Internal names are not looked up outside** — enrichment no longer sends the case's own machine and domain names to external services; the row says so
 - **DeHashed and ServiceNow errors without the key** — error text from the service can no longer show the API key or sign-in
 - **More passwords masked for the AI** — `docker login -p`, `xfreerdp /p:`, `web.config` and `unattend.xml`, and no part of an internal IPv6 address in shortened text

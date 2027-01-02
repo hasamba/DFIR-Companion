@@ -381,6 +381,8 @@ describe("heavy read gate in the real app (#1915 over #2057)", () => {
       "/playbook",
       // #3527: collect-requests reads the shared case-open state too.
       "/collect-requests",
+      // The on-demand whole-case loads the route budget check found outside the gate.
+      ...["/deep-pass/preview", "/export/redacted", "/static-report-attestations"],
     ];
     for (const path of covered) expect(HEAVY_READ_PATHS, path).toContain(path);
     // #3195: the hunt checklist has a per-requirement id, so it is matched by pattern.
