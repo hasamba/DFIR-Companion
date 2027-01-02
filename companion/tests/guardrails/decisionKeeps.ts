@@ -4,7 +4,6 @@ export const NOT_A_REMOVAL: Readonly<Record<string, string>> = {
   "clock-skew.json": "moves times; hides nothing",
   "host-duplicate-dismissals.json": "keeps two names apart; hides nothing",
   "legitimate.json": "the old name of false-positive.json",
-  "finding-outcome.json": "adds the analyst's attack outcome to a finding; hides nothing",
   "remediation-boundaries.json": "adds the remediation receipts",
   "served-locations.json": "adds where the attacker's files were served",
   "sensitive-locations.json": "adds the sensitive locations",
@@ -50,7 +49,7 @@ const EXCLUDE_NOTE = "names the removed indicator on purpose: 'Indicators remove
 export const KEEPS: Readonly<Record<string, Keep>> = merged([
   ...keeps(
     "the stored case: the dashboard applies the marks itself",
-    [...FP, ...SCOPE, "excluded IOC"],
+    [...FP, ...SCOPE, "excluded IOC", "overridden outcome"],
     "GET /cases/:id/state",
   ),
   ...keeps("the list of marks", FP, "GET /cases/:id/false-positive"),
@@ -62,7 +61,7 @@ export const KEEPS: Readonly<Record<string, Keep>> = merged([
   ...keeps("learns from the mark", ["false-positive finding"], "GET /cases/:id/learned-patterns"),
   ...keeps(
     "the handoff brief lists what was dismissed, as dismissed",
-    ["false-positive finding", "false-positive IOC", "out-of-scope finding"],
+    ["false-positive finding", "false-positive IOC"],
     "GET /cases/:id/handoff",
   ),
   ...keeps(
@@ -100,3 +99,48 @@ export const KEEPS: Readonly<Record<string, Keep>> = merged([
     "FILE state-export.json",
   ),
 ]);
+
+/** Shown, but never as live or observed: each carries its label where it stands. */
+export const LABELLED: Readonly<Record<string, { item: string; label: RegExp }>> = {
+  "dismissed finding": { item: "marker-dismissed", label: /dismissed|\binfo\b/ },
+  "client-reported indicator": {
+    item: "delta.evil.example",
+    label: /client.reported|sender-controlled/,
+  },
+};
+
+export const UNLABELLED: Readonly<Record<string, readonly { why: string; surfaces: readonly string[] }[]>> = {
+  "client-reported indicator": [
+    {
+      why: "open: the prompts' indicator lists carry no provenance",
+      surfaces: [
+        ...[
+          "synthesis",
+          "second-opinion",
+          "narrative",
+          "executive-summary",
+          "remediation-plan",
+          "hypothesis-review",
+          "explain-event",
+          "velociraptor-hunts",
+          "playbook-hunts",
+          "technique-hunt",
+          "translate-query",
+          "extract-csv",
+          "extract-log",
+        ].map((a) => `AI ${a}`),
+        "SEND watson",
+      ],
+    },
+    {
+      why: "open: these records leave the provenance field out",
+      surfaces: [
+        "GET /cases/:id/asset-graph",
+        "GET /cases/:id/ioc-provenance-chain",
+        "GET /cases/:id/mobile-summary",
+        "GET /cases/:id/presentation",
+      ],
+    },
+    { why: "names the indicator it did not send", surfaces: ["SEND /cases/:id/push/iris"] },
+  ],
+};

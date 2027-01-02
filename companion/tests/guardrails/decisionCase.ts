@@ -71,6 +71,16 @@ export const DECISIONS: Readonly<Record<string, Decision>> = {
     shows: hostEntry("ACME-WKS-foxtrot"),
     take: [["put", "/asset-overrides/assets/host%3Aacme-wks-foxtrot", { name: "ACME-WKS-juliet" }]],
   },
+  "restored severity": {
+    // The row of the capped finding still calls it Low.
+    shows: (body) => /\blow\b[^\n]{0,80}marker-sevcap|marker-sevcap[^\n]{0,80}\blow\b/.test(body),
+    take: [["post", "/findings/f-zsevcap/severity-restore", {}]],
+  },
+  "overridden outcome": {
+    shows: (body) => /execution[^a-z\n]{0,6}observed/.test(body),
+    take: [["patch", "/findings/f-zoutcome/outcome", { execution: "not-observed" }]],
+    file: "finding-outcome.json",
+  },
   "merged host": {
     shows: hostEntry("ACME-WKS-golf"),
     take: [["post", "/host-duplicates/merge", { canonical: "acme-wks-hotel", other: "acme-wks-golf" }]],
@@ -84,10 +94,21 @@ interface Item {
   readonly host?: string;
   readonly ioc?: string;
   readonly finding?: string;
+  readonly provenance?: string;
+  /** Fields of the finding that differ from the others'. */
+  readonly extra?: Readonly<Record<string, unknown>>;
 }
 
 /** Every item has its own event and finding, so hiding one hides nothing else. */
 const ITEMS: readonly Item[] = [
+  {
+    id: "zsevcap",
+    text: "marker-sevcap",
+    extra: { severity: "Low", severityCap: { from: "Critical", to: "Low", gates: ["refutation"] } },
+  },
+  { id: "zoutcome", text: "marker-outcome", extra: { execution: "observed" } },
+  { id: "zdismissed", text: "marker-dismissed", extra: { status: "dismissed" } },
+  { id: "zclaimed", text: "beacon three", ioc: "delta.evil.example", provenance: "client-reported" },
   { id: "fpevent", text: "marker-fpevent", finding: "first lead" },
   { id: "fpfinding", text: "cleared lead", finding: "marker-fpfinding lead" },
   { id: "fpioc", text: "beacon one", ioc: "alpha.evil.example" },
@@ -132,9 +153,20 @@ export async function seedDecisionCase(server: ExitServer): Promise<void> {
       firstSeen: item.at ?? at(i),
       lastUpdated: item.at ?? at(i),
       status: "open",
+      ...item.extra,
     })),
     iocs: ITEMS.flatMap((item) =>
-      item.ioc ? [{ id: `i-${item.id}`, type: "domain", value: item.ioc, firstSeen: item.at ?? at(0) }] : [],
+      item.ioc
+        ? [
+            {
+              id: `i-${item.id}`,
+              type: "domain",
+              value: item.ioc,
+              firstSeen: item.at ?? at(0),
+              ...(item.provenance ? { provenance: item.provenance } : {}),
+            },
+          ]
+        : [],
     ),
   };
   const store = new StateStore(new CaseStore(server.casesRoot));

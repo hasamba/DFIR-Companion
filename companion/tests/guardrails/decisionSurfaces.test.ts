@@ -7,17 +7,42 @@
 // AI will see" route) and every file in the reports folder. All four are read from the code, so a new
 // surface is judged the day it lands. A surface that still shows an item is listed in KEEPS with why;
 // an entry that no longer holds fails.
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FILTERED_STATE_SIDE_FILES } from "../../src/reports/filteredState.js";
 import { ROUTE_AI_PREVIEW_ACTIONS } from "../../src/routes/aiPreview.js";
 import { AI_PREVIEW_ACTIONS } from "../../src/routes/aiPreviewActions.js";
-import { timeBudget } from "../helpers/poll.js";
+import { pollFor, timeBudget } from "../helpers/poll.js";
 import { CASE, DECISIONS, seedDecisionCase } from "./decisionCase.js";
-import { KEEPS, NOT_A_REMOVAL, NOTHING_TO_PREVIEW } from "./decisionKeeps.js";
+import { KEEPS, LABELLED, NOT_A_REMOVAL, NOTHING_TO_PREVIEW, UNLABELLED } from "./decisionKeeps.js";
 import { startExitServer, startStub, type ExitServer, type Stub } from "./exitHarness.js";
 import { caseRoutes } from "./routeInputHarness.js";
 
-const IDS = ["fpevent", "fpfinding", "fpioc", "scope", "excluded", "echo", "foxtrot", "golf", "kept"];
+const SRC = join(dirname(fileURLToPath(import.meta.url)), "../../src");
+/** The store, the two file lists, and the demo seeder, which only writes. */
+const NAMES_THE_MARKS_FILES = [
+  "analysis/falsePositive.ts",
+  "analysis/investigationStateFiles.ts",
+  "analysis/seedDemoCase.ts",
+  "reports/filteredState.ts",
+];
+const IDS = [
+  "fpevent",
+  "fpfinding",
+  "fpioc",
+  "scope",
+  "excluded",
+  "echo",
+  "foxtrot",
+  "golf",
+  "kept",
+  "zsevcap",
+  "zoutcome",
+  "zdismissed",
+  "zclaimed",
+];
 /** One body for every push and export: each route takes the fields it knows. */
 const BODY = {
   findingId: "f-kept",
@@ -38,6 +63,14 @@ const PARAMS = {
 const ACTIONS = [...Object.keys(AI_PREVIEW_ACTIONS), ...Object.keys(ROUTE_AI_PREVIEW_ACTIONS)];
 // The encrypted export is among them, but no text can be read in it.
 const SENDS = /\/(push|export)(\/|$)/;
+
+/** How far from the item its label may stand: one row or one record. */
+const NEAR = 600;
+const occurrences = (body: string, item: string): number[] => {
+  const at: number[] = [];
+  for (let i = body.indexOf(item); i >= 0; i = body.indexOf(item, i + 1)) at.push(i);
+  return at;
+};
 
 const ask = (server: ExitServer, path: string) => server.ask("get", `/cases/${CASE}${path}`);
 const get = (path: string): string =>
@@ -70,6 +103,7 @@ async function render(server: ExitServer, stub: Stub): Promise<Rendered> {
     const sent = [...stub.sent.slice(before), ...server.elsewhere().slice(refused)];
     put(`SEND ${path}`, `${answer.text}\n${sent.map((s) => s.body).join("\n")}`);
   }
+  await askWatson(server, stub, put);
   const captured = new Set<string>();
   const sessions = (await ask(server, "/sessions")).text;
   const sessionId = /"id":"([^"]+)"/.exec(sessions)?.[1] ?? "";
@@ -87,7 +121,31 @@ async function render(server: ExitServer, stub: Stub): Promise<Rendered> {
     const name = /reports[\\/]([^\\/]+)$/.exec(file.file)?.[1];
     if (name) put(`FILE ${name}`, file.text);
   }
+  put(
+    "SEND notifications",
+    stub.sent
+      .filter((s) => s.url.startsWith("/notify"))
+      .map((s) => s.body)
+      .join("\n"),
+  );
   return { surfaces, captured };
+}
+
+/** Watson has no preview: ask it and read what the model was sent. */
+async function askWatson(server: ExitServer, stub: Stub, put: (name: string, body: string) => void) {
+  // Watson refuses a case with AI off; on only for the question, so nothing synthesizes after it.
+  const aiSwitch = (enabled: boolean) => server.ask("post", `/cases/${CASE}/ai-control`, { enabled });
+  await aiSwitch(true);
+  await server.ask("post", `/cases/${CASE}/watson/new-thread`, {});
+  const before = stub.sent.length;
+  const answer = await server.ask("post", `/cases/${CASE}/watson/message`, { text: "what happened" });
+  if (answer.status >= 300) throw new Error(`watson: ${answer.status} ${answer.text}`);
+  const prompt = await pollFor("Watson's prompt", async () => {
+    const sent = stub.sent.slice(before).find((s) => s.body.includes("FINDINGS:"));
+    return sent ? sent.body : null;
+  });
+  await aiSwitch(false);
+  put("SEND watson", prompt);
 }
 
 const showing = (r: Rendered, decision: string): string[] =>
@@ -142,6 +200,12 @@ describe("an analyst's decision holds on every surface", () => {
       });
     server = await startExitServer(env, stub.origin);
     await seedDecisionCase(server);
+    const channel = await server.ask("post", "/notifications", {
+      type: "slack",
+      minSeverity: "Info",
+      webhookUrl: `${stub.origin}/notify`,
+    });
+    if (channel.status >= 300) throw new Error(`channel: ${channel.status} ${channel.text}`);
     before = await render(server, stub);
     for (const [name, decision] of Object.entries(DECISIONS))
       for (const [method, path, body] of decision.take) {
@@ -170,6 +234,8 @@ describe("an analyst's decision holds on every surface", () => {
     expect(new Set(all).size).toBeGreaterThan(25);
     expect([...new Set(all)].filter((n) => n.startsWith("AI ")).length).toBeGreaterThan(6);
     expect([...new Set(all)].filter((n) => n.startsWith("SEND ")).length).toBeGreaterThan(1);
+    // A channel is configured, so what leaves as a notification is judged with the other surfaces.
+    expect(before.surfaces.get("SEND notifications")).toContain("report generated");
   });
 
   it("removes it from every surface, or says why not", () => {
@@ -195,6 +261,23 @@ describe("an analyst's decision holds on every surface", () => {
     expect(rebuilt.text).not.toContain("marker-oldfinding");
   });
 
+  it("says what is not live or not observed wherever it shows it, or says why not", () => {
+    const bare: string[] = [];
+    for (const [what, { item, label }] of Object.entries(LABELLED))
+      for (const [name, body] of after.surfaces) {
+        const at = occurrences(body, item);
+        const unlabelled = at.some((i) => !label.test(body.slice(Math.max(0, i - NEAR), i + NEAR)));
+        if (at.length && unlabelled) bare.push(`${name} :: ${what}`);
+      }
+    const listed = Object.entries(UNLABELLED).flatMap(([what, groups]) =>
+      groups.flatMap((g) => g.surfaces.map((name) => `${name} :: ${what}`)),
+    );
+    expect(bare.filter((b) => !listed.includes(b)).sort()).toEqual([]);
+    expect(listed.filter((l) => !bare.includes(l)).sort()).toEqual([]);
+    for (const { item } of Object.values(LABELLED))
+      expect([...after.surfaces.values()].filter((b) => b.includes(item)).length).toBeGreaterThan(3);
+  });
+
   it("reads the prompt of every AI action, or says why not", () => {
     const missed = ACTIONS.filter((a) => !before.captured.has(a) && !NOTHING_TO_PREVIEW[a]);
     expect(missed).toEqual([]);
@@ -202,6 +285,16 @@ describe("an analyst's decision holds on every surface", () => {
       (a) => before.captured.has(a) || !ACTIONS.includes(a),
     );
     expect(stale).toEqual([]);
+  });
+
+  // "legitimate" is the marks' old name: the store reads it when the new file is absent. A surface
+  // that opened a marks file itself would miss that case.
+  it("reads the marks only through their store, so a case marked under the old name holds too", () => {
+    const named = readdirSync(SRC, { recursive: true, encoding: "utf8" })
+      .filter((f) => f.endsWith(".ts"))
+      .filter((f) => /"(legitimate|false-positive)\.json"/.test(readFileSync(join(SRC, f), "utf8")))
+      .map((f) => f.replaceAll("\\", "/"));
+    expect(named.sort()).toEqual([...NAMES_THE_MARKS_FILES].sort());
   });
 
   it("has a decision for every side file the report projection reads", () => {
