@@ -130,7 +130,7 @@
   "tests/guardrails/aiHolds.test.ts": 30,
   "tests/guardrails/aiRoles.test.ts": 30,
   "tests/guardrails/aiRolesRest.test.ts": 33,
-  "tests/guardrails/anonCarrierLaws.test.ts": 5,
+  "tests/guardrails/anonCarrierLaws.test.ts": 18,
   "tests/guardrails/anonExits.test.ts": 32,
   "tests/guardrails/anonymizerFuzz.test.ts": 4,
   "tests/guardrails/decisionSurfaces.test.ts": 25,
