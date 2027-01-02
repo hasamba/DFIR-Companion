@@ -28,6 +28,9 @@ export function inImportRecordPlaces<T>(places: RecordPlaces, fn: () => Promise<
   return scope.run(places, fn);
 }
 
+/** The uploaded file's hash, while one group of records taken out of it is imported. */
+export const scopedUploadHash = (): string | undefined => scope.getStore()?.uploadHash;
+
 const POINTER = /^(record|row|line):(\d+)((?:\/.*)?)$/s;
 // The same pointer inside a row's text. Not `record:4` cut from `record:41` by a text bound (`#`, `…`).
 const POINTER_IN_TEXT = /(?<![\w:/-])(?:record|row|line):\d+(?:\/[a-z]+:\d+)*(?![\w:/#…-])/g;

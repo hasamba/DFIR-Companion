@@ -29,8 +29,12 @@ export function summaryHead(group: BulkGroup): string {
     : fingerprint || "an unidentified caller";
   const account = group.account ? ` account ${group.account.slice(0, 32)}` : "";
   const where = group.provider ? ` in ${group.provider}${account}` : account ? ` in${account}` : "";
-  // The client is the record's own text: brackets would read as a marker.
-  const client = (group.userAgent ?? "").replace(/[[\]]/g, " ").slice(0, 120).trim();
+  // The client is the record's own text: no controls, direction marks or brackets reach the words.
+  const client = (group.userAgent ?? "")
+    .replace(/[\p{Cf}]+/gu, "")
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}[\]]+/gu, " ")
+    .slice(0, 120)
+    .trim();
   const using = client ? ` with ${client}` : "";
   // The principal comes from the canonical envelope, which no import seam rewrote (#2574).
   return neutraliseForgedNotes(

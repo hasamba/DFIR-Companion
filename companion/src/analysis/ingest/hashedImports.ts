@@ -2,6 +2,7 @@
 // parser that stamps its own hash (of the text it read) keeps it.
 
 import { sourceArtifactHash } from "../canonicalArtifactHash.js";
+import { scopedUploadHash } from "../importRecordPlaces.js";
 import type { mergeDelta } from "../stateMerge.js";
 import type { ImportContext } from "./importContext.js";
 import * as importers from "./index.js";
@@ -28,7 +29,7 @@ function stamp(delta: Delta, hash: () => string): Delta {
 /** `ctx`, with both merge doors stamping. Delegates everything else to the real context. */
 function hashing(ctx: ImportContext, text: string): ImportContext {
   let known = "";
-  const hash = (): string => (known ||= sourceArtifactHash(text));
+  const hash = (): string => (known ||= scopedUploadHash() ?? sourceArtifactHash(text));
   const into = ctx.mergeIntoCase;
   return Object.create(ctx, {
     mergeWithAliases: {
@@ -51,12 +52,12 @@ type Importer = (ctx: ImportContext, caseId: string, text: unknown, ...rest: unk
 const stamped =
   (run: Importer): Importer =>
   (ctx, caseId, text, ...rest) =>
-    // A streamed import is handed a file path, not the text: it stamps its own reader's hash.
+    // The third argument is the file's text, or bytes or an object: those are left alone.
     run(typeof text === "string" && text ? hashing(ctx, text) : ctx, caseId, text, ...rest);
 
 export const hashedImports = Object.fromEntries(
   Object.entries(importers).map(([name, value]) => [
     name,
-    /^import\w+(?<!File)$/.test(name) ? stamped(value as unknown as Importer) : value,
+    /^import\w+(?<!File|CollectionSummary)$/.test(name) ? stamped(value as unknown as Importer) : value,
   ]),
 ) as unknown as typeof importers;

@@ -1,7 +1,6 @@
 // Two readers that differ only in their client or project stay two bulk reads, and a second import of
 // the same rows adds nothing.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { correlateEvents } from "../../src/analysis/correlate.js";
 import { startImportHarness, type ImportHarness } from "../guardrails/importHarness.js";
 
 interface Reader {
@@ -60,7 +59,7 @@ describe("cloud bulk reads by two readers", () => {
     const text = JSON.stringify(kind === "aws" ? { Records: records } : records);
     const { events } = await harness.parse({ kind, file: `${kind}.json` }, text);
     expect(events.filter((e) => /^cloud bulk read/i.test(e.description))).toHaveLength(2);
-    const again = events.map((e) => ({ ...e, id: `${e.id}-again` }));
-    expect(correlateEvents([...events, ...again])).toHaveLength(correlateEvents(events).length);
+    const twice = await harness.parse({ kind, file: `${kind}.json` }, text, 2);
+    expect(twice.events.map((e) => e.description).sort()).toEqual(events.map((e) => e.description).sort());
   });
 });
