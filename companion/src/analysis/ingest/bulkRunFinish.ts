@@ -1,4 +1,5 @@
 import type { ImportDebugRecorder } from "../importDebug.js";
+import { SUPER_WRITTEN_DIRECT } from "../importMeta.js";
 import type { SuperEviction } from "../superTimelineStore.js";
 import type { vrBulkInternals } from "../velociraptorImport.js";
 import type { BatchTagger, BulkImportSink, BulkRunHandle, BulkRunSummary } from "./velociraptorBulk.js";
@@ -50,6 +51,7 @@ export function recordBulkDebug(
   if (t.gateDemoted) debug.observed("super_timeline_only", t.gateDemoted);
   const kept = mode === "forensic" ? t.forensicKept : t.superAppended;
   debug.counts({ total: t.rows, kept, dropped: t.belowFloor + t.dropped });
+  debug.observed(SUPER_WRITTEN_DIRECT, t.superAppended); // rows no settle sees
 }
 
 /** The run's closing log line. */

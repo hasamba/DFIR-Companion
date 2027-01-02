@@ -60,7 +60,7 @@ import { getServerLogger, logLine } from "../logging/serverLogger.js";
 import { formatImportCancelled, formatImportMerged, formatImportStart } from "../logging/importLog.js";
 import { parseMacLoginItemBtm } from "../analysis/macLoginItemImport.js";
 import { createDiskIngest, type IngestDiskFile } from "./importIngestDisk.js";
-import { persistTextEvidence } from "./importEvidence.js";
+import { persistBytesEvidence, persistTextEvidence } from "./importEvidence.js";
 import { createDiskBatchIngest, type DiskBatchDeps, type DiskBatchIngest } from "./importIngestBatch.js";
 
 export interface ImportIngestDeps {
@@ -498,33 +498,8 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     return persistTextEvidence(store, caseId, originalName, text, provenance); // composition/importEvidence.ts
   }
 
-  // The bytes-in twin of persistEvidence. Same sequence allocation, same audit line, same custody
-  // announcement — it differs only in writing a Buffer verbatim instead of a UTF-8 string, which is
-  // what "preserve the original byte-for-byte" (#688) requires of a .evtx or a PCAP.
-  async function persistRawEvidence(
-    caseId: string,
-    originalName: string,
-    bytes: Buffer,
-    provenance?: ArtifactProvenance,
-    rows = 0,
-  ): Promise<{ storedName: string; importedAt: string; seq: number }> {
-    const seq = await store.nextImportSeq(caseId);
-    const safe = originalName.replace(/[^\w.\-]+/g, "_").slice(0, 80) || "evidence.bin";
-    const storedName = `${String(seq).padStart(4, "0")}_${safe}`;
-    const importedAt = new Date().toISOString();
-    await store.saveRawImport(caseId, storedName, bytes, provenance);
-    await store.appendImport(caseId, {
-      caseId,
-      sequenceNumber: seq,
-      importedAt,
-      filename: storedName,
-      originalName,
-      rows,
-      bytes: bytes.byteLength,
-    });
-    return { storedName, importedAt, seq };
-  }
-
+  const persistRawEvidence: ImportIngest["persistRawEvidence"] = (...args) =>
+    persistBytesEvidence(store, ...args); // composition/importEvidence.ts
   const runCtx = { options, store, runStateExclusive, importerRegistry: () => registry };
   // The forensic gate's demote, and the settle tail both streamed entry points share (#1874).
   const demote = createImportDemote({ options, runStateExclusive, store });

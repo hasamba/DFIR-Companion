@@ -965,6 +965,7 @@
     "importLock.ts": "analysis/ingest",
     "importMemoryGuard.ts": "analysis/ingest",
     "importMeta.ts": "analysis/ingest",
+    "importTruncationNote.ts": "analysis/ingest",
     "importResume.ts": "analysis/ingest",
     "importUndo.ts": "analysis/ingest",
     "importUndoDelta.ts": "analysis/ingest",
