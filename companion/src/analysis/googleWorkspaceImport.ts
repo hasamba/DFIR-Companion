@@ -23,6 +23,7 @@ import { normalizeTimeOrEmpty } from "./undatedTime.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
 import { applySigmaMatches, sigmaMatchesFor, type SigmaGradingSnapshot } from "./sigmaImportGrade.js";
 import { gwsSourceFor } from "./sigmaLogSources.js";
+import { fieldText } from "./siemFieldPick.js";
 
 // Deterministic importer for Google Workspace Admin SDK Reports API activities — the third identity
 // ingest path, beside m365Import.ts (Entra) and oktaImport.ts. No AI call.
@@ -172,10 +173,6 @@ export function pageActivities(rec: Row): Row[] {
   return getCI(rec, "kind") === WORKSPACE_PAGE_KIND ? [] : [rec];
 }
 
-function text(value: unknown): string {
-  return typeof value === "string" ? value : value == null ? "" : String(value);
-}
-
 // The parameter worth putting in the description — who or what the operation acted on. Google's
 // parameter names vary per event, so the preference order names the ones an analyst reads first.
 const TARGET_PARAMS = [
@@ -217,10 +214,10 @@ function paramsByName(event: Row): Map<string, string> {
   if (!Array.isArray(params)) return byName;
   for (const p of params) {
     if (!isObject(p)) continue;
-    const name = text(getCI(p, "name"));
+    const name = fieldText(getCI(p, "name"));
     const raw = getCI(p, "value") ?? getCI(p, "multiValue") ?? getCI(p, "boolValue");
     if (!name || raw == null) continue;
-    byName.set(name, Array.isArray(raw) ? raw.map(text).join(", ") : text(raw));
+    byName.set(name, Array.isArray(raw) ? raw.map(fieldText).join(", ") : fieldText(raw));
   }
   return byName;
 }
@@ -243,10 +240,10 @@ function targetLabel(event: Row): string {
   for (const p of params) {
     if (!isObject(p)) continue;
     const row = p;
-    const name = text(getCI(row, "name"));
+    const name = fieldText(getCI(row, "name"));
     const raw = getCI(row, "value") ?? getCI(row, "multiValue") ?? getCI(row, "boolValue");
     if (!name || raw == null) continue;
-    byName.set(name, Array.isArray(raw) ? raw.map(text).join(", ") : text(raw));
+    byName.set(name, Array.isArray(raw) ? raw.map(fieldText).join(", ") : fieldText(raw));
   }
   for (const key of TARGET_PARAMS) {
     const hit = byName.get(key);
@@ -282,12 +279,12 @@ interface GwsActor {
 }
 
 function readActor(rec: Row): GwsActor {
-  const email = text(getPath(rec, "actor.email"));
-  const profileId = text(getPath(rec, "actor.profileId"));
-  const callerType = text(getPath(rec, "actor.callerType")).trim().toUpperCase();
-  const key = text(getPath(rec, "actor.key"));
-  const appId = text(getPath(rec, "actor.applicationInfo.oauthClientId"));
-  const appName = text(getPath(rec, "actor.applicationInfo.applicationName"));
+  const email = fieldText(getPath(rec, "actor.email"));
+  const profileId = fieldText(getPath(rec, "actor.profileId"));
+  const callerType = fieldText(getPath(rec, "actor.callerType")).trim().toUpperCase();
+  const key = fieldText(getPath(rec, "actor.key"));
+  const appId = fieldText(getPath(rec, "actor.applicationInfo.oauthClientId"));
+  const appName = fieldText(getPath(rec, "actor.applicationInfo.applicationName"));
   const kind: GwsActor["kind"] =
     callerType === "APPLICATION" || appId
       ? "application"
@@ -384,9 +381,9 @@ function tokenEnvelope(
   locator: string,
 ): MappedEvent["canonical"] {
   const who = readActor(rec);
-  const tenant = text(getPath(rec, "id.customerId"));
-  const observed = text(getPath(rec, "id.time"));
-  const recordId = text(getPath(rec, "id.uniqueQualifier"));
+  const tenant = fieldText(getPath(rec, "id.customerId"));
+  const observed = fieldText(getPath(rec, "id.time"));
+  const recordId = fieldText(getPath(rec, "id.uniqueQualifier"));
   const { self, impersonated, selfFields } = actorEntities(who);
   const client: Entity | undefined =
     t.client.id || t.client.name
@@ -478,9 +475,9 @@ function gwsEnvelope(
   outcome: "success" | "failure" | null = "success",
 ): MappedEvent["canonical"] {
   const who = readActor(rec);
-  const tenant = text(getPath(rec, "id.customerId"));
-  const observed = text(getPath(rec, "id.time"));
-  const recordId = text(getPath(rec, "id.uniqueQualifier"));
+  const tenant = fieldText(getPath(rec, "id.customerId"));
+  const observed = fieldText(getPath(rec, "id.time"));
+  const recordId = fieldText(getPath(rec, "id.uniqueQualifier"));
   const { self, impersonated, selfFields } = actorEntities(who);
   const principalId = who.kind === "user" ? who.profileId : who.kind === "key" ? who.key : who.appId;
   return createCanonicalEvent({
@@ -575,14 +572,14 @@ function takeoutEnvelope(
 }
 
 export function mapEvent(rec: Row, event: Row, sink: Map<string, SiemIoc>, locator: string): MappedEvent {
-  const app = text(getPath(rec, "id.applicationName"));
-  const name = text(getCI(event, "name"));
+  const app = fieldText(getPath(rec, "id.applicationName"));
+  const name = fieldText(getCI(event, "name"));
   const who = readActor(rec);
   const actor = who.label;
   // Google Workspace's own Admin/Activity API field, recorded by Google's own infrastructure at
   // call time — edge-observed, not client-asserted (#1184 audit).
-  const ip = cleanIp(text(getCI(rec, "ipAddress")));
-  const tenant = text(getPath(rec, "id.customerId"));
+  const ip = cleanIp(fieldText(getCI(rec, "ipAddress")));
+  const tenant = fieldText(getPath(rec, "id.customerId"));
   if (ip) addIoc(sink, "ip", ip);
   // The actor's IDENTITY (a key or a client id when the record names no user; an application or
   // key with no stable id takes the event's locator, since a name is a label and two named
@@ -591,7 +588,7 @@ export function mapEvent(rec: Row, event: Row, sink: Map<string, SiemIoc>, locat
   // one title are two; two customers' identical rows are two; two robots are two.
   const actorKey = who.stable ? who.identity : `${who.identity}|${locator}`;
   const baseKey = `gws|${app}|${name}|${actorKey}|${ip}|${tenant}|${targetIdentity(event)}`;
-  const timestamp = normalizeTimeOrEmpty(text(getPath(rec, "id.time")));
+  const timestamp = normalizeTimeOrEmpty(fieldText(getPath(rec, "id.time")));
 
   const token = app.toLowerCase() === TOKEN_APP ? decodeGwsToken(name, readGwsParams(event)) : null;
   if (token) {
@@ -688,7 +685,7 @@ export function gradeEvent(
   onMatch: () => void,
 ): MappedEvent {
   const snapshot = opts.sigma;
-  const source = snapshot ? gwsSourceFor(text(getPath(rec, "id.applicationName"))) : undefined;
+  const source = snapshot ? gwsSourceFor(fieldText(getPath(rec, "id.applicationName"))) : undefined;
   if (!snapshot || !source) return row;
   const matches = sigmaMatchesFor(snapshot, source.id, { ...rec, events: [event] }, (n) =>
     opts.debug?.observed("sigma_incomplete", n),

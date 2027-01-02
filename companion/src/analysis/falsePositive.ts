@@ -1,3 +1,4 @@
+import { promptLine } from "./promptLine.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -171,7 +172,9 @@ export function buildFalsePositiveContext(
 ): string {
   const relevant = markers.filter((m) => m.kind === "finding" || m.kind === "ioc");
   if (relevant.length === 0) return "";
-  const lines = relevant.map((m) => `- ${m.kind}: ${m.ref} [${m.reason}]${markDetail(m, cover)}`).join("\n");
+  const lines = relevant
+    .map((m) => promptLine(`- ${m.kind}: ${m.ref} [${m.reason}]${markDetail(m, cover)}`))
+    .join("\n");
   return (
     "CONFIRMED NOT A REAL THREAT BY THE CLIENT (authorized activity or a detection error). Do NOT " +
     "report these as findings or IOCs, and EXCLUDE them from the attacker path, key questions, and severity:\n" +
@@ -195,7 +198,9 @@ export function buildAuthorizedContextBlock(
       (m.kind === "finding" || m.kind === "ioc"),
   );
   if (relevant.length === 0) return "";
-  const lines = relevant.map((m) => `- [${m.reason}] ${m.kind}: ${m.ref}${markDetail(m, cover)}`).join("\n");
+  const lines = relevant
+    .map((m) => promptLine(`- [${m.reason}] ${m.kind}: ${m.ref}${markDetail(m, cover)}`))
+    .join("\n");
   return (
     "SANCTIONED ACTIVITY CONTEXT (authorized test / known-good tooling the client flagged — NOT the " +
     "incident, but it shapes it): treat matching activity as EXPECTED rather than malicious, yet REMEMBER " +

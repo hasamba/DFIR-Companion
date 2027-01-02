@@ -17,7 +17,10 @@ import { join, resolve, sep } from "node:path";
 /** Thrown when an id could address something outside its store. Routes map this to a 400. */
 export class UnsafeStoreIdError extends Error {
   constructor(id: unknown, reason: string) {
-    super(`invalid store id ${JSON.stringify(String(id))}: ${reason}`);
+    // The message reaches the client and the log: name a text id, clipped, never another value.
+    super(
+      `invalid store id ${typeof id === "string" ? JSON.stringify(id.slice(0, 80)) : "(not text)"}: ${reason}`,
+    );
     this.name = "UnsafeStoreIdError";
   }
 }

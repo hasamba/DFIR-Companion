@@ -1,0 +1,41 @@
+{
+  "_": "acceptsAnUnreadableBody: PUT routes that answer 2xx to one of these bodies today; not yet sorted (some accept an empty or partial body by design). notReached: routes that need a record this walk cannot find. Both only shrink.",
+  "acceptsAnUnreadableBody": [
+    "PUT /cases/:id/forensic-gate: a list",
+    "PUT /cases/:id/forensic-gate: no fields",
+    "PUT /cases/:id/forensic-gate: an unknown field",
+    "PUT /cases/:id/customer-exposure/targets: no fields",
+    "PUT /cases/:id/customer-exposure/targets: an unknown field",
+    "PUT /cases/:id/asset-overrides/assets/:assetId: a list",
+    "PUT /cases/:id/asset-overrides/assets/:assetId: no fields",
+    "PUT /cases/:id/asset-overrides/assets/:assetId: an unknown field",
+    "PUT /cases/:id/asset-overrides/assets/:assetId: every field a number",
+    "PUT /cases/:id/asset-overrides/assets/:assetId: every field a boolean",
+    "PUT /cases/:id/correlation-profile: a list",
+    "PUT /cases/:id/correlation-profile: no fields",
+    "PUT /cases/:id/correlation-profile: an unknown field",
+    "PUT /cases/:id/source-trust: no fields",
+    "PUT /cases/:id/source-trust: an unknown field",
+    "PUT /cases/:id/playbook/control: every field a boolean",
+    "PUT /cases/:id/confidence-control: no fields",
+    "PUT /cases/:id/confidence-control: an unknown field",
+    "PUT /cases/:id/confidence-control: every field a number",
+    "PUT /cases/:id/report-meta: no fields",
+    "PUT /cases/:id/report-meta: an unknown field",
+    "PUT /cases/:id/report-meta: every field a number",
+    "PUT /cases/:id/report-meta: every field a boolean",
+    "PUT /cases/:id/report-template: a list",
+    "PUT /cases/:id/report-template: no fields",
+    "PUT /cases/:id/report-template: an unknown field",
+    "PUT /cases/:id/report-template: every field a number",
+    "PUT /cases/:id/report-template: every field a boolean"
+  ],
+  "notReached": [
+    "PUT /cases/:id/cloud-accounts/:accountId",
+    "PUT /notifications/:id",
+    "PUT /audit-export/:id",
+    "PUT /tools/custom/:id",
+    "PUT /mcp/servers/:id",
+    "PUT /cases/:id/hunt-library/:entryId"
+  ]
+}

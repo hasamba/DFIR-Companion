@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AI_EXTRACTIONS } from "./aiRowTypes.js";
+import { answerText, answerTextList } from "./looseAnswer.js";
 import { canonicalEventEnvelopeSchema } from "./canonicalEvent.js";
 import { settleEventTimes } from "./recordedTime.js";
 import { fileIdentitySchema } from "./fileIdentity.js";
@@ -128,13 +129,13 @@ export const deltaSchema = z.object({
         )
         .catch(undefined),
       title: z.string().min(1),
-      description: z.string(),
-      relatedIocs: z.array(z.string()),
-      mitreTechniques: z.array(z.string()),
+      description: answerText,
+      relatedIocs: answerTextList,
+      mitreTechniques: answerTextList,
       status: z.enum(["open", "confirmed", "dismissed"]).catch("open"),
       // Synthesis only: the forensic-event ids this finding is based on. Used to
       // back-link events to the correct findings (extraction can't know finding ids).
-      relatedEventIds: z.array(z.string()).optional(),
+      relatedEventIds: answerTextList.optional(),
       // Rabbit-hole detection (investigation-guidance #13): the model's relevance verdict for genuine-
       // but-possibly-unrelated activity. 'unrelated-but-real' = real, but NOT part of THIS incident's
       // attack path (a separate issue to park); 'undetermined' = unsure. The deterministic connectedness
@@ -162,7 +163,7 @@ export const deltaSchema = z.object({
   mitreTechniques: z.array(
     z.object({
       id: z.string().min(1),
-      name: z.string(),
+      name: answerText,
     }),
   ),
   // #1579: a model sometimes writes an open thread as bare text. The text becomes both id and
@@ -175,10 +176,10 @@ export const deltaSchema = z.object({
             typeof t !== "string" ? [t] : t.trim() ? [{ id: t.trim(), description: t.trim() }] : [],
           )
         : v,
-    z.array(z.object({ id: z.string().min(1), description: z.string() })),
+    z.array(z.object({ id: z.string().min(1), description: answerText })),
   ),
-  threadsClosed: z.array(z.string()), // thread ids
-  timelineNote: z.string(),
+  threadsClosed: answerTextList, // thread ids
+  timelineNote: answerText,
   summary: z.string(),
   // Sandbox detonation records (#932 item 5) — written by the sandbox importer, never by the model.
   // Unioned by (sha256, source, runId) in mergeDelta; a record whose sha256 is not 64 hex is dropped
@@ -227,7 +228,6 @@ export const deltaSchema = z.object({
       }),
     )
     .optional(),
-  // Real incident events with their actual timestamps, extracted from the evidence.
   forensicEvents: z
     .array(
       z
@@ -246,16 +246,16 @@ export const deltaSchema = z.object({
           severity: severity.default("Info").catch("Info"),
           // Importer-only (#3727): the grade the import-time pre-grade raised this row from (#2182).
           taggerRaisedFrom: severity.optional().catch(undefined),
-          mitreTechniques: z.array(z.string()).default([]),
-          relatedFindingIds: z.array(z.string()).default([]),
+          mitreTechniques: answerTextList.default([]),
+          relatedFindingIds: answerTextList.default([]),
           // Deterministic importers attach the canonical envelope. It remains optional so AI output and
           // legacy cases keep parsing; persistence upgrades legacy events at the read boundary.
           canonical: canonicalEventEnvelopeSchema.optional(),
           // Aggregation: when one event represents many collapsed occurrences (e.g. "20
           // failed logins"), count is the number of occurrences and endTimestamp the time
           // of the last one. Absent/1 means a single discrete event.
-          count: z.number().int().positive().optional(),
-          endTimestamp: z.string().optional(), // settled like `timestamp` (#757)
+          count: z.number().int().positive().optional().catch(undefined),
+          endTimestamp: z.string().optional().catch(undefined), // settled like `timestamp` (#757)
           // Set by the DETERMINISTIC importers whose source has no year of its own (RFC 3164 syslog,
           // Cisco ASA, Snort) and by the AI log/CSV imports, which infer one. It marks the year in
           // `timestamp` as a guess, and it is the ONLY thing clampOutlierYears is allowed to re-anchor
@@ -263,11 +263,11 @@ export const deltaSchema = z.object({
           // because synthesis does not carry forensic events into the merge's create path.
           yearInferred: z.boolean().optional(),
           // Correlation identifiers (let the model tie an event to a concrete file/hash).
-          sha256: z.string().optional(),
-          md5: z.string().optional(),
-          path: z.string().optional(),
-          asset: z.string().optional(), // host/computer/FQDN the event pertains to
-          sources: z.array(z.string()).optional(),
+          sha256: z.string().optional().catch(undefined),
+          md5: z.string().optional().catch(undefined),
+          path: z.string().optional().catch(undefined),
+          asset: z.string().optional().catch(undefined), // host/computer/FQDN the event pertains to
+          sources: answerTextList.optional(),
           artifactName: z.string().optional(),
           // Identity of the single source log record (`evtx:<channel>:<EventRecordID>`) — the key
           // cross-parser correlation uses to fold one EVTX record reported by two parsers into one
@@ -283,15 +283,15 @@ export const deltaSchema = z.object({
               hashIdentified: z.boolean().optional(),
             })
             .optional(),
-          message: z.string().optional(),
+          message: z.string().optional().catch(undefined),
           veloUrl: z.string().optional(),
           // Importer-only (#1651): the partly read artifact this row came from. Stripped from model
           // deltas by stripAiExtractedFrom; carried here so a deterministic promotion keeps it.
           partlyReadArtifact: z.string().optional(),
-          processName: z.string().optional(),
-          parentName: z.string().optional(),
-          pid: z.number().int().positive().optional(), // subject pid on process-creation events (cross-tool correlation)
-          commandLine: z.string().optional(), // process-creation command line (#68 chainSignature)
+          processName: z.string().optional().catch(undefined),
+          parentName: z.string().optional().catch(undefined),
+          pid: z.number().int().positive().optional().catch(undefined), // subject pid on process-creation events (cross-tool correlation)
+          commandLine: z.string().optional().catch(undefined), // process-creation command line (#68 chainSignature)
           // The modification time the source artifact recorded for this file (#909 item 8). A field
           // that is not in this schema is stripped at the merge, so it would never reach the timeline.
           fileModified: z.string().optional(),
@@ -307,19 +307,19 @@ export const deltaSchema = z.object({
           // unmarked (confirmation-required) rather than rejecting the whole delta.
           sharingMarking: tlpMarking.optional().catch(undefined),
           // Phase 2 evidence-chain fields.
-          action: z.enum(["write", "execute", "network_send", "network_receive"]).optional(),
-          srcIp: z.string().optional(),
-          dstIp: z.string().optional(),
-          port: z.number().int().positive().optional(),
+          action: z.enum(["write", "execute", "network_send", "network_receive"]).optional().catch(undefined),
+          srcIp: z.string().optional().catch(undefined),
+          dstIp: z.string().optional().catch(undefined),
+          port: z.number().int().positive().optional().catch(undefined),
           aiExtraction: z.enum(AI_EXTRACTIONS).optional(), // #4064: code-stamped, never the model's
         })
         .transform(settleEventTimes),
     )
     .optional(),
   // Narrative reconstruction of the attacker's path (kill-chain story).
-  attackerPath: z.string().optional(),
+  attackerPath: z.string().optional().catch(undefined),
   // Prose narrative of the incident for management/stakeholders.
-  narrativeTimeline: z.string().optional(),
+  narrativeTimeline: z.string().optional().catch(undefined),
   // Standard DFIR questions with current answers + where to find them.
   keyQuestions: z
     .array(
@@ -327,12 +327,12 @@ export const deltaSchema = z.object({
         id: z.string().min(1),
         question: z.string().min(1),
         status: modelQuestionStatusSchema.default("unknown"),
-        answer: z.string().default(""),
-        pointer: z.string().default(""),
+        answer: answerText.default(""),
+        pointer: answerText.default(""),
         // Finding ids this answer is based on — lets a later false-positive mark force a re-answer.
         relatedFindingIds: z.array(z.string()).default([]).catch([]),
         // Structured collection directive for an unknown/partial question (#8): where/what to collect.
-        collect: collectDirective,
+        collect: collectDirective.catch(undefined),
       }),
     )
     .optional(),
@@ -343,10 +343,10 @@ export const deltaSchema = z.object({
         id: z.string().min(1),
         priority: z.enum(["critical", "high", "medium", "low"]).default("medium").catch("medium"),
         action: z.string().min(1),
-        rationale: z.string().default(""),
-        pointer: z.string().default(""),
+        rationale: answerText.default(""),
+        pointer: answerText.default(""),
         // Structured collection directive (#8) for a collection-type step + the findings it advances.
-        collect: collectDirective,
+        collect: collectDirective.catch(undefined),
         relatedFindingIds: z.array(z.string()).default([]).catch([]),
       }),
     )
@@ -357,7 +357,7 @@ export const deltaSchema = z.object({
   hypotheses: z
     .array(
       z.object({
-        title: z.string().default(""),
+        title: z.string().default("").catch(""),
         description: z.string().default("").catch(""),
         expectedOutcome: z.string().default("").catch(""),
         status: z.enum(["open", "supported", "refuted", "unknown"]).default("open").catch("open"),

@@ -148,13 +148,14 @@ export function buildKevDigest(
   if (!matches.length) return "";
   const lines = matches.map((e) => {
     const ransomNote = e.knownRansomwareCampaignUse === "Known" ? " [RANSOMWARE CAMPAIGN]" : "";
-    const titles = sigmaTitles?.get(e.cveID);
+    const titles = sigmaTitles?.get(e.cveID)?.map((t) => digestField(t, DIGEST_NAME_MAX));
     const sigma = titles?.length ? ` (${sigmaKevNote(titles)})` : "";
+    const cve = digestField(e.cveID, DIGEST_NAME_MAX);
     const vendor = digestField(e.vendorProject, DIGEST_NAME_MAX);
     const product = digestField(e.product, DIGEST_NAME_MAX);
     const name = digestField(e.vulnerabilityName, DIGEST_NAME_MAX);
     const action = digestField(e.requiredAction, DIGEST_ACTION_MAX);
-    return `- ${e.cveID} (${vendor} ${product})${ransomNote}${sigma} — ${name}. Patch: ${action}`;
+    return `- ${cve} (${vendor} ${product})${ransomNote}${sigma} — ${name}. Patch: ${action}`;
   });
   return `KEV-MATCHED CVEs (CISA Known Exploited Vulnerabilities — actively exploited in the wild):\n${lines.join("\n")}\n\n`;
 }

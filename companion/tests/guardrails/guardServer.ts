@@ -21,6 +21,8 @@ export interface GuardServer {
   /** Import a sample's text through POST /import, as the nth import of the case. */
   importText(caseId: string, sample: ImportSample, text: string, nth?: number): Promise<void>;
   stop(): Promise<void>;
+  /** Kill the process and start it again on the same files: what was stored must still load. */
+  restart(): Promise<void>;
 }
 
 interface Job {
@@ -64,25 +66,29 @@ export async function startGuardServer(options: GuardOptions = {}): Promise<Guar
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const home = join(dirname(top), "home");
-  const child = spawn(process.execPath, [...execArgv, file, casesRoot, String(port), JSON.stringify(entry)], {
-    stdio: ["pipe", "ignore", "ignore"],
-    ...(sealed ? { env: { PATH: home, HOME: home, USERPROFILE: home, TMPDIR: tmpdir() } } : {}),
-  });
+  const launch = () =>
+    spawn(process.execPath, [...execArgv, file, casesRoot, String(port), JSON.stringify(entry)], {
+      stdio: ["pipe", "ignore", "ignore"],
+      ...(sealed ? { env: { PATH: home, HOME: home, USERPROFILE: home, TMPDIR: tmpdir() } } : {}),
+    });
+  let child = launch();
+  const listening = () =>
+    pollFor(
+      "the guardrail server to listen",
+      () =>
+        fetch(`${base}/health`).then(
+          (r) => (r.ok ? true : null),
+          () => null, // refused until it listens
+        ),
+      { timeoutMs: pollBudget(30_000) },
+    );
   const post = (path: string, body: unknown): Promise<Response> =>
     fetch(base + path, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-  await pollFor(
-    "the guardrail server to listen",
-    () =>
-      fetch(`${base}/health`).then(
-        (r) => (r.ok ? true : null),
-        () => null, // refused until it listens
-      ),
-    { timeoutMs: pollBudget(30_000) },
-  );
+  await listening();
   async function settled(caseId: string, atLeast: number): Promise<void> {
     await pollFor(`import ${atLeast} of ${caseId} to finish`, async () => {
       const { jobs } = (await (await fetch(`${base}/api/jobs?caseId=${caseId}`)).json()) as { jobs: Job[] };
@@ -106,6 +112,11 @@ export async function startGuardServer(options: GuardOptions = {}): Promise<Guar
       await settled(caseId, nth);
     },
     stop: () => stop(child, [dir, dirname(top)]),
+    async restart() {
+      await stop(child, []);
+      child = launch();
+      await listening();
+    },
     async createCase(caseId) {
       const res = await post("/cases", { caseId, name: "n", investigator: "alice", aiProvider: null });
       if (!res.ok) throw new Error(`case ${caseId} was not created: ${res.status} ${await res.text()}`);

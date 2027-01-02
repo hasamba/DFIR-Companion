@@ -78,6 +78,8 @@ export interface Answer {
 
 export interface ExitServer {
   readonly casesRoot: string;
+  /** The server's origin, for a caller that needs an answer's headers or bytes. */
+  readonly base: string;
   /** Every answer the server gave to `ask`, zip members inflated. */
   readonly answers: Answer[];
   ask(method: Method, path: string, body?: unknown): Promise<Answer>;
@@ -151,6 +153,7 @@ export async function startExitServer(
 
   return {
     casesRoot,
+    base,
     answers,
     async ask(method, path, body) {
       let answer: Answer;

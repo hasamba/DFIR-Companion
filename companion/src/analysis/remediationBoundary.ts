@@ -1,3 +1,4 @@
+import { plainText } from "./looseAnswer.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -187,12 +188,12 @@ export function validateBoundaryInput(
   input: BoundaryInput,
   now: string,
 ): { ok: true; boundary: RemediationBoundary } | { ok: false; error: string } {
-  const host = String(input.host ?? "").trim();
+  const host = plainText(input.host).trim();
   if (!host) return { ok: false, error: "host is required" };
   if (host.length > HOST_MAX) return { ok: false, error: `host is longer than ${HOST_MAX}` };
-  const artifact = normaliseArtifact(String(input.artifact?.kind ?? ""), String(input.artifact?.value ?? ""));
+  const artifact = normaliseArtifact(plainText(input.artifact?.kind), plainText(input.artifact?.value));
   if (!artifact.ok) return artifact;
-  const remediatedMs = Date.parse(String(input.remediatedAt ?? ""));
+  const remediatedMs = Date.parse(plainText(input.remediatedAt));
   if (!Number.isFinite(remediatedMs)) return { ok: false, error: "remediatedAt must be an ISO-8601 time" };
   if (remediatedMs > Date.parse(now) + 60_000) return { ok: false, error: "remediatedAt is in the future" };
   const windowHours = input.windowHours === undefined ? WINDOW_HOURS_DEFAULT : Number(input.windowHours);
@@ -201,14 +202,14 @@ export function validateBoundaryInput(
       ok: false,
       error: `windowHours must be an integer between ${WINDOW_HOURS_MIN} and ${WINDOW_HOURS_MAX}`,
     };
-  const note = input.note === undefined ? undefined : String(input.note);
+  const note = input.note === undefined ? undefined : plainText(input.note);
   if (note !== undefined && note.length > NOTE_MAX)
     return { ok: false, error: `note is longer than ${NOTE_MAX}` };
   let task: RemediationBoundary["task"];
   if (input.task) {
-    const id = String(input.task.id ?? "").trim();
-    const sourceKey = String(input.task.sourceKey ?? "").trim();
-    const title = String(input.task.title ?? "").slice(0, 300);
+    const id = plainText(input.task.id).trim();
+    const sourceKey = plainText(input.task.sourceKey).trim();
+    const title = plainText(input.task.title).slice(0, 300);
     if (!id || !sourceKey) return { ok: false, error: "task needs id and sourceKey" };
     task = { id, sourceKey, title };
   }
@@ -223,7 +224,7 @@ export function validateBoundaryInput(
       ...(note ? { note } : {}),
       ...(task ? { task } : {}),
       declaredAt: now,
-      ...(input.declaredBy ? { declaredBy: String(input.declaredBy).slice(0, 120) } : {}),
+      ...(plainText(input.declaredBy) ? { declaredBy: plainText(input.declaredBy).slice(0, 120) } : {}),
       status: "unreviewed",
       evidence: [],
       receipts: [],

@@ -24,6 +24,7 @@ import {
   maxEventsDefault,
 } from "./siemImport.js";
 import type { ImportDebugRecorder } from "./importDebug.js";
+import { fieldText } from "./siemFieldPick.js";
 
 // Deterministic importer for macOS host artifacts — the platform gap beside the Windows (KAPE/EVTX)
 // and Linux (auditd/journald) paths. No AI call. Two shapes, auto-detected:
@@ -64,17 +65,13 @@ export interface MacosParseResult {
   format: string; // "macos-unified-log" | "macos-quarantine" | "empty"
 }
 
-function text(value: unknown): string {
-  return typeof value === "string" ? value : value == null ? "" : String(value);
-}
-
 // `onKey` hears which candidate key supplied the value (#1736) — the key name, never the value.
 function pick(rec: Row, keys: readonly string[], onKey?: (key: string) => void): string {
   for (const k of keys) {
     const v = getCI(rec, k);
-    if (v != null && text(v).trim() !== "") {
+    if (v != null && fieldText(v).trim() !== "") {
       onKey?.(k);
-      return text(v).trim();
+      return fieldText(v).trim();
     }
   }
   return "";
@@ -149,7 +146,7 @@ const NATIVE_RE = NATIVE_COLUMN_RE;
 function isQuarantineRecord(rec: Row, headers: readonly string[]): boolean {
   // A repeated header is filled when any of its values is.
   const hasValue = (v: unknown) =>
-    v instanceof RepeatedColumn ? v.values.some((x) => x.trim() !== "") : text(v).trim() !== "";
+    v instanceof RepeatedColumn ? v.values.some((x) => x.trim() !== "") : fieldText(v).trim() !== "";
   const filled = (k: string) =>
     Object.entries(rec).some(([h, v]) => h.trim().toLowerCase() === k && hasValue(v));
   if (headers.some((h) => NATIVE_RE.test(h.trim())))

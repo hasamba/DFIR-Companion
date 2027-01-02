@@ -95,6 +95,12 @@ function clip(text: string, max: number): string {
   return text.length <= max ? text : text.slice(0, max);
 }
 
+/** A text field cut to what the envelope holds: one over-long value must not fail the whole file. */
+function field(v: unknown): string | undefined {
+  const s = str(v);
+  return s === undefined ? undefined : clip(s, MAX_FIELD_LEN);
+}
+
 // nfdump's own `first`/`last` strings carry no timezone offset (its C code formats local time, then
 // appends milliseconds). They are read as UTC, so one upload gives one timeline on every server.
 function parseMs(v: unknown): number | undefined {
@@ -122,8 +128,8 @@ function parseRecord(raw: unknown): RawRecord | null {
   const firstMs = parseMs(raw.first);
   const lastMs = parseMs(raw.last);
   const proto = num(raw.proto);
-  const srcAddr = str(raw.src4_addr);
-  const dstAddr = str(raw.dst4_addr);
+  const srcAddr = field(raw.src4_addr);
+  const dstAddr = field(raw.dst4_addr);
   const inBytes = num(raw.in_bytes);
   const inPackets = num(raw.in_packets);
   const exporterSysId = num(raw.export_sysid);
@@ -154,7 +160,7 @@ function parseRecord(raw: unknown): RawRecord | null {
     dstPort: num(raw.dst_port),
     inBytes,
     inPackets,
-    tcpFlags: str(raw.tcp_flags),
+    tcpFlags: field(raw.tcp_flags),
     exporterSysId,
     observationPointId: num(raw.observationPointID),
     sampled,

@@ -1,3 +1,4 @@
+import { promptLine } from "../promptLine.js";
 import { projectScope } from "../scopeProject.js";
 import { renderCollectionInventory, type CollectionInventory } from "../collectionInventory.js";
 import { caseBeacons } from "../beaconDetect.js";
@@ -414,7 +415,7 @@ export function buildReanswerBlock(
     `re-evaluate using ONLY the CURRENT findings/evidence, ignoring the rejected finding entirely; ` +
     `if nothing else supports it, set status "unknown", clear the answer, and set relatedFindingIds ` +
     `to []):\n` +
-    toReanswer.map((q) => `[${q.id}] ${q.question} (previously: "${q.answer}")`).join("\n") +
+    toReanswer.map((q) => promptLine(`[${q.id}] ${q.question} (previously: "${q.answer}")`)).join("\n") +
     "\n\n"
   );
 }

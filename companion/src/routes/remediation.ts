@@ -12,6 +12,7 @@ import { runRemediationVerify } from "../analysis/remediationRun.js";
 import { receiptIsStale } from "../analysis/remediationVerify.js";
 import type { ForensicEvent } from "../analysis/stateTypes.js";
 import type { StateStore } from "../analysis/stateStore.js";
+import { idList } from "./clientText.js";
 import type { RouteContext } from "./context.js";
 import { caseOpenState } from "./caseOpenState.js";
 
@@ -203,9 +204,7 @@ export function registerRemediationRoutes(app: Express, ctx: RouteContext): void
   app.post("/cases/:id/remediation/:bid/attach", async (req: Request, res: Response) => {
     const s = store();
     if (!s || !options.stateStore) return res.status(501).json({ error: "remediation store not configured" });
-    const ids: string[] = Array.isArray(req.body?.eventIds)
-      ? [...new Set((req.body.eventIds as unknown[]).map((x) => String(x).trim()).filter(Boolean))]
-      : [];
+    const ids: string[] = Array.isArray(req.body?.eventIds) ? [...new Set(idList(req.body.eventIds))] : [];
     if (!ids.length) return res.status(400).json({ error: "eventIds is required" });
     if (ids.length > ATTACH_PER_CALL_MAX)
       return res.status(400).json({ error: `attach at most ${ATTACH_PER_CALL_MAX} events per call` });

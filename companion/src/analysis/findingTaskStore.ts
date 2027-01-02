@@ -68,9 +68,10 @@ export class FindingTaskStore {
     fresh: Readonly<Record<string, StoredFindingTask>>,
     liveFindingIds: readonly string[],
   ): Promise<FindingTaskMap> {
+    const stored = await this.load(caseId);
     const live = new Set(liveFindingIds);
     const merged: Record<string, StoredFindingTask> = {};
-    for (const [id, task] of Object.entries({ ...(await this.load(caseId)), ...fresh })) {
+    for (const [id, task] of Object.entries({ ...stored, ...fresh })) {
       if (live.has(id)) merged[id] = task;
     }
     await replaceStateFile(

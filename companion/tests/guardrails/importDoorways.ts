@@ -1,7 +1,6 @@
 // The ways a file gets into a case, driven on the real server, and what the analyst can see afterwards.
 // importDoorways.test.ts compares them; importDoorwaySites.test.ts proves none is missing from this list.
 import { once } from "node:events";
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -229,14 +228,14 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
     const dir = join(server.casesRoot, caseId, "drop");
     await mkdir(dir, { recursive: true });
     for (const f of dropped) await writeFile(join(dir, f.file), f.bytes ?? f.text);
-    // A file the drop folder will not import stays where it is and is listed as pending instead.
+    // A file is moved first and recorded after, so wait for the record. One the drop folder will not
+    // import stays where it is and is listed as pending.
     await pollFor(
       `the drop folder of ${caseId} to handle its files`,
       async () => {
         const status = JSON.stringify(await get(`/cases/${caseId}/drop-status`));
         const log = await dropLog(caseId);
-        const handled = (f: Fixture): boolean =>
-          !existsSync(join(dir, f.file)) || status.includes(f.file) || log.includes(f.file);
+        const handled = (f: Fixture): boolean => status.includes(f.file) || log.includes(f.file);
         return dropped.every(handled) ? true : null;
       },
       { timeoutMs: pollBudget(120_000) },
@@ -269,7 +268,10 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
       await drop(caseId, [f]);
       const log = await dropLog(caseId);
       const { status } = await get<{ status: { failedCount: number } }>(`/cases/${caseId}/drop-status`);
-      return { status: status.failedCount ? 400 : 200, body: log + JSON.stringify(status) };
+      return {
+        status: status.failedCount || /\bFAILED\b/.test(log) ? 400 : 200,
+        body: log + JSON.stringify(status),
+      };
     },
     push: async (caseId, f) =>
       answer(

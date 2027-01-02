@@ -44,11 +44,15 @@ const MD_MARKER_CLOSE = "\u203a";
 // (the mdText callers fold or split on line breaks themselves), plus DEL.
 const MD_CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 
+// LINE and PARAGRAPH SEPARATOR end a line for the Markdown parser, so a table cell or a heading holding
+// one is cut there. Shown as the newline picture.
+const UNICODE_BREAK = /[\u2028\u2029]/g;
+
 /** Markdown text with every C0 control (except TAB, LF, CR) and DEL shown as its Control Picture, and every bidi control as a marker. */
 export function mdControlPictures(value: string): string {
-  return escapeBidiControlsAs(value, MD_MARKER_OPEN, MD_MARKER_CLOSE).replace(MD_CONTROL, (ch) =>
-    ch === "\u007F" ? DEL_PICTURE : controlPicture(ch),
-  );
+  return escapeBidiControlsAs(value, MD_MARKER_OPEN, MD_MARKER_CLOSE)
+    .replace(UNICODE_BREAK, "\u2424")
+    .replace(MD_CONTROL, (ch) => (ch === "\u007F" ? DEL_PICTURE : controlPicture(ch)));
 }
 
 /** A CSV cell value with NUL shown as "␀" and every bidi control as a marker. A quoted CR is legal CSV and stays exact. */
