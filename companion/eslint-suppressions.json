@@ -3899,9 +3899,6 @@
     },
     "dfir/no-raw-read": {
       "count": 1
-    },
-    "dfir/no-silent-catch": {
-      "count": 1
     }
   },
   "src/storage/appendOnlyLogTail.ts": {
