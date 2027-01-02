@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { test, expect } from "../fixtures/test.js";
-import { collectErrors, expectLedger, guardEgress, openCase, overlayIds, settle } from "./harness.js";
+import { collectErrors, expectLedger, guardEgress, openCase, overlayIds } from "./harness.js";
 
 // Covers: NO USER STORY EXISTS.
 // Every kind of visible, enabled button on the page and in every dialog is pressed once. It must do
@@ -68,7 +68,7 @@ async function instrument(context: BrowserContext): Promise<void> {
     window.open = () => (count(), null);
     window.print = count;
     Element.prototype.scrollIntoView = count;
-    window.scrollTo = count as typeof window.scrollTo;
+    window.scrollTo = count;
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText: async () => count(), write: async () => count(), readText: async () => "" },
     });

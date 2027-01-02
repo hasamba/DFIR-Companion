@@ -80,10 +80,10 @@ export async function overlayIds(page: Page): Promise<string[]> {
 }
 
 export async function setOverlay(page: Page, id: string, open: boolean): Promise<void> {
-  await page.evaluate(
-    ([i, o]) => document.getElementById(i as string)?.classList.toggle("open", o as boolean),
-    [id, open] as const,
-  );
+  await page.evaluate(([i, o]) => document.getElementById(i)?.classList.toggle("open", o), [
+    id,
+    open,
+  ] as const);
 }
 
 /**
