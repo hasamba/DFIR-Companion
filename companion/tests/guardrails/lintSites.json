@@ -628,7 +628,6 @@
       "companion/src/storage/caseStore.ts#CaseStore>appendAuditLines>append()": 1,
       "companion/src/storage/caseStore.ts#CaseStore>appendCapture>withCaseWrite()": 1,
       "companion/src/storage/caseStore.ts#CaseStore>createCaseLocked": 1,
-      "companion/src/storage/caseStore.ts#CaseStore>moveFolder>track()": 1,
       "companion/src/storage/caseStore.ts#CaseStore>saveImport>withCaseWrite()": 1,
       "companion/src/storage/caseStore.ts#CaseStore>saveRawImport>withCaseWrite()": 1,
       "companion/src/storage/caseStore.ts#CaseStore>saveScreenshot>withCaseWrite()": 1,
