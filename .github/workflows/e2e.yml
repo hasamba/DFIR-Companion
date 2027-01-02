@@ -36,7 +36,8 @@ jobs:
     name: Companion browser E2E
     runs-on: ubuntu-latest
     # ~4 min observed; browser downloads and real page loads make the tail long.
-    timeout-minutes: 30
+    # The sweeps (tests/e2e/sweeps) and the write-route budgets add about 15 min.
+    timeout-minutes: 50
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -89,6 +90,14 @@ jobs:
         working-directory: companion
         run: npm run check:a11y
 
+      # Vitest, but nightly: see NIGHTLY in companion/vitest.config.ts.
+      - name: Work per write route does not grow with the case
+        if: ${{ !cancelled() }}
+        working-directory: companion
+        env:
+          DFIR_NIGHTLY_CHECKS: "1"
+        run: npx vitest run tests/guardrails/routeBudgetWrites
+
       - name: Upload report on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -118,6 +127,8 @@ jobs:
               --body "The nightly Playwright + accessibility run failed on master.
 
           Run: $RUN_URL
+
+          If only \`routeBudgetWrites\` failed, run the job again first: it can count unrelated background work.
 
           The Playwright HTML report is attached to that run as the \`playwright-report\` artifact.
 
