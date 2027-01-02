@@ -5,12 +5,15 @@ import { MONTHS } from "./bsdTime.js";
 import { toUtcIso } from "./timeUtc.js";
 
 // Normalize a "YYYY-MM-DD HH:MM:SS(.fff)" (Sysmon UtcTime) to ISO "…Z"; pass ISO through
-// toUtcIso (which converts a numeric offset to UTC and leaves "…Z"/naive untouched).
+// toUtcIso (which converts a numeric offset to UTC and leaves "…Z"/naive untouched). The zone words
+// that already mean UTC — "Z", "UTC", "GMT", Go's "+0000 UTC" — read the same as no zone at all.
+const UTC_STAMP = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(\.\d+)?(?:Z| ?(?:UTC|GMT)| \+0000 UTC)?$/;
+
 export function normalizeTime(s: string): string {
   const t = s.trim();
   if (!t) return "";
-  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(\.\d+)?Z?$/.exec(t);
-  if (m && !/[+-]\d{2}:?\d{2}$|Z$/.test(t)) return `${m[1]}T${m[2]}${m[3] ?? ""}Z`;
+  const m = UTC_STAMP.exec(t);
+  if (m) return `${m[1]}T${m[2]}${m[3] ?? ""}Z`;
   const kib = parseKibanaDate(t);
   if (kib) return kib;
   return toUtcIso(t);

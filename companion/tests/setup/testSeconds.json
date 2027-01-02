@@ -281,5 +281,7 @@
   "tests/server/veloImportExternalHeld.test.ts": 6,
   "tests/server/watsonMirrorCallback.test.ts": 18,
   "tests/server/watsonMirrorPressRecovery.test.ts": 7,
-  "tests/server/watsonMirrorRoutes.test.ts": 11
+  "tests/server/watsonMirrorRoutes.test.ts": 11,
+  "tests/guardrails/importOperationSweep.test.ts": 14,
+  "tests/guardrails/importTimeFormats.test.ts": 9
 }
