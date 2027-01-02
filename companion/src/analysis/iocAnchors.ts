@@ -9,6 +9,7 @@
 // No AI, no network — purely derived from the case state (the asset↔IoC graph + per-IOC tool
 // corroboration), like iocCorroboration / assetGraph.
 
+import { promptLine } from "./promptLine.js";
 import { isIPv6 } from "node:net";
 import type { InvestigationState, ForensicEvent } from "./stateTypes.js";
 import { buildAssetGraph, type AssetGraph } from "./assetGraph.js";
@@ -386,7 +387,9 @@ export function buildConnectiveIocDigest(anchors: IocAnchor[], total: number = a
       : "";
     // #1461: a value that only ever appeared in a command line is a lead, never "outbound contact".
     const ref = a.mentioned ? ` — ${MENTIONED_NOTE}` : "";
-    return `- ${a.value}${parts.length ? ` [${parts.join(" | ")}]` : ""}${flags ? ` ⚠ ${flags}` : ""}${ref}${conflict}`;
+    return promptLine(
+      `- ${a.value}${parts.length ? ` [${parts.join(" | ")}]` : ""}${flags ? ` ⚠ ${flags}` : ""}${ref}${conflict}`,
+    );
   });
   const cut = capDisclosure(anchors.length, total, "connective indicators");
   return `CONNECTIVE INDICATORS (cross-host / multi-tool — likely the attack backbone, weigh heavily):\n${lines.join("\n")}\n${cut ? `${cut}\n` : ""}\n`;

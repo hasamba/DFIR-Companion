@@ -1,7 +1,9 @@
+import { preserveUnlessRead } from "../storage/preserveUnlessRead.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { HostAliasIndex } from "./hostAlias.js";
 import { z } from "zod";
+import { lenientMap, lenientRows } from "../storage/lenientRows.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import { readStateJson } from "../storage/stateFileCorrupt.js";
 import { StateLock } from "./stateLock.js";
@@ -22,17 +24,22 @@ const manualAssetSchema = z.object({
 });
 export type ManualAsset = z.infer<typeof manualAssetSchema>;
 
+// Every list and map is read entry by entry: one bad entry (a hand edit, a sync conflict) must not
+// empty every rename, merge and added asset, which the next write would then save.
+const textRows = lenientRows(z.string());
+const linkRows = lenientRows(z.object({ asset: z.string(), ioc: z.string() }));
+
 export const assetOverridesSchema = z
   .object({
-    renames: z.record(z.string(), z.string()).default({}),
-    added: z.array(manualAssetSchema).default([]),
-    removed: z.array(z.string()).default([]), // suppressed auto-derived asset ids
-    addedLinks: z.array(z.object({ asset: z.string(), ioc: z.string() })).default([]),
-    removedLinks: z.array(z.object({ asset: z.string(), ioc: z.string() })).default([]),
+    renames: lenientMap(z.string()),
+    added: lenientRows(manualAssetSchema),
+    removed: textRows, // suppressed auto-derived asset ids
+    addedLinks: linkRows,
+    removedLinks: linkRows,
     // Entity merging (#82): duplicate asset id -> canonical asset id it was folded into
     // (e.g. "HOST01" merged into "host01.corp"). Applied after renames/suppressions, before the
     // edge set is built, so the duplicate's IOC/finding/event links land on the canonical node.
-    merges: z.record(z.string(), z.string()).default({}),
+    merges: lenientMap(z.string()),
   })
   .catch({ renames: {}, added: [], removed: [], addedLinks: [], removedLinks: [], merges: {} });
 
@@ -230,6 +237,7 @@ export class AssetOverridesStore {
   private async save(caseId: string, overrides: AssetOverrides): Promise<void> {
     assetOverridesWrites.set(caseId, this.writeCount(caseId) + 1);
     try {
+      await preserveUnlessRead(this.path(caseId), await this.load(caseId));
       await replaceStateFile(this.path(caseId), JSON.stringify(overrides, null, 2), isPlainObject);
     } finally {
       assetOverridesWrites.set(caseId, this.writeCount(caseId) + 1);

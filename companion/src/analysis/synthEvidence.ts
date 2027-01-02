@@ -8,6 +8,7 @@
 //
 // PURE — no I/O. Tags append only fields that are set (empty events cost zero extra tokens).
 
+import { promptLine } from "./promptLine.js";
 import type { ForensicEvent } from "./stateTypes.js";
 import type { BeaconCandidate } from "./beaconDetect.js";
 import { BEACON_CAVEAT, BEACON_REASON_PROMPT_TEXT } from "./beaconDetect.js";
@@ -156,7 +157,9 @@ export function buildBeaconDigest(
     // The source host through the same index as the timeline's host tags (#3140 review), so a lead
     // and the rows it cites name one machine once — masked, one token, not two.
     const source = aliasIndex ? resolveHost(aliasIndex, b.source) : b.source;
-    return `- ${source}${proc} → ${b.destIp}${port} every ~${b.intervalSeconds}s (±${b.jitterPct}% jitter, ${b.eventCount} conns, ${hosts}, ${grade})${cites ? ` [${cites}]` : ""}`;
+    return promptLine(
+      `- ${source}${proc} → ${b.destIp}${port} every ~${b.intervalSeconds}s (±${b.jitterPct}% jitter, ${b.eventCount} conns, ${hosts}, ${grade})${cites ? ` [${cites}]` : ""}`,
+    );
   });
   return (
     `PERIODIC BEACON CANDIDATES (statistical regularity — a hunting LEAD to verify, NOT confirmed C2; ` +

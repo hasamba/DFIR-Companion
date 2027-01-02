@@ -10,6 +10,7 @@
 // hide lateral movement, so the analyst chooses every rule. "Missing a real threat is worse than
 // leaving noise" (see CLAUDE.md): the whitelist starts empty.
 
+import { plainText } from "./looseAnswer.js";
 import { checkRegexSafety, EMPTY_MATCH_REASON, regexMatchesEmptyString } from "./regexSafety.js";
 import type { IOC } from "./stateTypes.js";
 import { parseCsv } from "./csvImport.js";
@@ -125,13 +126,11 @@ export type WhitelistRuleValidation = { ok: true; rule: WhitelistRuleInput } | {
 export function validateRuleInput(raw: unknown): WhitelistRuleValidation {
   if (!raw || typeof raw !== "object") return { ok: false, reason: "rule must be an object" };
   const r = raw as Record<string, unknown>;
-  const mode = String(r.match ?? "")
-    .trim()
-    .toLowerCase();
+  const mode = plainText(r.match).trim().toLowerCase();
   if (!WHITELIST_MATCH_MODES.includes(mode as WhitelistMatchMode))
     return { ok: false, reason: `match must be one of ${WHITELIST_MATCH_MODES.join("|")}` };
   const match = mode as WhitelistMatchMode;
-  const pattern = String(r.pattern ?? "").trim();
+  const pattern = plainText(r.pattern).trim();
   if (!pattern || pattern.length > 500) return { ok: false, reason: "pattern must be 1-500 characters" };
   if (match === "cidr" && !isValidCidr(pattern))
     return { ok: false, reason: "pattern is not a valid IPv4 CIDR (e.g. 10.0.0.0/8)" };
@@ -147,11 +146,9 @@ export function validateRuleInput(raw: unknown): WhitelistRuleValidation {
     // #1900: a nullable regex (`x*`, `evil\.com|`) matches every IOC and marks it false positive.
     if (regexMatchesEmptyString(pattern, "i")) return { ok: false, reason: EMPTY_MATCH_REASON };
   }
-  const rawType = String(r.iocType ?? "")
-    .trim()
-    .toLowerCase();
+  const rawType = plainText(r.iocType).trim().toLowerCase();
   const iocType = (IOC_TYPES as readonly string[]).includes(rawType) ? (rawType as IOC["type"]) : undefined;
-  const note = r.note != null ? String(r.note).trim().slice(0, 500) : undefined;
+  const note = r.note != null ? plainText(r.note).trim().slice(0, 500) : undefined;
   return { ok: true, rule: { match, pattern, ...(iocType ? { iocType } : {}), ...(note ? { note } : {}) } };
 }
 

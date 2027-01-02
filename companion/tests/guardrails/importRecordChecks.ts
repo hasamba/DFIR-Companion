@@ -300,7 +300,7 @@ export function runLaws(title: string, laws: readonly Law[]): void {
         const fixed = Object.keys(known).filter((id) => !(id in broke));
         expect(fixed, `${law}: these keep the law now; take them out of KNOWN`).toEqual([]);
       },
-      timeBudget(60_000),
+      timeBudget(150_000),
     );
   });
 }

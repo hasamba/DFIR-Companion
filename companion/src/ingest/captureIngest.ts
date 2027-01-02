@@ -175,7 +175,8 @@ async function persistCapture(
   frame: { bytes: Buffer; hash: string; duplicate: boolean; ext: string },
 ): Promise<CaptureMetadata> {
   const sequenceNumber = await store.nextSequenceNumber(payload.caseId);
-  const tsSafe = payload.timestamp.replace(/[:.]/g, "-");
+  // A file name part: the sender's text can hold separators, or be longer than a name may be.
+  const tsSafe = payload.timestamp.replace(/[^A-Za-z0-9_+-]/g, "-").slice(0, 40);
   // Include the captured window's tab title in the filename so evidence is
   // self-describing on disk. Slug strips OS-reserved chars and caps length;
   // an empty/all-unsafe title is omitted cleanly (no dangling underscore).

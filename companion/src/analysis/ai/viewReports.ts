@@ -67,7 +67,7 @@ export interface ViewReportContext extends AiCallContext {
   ): Promise<InvestigationState>;
 }
 
-const markdownSchema = z.object({ markdown: z.string().min(1) });
+export const markdownSchema = z.object({ markdown: z.string().min(1) });
 
 // Shared event-selection for the view-scoped summaries: cap to the synthesis event budget
 // (DFIR_AI_SYNTH_MAX_EVENTS, default 600), token-fit against the prompt overhead, keep the most

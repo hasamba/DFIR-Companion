@@ -6,7 +6,12 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { z } from "zod";
-import { keepDamagedCopy, lenientRows, preserveIfDamaged } from "../../src/storage/lenientRows.js";
+import {
+  keepDamagedCopy,
+  lenientRows,
+  preserveIfDamaged,
+  lenientMap,
+} from "../../src/storage/lenientRows.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import { isCaseWriteRefused } from "../../src/storage/caseIncarnation.js";
 
@@ -76,5 +81,35 @@ describe("preserveIfDamaged (#3188)", () => {
     const err = await keepDamagedCopy(join(stateDir, "comments.json")).catch((e: unknown) => e);
     expect(isCaseWriteRefused(err)).toBe(true);
     expect(existsSync(stateDir)).toBe(false);
+  });
+});
+
+describe("a row with one damaged field", () => {
+  const row = z.object({
+    id: z.string(),
+    note: z.string().optional(),
+    url: z.string().optional(),
+    status: z.string().optional(),
+  });
+  const read = (value: unknown) => lenientRows(row).parse([value]);
+
+  it("loses only that field when it is optional and decides nothing", () => {
+    expect(read({ id: "a", note: 42, url: "u" })).toEqual([{ id: "a", url: "u" }]);
+    expect(lenientMap(row).parse({ k: { id: "a", note: null } })).toEqual({ k: { id: "a" } });
+  });
+
+  it("stays out when the field is required, decides something, or is one of two damaged", () => {
+    expect(read({ id: 42, note: "n" })).toEqual([]);
+    expect(read({ id: "a", status: 42 })).toEqual([]);
+    expect(read({ id: "a", note: 42, url: 7 })).toEqual([]);
+  });
+});
+
+describe("the file of a row that lost a field", () => {
+  it("is copied aside before a write", async () => {
+    const path = join(dir, "rows.json");
+    await writeFile(path, JSON.stringify([{ id: "a", note: 42 }]));
+    await preserveIfDamaged(path, z.object({ id: z.string(), note: z.string().optional() }));
+    expect((await readdir(dir)).filter((f) => f.includes(".corrupt-"))).toHaveLength(1);
   });
 });

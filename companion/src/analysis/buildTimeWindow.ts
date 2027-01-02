@@ -43,6 +43,7 @@
 // window is gone gets its recorded severity back and its note removed, so a contradicted ledger or
 // a narrowed pattern set does not leave a permanent downgrade behind.
 
+import { promptLine } from "./promptLine.js";
 import { appendDerivedNote, splitDerivedNotes, DESCRIPTION_BASE_MAX } from "./derivedNote.js";
 import { hostBuildMarkers, type HostHistoryMarker } from "./gapHostHistory.js";
 import { assetKey } from "./gapEdgeClass.js";
@@ -487,7 +488,9 @@ export function buildTimeContextBlock(
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([window, v]) => {
       const [start, end] = window.split("/");
-      return `- ${start} → ${end}: ${v.marker} (${v.count} row${v.count === 1 ? "" : "s"}, capped at Low)`;
+      return promptLine(
+        `- ${start} → ${end}: ${v.marker} (${v.count} row${v.count === 1 ? "" : "s"}, capped at Low)`,
+      );
     });
 
   // Each host is measured against ITS OWN provisioning boundary (#1503). A single case-wide boundary
@@ -511,7 +514,7 @@ export function buildTimeContextBlock(
     `script inside these windows is the image being made. Do NOT open the attacker path on one, do ` +
     `not date the incident from one, and do not ask for logs from before them. ` +
     (real.length
-      ? `The earliest graded activity outside them is ${real[0]} — start the story there.`
+      ? `The earliest graded activity outside them is ${promptLine(real[0])} — start the story there.`
       : `Nothing outside them is graded Medium or higher: say the collection shows no post-provisioning ` +
         `activity rather than dating an intrusion to the build.`) +
     `\n\n`

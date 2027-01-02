@@ -1,3 +1,4 @@
+import { promptLine } from "./promptLine.js";
 import type { FalsePositiveReason } from "./falsePositive.js";
 
 // Learn from dismissals (issue #65). The false-positive machinery already EXCLUDES an exact marked
@@ -140,9 +141,10 @@ export function buildLearnedPatternsBlock(
     .slice(0, Math.max(0, max));
   if (!shown.length) return "";
   const lines = shown
-    .map(
-      (p) =>
+    .map((p) =>
+      promptLine(
         `- "${p.signature}" [${p.reason}] — dismissed ${p.count}×${p.examples.length ? ` (e.g. ${p.examples[0]})` : ""}`,
+      ),
     )
     .join("\n");
   return (

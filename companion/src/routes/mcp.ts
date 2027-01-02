@@ -12,6 +12,7 @@ import { deltaSchema } from "../analysis/responseSchema.js";
 import type { McpServer } from "../integrations/mcp/mcpServerStore.js";
 import { resolveContainedPath } from "../integrations/tools/runToolImport.js";
 import { logActivity } from "../analysis/activityLog.js";
+import { idList } from "./clientText.js";
 import type { RouteContext } from "./context.js";
 import { createImportDebugRecorder, type ImportDebugRecorder } from "../analysis/importDebug.js";
 import { registerMcpServerRoutes } from "./mcpServers.js";
@@ -603,7 +604,7 @@ export function registerMcpRoutes(app: Express, ctx: RouteContext): void {
       return null;
     }
 
-    const wanted = Array.isArray(req.body?.servers) ? (req.body.servers as unknown[]).map(String) : null;
+    const wanted = Array.isArray(req.body?.servers) ? idList(req.body.servers) : null;
     const all = await options.mcpServerStore.load();
     const servers = all.filter((s) => s.enabled && (!wanted || wanted.includes(s.id)));
     if (servers.length === 0) {

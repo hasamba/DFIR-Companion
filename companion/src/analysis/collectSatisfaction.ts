@@ -18,6 +18,7 @@
 // Every forensic event id is `<import-seq>e<n>`, so ordering needs no clock: a directive is stamped
 // with the case's import high-water mark when first issued and only a higher-sequence event counts.
 
+import { promptLine } from "./promptLine.js";
 import type { CollectDirective, ForensicEvent, InvestigationState } from "./stateTypes.js";
 import { isActionableCollect, collectTargetKey, collectSummary } from "./collectDirective.js";
 import {
@@ -351,8 +352,10 @@ export function buildSatisfiedCollectionsBlock(satisfied: readonly SatisfiedColl
     ? "SATISFIED COLLECTIONS (the investigator already collected and imported these — do NOT re-recommend " +
       "them as nextSteps; instead USE the evidence now present and re-evaluate the question each one served):\n" +
       full
-        .map(
-          (s) => `- ${s.target.summary}${served(s)} — evidence now present: ${s.matchedEventIds.join(", ")}`,
+        .map((s) =>
+          promptLine(
+            `- ${s.target.summary}${served(s)} — evidence now present: ${s.matchedEventIds.join(", ")}`,
+          ),
         )
         .join("\n") +
       "\n\n"
@@ -363,9 +366,10 @@ export function buildSatisfiedCollectionsBlock(satisfied: readonly SatisfiedColl
       "is present, but KEEP the request open with the same window and do NOT treat the missing period as " +
       "checked or empty in any answer):\n" +
       partial
-        .map(
-          (s) =>
+        .map((s) =>
+          promptLine(
             `- ${s.target.summary}${served(s)} — evidence present: ${s.matchedEventIds.join(", ")}; ${missingText(s)}`,
+          ),
         )
         .join("\n") +
       "\n\n"

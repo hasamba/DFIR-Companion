@@ -1,3 +1,4 @@
+import { preserveUnlessRead } from "../storage/preserveUnlessRead.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -95,6 +96,7 @@ export class VeloMonitorStore {
         idx >= 0
           ? monitors.map((m, i) => (i === idx ? monitor : m))
           : [...monitors, monitor].slice(-MAX_MONITORS);
+      await preserveUnlessRead(this.path(caseId), monitors);
       await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), Array.isArray);
       return monitor;
     });
@@ -117,6 +119,7 @@ export class VeloMonitorStore {
       const next = fn(monitors[idx]);
       if (!next) return monitors[idx];
       const written = { ...next, id };
+      await preserveUnlessRead(this.path(caseId), monitors);
       await replaceStateFile(
         this.path(caseId),
         JSON.stringify(
@@ -135,6 +138,7 @@ export class VeloMonitorStore {
       const monitors = await this.list(caseId);
       const next = monitors.filter((m) => m.id !== id);
       if (next.length !== monitors.length) {
+        await preserveUnlessRead(this.path(caseId), monitors);
         await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), Array.isArray);
       }
     });
