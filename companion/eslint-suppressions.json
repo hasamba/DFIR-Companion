@@ -3932,7 +3932,7 @@
       "count": 2
     },
     "dfir/no-raw-state-write": {
-      "count": 7
+      "count": 6
     },
     "dfir/no-silent-catch": {
       "count": 1
