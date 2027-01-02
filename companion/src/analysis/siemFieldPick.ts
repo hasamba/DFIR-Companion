@@ -14,6 +14,13 @@ export function isObject(v: unknown): v is Row {
 export function str(v: unknown): string {
   return typeof v === "string" ? v : v == null ? "" : typeof v === "object" ? "" : String(v);
 }
+/**
+ * A field's text when a format may hold it as a string or a list of them: a list reads comma-joined
+ * and an object reads as empty, never as "[object Object]".
+ */
+export function fieldText(v: unknown): string {
+  return Array.isArray(v) ? v.map(str).filter(Boolean).join(",") : str(v);
+}
 // Case-insensitive single-key lookup.
 export function getCI(row: Row, key: string): unknown {
   if (key in row) return row[key];
