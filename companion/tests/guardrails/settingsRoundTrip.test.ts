@@ -96,7 +96,7 @@ describe("every writer writes what its reader takes", () => {
 
   it("reads every field the extension sends with a screenshot", () => {
     const fields = (path: string, opening: RegExp): string[] => {
-      const text = readFileSync(join(HERE, path), "utf8");
+      const text = readFileSync(join(HERE, path), "utf8").replaceAll("\r\n", "\n");
       const body = text.slice(text.search(opening)).split(/\n\}\)?;?\n/)[0];
       return [...body.matchAll(/^ {2}(\w+)\??:/gm)].map((m) => m[1]).sort();
     };

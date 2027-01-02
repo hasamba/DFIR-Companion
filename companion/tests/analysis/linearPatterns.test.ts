@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { wqlClass } from "../../src/analysis/ai/watson/velo/vqlArgs.js";
 import { fillNames } from "../../src/analysis/declarativeImporter.js";
 import { parseRenamedBinaryNote } from "../../src/analysis/renamedBinaryNote.js";
+import { LOOP_LIST_RE } from "../../src/analysis/portScan.js";
 import { shellbagUser } from "../../src/analysis/serviceAccountBrowsing.js";
 import { TRADECRAFT_RULES } from "../../src/analysis/tradecraftRules.js";
 import { insideParentheses } from "../../src/integrations/cloudCollectGcp/gcpSinkFilter.js";
@@ -44,6 +45,26 @@ describe("patterns rewritten to linear forms match as before", () => {
       }
     };
     expect(same(led(), (s) => old.exec(s)?.[1] ?? null, wqlClass)).toBeGreaterThan(1_000);
+  });
+
+  it("the port list of a loop", () => {
+    const old = /(?<![\w.,$-]|\brange\(\s*)(\d{1,5}(?:\s*,\s*\d{1,5}){2,})(?!\s*[,.]|[\w-])/g;
+    const all = (re: RegExp) => (s: string) => [...s.matchAll(re)].map((m) => `${m.index}:${m[1]}`).join("|");
+    const pieces = [
+      "22",
+      "443",
+      "80,443,8080",
+      "1, 2 , 3",
+      ",",
+      "range(",
+      "(",
+      ")",
+      ".",
+      "-",
+      "a",
+      ...SPACES,
+    ];
+    expect(same(strings(pieces), all(old), all(LOOP_LIST_RE))).toBeGreaterThan(1_000);
   });
 
   it("the {{name}} substitution", () => {

@@ -176,7 +176,9 @@ const PYTHON_LOOP_RE = new RegExp(
 const NET_TEST_RE = /\b(?:Test-NetConnection|tnc)\b/i;
 const VARIABLE_PORT_RE = /\s-(?:Remote)?Port\s+\$\w/i;
 // The numbers of Python's `range(20,1000,2)` are its ends and its step, not ports.
-const LOOP_LIST_RE = /(?<![\w.,$-]|\brange\(\s*)(\d{1,5}(?:\s*,\s*\d{1,5}){2,})(?!\s*[,.]|[\w-])/g;
+// The digit is asked for first: the look back over spaces then runs once per number, not per space.
+export const LOOP_LIST_RE =
+  /(?=\d)(?<![\w.,$-]|\brange\(\s*)(\d{1,5}(?:\s*,\s*\d{1,5}){2,})(?!\s*[,.]|[\w-])/g;
 const BARE_ADDRESS_RE = new RegExp(`${ADDRESS}(?!\\w|\\.\\d|:\\d|/\\d)`, "g");
 const COMMAND_SPLIT_RE = /[;&|\n]+/;
 

@@ -99,3 +99,53 @@ describe("containment block", () => {
     expect(html).toContain("&lt;img");
   });
 });
+
+describe("a live update while the record form is being filled in", () => {
+  const summary = (hosts: unknown[]) => ({ counts: counts(), hosts, accounts: [] });
+
+  function painted() {
+    const parts: Record<string, { innerHTML?: string; outerHTML?: string }> = {
+      "[data-ct-recorded]": {},
+      "#ctHostNames": {},
+      "#ctAccountNames": {},
+    };
+    let whole = "";
+    const writes = { whole: 0 };
+    const body = {
+      dataset: {} as Record<string, string>,
+      addEventListener: () => {},
+      querySelector: (selector: string) => (whole ? parts[selector] : null),
+      get innerHTML() {
+        return whole;
+      },
+      set innerHTML(html: string) {
+        whole = html;
+        writes.whole++;
+      },
+    };
+    const { paintContainment } = loadDashboardModule<{
+      paintContainment(caseId: string | null, next: unknown): void;
+    }>("dashboard-containment.js", ["dashboard-escape.js"], {
+      document: { getElementById: (id: string) => (id === "containmentBody" ? body : null) },
+    });
+    return { paint: paintContainment, parts, writes, body };
+  }
+
+  it("redraws what is recorded and leaves the form in place", () => {
+    const { paint, parts, writes } = painted();
+    paint("case-a", summary([row()]));
+    paint("case-a", summary([row({ name: "ws-077" })]));
+    expect(writes.whole).toBe(1);
+    expect(parts["[data-ct-recorded]"].innerHTML).toContain("ws-077");
+    expect(parts["[data-ct-recorded]"].innerHTML).not.toContain("data-ct-form");
+  });
+
+  it("draws a fresh form for another case, and clears the block when there is nothing to show", () => {
+    const { paint, writes, body } = painted();
+    paint("case-a", summary([row()]));
+    paint("case-b", summary([row()]));
+    expect(writes.whole).toBe(2);
+    paint("case-b", null);
+    expect(body.innerHTML).toBe("");
+  });
+});

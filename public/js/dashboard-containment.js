@@ -151,6 +151,11 @@
   // Pure: the whole block as a string, testable without a DOM.
   function renderContainment(s) {
     if (!s || !s.counts) return "";
+    return `<div data-ct-recorded="1">${recordedHtml(s)}</div>` + formHtml(s);
+  }
+
+  // What is recorded: everything above the form.
+  function recordedHtml(s) {
     const c = s.counts;
     const recur = c.recurrences
       ? `<p class="ct-recur-banner">${num(c.recurrences)} subject${Number(c.recurrences) === 1 ? "" : "s"} marked verified clean ${Number(c.recurrences) === 1 ? "has" : "have"} High/Critical activity dated after that mark.</p>`
@@ -161,18 +166,25 @@
       `<ul class="ct-counts">${countsLine("host", c)}${countsLine("account", c)}</ul>` +
       recur +
       table("Hosts", s.hosts) +
-      table("Accounts", s.accounts) +
-      formHtml(s)
+      table("Accounts", s.accounts)
     );
   }
 
   function paintContainment(caseId, next) {
     paintSeq++;
+    const sameCase = summaryCase === (caseId || null);
     summary = next || null;
     summaryCase = caseId || null;
     const el = document.getElementById("containmentBody");
     if (!el) return;
-    el.innerHTML = renderContainment(summary);
+    // A live update of the same case leaves the form alone: the analyst may be typing in it.
+    const recorded = sameCase && summary && summary.counts && el.querySelector("[data-ct-recorded]");
+    if (recorded) {
+      recorded.innerHTML = recordedHtml(summary);
+      const untracked = summary.untracked || { hosts: [], accounts: [] };
+      el.querySelector("#ctHostNames").outerHTML = datalist("ctHostNames", untracked.hosts);
+      el.querySelector("#ctAccountNames").outerHTML = datalist("ctAccountNames", untracked.accounts);
+    } else el.innerHTML = renderContainment(summary);
     if (!el.dataset.ctBound) {
       el.addEventListener("submit", onSubmit);
       el.addEventListener("change", onChange);
@@ -199,11 +211,14 @@
   function onChange(evt) {
     const t = evt.target;
     if (!t || !t.getAttribute || !t.getAttribute("data-ct-kind")) return;
-    const form = t.closest("form");
+    syncKind(t.closest("form"), t.value);
+  }
+
+  function syncKind(form, kind) {
     const states = form && form.querySelector("[data-ct-states]");
     const name = form && form.querySelector("input[name=name]");
-    if (states) states.innerHTML = options(t.value === "account" ? ACCOUNT_STATES : HOST_STATES);
-    if (name) name.setAttribute("list", t.value === "account" ? "ctAccountNames" : "ctHostNames");
+    if (states) states.innerHTML = options(kind === "account" ? ACCOUNT_STATES : HOST_STATES);
+    if (name) name.setAttribute("list", kind === "account" ? "ctAccountNames" : "ctHostNames");
   }
 
   function onSubmit(evt) {
@@ -216,9 +231,14 @@
     const change = { kind: v("kind"), name: v("name"), to: v("to"), note: v("note") };
     if (v("proofKind") && v("proofRef")) change.proof = { kind: v("proofKind"), ref: v("proofRef") };
     if (!change.name) return;
-    void recordContainment(caseId, change).catch((err) => {
-      alert("Could not record containment for " + change.name + ": " + err.message);
-    });
+    recordContainment(caseId, change).then(
+      () => {
+        if (v("name") !== change.name) return; // the next record is already being typed
+        form.reset();
+        syncKind(form, "host");
+      },
+      (err) => alert("Could not record containment for " + change.name + ": " + err.message),
+    );
   }
 
   globalThis.renderContainment = renderContainment;
