@@ -530,7 +530,7 @@ export class SynthMetaStore {
     });
   }
 
-  // A file that cannot be read is kept as a copy before any of the writes above replaces it.
+  // Every writer above loads first, so a file that cannot be read is never written over.
   private async write(caseId: string, meta: object): Promise<void> {
     await replaceStateFile(this.path(caseId), JSON.stringify(meta, null, 2), isPlainObject);
   }

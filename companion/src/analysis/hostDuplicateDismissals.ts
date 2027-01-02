@@ -13,9 +13,8 @@ import { fqdnOf, shortHost } from "./correlateHost.js";
 // derived on read (findNearDuplicates minus these), and a MERGE needs no record here because a
 // merged pair resolves to one canonical name and stops being a near-duplicate on its own.
 //
-// Corruption degrades to "no dismissals" rather than throwing. That direction is deliberate: the
-// failure mode is re-asking about a pair the analyst already dismissed, which is a nuisance. The
-// opposite default would silently un-gate a case, which is the thing this feature exists to prevent.
+// Only a missing file means "no dismissals". A file that cannot be read throws: reading it as empty
+// would join hosts the analyst called different, and the next dismissal would write over the others.
 
 const dismissalSchema = z.object({
   canonical: z.string(),

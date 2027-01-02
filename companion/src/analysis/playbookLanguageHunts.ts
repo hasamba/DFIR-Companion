@@ -44,7 +44,7 @@ export class PlaybookLanguageHuntStore {
     const stored = await readStateJson(this.path(caseId), {
       caseId,
       file: "playbook-language-hunts.json",
-      consequence: "Repair it, or regenerate all playbook hunts: a copy of the damaged file is kept.",
+      consequence: "Repair or remove the file to get these hunts again.",
     });
     const raw = (stored ?? {}) as Partial<PersistedLanguageHunts>;
     const hunts = Array.isArray(raw.hunts)
