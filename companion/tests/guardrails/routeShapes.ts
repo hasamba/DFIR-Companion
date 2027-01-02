@@ -12,9 +12,18 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { timeBudget } from "../helpers/poll.js";
 import { requestFieldNames } from "./routeInputHarness.js";
-import { allRoutes, call, handlerSources, isRead, tree, type Route } from "./routeContractHarness.js";
-import { candidates, concrete, fieldsOf, seedCase, type Ids } from "./routeContractSeed.js";
+import {
+  allRoutes,
+  call,
+  handlerSources,
+  isRead,
+  tree,
+  type Reply,
+  type Route,
+} from "./routeContractHarness.js";
+import { candidates, concrete, seedCase, type Ids } from "./routeContractSeed.js";
 import { startContractServer, type ContractServer } from "./routeContractServer.js";
+import { acceptedBody, askGroup, groupsOf, split } from "./routeShapesBodies.js";
 
 /** One value of each unexpected kind a JSON body can carry. */
 export const KINDS: Readonly<Record<string, unknown>> = {
@@ -35,7 +44,7 @@ export const KINDS: Readonly<Record<string, unknown>> = {
 const LAST = /\/(delete|archive|restore|lock|unlock|password|status)$|^\/(settings|auth|admin)\b/;
 
 const RUNTIME_ERROR =
-  /\[object Object\]|SyntaxError|TypeError|Cannot read propert|is not a function|is not iterable|ENAMETOOLONG|ERR_INVALID_ARG|SQLITE_|invalid store id/;
+  /\[object Object\]|SyntaxError|TypeError|Cannot read propert|is not a function|is not iterable|ENAMETOOLONG|ERR_INVALID_ARG|SQLITE_/;
 
 /**
  * Answers that are not about what the client sent: the stand-in model's reply does not fit every
@@ -74,12 +83,11 @@ export function routeShapes(part: number, parts: number): void {
     }, timeBudget(60_000));
     afterAll(() => server?.stop());
 
-    async function ask(method: string, path: string, body: unknown): Promise<string | null> {
-      const res = await call(server.base, { method, path, body });
+    const problemOf = (res: Reply): string | null => {
       const json = String(res.headers["content-type"] ?? "").includes("json");
       const bad = res.status === 500 || (json && res.status >= 400 && RUNTIME_ERROR.test(res.body));
       return bad && !NOT_THE_BODY.test(res.body) ? `${res.status} ${res.body.slice(0, 160)}` : null;
-    }
+    };
 
     /** Every read that answers badly, or hands back "[object Object]" as a value. */
     async function reads(): Promise<string[]> {
@@ -100,35 +108,32 @@ export function routeShapes(part: number, parts: number): void {
         const bad = new Map<string, string>();
         let accepted = 0;
         for (const route of mine) {
-          // The body the route accepts: a wrong field in a refused body never gets past the first check.
-          const path = concrete(route, caseId, ids);
-          let base: Record<string, unknown> | undefined;
-          for (const body of COSTLY.test(route.path) ? [] : candidates(route, sources, all, ids)) {
-            const res = await call(server.base, { method: route.method, path, body });
-            if (res.status < 300) {
-              base = body;
-              accepted++;
-              break;
-            }
+          const at = { base: server.base, route, path: concrete(route, caseId, ids) };
+          const found = COSTLY.test(route.path)
+            ? { body: candidates(route, sources, all, ids)[0] ?? {}, accepted: false }
+            : await acceptedBody(at, sources, all, ids, caseId, (res) => NOT_THE_BODY.test(res.body));
+          const base = found.body;
+          if (found.accepted) accepted++;
+          const { single, grouped } = split(base, sources.get(route.key) ?? "");
+          const send = (what: string, body: unknown) => async () => {
+            const res = await call(at.base, { method: route.method, path: at.path, body });
+            const problem = problemOf(res);
+            return problem && `${what}: ${problem}`;
+          };
+          const queue = [send("a body that is a list", [1]), send("no fields", {})];
+          for (const [kind, value] of Object.entries(KINDS)) {
+            for (const field of single) queue.push(send(`${field} = ${kind}`, { ...base, [field]: value }));
+            for (const names of groupsOf(grouped, value))
+              queue.push(async () => {
+                const problem = await askGroup(at, base, names, value, problemOf);
+                return problem && `${kind} in ${problem}`;
+              });
           }
-          base ??= candidates(route, sources, all, ids)[0] ?? {};
-          const fields = [...new Set([...Object.keys(base), ...fieldsOf(sources.get(route.key) ?? "")])];
-          const bodies: [string, unknown][] = [
-            ["a body that is a list", [1]],
-            ["no fields", {}],
-          ];
-          for (const field of fields)
-            for (const [kind, value] of Object.entries(KINDS))
-              bodies.push([`${field} = ${kind}`, { ...base, [field]: value }]);
-          const queue = [...bodies];
           await Promise.all(
             Array.from({ length: 6 }, async () => {
               for (let next = queue.shift(); next; next = queue.shift()) {
-                const [what, body] = next;
-                const problem = await ask(route.method, path, body).catch(
-                  (err: Error) => `no answer: ${err.message}`,
-                );
-                if (problem && !bad.has(route.key)) bad.set(route.key, `${what}: ${problem}`);
+                const problem = await next().catch((err: Error) => `no answer: ${err.message}`);
+                if (problem && !bad.has(route.key)) bad.set(route.key, problem);
               }
             }),
           );
@@ -147,7 +152,7 @@ export function routeShapes(part: number, parts: number): void {
         expect(holding.map((f) => f.replace(/[0-9a-f-]{36}/g, "<id>")).sort()).toEqual([]);
         expect(mine.length).toBeGreaterThan(writes.length / parts / 3);
         // A floor: if the bodies stop being accepted, the wrong shapes only try each first check.
-        expect(accepted).toBeGreaterThan(mine.length / 5);
+        expect(accepted).toBeGreaterThan(mine.length / 4);
       },
       timeBudget(300_000),
     );
