@@ -2,8 +2,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
-import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
-import { readStateJson } from "../storage/stateFileCorrupt.js";
+import { lenientRows, preserveIfDamaged, everyRow, readStateKeeping } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 import { canonicalHostName } from "./hostAlias.js";
 import { fqdnOf, shortHost } from "./correlateHost.js";
@@ -13,8 +12,9 @@ import { fqdnOf, shortHost } from "./correlateHost.js";
 // derived on read (findNearDuplicates minus these), and a MERGE needs no record here because a
 // merged pair resolves to one canonical name and stops being a near-duplicate on its own.
 //
-// Only a missing file means "no dismissals". A file that cannot be read throws: reading it as empty
-// would join hosts the analyst called different, and the next dismissal would write over the others.
+// A file that cannot be read throws: reading it as empty would join hosts the analyst called
+// different, and the next dismissal would write over the others. A file that was read and is damaged
+// keeps its good rows (none, when it is not JSON), after a copy of it is kept and the analyst told.
 
 const dismissalSchema = z.object({
   canonical: z.string(),
@@ -94,16 +94,9 @@ export class HostDuplicateDismissalStore {
     await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
   }
 
-  // Only a missing file is empty. Any other read failure throws: an import or a synthesis must not
-  // join two hosts the analyst called different, and nothing is saved over the file.
   async load(caseId: string): Promise<HostDuplicateDismissal[]> {
-    const stored = await readStateJson(this.path(caseId), {
-      caseId,
-      file: "host-duplicate-dismissals.json",
-      consequence: "Repair or remove the file: the hosts marked as different are not known.",
-    });
-    // A rejected row is dropped, and the next write keeps a copy of the file first.
-    return dismissalsSchema.parse(stored ?? []);
+    const { value } = await readStateKeeping(this.path(caseId), everyRow(dismissalSchema));
+    return dismissalsSchema.parse(value ?? []);
   }
 
   // Idempotent: re-dismissing a pair keeps the FIRST decision, so the recorded timestamp and

@@ -3,8 +3,7 @@ import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { StateLock } from "./stateLock.js";
 import { storedFindingTaskSchema, type StoredFindingTask } from "./findingTasks.js";
-import { isPlainObject, replaceStateFile } from "../storage/lenientRows.js";
-import { readStateJson } from "../storage/stateFileCorrupt.js";
+import { replaceStateFile, readStateKeeping } from "../storage/lenientRows.js";
 
 // Per-case AI-written finding tasks (#1418), keyed by finding id. A side file
 // (`state/finding-tasks.json`) rather than a field on the finding: synthesis rebuilds findings from
@@ -33,6 +32,12 @@ function parseTasks(raw: unknown): Record<string, StoredFindingTask> {
   return out;
 }
 
+function isStored(raw: unknown): boolean {
+  const parsed = fileSchema.safeParse(raw);
+  if (!parsed.success) return false;
+  return Object.values(parsed.data.tasks).every((task) => storedFindingTaskSchema.safeParse(task).success);
+}
+
 export class FindingTaskStore {
   private readonly lock = new StateLock();
 
@@ -42,15 +47,9 @@ export class FindingTaskStore {
     return join(this.cases.stateDir(caseId), FILE);
   }
 
-  // Only a missing file is empty. Any other read failure throws, so nothing is saved over the file.
+  // A file that cannot be read throws. Damaged content is kept aside and its good tasks are used.
   async load(caseId: string): Promise<FindingTaskMap> {
-    return parseTasks(
-      await readStateJson(this.path(caseId), {
-        caseId,
-        file: FILE,
-        consequence: "The playbook is not rebuilt until the file is repaired or removed.",
-      }),
-    );
+    return parseTasks((await readStateKeeping(this.path(caseId), isStored)).value);
   }
 
   // Merge `fresh` over what is stored, then drop every entry whose finding is not in
@@ -77,7 +76,7 @@ export class FindingTaskStore {
     await replaceStateFile(
       this.path(caseId),
       JSON.stringify({ version: 1, tasks: merged }, null, 2),
-      (v) => isPlainObject(v) && isPlainObject(v.tasks),
+      isStored,
     );
     return merged;
   }

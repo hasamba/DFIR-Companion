@@ -31,6 +31,20 @@ const tasks = (...titles: string[]) => ({
 const NO_TASKS = /No tasks yet/;
 
 describe("playbook load failures (#3494)", () => {
+  it("says why the language hunts could not be read, and keeps the cards on screen", async () => {
+    const shown: unknown[] = [];
+    const { p, api } = setup({ setPlaybookLanguageHunts: (h: unknown) => shown.push(h) });
+    api.loadPlaybook("CASE-A");
+    p.requests[0].answer({ ...tasks("collect memory"), languageHuntSuggestions: [{ taskId: "t0" }] });
+    await drainAll();
+    const before = shown.length;
+    api.loadPlaybook("CASE-A");
+    p.requests[1].answer({ ...tasks("collect memory"), languageHuntError: "hunts file unreadable" });
+    await drainAll();
+    expect(p.el("pbHuntMsg").textContent).toBe("hunts file unreadable");
+    expect(shown).toHaveLength(before); // not replaced with nothing
+  });
+
   it("while the first load is out the panel says it is loading, not 'No tasks yet'", () => {
     const { p, api } = setup();
     api.loadPlaybook("CASE-A");

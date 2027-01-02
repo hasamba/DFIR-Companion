@@ -13,10 +13,13 @@
  * a damaged file loads as empty, and the next write would replace it. Each copy is announced to
  * the listeners of `onDamagedCopy`, which is how the analyst hears about it.
  */
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { copyFile, open, readFile } from "node:fs/promises";
 import { z } from "zod";
 import { atomicWrite } from "./atomicWrite.js";
 import { withCaseWrite } from "./caseIncarnation.js";
+import { getServerLogger } from "../logging/serverLogger.js";
 import { StateFileCorruptError } from "./stateFileCorrupt.js";
 
 /** An array schema that keeps every row `row` accepts and drops the rest. A non-array reads as []. */
@@ -56,6 +59,11 @@ export async function keepDamagedCopy(path: string): Promise<string> {
   return copy;
 }
 
+/** A `readable` check for a file holding an array of rows: false when `row` rejects any of them. */
+export function everyRow(row: z.ZodTypeAny): (value: unknown) => boolean {
+  return (value) => !isDamaged(value, row);
+}
+
 /** A JSON value that is an object, not null and not an array. */
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -66,29 +74,67 @@ function isDamaged(raw: unknown, row: z.ZodTypeAny): boolean {
   return !Array.isArray(raw) || raw.some((value) => !row.safeParse(value).success);
 }
 
+// The damaged content already kept, per path: one damage makes one copy however often it is read.
+const kept = new Map<string, { digest: string; copy: Promise<string> }>();
+
+async function keepOnce(path: string, text: string): Promise<string> {
+  const digest = createHash("sha256").update(text).digest("hex");
+  const seen = kept.get(path);
+  if (seen?.digest === digest) {
+    const earlier = await seen.copy;
+    if (existsSync(earlier)) return earlier;
+  }
+  const copy = keepDamagedCopy(path);
+  kept.set(path, { digest, copy });
+  copy.catch(() => {
+    // Nothing to report here: the caller gets the failure. Forget it, so the next read tries again.
+    kept.delete(path);
+  });
+  return copy;
+}
+
+/** What a state file holds. `copy` is set when its content is damaged and was kept aside. */
+export interface KeptRead {
+  /** The parsed value; undefined when the file is missing or is not JSON. */
+  value: unknown;
+  copy: string | null;
+}
+
 /**
- * Copy `path` aside when its text is not JSON, or `readable` rejects the value. A missing file does
- * nothing; any other read error is thrown, so the caller never writes over a file it could not read.
- * Returns the copy's path, or null when none was needed.
+ * Read a state file. Content that is not JSON, or that `readable` rejects, is copied aside at this
+ * read, before anything uses the empty value a caller puts in its place. A file that cannot be read,
+ * or cannot be copied, throws: the caller never goes on, or writes, without the original being safe.
+ */
+export async function readStateKeeping(
+  path: string,
+  readable: (value: unknown) => boolean,
+): Promise<KeptRead> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { value: undefined, copy: null };
+    throw err;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (err) {
+    getServerLogger().warn(`${path} is damaged: ${(err as Error).message}`);
+    return { value: undefined, copy: await keepOnce(path, text) };
+  }
+  return { value, copy: readable(value) ? null : await keepOnce(path, text) };
+}
+
+/**
+ * Before a write: keep a copy of a file that is unparseable or that `readable` rejects. A missing file
+ * does nothing. Returns the copy's path, or null when none was needed.
  */
 export async function keepIfUnreadable(
   path: string,
   readable: (value: unknown) => boolean,
 ): Promise<string | null> {
-  let text: string;
-  try {
-    text = await readFile(path, "utf8");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw err;
-  }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return keepDamagedCopy(path);
-  }
-  return readable(raw) ? null : keepDamagedCopy(path);
+  return (await readStateKeeping(path, readable)).copy;
 }
 
 /**
@@ -118,7 +164,7 @@ export async function keepIfNotObjectText(path: string): Promise<string | null> 
  * the file is clean, so only the first write after the damage makes a copy.
  */
 export async function preserveIfDamaged(path: string, row: z.ZodTypeAny): Promise<string | null> {
-  return keepIfUnreadable(path, (raw) => !isDamaged(raw, row));
+  return keepIfUnreadable(path, everyRow(row));
 }
 
 /**

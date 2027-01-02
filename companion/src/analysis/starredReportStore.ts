@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { isPlainObject, replaceStateFile } from "../storage/lenientRows.js";
-import { readStateJson } from "../storage/stateFileCorrupt.js";
+import { isPlainObject, replaceStateFile, readStateKeeping } from "../storage/lenientRows.js";
 
 // The analyst-saved Starred Events Report (the TimeSketch-style AI summary over starred events).
 // A per-case side file (state/starred-report.json) — NOT in InvestigationState, so synthesis never
@@ -14,6 +13,8 @@ export interface SavedStarredReport {
   eventCount: number; // starred events the report was generated from (0 when unknown)
 }
 
+const isStored = (v: unknown): boolean => isPlainObject(v) && typeof v.markdown === "string";
+
 export class StarredReportStore {
   constructor(private readonly cases: CaseStore) {}
 
@@ -21,14 +22,10 @@ export class StarredReportStore {
     return join(this.cases.stateDir(caseId), "starred-report.json");
   }
 
-  // Only a missing file means nothing was saved. Any other read failure throws.
+  // A file that cannot be read throws. Damaged content is kept aside and reads as nothing saved.
   async load(caseId: string): Promise<SavedStarredReport | null> {
-    const stored = await readStateJson(this.path(caseId), {
-      caseId,
-      file: "starred-report.json",
-      consequence: "Saving a new report replaces it; a copy of the damaged file is kept.",
-    });
-    const raw = (stored ?? {}) as Partial<SavedStarredReport>;
+    const { value } = await readStateKeeping(this.path(caseId), isStored);
+    const raw = (value ?? {}) as Partial<SavedStarredReport>;
     if (typeof raw.markdown !== "string" || !raw.markdown) return null;
     return {
       markdown: raw.markdown,
@@ -38,10 +35,6 @@ export class StarredReportStore {
   }
 
   async save(caseId: string, report: SavedStarredReport): Promise<void> {
-    await replaceStateFile(
-      this.path(caseId),
-      JSON.stringify(report, null, 2),
-      (v) => isPlainObject(v) && typeof v.markdown === "string",
-    );
+    await replaceStateFile(this.path(caseId), JSON.stringify(report, null, 2), isStored);
   }
 }

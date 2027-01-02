@@ -4,8 +4,7 @@ import { HUNT_LANGUAGES, type CopyHuntLanguage, type HuntLanguage } from "./hunt
 import type { PlaybookLanguageHunt } from "./languageHuntSuggest.js";
 import type { PlaybookTask } from "./playbook.js";
 import { isOpenTask, taskFingerprint } from "./playbookHunt.js";
-import { isPlainObject, replaceStateFile } from "../storage/lenientRows.js";
-import { readStateJson } from "../storage/stateFileCorrupt.js";
+import { isPlainObject, replaceStateFile, readStateKeeping } from "../storage/lenientRows.js";
 
 // Persisted per-task hunts in the case's main-source language (#2559) — the non-VQL sibling of the
 // VQL `playbook-hunts.json` (PlaybookHuntStore), kept in its own file so the VQL file and its
@@ -32,6 +31,13 @@ export const EMPTY_LANGUAGE_HUNTS: PersistedLanguageHunts = { hunts: [], evaluat
 const evalKey = (t: PlaybookTask, language: HuntLanguage): string => `${taskFingerprint(t)}|${language}`;
 const isCopy = (l: HuntLanguage | null | undefined): l is CopyHuntLanguage => !!l && l !== "vql";
 
+function isHunt(h: PlaybookLanguageHunt): boolean {
+  return (HUNT_LANGUAGES as readonly string[]).includes(h?.language) && !!h?.query;
+}
+
+const isStored = (v: unknown): boolean =>
+  isPlainObject(v) && Array.isArray(v.hunts) && (v.hunts as PlaybookLanguageHunt[]).every(isHunt);
+
 export class PlaybookLanguageHuntStore {
   constructor(private readonly cases: CaseStore) {}
 
@@ -39,27 +45,17 @@ export class PlaybookLanguageHuntStore {
     return join(this.cases.stateDir(caseId), "playbook-language-hunts.json");
   }
 
-  // Only a missing file is empty. Any other read failure throws, so nothing is saved over the file.
+  // A file that cannot be read throws. Damaged content is kept aside and its good hunts are used.
   async load(caseId: string): Promise<PersistedLanguageHunts> {
-    const stored = await readStateJson(this.path(caseId), {
-      caseId,
-      file: "playbook-language-hunts.json",
-      consequence: "Repair or remove the file to get these hunts again.",
-    });
-    const raw = (stored ?? {}) as Partial<PersistedLanguageHunts>;
-    const hunts = Array.isArray(raw.hunts)
-      ? raw.hunts.filter((h) => (HUNT_LANGUAGES as readonly string[]).includes(h?.language) && !!h?.query)
-      : [];
+    const { value } = await readStateKeeping(this.path(caseId), isStored);
+    const raw = (value ?? {}) as Partial<PersistedLanguageHunts>;
+    const hunts = Array.isArray(raw.hunts) ? raw.hunts.filter(isHunt) : [];
     const evaluated = raw.evaluated && typeof raw.evaluated === "object" ? raw.evaluated : {};
     return { hunts, evaluated };
   }
 
   async save(caseId: string, data: PersistedLanguageHunts): Promise<void> {
-    await replaceStateFile(
-      this.path(caseId),
-      JSON.stringify(data, null, 2),
-      (v) => isPlainObject(v) && Array.isArray(v.hunts),
-    );
+    await replaceStateFile(this.path(caseId), JSON.stringify(data, null, 2), isStored);
   }
 }
 
