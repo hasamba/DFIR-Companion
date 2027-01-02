@@ -1,14 +1,15 @@
 /// <reference types="vite/client" />
 // GUARDRAIL: a function over evidence text, or over a list of events, costs in step with its input.
 //
-// Text is judged by time, on 4,000 and 16,000 characters with a wide margin; event lists by counting
-// the fields read, on 200 and 800 events. A function that fails is listed in scaling-open.json with a
-// reason, and an entry that passes must be taken out. A function whose arguments cannot be built from
+// Text is judged by CPU time on 4,000 and 16,000 characters; event lists by counting the fields read
+// on 200 and 800 events, and by CPU time on 1,000 and 4,000 (growth.ts holds the bars). A function
+// that fails is listed in scaling-open.json with a reason, and an entry is taken out once it is
+// clearly fast. A function whose arguments cannot be built from
 // their types is listed there too, so a new one has to be looked at.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { timeBudget } from "../helpers/poll.js";
-import { within } from "./regexProbe.js";
+import { BIG_MS, clearlyFast, clearlyGrows, cost, within } from "./growth.js";
 import { call, countedEvents, LIST_SHAPES, targets, TEXT_SHAPES, textOf, type Target } from "./scaleProbe.js";
 
 const open = JSON.parse(readFileSync(new URL("./scaling-open.json", import.meta.url), "utf8")) as {
@@ -16,28 +17,17 @@ const open = JSON.parse(readFileSync(new URL("./scaling-open.json", import.meta.
   unmade: Record<string, string>;
   /** Called with made-up arguments they throw or read nothing, so their growth is not judged. */
   notRun: string[];
-  /** OPEN: their time sits at the line, so that only their field reads are judged. */
-  untimed: Record<string, string>;
 };
 const modules = import.meta.glob<Record<string, unknown>>("../../src/**/*.ts");
 type Fn = (...a: unknown[]) => unknown;
 const load = async (t: Target): Promise<Fn> => (await modules[`../../src/${t.module}`]())[t.name] as Fn;
 
 const SHORT = 4_000;
-const SLOW_MS = 60;
-const CUT_MS = 3_000;
-/** A slow linear function runs several times here, on a busy runner. */
+/** A run that costs less than this on the short size cannot reach the bar on 4x it. */
+const SCREEN_MS = BIG_MS / 32;
 const LIST_CUT_MS = 30_000;
 /** Fields read on 4x the events: 4 times for a pass, 16 times for a pass inside a pass. */
 const READS_LIMIT = 8;
-
-const time = (run: () => unknown): number => {
-  const start = process.hrtime.bigint();
-  run();
-  return Number(process.hrtime.bigint() - start) / 1e6;
-};
-const best = (run: () => unknown, runs: number): number =>
-  Math.min(...Array.from({ length: runs }, () => time(run)));
 
 /** A run that throws did what it did before throwing; an argument it refuses is not a growth. */
 const tried = (run: () => unknown) => () => {
@@ -49,65 +39,54 @@ const tried = (run: () => unknown) => () => {
   }
 };
 
-/**
- * 4x the input costs 4x when linear and 16x when quadratic. A listed entry (no floor) is still slow
- * from 8x, so that it does not drop off by itself.
- */
-const ratioOver = (floorMs: number): number => (floorMs ? 11 : 8);
-
-/** An unlisted function fails only when a second measurement says the same: a pause does not repeat. */
-const twice = (floorMs: number, on: () => string | null): string | null => {
-  const first = on();
-  return first && floorMs ? on() : first;
-};
-
-/** Growth on 4x the text, by ratio alone when `floorMs` is 0, so a listed entry is not judged by speed. */
-function slowText(fn: Fn, t: Target, floorMs: number): string | null {
-  const of = (shape: string, length: number) => {
+/** The two runs of one shape of text. */
+const textRuns = (fn: Fn, t: Target, shape: string) =>
+  [SHORT, SHORT * 4].map((length) => {
     const text = textOf(shape, length);
     return tried(() => call(fn, t, t.subject === "text" ? text : text.split(/(?<=.{8})/s)));
+  }) as [() => void, () => void];
+
+const listRuns = (fn: Fn, t: Target, shape: (typeof LIST_SHAPES)[number]) =>
+  [1_000, 4_000].map((n) => {
+    const plain = countedEvents(n, shape).list.map((e) => ({ ...e }));
+    return tried(() => call(fn, t, plain));
+  }) as [() => void, () => void];
+
+/** Fields read on 4x the events grow faster than the events do. A count, the same on every runner. */
+function readsGrow(fn: Fn, t: Target, shape: (typeof LIST_SHAPES)[number]): boolean {
+  const reads = (n: number): number => {
+    const { list, count } = countedEvents(n, shape);
+    tried(() => call(fn, t, list))();
+    return count.reads;
   };
-  for (const shape of TEXT_SHAPES) {
-    let slow = false;
-    const done = within(CUT_MS, () => {
-      if (time(of(shape, SHORT)) < SLOW_MS / 16) return;
-      const short = best(of(shape, SHORT), 3);
-      const long = best(of(shape, SHORT * 4), 2);
-      slow = long > floorMs && long > short * ratioOver(floorMs);
-    });
-    if (slow || !done) return JSON.stringify(shape);
-  }
-  return null;
+  let grows = false;
+  const done = within(LIST_CUT_MS, () => {
+    const short = reads(200);
+    grows = short > 0 && reads(800) > short * READS_LIMIT;
+  });
+  return grows || !done;
 }
 
-/** Fields read, and then time, which also sees a search through a list the function made of them. */
-function slowList(fn: Fn, t: Target, floorMs: number, byTime: boolean): string | null {
-  for (const shape of LIST_SHAPES) {
-    const reads = (n: number): number => {
-      const { list, count } = countedEvents(n, shape);
-      tried(() => call(fn, t, list))();
-      return count.reads;
-    };
-    const timed = (n: number): number => {
-      const { list } = countedEvents(n, shape);
-      const plain = list.map((e) => ({ ...e }));
-      return time(tried(() => call(fn, t, plain)));
-    };
-    let slow = false;
-    const done = within(LIST_CUT_MS, () => {
-      const short = reads(200);
-      slow = short > 0 && reads(800) > short * READS_LIMIT;
-      if (slow || !byTime) return;
-      const small = Math.min(timed(1_000), timed(1_000));
-      if (small < floorMs / 16) return;
-      const large = timed(4_000);
-      // 4x the events: sorting and a bounded window stay well under this, a pass in a pass is 16x.
-      slow = large > floorMs && large > small * ratioOver(floorMs);
-    });
-    if (slow || !done) return shape;
-  }
-  return null;
+/** The first shape a function that is not listed is clearly superlinear on, or null. */
+function slowOn(fn: Fn, t: Target): string | null {
+  if (t.subject !== "events")
+    return (
+      TEXT_SHAPES.find((shape) => {
+        const [short, long] = textRuns(fn, t, shape);
+        return cost(short) >= SCREEN_MS && clearlyGrows(short, long);
+      }) ?? null
+    );
+  // Fields read first, and then time, which also sees a search through a list the function made of them.
+  return (
+    LIST_SHAPES.find((shape) => readsGrow(fn, t, shape) || clearlyGrows(...listRuns(fn, t, shape))) ?? null
+  );
 }
+
+/** A listed function is done with only when every shape is clearly fast. */
+const fastNow = (fn: Fn, t: Target): boolean =>
+  t.subject === "events"
+    ? LIST_SHAPES.every((shape) => !readsGrow(fn, t, shape) && clearlyFast(...listRuns(fn, t, shape)))
+    : TEXT_SHAPES.every((shape) => clearlyFast(...textRuns(fn, t, shape)));
 
 /**
  * False when the made-up arguments do not get the function to work: it throws, or it reads fewer
@@ -134,26 +113,24 @@ describe("functions over evidence text and event lists", () => {
   it(
     "cost in step with their input",
     async () => {
-      const grows: Record<string, string> = {};
+      const unlisted: string[] = [];
+      const stale: string[] = [];
       const notRun: string[] = [];
       for (const t of made) {
         const fn = await load(t);
-        if (!runs(fn, t)) {
-          notRun.push(t.key);
-          continue;
+        if (!runs(fn, t)) notRun.push(t.key);
+        else if (open.grows[t.key]) {
+          if (fastNow(fn, t)) stale.push(t.key);
+        } else {
+          const on = slowOn(fn, t);
+          if (on) unlisted.push(`${t.key} on ${JSON.stringify(on)}`);
         }
-        const floor = open.grows[t.key] ? 0 : SLOW_MS;
-        const on = twice(floor, () =>
-          t.subject === "events" ? slowList(fn, t, floor, !open.untimed[t.key]) : slowText(fn, t, floor),
-        );
-        if (on) grows[t.key] = on;
       }
       expect(notRun.sort()).toEqual([...open.notRun].sort());
+      expect(unlisted).toEqual([]);
+      expect(stale).toEqual([]);
       const built = new Set(made.map((t) => t.key));
-      expect(Object.keys(open.untimed).filter((k) => !built.has(k))).toEqual([]);
-      const unlisted = Object.entries(grows).filter(([k]) => !open.grows[k]);
-      expect(unlisted.map(([k, on]) => `${k} on ${on}`)).toEqual([]);
-      expect(Object.keys(open.grows).filter((k) => !grows[k])).toEqual([]);
+      expect(Object.keys(open.grows).filter((k) => !built.has(k))).toEqual([]);
       expect(made.length).toBeGreaterThan(150);
     },
     timeBudget(120_000),

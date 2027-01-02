@@ -3,8 +3,14 @@
 // characters and words the pattern itself names, each ending so that the match fails.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { Script, createContext } from "node:vm";
 import ts from "typescript";
+import { onePassRegex } from "../../src/analysis/onePassRegex.js";
+import {
+  STRONG_CMD_WRITTEN,
+  SUSP_CMD_WRITTEN,
+  TRADECRAFT_RULES,
+} from "../../src/analysis/tradecraftRules.js";
+import { clearlyGrows, cost, within } from "./growth.js";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 export const SOURCE_DIRS = ["companion/src", "public/js"] as const;
@@ -71,55 +77,34 @@ export function attacks(regex: RegExp): { pumps: string[]; heads: string[] } {
 const text = (head: string, pump: string, length: number): string =>
   head + pump.repeat(Math.ceil(length / pump.length)) + "\u0000!";
 
-const context = createContext({});
-const batch = new Script("run()");
+// The command-line rules are not run as written: each goes through onePassRegex, which reads a line
+// once, and tradecraftRules.test.ts holds the two forms equal. The form that runs is the one probed.
+const ONE_PASS = new Map(
+  [...TRADECRAFT_RULES.map((rule) => rule.re), STRONG_CMD_WRITTEN, SUSP_CMD_WRITTEN].map((re) => [
+    String(re),
+    onePassRegex(re),
+  ]),
+);
 
-/** Run `body`, cut off after `ms`. False when it was cut off. */
-export function within(ms: number, body: () => void): boolean {
-  context.run = body;
-  try {
-    batch.runInContext(context, { timeout: ms });
-    return true;
-  } catch (error) {
-    if ((error as { code?: string }).code !== "ERR_SCRIPT_EXECUTION_TIMEOUT") throw error;
-    return false;
-  }
-}
-
-function time(regex: RegExp, input: string): number {
+const exec = (regex: RegExp, input: string) => () => {
+  const onePass = ONE_PASS.get(String(regex));
+  if (onePass) return void onePass.test(input);
   regex.lastIndex = 0;
-  const start = process.hrtime.bigint();
   regex.exec(input);
-  return Number(process.hrtime.bigint() - start) / 1e6;
-}
-const best = (regex: RegExp, input: string, runs: number): number =>
-  Math.min(...Array.from({ length: runs }, () => time(regex, input)));
+};
 
 const SHORT = 2_000;
-export const LONG = SHORT * 4;
-/** A linear pattern reads 8,000 characters in well under a millisecond; a quadratic one needs far more. */
-const SLOW_MS = 10;
-const CUT_MS = 1_000;
+/** The two sizes a suspect is judged on. */
+export const JUDGED = [8_000, 32_000] as const;
+/** A run that costs this much on 2,000 characters is looked at more closely: 16x it, squared, is 90 ms. */
+const SCREEN_MS = 0.35;
+const SCREEN_CUT_MS = 2_000;
 
 /** The run that shows the growth: a text to start with and a run to repeat after it. */
 export type Witness = readonly [head: string, pump: string];
 
-/** Whether the time on `witness` grows faster than the text. */
-function slowWith(regex: RegExp, [head, pump]: Witness): boolean {
-  let slow = false;
-  const done = within(CUT_MS, () => {
-    const short = best(regex, text(head, pump, SHORT), 3);
-    let long = time(regex, text(head, pump, LONG));
-    if (long > SLOW_MS) long = Math.min(long, time(regex, text(head, pump, LONG)));
-    slow = long > SLOW_MS && long > short * RATIO;
-  });
-  return slow || !done;
-}
-
-/** A run that takes this long on 2,000 characters is looked at more closely. */
-const SCREEN_MS = 0.35;
-/** 4x the text: linear is 4x, quadratic 16x. */
-const RATIO = 11;
+const slowWith = (regex: RegExp, [head, pump]: Witness): boolean =>
+  clearlyGrows(exec(regex, text(head, pump, JUDGED[0])), exec(regex, text(head, pump, JUDGED[1])));
 
 /** The witness of the pattern's growth, or null. */
 
@@ -128,18 +113,15 @@ export function slowOn(regex: RegExp): Witness | null {
   const { pumps, heads } = attacks(regex);
   const suspects: Witness[] = [];
   let at: Witness = ["", ""];
-  const screened = within(CUT_MS, () => {
+  const screened = within(SCREEN_CUT_MS, () => {
     for (const head of heads)
       for (const pump of pumps) {
         at = [head, pump];
-        if (time(regex, text(head, pump, SHORT)) <= SCREEN_MS) continue;
-        // Timed twice, so a pause of the runtime does not make a suspect of a fast pattern.
-        if (time(regex, text(head, pump, SHORT)) > SCREEN_MS) suspects.push(at);
+        if (cost(exec(regex, text(head, pump, SHORT))) <= SCREEN_MS) continue;
+        suspects.push(at);
         if (suspects.length >= 10) return;
       }
   });
-  if (!screened) return at;
-  // Confirmed twice over, so a pause on a busy runner is not taken for growth.
-  const confirmed = (witness: Witness) => slowWith(regex, witness) && slowWith(regex, witness);
-  return suspects.find(confirmed) ?? null;
+  if (!screened) suspects.unshift(at);
+  return suspects.find((witness) => slowWith(regex, witness)) ?? null;
 }
