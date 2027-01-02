@@ -1,6 +1,7 @@
 import { newWatsonId } from "../analysis/ai/watson/roundProposals.js";
 import type { WatsonPaste, WatsonVeloLaunchProposal } from "../analysis/ai/watson/types.js";
 import { fillOutcomeByFlow } from "../analysis/huntOutcomes.js";
+import { pickHost } from "../analysis/velociraptorImport.js";
 import {
   sanitizeVqlDurations,
   splitVqlStatements,
@@ -23,13 +24,11 @@ import {
 // client (resolveCaseVelo, never a new connection), the chat-paste ingest (routes/watsonPasteIngest.ts:
 // held tagger promotions, no synthesis, conclusions marked out of date), and the hunt-outcome ledger.
 
-/** Host columns the Velociraptor importer reads; a row with none gets the collection's host. */
-const HOST_KEYS = ["Fqdn", "Hostname", "Computer", "ComputerName", "Host", "ClientName"];
-
+/** A row the Velociraptor importer reads no host from gets the collection's host. */
 const stampHost = (row: unknown, host: string): unknown => {
   if (!host || !row || typeof row !== "object" || Array.isArray(row)) return row;
   const rec = row as Record<string, unknown>;
-  return HOST_KEYS.some((k) => rec[k] !== undefined && rec[k] !== "") ? row : { ...rec, Fqdn: host };
+  return pickHost(rec) ? row : { ...rec, Fqdn: host };
 };
 
 /**

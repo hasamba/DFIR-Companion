@@ -13,11 +13,10 @@
 import { checkRegexSafety, EMPTY_MATCH_REASON, regexMatchesEmptyString } from "./regexSafety.js";
 import type { IOC } from "./stateTypes.js";
 import { parseCsv } from "./csvImport.js";
+import { IOC_TYPES } from "./iocTypes.js";
 
 export const WHITELIST_MATCH_MODES = ["cidr", "regex", "exact"] as const;
 export type WhitelistMatchMode = (typeof WHITELIST_MATCH_MODES)[number];
-
-const IOC_TYPES = ["ip", "domain", "hash", "file", "process", "url", "other"] as const;
 
 export interface IocWhitelistRule {
   id: string;

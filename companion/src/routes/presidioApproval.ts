@@ -59,18 +59,32 @@ export function isAnalystDecisionGate(err: unknown): boolean {
 // /second-opinion (the two-model run, not apply/apply-all) already broadcast their own
 // ai_status:error unconditionally before reaching this helper, so they're deliberately left on the
 // plain two-argument form — adding ctx there would just double-emit the same event.
+/**
+ * The 409 body of a gate: `error` is the code the dashboard matches on, `message` the sentence for
+ * every other caller (a script, the slash command, an API client). Null for any other failure.
+ */
+export function holdBody(err: unknown): Record<string, unknown> | null {
+  if (err instanceof PresidioApprovalRequired) {
+    const message = `On hold: ${err.message}. Review them under Anonymization, then run this again.`;
+    return { error: "presidio_approval_required", message, findings: err.findings };
+  }
+  if (err instanceof HostMergeDecisionRequired) {
+    const message = `On hold: ${err.message}. Decide each pair in the Duplicate Hosts panel, then run this again.`;
+    return { error: "host_merge_decision_required", message, pairs: err.pairs };
+  }
+  return null;
+}
+
 export function sendPipelineError(res: Response, err: unknown, ctx?: PipelineErrorContext): Response {
   // BOTH gates broadcast "blocked", not "error". They are the two cases in this helper where the
   // pipeline stopped on purpose to ask the analyst something, and reporting a question as a crash is
   // what sent people hunting for a broken provider instead of the decision waiting for them. A
   // genuine failure below still answers 500 and broadcasts nothing.
-  if (err instanceof PresidioApprovalRequired) {
-    ctx?.onAiStatus?.(ctx.caseId, { status: "blocked", at: new Date().toISOString(), detail: err.message });
-    return res.status(409).json({ error: "presidio_approval_required", findings: err.findings });
-  }
-  if (err instanceof HostMergeDecisionRequired) {
-    ctx?.onAiStatus?.(ctx.caseId, { status: "blocked", at: new Date().toISOString(), detail: err.message });
-    return res.status(409).json({ error: "host_merge_decision_required", pairs: err.pairs });
+  const held = holdBody(err);
+  if (held) {
+    const detail = (err as Error).message;
+    ctx?.onAiStatus?.(ctx.caseId, { status: "blocked", at: new Date().toISOString(), detail });
+    return res.status(409).json(held);
   }
   // A corrupted import/custody log line (#2252): the case needs a manual repair, not a retry, and
   // the message names the case and the line.

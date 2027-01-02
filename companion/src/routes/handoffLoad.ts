@@ -1,3 +1,5 @@
+import { hasScope, ScopeStore } from "../analysis/scope.js";
+import { projectScope } from "../analysis/scopeProject.js";
 import { buildHandoffBrief, type HandoffBrief } from "../analysis/handoffBrief.js";
 import { applyFalsePositive, FalsePositiveStore } from "../analysis/falsePositive.js";
 import {
@@ -64,6 +66,21 @@ export function forensicRowReader(stateStore: StateStore, caseId: string): Colle
   };
 }
 
+/**
+ * The overview without the findings and indicators that only out-of-scope evidence backs. Which
+ * those are is in the forensic rows, so they are read, and only when a scope is set.
+ */
+async function inScope(
+  ctx: RouteContext,
+  caseId: string,
+  overview: InvestigationState,
+): Promise<InvestigationState> {
+  const scope = await new ScopeStore(ctx.store).load(caseId);
+  if (!hasScope(scope)) return overview;
+  const { findings, iocs } = projectScope(await ctx.options.stateStore!.load(caseId), scope);
+  return { ...overview, findings, iocs };
+}
+
 /** The overview (no forensic timeline, #2127) plus the side stores the brief reads. */
 export async function loadHandoffCase(ctx: RouteContext, caseId: string): Promise<HandoffCase> {
   const { options, store } = ctx;
@@ -82,7 +99,7 @@ export async function loadHandoffCase(ctx: RouteContext, caseId: string): Promis
   return {
     ...(containment ? { containment } : {}),
     // #3233: a finding marked false positive is a dismissal, not open work.
-    state: applyFalsePositive(state, markers),
+    state: applyFalsePositive(await inScope(ctx, caseId, state), markers),
     compare: comparableState(state, markers, outcomes),
     ...(notebook ? { notebook } : {}),
     ...(hypotheses ? { hypotheses } : {}),

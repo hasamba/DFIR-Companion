@@ -160,6 +160,14 @@ export function httpErrorKind(status: number, body = ""): ProviderErrorKind {
   return "other";
 }
 
+/** A server may quote the key back in its refusal: error text never carries a credential we sent. */
+export function withoutSecrets(text: string, secrets: readonly (string | undefined)[]): string {
+  return secrets.reduce<string>((out, secret) => {
+    const value = secret?.replace(/^Bearer\s+/i, "").trim();
+    return value && value.length >= 8 ? out.split(value).join("[redacted]") : out;
+  }, text);
+}
+
 // A clear, actionable error message for a failed provider call. 402/401/429 are the
 // common operator problems (no credits, bad key, rate limit) — say what to DO, and
 // include a short snippet of the provider's own error body when present.

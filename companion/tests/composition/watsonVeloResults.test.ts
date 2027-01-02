@@ -17,6 +17,7 @@ import {
   WatsonFlowWatcher,
   type WatsonFlowWatcherDeps,
 } from "../../src/composition/watsonVeloResults.js";
+import { pickHost } from "../../src/analysis/velociraptorImport.js";
 import { readWatsonFlowRows } from "../../src/composition/watsonVeloResultsWiring.js";
 import { CaseStore } from "../../src/storage/caseStore.js";
 
@@ -585,6 +586,24 @@ describe("reading a collection's rows", () => {
         { Name: "cmd.exe", Fqdn: "db01.example.com" },
       ],
     });
+  });
+});
+
+describe("readWatsonFlowRows — an EVTX row names its own host", () => {
+  it("leaves the nested System.Computer to win over the collection's host", async () => {
+    const row = {
+      System: { Computer: "db01.example.com", Channel: "Security", EventID: { Value: 4624 } },
+      EventData: { TargetUserName: "alice", LogonType: 3 },
+    };
+    const client = {
+      getFlowInfo: async () => ({ artifacts: ["Windows.EventLogs.Evtx"], hostname: HOST }),
+      collectionResults: async () => ({ rows: [row], total: 1, truncated: false }),
+    } as unknown as Parameters<typeof readWatsonFlowRows>[0];
+    const out = await readWatsonFlowRows(client, collection({}));
+    const [read] = (JSON.parse(out.text) as Record<string, Record<string, unknown>[]>)[
+      "Windows.EventLogs.Evtx"
+    ];
+    expect(pickHost(read)).toBe("db01.example.com");
   });
 });
 

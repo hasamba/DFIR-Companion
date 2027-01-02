@@ -566,6 +566,10 @@
       .then((r) => {
         if (currentCaseId !== caseId || runGen !== gen) return;
         if (!r.ok) {
+          if (typeof presidioHold === "function" && presidioHold(r.status, r.body)) {
+            reviewError = presidioHoldText("The review");
+            return;
+          }
           reviewError = `The review did not run: ${r.body && r.body.error ? r.body.error : `HTTP ${r.status}`}`;
           return;
         }

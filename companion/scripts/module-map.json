@@ -998,6 +998,7 @@
     "iocCorroboration.ts": "analysis/findings",
     "iocCorroborationYielding.ts": "analysis/findings",
     "iocExclude.ts": "analysis/findings",
+    "iocTypes.ts": "analysis/findings",
     "iocAttribution.ts": "analysis/findings",
     "iocAttributionStore.ts": "analysis/findings",
     "iocHighLink.ts": "analysis/findings",

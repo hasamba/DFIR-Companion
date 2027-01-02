@@ -34,6 +34,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Replay can be undone** — a replayed import now gets an Undo step and its own import card
 - **Replayed LEAPP import no longer doubles its rows** — a replay names the artifact as the first import did
 - **Activity log for every import** — a push, tool run, Watson paste or replay now leaves the same import entry the Import button leaves
+- **Hand edits mark conclusions out of date** — hypotheses, added questions, notebook entries (when the AI reads them) and manual events now show on the activity log, and set the out-of-date pill when the next synthesis would read something else
+- **AI provider errors** — a key quoted back by a server is removed from the message, a Stop is reported as a cancel on every provider, and a Bedrock network failure is retried
+- **Command-line analysis matches the server** — `synthesize`, `deep-pass` and `reanalyze` now scan with Presidio when it is set, and read the same marks, trust weights, clock skew, incident type and KEV data
+- **SID rules for indicators** — a whitelist rule or manual entry of type `sid` keeps its type (a rule no longer applies to every type)
+- **Cleared and out-of-scope items stay out everywhere** — AI report prompts, Jira and ServiceNow pushes, the report's playbook tasks and session summaries now follow false-positive marks and the scope window, as the report does
+- **Held AI calls say why** — a Presidio or duplicate-host hold now answers with a sentence as well as its code, and language-hunt regenerate, the containment check and the missed-evidence review show the hold instead of the code
+- **Watson reads the case as the report shows it** — cleared and out-of-scope findings are no longer in the findings it is given
+- **Handoff brief follows the scope window** — findings that only out-of-scope evidence supports are no longer listed as open work
+- **Watson collections keep the host of event-log rows** — a row that names its machine under `System.Computer` is no longer given the collection client's name
+- **Previous findings in AI analysis** — synthesis and the second opinion no longer show the model cleared or out-of-scope findings as its own previous findings
+- **Asset edits reach the host lists** — removing or renaming an asset now applies to host ranking and the AI's host list, and marks conclusions out of date
 - **Internal names are not looked up outside** — enrichment no longer sends the case's own machine and domain names to external services; the row says so
 - **DeHashed and ServiceNow errors without the key** — error text from the service can no longer show the API key or sign-in
 - **More passwords masked for the AI** — `docker login -p`, `xfreerdp /p:`, `web.config` and `unattend.xml`, and no part of an internal IPv6 address in shortened text

@@ -1,3 +1,4 @@
+import { assetEditsOf, type AssetOverrides } from "../assetOverrides.js";
 import { createHash } from "node:crypto";
 import {
   loadTrustedRows,
@@ -9,12 +10,13 @@ import type { AiControlStore } from "../aiControl.js";
 import type { FalsePositiveMarker } from "../falsePositive.js";
 import { huntSignalsFromOutcomes, renderPriorHuntsBlock } from "../huntOutcomes.js";
 import type { HypothesisStore } from "../hypothesisStore.js";
+import type { Hypothesis } from "../hypothesis.js";
 import type { IncidentTypeStore } from "../incidentTypeStore.js";
 import { renderIncidentTypeBlock } from "../incidentTypes.js";
 import { loadHuntFramingFor } from "../huntFramingLoad.js";
 import type { VeloHuntStore } from "../veloHuntStore.js";
 import type { HuntInventoryStore } from "../huntInventoryStore.js";
-import type { NotebookStore } from "../notebookStore.js";
+import type { NotebookStore, NotebookEntry } from "../notebookStore.js";
 import type { PlaybookTask } from "../playbook.js";
 import type { PlaybookStore } from "../playbookStore.js";
 import { renderPlaybookProgressBlock, renderRefutedHypothesesBlock } from "../priorWork.js";
@@ -124,7 +126,11 @@ async function buildNotebookBlock(ctx: SynthesisInputContext, caseId: string): P
   if (!ctx.opts.notebookStore || !ctx.opts.aiControlStore) return "";
   const aiCtrl = await ctx.opts.aiControlStore.load(caseId);
   if (!aiCtrl.includeNotebook) return "";
-  const entries = await ctx.opts.notebookStore.load(caseId);
+  return renderNotebookBlock(await ctx.opts.notebookStore.load(caseId));
+}
+
+/** What the synthesis prompt says about the notebook. */
+export function renderNotebookBlock(entries: readonly NotebookEntry[]): string {
   if (!entries.length) return "";
   return (
     "ANALYST NOTEBOOK (investigator notes and open questions — take these into account when synthesizing findings and the attacker path):\n" +
@@ -152,8 +158,11 @@ async function buildHypothesisBlocks(
   const store = ctx.opts.hypothesisStore;
   if (!store) return { analyst: "", refuted: "" };
   await applyHuntExhaustion(ctx, caseId);
+  return renderHypothesisBlocks(await store.load(caseId));
+}
 
-  const all = await store.load(caseId);
+/** What the synthesis prompt says about the hypotheses. */
+export function renderHypothesisBlocks(all: readonly Hypothesis[]): { analyst: string; refuted: string } {
   const allOpen = newestHypothesesFirst(
     all.filter((h) => h.status === "open" && !h.exhausted && (h.source === "analyst" || h.analystTouched)),
   );
@@ -211,6 +220,25 @@ export interface SynthHashInput {
  * would make two consecutive runs hash differently and never skip. If the inputs are identical to
  * the last successful run, the caller returns the saved state and makes no AI call.
  */
+/** The asset edits as a part of the synthesis hash; nothing when the analyst made none. */
+function assetEditsHashPart(edits: AssetOverrides | undefined): { ae?: string } {
+  const text = assetEditsText(edits);
+  return text ? { ae: text } : {};
+}
+
+/** The asset edits that change the prompt's host list, as text; "" when there are none. */
+export function assetEditsText(edits: AssetOverrides | undefined): string {
+  if (!edits) return "";
+  const { renames, removed, addedLinks, removedLinks } = edits;
+  const parts = [
+    Object.entries(renames).sort(([a], [b]) => a.localeCompare(b)),
+    [...removed].sort((a, b) => a.localeCompare(b)),
+    addedLinks,
+    removedLinks,
+  ];
+  return parts.some((part) => part.length) ? JSON.stringify(parts) : "";
+}
+
 export function computeSynthHash(i: SynthHashInput): string {
   const b = i.blocks;
   return createHash("sha1")
@@ -242,6 +270,8 @@ export function computeSynthHash(i: SynthHashInput): string {
         ]),
         sc: i.scope,
         lg: i.markers.map((m) => m.id),
+        // The asset edits the prompt's host list follows. Absent without one, so older hashes hold.
+        ...assetEditsHashPart(assetEditsOf(i.aliasIndex)),
         nb: b.notebookBlock,
         hy: b.analystHypothesesBlock,
         // Prior-work feedback (#2): completing a task, collecting a hunt, or refuting a hypothesis

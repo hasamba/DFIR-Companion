@@ -16,6 +16,7 @@ import {
   openWorkInputs,
   sinceHandoffOf,
 } from "./handoffLoad.js";
+import { analystPromptText } from "./analystInput.js";
 import type { RouteContext } from "./context.js";
 import { answerCaseFailure } from "./archiveFailure.js";
 import { requestAuthentication } from "../auth/types.js";
@@ -95,6 +96,7 @@ export function registerHandoffRoutes(app: Express, ctx: RouteContext): void {
           .status(409)
           .json({ error: "the case changed while the handoff was being published — try again" });
       const { checkpoint, created } = await checkpoints.publish(caseId, record);
+      const before = await analystPromptText(ctx, caseId);
       const noteSaved = created && note ? await addNote(ctx, caseId, note, author) : true;
       if (created)
         await logActivity(options.activityLogStore, options.onActivity, caseId, {
@@ -105,6 +107,9 @@ export function registerHandoffRoutes(app: Express, ctx: RouteContext): void {
           targetType: "handoff",
           targetId: checkpoint.id,
         });
+      // The note went to the notebook, which the next synthesis reads when the case says so.
+      if (before !== (await analystPromptText(ctx, caseId)))
+        await ctx.markConclusionsOutOfDate(caseId, "handoff note added");
       return res.status(created ? 201 : 200).json({ checkpoint: summary(checkpoint), created, noteSaved });
     } catch (err) {
       if (err instanceof HandoffCheckpointConflict) return res.status(409).json({ error: err.message });

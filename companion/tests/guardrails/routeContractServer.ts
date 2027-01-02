@@ -35,15 +35,19 @@ const SECOND_ANSWER = {
 export interface ContractServer extends GuardServer {
   /** Requests the stand-in model has received. */
   modelCalls(): number;
+  /** Which model each request named, and whether it carried a picture, in order. */
+  asked(): readonly { model: string; image: boolean }[];
 }
 
 export async function startContractServer(options: GuardOptions = {}): Promise<ContractServer> {
   let calls = 0;
+  const log: { model: string; image: boolean }[] = [];
   const stub = createServer((req, res) => {
     calls++;
     let asked = "";
     req.setEncoding("utf8").on("data", (chunk: string) => (asked += chunk));
     req.on("end", () => {
+      log.push({ model: /"model":"([^"]*)"/.exec(asked)?.[1] ?? "", image: asked.includes('"image_url"') });
       const answer = asked.includes('"model":"second"') ? SECOND_ANSWER : ANSWER;
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
@@ -86,6 +90,7 @@ export async function startContractServer(options: GuardOptions = {}): Promise<C
   return {
     ...server,
     modelCalls: () => calls,
+    asked: () => log,
     async stop() {
       stub.closeAllConnections();
       stub.close();

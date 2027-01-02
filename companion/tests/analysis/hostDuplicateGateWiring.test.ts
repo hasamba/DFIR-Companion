@@ -35,7 +35,11 @@ describe("HostMergeDecisionRequired wiring", () => {
     const res = fakeRes();
     sendPipelineError(res, new HostMergeDecisionRequired(PAIRS));
     expect(res.statusCode).toBe(409);
-    expect(res.payload).toEqual({ error: "host_merge_decision_required", pairs: PAIRS });
+    expect(res.payload).toEqual({
+      error: "host_merge_decision_required",
+      message: expect.stringContaining("On hold: "),
+      pairs: PAIRS,
+    });
   });
 
   // "blocked", NOT "error". The gate is a question waiting on the analyst, and painting it red as a

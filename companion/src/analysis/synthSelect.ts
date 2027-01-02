@@ -1,3 +1,4 @@
+import { applyAssetOverrides, applyEditsToRanking, assetEditsOf } from "./assetOverrides.js";
 import { SEVERITY_RANK, type ForensicEvent, type InvestigationState, type Severity } from "./stateTypes.js";
 import { buildTimeContextBlock } from "./buildTimeWindow.js";
 import { byEventTime } from "./forensicSort.js";
@@ -622,7 +623,9 @@ export function buildSynthesisContext(
   kevCatalog?: KevCatalog,
   aliasIndex?: HostAliasIndex,
 ): string {
-  const graph = buildAssetGraph({ ...state, forensicTimeline: scopedEvents }, undefined, aliasIndex);
+  const edits = assetEditsOf(aliasIndex);
+  const derived = buildAssetGraph({ ...state, forensicTimeline: scopedEvents }, undefined, aliasIndex);
+  const graph = edits ? applyAssetOverrides(derived, edits) : derived;
   const iocVal = new Map(graph.iocs.map((i) => [i.id, i.value] as const));
   // The case's own host assets — a verdict on one of these (shared internal infra the model would
   // otherwise trust at face value) needs a flag, not silent inclusion. See iocAnchors.ts.
@@ -724,7 +727,7 @@ export function buildSynthesisContext(
   // Signal concentration (#202): tell the model which host(s) carry the suspicious activity so an
   // automatic run over a noisy multi-host timeline doesn't anchor its narrative on a benign host.
   const concentrationBlock = buildSignalConcentrationDigest(
-    rankHosts({ ...state, forensicTimeline: scopedEvents }, { aliasIndex }),
+    applyEditsToRanking(rankHosts({ ...state, forensicTimeline: scopedEvents }, { aliasIndex }), aliasIndex),
   );
 
   // Composite IOC risk (#63): surface the actionable critical/high indicators (verdict + severity +
