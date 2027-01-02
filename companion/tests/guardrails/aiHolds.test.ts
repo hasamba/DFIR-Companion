@@ -22,9 +22,13 @@ const isAi = (rel: string): boolean =>
   AI_LIMIT_PATTERNS.some((re) => re.test(rel.replace(/:\w+/g, "x1"))) ||
   AI_OFF_EXTRA_PATHS.has(rel) ||
   AI_OFF_OWN_ANSWER.has(rel);
-const AI_ROUTES = allRoutes()
-  .filter(([method, path]) => method === "post" && path.startsWith("/cases/:id/") && isAi(relative(path)))
-  .map(([, path]) => path);
+const AI_ROUTES = [
+  ...new Set(
+    allRoutes()
+      .filter(([method, path]) => method === "post" && path.startsWith("/cases/:id/") && isAi(relative(path)))
+      .map(([, path]) => path),
+  ),
+];
 
 const SENTENCE = /^[A-Z][^_]* [^_]*\.$/;
 /** A case may ask the model 20 times a minute, so each case takes this many routes. */
@@ -40,7 +44,7 @@ const models = (stub: Stub): number => stub.sent.filter((s) => s.url.includes("/
 
 async function ask(server: ExitServer, stub: Stub, path: string, caseId: string): Promise<Held> {
   const before = models(stub);
-  const answer = await server.ask("post", concrete(path, caseId), BODY);
+  const answer = await server.ask("post", concrete(path, caseId), { ...BODY, ai: true });
   await server.idle(caseId);
   const body = answer.text.startsWith("{") ? (JSON.parse(answer.text) as Held["body"]) : {};
   return { status: answer.status, body, reachedModel: models(stub) > before };
@@ -78,6 +82,34 @@ async function seedTwoNames(server: ExitServer, caseId: string): Promise<void> {
 /** Routes that reached a model although Presidio found a new value, each with why. */
 const NOT_HELD: Readonly<Record<string, string>> = {};
 
+/** Runs a command-line agent on unmasked output, behind its own warning (#1952). No Presidio gate. */
+const NO_PRESIDIO_GATE = ["/mcp/agent", "/mcp/agent-upload"];
+
+/** AI routes this case does not bring to a hold. Their dashboard callers are judged all the same. */
+const NOT_HELD_HERE: Readonly<Record<string, string>> = {
+  "/import-csv": "answers 202 before the model call: the hold is on the analysis job",
+  "/import-log": "as /import-csv",
+  "/jev/review": "the seeded case gives the review nothing to send",
+  "/mcp/agent": "no Presidio gate (NO_PRESIDIO_GATE)",
+  "/mcp/agent-upload": "no Presidio gate (NO_PRESIDIO_GATE)",
+  "/memory/next-steps": "the seeded case holds no memory-forensics results",
+  "/second-look": "the seeded case has no super-timeline lead to read again",
+  "/second-opinion/referee": "needs a finished second opinion, which the hold prevents",
+  "/sessions/:sid/summary": "the seeded case has no session with that id",
+  "/starred-report": "the seeded case has nothing starred",
+  "/view-summary": "the walk's filters match no event",
+  "/timeline-gaps/hypothesize": "the seeded timeline has no gap to explain",
+};
+/** AI routes whose request the address scan pairs with no script, each with who reads the answer. */
+const NO_CALLER: Readonly<Record<string, string>> = {
+  "/import-csv": "no dashboard button: the dashboard uploads through the import routes",
+  "/import-log": "as /import-csv",
+  "/mcp/agent": "no Presidio gate (NO_PRESIDIO_GATE)",
+  "/mcp/agent-upload": "no Presidio gate (NO_PRESIDIO_GATE)",
+  "/watson/message": "sent through post(case, path); failure() in dashboard-watson.js reads the hold",
+  "/watson/paste": "as /watson/message",
+};
+
 const presidio = new Map<string, Held>();
 const merge = new Map<string, Held>();
 
@@ -92,7 +124,14 @@ describe("a held AI call", () => {
         ? JSON.stringify([{ entity_type: "PERSON", start: 0, end: 12, score: 0.99 }])
         : JSON.stringify({ choices: [{ message: { content: "{}" }, finish_reason: "stop" }] }),
     }));
-    const env: Record<string, string> = { DFIR_ANONYMIZE: "on", DFIR_PRESIDIO_URL: stub.origin };
+    const env: Record<string, string> = {
+      DFIR_ANONYMIZE: "on",
+      DFIR_PRESIDIO_URL: stub.origin,
+      DFIR_JEV_ENABLED: "1",
+      DFIR_JEV_BASE_URL: `${stub.origin}/v1`,
+      DFIR_JEV_KEY: "stub",
+      DFIR_JEV_MODEL: "stub",
+    };
     for (const role of ["AI", "AI_SYNTH", "VISION", "AI_SECOND_OPINION", "AI_WATSON"])
       Object.assign(env, {
         [`DFIR_${role}_PROVIDER`]: "openai",
@@ -107,8 +146,12 @@ describe("a held AI call", () => {
       for (const path of AI_ROUTES.slice(from, from + PER_CASE))
         presidio.set(path, await ask(server, stub, path, caseId));
     }
-    await seedTwoNames(server, "two-names");
-    for (const path of AI_ROUTES) merge.set(path, await ask(server, stub, path, "two-names"));
+    for (let from = 0; from < AI_ROUTES.length; from += PER_CASE) {
+      const caseId = `two-names${from}`;
+      await seedTwoNames(server, caseId);
+      for (const path of AI_ROUTES.slice(from, from + PER_CASE))
+        merge.set(path, await ask(server, stub, path, caseId));
+    }
   }, timeBudget(150_000));
   afterAll(async () => {
     await server?.stop();
@@ -136,16 +179,39 @@ describe("a held AI call", () => {
     expect(held.filter(([, a]) => !SENTENCE.test(a.body.message ?? "")).map(([p]) => p)).toEqual([]);
   });
 
-  it("has every dashboard button that can be held show the hold", () => {
-    const bare = [
+  it("holds every AI route, or says why not", () => {
+    const answers = [...presidio, ...merge];
+    expect(answers.filter(([, a]) => a.status === 429).map(([p]) => p)).toEqual([]);
+    // A route that catches a gate itself and answers something else hides the hold.
+    const swallowed = answers.filter(
+      ([, a]) => a.status !== 409 && /awaiting (approval|a merge decision)/.test(JSON.stringify(a.body)),
+    );
+    expect(swallowed.map(([p]) => p)).toEqual([]);
+    const held = new Set(holds(presidio, "presidio_approval_required").map(([p]) => p));
+    const open = AI_ROUTES.filter((p) => !held.has(p)).map(relative);
+    expect(open.sort()).toEqual(Object.keys(NOT_HELD_HERE).sort());
+  });
+
+  it("has every dashboard button of an AI route show the hold", () => {
+    const merged = holds(merge, "host_merge_decision_required").map(([p]) => p);
+    const checks = [
+      // Every AI route can be held by Presidio, whether or not this case reached it.
       ...unhandled(
-        holds(presidio, "presidio_approval_required"),
+        AI_ROUTES.filter((p) => !NO_PRESIDIO_GATE.includes(relative(p))),
         /presidioHold|presidio_approval_required|fpHeld/,
       ),
-      ...unhandled(holds(merge, "host_merge_decision_required"), /hostMergeHold|host_merge_decision|fpHeld/),
+      // Only a run that re-reads the timeline stops for a duplicate host.
+      ...unhandled(
+        [...merged, "/cases/:id/second-look", "/cases/:id/second-opinion/referee"],
+        /hostMergeHold|host_merge_decision|fpHeld/,
+      ),
     ];
-    expect(bare).toEqual([]);
-    expect(scanned.size).toBeGreaterThan(12);
+    expect(checks).toEqual([]);
+    const uncalled = AI_ROUTES.map(relative).filter((p) => !called.has(p));
+    expect(uncalled.sort()).toEqual(Object.keys(NO_CALLER).sort());
+    expect(readFileSync(join(SCRIPTS, "dashboard-watson.js"), "utf8")).toContain(
+      "presidio_approval_required",
+    );
   });
 });
 
@@ -153,14 +219,14 @@ const SCRIPTS = join(import.meta.dirname, "../../../public/js");
 /** From a request's address to the code that reads its answer. */
 const READS_WITHIN = 60;
 const HELPER_LINES = 12;
-const scanned = new Set<string>();
+const called = new Set<string>();
 
 /** "script: route" for every POST of a held route whose answer is read without the hold check. */
-function unhandled(held: readonly [string, Held][], check: RegExp): string[] {
+function unhandled(routes: readonly string[], check: RegExp): string[] {
   const scripts = readdirSync(SCRIPTS)
     .filter((f) => f.endsWith(".js"))
     .map((f) => [f, readFileSync(join(SCRIPTS, f), "utf8")] as const);
-  return held.flatMap(([path]) => {
+  return routes.flatMap((path) => {
     const tail = relative(path)
       .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
       .replace(/:\w+/g, "\\$\\{[^}]+\\}");
@@ -174,7 +240,7 @@ function unhandled(held: readonly [string, Held][], check: RegExp): string[] {
         const helper = /(\w+)\(`\/cases\//.exec(line)?.[1];
         const at = helper ? lines.findIndex((l) => l.includes(`function ${helper}(`)) : -1;
         const read = at < 0 ? window : `${window}\n${lines.slice(at, at + HELPER_LINES).join("\n")}`;
-        if (posts) scanned.add(`${name}: ${relative(path)}`);
+        if (posts) called.add(relative(path));
         return posts && !check.test(read) ? [`${name}: ${relative(path)}`] : [];
       });
     });

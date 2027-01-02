@@ -321,7 +321,7 @@
       .then(({ ok, status, j }) => {
         // A Presidio hold is a question for the analyst, not a failed regeneration (#1782).
         if (!ok && typeof presidioHold === "function" && presidioHold(status, j))
-          throw new Error(presidioHoldText("Regeneration"));
+          throw Object.assign(new Error(presidioHoldText("Regeneration")), { held: true });
         if (!ok || j.error) throw new Error(j.error || "regenerate failed");
         return j;
       });
@@ -373,7 +373,7 @@
       })
       .catch((e) => {
         btn.disabled = false;
-        btn.textContent = "regen failed: " + e.message;
+        btn.textContent = e.held ? e.message : "regen failed: " + e.message;
       });
   }
 
@@ -411,7 +411,7 @@
           })
           .catch((err) => {
             b.disabled = false;
-            b.textContent = "regen failed: " + err.message;
+            b.textContent = err.held ? err.message : "regen failed: " + err.message;
           });
       };
     });
