@@ -23,7 +23,7 @@ import { IocWhitelistDamagedError } from "../analysis/iocWhitelistStore.js";
 import { STARRED_LABEL } from "../analysis/superTimeline.js";
 import { sendPipelineError } from "./presidioApproval.js";
 import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
-import { recordAnalystInput } from "./analystInput.js";
+import { analystPromptText, recordAnalystInput } from "./analystInput.js";
 import type { RouteContext } from "./context.js";
 import { isPlainObject } from "./bodyShape.js";
 import { optionalBodyTextList } from "./bodyTextList.js";
@@ -713,6 +713,7 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
       ? (typeIn as NotebookEntryType)
       : "note";
     try {
+      const before = await analystPromptText(ctx, req.params.id);
       const entry = await options.notebookStore.add(req.params.id, {
         text,
         type,
@@ -720,7 +721,14 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
         linkedEntityIds: linked.list,
       });
       options.onNotebook?.(req.params.id);
-      await recordAnalystInput(ctx, req.params.id, "collaboration", "notebook-added", "notebook entry added");
+      await recordAnalystInput(
+        ctx,
+        req.params.id,
+        "collaboration",
+        "notebook-added",
+        "notebook entry added",
+        before,
+      );
       return res.status(201).json(entry);
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
@@ -741,6 +749,7 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
     if ("problem" in linked) return res.status(400).json({ error: linked.problem });
     if (linked.list) patch.linkedEntityIds = linked.list;
     try {
+      const before = await analystPromptText(ctx, req.params.id);
       const updated = await options.notebookStore.update(req.params.id, req.params.entryId, patch);
       if (!updated) return res.status(404).json({ error: "notebook entry not found" });
       options.onNotebook?.(req.params.id);
@@ -750,6 +759,7 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
         "collaboration",
         "notebook-edited",
         "notebook entry edited",
+        before,
       );
       return res.status(200).json(updated);
     } catch (err) {
@@ -760,6 +770,7 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
   app.delete("/cases/:id/notebook/:entryId", async (req: Request, res: Response) => {
     if (!options.notebookStore) return res.status(501).json({ error: "notebook not configured" });
     try {
+      const before = await analystPromptText(ctx, req.params.id);
       const removed = await options.notebookStore.remove(req.params.id, req.params.entryId);
       if (!removed) return res.status(404).json({ error: "notebook entry not found" });
       options.onNotebook?.(req.params.id);
@@ -769,6 +780,7 @@ export function registerFindingsRoutes(app: Express, ctx: RouteContext): void {
         "collaboration",
         "notebook-removed",
         "notebook entry removed",
+        before,
       );
       return res.status(204).end();
     } catch (err) {

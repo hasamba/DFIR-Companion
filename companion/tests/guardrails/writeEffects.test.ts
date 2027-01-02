@@ -28,6 +28,10 @@ const CASE = "effects";
 /** Changes that say nothing, each with why. An entry that no longer holds fails. None today. */
 const QUIET: Readonly<Record<string, { missing: string; why: string }>> = {};
 /** Ends, hides or locks the case the walk stands on, or is an import. */
+/** Routes that mark although the preview reads the same, each with why. */
+const MARKS_ANYWAY: Readonly<Record<string, string>> = {
+  "PUT /cases/:id/source-trust": "trust weights act when the answer is folded in, not in the prompt",
+};
 const SKIPPED =
   /^\/cases\/:id\/(delete|archive|restore|restore-backup|lock|unlock|password|status|ai-control|ai-preview)$|\/import/;
 
@@ -40,6 +44,8 @@ describe("a write that changes the conclusions' ground says so", () => {
   let notices = 0;
   const silent: Record<string, Effect[]> = {};
   const changed: string[] = [];
+  /** Marked although the next synthesis would read the same. */
+  const overmarked: string[] = [];
 
   const read = (...path: string[]) => {
     const file = join(server.casesRoot, CASE, ...path);
@@ -114,7 +120,11 @@ describe("a write that changes the conclusions' ground says so", () => {
         const same = after === before;
         before = after;
         // A route that asked the model made new conclusions; it did not leave old ones behind.
-        if (same || server.modelCalls() > marked.calls) continue;
+        if (server.modelCalls() > marked.calls) continue;
+        if (same) {
+          if (revision() !== marked.revision) overmarked.push(route.key);
+          continue;
+        }
         changed.push(route.key);
         const told = await pollFor("a live notice", async () => (notices > marked.notices ? true : null), {
           timeoutMs: pollBudget(1_000),
@@ -133,6 +143,25 @@ describe("a write that changes the conclusions' ground says so", () => {
     },
     timeBudget(90_000),
   );
+
+  it("leaves the conclusions alone when the next synthesis would read the same", async () => {
+    const send = (method: "POST" | "PATCH", path: string, body: Record<string, unknown>) =>
+      call(server.base, { method, path: `/cases/${CASE}${path}`, body });
+    const added = await send("POST", "/hypotheses", { title: "held for the bookkeeping check" });
+    const other = await send("POST", "/hypotheses", { title: "a second, so that an edit can reorder" });
+    expect([added.status, other.status]).toEqual([201, 201]);
+    const { id } = JSON.parse(added.body) as { id: string };
+    const marked = revision();
+    const logged = activity();
+    const edit = await send("PATCH", `/hypotheses/${id}`, { assignee: "alice" });
+    expect(edit.status).toBe(200);
+    await pollFor("the activity entry", async () => (activity() > logged ? true : null));
+    expect(revision()).toBe(marked);
+    await send("PATCH", `/hypotheses/${id}`, { title: "reworded for the bookkeeping check" });
+    expect(revision()).toBeGreaterThan(marked);
+    expect(overmarked.filter((key) => !Object.hasOwn(MARKS_ANYWAY, key))).toEqual([]);
+    expect(Object.keys(MARKS_ANYWAY).filter((key) => !overmarked.includes(key))).toEqual([]);
+  });
 
   it("marks, logs and announces each change, or says why not", () => {
     const found = Object.fromEntries(Object.entries(silent).map(([k, v]) => [k, v.join(", ")]));

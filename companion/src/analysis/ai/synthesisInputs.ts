@@ -9,12 +9,13 @@ import type { AiControlStore } from "../aiControl.js";
 import type { FalsePositiveMarker } from "../falsePositive.js";
 import { huntSignalsFromOutcomes, renderPriorHuntsBlock } from "../huntOutcomes.js";
 import type { HypothesisStore } from "../hypothesisStore.js";
+import type { Hypothesis } from "../hypothesis.js";
 import type { IncidentTypeStore } from "../incidentTypeStore.js";
 import { renderIncidentTypeBlock } from "../incidentTypes.js";
 import { loadHuntFramingFor } from "../huntFramingLoad.js";
 import type { VeloHuntStore } from "../veloHuntStore.js";
 import type { HuntInventoryStore } from "../huntInventoryStore.js";
-import type { NotebookStore } from "../notebookStore.js";
+import type { NotebookStore, NotebookEntry } from "../notebookStore.js";
 import type { PlaybookTask } from "../playbook.js";
 import type { PlaybookStore } from "../playbookStore.js";
 import { renderPlaybookProgressBlock, renderRefutedHypothesesBlock } from "../priorWork.js";
@@ -124,7 +125,11 @@ async function buildNotebookBlock(ctx: SynthesisInputContext, caseId: string): P
   if (!ctx.opts.notebookStore || !ctx.opts.aiControlStore) return "";
   const aiCtrl = await ctx.opts.aiControlStore.load(caseId);
   if (!aiCtrl.includeNotebook) return "";
-  const entries = await ctx.opts.notebookStore.load(caseId);
+  return renderNotebookBlock(await ctx.opts.notebookStore.load(caseId));
+}
+
+/** What the synthesis prompt says about the notebook. */
+export function renderNotebookBlock(entries: readonly NotebookEntry[]): string {
   if (!entries.length) return "";
   return (
     "ANALYST NOTEBOOK (investigator notes and open questions — take these into account when synthesizing findings and the attacker path):\n" +
@@ -152,8 +157,11 @@ async function buildHypothesisBlocks(
   const store = ctx.opts.hypothesisStore;
   if (!store) return { analyst: "", refuted: "" };
   await applyHuntExhaustion(ctx, caseId);
+  return renderHypothesisBlocks(await store.load(caseId));
+}
 
-  const all = await store.load(caseId);
+/** What the synthesis prompt says about the hypotheses. */
+export function renderHypothesisBlocks(all: readonly Hypothesis[]): { analyst: string; refuted: string } {
   const allOpen = newestHypothesesFirst(
     all.filter((h) => h.status === "open" && !h.exhausted && (h.source === "analyst" || h.analystTouched)),
   );

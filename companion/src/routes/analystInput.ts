@@ -1,10 +1,26 @@
 import { logActivity, type ActivityCategory } from "../analysis/activityLog.js";
+import { renderHypothesisBlocks, renderNotebookBlock } from "../analysis/ai/synthesisInputs.js";
 import type { RouteContext } from "./context.js";
 
 /**
- * Something the next synthesis reads was changed by hand: say who and what in the activity log, and
- * mark the conclusions out of date (#1599), as every other such change does. A notebook entry counts
- * only while the case sends its notebook to the model.
+ * What the next synthesis reads of the analyst's notebook and hypotheses, as the prompt words it.
+ * The lines are sorted: an edit moves an entry up the list, which is no news to the conclusions.
+ * A notebook entry counts only while the case sends its notebook to the model.
+ */
+export async function analystPromptText(ctx: RouteContext, caseId: string): Promise<string> {
+  const { hypothesisStore, notebookStore } = ctx.options;
+  const hypotheses = renderHypothesisBlocks(hypothesisStore ? await hypothesisStore.load(caseId) : []);
+  const withNotebook = notebookStore && (await ctx.getControl(caseId)).includeNotebook;
+  const notebook = withNotebook ? renderNotebookBlock(await notebookStore.load(caseId)) : "";
+  return [notebook, hypotheses.analyst, hypotheses.refuted]
+    .map((block) => block.split("\n").sort().join("\n"))
+    .join("\n");
+}
+
+/**
+ * Something the analyst entered by hand changed: say who and what in the activity log, and mark the
+ * conclusions out of date (#1599) when the next synthesis would read something else. `before` is
+ * analystPromptText from before the write; without it the change is one synthesis always reads.
  */
 export async function recordAnalystInput(
   ctx: RouteContext,
@@ -12,12 +28,13 @@ export async function recordAnalystInput(
   category: ActivityCategory,
   action: string,
   detail: string,
+  before?: string,
 ): Promise<void> {
   void logActivity(ctx.options.activityLogStore, ctx.options.onActivity, caseId, {
     category,
     action,
     detail,
   });
-  if (action.startsWith("notebook-") && !(await ctx.getControl(caseId)).includeNotebook) return;
+  if (before !== undefined && before === (await analystPromptText(ctx, caseId))) return;
   await ctx.markConclusionsOutOfDate(caseId, detail);
 }

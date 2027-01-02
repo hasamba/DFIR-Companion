@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Hand edits mark conclusions out of date** — hypotheses, added questions, notebook entries (when the AI reads them) and manual events now show on the activity log and the out-of-date pill
+- **Hand edits mark conclusions out of date** — hypotheses, added questions, notebook entries (when the AI reads them) and manual events now show on the activity log, and set the out-of-date pill when the next synthesis would read something else
 - **AI provider errors** — a key quoted back by a server is removed from the message, a Stop is reported as a cancel on every provider, and a Bedrock network failure is retried
 - **Command-line analysis matches the server** — `synthesize`, `deep-pass` and `reanalyze` now scan with Presidio when it is set, and read the same marks, trust weights, clock skew, incident type and KEV data
 - **SID rules for indicators** — a whitelist rule or manual entry of type `sid` keeps its type (a rule no longer applies to every type)
