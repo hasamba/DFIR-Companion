@@ -37,47 +37,47 @@ export function budgetReads(index: number, of: number): void {
   const here = <T>(entries: Record<string, T>) =>
     Object.fromEntries(Object.entries(entries).filter(([k]) => mine.has(k)));
 
-describe(`work per GET against the size of the case, part ${index + 1}`, () => {
-  let sides: Sides;
-  let judged: Judged;
+  describe(`work per GET against the size of the case, part ${index + 1}`, () => {
+    let sides: Sides;
+    let judged: Judged;
 
-  beforeAll(async () => {
-    sides = await startSides();
-    judged = await walk(sides, routes);
-  }, timeBudget(120_000));
-  afterAll(async () => {
-    await sides?.small.stop();
-    await sides?.large.stop();
-  });
+    beforeAll(async () => {
+      sides = await startSides();
+      judged = await walk(sides, routes);
+    }, timeBudget(120_000));
+    afterAll(async () => {
+      await sides?.small.stop();
+      await sides?.large.stop();
+    });
 
-  it("asks a large case that really holds the extra rows", async () => {
-    const [small, large] = [await sides.small.rows(), await sides.large.rows()];
-    const extra = FILLER.large - FILLER.small;
-    expect(large.forensic - small.forensic).toBeGreaterThanOrEqual(extra);
-    expect(large.super - small.super).toBeGreaterThanOrEqual(extra);
-    expect(judged.loads.size).toBeGreaterThan(routes.length * 0.75);
-  });
+    it("asks a large case that really holds the extra rows", async () => {
+      const [small, large] = [await sides.small.rows(), await sides.large.rows()];
+      const extra = FILLER.large - FILLER.small;
+      expect(large.forensic - small.forensic).toBeGreaterThanOrEqual(extra);
+      expect(large.super - small.super).toBeGreaterThanOrEqual(extra);
+      expect(judged.loads.size).toBeGreaterThan(routes.length * 0.75);
+    });
 
-  it("costs no more on the large case, except where the ledger says why", () => {
-    expect(against(here(ledger.routes), judged.grew)).toEqual({ unlisted: [], noLongerGrows: [] });
-    for (const entry of Object.values(ledger.routes)) expect(ledger.why[entry.why]).toBeTruthy();
-  });
+    it("costs no more on the large case, except where the ledger says why", () => {
+      expect(against(here(ledger.routes), judged.grew)).toEqual({ unlisted: [], noLongerGrows: [] });
+      for (const entry of Object.values(ledger.routes)) expect(ledger.why[entry.why]).toBeTruthy();
+    });
 
-  // A route nobody can ask is not measured: a new one needs a body in HINTS (routeContractSeed.ts).
-  it("measures every route but the listed ones", () => {
-    expect(judged.unjudged.sort()).toEqual(ledger.unjudged.filter((k) => mine.has(k)).sort());
-  });
+    // A route nobody can ask is not measured: a new one needs a body in HINTS (routeContractSeed.ts).
+    it("measures every route but the listed ones", () => {
+      expect(judged.unjudged.sort()).toEqual(ledger.unjudged.filter((k) => mine.has(k)).sort());
+    });
 
-  // A whole-case read that the heavy-read gate does not know runs unbounded beside every other one.
-  it("loads a whole case only behind the heavy-read gate", () => {
-    const ungated = [...judged.loads]
-      .filter(([, loads]) => loads > 0)
-      .map(([key]) => key)
-      .filter((key) => {
-        const path = key.slice("GET ".length).replace("/cases/:id", "").toLowerCase();
-        return !isHeavyReadPath(path.replace(/:[a-z]+/g, "p"));
-      });
-    expect(ungated.sort()).toEqual(Object.keys(here(ledger.ungated)).sort());
+    // A whole-case read that the heavy-read gate does not know runs unbounded beside every other one.
+    it("loads a whole case only behind the heavy-read gate", () => {
+      const ungated = [...judged.loads]
+        .filter(([, loads]) => loads > 0)
+        .map(([key]) => key)
+        .filter((key) => {
+          const path = key.slice("GET ".length).replace("/cases/:id", "").toLowerCase();
+          return !isHeavyReadPath(path.replace(/:[a-z]+/g, "p"));
+        });
+      expect(ungated.sort()).toEqual(Object.keys(here(ledger.ungated)).sort());
+    });
   });
-});
 }

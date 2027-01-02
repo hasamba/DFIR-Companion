@@ -140,7 +140,6 @@ export function slowOn(regex: RegExp): Witness | null {
   });
   if (!screened) return at;
   // Confirmed twice over, so a pause on a busy runner is not taken for growth.
-  const confirmed = (witness: Witness) =>
-    slowWith(regex, witness) && slowWith(regex, witness);
+  const confirmed = (witness: Witness) => slowWith(regex, witness) && slowWith(regex, witness);
   return suspects.find(confirmed) ?? null;
 }

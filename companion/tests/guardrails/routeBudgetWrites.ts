@@ -24,27 +24,27 @@ export function budgetWrites(index: number, of: number): void {
   const routes = part(every, index, of);
   const mine = new Set(routes.map((r) => r.key));
 
-describe(`work per one-item write against the size of the case, part ${index + 1}`, () => {
-  let sides: Sides;
-  beforeAll(async () => (sides = await startSides()), timeBudget(60_000));
-  afterAll(async () => {
-    await sides?.small.stop();
-    await sides?.large.stop();
-  });
+  describe(`work per one-item write against the size of the case, part ${index + 1}`, () => {
+    let sides: Sides;
+    beforeAll(async () => (sides = await startSides()), timeBudget(60_000));
+    afterAll(async () => {
+      await sides?.small.stop();
+      await sides?.large.stop();
+    });
 
-  it(
-    "costs no more on the large case, except where the ledger says why",
-    async () => {
-      const judged = await walk(sides, routes);
-      const listed = Object.fromEntries(Object.entries(ledger.routes).filter(([k]) => mine.has(k)));
-      expect(against(listed, judged.grew)).toEqual({ unlisted: [], noLongerGrows: [] });
-      expect([...judged.grew.values()].flat()).not.toContain("push");
-      expect(judged.unjudged.sort()).toEqual(ledger.unjudged.filter((k) => mine.has(k)).sort());
-      expect(judged.loads.size).toBeGreaterThan(20);
-      // The socket really is listening.
-      expect(sides.large.pushed()).toBeGreaterThan(0);
-    },
-    timeBudget(120_000),
-  );
-});
+    it(
+      "costs no more on the large case, except where the ledger says why",
+      async () => {
+        const judged = await walk(sides, routes);
+        const listed = Object.fromEntries(Object.entries(ledger.routes).filter(([k]) => mine.has(k)));
+        expect(against(listed, judged.grew)).toEqual({ unlisted: [], noLongerGrows: [] });
+        expect([...judged.grew.values()].flat()).not.toContain("push");
+        expect(judged.unjudged.sort()).toEqual(ledger.unjudged.filter((k) => mine.has(k)).sort());
+        expect(judged.loads.size).toBeGreaterThan(20);
+        // The socket really is listening.
+        expect(sides.large.pushed()).toBeGreaterThan(0);
+      },
+      timeBudget(120_000),
+    );
+  });
 }

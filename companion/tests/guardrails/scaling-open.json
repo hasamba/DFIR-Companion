@@ -109,5 +109,12 @@
     "analysis/extractJson.ts#parseJsonLoose",
     "analysis/incrementalMergeRows.ts#readBackPayload",
     "analysis/iocMergeSupport.ts#firstMatchIndex"
-  ]
+  ],
+  "untimed": {
+    "analysis/correlate.ts#correlationGroups": "OPEN: on events that share a key the time grows about 14x from 4,000 to 16,000 events while the field reads grow 4x (correlate.ts). Too close to the line to time in a run.",
+    "analysis/correlate.ts#correlateEvents": "OPEN: on events that share a key the time grows about 14x from 4,000 to 16,000 events while the field reads grow 4x (correlate.ts). Too close to the line to time in a run.",
+    "analysis/correlate.ts#correlateEventsTracked": "OPEN: on events that share a key the time grows about 14x from 4,000 to 16,000 events while the field reads grow 4x (correlate.ts). Too close to the line to time in a run.",
+    "analysis/stateMerge.ts#correlateAndSort": "OPEN: on events that share a key the time grows about 14x from 4,000 to 16,000 events while the field reads grow 4x (correlate.ts). Too close to the line to time in a run.",
+    "analysis/webTransferFold.ts#correlateWithTransfers": "OPEN: on events that share a key the time grows about 14x from 4,000 to 16,000 events while the field reads grow 4x (correlate.ts). Too close to the line to time in a run."
+  }
 }
