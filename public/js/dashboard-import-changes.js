@@ -429,6 +429,7 @@
         ev = 0,
         ioc = 0;
       const jobIds = [];
+      const warnings = []; // kept for the closing line, which replaces every earlier status
       for (const it of runs) {
         say("running " + it.toolId + " on " + it.file.name + "…");
         try {
@@ -461,7 +462,7 @@
             console.warn("tool run failed", it.file.name, j.error);
             continue;
           }
-          if (j.warning) say(it.file.name + ": " + j.warning);
+          if (j.warning) warnings.push(it.file.name + ": " + j.warning);
           ran++;
           ev += j.addedEvents || 0;
           ioc += j.addedIocs || 0;
@@ -485,7 +486,8 @@
         (failed ? ", " + failed + " failed/skipped" : "") +
         (jobIds.length
           ? " — " + jobIds.length + " SO-CRATES " + (jobIds.length === 1 ? "analysis" : "analyses") + " running…"
-          : ""));
+          : "") +
+        (warnings.length ? " — " + warnings.join("; ") : ""));
       if (jobIds.length && live()) pollSocratesJobs(caseId, jobIds, live);
       loadImportMeta(caseId);
     })();
