@@ -795,7 +795,7 @@ function investigation(
             );
         }
       }
-      const seen = `First seen: ${oneLineMd(f.firstSeen)} | Updated: ${oneLineMd(f.lastUpdated)}`;
+      const seen = `First seen: ${oneLineMd(f.firstSeen ?? "")} | Updated: ${oneLineMd(f.lastUpdated ?? "")}`;
       lines.push(`- Status: ${f.status} | ${seen}`, "");
     }
   }
