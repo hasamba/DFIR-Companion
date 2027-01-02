@@ -17,6 +17,7 @@
 // (KQL / SPL / ES|QL / CQL, or VQL run from the Velociraptor GUI) and a Run in Falcon search record a
 // row through huntRunReport.ts, keyed by the same fingerprint of the query text (`via` says which).
 
+import { promptLine } from "./promptLine.js";
 import type { HuntRunDiff } from "./huntRunDiff.js";
 
 export type HuntOutcomeSource = "fleet" | "playbook" | "technique" | "bundle" | "watson";
@@ -349,7 +350,9 @@ export function renderPriorHuntsBlock(outcomes: readonly HuntOutcome[], limit = 
     const tech = o.mitreTechniques?.length ? `  (${o.mitreTechniques.join(", ")})` : "";
     const lang = o.language && o.language !== "vql" ? ` [${o.language}]` : "";
     const who = o.via === "report" ? " (analyst-reported)" : o.via === "falcon-run" ? " (Run in Falcon)" : "";
-    return `- [${o.status === "not-run" ? "could not run" : o.status}]${lang} "${promptTitle(o.title)}"${who} — ${priorResult(o)}${tech}`;
+    return promptLine(
+      `- [${o.status === "not-run" ? "could not run" : o.status}]${lang} "${promptTitle(o.title)}"${who} — ${priorResult(o)}${tech}`,
+    );
   });
   return (
     `PRIOR HUNTS (already run in this case — do NOT re-propose a hunt that ran and found nothing; ` +

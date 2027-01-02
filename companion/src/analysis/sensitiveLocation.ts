@@ -1,3 +1,4 @@
+import { plainText } from "./looseAnswer.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -46,11 +47,9 @@ export function validateSensitiveLocation(
   input: SensitiveLocationInput,
   now: string,
 ): { ok: true; location: SensitiveLocation } | { ok: false; error: string } {
-  const host = String(input.host ?? "").trim();
+  const host = plainText(input.host).trim();
   if (host.length > HOST_MAX) return { ok: false, error: `host is longer than ${HOST_MAX}` };
-  const path = String(input.path ?? "")
-    .trim()
-    .replace(/\//g, "\\");
+  const path = plainText(input.path).trim().replace(/\//g, "\\");
   if (!path) return { ok: false, error: "path is required" };
   if (path.length > PATH_MAX) return { ok: false, error: `path is longer than ${PATH_MAX}` };
   if (!ABS.test(path))
@@ -63,7 +62,7 @@ export function validateSensitiveLocation(
     };
   const kind = input.kind === "file" || input.kind === "folder" ? input.kind : null;
   if (!kind) return { ok: false, error: "kind is 'file' or 'folder'" };
-  const note = input.note === undefined ? undefined : String(input.note);
+  const note = input.note === undefined ? undefined : plainText(input.note);
   if (note !== undefined && note.length > NOTE_MAX)
     return { ok: false, error: `note is longer than ${NOTE_MAX}` };
   return {

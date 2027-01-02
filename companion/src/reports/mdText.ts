@@ -1,5 +1,6 @@
 import type { Finding, ForensicEvent } from "../analysis/stateTypes.js";
 import { revisionSuffix } from "../analysis/eventRevision.js";
+import { attackTechniqueMd, attackTechniqueUrl } from "../analysis/attack.js";
 import { mdControlPictures } from "./controlChars.js";
 import { findingCommands } from "./findingCommands.js";
 import { TYPE_SEED_PREFIX } from "../analysis/incidentTypes.js";
@@ -264,4 +265,12 @@ export function displayQuestionText(question: string): string {
   return question.startsWith(TYPE_SEED_PREFIX)
     ? question.slice(TYPE_SEED_PREFIX.length).trimStart()
     : question;
+}
+
+/**
+ * A technique tag as a link. A tag that is not a technique id (an importer's or a model's free text)
+ * stays as text, escaped like a table cell: it holds whatever the evidence held.
+ */
+export function techniqueMd(id: string): string {
+  return attackTechniqueUrl(id) ? attackTechniqueMd(id) : cellMd(id);
 }

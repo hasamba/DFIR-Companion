@@ -1,3 +1,4 @@
+import { promptLine } from "../promptLine.js";
 import { assetEditsOf, type AssetOverrides } from "../assetOverrides.js";
 import { createHash } from "node:crypto";
 import {
@@ -134,7 +135,7 @@ export function renderNotebookBlock(entries: readonly NotebookEntry[]): string {
   if (!entries.length) return "";
   return (
     "ANALYST NOTEBOOK (investigator notes and open questions — take these into account when synthesizing findings and the attacker path):\n" +
-    entries.map((e) => `[${e.type.toUpperCase()}] ${e.text}`).join("\n") +
+    entries.map((e) => promptLine(`[${e.type.toUpperCase()}] ${e.text}`)).join("\n") +
     "\n\n"
   );
 }

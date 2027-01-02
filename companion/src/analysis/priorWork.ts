@@ -9,6 +9,7 @@
 // PURE — no I/O, no clock. Rendered blocks end in a blank line so they concatenate cleanly, and return
 // "" when there is nothing to add (costing zero tokens on a fresh case). Unit-tested in isolation.
 
+import { promptLine } from "./promptLine.js";
 import type { PlaybookTask } from "./playbook.js";
 import type { Hypothesis } from "./hypothesis.js";
 import type { NextStep } from "./stateTypes.js";
@@ -29,8 +30,9 @@ export function renderPlaybookProgressBlock(
   if (!done.length && !skipped.length) return "";
   const cap = Math.max(1, Math.floor(limit));
   const lines: string[] = [];
-  for (const t of done.slice(0, cap)) lines.push(`- [DONE] ${t.title}`);
-  for (const t of skipped.slice(0, Math.max(0, cap - done.length))) lines.push(`- [SKIPPED] ${t.title}`);
+  for (const t of done.slice(0, cap)) lines.push(promptLine(`- [DONE] ${t.title}`));
+  for (const t of skipped.slice(0, Math.max(0, cap - done.length)))
+    lines.push(promptLine(`- [SKIPPED] ${t.title}`));
   return (
     "PLAYBOOK PROGRESS (work the investigator has already actioned — do NOT re-recommend a [DONE] task " +
     "as a nextStep; build on its result instead. A [SKIPPED] task was deliberately not pursued — re-raise " +

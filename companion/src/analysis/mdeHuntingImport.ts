@@ -40,6 +40,7 @@ import {
   type MdeProcessView,
 } from "./mdeHuntingProcess.js";
 import type { CloudRecordIdentity } from "./cloudRecordIdentity.js";
+import { fieldText } from "./siemFieldPick.js";
 
 export { MDE_HUNTING_SOURCE, readField } from "./mdeHuntingFields.js";
 
@@ -112,12 +113,8 @@ const REPLICATION_ACTION_RE = /^directory services replication$/i;
 const LDAP_ACTION_RE = /^ldapsearch$/i;
 const DELEGATED_GRANT_RE = /^add delegated permission grant/i;
 
-function text(value: unknown): string {
-  return typeof value === "string" ? value : value == null ? "" : String(value);
-}
-
 function str(row: Row, name: string): string {
-  return text(readField(row, name)).trim();
+  return fieldText(readField(row, name)).trim();
 }
 
 /** An event-table row: a time key, a non-empty ActionType string, and one AH anchor column. */
@@ -426,7 +423,7 @@ function labelAddressesOf(row: Row): LabelAddress[] {
 }
 
 function rowTime(row: Row): string {
-  return text(readField(row, "Timestamp") ?? readField(row, "TimeGenerated"));
+  return fieldText(readField(row, "Timestamp") ?? readField(row, "TimeGenerated"));
 }
 
 /** A row kept with no time: its raw time is blank (#3865) or not a time (#3783). */
@@ -450,8 +447,8 @@ function mapRow(
     action: str(row, "ActionType"),
     device: str(row, "DeviceName"),
     destDevice: str(row, "DestinationDeviceName"),
-    dn: text(getCI(af, "DistinguishedName")).trim(),
-    filter: text(getCI(af, "SearchFilter")).trim(),
+    dn: fieldText(getCI(af, "DistinguishedName")).trim(),
+    filter: fieldText(getCI(af, "SearchFilter")).trim(),
   };
   const proc = processViewOf(row, view.action, af);
   const who = accountsOf(row);

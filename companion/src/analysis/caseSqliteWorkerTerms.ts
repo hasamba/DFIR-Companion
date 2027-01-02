@@ -100,7 +100,8 @@ function ensureEventTerms(db) {
 // tokenizer's own token characters are excluded from "separator" so a key like "..." still runs.
 function termsPhraseForKey(key) {
   if (typeof key !== "string") return null;
-  const trimmed = key.trim().toLowerCase();
+  // SQLite reads the MATCH text as a C string, so a NUL in the key ends it inside the quotes.
+  const trimmed = key.replace(/\u0000/g, " ").trim().toLowerCase();
   if (!trimmed) return null;
   if (/^[\p{P}\p{Z}\s]*$/u.test(trimmed) && !/[.@:/\\_-]/.test(trimmed)) return null;
   return '"' + trimmed.replace(/"/g, '""') + '"';

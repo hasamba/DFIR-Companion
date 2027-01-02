@@ -107,6 +107,7 @@ export function registerKevRoutes(app: Express, ctx: RouteContext): void {
     if (!options.kevStore) return res.status(501).json({ error: "KEV store not configured" });
     const path = typeof req.body?.path === "string" ? req.body.path.trim() : "";
     if (!path) return res.status(400).json({ error: "path is required (a local copy of the CISA KEV JSON)" });
+    if (path.length > 4096) return res.status(400).json({ error: "path is too long" });
     try {
       const raw = JSON.parse(await readOperatorTextFile(path, RESPONSE_SIZE_LIMITS.json)) as unknown;
       const { total } = await options.kevStore.ingestRaw(raw);

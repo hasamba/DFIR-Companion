@@ -21,6 +21,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A list or an object sent as a text field is no longer saved as "[object Object]"** — remediation, sensitive locations, IOC whitelist rules, custom tools and hunt bundles
+- **A screenshot with a very long or odd timestamp is stored** — it answered with a server error before
+- **A refused template or bundle id is no longer repeated in full in the error**
+- **MCP server lists and hunt-id lists take text ids only** — a value of another kind is ignored, not read as "[object Object]"
+- **One damaged optional field no longer hides a whole saved row** — the row shows without that field; a row with a damaged required or status field stays out, and the file is copied aside
+- **A line break in evidence, a note or a feed cannot add lines to an AI prompt** — every prompt block keeps one entry on one line
+- **A bulk action sent with a stray non-text id no longer tags a row called "[object Object]"** — bulk tagging, enrichment, remediation and timeline actions take text ids only
+- **A KEV feed's CVE id or a rule title cannot add lines to the AI prompt** — every field of a matched entry stays on its one line
+- **One bad entry no longer wipes saved asset edits or ticket links** — asset renames, merges and added assets, and Jira and ServiceNow references, are read entry by entry
+- **A record a saved file can no longer be read from is not overwritten for good** — the damaged file is copied aside before the next write
+- **One odd value no longer loses a whole AI answer** — a null or number where a model should write text empties that field and keeps every other row
+- **A request field of the wrong kind is no longer saved as "[object Object]"** — timeframe labels, import file names, the LEAPP device name and IOC exclude patterns; an exclude pattern must be text, so a stray value can no longer purge indicators
+- **Imports cope with an odd field** — a list or object where text belongs no longer shows as "[object Object]", and a very long address no longer fails a whole flow file
+- **Report layout survives hostile evidence text** — host names, MITRE tags, times, screenshot names and the summary can no longer add headings, links or break a table row in the report and its Word copy
+- **Indicator source chains open again** — one indicator holding a NUL character no longer fails the whole list
 - **A damaged case file is kept, and you are told** — a copy is kept beside a damaged or wrong-shaped state file, and the case activity log names it
 - **A file that cannot be read is no longer saved over** — playbook hunts, the starred report, finding tasks, synthesis history and "different hosts" decisions report it instead of reading as empty
 - **A synthesis whose history cannot be saved still succeeds** — a warning says what was not saved, and no second run is needed

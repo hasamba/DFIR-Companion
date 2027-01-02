@@ -1,3 +1,4 @@
+import { preserveUnlessRead } from "../storage/preserveUnlessRead.js";
 import { readFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { basename, dirname } from "node:path";
@@ -103,6 +104,7 @@ export class IocWhitelistStore {
     // drive root (e.g. C:\ when cases root is C:\cases) throws EPERM on Windows, so guard on exists.
     const dir = dirname(this.file);
     if (dir && !existsSync(dir)) await mkdir(dir, { recursive: true });
+    await preserveUnlessRead(this.file, await this.load());
     await replaceStateFile(this.file, JSON.stringify(rules, null, 2), Array.isArray);
   }
 

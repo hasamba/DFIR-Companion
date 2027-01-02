@@ -10,6 +10,7 @@
 // contribution to the score is capped (MAX_MEDIUM_SCORE), and hosts with a Critical or High event
 // take top-host slots before any other host (still at most MAX_TOP_HOSTS).
 
+import { promptLine } from "./promptLine.js";
 import type { InvestigationState, ForensicEvent } from "./stateTypes.js";
 import { buildAssetGraph, type AssetGraph } from "./assetGraph.js";
 import { eventAccounts } from "./eventAccounts.js";
@@ -262,5 +263,5 @@ function selectTopHosts(hostRanks: EntityRank[], coverage: number): EntityRank[]
 // One-line synthesis-prompt hint so an automatic run is less noise-anchored.
 export function buildSignalConcentrationDigest(result: HostRankingResult): string {
   if (!result.topHosts.length) return "";
-  return `SIGNAL CONCENTRATION: the suspicious activity is concentrated on ${result.topHosts.join(", ")} — focus the attack narrative there; other hosts are likely background/benign.\n\n`;
+  return `SIGNAL CONCENTRATION: the suspicious activity is concentrated on ${promptLine(result.topHosts.join(", "))} — focus the attack narrative there; other hosts are likely background/benign.\n\n`;
 }

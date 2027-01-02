@@ -1,3 +1,4 @@
+import { promptLine } from "./promptLine.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { InvestigationState, InvestigationQuestion, NextStep } from "./stateTypes.js";
@@ -204,5 +205,5 @@ export function isHuntType(type: Pick<IncidentType, "mode"> | null | undefined):
 export function renderIncidentTypeBlock(type: IncidentType | null | undefined): string {
   const hint = type?.synthesisHint?.trim();
   if (!type || !hint) return "";
-  return `INCIDENT TYPE: ${type.name}. ${hint}\n\n`;
+  return `${promptLine(`INCIDENT TYPE: ${type.name}. ${hint}`)}\n\n`;
 }

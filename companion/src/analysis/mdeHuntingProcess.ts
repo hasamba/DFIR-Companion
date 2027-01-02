@@ -4,6 +4,7 @@ import { boundedTextTo } from "./aggKey.js";
 import { RECORDED_COMMAND_RULES, tradecraftSignal } from "./tradecraftRules.js";
 import { readField, shown } from "./mdeHuntingFields.js";
 import { isDefenderCollectionStart, type ProcessStart } from "./winProcessBaseline.js";
+import { fieldText } from "./siemFieldPick.js";
 
 // The process and object a Defender XDR advanced-hunting row is about, and the grades that read
 // them (#3707): Defender antivirus detections, known offensive tools running, and esentutl copying
@@ -89,7 +90,7 @@ const VSS_SWITCH_RE = /(?:^|\s)[/-]vss(?=\s|$)/i;
 
 function str(row: Row, name: string): string {
   const v = readField(row, name);
-  return typeof v === "string" ? v.trim() : v == null ? "" : String(v).trim();
+  return fieldText(v).trim();
 }
 
 /** `folder` when it already ends in `file`, else the two joined; whichever exists otherwise. */

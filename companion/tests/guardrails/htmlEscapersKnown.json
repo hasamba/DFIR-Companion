@@ -1,0 +1,6 @@
+{
+  "leaveAQuote": [
+    "companion/src/integrations/notify/telegramFormat.ts escHtml",
+    "companion/src/reports/handoffMarkdown.ts ent"
+  ]
+}

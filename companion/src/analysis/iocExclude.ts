@@ -130,7 +130,7 @@ export function validateExcludeRuleInput(raw: unknown): ExcludeRuleValidation {
   if (!EXCLUDE_MATCH_MODES.includes(mode as ExcludeMatchMode))
     return { ok: false, reason: `match must be one of ${EXCLUDE_MATCH_MODES.join("|")}` };
   const match = mode as ExcludeMatchMode;
-  let pattern = String(r.pattern ?? "").trim();
+  let pattern = typeof r.pattern === "string" ? r.pattern.trim() : "";
   if (!pattern || pattern.length > 500) return { ok: false, reason: "pattern must be 1-500 characters" };
   if (match === "suffix") pattern = normalizeSuffixPattern(pattern);
   if (match === "regex") {

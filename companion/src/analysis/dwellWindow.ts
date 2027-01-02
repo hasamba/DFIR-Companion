@@ -23,7 +23,7 @@ export function sanitizeDwellWindowInput(raw: {
   start?: unknown;
   end?: unknown;
 }): DwellWindowInput {
-  const label = String(raw.label ?? "").trim();
+  const label = typeof raw.label === "string" ? raw.label.trim() : "";
   if (!label) throw new Error("label is required");
 
   const startMs = Date.parse(String(raw.start ?? ""));

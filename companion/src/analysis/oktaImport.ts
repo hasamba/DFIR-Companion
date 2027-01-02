@@ -22,6 +22,7 @@ import type { AggregateProvenance } from "./eventAggregate.js";
 import { gateMappedRecords, type LineRecordLedger } from "./lineRecordGate.js";
 import { createProviderIdentifier, oktaRecordId } from "./providerRecordIdentity.js";
 import { viewFieldsOf } from "./viewFields.js";
+import { fieldText } from "./siemFieldPick.js";
 
 // Deterministic importer for the Okta System Log (API v1 `/api/v1/logs`) — the identity ingest path
 // for orgs that federate through Okta rather than Entra. Sibling of m365Import.ts; no AI call.
@@ -160,10 +161,6 @@ function isOktaEvent(rec: Row): boolean {
   return Boolean(getCI(rec, "eventType")) && Boolean(getCI(rec, "published"));
 }
 
-function text(value: unknown): string {
-  return typeof value === "string" ? value : value == null ? "" : String(value);
-}
-
 // The first target worth naming — the app or user the operation acted on. Okta sends an array with
 // mixed types; an AppInstance is the most useful to an analyst, else the first entry with a name.
 function namedTargets(rec: Row): Row[] {
@@ -172,10 +169,10 @@ function namedTargets(rec: Row): Row[] {
 }
 
 const appTarget = (rec: Row): Row | undefined =>
-  namedTargets(rec).find((t) => /appinstance|app/i.test(text(getCI(t, "type"))));
+  namedTargets(rec).find((t) => /appinstance|app/i.test(fieldText(getCI(t, "type"))));
 
 const nameOf = (target: Row | undefined): string =>
-  target ? text(getCI(target, "displayName") || getCI(target, "alternateId")) : "";
+  target ? fieldText(getCI(target, "displayName") || getCI(target, "alternateId")) : "";
 
 const targetLabel = (rec: Row): string => nameOf(appTarget(rec) ?? namedTargets(rec)[0]);
 
@@ -203,8 +200,8 @@ const STORED_OUTCOME = new Map<string, string>([
  * grouping and the cloud passes read those fields.
  */
 function oktaEnvelope({ rec, index }: OktaRecord): CanonicalEventEnvelope {
-  const observed = text(getCI(rec, "published"));
-  const outcome = STORED_OUTCOME.get(text(getPath(rec, "outcome.result")).trim().toUpperCase());
+  const observed = fieldText(getCI(rec, "published"));
+  const outcome = STORED_OUTCOME.get(fieldText(getPath(rec, "outcome.result")).trim().toUpperCase());
   const recordId = oktaRecordId(rec);
   return createCanonicalEvent({
     event: { category: "cloud", type: "identity-event", ...(outcome ? { outcome } : {}) },
@@ -221,15 +218,15 @@ function oktaEnvelope({ rec, index }: OktaRecord): CanonicalEventEnvelope {
 
 function mapEvent(record: OktaRecord, sink: Map<string, SiemIoc>, debug?: ImportDebugRecorder): MappedEvent {
   const { rec } = record;
-  const eventType = text(getCI(rec, "eventType"));
+  const eventType = fieldText(getCI(rec, "eventType"));
   const alternateId = getPath(rec, "actor.alternateId");
-  const actor = text(alternateId || getPath(rec, "actor.displayName"));
+  const actor = fieldText(alternateId || getPath(rec, "actor.displayName"));
   if (actor) debug?.field("user", alternateId ? "actor.alternateId" : "actor.displayName");
-  const ip = cleanIp(text(getPath(rec, "client.ipAddress")));
-  const city = text(getPath(rec, "client.geographicalContext.city"));
-  const country = text(getPath(rec, "client.geographicalContext.country"));
-  const result = text(getPath(rec, "outcome.result"));
-  const reason = text(getPath(rec, "outcome.reason"));
+  const ip = cleanIp(fieldText(getPath(rec, "client.ipAddress")));
+  const city = fieldText(getPath(rec, "client.geographicalContext.city"));
+  const country = fieldText(getPath(rec, "client.geographicalContext.country"));
+  const result = fieldText(getPath(rec, "outcome.result"));
+  const reason = fieldText(getPath(rec, "outcome.reason"));
   const target = targetLabel(rec);
   const failed = /failure|deny|skipped/i.test(result);
 
@@ -256,7 +253,7 @@ function mapEvent(record: OktaRecord, sink: Map<string, SiemIoc>, debug?: Import
   description = description.slice(0, 600);
 
   return {
-    timestamp: normalizeTime(text(getCI(rec, "published"))),
+    timestamp: normalizeTime(fieldText(getCI(rec, "published"))),
     description,
     severity,
     mitre,
@@ -348,7 +345,7 @@ export async function parseOktaSystemLogGated(
   const { rows, duplicates } = await gateMappedRecords(
     opts.recordLedger,
     records,
-    ({ rec }) => identify(rec, oktaRecordId(rec), text(getCI(rec, "published"))),
+    ({ rec }) => identify(rec, oktaRecordId(rec), fieldText(getCI(rec, "published"))),
     (record) => mapEvent(record, iocSink, opts.debug),
   );
   const result = finishOkta(total, rows, iocSink, opts, duplicates, opts.recordLedger.provenance);
