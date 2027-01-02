@@ -2,6 +2,9 @@
   "public/js/dashboard-adversary-hints.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-ai-agent.js": {
@@ -12,15 +15,24 @@
   "public/js/dashboard-ai-preview.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-ai-toggle.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-analysis-runs.js": {
     "dfir/case-answer-needs-guard": {
+      "count": 3
+    },
+    "dfir/stale-paint": {
       "count": 3
     }
   },
@@ -37,10 +49,16 @@
   "public/js/dashboard-backup.js": {
     "dfir/case-answer-needs-guard": {
       "count": 2
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-bulk-findings.js": {
     "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/stale-paint": {
       "count": 1
     }
   },
@@ -57,6 +75,9 @@
   "public/js/dashboard-case-connect.js": {
     "dfir/no-failure-as-empty": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-case-lifecycle.js": {
@@ -72,6 +93,11 @@
       "count": 2
     },
     "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-case-picker.js": {
+    "dfir/stale-paint": {
       "count": 1
     }
   },
@@ -95,8 +121,16 @@
       "count": 1
     }
   },
+  "public/js/dashboard-collection-generation-diff.js": {
+    "dfir/stale-paint": {
+      "count": 3
+    }
+  },
   "public/js/dashboard-collection-plan.js": {
     "dfir/no-failure-as-empty": {
+      "count": 1
+    },
+    "dfir/stale-paint": {
       "count": 1
     }
   },
@@ -111,6 +145,9 @@
     },
     "dfir/no-failure-as-empty": {
       "count": 2
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-correlation-profile.js": {
@@ -129,10 +166,16 @@
   "public/js/dashboard-d3fend.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-deep-pass.js": {
     "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/stale-paint": {
       "count": 1
     }
   },
@@ -144,6 +187,9 @@
   "public/js/dashboard-derived-panels.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 2
     }
   },
   "public/js/dashboard-diagnostics.js": {
@@ -152,6 +198,9 @@
     },
     "dfir/no-failure-as-empty": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 2
     }
   },
   "public/js/dashboard-disk-warning.js": {
@@ -172,10 +221,18 @@
   "public/js/dashboard-enrichment.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-env-settings.js": {
     "dfir/no-failure-as-empty": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-evidence-attestation.js": {
+    "dfir/stale-paint": {
       "count": 1
     }
   },
@@ -192,11 +249,17 @@
   "public/js/dashboard-exec-summary.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-explain-event.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 3
     }
   },
   "public/js/dashboard-exposure-fp.js": {
@@ -205,11 +268,17 @@
     },
     "dfir/no-failure-as-empty": {
       "count": 2
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-false-positive.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 3
     }
   },
   "public/js/dashboard-finding-outcome.js": {
@@ -225,6 +294,14 @@
   "public/js/dashboard-gap-hypotheses.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-host-duplicates.js": {
+    "dfir/stale-paint": {
+      "count": 3
     }
   },
   "public/js/dashboard-hunt-profile.js": {
@@ -233,16 +310,25 @@
     },
     "dfir/no-failure-as-empty": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-hunts-jumps.js": {
     "dfir/case-answer-needs-guard": {
+      "count": 2
+    },
+    "dfir/stale-paint": {
       "count": 2
     }
   },
   "public/js/dashboard-hypotheses.js": {
     "dfir/case-answer-needs-guard": {
       "count": 2
+    },
+    "dfir/stale-paint": {
+      "count": 4
     }
   },
   "public/js/dashboard-import-changes.js": {
@@ -255,6 +341,9 @@
   },
   "public/js/dashboard-import-undo.js": {
     "dfir/no-failure-as-empty": {
+      "count": 1
+    },
+    "dfir/stale-paint": {
       "count": 1
     }
   },
@@ -279,6 +368,9 @@
     },
     "dfir/no-failure-as-empty": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-main-source.js": {
@@ -292,10 +384,16 @@
     },
     "dfir/no-failure-as-empty": {
       "count": 6
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-memory-next-steps.js": {
     "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/stale-paint": {
       "count": 1
     }
   },
@@ -307,6 +405,9 @@
   "public/js/dashboard-narrative.js": {
     "dfir/case-answer-needs-guard": {
       "count": 2
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-new-case.js": {
@@ -327,6 +428,9 @@
   "public/js/dashboard-ocr-search.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-offline-collection.js": {
@@ -345,6 +449,9 @@
   "public/js/dashboard-playbook.js": {
     "dfir/case-answer-needs-guard": {
       "count": 3
+    },
+    "dfir/stale-paint": {
+      "count": 3
     }
   },
   "public/js/dashboard-preflight-banner.js": {
@@ -358,6 +465,9 @@
     },
     "dfir/no-failure-as-empty": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 7
     }
   },
   "public/js/dashboard-push-token.js": {
@@ -366,10 +476,16 @@
     },
     "dfir/no-failure-as-empty": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-query-translator.js": {
     "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/stale-paint": {
       "count": 1
     }
   },
@@ -391,6 +507,9 @@
   "public/js/dashboard-report-versions.js": {
     "dfir/case-answer-needs-guard": {
       "count": 4
+    },
+    "dfir/stale-paint": {
+      "count": 2
     }
   },
   "public/js/dashboard-save-template.js": {
@@ -409,15 +528,24 @@
   "public/js/dashboard-search-scope.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 2
     }
   },
   "public/js/dashboard-second-opinion.js": {
     "dfir/case-answer-needs-guard": {
       "count": 2
+    },
+    "dfir/stale-paint": {
+      "count": 6
     }
   },
   "public/js/dashboard-sessions.js": {
     "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/stale-paint": {
       "count": 1
     }
   },
@@ -437,11 +565,17 @@
   "public/js/dashboard-sigma-dryrun.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-sigma-hunt.js": {
     "dfir/case-answer-needs-guard": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 3
     }
   },
   "public/js/dashboard-super-timeline.js": {
@@ -470,15 +604,29 @@
     },
     "dfir/no-failure-as-empty": {
       "count": 2
+    },
+    "dfir/stale-paint": {
+      "count": 7
     }
   },
   "public/js/dashboard-timeline-controls.js": {
     "dfir/case-answer-needs-guard": {
       "count": 2
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-timeline-gaps.js": {
     "dfir/case-answer-needs-guard": {
+      "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-timeline-search.js": {
+    "dfir/stale-paint": {
       "count": 1
     }
   },
@@ -488,10 +636,18 @@
     },
     "dfir/no-failure-as-empty": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 2
     }
   },
   "public/js/dashboard-unified-import.js": {
     "dfir/case-answer-needs-guard": {
+      "count": 1
+    }
+  },
+  "public/js/dashboard-velo-bundles.js": {
+    "dfir/stale-paint": {
       "count": 1
     }
   },
@@ -503,11 +659,22 @@
   "public/js/dashboard-velo-collector.js": {
     "dfir/no-failure-as-empty": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 2
+    }
+  },
+  "public/js/dashboard-velo-manual.js": {
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-velo-monitors.js": {
     "dfir/case-answer-needs-guard": {
       "count": 4
+    },
+    "dfir/stale-paint": {
+      "count": 1
     }
   },
   "public/js/dashboard-velo-triage.js": {
@@ -531,11 +698,17 @@
   "public/js/dashboard-watson-velo.js": {
     "dfir/case-answer-needs-guard": {
       "count": 2
+    },
+    "dfir/stale-paint": {
+      "count": 2
     }
   },
   "public/js/dashboard-watson.js": {
     "dfir/no-failure-as-empty": {
       "count": 1
+    },
+    "dfir/stale-paint": {
+      "count": 2
     }
   },
   "public/js/dashboard-zip-archive.js": {
