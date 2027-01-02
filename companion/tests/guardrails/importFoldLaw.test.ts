@@ -1,12 +1,14 @@
 // GUARDRAIL: rows that are joined because they name one file lose no detection's words. Two findings of
 // one format about one file, imported together: each is found in the case afterwards, in a row or in a
-// row's "also reported" note, or in the count of a row that says the same. See otherFindingsNote.ts.
+// row's "also reported" note, or in the count of a row that says the same. An Info finding is counted,
+// never quoted. See otherFindingsNote.ts.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { timeBudget } from "../helpers/poll.js";
+import { eventHashes } from "../../src/analysis/correlate.js";
+import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
+import { FILE_HASH, NO_FILE_HASH, SECOND_ADDR, TEXT_FEEDS, withHash } from "./importFoldFeeds.js";
 import { startImportHarness, type ImportHarness } from "./importHarness.js";
 import { IMPORT_SAMPLES, type ImportSample } from "./importSamples.js";
-
-const FILE_HASH = "ab".repeat(32);
 
 /** What makes the second record another finding: words of the sample's record, and what replaces them. */
 const SECOND_FINDING: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
@@ -57,6 +59,18 @@ const file = (s: ImportSample, list: readonly Doc[]): string =>
 const plain = (text: string): string =>
   text.replace(/[[\]]/g, "").replace(/ - /g, " — ").replace(/\s+/g, " ").trim();
 
+const isJson = (s: ImportSample): boolean => s.form === "json" || s.form === "ndjson";
+
+/** The findings of `said` that the joined rows neither show nor, for an Info one, count. */
+const missing = (said: readonly ForensicEvent[], rows: readonly ForensicEvent[]): string[] => {
+  const held = rows.map((e) => plain(e.description));
+  const counted = held.some((text) => /and \d+ Info records? /.test(text));
+  return said
+    .filter((e) => !(e.severity === "Info" && counted))
+    .map((e) => plain(e.description))
+    .filter((text) => !held.some((h) => h.includes(text)));
+};
+
 describe("two findings about one file, joined into one row", () => {
   let harness: ImportHarness;
   beforeAll(async () => {
@@ -99,18 +113,47 @@ describe("two findings about one file, joined into one row", () => {
           other = other.replaceAll(from, to);
         }
         const second = JSON.parse(other) as Doc;
-        const said: string[] = [];
-        for (const one of [first, second])
-          said.push(...(await harness.parse(s, file(s, [one]))).events.map((e) => plain(e.description)));
+        const said: ForensicEvent[] = [];
+        for (const one of [first, second]) said.push(...(await harness.parse(s, file(s, [one]))).events);
         const both = await harness.parse(s, file(s, [first, second]));
-        const held = both.events.map((e) => plain(e.description));
         if (both.events.length < said.length) joined++;
-        if (said.some((text) => !held.some((h) => h.includes(text)))) lost.push(kind);
+        if (missing(said, both.events).length) lost.push(kind);
       }
       expect(lost.filter((kind) => !OTHER_REASON[kind])).toEqual([]);
       expect(Object.keys(OTHER_REASON).filter((kind) => !lost.includes(kind))).toEqual([]);
       expect(joined).toBeGreaterThan(1);
     },
     timeBudget(60_000),
+  );
+
+  it(
+    "keeps the words of both in the CSV, XML and plain-line formats that can name a file",
+    async () => {
+      const kinds = IMPORT_SAMPLES.filter((s) => !isJson(s)).map((s) => s.kind);
+      expect([...Object.keys(TEXT_FEEDS), ...Object.keys(NO_FILE_HASH)].sort()).toEqual(kinds.sort());
+      const lost: string[] = [];
+      let joined = 0;
+      for (const [kind, feed] of Object.entries(TEXT_FEEDS)) {
+        const s = IMPORT_SAMPLES.find((x) => x.kind === kind)!;
+        const rows = ["203.0.113.5", SECOND_ADDR].map((addr) => ({
+          host: "ACME-WS01",
+          addr,
+          minute: 10,
+          hash: FILE_HASH,
+        }));
+        const said: ForensicEvent[] = [];
+        for (const one of rows) said.push(...(await harness.parse(s, withHash(s, feed, [one]))).events);
+        expect(
+          said.some((e) => eventHashes(e).length),
+          `${kind} shows no file hash`,
+        ).toBe(true);
+        const both = await harness.parse(s, withHash(s, feed, rows));
+        if (both.events.length < said.length) joined++;
+        if (missing(said, both.events).length) lost.push(kind);
+      }
+      expect(lost).toEqual([]);
+      expect(joined).toBeGreaterThan(1);
+    },
+    timeBudget(90_000),
   );
 });

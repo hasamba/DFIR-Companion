@@ -17,20 +17,18 @@ const PROMPT_NOTE_TEXT = 100;
 
 /**
  * For a clipped prompt row: its own text, and one short note of the worst other finding. The notes
- * never take the room of the row's own text, and an Info row's words do not reach the model.
+ * never take the room of the row's own text.
  */
 export function forPrompt(
   description: string,
   cut: (text: string, max: number) => string,
 ): { own: string; note: string } {
-  const others = [...description.matchAll(OTHER_FINDINGS_NOTE)].filter(
-    ([, , severity]) => severity !== "Info",
-  );
-  const named = others.find(([, rest]) => !rest);
-  const more = others.reduce((n, [, rest]) => n + (rest ? Number(rest) : 1), 0) - 1;
+  const notes = [...description.matchAll(OTHER_FINDINGS_NOTE)];
+  const named = notes.find(([, , , , severity]) => severity);
+  const more = notes.reduce((n, [, rest, , , severity]) => n + (severity ? 1 : Number(rest ?? 0)), 0) - 1;
   const note = named
     ? [
-        `${OTHER_FINDINGS_MARKER} ${named[2]} x${named[3]} — ${cut(named[4], PROMPT_NOTE_TEXT)}]`,
+        `${OTHER_FINDINGS_MARKER} ${named[4]} x${named[5]} — ${cut(named[6], PROMPT_NOTE_TEXT)}]`,
         ...(more > 0 ? [`${OTHER_FINDINGS_MARKER} and ${more} more findings]`] : []),
       ].join(" ")
     : "";
@@ -59,6 +57,21 @@ interface Statement {
   count: number;
   start: string;
   end: string;
+}
+
+/**
+ * How many Info records of each tool the joined row took in. Records are told apart by time and
+ * words; a count a row already carries is the floor, so an import of the same file adds nothing.
+ */
+function infoRecordNotes(
+  records: ReadonlyMap<string, ReadonlyMap<string, number>>,
+  carried: ReadonlyMap<string, number>,
+): string[] {
+  return [...new Set([...records.keys(), ...carried.keys()])].sort().map((tool) => {
+    const read = [...(records.get(tool)?.values() ?? [])].reduce((a, b) => a + b, 0);
+    const count = Math.max(read, carried.get(tool) ?? 0);
+    return `${OTHER_FINDINGS_MARKER} and ${count} Info record${count === 1 ? "" : "s"} (${tool})]`;
+  });
 }
 
 /** `description` with exactly these notes; untouched when there are none before or after. */
@@ -143,16 +156,25 @@ export function otherFindings(
 ): OtherFindings {
   const said: Statement[] = [];
   let more = 0;
+  const records = new Map<string, Map<string, number>>();
+  const carried = new Map<string, number>();
+  const shown = noteText(textOf(primary));
   for (const e of members) {
     const span = { start: e.timestamp, end: e.endTimestamp ?? e.timestamp };
-    if (e === primary || ownFile(e))
-      said.push({ ...span, text: noteText(textOf(e)), severity: e.severity, count: e.count ?? 1 });
-    for (const [, rest, severity, count, text] of e.description.matchAll(OTHER_FINDINGS_NOTE)) {
+    const text = noteText(textOf(e));
+    const own = e === primary || ownFile(e);
+    // An Info row is counted, never quoted; one that only repeats an Info row shown is a repeat.
+    if (own && e !== primary && e.severity === "Info" && !(primary.severity === "Info" && text === shown)) {
+      const tool = noteText(e.sources?.[0] ?? "unnamed tool");
+      const readings = records.get(tool) ?? records.set(tool, new Map()).get(tool)!;
+      readings.set(`${e.timestamp} ${text}`, e.count ?? 1);
+    } else if (own) said.push({ ...span, text, severity: e.severity, count: e.count ?? 1 });
+    for (const [, rest, info, tool, severity, count, quoted] of e.description.matchAll(OTHER_FINDINGS_NOTE)) {
       if (rest) more = Math.max(more, Number(rest));
-      else said.push({ ...span, text, severity: severity as Severity, count: Number(count) });
+      else if (info) carried.set(tool, Math.max(carried.get(tool) ?? 0, Number(info)));
+      else said.push({ ...span, text: quoted, severity: severity as Severity, count: Number(count) });
     }
   }
-  const shown = noteText(textOf(primary));
   const count = total(said.filter((s) => s.text === shown));
   const others = grouped(said.filter((s) => s.text !== shown))
     .map((group) => ({
@@ -171,5 +193,6 @@ export function otherFindings(
   }
   const unnamed = Math.max(others.length - notes.length, more);
   if (unnamed) notes.push(`${OTHER_FINDINGS_MARKER} and ${unnamed} more findings]`);
+  notes.push(...infoRecordNotes(records, carried));
   return { notes, ...(count > 1 ? { count } : {}) };
 }

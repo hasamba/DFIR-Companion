@@ -4,9 +4,12 @@
 /** Registered in derivedNoteNames.ts, so no duplicate key and no hash or path scan reads the note. */
 export const OTHER_FINDINGS_MARKER = "[also reported:";
 
-/** One note, whole: the count of unnamed findings, or a finding's grade, count and text. */
+/**
+ * One note, whole: the count of unnamed findings; the count of Info records and their tool (an Info
+ * row's words are never quoted: nothing graded Info reaches a model); or a finding's grade, count, text.
+ */
 export const OTHER_FINDINGS_NOTE =
-  /\s*\[also reported: (?:and (\d+) more findings|(Critical|High|Medium|Low|Info) x(\d+) — ([^\]]*))\]/g;
+  /\s*\[also reported: (?:and (\d+) more findings|and (\d+) Info records? \(([^\]]*)\)|(Critical|High|Medium|Low) x(\d+) — ([^\]]*))\]/g;
 
 export const withoutOtherFindings = (description: string): string =>
   description.includes(OTHER_FINDINGS_MARKER) ? description.replace(OTHER_FINDINGS_NOTE, "") : description;

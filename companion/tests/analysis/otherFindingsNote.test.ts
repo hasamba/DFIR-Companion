@@ -112,7 +112,7 @@ describe("the note of another finding", () => {
 });
 
 describe("a clipped prompt row", () => {
-  it("keeps the room of its own text, quotes the worst other finding, and no Info row", () => {
+  it("keeps the room of its own text and quotes the worst other finding", () => {
     const [joined] = correlateEvents([
       proc("p"),
       known("k"),
@@ -124,7 +124,8 @@ describe("a clipped prompt row", () => {
     expect(shown).toContain("[also reported: Medium x1 — ");
     expect(shown).toContain("[also reported: and 1 more findings]");
     expect(shown).not.toContain("inventory");
-    expect(joined.description).toContain("An inventory line");
+    expect(joined.description).toContain("[also reported: and 1 Info record (unnamed tool)]");
+    expect(JSON.stringify(joined)).not.toContain("inventory");
   });
 
   it("reads no logon from a quoted finding", () => {
