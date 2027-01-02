@@ -25,15 +25,21 @@ export function within(ms: number, body: () => void): boolean {
   }
 }
 
-/** A hang guard only: a run that is cut off counts for the CPU time it had used by then. */
+/** A hang guard only: no linear run on these sizes comes near it. */
 const CUT_MS = 5_000;
+/** One run on the SHORT size that costs this much is superlinear whatever the long one does. */
+const HOPELESS_MS = 1_000;
 
-/** CPU milliseconds of one run. */
+/**
+ * CPU milliseconds of one run. A run that was cut off after using HOPELESS_MS of CPU is Infinity:
+ * counted at what it had used, two cut-off runs looked the same size, so the worst patterns passed.
+ */
 export function cost(run: () => unknown): number {
   const start = usage();
-  within(CUT_MS, () => void run());
+  const done = within(CUT_MS, () => void run());
   const used = usage(start);
-  return (used.user + used.system) / 1000;
+  const ms = (used.user + used.system) / 1000;
+  return !done && ms >= HOPELESS_MS ? Infinity : ms;
 }
 
 const REPEATS = 3;
@@ -50,6 +56,7 @@ export function clearlyGrows(short: () => unknown, long: () => unknown): boolean
     high = Math.min(high, cost(long));
     if (high <= BIG_MS) return false;
     low = Math.min(low, cost(short));
+    if (low >= HOPELESS_MS) return true;
   }
   return high > low * GROWS;
 }
