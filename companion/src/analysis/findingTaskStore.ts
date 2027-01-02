@@ -1,3 +1,4 @@
+import { preserveUnlessRead } from "../storage/lenientRows.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -68,9 +69,11 @@ export class FindingTaskStore {
     fresh: Readonly<Record<string, StoredFindingTask>>,
     liveFindingIds: readonly string[],
   ): Promise<FindingTaskMap> {
+    const stored = await this.load(caseId);
+    await preserveUnlessRead(this.path(caseId), { version: 1, tasks: stored });
     const live = new Set(liveFindingIds);
     const merged: Record<string, StoredFindingTask> = {};
-    for (const [id, task] of Object.entries({ ...(await this.load(caseId)), ...fresh })) {
+    for (const [id, task] of Object.entries({ ...stored, ...fresh })) {
       if (live.has(id)) merged[id] = task;
     }
     await atomicWrite(this.path(caseId), JSON.stringify({ version: 1, tasks: merged }, null, 2));

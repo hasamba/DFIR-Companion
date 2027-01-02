@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **One bad entry no longer wipes saved asset edits or ticket links** — asset renames, merges and added assets, and Jira and ServiceNow references, are read entry by entry
+- **A record a saved file can no longer be read from is not overwritten for good** — the damaged file is copied aside before the next write
 - **One odd value no longer loses a whole AI answer** — a null or number where a model should write text empties that field and keeps every other row
 - **A request field of the wrong kind is no longer saved as "[object Object]"** — timeframe labels, import file names, the LEAPP device name and IOC exclude patterns; an exclude pattern must be text, so a stray value can no longer purge indicators
 - **Imports cope with an odd field** — a list or object where text belongs no longer shows as "[object Object]", and a very long address no longer fails a whole flow file

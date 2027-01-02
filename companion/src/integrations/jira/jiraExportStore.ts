@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { lenientMap, preserveUnlessRead } from "../../storage/lenientRows.js";
 import type { CaseStore } from "../../storage/caseStore.js";
 import { atomicWrite } from "../../storage/atomicWrite.js";
 import { StateLock } from "../../analysis/stateLock.js";
@@ -10,17 +11,15 @@ import type { JiraIssueRef } from "./jiraClient.js";
 // an existing issue instead of duplicating. Stored in `state/jira-export.json`.
 
 const jiraExportSchema = z.object({
-  issueRefs: z
-    .record(
-      z.string(),
-      z.object({
-        id: z.string(),
-        key: z.string(),
-        url: z.string().optional(),
-        projectKey: z.string().optional(),
-      }),
-    )
-    .catch({}),
+  // Entry by entry: a lost ref means the next export opens a duplicate ticket.
+  issueRefs: lenientMap(
+    z.object({
+      id: z.string(),
+      key: z.string(),
+      url: z.string().optional(),
+      projectKey: z.string().optional(),
+    }),
+  ),
   lastExportedAt: z.string().catch(""),
 });
 
@@ -54,6 +53,7 @@ export class JiraExportStore {
   record(caseId: string, refs: Record<string, JiraIssueRef>, now?: string): Promise<JiraExport> {
     return jiraExportLock.runExclusive(caseId, async () => {
       const prev = await this.load(caseId);
+      await preserveUnlessRead(this.path(caseId), prev);
       const next: JiraExport = {
         issueRefs: { ...prev.issueRefs, ...refs },
         lastExportedAt: now ?? new Date().toISOString(),

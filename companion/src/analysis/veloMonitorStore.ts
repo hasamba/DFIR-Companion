@@ -1,3 +1,4 @@
+import { preserveUnlessRead } from "../storage/lenientRows.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -90,6 +91,7 @@ export class VeloMonitorStore {
   upsert(caseId: string, monitor: VeloMonitor): Promise<VeloMonitor> {
     return veloMonitorLock.runExclusive(caseId, async () => {
       const monitors = await this.list(caseId);
+      await preserveUnlessRead(this.path(caseId), monitors);
       const idx = monitors.findIndex((m) => m.id === monitor.id);
       const next =
         idx >= 0
@@ -112,6 +114,7 @@ export class VeloMonitorStore {
   ): Promise<VeloMonitor | null> {
     return veloMonitorLock.runExclusive(caseId, async () => {
       const monitors = await this.list(caseId);
+      await preserveUnlessRead(this.path(caseId), monitors);
       const idx = monitors.findIndex((x) => x.id === id);
       if (idx < 0) return null;
       const next = fn(monitors[idx]);
@@ -132,6 +135,7 @@ export class VeloMonitorStore {
   remove(caseId: string, id: string): Promise<void> {
     return veloMonitorLock.runExclusive(caseId, async () => {
       const monitors = await this.list(caseId);
+      await preserveUnlessRead(this.path(caseId), monitors);
       const next = monitors.filter((m) => m.id !== id);
       if (next.length !== monitors.length) {
         await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));

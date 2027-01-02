@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { lenientMap, preserveUnlessRead } from "../../storage/lenientRows.js";
 import type { CaseStore } from "../../storage/caseStore.js";
 import { atomicWrite } from "../../storage/atomicWrite.js";
 import { StateLock } from "../../analysis/stateLock.js";
@@ -9,9 +10,8 @@ import type { ServiceNowIncidentRef } from "./servicenowClient.js";
 // Per-case memory of finding → ServiceNow incident numbers. Stored in `state/servicenow-export.json`.
 
 const servicenowExportSchema = z.object({
-  incidentRefs: z
-    .record(z.string(), z.object({ id: z.string(), number: z.string(), url: z.string().optional() }))
-    .catch({}),
+  // Entry by entry: a lost ref means the next export opens a duplicate ticket.
+  incidentRefs: lenientMap(z.object({ id: z.string(), number: z.string(), url: z.string().optional() })),
   lastExportedAt: z.string().catch(""),
 });
 
@@ -49,6 +49,7 @@ export class ServiceNowExportStore {
   ): Promise<ServiceNowExport> {
     return servicenowExportLock.runExclusive(caseId, async () => {
       const prev = await this.load(caseId);
+      await preserveUnlessRead(this.path(caseId), prev);
       const next: ServiceNowExport = {
         incidentRefs: { ...prev.incidentRefs, ...refs },
         lastExportedAt: now ?? new Date().toISOString(),

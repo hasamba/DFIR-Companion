@@ -3,6 +3,7 @@
 // or wipe a label. Read-modify-write under a per-file lock, like FalsePositiveStore.update (#1902):
 // two quick label changes in the dashboard must not race to a lost write.
 
+import { preserveUnlessRead } from "../storage/lenientRows.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { atomicWrite } from "../storage/atomicWrite.js";
@@ -58,6 +59,7 @@ export class IocAttributionStore {
         ? { value, label, setAt: new Date().toISOString(), setBy }
         : null;
       const next: IocAttributionMap = entry ? { ...rest, [key]: entry } : rest;
+      if (before !== label) await preserveUnlessRead(this.path(caseId), current);
       if (before !== label) await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
       return {
         map: before !== label ? next : current,

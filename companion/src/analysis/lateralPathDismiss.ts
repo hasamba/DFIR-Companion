@@ -1,3 +1,4 @@
+import { preserveUnlessRead } from "../storage/lenientRows.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -125,6 +126,7 @@ export class LateralPathDismissStore {
   }
 
   async save(caseId: string, dismissals: LateralPathDismissal[]): Promise<void> {
+    await preserveUnlessRead(this.path(caseId), await this.load(caseId));
     await atomicWrite(this.path(caseId), JSON.stringify(dismissals, null, 2));
   }
 

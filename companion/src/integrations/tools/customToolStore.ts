@@ -1,3 +1,4 @@
+import { preserveUnlessRead } from "../../storage/lenientRows.js";
 import { readFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
@@ -146,6 +147,7 @@ export class CustomToolStore {
   private async save(list: CustomTool[]): Promise<void> {
     const dir = dirname(this.file);
     if (dir && !existsSync(dir)) await mkdir(dir, { recursive: true });
+    await preserveUnlessRead(this.file, await this.load());
     await atomicWrite(this.file, JSON.stringify(list, null, 2));
   }
 

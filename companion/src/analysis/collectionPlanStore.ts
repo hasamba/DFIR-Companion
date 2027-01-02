@@ -1,3 +1,4 @@
+import { preserveUnlessRead } from "../storage/lenientRows.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -57,6 +58,7 @@ export class CollectionPlanStore {
   }
 
   private async save(caseId: string, overrides: CollectionOverrides): Promise<CollectionOverrides> {
+    await preserveUnlessRead(this.path(caseId), { overrides: await this.load(caseId) });
     await atomicWrite(this.path(caseId), JSON.stringify({ overrides }, null, 2));
     return overrides;
   }

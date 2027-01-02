@@ -1,3 +1,4 @@
+import { preserveUnlessRead } from "../../storage/lenientRows.js";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { CaseStore } from "../../storage/caseStore.js";
@@ -120,7 +121,9 @@ export class ToolRunLedger {
   /** Record a scan of a file (with the output it produced, if any). Re-scanning the same bytes updates it. */
   record(caseId: string, rec: ToolRunRecord): Promise<void> {
     return ledgerLock.runExclusive(caseId, async () => {
-      const next = upserted(await this.list(caseId), rec, new Date().toISOString());
+      const current = await this.list(caseId);
+      await preserveUnlessRead(this.path(caseId), current);
+      const next = upserted(current, rec, new Date().toISOString());
       await this.cases.mkdirInCase(this.cases.stateDir(caseId));
       await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
     });
