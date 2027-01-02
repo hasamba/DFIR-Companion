@@ -267,6 +267,8 @@ export async function walk(sides: Sides, routes: readonly Route[]): Promise<Judg
         i--;
         continue;
       }
+      // The stand-in model's answer does not fit this route: another body gets the same one, slowly.
+      if (x.body.includes("AI reply could not be read")) break;
       if (!ok(x.status)) continue;
       if (!ok(y.status)) break;
       judged = true;
