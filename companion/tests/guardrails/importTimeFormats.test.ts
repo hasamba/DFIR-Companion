@@ -21,47 +21,39 @@ const WRITTEN = /2026-05-14[T ]12:\d\d:\d\d(\.\d+)?(Z|\+00:?00)?/g;
 const WRITTEN_ONCE = new RegExp(WRITTEN.source);
 const STORED = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
 
+/** Kept as written on purpose: day or month first cannot be told (#3750); a date states no clock. */
+const NUMERIC_OR_DATE = "date only; us; us, twelve hour";
+
 /**
  * What breaks the law today, by sample: the spellings it gets wrong. An entry that keeps it fails.
- * DEFECT, open: normalizeTime hands back text it cannot read and these importers store it as the time
- * (the #3783 contract, normalizeTimeOrEmpty, is not applied to them). "other" is a zone-less form
- * read in the server's zone, or a record that holds no time of its own and is dated at import.
+ * "other" is a record that holds no time of its own and is dated at import; for k8s, a yearless time.
  */
 const KNOWN: Readonly<Record<string, string>> = {
-  aws: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
-  azurestoragelog: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
-  chainsaw: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
-  cloud:
-    "apache; apache, bracketed; compact; compact, dashed; compact, iso; ctime; date only; epoch milliseconds; epoch seconds; rfc1123; slashed; syslog; us; us, twelve hour",
-  evtxxml: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
-  graph: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
-  guardduty: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
-  gws: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
-  hayabusa: "syslog",
-  hindsight:
-    "apache; apache, bracketed; compact; compact, dashed; compact, iso; ctime; date only; epoch milliseconds; epoch seconds; rfc1123; slashed; syslog; us; us, twelve hour",
+  aws: NUMERIC_OR_DATE,
+  azurestoragelog: NUMERIC_OR_DATE,
+  chainsaw: NUMERIC_OR_DATE,
+  cloud: NUMERIC_OR_DATE,
+  evtxxml: NUMERIC_OR_DATE,
+  graph: NUMERIC_OR_DATE,
+  guardduty: NUMERIC_OR_DATE,
+  gws: NUMERIC_OR_DATE,
+  hindsight: NUMERIC_OR_DATE,
+  kape: NUMERIC_OR_DATE,
   k8s: "other",
-  kape: "apache; apache, bracketed; compact; compact, dashed; compact, iso; ctime; date only; epoch milliseconds; epoch seconds; rfc1123; slashed; syslog; us; us, twelve hour",
-  leapp: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
+  leapp: NUMERIC_OR_DATE,
+  mdehunting: NUMERIC_OR_DATE,
+  memory: NUMERIC_OR_DATE,
+  network: NUMERIC_OR_DATE,
+  okta: NUMERIC_OR_DATE,
+  plaso: NUMERIC_OR_DATE,
+  securityonion: NUMERIC_OR_DATE,
+  siem: NUMERIC_OR_DATE,
   linuxpersist: "other",
-  m365: "ctime; date only; rfc1123; slashed; syslog",
+  m365: "date only",
   macfsevent: "date only",
-  macos: "syslog",
   macospersist: "other",
-  macspotlightusage: "date only; go; spaced, UTC; spaced, Z",
-  mdehunting: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
-  memory:
-    "apache; apache, bracketed; compact; compact, dashed; compact, iso; ctime; date only; epoch milliseconds; epoch seconds; rfc1123; slashed; syslog; us; us, twelve hour",
-  network:
-    "apache; apache, bracketed; compact; compact, dashed; compact, iso; ctime; date only; epoch milliseconds; epoch seconds; rfc1123; slashed; syslog; us; us, twelve hour",
-  okta: "apache; apache, bracketed; compact; compact, dashed; compact, iso; ctime; date only; epoch milliseconds; epoch seconds; rfc1123; slashed; syslog; us; us, twelve hour",
-  plaso: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
-  securityonion: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
-  siem: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
-  socrates: "apache; syslog",
-  sysdig: "syslog",
-  thor: "syslog",
-  wazuh: "syslog",
+  macspotlightusage: "date only",
+  socrates: "date only",
 };
 
 const ROWS: Row[] = Object.keys(TIME_SPELLINGS).map((_, i) => ({
