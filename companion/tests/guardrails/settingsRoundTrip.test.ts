@@ -59,6 +59,19 @@ describe("every Settings field survives a save and a load", () => {
     expect(refused.map((f) => f.key)).toEqual([]);
   });
 
+  // The other half: a save that takes any key lets the page set how the server's own process runs.
+  it("is the only kind of key the server writes: nothing that steers the process itself", () => {
+    const outside = [
+      // Read by Node, the shell or the loader for every child process.
+      ...["NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "NODE_TLS_REJECT_UNAUTHORIZED", "PATH", "HOME"],
+      ...["LD_PRELOAD", "HTTP_PROXY", "HTTPS_PROXY", "SHELL", "ZULU_UNKNOWN_SETTING"],
+      // Where the server listens and keeps its files: set at start, never from the page.
+      ...["DFIR_CASES_ROOT", "DFIR_ENV_FILE", "DFIR_HOST", "DFIR_PORT", "DFIR_DEMO_MODE"],
+    ];
+    expect(outside.filter((key) => validateEnvUpdates({ [key]: "x" }).length === 0)).toEqual([]);
+    expect(outside.filter((key) => validateEnvUpdates({}, [key]).length === 0)).toEqual([]);
+  });
+
   it("comes back as it was saved, a secret as the mask", async () => {
     await updateEnv(Object.fromEntries(FIELDS.map((f) => [f.key, f.sample])));
     const back = await getEnvForSettings();
