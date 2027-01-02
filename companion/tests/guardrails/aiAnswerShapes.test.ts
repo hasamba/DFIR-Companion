@@ -173,6 +173,8 @@ const KNOWN: Readonly<Record<string, string>> = {
       "watsonModelReplySchema request.kind",
     ].map((k) => [k, IDENTITY]),
   ),
+  "deltaSchema summary": "an answer without a summary has nothing worth keeping (synthesisAnswerRepair.ts)",
+  "deltaSchema forensicEvents.timestamp": "an event with no time cannot be placed on the timeline",
   "markdownSchema markdown": "the answer is this one text: without it there is nothing to keep",
 };
 

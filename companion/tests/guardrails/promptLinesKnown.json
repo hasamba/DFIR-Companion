@@ -1,5 +1,5 @@
 {
-  "_": "forges: blocks that copy a text with its line breaks into a prompt today (open defects). notCalled: the generated values do not fit the builder. Both only shrink.",
+  "_": "forges: blocks that copy a text with its line breaks into a prompt today; not yet sorted into defects and blocks where that is meant. notCalled: the generated values do not fit the builder. Both only shrink.",
   "forges": [
     "ai/askContext.ts renderAskHypothesesBlock",
     "ai/askContext.ts renderAnalystMarksBlock",

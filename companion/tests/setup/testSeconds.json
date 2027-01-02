@@ -175,10 +175,10 @@
   "tests/guardrails/routeContractReadsArchived.test.ts": 14,
   "tests/guardrails/routeContractTeam.test.ts": 7,
   "tests/guardrails/routeInput.test.ts": 22,
-  "tests/guardrails/routeShapes1.test.ts": 60,
-  "tests/guardrails/routeShapes2.test.ts": 40,
-  "tests/guardrails/routeShapes3.test.ts": 55,
-  "tests/guardrails/routeShapes4.test.ts": 65,
+  "tests/guardrails/routeShapes1.test.ts": 145,
+  "tests/guardrails/routeShapes2.test.ts": 57,
+  "tests/guardrails/routeShapes3.test.ts": 89,
+  "tests/guardrails/routeShapes4.test.ts": 91,
   "tests/guardrails/savedShapes.test.ts": 7,
   "tests/guardrails/scaling.test.ts": 25,
   "tests/guardrails/secretExits.test.ts": 36,
@@ -296,5 +296,9 @@
   "tests/server/watsonMirrorRoutes.test.ts": 11,
   "tests/guardrails/htmlEscapers.test.ts": 4,
   "tests/guardrails/promptLines.test.ts": 15,
-  "tests/guardrails/replaceRoutes.test.ts": 10
+  "tests/guardrails/replaceRoutes.test.ts": 10,
+  "tests/guardrails/routeShapes5.test.ts": 73,
+  "tests/guardrails/routeShapes6.test.ts": 55,
+  "tests/guardrails/routeShapes7.test.ts": 61,
+  "tests/guardrails/routeShapes8.test.ts": 73
 }

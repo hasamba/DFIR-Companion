@@ -1,4 +1,4 @@
 // GUARDRAIL: every writing route takes a field of the wrong shape. See routeShapes.ts.
 import { routeShapes } from "./routeShapes.js";
 
-routeShapes(0, 4);
+routeShapes(0, 8);

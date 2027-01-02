@@ -30,6 +30,7 @@ import { FalsePositiveStore } from "../analysis/falsePositive.js";
 import type { Tag } from "../analysis/tags.js";
 import type { EnrichmentProvider } from "../enrichment/provider.js";
 import type { CustomerExposureProvider } from "../analysis/customerExposure.js";
+import { idList } from "./clientText.js";
 import type { RouteContext } from "./context.js";
 import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js";
 
@@ -287,8 +288,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
       });
     if (!options.stateStore) return res.status(501).json({ error: "state store not configured" });
     const caseId = req.params.id;
-    const rawIds = Array.isArray(req.body?.iocIds) ? req.body.iocIds : [];
-    const iocIds = (rawIds as unknown[]).map(String).filter(Boolean);
+    const iocIds = idList(req.body?.iocIds);
     if (!iocIds.length) return res.status(400).json({ error: "iocIds must be a non-empty array" });
     const force = req.body?.force === true;
     try {
@@ -367,8 +367,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
   // Body: { iocIds: string[], label: string, author?: string }
   app.post("/cases/:id/iocs/bulk-tag", async (req: Request, res: Response) => {
     if (!options.tagsStore) return res.status(501).json({ error: "tags not configured" });
-    const rawIds = Array.isArray(req.body?.iocIds) ? req.body.iocIds : [];
-    const iocIds = (rawIds as unknown[]).map(String).filter(Boolean);
+    const iocIds = idList(req.body?.iocIds);
     const label = typeof req.body?.label === "string" ? req.body.label.trim() : "";
     const author = typeof req.body?.author === "string" ? req.body.author.trim() : "";
     if (!iocIds.length) return res.status(400).json({ error: "iocIds must be a non-empty array" });

@@ -1,5 +1,5 @@
 {
-  "_": "acceptsAnUnreadableBody: PUT routes that answer 2xx to a body with nothing they can use (open: each can save an empty or unchanged document and answer OK). notReached: routes that need a record this walk cannot find. Both only shrink.",
+  "_": "acceptsAnUnreadableBody: PUT routes that answer 2xx to one of these bodies today; not yet sorted (some accept an empty or partial body by design). notReached: routes that need a record this walk cannot find. Both only shrink.",
   "acceptsAnUnreadableBody": [
     "PUT /cases/:id/forensic-gate: a list",
     "PUT /cases/:id/forensic-gate: no fields",

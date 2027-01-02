@@ -94,6 +94,9 @@ async function check(name: string, recipe: Recipe): Promise<string | null> {
   for (const token of TOKENS) if (recipe.add) await recipe.add(writer, env, token);
   if (!recipe.add) return null; // load/save of a whole value: no records to tell apart
   const clean = leaves(await read());
+  // A sound file is never copied aside: a loader that gives back less than it wrote would copy on
+  // every write, and this check would then take any copy for the protection.
+  const copies = walk(base).filter((p) => p.includes(".corrupt-"));
   const file = walk(base).find(
     (p) =>
       p.endsWith(".json") &&
@@ -107,6 +110,7 @@ async function check(name: string, recipe: Recipe): Promise<string | null> {
   const record = recordOf(JSON.parse(text), token);
   if (!record) return null;
   const wrong = new Set<string>();
+  if (copies.length) wrong.add("copies a sound file aside");
   for (const field of Object.keys(record)) {
     for (const [kind, value] of Object.entries(KINDS)) {
       const doc = JSON.parse(text) as unknown;

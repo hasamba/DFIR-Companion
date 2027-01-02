@@ -180,7 +180,7 @@ export const deltaSchema = z.object({
   ),
   threadsClosed: answerTextList, // thread ids
   timelineNote: answerText,
-  summary: answerText,
+  summary: z.string(),
   // Sandbox detonation records (#932 item 5) — written by the sandbox importer, never by the model.
   // Unioned by (sha256, source, runId) in mergeDelta; a record whose sha256 is not 64 hex is dropped
   // there. Optional: every other producer of a delta omits it.
@@ -243,7 +243,7 @@ export const deltaSchema = z.object({
         // offset) is tagged UTC here, at the one boundary every AI event crosses (#757) — otherwise
         // each downstream Date.parse reads it in the server's own zone, and the same delta yields a
         // different year on a non-UTC host. Lexical, so nothing is shifted; see timeUtc.ts.
-        timestamp: answerText.transform(tagNaiveAsUtc),
+        timestamp: z.string().transform(tagNaiveAsUtc),
         description: z.string().min(1),
         severity: severity.default("Info").catch("Info"),
         // Importer-only (#3727): the grade the import-time pre-grade raised this row from (#2182).

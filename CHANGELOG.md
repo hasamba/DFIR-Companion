@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A bulk action sent with a stray non-text id no longer tags a row called "[object Object]"** — bulk tagging, enrichment, remediation and timeline actions take text ids only
 - **A KEV feed's CVE id or a rule title cannot add lines to the AI prompt** — every field of a matched entry stays on its one line
 - **One bad entry no longer wipes saved asset edits or ticket links** — asset renames, merges and added assets, and Jira and ServiceNow references, are read entry by entry
 - **A record a saved file can no longer be read from is not overwritten for good** — the damaged file is copied aside before the next write

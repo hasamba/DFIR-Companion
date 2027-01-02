@@ -4,3 +4,9 @@
  */
 export const textOr = (value: unknown, fallback: string): string =>
   typeof value === "string" || typeof value === "number" ? String(value) : fallback;
+
+/** A list of ids as a client sent it: texts and numbers only, never "[object Object]" or "null". */
+export function idList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((v) => textOr(v, "").trim()).filter(Boolean);
+}
