@@ -166,6 +166,7 @@
   "tests/guardrails/routeContractClosedMidway.test.ts": 80,
   "tests/guardrails/routeContractCredentials.test.ts": 11,
   "tests/guardrails/routeContractFrozen.test.ts": 16,
+  "tests/guardrails/routeContractFrozenKeys.test.ts": 20,
   "tests/guardrails/routeContractIds.test.ts": 37,
   "tests/guardrails/routeContractLocked.test.ts": 18,
   "tests/guardrails/routeContractReads.test.ts": 24,
