@@ -20,6 +20,7 @@
  * re-checks the case at its commit point (closedDuringRun / assertStillOpen). The analyst gets a 409
  * that says the result was discarded, never a silent loss.
  */
+import type { WatsonChatStore } from "../analysis/ai/watson/chatStore.js";
 import type { JobManager } from "../analysis/jobManager.js";
 import type { JobKind } from "../analysis/jobRegistry.js";
 import { watsonRuns } from "../analysis/ai/watson/runRegistry.js";
@@ -35,11 +36,17 @@ const CONCLUSION_JOB_KINDS: ReadonlySet<JobKind> = new Set<JobKind>([
   "siem-search", // #3840: only while waiting on Falcon; non-cancellable once it writes
 ]);
 
-/** Cancels the case's queued or running conclusion jobs; returns how many were cancelled. */
+/**
+ * Cancels the case's queued or running conclusion jobs; returns how many were cancelled. Called once the
+ * close is saved: it also waits for a Watson note that found the case open, so none lands after the answer.
+ */
 export async function stopConclusionJobs(
-  ctx: { readonly options: { readonly jobManager?: JobManager } },
+  ctx: {
+    readonly options: { readonly jobManager?: JobManager; readonly watsonChatStore?: WatsonChatStore };
+  },
   caseId: string,
 ): Promise<number> {
+  await ctx.options.watsonChatStore?.notesWritten(caseId);
   const jobManager = ctx.options.jobManager;
   if (!jobManager) return 0;
   const targets = jobManager

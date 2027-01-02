@@ -658,7 +658,7 @@
       "companion/src/analysis/ai/watson/autoApply.ts#recordProgress>catch()": 1,
       "companion/src/analysis/ai/watson/autoApply.ts#saveListing>catch()": 1,
       "companion/src/analysis/ai/watson/autoChain.ts#releaseChainPlace>catch()": 1,
-      "companion/src/analysis/ai/watson/chatStore.ts#WatsonChatStore>update>catch()": 1,
+      "companion/src/analysis/ai/watson/chatStore.ts#WatsonChatStore>inTurn>catch()": 1,
       "companion/src/analysis/ai/watson/decisionMarker.ts#writePendingRecord>catch()": 1,
       "companion/src/analysis/ai/watson/heldQueue.ts#serialized>catch()": 1,
       "companion/src/analysis/ai/watson/preview.ts#previewWatsonRound>catch()": 1,

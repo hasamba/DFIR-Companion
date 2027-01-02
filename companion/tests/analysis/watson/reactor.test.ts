@@ -41,6 +41,9 @@ class MemoryChats {
     this.chain = run.catch(() => undefined);
     return run;
   }
+  async noteIfOpen(caseId: string, fn: (c: WatsonChat) => WatsonChat): Promise<void> {
+    await this.update(caseId, fn);
+  }
   /** Wait for every queued write. */
   drain(): Promise<WatsonChat> {
     return this.update(CASE, (c) => c);

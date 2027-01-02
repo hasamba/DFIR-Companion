@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Closed cases and Watson** — a note about what the analyst just did no longer lands in the chat after the case is closed
 - **Graph PNG buttons** — disabled until the graph is drawn, not silently doing nothing
 - **Archiving on Windows** — the server closes the case's own log file before it archives, restores or deletes the case, which Windows refused while it was open; an export or custody check logs its line before it answers
 - **Answers stay with their case** — a late AI, export, backup, report-version or panel answer is no longer drawn after you open another case

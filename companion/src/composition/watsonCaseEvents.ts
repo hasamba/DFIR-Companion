@@ -11,13 +11,13 @@ import { warnLine } from "../logging/serverLogger.js";
 export { WATSON_PENDING_EVENTS_MAX, type WatsonCaseEventNote };
 
 /** The chat-store methods a case event needs. */
-export type WatsonEventChatStore = Pick<WatsonChatStore, "load" | "update">;
+export type WatsonEventChatStore = Pick<WatsonChatStore, "load" | "noteIfOpen">;
 
 /**
  * Add one event to the chat's pending case events, so Watson's NEXT round hears about what the
  * analyst did meanwhile. Writes through the shared chat store (the one the rounds use), so a round
  * that is running right now cannot lose it. Makes no model call. A repeat of the event just before
- * it adds nothing. Best effort: the analyst's own action has already landed, so a failure is logged
+ * it adds nothing. A case closed by then takes no note. Best effort: the analyst's own action has already landed, so a failure is logged
  * only.
  */
 export function noteWatsonCaseEvent(
@@ -27,7 +27,7 @@ export function noteWatsonCaseEvent(
 ): void {
   const at = new Date().toISOString();
   void chatStore
-    .update(caseId, (chat) => withCaseEvent(chat, event, at))
+    .noteIfOpen(caseId, (chat) => withCaseEvent(chat, event, at))
     .catch((err: unknown) => {
       warnLine(`[watson] ${caseId}: could not note a case event: ${(err as Error).message}`);
     });
