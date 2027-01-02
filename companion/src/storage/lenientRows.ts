@@ -11,6 +11,7 @@
  */
 import { copyFile, readFile } from "node:fs/promises";
 import { z } from "zod";
+import { readFileNoFollow } from "./noFollowRead.js";
 import { withCaseWrite } from "./caseIncarnation.js";
 import { StateFileCorruptError } from "./stateFileCorrupt.js";
 
@@ -98,7 +99,7 @@ const valueCount = (value: unknown): number =>
 export async function preserveUnlessRead(path: string, read: unknown): Promise<void> {
   let text: string;
   try {
-    text = await readFile(path, "utf8");
+    text = (await readFileNoFollow(path)).toString("utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
     throw err;

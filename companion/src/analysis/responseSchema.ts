@@ -228,7 +228,6 @@ export const deltaSchema = z.object({
       }),
     )
     .optional(),
-  // Real incident events with their actual timestamps, extracted from the evidence.
   forensicEvents: z
     .array(
       z.object({

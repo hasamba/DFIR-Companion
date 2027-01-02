@@ -43,6 +43,9 @@ const RUNTIME_ERROR =
  */
 const NOT_THE_BODY = /The AI reply could not be read|network is off in the guardrail server|transport error/;
 
+/** An accepted body costs a key derivation here, on hundreds of requests: asked with a refused one. */
+const COSTLY = /\/export\/encrypted$/;
+
 const group = (r: Route): string =>
   r.path.replace(/^\/cases\/:id\//, "").split("/")[1 - Number(r.path.startsWith("/cases/:id/"))] ?? "";
 
@@ -95,8 +98,20 @@ export function routeShapes(part: number, parts: number): void {
       "answers every one without a 500 or a runtime error",
       async () => {
         const bad = new Map<string, string>();
+        let accepted = 0;
         for (const route of mine) {
-          const base = candidates(route, sources, all, ids)[0] ?? {};
+          // The body the route accepts: a wrong field in a refused body never gets past the first check.
+          const path = concrete(route, caseId, ids);
+          let base: Record<string, unknown> | undefined;
+          for (const body of COSTLY.test(route.path) ? [] : candidates(route, sources, all, ids)) {
+            const res = await call(server.base, { method: route.method, path, body });
+            if (res.status < 300) {
+              base = body;
+              accepted++;
+              break;
+            }
+          }
+          base ??= candidates(route, sources, all, ids)[0] ?? {};
           const fields = [...new Set([...Object.keys(base), ...fieldsOf(sources.get(route.key) ?? "")])];
           const bodies: [string, unknown][] = [
             ["a body that is a list", [1]],
@@ -105,7 +120,6 @@ export function routeShapes(part: number, parts: number): void {
           for (const field of fields)
             for (const [kind, value] of Object.entries(KINDS))
               bodies.push([`${field} = ${kind}`, { ...base, [field]: value }]);
-          const path = concrete(route, caseId, ids);
           const queue = [...bodies];
           await Promise.all(
             Array.from({ length: 6 }, async () => {
@@ -127,12 +141,15 @@ export function routeShapes(part: number, parts: number): void {
         const holding = saved.filter(
           (f) =>
             statSync(join(server.casesRoot, f)).isFile() &&
-            readFileSync(join(server.casesRoot, f), "utf8").includes("[object Object]"),
+            (/object.Object/.test(f) ||
+              readFileSync(join(server.casesRoot, f), "utf8").includes("[object Object]")),
         );
         expect(holding.map((f) => f.replace(/[0-9a-f-]{36}/g, "<id>")).sort()).toEqual([]);
         expect(mine.length).toBeGreaterThan(writes.length / parts / 3);
+        // A floor: if the bodies stop being accepted, the wrong shapes only try each first check.
+        expect(accepted).toBeGreaterThan(mine.length / 5);
       },
-      timeBudget(150_000),
+      timeBudget(300_000),
     );
 
     it(

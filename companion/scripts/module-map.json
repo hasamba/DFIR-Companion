@@ -1255,6 +1255,7 @@
     "remediationShapes.ts": "analysis/findings",
     "remediationVerify.ts": "analysis/findings",
     "renderCommandLine.ts": "analysis/ingest",
+    "looseAnswer.ts": "shared",
     "responseSchema.ts": "shared",
     "renamedBinaryNote.ts": "analysis/timeline",
     "sandboxImport.ts": "analysis/ingest",
