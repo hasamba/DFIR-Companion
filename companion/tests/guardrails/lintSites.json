@@ -701,7 +701,6 @@
       "companion/src/analysis/ai/watson/rosterRead.ts#keepRosterDurable>catch()": 1,
       "companion/src/analysis/ai/watson/round.ts#runWatsonRound>catch()": 1,
       "companion/src/analysis/ai/watson/roundContext.ts#mainLanguages>catch()": 1,
-      "companion/src/analysis/ai/watson/roundContext.ts#seedStandardQuestions>runExclusive()>catch()": 1,
       "companion/src/analysis/ai/watson/roundHop.ts#secondHop>catch()": 1,
       "companion/src/analysis/ai/watson/roundPromote.ts#promote>catch()": 1,
       "companion/src/analysis/ai/watson/roundPromote.ts#promotionFailed>catch()": 1,

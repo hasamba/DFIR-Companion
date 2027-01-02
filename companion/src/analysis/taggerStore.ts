@@ -519,7 +519,9 @@ export class TaggerStore {
   /** Hide the notice until the built-in set changes again. Per server; never touches the rules. */
   async dismissRuleUpdates(upstreamRevision: string): Promise<void> {
     const id = (await this.upstream())?.id ?? BUILTIN_UPSTREAM;
-    await writeDismissedRevision(this.dismissRecordPath(), id, upstreamRevision);
+    await rulesLock.runExclusive(this.userRulesPath, () =>
+      writeDismissedRevision(this.dismissRecordPath(), id, upstreamRevision),
+    );
   }
 
   /** True when an operator env override (TAGGER_RULES_FILE) owns the ruleset (read-only from our side). */

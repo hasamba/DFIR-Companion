@@ -143,7 +143,7 @@ export function lintedSources(): Source[] {
     rules,
   });
   const server = serverRules;
-  const browser = browserRules as Record<string, Rule.RuleModule>;
+  const browser = browserRules;
   const page = join(REPO, "public", "dashboard.html");
   const extension = { "no-zero-swallowing-default": server["no-zero-swallowing-default"] };
   const covered = suppressedFiles();
