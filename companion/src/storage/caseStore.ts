@@ -1,14 +1,4 @@
-import {
-  mkdir,
-  writeFile,
-  appendFile,
-  readFile,
-  stat,
-  readdir,
-  rename,
-  rmdir,
-  unlink,
-} from "node:fs/promises";
+import { mkdir, writeFile, appendFile, readFile, stat, readdir, rmdir, unlink } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import type { Dirent } from "node:fs";
 import { existsSync } from "node:fs";
@@ -17,7 +7,7 @@ import { dirname, join } from "node:path";
 import type { CaseMeta, CaptureMetadata, ImportMetadata } from "../types.js";
 import type { OcrIndex, OcrIndexEntry } from "../analysis/ocrSearch.js";
 import { StateLock } from "../analysis/stateLock.js";
-import { atomicWrite } from "./atomicWrite.js";
+import { atomicWrite, renameRetryingLocks } from "./atomicWrite.js";
 import { readListedCaseMeta } from "./caseMetaListing.js";
 import { CASE_META_CREATE_OPTIONS, CASE_META_MODE } from "./caseMetaMode.js";
 import { UsedCaseIds } from "./usedCaseIds.js";
@@ -111,7 +101,10 @@ export class CaseStore {
   private readonly metaLock = new StateLock();
   // Every folder move between the root and _archived/, for readers that cannot take metaLock (#2945).
   readonly folderMoves = new FolderMoveCounter();
-  private readonly moveFolder = (from: string, to: string) => this.folderMoves.track(() => rename(from, to));
+  // Retried on a transient lock: Windows refuses to move a folder while a scanner, a sync client or
+  // a late read holds one file in it open, and the case would then stay in the list.
+  private readonly moveFolder = (from: string, to: string) =>
+    this.folderMoves.track(() => renameRetryingLocks(from, to));
 
   // Ids with a delete in flight, counted so two deletes of one id cannot clear each other's mark.
   // Set when deleteCaseFolder is called, cleared once its locked section (rm + cleanup) ends (#1826).

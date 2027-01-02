@@ -58,7 +58,17 @@ export function frozenCases() {
       await status("PATCH", `/cases/${caseId}/status`, { status: "closed" });
     // Without removeFromList the archive is only a zip, and the case stays a merely closed one.
     if (caseIds.includes("archived")) {
-      await status("POST", "/cases/archived/archive", { removeFromList: true });
+      // The seeded case's runs first: a run still at work holds files, and the move needs none held.
+      await idle(server, "archived");
+      const res = await call(server.base, {
+        method: "POST",
+        path: "/cases/archived/archive",
+        body: { removeFromList: true },
+      });
+      // The archive answers 200 when only the move failed, so the status alone proves nothing.
+      const { removedFromList, removeFromListError } = JSON.parse(res.body) as Record<string, unknown>;
+      if (removedFromList !== true)
+        throw new Error(`the case was not moved: ${res.status} ${String(removeFromListError)}`);
       moved.add("archived");
     }
     for (const caseId of caseIds) await idle(server, caseId);

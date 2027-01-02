@@ -86,14 +86,16 @@ export function registerReportsExportRoutes(app: Express, ctx: RouteContext): vo
           new Date().toISOString(),
         ),
       );
-      void logActivity(options.activityLogStore, options.onActivity, req.params.id, {
+      // Awaited: a report is the one thing a closed case still takes, and its line must be in the log
+      // before the answer, not some time after it.
+      await logActivity(options.activityLogStore, options.onActivity, req.params.id, {
         category: "export",
         action: "report-generated",
         detail: "report (Markdown + HTML) regenerated",
       });
       // The export still ships with its findings (#1006): the warning is in the document, on the
       // activity log, and in this response for the dashboard's status line.
-      logEvidenceSafety(options, req.params.id, "html", paths.evidenceSafety ?? []);
+      await logEvidenceSafety(options, req.params.id, "html", paths.evidenceSafety ?? []);
       return res.status(200).json(paths);
     } catch (err) {
       return answerArchiveFailure(res, err); // #2794: a damaged state file is a named 409
@@ -158,7 +160,7 @@ export function registerReportsExportRoutes(app: Express, ctx: RouteContext): vo
       const signal = requestAbortSignal(res);
       const { buffer: buf, evidenceSafety } = await options.reportWriter.docx(req.params.id, signal);
       if (clientGone(res)) return; // #2119
-      logEvidenceSafety(options, req.params.id, "docx", evidenceSafety);
+      await logEvidenceSafety(options, req.params.id, "docx", evidenceSafety);
       res.type("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
       res.setHeader("Content-Disposition", attachmentContentDisposition(`report-${req.params.id}.docx`));
       res.setHeader("Cache-Control", "private, no-cache");

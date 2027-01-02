@@ -179,6 +179,6 @@ async function verifyCustody(
     mismatches.length ? `${mismatches.length} mismatch(es)` : "",
     chainBreaks.length ? `${chainBreaks.length} chain break(s)` : "",
   ].filter(Boolean);
-  void log(problems.length === 0 ? "integrity verified — no mismatches, chain intact" : problems.join(", "));
+  await log(problems.length === 0 ? "integrity verified — no mismatches, chain intact" : problems.join(", "));
   return { ok: problems.length === 0, mismatches, chainBreaks };
 }
