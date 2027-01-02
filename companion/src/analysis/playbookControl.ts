@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // Per-case playbook settings (issue #36, Phase 2). Currently just `useTemplates`: when on,
 // Critical/High findings expand into severity-based IR templates (Contain/Investigate/Eradicate/
@@ -41,7 +41,7 @@ export class PlaybookControlStore {
       ...(await this.load(caseId)),
       ...(typeof patch.useTemplates === "boolean" ? { useTemplates: patch.useTemplates } : {}),
     };
-    await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), isPlainObject);
     return next;
   }
 }

@@ -50,6 +50,18 @@ function leaves(value: unknown, out: string[] = []): string[] {
 
 type Doc = Record<string, unknown>;
 
+/** A file's JSON, or the JSON of its lines: a store's folder may hold a log beside it. */
+function parsed(text: string): unknown {
+  const value = (t: string): unknown => {
+    try {
+      return JSON.parse(t) as unknown;
+    } catch {
+      return null;
+    }
+  };
+  return value(text) ?? text.split("\n").map(value);
+}
+
 /** The values of `clean` that `now` no longer has, beyond those the replaced field held itself. */
 function lostBeyond(clean: readonly string[], now: readonly string[], own: readonly string[]): string[] {
   const takeFrom =
@@ -155,7 +167,7 @@ async function check(name: string, recipe: Recipe, optional: Set<string>): Promi
       const rest = Object.entries(target).filter(([k]) => k !== field);
       await recipe.add?.(await open(name, recipe, env), env, "tokencharlie").catch(() => {});
       const after = walk(dirname(file)).map((p) => readFileSync(p, "utf8"));
-      const kept = after.some((t) => t === damaged || holdsRecord(JSON.parse(t), rest));
+      const kept = after.some((t) => t === damaged || holdsRecord(parsed(t), rest));
       if (!kept) wrong.add(`${UNSAVED} (${field}=${kind})`);
       for (const p of walk(dirname(file))) if (p.includes(".corrupt-")) rmSync(p);
     }

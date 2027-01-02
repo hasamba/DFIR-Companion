@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import type { HuntOutcome } from "./huntOutcomes.js";
+import { replaceStateFile } from "../storage/lenientRows.js";
 
 // Per-case persistence for the hunting feedback loop (#157). Holds the durable record of every hunt
 // deployed in the case + its outcome (state/hunt-outcomes.json), so suggestions can exclude what
@@ -40,7 +40,7 @@ export class HuntOutcomeStore {
   }
 
   async save(caseId: string, outcomes: readonly HuntOutcome[]): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(outcomes, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(outcomes, null, 2), Array.isArray);
   }
 
   /** Load, transform and save as one step, serialized per case file. Resolves to what was saved. */

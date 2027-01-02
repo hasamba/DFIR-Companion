@@ -1,11 +1,11 @@
 import { promptLine } from "./promptLine.js";
 import { readFile } from "node:fs/promises";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
 import { isDeterministicFindingId } from "./responseSchema.js";
 import type { Finding, InvestigationState } from "./stateTypes.js";
 import { StateLock } from "./stateLock.js";
+import { replaceStateFile } from "../storage/lenientRows.js";
 
 // A kind of thing the client has confirmed is NOT a real threat — either because it's
 // authorized/benign activity the client performed, or because a tool/rule mis-flagged it.
@@ -337,6 +337,6 @@ export class FalsePositiveStore {
   }
 
   private async write(caseId: string, markers: FalsePositiveMarker[]): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(markers, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(markers, null, 2), Array.isArray);
   }
 }

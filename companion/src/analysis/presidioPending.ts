@@ -2,9 +2,9 @@ import { StateLock } from "./stateLock.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { sanitizeCustomEntities } from "./anonEntities.js";
 import type { CustomEntity } from "./anonymize.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // Presidio findings this case has not seen before, held until the analyst approves or suppresses
 // them. Persisted (rather than kept in memory) because the approval round trip crosses a request
@@ -98,7 +98,7 @@ export class PresidioPendingStore {
       ...(file.heldFeatures ? { heldFeatures: file.heldFeatures } : {}),
       ...(notShown > 0 ? { notShown } : {}),
     };
-    await atomicWrite(this.path(caseId), JSON.stringify(body, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(body, null, 2), isPlainObject);
   }
 
   async load(caseId: string): Promise<CustomEntity[]> {

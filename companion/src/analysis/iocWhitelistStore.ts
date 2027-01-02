@@ -3,9 +3,9 @@ import { readFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { randomUUID } from "node:crypto";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
 import { sanitizeRuleInput, type IocWhitelistRule, type WhitelistRuleInput } from "./iocWhitelist.js";
+import { replaceStateFile } from "../storage/lenientRows.js";
 
 export interface IocWhitelistStoreOptions {
   /** Called once per damage state when matching reads a damaged file (#3857), so the log says why. */
@@ -105,7 +105,7 @@ export class IocWhitelistStore {
     const dir = dirname(this.file);
     if (dir && !existsSync(dir)) await mkdir(dir, { recursive: true });
     await preserveUnlessRead(this.file, await this.load());
-    await atomicWrite(this.file, JSON.stringify(rules, null, 2));
+    await replaceStateFile(this.file, JSON.stringify(rules, null, 2), Array.isArray);
   }
 
   private key(r: WhitelistRuleInput): string {

@@ -155,7 +155,7 @@
                 (VHS_SEV_RANK[b.severity] ?? 9),
             )
           : [];
-        if (typeof setPlaybookLanguageHunts === "function") setPlaybookLanguageHunts(d.languageHuntSuggestions); // #2559
+        d.languageHuntError ? ((document.getElementById("pbHuntMsg") || {}).textContent = d.languageHuntError) : typeof setPlaybookLanguageHunts === "function" && setPlaybookLanguageHunts(d.languageHuntSuggestions); // #2559
         renderPlaybook(d.stats);
         if (typeof containmentSyncPlaybook === "function") containmentSyncPlaybook(playbookTasks);
       })

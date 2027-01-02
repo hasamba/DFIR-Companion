@@ -1,16 +1,16 @@
+import { preserveUnlessRead } from "../storage/preserveUnlessRead.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { HostAliasIndex } from "./hostAlias.js";
 import { z } from "zod";
 import { lenientMap, lenientRows } from "../storage/lenientRows.js";
-import { preserveUnlessRead } from "../storage/preserveUnlessRead.js";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { readStateJson } from "../storage/stateFileCorrupt.js";
 import { StateLock } from "./stateLock.js";
 import { ASSET_TYPES, isAssetType } from "./assetGraph.js";
 import type { AssetType, AssetGraph, GraphAsset, GraphIoc, AssetGraphEdge } from "./assetGraph.js";
 import { SEVERITY_RANK, worstSeverity } from "./stateTypes.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // Manual analyst edits to the asset ↔ IoC graph: renames, additions, suppressions, and link
 // overrides. Kept in `state/asset-overrides.json` — NOT in InvestigationState, so synthesis
@@ -238,7 +238,7 @@ export class AssetOverridesStore {
     assetOverridesWrites.set(caseId, this.writeCount(caseId) + 1);
     try {
       await preserveUnlessRead(this.path(caseId), await this.load(caseId));
-      await atomicWrite(this.path(caseId), JSON.stringify(overrides, null, 2));
+      await replaceStateFile(this.path(caseId), JSON.stringify(overrides, null, 2), isPlainObject);
     } finally {
       assetOverridesWrites.set(caseId, this.writeCount(caseId) + 1);
     }

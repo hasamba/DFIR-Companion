@@ -1,8 +1,7 @@
-import { copyFile, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../../../storage/caseStore.js";
-import { atomicWrite } from "../../../storage/atomicWrite.js";
 import { chainCountOf, chainMaxOf } from "./autoChain.js";
 import { WATSON_AUTO_SEARCHES_KEPT, WATSON_AUTO_SET_ASIDE_MAX } from "./autoProgress.js";
 import { WatsonHistoryStore } from "./historyStore.js";
@@ -25,6 +24,7 @@ import {
   type WatsonReactionsPaused,
   type WatsonTurn,
 } from "./types.js";
+import { isPlainObject, replaceStateFile } from "../../../storage/lenientRows.js";
 
 // Per-case persistence for the Watson chat (state/watson-chat.json). A side file like
 // hunt-outcomes.json: not part of InvestigationState, in SNAPSHOT_STATE_FILES so the chat travels
@@ -214,12 +214,6 @@ export class WatsonChatStore {
       throw new WatsonRosterUnreadable();
   }
 
-  /** Keep a corrupt chat file beside the new one before the first write replaces it. No colons: Windows. */
-  private async backUpCorrupt(caseId: string): Promise<void> {
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    await copyFile(this.path(caseId), `${this.path(caseId)}.corrupt-${stamp}`);
-  }
-
   /**
    * The case's mask roster: the chat's and the durable sidecar's, merged. Cheap (one shared, stat-
    * validated cache) and fail closed: an unreadable file throws WatsonRosterUnreadable. load() stays
@@ -234,7 +228,12 @@ export class WatsonChatStore {
     const dir = this.cases.stateDir(caseId);
     try {
       await keepRosterDurable(dir, chat.maskRoster);
-      await atomicWrite(this.path(caseId), JSON.stringify(normalize(chat), null, 2));
+      // A chat file that cannot be read whole (bad JSON, wrong shape, bad roster) is kept first.
+      await replaceStateFile(
+        this.path(caseId),
+        JSON.stringify(normalize(chat), null, 2),
+        (v) => isPlainObject(v) && isRosterFieldValid(v.maskRoster),
+      );
     } finally {
       watsonRosterReader.forget(dir);
     }
@@ -263,7 +262,6 @@ export class WatsonChatStore {
       await keepRosterDurable(this.cases.stateDir(caseId), changed.maskRoster);
       await this.keepHistory(caseId, chat, changed);
       const next = normalize(changed);
-      if (corrupt) await this.backUpCorrupt(caseId);
       await this.save(caseId, next);
       return next;
     });

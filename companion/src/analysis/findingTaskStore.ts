@@ -1,11 +1,9 @@
-import { preserveUnlessRead } from "../storage/preserveUnlessRead.js";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
 import { storedFindingTaskSchema, type StoredFindingTask } from "./findingTasks.js";
+import { replaceStateFile, readStateKeeping } from "../storage/lenientRows.js";
 
 // Per-case AI-written finding tasks (#1418), keyed by finding id. A side file
 // (`state/finding-tasks.json`) rather than a field on the finding: synthesis rebuilds findings from
@@ -34,6 +32,12 @@ function parseTasks(raw: unknown): Record<string, StoredFindingTask> {
   return out;
 }
 
+function isStored(raw: unknown): boolean {
+  const parsed = fileSchema.safeParse(raw);
+  if (!parsed.success) return false;
+  return Object.values(parsed.data.tasks).every((task) => storedFindingTaskSchema.safeParse(task).success);
+}
+
 export class FindingTaskStore {
   private readonly lock = new StateLock();
 
@@ -43,14 +47,9 @@ export class FindingTaskStore {
     return join(this.cases.stateDir(caseId), FILE);
   }
 
+  // A file that cannot be read throws. Damaged content is kept aside and its good tasks are used.
   async load(caseId: string): Promise<FindingTaskMap> {
-    try {
-      return parseTasks(JSON.parse(await readFile(this.path(caseId), "utf8")));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
-      // A torn or hand-edited file reads as empty; the next pass rewrites it.
-      return {};
-    }
+    return parseTasks((await readStateKeeping(this.path(caseId), isStored)).value);
   }
 
   // Merge `fresh` over what is stored, then drop every entry whose finding is not in
@@ -70,13 +69,16 @@ export class FindingTaskStore {
     liveFindingIds: readonly string[],
   ): Promise<FindingTaskMap> {
     const stored = await this.load(caseId);
-    await preserveUnlessRead(this.path(caseId), { version: 1, tasks: stored });
     const live = new Set(liveFindingIds);
     const merged: Record<string, StoredFindingTask> = {};
     for (const [id, task] of Object.entries({ ...stored, ...fresh })) {
       if (live.has(id)) merged[id] = task;
     }
-    await atomicWrite(this.path(caseId), JSON.stringify({ version: 1, tasks: merged }, null, 2));
+    await replaceStateFile(
+      this.path(caseId),
+      JSON.stringify({ version: 1, tasks: merged }, null, 2),
+      isStored,
+    );
     return merged;
   }
 }

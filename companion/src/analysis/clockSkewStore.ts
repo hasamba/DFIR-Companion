@@ -1,6 +1,5 @@
 import { StateLock } from "./stateLock.js";
 import { join } from "node:path";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { readStateJson } from "../storage/stateFileCorrupt.js";
 import { isReadOnlyScope } from "../storage/readOnlyScope.js";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -12,6 +11,7 @@ import {
   type HostTimeGap,
   type SkewConfidence,
 } from "./clockSkew.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // Per-case clock-skew state (#228), in state/clock-skew.json. A stateless wrapper over CaseStore
 // (mirrors SourceTrustStore). Holds the alignment toggle, the last detection, and the analyst's
@@ -172,7 +172,7 @@ export class ClockSkewStore {
     // AI preview (#2491) gets the same record, unsaved.
     if (isReadOnlyScope()) return clean;
     await this.cases.mkdirInCase(this.cases.stateDir(caseId));
-    await atomicWrite(this.path(caseId), JSON.stringify(clean, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(clean, null, 2), isPlainObject);
     return clean;
   }
 

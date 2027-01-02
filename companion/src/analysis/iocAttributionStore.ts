@@ -6,7 +6,6 @@
 import { preserveUnlessRead } from "../storage/preserveUnlessRead.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import { StateLock } from "./stateLock.js";
 import {
@@ -16,6 +15,7 @@ import {
   type IocAttributionLabel,
   type IocAttributionMap,
 } from "./iocAttribution.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 export const IOC_ATTRIBUTION_FILE = "ioc-attribution.json";
 
@@ -59,8 +59,10 @@ export class IocAttributionStore {
         ? { value, label, setAt: new Date().toISOString(), setBy }
         : null;
       const next: IocAttributionMap = entry ? { ...rest, [key]: entry } : rest;
-      if (before !== label) await preserveUnlessRead(this.path(caseId), current);
-      if (before !== label) await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+      if (before !== label) {
+        await preserveUnlessRead(this.path(caseId), current);
+        await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), isPlainObject);
+      }
       return {
         map: before !== label ? next : current,
         change: { value, ...(before ? { before } : {}), ...(label ? { after: label } : {}) },

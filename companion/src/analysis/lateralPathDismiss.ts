@@ -2,10 +2,10 @@ import { preserveUnlessRead } from "../storage/preserveUnlessRead.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { LateralPath } from "./evidenceGraph.js";
+import { replaceStateFile } from "../storage/lenientRows.js";
 
 // Analyst dismissal of a reconstructed lateral-movement chain (#92 follow-up).
 //
@@ -127,7 +127,7 @@ export class LateralPathDismissStore {
 
   async save(caseId: string, dismissals: LateralPathDismissal[]): Promise<void> {
     await preserveUnlessRead(this.path(caseId), await this.load(caseId));
-    await atomicWrite(this.path(caseId), JSON.stringify(dismissals, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(dismissals, null, 2), Array.isArray);
   }
 
   // Add a dismissal, replacing any existing one for the same route so re-dismissing updates the

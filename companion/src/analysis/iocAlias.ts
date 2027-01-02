@@ -2,8 +2,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // Per-case IOC alias map (#82): duplicate IOC value (lowercased) -> canonical IOC id it was
 // merged into. Kept in `state/ioc-aliases.json`, NOT in InvestigationState, so re-synthesis never
@@ -49,7 +49,7 @@ export class IocAliasStore {
   }
 
   private async save(caseId: string, map: IocAliasMap): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(map, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(map, null, 2), isPlainObject);
   }
 
   // Record that `value` (the merged-away duplicate's value) should route onto `intoId` going

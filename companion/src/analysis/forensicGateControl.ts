@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { readStateJson } from "../storage/stateFileCorrupt.js";
 import type { Severity } from "./stateTypes.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // Per-case forensic-timeline severity cut (2026-07-03). `minSeverity` undefined = defer to the
 // global DFIR_FORENSIC_MIN_SEVERITY (resolved by resolveForensicMinSeverity). A machine/analyst
@@ -36,7 +36,7 @@ export class ForensicGateControlStore {
       ...(await this.load(caseId)),
       ...("minSeverity" in patch ? { minSeverity: patch.minSeverity } : {}),
     };
-    await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), isPlainObject);
     return next;
   }
 }

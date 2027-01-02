@@ -2,10 +2,10 @@ import { preserveUnlessRead } from "../storage/preserveUnlessRead.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { CollectionOverride } from "./collectionPlan.js";
 import { StateLock } from "./stateLock.js";
+import { replaceStateFile } from "../storage/lenientRows.js";
 
 // Per-case collection-plan overrides (#347), in state/collection-plan.json. A stateless wrapper
 // over CaseStore (mirrors IncidentTypeStore / ClockSkewStore). Only the analyst's assertions live
@@ -59,7 +59,11 @@ export class CollectionPlanStore {
 
   private async save(caseId: string, overrides: CollectionOverrides): Promise<CollectionOverrides> {
     await preserveUnlessRead(this.path(caseId), { overrides: await this.load(caseId) });
-    await atomicWrite(this.path(caseId), JSON.stringify({ overrides }, null, 2));
+    await replaceStateFile(
+      this.path(caseId),
+      JSON.stringify({ overrides }, null, 2),
+      (v) => recordSchema.safeParse(v).success,
+    );
     return overrides;
   }
 

@@ -1,10 +1,10 @@
-import { readFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { restrictToOwner } from "../storage/restrictToOwner.js";
 import { PUSH_TOKEN_FILE } from "./caseSecretPaths.js";
+import { readStateJson } from "../storage/stateFileCorrupt.js";
+import { isPlainObject, replaceStateFile } from "../storage/lenientRows.js";
 
 // Per-case push token (#84): the shared secret an external tool presents in X-DFIR-Key to POST alerts
 // to POST /cases/:id/push. Generated on demand from Settings (a global DFIR_PUSH_TOKEN also works and
@@ -25,6 +25,8 @@ export function generatePushToken(): string {
   return randomBytes(16).toString("hex");
 }
 
+const isTokenRecord = (v: unknown): boolean => isPlainObject(v) && typeof v.token === "string";
+
 export class PushTokenStore {
   constructor(private readonly cases: CaseStore) {}
 
@@ -36,7 +38,12 @@ export class PushTokenStore {
   async get(caseId: string): Promise<PushTokenRecord | null> {
     const file = this.path(caseId);
     try {
-      const parsed = JSON.parse(await readFile(file, "utf8")) as PushTokenRecord;
+      const parsed = (await readStateJson(file, {
+        caseId,
+        file: PUSH_TOKEN_FILE,
+        consequence: "Create a new push key for this case.",
+      })) as PushTokenRecord | undefined;
+      if (parsed === undefined) return null;
       // A token written before #3863 sits at the umask (often 0644); tighten it on first use. Per
       // case, as there is no single file to fix at construction; a no-op once the file is 0600.
       restrictToOwner(file);
@@ -53,14 +60,15 @@ export class PushTokenStore {
   // Set (or rotate) the token. `now` is injected so the store has no clock dependency.
   async set(caseId: string, token: string, now: string): Promise<PushTokenRecord> {
     const rec: PushTokenRecord = { token: String(token).trim(), createdAt: now };
-    await atomicWrite(this.path(caseId), JSON.stringify(rec, null, 2), { mode: SECRET_FILE_MODE });
+    await replaceStateFile(this.path(caseId), JSON.stringify(rec, null, 2), isTokenRecord, {
+      mode: SECRET_FILE_MODE,
+    });
     return rec;
   }
 
   // Remove the token (disables per-case push for this case; a global DFIR_PUSH_TOKEN still applies).
   async clear(caseId: string): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify({ token: "", createdAt: "" }, null, 2), {
-      mode: SECRET_FILE_MODE,
-    });
+    const empty = JSON.stringify({ token: "", createdAt: "" }, null, 2);
+    await replaceStateFile(this.path(caseId), empty, isTokenRecord, { mode: SECRET_FILE_MODE });
   }
 }

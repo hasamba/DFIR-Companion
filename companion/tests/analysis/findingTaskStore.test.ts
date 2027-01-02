@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
@@ -47,6 +47,11 @@ describe("FindingTaskStore", () => {
   it("treats a corrupt file as empty instead of throwing", async () => {
     await writeFile(join(cases.stateDir("c1"), "finding-tasks.json"), "{not json", "utf8");
     expect(await store.load("c1")).toEqual({});
+    expect(await store.load("c1")).toEqual({});
+    const kept = (await readdir(cases.stateDir("c1"))).filter((f) =>
+      f.startsWith("finding-tasks.json.corrupt-"),
+    );
+    expect(kept).toHaveLength(1); // copied at the read that found it, once
   });
 
   it("drops a malformed entry on load but keeps the valid ones", async () => {

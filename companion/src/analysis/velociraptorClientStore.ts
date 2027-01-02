@@ -1,8 +1,8 @@
 import { readFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { warnLine } from "../logging/serverLogger.js";
 import type { VeloClientRecord } from "../integrations/velociraptor/velociraptorApi.js";
+import { isPlainObject, replaceStateFile } from "../storage/lenientRows.js";
 
 // Persisted inventory of one Velociraptor server's enrolled clients (issue #70), one file per server
 // set (clients-<setId>.json). Resolving a hostname/FQDN
@@ -51,7 +51,11 @@ export class VelociraptorClientStore {
       ...(truncated ? { truncated: true as const } : {}),
     };
     await mkdir(dirname(this.file), { recursive: true });
-    await atomicWrite(this.file, JSON.stringify(inv, null, 2));
+    await replaceStateFile(
+      this.file,
+      JSON.stringify(inv, null, 2),
+      (v) => isPlainObject(v) && Array.isArray(v.clients),
+    );
     return inv;
   }
 }
