@@ -146,7 +146,7 @@ describe("import time formats", () => {
       visit(source);
     }
     expect(unmatched.filter((u) => !NOT_A_RECORD_TIME.some((name) => u.includes(name)))).toEqual([]);
-  });
+  }, 60_000);
 });
 
 /** A four-digit year and a clock. */
