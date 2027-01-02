@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **No cockpit counts from the last case** — after a case switch the Now header kept the other case's phase, new-item count and investigator until the new data landed
 - **Typed text stays with its case** — switching cases left drafts in the fields, where the next click could send them to the other case; each case now gets its own drafts back
 - **Internal names are not looked up outside** — enrichment no longer sends the case's own machine and domain names to external services; the row says so
 - **DeHashed and ServiceNow errors without the key** — error text from the service can no longer show the API key or sign-in
