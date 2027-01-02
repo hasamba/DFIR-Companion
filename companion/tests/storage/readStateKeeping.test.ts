@@ -17,7 +17,9 @@ vi.mock("node:fs/promises", async (importActual) => {
   };
 });
 
-const { readStateKeeping, replaceStateFile } = await import("../../src/storage/lenientRows.js");
+const { onDamagedCopy, readStateKeeping, replaceStateFile } =
+  await import("../../src/storage/lenientRows.js");
+const { runReadOnly } = await import("../../src/storage/readOnlyScope.js");
 
 const isList = (v: unknown): boolean => Array.isArray(v);
 
@@ -41,6 +43,38 @@ describe("readStateKeeping", () => {
     expect(await copies()).toHaveLength(1);
   });
 
+  it("tells the listener once, at the read", async () => {
+    const heard: string[] = [];
+    onDamagedCopy("test", (_path, copy) => heard.push(copy));
+    await writeFile(path, "[{");
+    const { copy } = await readStateKeeping(path, isList);
+    expect(heard).toEqual([copy]);
+    await readStateKeeping(path, isList);
+    expect(heard).toHaveLength(1);
+    onDamagedCopy("test", () => {});
+  });
+
+  it("adds no copy inside a preview, and still reads the file as damaged", async () => {
+    await writeFile(path, "[{");
+    const read = await runReadOnly(() => readStateKeeping(path, isList));
+    expect(read).toEqual({ value: undefined, damaged: true, copy: null });
+    expect(await copies()).toHaveLength(0);
+  });
+
+  it.each(["closed", "archived"])(
+    "adds no copy to a %s case on a read, and does before a write",
+    async (status) => {
+      await writeFile(join(dir, "case.json"), JSON.stringify({ status }));
+      await mkdir(join(dir, "state"));
+      const side = join(dir, "state", "side.json");
+      await writeFile(side, "[{");
+      expect((await readStateKeeping(side, isList)).copy).toBeNull();
+      expect(await readdir(join(dir, "state"))).toEqual(["side.json"]);
+      await replaceStateFile(side, "[]", isList);
+      expect(await readdir(join(dir, "state"))).toHaveLength(2);
+    },
+  );
+
   it("keeps a wrong-shaped value readable and copies it", async () => {
     await writeFile(path, '{"a":1}');
     expect((await readStateKeeping(path, isList)).value).toEqual({ a: 1 });
@@ -58,7 +92,7 @@ describe("readStateKeeping", () => {
   });
 
   it("throws on a file that cannot be read, and reports a missing one as nothing", async () => {
-    expect(await readStateKeeping(path, isList)).toEqual({ value: undefined, copy: null });
+    expect(await readStateKeeping(path, isList)).toEqual({ value: undefined, damaged: false, copy: null });
     await mkdir(path);
     await expect(readStateKeeping(path, isList)).rejects.toMatchObject({ code: "EISDIR" });
   });

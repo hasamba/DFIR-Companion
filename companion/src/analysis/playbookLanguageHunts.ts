@@ -55,7 +55,9 @@ export class PlaybookLanguageHuntStore {
   }
 
   async save(caseId: string, data: PersistedLanguageHunts): Promise<void> {
-    await replaceStateFile(this.path(caseId), JSON.stringify(data, null, 2), isStored);
+    // Only rows that read back: a file this store wrote is never taken for a damaged one.
+    const stored = { ...data, hunts: data.hunts.filter(isHunt) };
+    await replaceStateFile(this.path(caseId), JSON.stringify(stored, null, 2), isStored);
   }
 }
 

@@ -18,7 +18,7 @@ describe("clock alignment notice", () => {
     const el = { textContent: "", style: { display: "none" } };
     const paint = runInNewContext(code, { document: { getElementById: () => el } }) as (s: unknown) => void;
     paint({ clockAlignmentNotice: "Clock alignment is off: x" });
-    expect(el).toEqual({ textContent: "Clock alignment is off: x", style: { display: "" } });
+    expect(el).toEqual({ textContent: "Clock alignment is off: x", style: { display: "block" } });
     paint({});
     expect(el.style.display).toBe("none");
   });

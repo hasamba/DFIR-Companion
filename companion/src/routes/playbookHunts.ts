@@ -204,7 +204,10 @@ export function registerPlaybookHuntsRoutes(app: Express, ctx: RouteContext): vo
       let languageHuntError = "";
       const languageHuntSuggestions = plan
         ? await freshLanguageHunts(languageHuntStore, req.params.id, tasks, plan.languages).catch(
-            (err: Error) => ((languageHuntError = err.message), []),
+            (err: NodeJS.ErrnoException) => (
+              (languageHuntError = `The saved playbook hunts could not be read (${err.code ?? "read failed"}).`),
+              []
+            ),
           )
         : [];
       return res.status(200).json({

@@ -16,9 +16,12 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, open, readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import { atomicWrite } from "./atomicWrite.js";
 import { withCaseWrite } from "./caseIncarnation.js";
+import { isReadOnlyScope } from "./readOnlyScope.js";
+import { readFileNoFollow } from "./noFollowRead.js";
 import { getServerLogger } from "../logging/serverLogger.js";
 import { StateFileCorruptError } from "./stateFileCorrupt.js";
 
@@ -77,13 +80,14 @@ function isDamaged(raw: unknown, row: z.ZodTypeAny): boolean {
 // The damaged content already kept, per path: one damage makes one copy however often it is read.
 const kept = new Map<string, { digest: string; copy: Promise<string> }>();
 
-async function keepOnce(path: string, text: string): Promise<string> {
+async function keepOnce(path: string, text: string, why: string): Promise<string> {
   const digest = createHash("sha256").update(text).digest("hex");
   const seen = kept.get(path);
   if (seen?.digest === digest) {
     const earlier = await seen.copy;
     if (existsSync(earlier)) return earlier;
   }
+  getServerLogger().warn(`${path} is damaged: ${why}`); // once, with its copy
   const copy = keepDamagedCopy(path);
   kept.set(path, { digest, copy });
   copy.catch(() => {
@@ -93,11 +97,55 @@ async function keepOnce(path: string, text: string): Promise<string> {
   return copy;
 }
 
-/** What a state file holds. `copy` is set when its content is damaged and was kept aside. */
+/** What a state file holds, and whether its content is damaged. */
 export interface KeptRead {
   /** The parsed value; undefined when the file is missing or is not JSON. */
   value: unknown;
+  damaged: boolean;
+  /** Where the damaged content was kept by this read's rules; null when nothing was copied. */
   copy: string | null;
+}
+
+async function readKeeping(
+  path: string,
+  readable: (value: unknown) => boolean,
+  mayCopy: () => Promise<boolean>,
+): Promise<KeptRead> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT")
+      return { value: undefined, damaged: false, copy: null };
+    throw err;
+  }
+  let value: unknown;
+  let why = "its content has the wrong shape";
+  try {
+    value = JSON.parse(text);
+    if (readable(value)) return { value, damaged: false, copy: null };
+  } catch (err) {
+    why = (err as Error).message;
+  }
+  return { value, damaged: true, copy: (await mayCopy()) ? await keepOnce(path, text, why) : null };
+}
+
+/**
+ * Whether a READ may add a copy beside `path`. A preview changes nothing (#3902), and a read never
+ * changes a closed or archived case (#2437). Nothing is lost: the file is only read there, and a
+ * write, were one made, keeps its own copy first.
+ */
+async function readMayCopy(path: string): Promise<boolean> {
+  if (isReadOnlyScope()) return false;
+  try {
+    const meta = JSON.parse(String(await readFileNoFollow(join(dirname(path), "..", "case.json")))) as {
+      status?: unknown;
+    };
+    return meta.status !== "closed" && meta.status !== "archived";
+  } catch {
+    // No readable case record beside it (a server-wide file): nothing marks it frozen.
+    return true;
+  }
 }
 
 /**
@@ -109,21 +157,7 @@ export async function readStateKeeping(
   path: string,
   readable: (value: unknown) => boolean,
 ): Promise<KeptRead> {
-  let text: string;
-  try {
-    text = await readFile(path, "utf8");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { value: undefined, copy: null };
-    throw err;
-  }
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch (err) {
-    getServerLogger().warn(`${path} is damaged: ${(err as Error).message}`);
-    return { value: undefined, copy: await keepOnce(path, text) };
-  }
-  return { value, copy: readable(value) ? null : await keepOnce(path, text) };
+  return readKeeping(path, readable, () => readMayCopy(path));
 }
 
 /**
@@ -134,7 +168,7 @@ export async function keepIfUnreadable(
   path: string,
   readable: (value: unknown) => boolean,
 ): Promise<string | null> {
-  return (await readStateKeeping(path, readable)).copy;
+  return (await readKeeping(path, readable, async () => true)).copy;
 }
 
 /**

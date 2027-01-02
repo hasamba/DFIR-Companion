@@ -80,7 +80,7 @@
     // `if (DfirState.lastState()) render(...)` refresh is a silent no-op until it has run once.
     DfirState.setLastState(rawState);
     const clockNote = document.getElementById("clockAlignNotice"); // the server could not align clocks, and says why
-    if (clockNote) (clockNote.textContent = rawState?.clockAlignmentNotice || ""), (clockNote.style.display = clockNote.textContent ? "" : "none");
+    if (clockNote) (clockNote.textContent = rawState?.clockAlignmentNotice || ""), (clockNote.style.display = clockNote.textContent ? "block" : "none");
     const progress = window.DfirCaseLoadProgress;
     if (progress && progress.redrawPainted) progress.redrawPainted(); // this redraw shows what a waiting one would
     if (typeof renderCollectionPlan === "function") renderLatest("collectionPlan", renderCollectionPlan);

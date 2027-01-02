@@ -467,8 +467,8 @@ export class SynthMetaStore {
 
   // A file that cannot be read throws. So does damaged text, naming the file, after its copy is kept.
   async load(caseId: string): Promise<SynthMeta> {
-    const { value, copy } = await readStateKeeping(this.path(caseId), isSynthMeta);
-    if (value === undefined && copy) {
+    const { value, damaged } = await readStateKeeping(this.path(caseId), isSynthMeta);
+    if (value === undefined && damaged) {
       const consequence = "The next change or synthesis starts a new history; the damaged copy is kept.";
       throw new StateFileCorruptError(caseId, "synth-meta.json", consequence, "it is not valid JSON");
     }
@@ -539,8 +539,8 @@ export class SynthMetaStore {
   // true: it must never quietly turn an analyst's decision back into capped severities.
   async treatAsReal(caseId: string): Promise<boolean> {
     try {
-      const { value, copy } = await readStateKeeping(this.path(caseId), isSynthMeta);
-      if (copy) return true;
+      const { value, damaged } = await readStateKeeping(this.path(caseId), isSynthMeta);
+      if (damaged) return true;
       return value !== undefined && synthMetaSchema.parse(value).simulationOverride?.treatAsReal === true;
     } catch {
       return true;
