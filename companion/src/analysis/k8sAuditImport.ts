@@ -11,6 +11,7 @@
 // (Apache-2.0) detection taxonomy; consumed as a VERDICT OVERLAY, NOT re-implemented as a detection
 // engine. The event reads its OWN time (`requestReceivedTimestamp`), never the import time.
 
+import { parseBsdTime } from "./bsdTime.js";
 import type { Severity } from "./stateTypes.js";
 import {
   extractRecords,
@@ -62,6 +63,8 @@ export interface K8sAuditParseResult {
 // millisecond ISO the rest of the timeline uses so ordering/rendering stays consistent.
 function isoTime(raw: string): string {
   const n = normalizeTime(raw);
+  // No year: left as written for the shared yearless rule (recordedTime.ts). Date would say 2001.
+  if (parseBsdTime(n, 2000)) return n;
   const d = new Date(n);
   return Number.isNaN(d.getTime()) ? n : d.toISOString();
 }

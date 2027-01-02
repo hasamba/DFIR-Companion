@@ -26,7 +26,7 @@ const NUMERIC_OR_DATE = "date only; us; us, twelve hour";
 
 /**
  * What breaks the law today, by sample: the spellings it gets wrong. An entry that keeps it fails.
- * "other" is a record that holds no time of its own and is dated at import; for k8s, a yearless time.
+ * "other" is a record that holds no time of its own and is dated at import.
  */
 const KNOWN: Readonly<Record<string, string>> = {
   aws: NUMERIC_OR_DATE,
@@ -39,7 +39,6 @@ const KNOWN: Readonly<Record<string, string>> = {
   gws: NUMERIC_OR_DATE,
   hindsight: NUMERIC_OR_DATE,
   kape: NUMERIC_OR_DATE,
-  k8s: "other",
   leapp: NUMERIC_OR_DATE,
   mdehunting: NUMERIC_OR_DATE,
   memory: NUMERIC_OR_DATE,
