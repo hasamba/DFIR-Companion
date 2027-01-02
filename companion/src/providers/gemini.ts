@@ -1,4 +1,6 @@
 import {
+  cancelledError,
+  withoutSecrets,
   type AIProvider,
   billedChecks,
   type AnalyzeRequest,
@@ -115,6 +117,7 @@ export class GeminiProvider implements AIProvider {
         redirect: "error", // #3158: a redirect would carry the key and the evidence elsewhere
       });
     } catch (err) {
+      if (signal?.aborted) throw cancelledError("Gemini"); // an analyst Stop, never a transport fault
       const msg =
         (err as Error).name === "TimeoutError"
           ? `Gemini request timed out after ${timeoutMs}ms`
@@ -122,10 +125,11 @@ export class GeminiProvider implements AIProvider {
       throw new ProviderError(msg, "transport");
     }
     if (!res.ok) {
-      const text = await readBoundedText(res, {
+      const raw = await readBoundedText(res, {
         maxBytes: RESPONSE_SIZE_LIMITS.text,
         context: "Gemini",
       }).catch(() => "");
+      const text = withoutSecrets(raw, [this.opts.apiKey]);
       const message = httpErrorMessage("Gemini", res.status, text);
       if (tools && isToolsRejection(res.status, text)) throw new ToolsUnsupportedError(message);
       const toolError = tools ? geminiToolError(res.status, text, message) : undefined;

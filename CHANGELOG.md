@@ -21,6 +21,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Containment form keeps what you type** — a live update no longer empties the name, proof and note of a containment record being written
+- **A log's pattern-cap warning stays on its own import** — a capped log brought in by push, drop or tool run no longer puts the warning on the next upload
+- **Refused drop files fail the job** — a drop-folder import in which every file was refused no longer shows as succeeded
+- **Chain of custody records what arrived** — a push, tool upload or Watson paste now gets a "received" entry, as an upload does
+- **Import card for super-timeline-only imports** — a dropped, pushed or tool-run file that adds only super-timeline rows now shows what it added
+- **Guessed formats are flagged for tool runs, pastes and replays** — they now say when unrecognised JSON was read as generic SIEM events
+- **Pasted data counts the rows it read** — Case Statistics shows a paste with the same row count as the same file imported
+- **Large exports count their super-timeline rows** — the import card and message for a large or gzipped Graph, Azure Storage or Velociraptor file now match a small one
+- **Rows cut by the row limit are reported everywhere** — the "Import finished" message now says how many, and a push, tool run, paste or replay says so in the activity log
+- **Push and replay say when they finish** — both now send the "Import finished" notification, as an upload does
+- **Pushed, tool-run and dropped imports can be replayed** — each is now listed under Analysis runs
+- **Replay can be undone** — a replayed import now gets an Undo step and its own import card
+- **Replayed LEAPP import no longer doubles its rows** — a replay names the artifact as the first import did
+- **Activity log for every import** — a push, tool run, Watson paste or replay now leaves the same import entry the Import button leaves
+- **Hand edits mark conclusions out of date** — hypotheses, added questions, notebook entries (when the AI reads them) and manual events now show on the activity log, and set the out-of-date pill when the next synthesis would read something else
+- **AI provider errors** — a key quoted back by a server is removed from the message, a Stop is reported as a cancel on every provider, and a Bedrock network failure is retried
+- **Command-line analysis matches the server** — `synthesize`, `deep-pass` and `reanalyze` now scan with Presidio when it is set, and read the same marks, trust weights, clock skew, incident type and KEV data
+- **SID rules for indicators** — a whitelist rule or manual entry of type `sid` keeps its type (a rule no longer applies to every type)
+- **Cleared and out-of-scope items stay out everywhere** — AI report prompts, Jira and ServiceNow pushes, the report's playbook tasks and session summaries now follow false-positive marks and the scope window, as the report does
+- **Held AI calls say why** — a Presidio or duplicate-host hold now answers with a sentence as well as its code, and language-hunt regenerate, the containment check and the missed-evidence review show the hold instead of the code
+- **Watson reads the case as the report shows it** — cleared and out-of-scope findings are no longer in the findings it is given
+- **Handoff brief follows the scope window** — findings that only out-of-scope evidence supports are no longer listed as open work
+- **Watson collections keep the host of event-log rows** — a row that names its machine under `System.Computer` is no longer given the collection client's name
+- **Previous findings in AI analysis** — synthesis and the second opinion no longer show the model cleared or out-of-scope findings as its own previous findings
+- **Asset edits reach the host lists** — removing or renaming an asset now applies to host ranking and the AI's host list, and marks conclusions out of date
+- **A web page instead of data says so** — a proxy or sign-in page answering a read now shows an error sentence, not "undefined" or an empty panel
+- **A double click sends once** — case password, server set, AI preview, template, setup wizard, ZIP archive and Settings dialogs hold their buttons and stay open until the answer arrives
+- **Live updates leave your work alone** — scope dates being edited are no longer replaced, and the opened "what changed" blocks stay open
+- **Second-look leads stay with their case** — a read waiting or in flight at a case switch could take over the new case's collection-leads block
+- **No cockpit counts from the last case** — after a case switch the Now header kept the other case's phase, new-item count and investigator until the new data landed
+- **Typed text stays with its case** — switching cases left drafts in the fields, where the next click could send them to the other case; each case now gets its own drafts back
+- **Served location with root "/"** — it is now refused, where it was saved and then broke the case's served-locations list
+- **The server stays responsive during redacted export** — it, the deep-pass preview and static report checks now wait their turn with the other whole-case reads
+- **Fast on many events from one moment** — merging thousands of events that share a path, host and time no longer grows with the square of their number
+- **Fast on long unbroken text** — account extraction, anonymization and path redaction no longer take seconds on very long runs of characters
+- **No stall on long runs of spaces** — a description, template, query or command line with very long blank runs or a repeated word no longer holds up import or analysis
 - **Internal names are not looked up outside** — enrichment no longer sends the case's own machine and domain names to external services; the row says so
 - **DeHashed and ServiceNow errors without the key** — error text from the service can no longer show the API key or sign-in
 - **More passwords masked for the AI** — `docker login -p`, `xfreerdp /p:`, `web.config` and `unattend.xml`, and no part of an internal IPv6 address in shortened text

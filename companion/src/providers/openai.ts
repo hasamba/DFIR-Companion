@@ -1,6 +1,7 @@
 import {
   type AIProvider,
   billedChecks,
+  cancelledError,
   type AnalyzeRequest,
   type AnalyzeResult,
   type ProviderUsage,
@@ -12,6 +13,7 @@ import {
   requestSignal,
   safetyStopError,
   transportDetail,
+  withoutSecrets,
 } from "./provider.js";
 import { safeEndpoint, validateBaseUrl } from "./urlValidation.js";
 import { readBoundedJson, readBoundedText, RESPONSE_SIZE_LIMITS } from "./boundedResponse.js";
@@ -302,6 +304,7 @@ export class OpenAIProvider implements AIProvider {
         ...this.fetchOptions(),
       });
     } catch (err) {
+      if (signal?.aborted) throw cancelledError(this.label); // an analyst Stop, never a transport fault
       const msg =
         (err as Error).name === "TimeoutError"
           ? `${this.label} request timed out after ${timeoutMs}ms`
@@ -309,10 +312,11 @@ export class OpenAIProvider implements AIProvider {
       throw new ProviderError(msg, "transport");
     }
     if (!res.ok) {
-      const text = await readBoundedText(res, {
+      const raw = await readBoundedText(res, {
         maxBytes: RESPONSE_SIZE_LIMITS.text,
         context: this.label,
       }).catch(() => "");
+      const text = withoutSecrets(raw, [auth.authorization, auth["api-key"]]);
       // #3111: Azure's prompt filter answers HTTP 400 with error.code "content_filter" — the safety filter,
       // raised as safety_stop so the synthesis safety fallback runs, whichever provider points at Azure.
       if (res.status === 400 && isContentFilterRejection(text)) {

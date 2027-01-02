@@ -16,7 +16,10 @@ export async function seedCase(server: GuardServer, caseId: string): Promise<Ids
   const rows = [0, 1, 2].map((minute) => ({ host: MARKER, addr: `203.0.113.${minute + 5}`, minute }));
   await server.importText(caseId, winlog, winlog.render(rows));
   const post = async (path: string, body: unknown): Promise<string> => {
-    const res = await call(server.base, { method: "POST", path: `/cases/${caseId}${path}`, body });
+    let res = await call(server.base, { method: "POST", path: `/cases/${caseId}${path}`, body });
+    // 499: the run an import starts by itself came later and replaced this one. Ask again.
+    for (let i = 0; i < 5 && res.status === 499; i++)
+      res = await call(server.base, { method: "POST", path: `/cases/${caseId}${path}`, body });
     if (!succeeded(res)) throw new Error(`seed ${path}: ${res.status} ${res.body.slice(0, 200)}`);
     const made = JSON.parse(res.body) as { id?: string };
     return made.id ?? "p1";
@@ -190,7 +193,7 @@ export const HINTS: Readonly<Record<string, (ids: Ids) => Record<string, unknown
     artifact: { kind: "domain", value: "evil.example" },
     at: WHEN,
   }),
-  "POST /cases/:id/served-locations": () => ({ host: MARKER, urlPrefix: "/alpha" }),
+  "POST /cases/:id/served-locations": () => ({ host: MARKER, urlPrefix: "/alpha", localRoot: "/srv/alpha" }),
   "POST /cases/:id/sensitive-locations": () => ({ host: MARKER, path: "C:\\alpha" }),
   "POST /cases/:id/intel-retirement/:findingId": () => ({ decision: "keep" }),
   "PUT /cases/:id/playbook/control": () => ({ useTemplates: true }),

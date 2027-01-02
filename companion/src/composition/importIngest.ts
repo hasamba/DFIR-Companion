@@ -1,3 +1,4 @@
+import { withRulesReadFor } from "../analysis/importRulesRead.js";
 /**
  * The shared import spine: the declarative-importer registry, the kind→importer dispatch table,
  * evidence persistence, the forensic-gate demotion, and the streamed-ingest chain every non-route
@@ -59,7 +60,7 @@ import { getServerLogger, logLine } from "../logging/serverLogger.js";
 import { formatImportCancelled, formatImportMerged, formatImportStart } from "../logging/importLog.js";
 import { parseMacLoginItemBtm } from "../analysis/macLoginItemImport.js";
 import { createDiskIngest, type IngestDiskFile } from "./importIngestDisk.js";
-import { persistTextEvidence } from "./importEvidence.js";
+import { persistBytesEvidence, persistTextEvidence } from "./importEvidence.js";
 import { createDiskBatchIngest, type DiskBatchDeps, type DiskBatchIngest } from "./importIngestBatch.js";
 
 export interface ImportIngestDeps {
@@ -88,7 +89,13 @@ export interface ImportIngestDeps {
 
 // Declared in routes/context.ts (#1736) so RouteContext.ingestStreamed can name it without an upward
 // import; re-exported here for the callers that have always taken it from this module.
-import type { ModelCallHooks, OnEvidenceStored, StreamedIngestResult } from "../routes/context.js";
+import type {
+  ModelCallHooks,
+  OnEvidenceStored,
+  StreamedDoorway,
+  StreamedIngestResult,
+} from "../routes/context.js";
+import { followUpStreamedImport, recordStreamedRun } from "./importStreamedFollowUp.js";
 import type { DropIngestBinary } from "./dropRetryCopy.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
 import { extractionProgress, withEvidenceJob } from "./evidenceJob.js";
@@ -148,6 +155,7 @@ export interface ImportIngest {
     undoLabel?: string, // set: an undo checkpoint is pushed inside the section when rows were added (#3339)
     onEvidenceStored?: OnEvidenceStored, // #3839: e.g. /push's resumable job, before its 202
     reuse?: Parameters<OnEvidenceStored>[0], // #3884: a drop retry re-imports its interrupted attempt's stored copy
+    doorway?: StreamedDoorway,
   ): Promise<StreamedIngestResult>;
   /** A cloud export or Plaso file streamed from an open handle: the drop folder's large/gzip path (#2336). */
   ingestDiskFile: IngestDiskFile;
@@ -490,33 +498,9 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     return persistTextEvidence(store, caseId, originalName, text, provenance); // composition/importEvidence.ts
   }
 
-  // The bytes-in twin of persistEvidence. Same sequence allocation, same audit line, same custody
-  // announcement — it differs only in writing a Buffer verbatim instead of a UTF-8 string, which is
-  // what "preserve the original byte-for-byte" (#688) requires of a .evtx or a PCAP.
-  async function persistRawEvidence(
-    caseId: string,
-    originalName: string,
-    bytes: Buffer,
-    provenance?: ArtifactProvenance,
-    rows = 0,
-  ): Promise<{ storedName: string; importedAt: string; seq: number }> {
-    const seq = await store.nextImportSeq(caseId);
-    const safe = originalName.replace(/[^\w.\-]+/g, "_").slice(0, 80) || "evidence.bin";
-    const storedName = `${String(seq).padStart(4, "0")}_${safe}`;
-    const importedAt = new Date().toISOString();
-    await store.saveRawImport(caseId, storedName, bytes, provenance);
-    await store.appendImport(caseId, {
-      caseId,
-      sequenceNumber: seq,
-      importedAt,
-      filename: storedName,
-      originalName,
-      rows,
-      bytes: bytes.byteLength,
-    });
-    return { storedName, importedAt, seq };
-  }
-
+  const persistRawEvidence: ImportIngest["persistRawEvidence"] = (...args) =>
+    persistBytesEvidence(store, ...args); // composition/importEvidence.ts
+  const runCtx = { options, store, runStateExclusive, importerRegistry: () => registry };
   // The forensic gate's demote, and the settle tail both streamed entry points share (#1874).
   const demote = createImportDemote({ options, runStateExclusive, store });
   const settleDeps: StreamedSettleDeps = {
@@ -588,6 +572,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     undoLabel?: string,
     onEvidenceStored?: OnEvidenceStored, // #3839: called once the evidence is saved, before processing
     reuse?: Parameters<OnEvidenceStored>[0], // #3884: already stored — no new copy, custody record or index line
+    doorway?: StreamedDoorway,
   ): Promise<StreamedIngestResult> {
     const pipeline = options.pipeline;
     if (!pipeline) throw new Error("AI pipeline not configured");
@@ -635,6 +620,12 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
         const baseline = await baselineOf(caseId);
         try {
           const s = await dispatchAndSettle(baseline);
+          if (doorway)
+            await recordStreamedRun(runCtx, {
+              ...{ caseId, kind, storedName, baseline, minSeverity, startedAt: importedAt },
+              assetHost: importHostFields(assetHost).assetHost,
+              path: aiDependent ? "ai" : "deterministic",
+            });
           // From the baseline while the section is held (#3339). A committed ledger batch counts (#3370).
           const ledgered = (l: string) => importHasLedgerBatches(options.cloudRecordStore, caseId, l);
           if (undoLabel && baseline && (s.undoNeeded || (await ledgered(undoLabel))))
@@ -646,23 +637,27 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
       });
       async function dispatchAndSettle(baseline: ImportBaseline | null): Promise<StreamedSettled> {
         const superEvictions = createSuperEvictionTally(); // this attempt's own (#2816, #2831)
-        await dispatchImport(kind, caseId, text, {
-          label: storedName,
-          idPrefix: `${seq}`,
-          importedAt,
-          onProgress,
-          minSeverity,
-          superEvictions,
-          debug, // dispatchImport writes its succeeded / cancelled line
-          ...importHostFields(assetHost),
-          ...(signal ? { signal } : {}),
-        });
+        // The run record names the rules this read, as the Import button's does (#3747).
+        await withRulesReadFor(caseId, storedName, () =>
+          dispatchImport(kind, caseId, text, {
+            label: storedName,
+            idPrefix: `${seq}`,
+            importedAt,
+            onProgress,
+            minSeverity,
+            superEvictions,
+            debug, // dispatchImport writes its succeeded / cancelled line
+            ...importHostFields(assetHost),
+            ...(signal ? { signal } : {}),
+          }),
+        );
         await recordImportRows(store, caseId, seq, debug.summary().counts); // #2790
         options.onAiStatus?.(caseId, { status: "idle", at: new Date().toISOString() });
         // The one seam (routes/importSettle.ts): dual-write, tag, demote, diff post-demote.
-        const target = { caseId, kind, storedName, baseline, debug };
+        const target = { caseId, kind, storedName, baseline, debug, recordSuperOnly: Boolean(doorway) };
         return settleStreamedImport(settleDeps, { ...target, superEvictions, sink });
       }
+      followUpStreamedImport({ options, doorway, caseId, kind, storedName, settled: counts });
       await autoMarkAndResynthesize(caseId, { kind, added });
       return { storedName, ...counts, analyzed: true }; // the settled counts travel on (#2982)
     });
@@ -767,7 +762,7 @@ export function createImportIngest(deps: ImportIngestDeps): ImportIngest {
     settleDeps,
     afterImport: autoMarkAndResynthesize,
   };
-  const ingestDiskFile = createDiskIngest(diskDeps);
+  const ingestDiskFile = createDiskIngest({ ...diskDeps, runCtx });
   const dropBatch = createDiskBatchIngest({
     ...diskDeps,
     resolveImportKind,

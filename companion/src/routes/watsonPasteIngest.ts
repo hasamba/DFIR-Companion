@@ -6,7 +6,12 @@ import { finalizeHeld, heldContentTagger } from "../analysis/ai/watson/heldTagge
 import { heldBuildWindows } from "../analysis/ai/watson/heldWindows.js";
 import type { WatsonPasteIngest } from "../analysis/ai/watson/pasteIngestChat.js";
 import type { WatsonPaste } from "../analysis/ai/watson/types.js";
+import { createImportDebugRecorder } from "../analysis/importDebug.js";
+import { cutAtLimitFromDebug } from "../analysis/importMeta.js";
+import { importedRowCount } from "../storage/importRowsLog.js";
 import type { RouteContext } from "./context.js";
+import { siemFallbackWarning } from "./importNotes.js";
+import { logImportCounts } from "./importActivity.js";
 import { beginImportSection } from "./importSection.js";
 import { settleImportOrRecoverThenThrow } from "./importRowRecovery.js";
 import { gradeArmOf, type SettledImport } from "./importSettle.js";
@@ -42,8 +47,9 @@ export async function ingestWatsonPaste(
   text: string,
 ): Promise<WatsonPasteIngest> {
   let kind: string;
+  const detection = createImportDebugRecorder(); // whether the format was only guessed (#1795)
   try {
-    kind = ctx.resolveImportKind()(paste.filename, text);
+    kind = ctx.resolveImportKind()(paste.filename, text, detection);
   } catch (err) {
     return { kind: "text", reason: `Watson could not find the format: ${message(err)}` };
   }
@@ -58,8 +64,9 @@ export async function ingestWatsonPaste(
     const parsed = await parseInSection(ctx, caseId, paste, text, kind, () => {
       imported = true;
     });
-    if (!("reason" in parsed)) await ctx.markConclusionsOutOfDate(caseId, "Watson paste parsed");
-    return parsed;
+    if ("reason" in parsed) return parsed;
+    await ctx.markConclusionsOutOfDate(caseId, "Watson paste parsed");
+    return { ...parsed, ...siemFallbackWarning(kind, detection) };
   } catch (err) {
     ctx.serverLogger.warn(`[watson] ${caseId}: paste ${paste.storedName} was not parsed — ${message(err)}`);
     if (imported) {
@@ -114,6 +121,7 @@ async function parseInSection(
     { incomingBytes: paste.bytes, wording: PASTE_REFUSAL_WORDING },
     gradeArmOf(deps),
   );
+  const debug = createImportDebugRecorder(); // the rows the import row limit cut
   try {
     if (!section.baseline) return { kind: "text", reason: "Watson could not make a snapshot of the case" };
     // No import-time pre-grade (#3727): the paste's tagger raises are held as proposals, never applied.
@@ -122,6 +130,7 @@ async function parseInSection(
         label: paste.storedName,
         idPrefix: `watson-${paste.id}`,
         importedAt: new Date().toISOString(),
+        debug,
       }),
     );
     onImported();
@@ -139,15 +148,24 @@ async function parseInSection(
           "recovered and the rows the tagger would raise are still offered for approval",
       );
     }
+    if (settled) {
+      logImportCounts(options, caseId, `${kind} (${paste.storedName})`, {
+        events: settled.timelineDiff.added.length,
+        iocs: settled.iocsDiff.added.length,
+        cutAtLimit: cutAtLimitFromDebug(debug),
+      });
+    }
     const offered = lastById(held.offered()); // a failed settle and its recovery offer the rows twice
     const candidates = lastById(held.held());
     const windows = candidates.length ? await heldBuildWindows(settleDeps.stateStore, caseId, offered) : [];
     const finalized = finalizeHeld(candidates, { windows, labPaths: labSetupPaths(), offered });
+    const read = importedRowCount(debug.summary().counts);
     const added = settled?.timelineDiff.added.length; // rows that landed in the forensic timeline
     return {
       kind,
       rows: offered.length || (added ?? 0),
       held: finalized,
+      ...(read === undefined ? {} : { read }),
       ...(added === undefined ? {} : { added }),
     };
   } finally {

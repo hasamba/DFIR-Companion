@@ -390,10 +390,10 @@ export async function suggestHunts(
   const loaded = await ctx.opts.stateStore.load(caseId);
   if (!hasHuntMaterial(loaded)) return []; // nothing to pivot on — don't spend a call
 
-  const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
+  const { scoped, reported } = await loadScopedEvents(ctx, caseId, loaded);
 
   const outcomes = await loadHuntOutcomes(ctx, caseId);
-  const userPrompt = await buildFleetHuntPrompt(ctx, caseId, loaded, scoped, outcomes, opts);
+  const userPrompt = await buildFleetHuntPrompt(ctx, caseId, reported, scoped, outcomes, opts);
 
   const limit = Number(process.env.DFIR_HUNT_SUGGEST_MAX) || HUNT_SUGGEST_MAX_DEFAULT;
   return callHuntModel(
@@ -427,7 +427,8 @@ export async function suggestTechniqueHunts(
     .toUpperCase();
   if (!/^T\d{4}(?:\.\d{3})?$/.test(id)) return []; // not a technique id — nothing to hunt
   const loaded = await ctx.opts.stateStore.load(caseId);
-  const iocText = renderHuntIocs(loaded.iocs);
+  const { reported } = await loadScopedEvents(ctx, caseId, loaded);
+  const iocText = renderHuntIocs(reported.iocs);
   const label = techniqueName ? `${id} (${techniqueName})` : id;
   const outcomes = await loadHuntOutcomes(ctx, caseId); // #157 feedback loop (exclude + prior-hunts context)
   const feedback = huntFeedbackBlocks(outcomes);
@@ -472,14 +473,14 @@ export async function suggestPlaybookHunts(
   const loaded = await ctx.opts.stateStore.load(caseId);
   if (!hasPlaybookHuntMaterial(loaded, tasks)) return []; // empty/closed playbook → don't spend a call
 
-  const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
+  const { scoped, reported } = await loadScopedEvents(ctx, caseId, loaded);
 
   // Built here, not in the prompt builder: this is both the grounding AND the sanitizer's
   // allow-list, and an invented targetHost must be rejected against the set the prompt offered.
   const endpointsByTaskId = buildTaskEndpointsMap(loaded, tasks);
   const endpoints = knownEndpoints(loaded);
   const outcomes = await loadHuntOutcomes(ctx, caseId); // #157 feedback loop (exclude + prior-hunts context)
-  const userPrompt = await buildPlaybookHuntPrompt(ctx, caseId, loaded, scoped, outcomes, {
+  const userPrompt = await buildPlaybookHuntPrompt(ctx, caseId, reported, scoped, outcomes, {
     tasksText: renderPlaybookHuntTasks(tasks, endpointsByTaskId),
     endpointsText: renderKnownEndpoints(endpoints),
     // The server's REAL CLIENT artifacts (passed in by the route) — the model may reference an
@@ -540,7 +541,8 @@ export async function translateQuery(
   const targets: HuntPlatform[] = requested.length ? [...new Set(requested)] : [...HUNT_PLATFORMS];
 
   const sourcesText = renderCaseDataSources(loaded);
-  const iocText = renderHuntIocs(loaded.iocs);
+  const { reported } = await loadScopedEvents(ctx, caseId, loaded);
+  const iocText = renderHuntIocs(reported.iocs);
   const guide = renderPlatformGuide(targets);
 
   const userPrompt =

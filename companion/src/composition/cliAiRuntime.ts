@@ -8,6 +8,11 @@
  * CLI flags are applied as env overrides on a COPY of the environment, so the provider and the
  * "is the vision model local?" decision are both read from one env and cannot disagree.
  */
+import { dirname, join } from "node:path";
+import { ClockSkewStore } from "../analysis/clockSkewStore.js";
+import { IncidentTypeStore } from "../analysis/incidentTypeStore.js";
+import { KevStore } from "../analysis/kevStore.js";
+import { presidioFromEnv } from "./presidioFromEnv.js";
 import { buildProvider, buildSynthesisProvider, buildRuntimePipeline } from "./aiProviders.js";
 import { visionAiIsLocal } from "../analysis/localAiProvider.js";
 import { TesseractOcrRunner, type OcrRunner } from "../analysis/ocrRedact.js";
@@ -77,6 +82,8 @@ export interface CliAiRuntime {
   /** Present only when the vision model is NOT local — exactly the server's rule (aiRuntime.ts). */
   ocrRunner: OcrRunner | undefined;
   visionIsLocal: boolean;
+  /** The Presidio gate, when DFIR_PRESIDIO_URL is set (presidioFromEnv.ts). */
+  presidio: ReturnType<typeof presidioFromEnv>;
   vision: CliRoleSummary;
   synthesis: CliRoleSummary;
   /** True when synthesis runs on a different provider or model than screenshot extraction. */
@@ -106,6 +113,7 @@ export function buildCliAiRuntime(env: NodeJS.ProcessEnv, opts: CliAiRuntimeOpti
     synthesisProvider: buildSynthesisProvider(env),
     ocrRunner,
     visionIsLocal,
+    presidio: presidioFromEnv(env),
     vision,
     synthesis,
     twoTier: synthesis.provider !== vision.provider || synthesis.model !== vision.model,
@@ -115,7 +123,7 @@ export function buildCliAiRuntime(env: NodeJS.ProcessEnv, opts: CliAiRuntimeOpti
 export interface CliPipelineParams {
   store: CaseStore;
   stateStore: StateStore;
-  runtime: Pick<CliAiRuntime, "provider" | "synthesisProvider" | "ocrRunner">;
+  runtime: Pick<CliAiRuntime, "provider" | "synthesisProvider" | "ocrRunner" | "presidio">;
   /** Test seam; defaults to the case's screenshot loader. */
   imageLoader?: Parameters<typeof buildRuntimePipeline>[0]["imageLoader"];
   /**
@@ -139,10 +147,18 @@ export function buildCliPipeline(params: CliPipelineParams): AnalysisPipeline {
     store: params.store,
     imageLoader: params.imageLoader,
     ocrRunner: params.runtime.ocrRunner,
+    presidio: params.runtime.presidio,
+    // What synthesis reads besides the case folder, from the same places as the server's.
+    clockSkewStore: new ClockSkewStore(params.store),
+    incidentTypeStore: new IncidentTypeStore(params.store, join(beside(params.store), "incident-types")),
+    kevStore: new KevStore(join(beside(params.store), "kev", "catalog.json")),
     velociraptorClientStore: (params.fleet ?? cliCaseFleetInventory(params.store.casesRoot)).fleet,
     extraRawNames: params.priorState ? priorNames(params.priorState) : undefined,
   });
 }
+
+/** The folder that holds the shared data: the one beside the cases root. */
+const beside = (store: CaseStore): string => dirname(store.casesRoot);
 
 function priorNames(state: InvestigationState): { hosts: string[]; usernames: string[] } {
   const known = deriveKnownEntities(state);

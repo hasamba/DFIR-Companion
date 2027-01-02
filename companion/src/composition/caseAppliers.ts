@@ -37,6 +37,9 @@ import { isImportBaseline, type ImportBaseline } from "../analysis/importBaselin
 import { baselineCheckpoint } from "../analysis/importUndoRows.js";
 import { DEFAULT_PLAYBOOK_CONTROL, type PlaybookControl } from "../analysis/playbookControl.js";
 import type { PlaybookTask } from "../analysis/playbook.js";
+import { applyFalsePositive } from "../analysis/falsePositive.js";
+import { ScopeStore } from "../analysis/scope.js";
+import { projectScope } from "../analysis/scopeProject.js";
 import type { InvestigationState } from "../analysis/stateTypes.js";
 import { loadHostAliasIndex } from "../analysis/hostScopeLoad.js";
 import { getServerLogger } from "../logging/serverLogger.js";
@@ -363,10 +366,13 @@ export function createCaseAppliers({
     // Its stored tasks are returned as they are (load sorts them as sync does), nothing is re-derived.
     if (await isFrozenCase(store, caseId)) return options.playbookStore.load(caseId);
     // "case-open": the read-only shared copy (routes/caseOpenState.ts), never modified by the derive.
-    const state =
+    const stored =
       read === "case-open"
         ? await caseOpenState(store, options.stateStore).load(caseId)
         : await options.stateStore.load(caseId);
+    // A cleared or out-of-scope finding gets no task, as it gets no place in the report.
+    const scope = await new ScopeStore(store).load(caseId);
+    const state = applyFalsePositive(projectScope(stored, scope), await falsePositives.load(caseId));
     const { useTemplates } = await loadPlaybookControl(caseId);
     const aliasIndex = await loadHostAliasIndex(
       { assetOverrides: options.assetOverridesStore, fleet: options.velociraptorClientStore },

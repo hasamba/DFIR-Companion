@@ -11,6 +11,8 @@ import { requestAuthentication } from "../auth/types.js";
 import { createImportDebugRecorder } from "../analysis/importDebug.js";
 import { emitImportDebug, logSiemFallback } from "./importDebugEmit.js";
 import { siemFallbackWarning } from "./importNotes.js";
+import { receiveWebEvidence } from "./importReceipt.js";
+import { trackToolRun } from "./importNotify.js";
 import { pushImportJobHook } from "./pushImportJob.js";
 import { sendPipelineError } from "./presidioApproval.js";
 
@@ -75,6 +77,11 @@ export function registerPushNotifyRoutes(app: Express, ctx: RouteContext): void 
     const { text, source, filename } = extractPushPayload(req.body);
     if (!text.trim()) return res.status(400).json({ error: "empty push payload" });
     // One recorder for this push (#1736): the detection decision, the importer's choices, the failure.
+    try {
+      await receiveWebEvidence(options.custodyStore, caseId, "push", Buffer.from(text, "utf8"), filename);
+    } catch (err) {
+      return res.status(500).json({ error: (err as Error).message });
+    }
     const debug = createImportDebugRecorder();
     const kind = ctx.resolveImportKind()(filename, text, debug);
     if (kind === "unknown") {
@@ -122,20 +129,28 @@ export function registerPushNotifyRoutes(app: Express, ctx: RouteContext): void 
       debug,
       undefined,
       jobHook,
-    ).catch((err) => {
-      ctx.recordImportFailure(caseId, kind, filename, err, debug);
-      if (!acknowledged) {
-        const status = (err as { httpStatus?: number }).httpStatus;
-        if (status === 409 || status === 423)
-          return res.status(status).json({ error: (err as Error).message });
-        return sendPipelineError(res, err);
-      }
-      options.onAiStatus?.(caseId, {
-        status: "error",
-        at: new Date().toISOString(),
-        detail: `push import failed: ${(err as Error).message}`,
+      undefined,
+      "push",
+    )
+      .then((r) => {
+        // The "import finished" message (#2978); none when AI is off and nothing was analyzed.
+        if (r.analyzed) trackToolRun(ctx, caseId, r.storedName).finished(r.counts);
+      })
+      .catch((err) => {
+        ctx.recordImportFailure(caseId, kind, filename, err, debug);
+        if (!acknowledged) {
+          const status = (err as { httpStatus?: number }).httpStatus;
+          if (status === 409 || status === 423)
+            return res.status(status).json({ error: (err as Error).message });
+          return sendPipelineError(res, err);
+        }
+        trackToolRun(ctx, caseId, filename).failed(err);
+        options.onAiStatus?.(caseId, {
+          status: "error",
+          at: new Date().toISOString(),
+          detail: `push import failed: ${(err as Error).message}`,
+        });
       });
-    });
   });
 
   // Per-case push token management (#84). GET returns the case token's EXISTENCE (never the secret —

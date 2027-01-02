@@ -13,11 +13,10 @@
 import { checkRegexSafety, EMPTY_MATCH_REASON, regexMatchesEmptyString } from "./regexSafety.js";
 import { stripPurgedIocRefs } from "./iocMergeSupport.js";
 import type { Finding, IOC } from "./stateTypes.js";
+import { IOC_TYPES } from "./iocTypes.js";
 
 export const EXCLUDE_MATCH_MODES = ["exact", "suffix", "regex"] as const;
 export type ExcludeMatchMode = (typeof EXCLUDE_MATCH_MODES)[number];
-
-const IOC_TYPES = ["ip", "domain", "hash", "file", "process", "url", "sid", "other"] as const;
 
 export interface IocExcludeRule {
   id: string;

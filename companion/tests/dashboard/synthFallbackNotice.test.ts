@@ -22,7 +22,7 @@ async function render(meta: unknown): Promise<string> {
   };
   const api = loadDashboardModule<Api>(
     "dashboard-narrative.js",
-    ["dashboard-escape.js", "dashboard-time.js"],
+    ["dashboard-escape.js", "dashboard-time.js", "dashboard-values.js"],
     globals,
   );
   api.loadSynthMeta("c1");

@@ -16,11 +16,21 @@ export function logImportActivity(
   diffs: { timeline: TimelineDiff; iocs: IocsDiff },
   cutAtLimit?: number,
 ): void {
+  const added = { events: diffs.timeline.added.length, iocs: diffs.iocs.added.length };
+  logImportCounts(sink, caseId, label, { ...added, cutAtLimit });
+}
+
+/** The same entry for an import that holds its settled counts rather than its diffs. */
+export function logImportCounts(
+  sink: { activityLogStore?: ActivityLogStore; onActivity?: (caseId: string) => void },
+  caseId: string,
+  label: string,
+  added: { events: number; iocs: number; cutAtLimit?: number },
+): void {
   void logActivity(sink.activityLogStore, sink.onActivity, caseId, {
     category: "import",
     action: "import",
     detail:
-      `${label} — +${diffs.timeline.added.length} event(s), +${diffs.iocs.added.length} IOC(s)` +
-      cutAtLimitClause(cutAtLimit),
+      `${label} — +${added.events} event(s), +${added.iocs} IOC(s)` + cutAtLimitClause(added.cutAtLimit),
   });
 }

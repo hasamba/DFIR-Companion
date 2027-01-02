@@ -123,14 +123,18 @@ function loadCaseServers(routes: Routes, globals: Record<string, unknown> = {}) 
   const net = routedFetch({ "GET /server-sets": { body: TWO_SETS }, ...routes });
   let veloApplied = 0;
   let listLoads = 0;
-  const api = loadDashboardModule<CaseServersApi>("dashboard-case-servers.js", ["dashboard-server-sets.js"], {
-    document: doc,
-    fetch: net.fetch,
-    veloEnabled: false,
-    applyVeloEnabled: () => void veloApplied++,
-    loadCaseList: () => void listLoads++,
-    ...globals,
-  });
+  const api = loadDashboardModule<CaseServersApi>(
+    "dashboard-case-servers.js",
+    ["dashboard-busy-button.js", "dashboard-server-sets.js"],
+    {
+      document: doc,
+      fetch: net.fetch,
+      veloEnabled: false,
+      applyVeloEnabled: () => void veloApplied++,
+      loadCaseList: () => void listLoads++,
+      ...globals,
+    },
+  );
   api.initCaseServers();
   return {
     api,
@@ -168,16 +172,20 @@ describe("New Case form", () => {
       "GET /api/next-case-id": { body: { caseId: "INC-2026-001" } },
       "POST /cases": { status: 201, body: {} },
     });
-    const api = loadDashboardModule<NewCaseApi>("dashboard-new-case.js", ["dashboard-server-sets.js"], {
-      document: doc,
-      fetch: net.fetch,
-      localStorage: { getItem: () => "", setItem: () => {} },
-      populateTemplateSelect: () => {},
-      selectedNewCasePlaybook: () => ({ kind: "none" }),
-      onTemplateSelectChange: () => {},
-      loadCaseList: () => {},
-      connect: () => {},
-    });
+    const api = loadDashboardModule<NewCaseApi>(
+      "dashboard-new-case.js",
+      ["dashboard-busy-button.js", "dashboard-server-sets.js"],
+      {
+        document: doc,
+        fetch: net.fetch,
+        localStorage: { getItem: () => "", setItem: () => {} },
+        populateTemplateSelect: () => {},
+        selectedNewCasePlaybook: () => ({ kind: "none" }),
+        onTemplateSelectChange: () => {},
+        loadCaseList: () => {},
+        connect: () => {},
+      },
+    );
     api.initNewCase();
     return { api, doc, net, el: (id: string) => doc.getElementById(id) as FakeEl };
   }
@@ -239,16 +247,20 @@ describe("New Case form", () => {
       "GET /api/next-case-id": { body: { caseId: "INC-2026-001" } },
       ...extra,
     });
-    const api = loadDashboardModule<NewCaseApi>("dashboard-new-case.js", ["dashboard-server-sets.js"], {
-      document: doc,
-      fetch: net.fetch,
-      localStorage: { getItem: () => "", setItem: () => {} },
-      populateTemplateSelect: () => {},
-      selectedNewCasePlaybook: () => ({ kind: "none" }),
-      onTemplateSelectChange: () => {},
-      loadCaseList: () => {},
-      connect: () => {},
-    });
+    const api = loadDashboardModule<NewCaseApi>(
+      "dashboard-new-case.js",
+      ["dashboard-busy-button.js", "dashboard-server-sets.js"],
+      {
+        document: doc,
+        fetch: net.fetch,
+        localStorage: { getItem: () => "", setItem: () => {} },
+        populateTemplateSelect: () => {},
+        selectedNewCasePlaybook: () => ({ kind: "none" }),
+        onTemplateSelectChange: () => {},
+        loadCaseList: () => {},
+        connect: () => {},
+      },
+    );
     api.initServerSets(); // the page runs both initializers
     api.initNewCase();
     return {
@@ -697,7 +709,7 @@ describe("Settings → Server sets", () => {
     const doc = new FakeDocument();
     serverSetMarkup(doc);
     const net = routedFetch(routes);
-    const api = loadDashboardModule<ServerSetsApi>("dashboard-server-sets.js", [], {
+    const api = loadDashboardModule<ServerSetsApi>("dashboard-server-sets.js", ["dashboard-busy-button.js"], {
       document: doc,
       fetch: net.fetch,
       confirm: () => true,
@@ -970,7 +982,7 @@ describe("Settings → Server sets", () => {
     });
     const api = loadDashboardModule<ServerSetsApi & { initFsBrowse(): void }>(
       "dashboard-server-sets.js",
-      ["dashboard-velo-fs-browse.js"],
+      ["dashboard-busy-button.js", "dashboard-velo-fs-browse.js"],
       {
         document: doc,
         fetch: net.fetch,

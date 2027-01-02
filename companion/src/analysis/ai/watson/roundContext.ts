@@ -284,16 +284,17 @@ export async function buildWatsonCaseHead(
   caseId: string,
   state: InvestigationState,
 ): Promise<WatsonCaseHead> {
-  const { scoped } = await loadScopedEvents(ctx, caseId, state);
+  // The case as the report shows it: a cleared or out-of-scope finding is not one of Watson's findings.
+  const { scoped, reported } = await loadScopedEvents(ctx, caseId, state);
   const aliasIndex = await loadCtxAliasIndex(ctx, caseId);
   // #2670: a hunt case leads with the same HUNT MODE block synthesis reads ("" in any other case).
   const rawHead =
     (await loadHuntFramingFor(ctx.opts, caseId)).block +
-    buildSynthesisContext(state, scoped, await ctx.getKevCatalog(), aliasIndex) +
-    buildGraphContext({ ...state, forensicTimeline: scoped }, { maxEdges: graphMaxEdges() }) +
+    buildSynthesisContext(reported, scoped, await ctx.getKevCatalog(), aliasIndex) +
+    buildGraphContext(reported, { maxEdges: graphMaxEdges() }) +
     `ATTACKER PATH: ${state.attackerPath || "(not reconstructed)"}\n\n` +
     `FINDINGS:\n${
-      state.findings
+      reported.findings
         .slice(0, MAX_FINDINGS)
         .map((f) => `[${f.id}] [${f.severity}]${f.status === "dismissed" ? " (dismissed)" : ""} ${f.title}`)
         .join("\n") || "(none)"

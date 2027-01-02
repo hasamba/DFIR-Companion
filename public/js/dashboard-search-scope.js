@@ -239,7 +239,7 @@
     // open calendar, which then only closes) — see DfirScope.refreshPending.
     for (const id of ["scopeStart", "scopeEnd"])
       for (const ev of ["input", "change"])
-        document.getElementById(id).addEventListener(ev, () => DfirScope.refreshPending());
+        document.getElementById(id).addEventListener(ev, (e) => DfirScope.refreshPending(e.target));
     document.getElementById("clearScope").onclick = () => {
       document.getElementById("scopeStart").value = "";
       document.getElementById("scopeEnd").value = "";

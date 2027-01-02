@@ -61,6 +61,8 @@ export interface Call {
   path: string;
   body?: unknown;
   headers?: Record<string, string>;
+  /** For a request that is known to be slow. 8 seconds unless given. */
+  timeoutMs?: number;
 }
 
 /** node:http, not fetch: fetch rewrites "../" in a path before it is sent. */
@@ -101,7 +103,7 @@ export function call(base: string, c: Call): Promise<Reply> {
         res.on("error", reject);
       },
     );
-    req.setTimeout(timeBudget(8_000), () => {
+    req.setTimeout(timeBudget(c.timeoutMs ?? 8_000), () => {
       req.destroy();
       resolve({ status: 0, headers: {}, body: "no answer" });
     });

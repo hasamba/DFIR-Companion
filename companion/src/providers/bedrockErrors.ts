@@ -33,6 +33,7 @@ const MODEL_ID =
 const CONTEXT =
   /input is too long|too many (input )?tokens|context (length|window)|prompt is too long|exceeds the maximum/i;
 const MAX_TOKENS_TOO_HIGH = /max_?tokens|maximum tokens|maxTokens|max output tokens/i;
+const NETWORK = /NetworkingError|ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|EPIPE|socket hang up/;
 const REGION_MISSING = /region is missing|could not load region|region.*(not|un)(set|defined|resolved)/i;
 
 const snippet = (text: string | undefined): string => {
@@ -69,6 +70,7 @@ function kindOf(name: string, status: number | undefined, message: string): Prov
       return "other";
   }
   if (REGION_MISSING.test(message)) return "model";
+  if (NETWORK.test(`${name} ${message}`)) return "transport"; // no HTTP answer at all
   if (status === 401 || status === 403) return "auth";
   if (status === 429) return "rate_limit";
   if (status !== undefined && status >= 500) return "transport";

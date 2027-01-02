@@ -64,7 +64,7 @@ function cliPipeline(fleet = cliCaseFleetInventory(casesRoot)) {
     pipeline: buildCliPipeline({
       store,
       stateStore,
-      runtime: { provider, synthesisProvider: provider, ocrRunner: undefined },
+      runtime: { provider, synthesisProvider: provider, ocrRunner: undefined, presidio: undefined },
       fleet,
     }),
   };
@@ -108,7 +108,7 @@ describe("reanalyze CLI host resolution reads the case's fleet inventory (#3126)
     const pipeline = buildCliPipeline({
       store,
       stateStore,
-      runtime: { provider, synthesisProvider: provider, ocrRunner: undefined },
+      runtime: { provider, synthesisProvider: provider, ocrRunner: undefined, presidio: undefined },
     });
     await pipeline.synthesize("c1");
     expect(analyze).toHaveBeenCalled();

@@ -236,6 +236,10 @@
       .then(({ ok, status, data }) => {
         if (stale()) return;
         if (!ok) {
+          if (typeof presidioHold === "function" && presidioHold(status, data)) {
+            rec.message = presidioHoldText("Containment check");
+            return;
+          }
           rec.error = status === 501
             ? `${NOT_CONFIGURED}${data.error ? ` (${data.error})` : ""}`
             : `Containment check failed: ${data.error || `server returned ${status}`}`;

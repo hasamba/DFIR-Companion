@@ -10,9 +10,9 @@ import type { ForensicEvent, IOC } from "./stateTypes.js";
 import { MANUAL_ID_PREFIX } from "./manualId.js";
 import { toUtcIso } from "./timeUtc.js";
 import { repairIocValue } from "./iocValue.js";
+import { IOC_TYPES } from "./iocTypes.js";
 
 const SEVERITIES = ["Critical", "High", "Medium", "Low", "Info"] as const;
-const IOC_TYPES = ["ip", "domain", "hash", "file", "process", "url", "other"] as const;
 
 // Accept MITRE techniques as an array OR a comma/space-separated string; normalize to T-id list.
 const techniques = z

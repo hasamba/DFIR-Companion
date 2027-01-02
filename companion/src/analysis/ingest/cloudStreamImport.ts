@@ -16,6 +16,7 @@
 // rules had their chance to raise them, so the AI never reads them and the tagger never misses
 // them. Nothing here reads the super-timeline back.
 
+import { SUPER_WRITTEN_DIRECT } from "../importMeta.js";
 import { releaseIfNotLanded } from "./signInAttempt.js";
 import { personSignInAttempt } from "./personSignInRows.js";
 import { signInBatch } from "../authObservationStore.js";
@@ -352,6 +353,7 @@ async function finish(
     sprayHistoryTruncated: spray.truncated,
     signInCut: signIn.cut,
   });
+  opts.debug?.observed(SUPER_WRITTEN_DIRECT, acc.superWritten); // rows no settle sees
   const coverage = acc.coverage.map((d) => ({ ...d, uploadId: stats.textHash || d.uploadId }));
   const dormantNote = signIn.dormantNote ? [signIn.dormantNote] : [];
   const clauses = [...describeCloudStreamDisclosure(disclosure), ...finished.clauses, ...dormantNote];
@@ -381,11 +383,12 @@ async function finish(
       opts.batch.emptyNote({ records: stats.records, detail });
       return { state: emptyState(caseId), coverage, disclosure, weaknesses: acc.weaknesses };
     }
+    opts.debug?.counts({ total: stats.records, kept: acc.superWritten }); // rows only in the super-timeline
     const state = await noteEmptyImport(ctx, caseId, opts, provider.source, stats.records, detail);
     return { state, coverage, disclosure, weaknesses: acc.weaknesses };
   }
   const format = [...acc.formats].join("+") || stats.format;
-  opts.debug?.counts({ total: stats.records, kept: events.length }); // the import's row count (#2790)
+  opts.debug?.counts({ total: stats.records, kept: events.length || acc.superWritten }); // the import's row count (#2790)
   const forensicEvents = withArtifactHash(events, stats.textHash).map((e, i) => ({
     ...e,
     id: signInEpisodeId(e) ?? `${opts.idPrefix}e${i + 1}`, // stable ids (#2306, #4011)

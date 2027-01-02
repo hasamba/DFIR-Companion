@@ -178,6 +178,11 @@ export const HEAVY_READ_PATHS: ReadonlySet<string> = new Set([
   // #3527: GET collect-requests reads the same shared case-open state (#3506) on every dashboard render,
   // and the first reader of a revision starts that whole-case load.
   "/collect-requests",
+  // Three on-demand reads that loaded the whole case outside the gate. Not shared: each redacted
+  // export is its own package with its own custody entry.
+  "/deep-pass/preview",
+  "/export/redacted",
+  "/static-report-attestations",
 ]);
 
 /**

@@ -1,3 +1,4 @@
+import type { EditedAliasIndex } from "./assetOverrides.js";
 import type { ForensicEvent, InvestigationState } from "./stateTypes.js";
 import {
   buildHostAliasIndex,
@@ -163,7 +164,9 @@ export async function loadHostAliasIndex(
 ): Promise<HostAliasIndex> {
   const overrides = sources.assetOverrides ? await sources.assetOverrides.load(caseId) : null;
   const inventory = sources.fleet ? await sources.fleet.load(caseId) : { updatedAt: "", clients: [] };
-  return buildHostAliasIndex(inventory.clients, hostMergesFromAssetIds(overrides?.merges ?? {}));
+  const index = buildHostAliasIndex(inventory.clients, hostMergesFromAssetIds(overrides?.merges ?? {}));
+  const edited: EditedAliasIndex = overrides ? { ...index, assetEdits: overrides } : index;
+  return edited;
 }
 
 /**

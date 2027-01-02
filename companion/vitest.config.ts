@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import { BalancedSequencer } from "./tests/setup/balancedSequencer.js";
 import { partitionTestFiles } from "./tests/setup/isolation.js";
 
@@ -31,10 +31,16 @@ process.env.DFIR_TEST_TMP_ROOT = runTempRoot;
 // See tests/setup/isolation.ts for the rule and why it leans towards isolating.
 const { shared, isolated } = partitionTestFiles(fileURLToPath(new URL(".", import.meta.url)));
 
+// Checks that run at night (.github/workflows/e2e.yml), not on a pull request: they count the work of
+// every write route, take minutes, and now and then count a background write that is not the route's.
+const NIGHTLY = ["tests/guardrails/routeBudgetWrites*.test.ts"];
+const nightly = process.env.DFIR_NIGHTLY_CHECKS === "1";
+
 export default defineConfig({
   test: {
     globalSetup: ["tests/setup/tempRoot.ts"],
     globals: true,
+    exclude: [...configDefaults.exclude, ...(nightly ? [] : NIGHTLY)],
     sequence: { sequencer: BalancedSequencer },
     environment: "node",
     projects: [

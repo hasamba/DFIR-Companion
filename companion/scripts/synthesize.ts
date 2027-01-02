@@ -5,25 +5,16 @@
 //   npm run synthesize -- <caseId>
 //   npm run synthesize -- <caseId> --model openai/gpt-4o
 //   npm run synthesize -- <caseId> --provider gemini --model gemini-1.5-pro --key <k>
-import { config as loadDotenv } from "dotenv";
 loadDotenv({ quiet: true });
 
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CaseStore } from "../src/storage/caseStore.js";
 import { StateStore } from "../src/analysis/stateStore.js";
-import { AnalysisPipeline } from "../src/analysis/pipeline.js";
-import { makeImageLoader } from "../src/analysis/imageLoader.js";
-import { FalsePositiveStore } from "../src/analysis/falsePositive.js";
-import { ScopeStore } from "../src/analysis/scope.js";
-import { AnonControlStore } from "../src/analysis/anonControl.js";
-import { CustomEntitiesStore } from "../src/analysis/anonEntities.js";
-import { DiscoveredEntitiesStore } from "../src/analysis/anonDiscovered.js";
-import { SynthMetaStore } from "../src/analysis/synthMeta.js";
-import { HypothesisStore } from "../src/analysis/hypothesisStore.js";
 import { buildSynthesisProvider } from "../src/server.js";
-import { caseMaskingStores } from "../src/composition/caseMaskingStores.js";
-import { cliCaseFleetInventory } from "../src/composition/cliFleetInventory.js";
+import { config as loadDotenv } from "dotenv";
+import { buildCliPipeline } from "../src/composition/cliAiRuntime.js";
+import { presidioFromEnv } from "../src/composition/presidioFromEnv.js";
 import { cliSynthesisEnv, visionEnv } from "../src/config/aiEnv.js";
 
 function strOpt(name: string): string | undefined {
@@ -60,21 +51,16 @@ async function main(): Promise<void> {
 
   const store = new CaseStore(casesRoot);
   const stateStore = new StateStore(store);
-  const pipeline = new AnalysisPipeline({
-    provider,
+  // The server's own wiring: the analyst's marks, trust weights, hunt results and the Presidio gate.
+  const pipeline = buildCliPipeline({
+    store,
     stateStore,
-    falsePositiveStore: new FalsePositiveStore(store),
-    scopeStore: new ScopeStore(store),
-    imageLoader: makeImageLoader(store),
-    anonStore: new AnonControlStore(store),
-    customEntitiesStore: new CustomEntitiesStore(store),
-    discoveredStore: new DiscoveredEntitiesStore(store),
-    synthMetaStore: new SynthMetaStore(store),
-    hypothesisStore: new HypothesisStore(store),
-    // #3150: the masker's stores, as the server wires them: the client list (a fleet FQDN is known
-    // whole), the saved masking map (stable tokens), asset overrides and the roster names.
-    ...caseMaskingStores(store),
-    velociraptorClientStore: cliCaseFleetInventory(casesRoot).fleet,
+    runtime: {
+      provider,
+      synthesisProvider: provider,
+      ocrRunner: undefined, // neither run sends a screenshot
+      presidio: presidioFromEnv(env),
+    },
   });
 
   const before = await stateStore.load(caseId);

@@ -1,10 +1,11 @@
 import { hashFile } from "../analysis/custody.js";
+import { readFileNoFollow } from "../storage/noFollowRead.js";
 import { liftRaises, relayRaises } from "../analysis/attackerAddressRaise.js";
 import { resyncAttackerRows } from "./attackerRows.js";
 import type { Express, Request, Response } from "express";
 import { constants } from "node:buffer";
 import { readFile, stat } from "node:fs/promises";
-import { resolve, sep } from "node:path";
+import { resolve, sep, basename } from "node:path";
 import { compareAnalysisRuns } from "../analysis/analysisRunCompare.js";
 import { hashManifestValue } from "../analysis/analysisRunHash.js";
 import { checkReplayAvailability, type ReplayEnvironment } from "../analysis/analysisRunReplay.js";
@@ -18,6 +19,9 @@ import { runAndApplyTagger, type TaggerScope } from "../analysis/taggerRun.js";
 import { defaultReportTemplate } from "../reports/reportTemplate.js";
 import { markFailedSynthesisOutOfDate } from "./analystGate.js";
 import type { RouteContext } from "./context.js";
+import { trackToolRun } from "./importNotify.js";
+import { siemFallbackWarning } from "./importNotes.js";
+import { recordReplayedImport } from "./importReplayRecords.js";
 import { loadPreGradeRules, withPinnedPreGrade } from "../analysis/importPreGrade.js";
 import { activeRulesHash, importReceiptOfCase } from "./importRunRecorder.js";
 import { beginImportSection, type ImportSection } from "./importSection.js";
@@ -143,7 +147,7 @@ async function replayImport(
   ctx: RouteContext,
   run: AnalysisRunManifest,
   debug?: ImportDebugRecorder,
-): Promise<void> {
+): Promise<{ warning?: string }> {
   const { options, store } = ctx;
   if (!options.stateStore || !options.analysisRunStore) throw new Error("analysis runs not configured");
   const artifact = run.input.artifacts[0];
@@ -163,6 +167,7 @@ async function replayImport(
     { incomingBytes: (await stat(path)).size, wording: REPLAY_REFUSAL_WORDING },
     gradeArmOf(routeSettleDeps(ctx)), // #2909
   );
+  let warning: { warning?: string };
   try {
     const source: ReplaySource = {
       path,
@@ -172,10 +177,21 @@ async function replayImport(
       runStore: options.analysisRunStore,
     };
     await replayImportSection(ctx, run, source, section, debug);
+    warning = await replayWarning(ctx, kind, path);
   } finally {
     section.release();
   }
   ctx.resynthesizeInBackground(run.caseId);
+  return warning;
+}
+
+/** The guess warning the first import gave, for a SIEM replay of a JSON no importer recognises. */
+async function replayWarning(ctx: RouteContext, kind: string, path: string): Promise<{ warning?: string }> {
+  if (kind !== "siem") return {};
+  const detection = createImportDebugRecorder();
+  const text = (await readFileNoFollow(path)).toString("utf8");
+  ctx.resolveImportKind()(basename(path), text, detection);
+  return siemFallbackWarning(kind, detection);
 }
 
 const REPLAY_REFUSAL_WORDING = {
@@ -220,7 +236,9 @@ async function replayImportSection(
   }
   const text = await readFile(path, "utf8");
   const startedAt = new Date().toISOString();
-  const label = `replay-${run.id}`;
+  // The stored file's own name, as the first import had it: an importer that names its artifact after
+  // the label (LEAPP) would otherwise bring every row in a second time under another name.
+  const label = basename(path);
   // The kind is the recorded run's, so nothing was sniffed (#1736).
   debug?.detected(kind, { confident: true, decision: "replay" });
   await withPinnedPreGrade(preGrade, () =>
@@ -234,7 +252,16 @@ async function replayImportSection(
   // The settle writes the "[import] … done" line itself (#1438). A settle failure still fails the
   // replay, after its rows are graded so the next demote cannot move them untagged (#2891).
   const target = { caseId: run.caseId, storedNames: [label], tag: "replay" };
-  await settleImportOrRecoverThenThrow(settleDeps, target, baseline, label);
+  const settled = await settleImportOrRecoverThenThrow(settleDeps, target, baseline, label);
+  await recordReplayedImport(ctx, {
+    caseId: run.caseId,
+    kind,
+    storedName: label,
+    linesIn: text.split(/\r?\n/).length,
+    baseline,
+    settled,
+    debug,
+  });
   // #1887: the same changed-only receipt a live import records (routes/importRunRecorder.ts).
   const receipt = await importReceiptOfCase(ctx, stateStore, run.caseId, baseline);
   await runStore.record(run.caseId, {
@@ -364,12 +391,11 @@ async function executeReplay(
   ctx: RouteContext,
   run: AnalysisRunManifest,
   debug?: ImportDebugRecorder,
-): Promise<"completed" | "accepted"> {
+): Promise<"completed" | "accepted" | { warning?: string }> {
   const { options } = ctx;
   switch (run.kind) {
     case "import":
-      await replayImport(ctx, run, debug);
-      return "completed";
+      return replayImport(ctx, run, debug);
     case "deterministic":
       await replayTagger(ctx, run);
       return "completed";
@@ -471,8 +497,11 @@ export function registerAnalysisRunRoutes(app: Express, ctx: RouteContext): void
     const debug = run.kind === "import" ? createImportDebugRecorder() : undefined;
     try {
       const status = await executeReplay(ctx, run, debug);
-      return res.status(status === "accepted" ? 202 : 200).json({ accepted: true, parentRunId: run.id });
+      const warning = typeof status === "object" ? status : {};
+      const code = status === "accepted" ? 202 : 200;
+      return res.status(code).json({ accepted: true, parentRunId: run.id, ...warning });
     } catch (err) {
+      if (run.kind === "import") trackToolRun(ctx, run.caseId, `replay of run ${run.sequence}`).failed(err);
       ctx.recordImportFailure(run.caseId, "replay", `replay-${run.id}`, err, debug); // the [import] FAILED line (#1438)
       return res.status(500).json({ error: (err as Error).message });
     }

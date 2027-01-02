@@ -40,3 +40,33 @@ export async function persistTextEvidence(
   });
   return { storedName, importedAt, seq };
 }
+
+/**
+ * The bytes-in twin of persistTextEvidence: the same sequence allocation, audit line and custody
+ * record, writing a Buffer verbatim instead of a UTF-8 string, which is what "preserve the original
+ * byte-for-byte" (#688) requires of a .evtx or a PCAP.
+ */
+export async function persistBytesEvidence(
+  store: CaseStore,
+  caseId: string,
+  originalName: string,
+  bytes: Buffer,
+  provenance?: ArtifactProvenance,
+  rows = 0,
+): Promise<PersistedText> {
+  const seq = await store.nextImportSeq(caseId);
+  const safe = originalName.replace(/[^\w.\-]+/g, "_").slice(0, 80) || "evidence.bin";
+  const storedName = `${String(seq).padStart(4, "0")}_${safe}`;
+  const importedAt = new Date().toISOString();
+  await store.saveRawImport(caseId, storedName, bytes, provenance);
+  await store.appendImport(caseId, {
+    caseId,
+    sequenceNumber: seq,
+    importedAt,
+    filename: storedName,
+    originalName,
+    rows,
+    bytes: bytes.byteLength,
+  });
+  return { storedName, importedAt, seq };
+}

@@ -114,7 +114,10 @@ export function validateServedLocation(
   const localRoot = String(input.localRoot ?? "")
     .trim()
     .replace(/[\\/]+$/, "");
-  if (!ABS_ROOT.test(localRoot + "/")) return { ok: false, error: "localRoot must be an absolute path" };
+  // An empty or "/" root is nothing after its trailing slashes are cut: saved, it failed the stored
+  // schema and every later read of the case's locations.
+  if (!localRoot || !ABS_ROOT.test(localRoot + "/"))
+    return { ok: false, error: "localRoot must be an absolute path below the root" };
   if (localRoot.length > PATH_MAX) return { ok: false, error: `localRoot is longer than ${PATH_MAX}` };
   const vhost = input.vhost ? String(input.vhost).trim().toLowerCase() : "";
   if (vhost.length > VHOST_MAX) return { ok: false, error: `vhost is longer than ${VHOST_MAX}` };

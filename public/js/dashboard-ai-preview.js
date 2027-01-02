@@ -237,7 +237,10 @@
     select.innerHTML = ACTIONS.map((a) => `<option value="${escAttr(a[0])}">${esc(a[1])}</option>`).join("");
     select.addEventListener("change", renderParams);
     $("aiPreviewBtn").addEventListener("click", openAiPreview);
-    $("aiPreviewRun").addEventListener("click", runPreview);
+    $("aiPreviewRun").addEventListener(
+      "click",
+      DfirBusy.hold("aiPreviewRun", runPreview, { overlay: "aiPreviewOverlay", closers: ["aiPreviewClose"] }),
+    );
     $("aiPreviewClose").addEventListener("click", () => $("aiPreviewOverlay").classList.remove("open"));
     $("aiPreviewOverlay").addEventListener("click", (e) => {
       if (e.target.id === "aiPreviewOverlay") $("aiPreviewOverlay").classList.remove("open");

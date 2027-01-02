@@ -429,6 +429,7 @@
         ev = 0,
         ioc = 0;
       const jobIds = [];
+      const warnings = []; // kept for the closing line, which replaces every earlier status
       for (const it of runs) {
         say("running " + it.toolId + " on " + it.file.name + "…");
         try {
@@ -461,6 +462,7 @@
             console.warn("tool run failed", it.file.name, j.error);
             continue;
           }
+          if (j.warning) warnings.push(it.file.name + ": " + j.warning);
           ran++;
           ev += j.addedEvents || 0;
           ioc += j.addedIocs || 0;
@@ -484,7 +486,8 @@
         (failed ? ", " + failed + " failed/skipped" : "") +
         (jobIds.length
           ? " — " + jobIds.length + " SO-CRATES " + (jobIds.length === 1 ? "analysis" : "analyses") + " running…"
-          : ""));
+          : "") +
+        (warnings.length ? " — " + warnings.join("; ") : ""));
       if (jobIds.length && live()) pollSocratesJobs(caseId, jobIds, live);
       loadImportMeta(caseId);
     })();
@@ -663,7 +666,7 @@
         })
         .join("");
     }
-    el.innerHTML = `<div class="sm-line"><span>Last import <strong>${esc(relTime(m.lastImportedAt))}</strong>${src}${kind}</span><span>${summary}</span></div>${yieldWarn}${fpProp}${detail}`;
+    setHtmlKeepingOpen(el, `<div class="sm-line"><span>Last import <strong>${esc(relTime(m.lastImportedAt))}</strong>${src}${kind}</span><span>${summary}</span></div>${yieldWarn}${fpProp}${detail}`);
   }
   // #15b: bulk-mark every new event matching a propagated FP pattern (one confirm → batch endpoint).
   // #3233: the same cascade preview as the mark modal (in place of a bare confirm), then the batch call.
@@ -739,7 +742,7 @@
           : "";
       detail = `<details><summary>what this import added to the IOCs</summary>${items}${more}</details>`;
     }
-    el.innerHTML = `<div class="sm-line"><span>Last import <strong>${esc(relTime(m.lastImportedAt))}</strong></span><span>${summary}</span></div>${detail}`;
+    setHtmlKeepingOpen(el, `<div class="sm-line"><span>Last import <strong>${esc(relTime(m.lastImportedAt))}</strong></span><span>${summary}</span></div>${detail}`);
   }
 
   // Import undo / redo (#76) moved to js/dashboard-import-undo.js (#415 tier 3). The AI Ask box

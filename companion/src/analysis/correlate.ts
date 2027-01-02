@@ -27,6 +27,7 @@ import { computeChainSignature, executionIdentity, legacyChainSignature } from "
 import { isHostAddress, shortHostKey } from "./hostShortKey.js";
 import { DSU, networkPeerFacts, startPidFact, unionEligible, type UnionFacts } from "./correlateUnion.js";
 import { mergedPathVolumes, rowPathFacts, shownPath } from "./correlatePath.js";
+import { corroboratingKeys, unionWithinWindow } from "./correlatePathWindow.js";
 import { isLabProduced } from "./labIntel.js";
 import { mergeGroupCanonical } from "./canonicalMerge.js";
 import { DERIVED_NOTE_NAMES } from "./derivedNote.js";
@@ -222,10 +223,6 @@ function corroborates(a: ForensicEvent, b: ForensicEvent): boolean {
 function sourcesKey(e: ForensicEvent): string {
   const real = new Set((e.sources ?? []).filter((s) => s && s !== "unknown source"));
   return [...real].sort().join("\u0001");
-}
-
-function corroboratingKeys(a: string, b: string): boolean {
-  return !a || !b || a !== b;
 }
 
 // A legacy "[corroborated by N sources: …]" suffix an earlier build appended to the
@@ -647,19 +644,8 @@ function groupEvents(
       // Each dated member against every earlier member still inside the window — not only its
       // neighbour. The union guard (DSU) refuses two different launches of the file, and with a
       // neighbour-only walk a refused pair stopped the chain so a compatible pair beyond it was never
-      // compared (a parser's row order then decided the result, #1476). The window is a temporal
-      // filter, not a bound: rows that all fall inside one window still pair in full, so the
-      // per-pair checks read precomputed keys.
-      for (let k = 1; k < dated.length; k++) {
-        const b = dated[k];
-        for (let j = k - 1; j >= 0; j--) {
-          const a = dated[j];
-          if (b.t - a.t > windowMs) break; // sorted: everything earlier is further away
-          if (!a.structured && !b.structured) continue; // both free-text → too weak to merge
-          if (!corroboratingKeys(a.sources, b.sources)) continue; // same tool sharing a container path → keep distinct
-          union(a.i, b.i);
-        }
-      }
+      // compared (a parser's row order then decided the result, #1476).
+      unionWithinWindow(dated, windowMs, union, (i) => dsu.find(i));
     }
   }
 

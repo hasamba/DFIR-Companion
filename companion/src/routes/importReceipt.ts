@@ -160,3 +160,25 @@ export function registerImportReceiptCustody(
     return next();
   });
 }
+
+/**
+ * The receipt for evidence that arrives over the web outside the import routes above (a push, a tool
+ * upload, a Watson paste). Same rule: it is written before any parser runs, and a receipt that cannot
+ * be written refuses the evidence.
+ */
+export async function receiveWebEvidence(
+  custody: CustodyStore | undefined,
+  caseId: string,
+  route: string,
+  bytes: Buffer,
+  name: string,
+): Promise<void> {
+  if (!custody) return;
+  try {
+    await recordReceived(custody, caseId, route, receivedOf(bytes, receiptName(name, "import.dat")));
+  } catch (err) {
+    throw new Error(
+      `custody receipt could not be recorded, so the import was refused: ${(err as Error).message}`,
+    );
+  }
+}

@@ -41,6 +41,9 @@ import { createPushGuard, pushBusyError } from "./pushGuard.js";
 
 export function registerCasePushRoutes(app: Express, ctx: RouteContext): void {
   const { store, options, serverLogger, syncPlaybook } = ctx;
+  // The findings the report shows (#951): a cleared or out-of-scope one is never filed as a ticket.
+  const reportedState = (caseId: string) =>
+    options.reportWriter ? options.reportWriter.filteredState(caseId) : options.stateStore!.load(caseId);
   const logLine = (msg: string): void => serverLogger.info(msg);
 
   // One push per case (per finding for tickets) at a time (#2775): find-then-create on the remote is
@@ -551,7 +554,7 @@ export function registerCasePushRoutes(app: Express, ctx: RouteContext): void {
     const release = holdPush(res, "Jira", [`jira:${caseId}:${String(req.body?.findingId ?? "")}`]);
     if (!release) return;
     try {
-      const state = await options.stateStore.load(caseId);
+      const state = await reportedState(caseId);
       const findingId = typeof req.body?.findingId === "string" ? req.body.findingId : "";
       const finding = state.findings.find((f) => f.id === findingId);
       if (!finding) return res.status(404).json({ error: `finding ${findingId} not found` });
@@ -607,7 +610,7 @@ export function registerCasePushRoutes(app: Express, ctx: RouteContext): void {
     );
     if (!release) return;
     try {
-      const state = await options.stateStore.load(caseId);
+      const state = await reportedState(caseId);
       const byId = new Map(state.findings.map((f) => [f.id, f]));
       const findings = findingIds.map((fid) => byId.get(fid)).filter((f): f is Finding => !!f);
       const missing = findingIds.filter((fid) => !byId.has(fid));
@@ -688,7 +691,7 @@ export function registerCasePushRoutes(app: Express, ctx: RouteContext): void {
     ]);
     if (!release) return;
     try {
-      const state = await options.stateStore.load(caseId);
+      const state = await reportedState(caseId);
       const findingId = typeof req.body?.findingId === "string" ? req.body.findingId : "";
       const finding = state.findings.find((f) => f.id === findingId);
       if (!finding) return res.status(404).json({ error: `finding ${findingId} not found` });
@@ -745,7 +748,7 @@ export function registerCasePushRoutes(app: Express, ctx: RouteContext): void {
     );
     if (!release) return;
     try {
-      const state = await options.stateStore.load(caseId);
+      const state = await reportedState(caseId);
       const byId = new Map(state.findings.map((f) => [f.id, f]));
       const findings = findingIds.map((fid) => byId.get(fid)).filter((f): f is Finding => !!f);
       const missing = findingIds.filter((fid) => !byId.has(fid));

@@ -30,12 +30,6 @@ import type { InvestigationState } from "../analysis/stateTypes.js";
 import type { Notifier } from "../integrations/notify/notifyDispatch.js";
 import { PresidioPendingStore } from "../analysis/presidioPending.js";
 import { AiAuthoredTextStore } from "../analysis/aiAuthoredText.js";
-import {
-  HttpPresidioClient,
-  PRESIDIO_HEALTH_TIMEOUT_MS,
-  resolvePresidioMinScore,
-  resolvePresidioTimeoutMs,
-} from "../analysis/presidio.js";
 import { TesseractOcrRunner } from "../analysis/ocrRedact.js";
 import { safetyStopCaptureFromEnv } from "../analysis/ai/safetyStopCapture.js";
 import { visionAiIsLocal } from "../analysis/anonymize.js";
@@ -55,6 +49,7 @@ import {
 import { logLine } from "../logging/serverLogger.js";
 import { safetyRetriesFromEnv } from "../analysis/ai/synthesisFallback.js";
 
+import { presidioFromEnv } from "./presidioFromEnv.js";
 export interface AiRuntimeDeps {
   store: CaseStore;
   stateStore: StateStore;
@@ -122,25 +117,12 @@ export function buildAiRuntime(deps: AiRuntimeDeps) {
   // optional. Evidence-first: the runner only redacts the in-memory copy sent to the model.
   const visionIsLocalForPipeline = visionAiIsLocal(process.env);
   const ocrRunner = !visionIsLocalForPipeline ? new TesseractOcrRunner() : undefined;
-  // Optional Presidio layer (Task 7): a locally-run container that scans the ALREADY-MASKED
-  // prompt for PII our own regex/exact-match anonymizer missed (principally names). Empty/unset
-  // URL → presidio stays undefined and every code path in the pipeline gate is skipped, so
-  // existing behaviour is completely unchanged when the analyst has not opted in.
-  const presidioUrl = (process.env.DFIR_PRESIDIO_URL ?? "").trim();
-  const presidioMinScore = resolvePresidioMinScore(process.env.DFIR_PRESIDIO_MIN_SCORE);
-  const presidioTimeoutMs = resolvePresidioTimeoutMs(process.env.DFIR_PRESIDIO_TIMEOUT_MS);
-  const presidio = presidioUrl
-    ? {
-        client: new HttpPresidioClient(presidioUrl, presidioTimeoutMs),
-        healthClient: new HttpPresidioClient(presidioUrl, PRESIDIO_HEALTH_TIMEOUT_MS), // #4168
-        url: presidioUrl,
-        minScore: presidioMinScore,
-      }
-    : undefined;
+  // Optional Presidio layer (Task 7): undefined unless the analyst set its URL (presidioFromEnv.ts).
+  const presidio = presidioFromEnv(process.env);
   if (presidio)
     logLine(
-      `[presidio] enabled — scanning masked AI prompts via ${presidioUrl} ` +
-        `(minScore ${presidio.minScore}, ${presidioTimeoutMs}ms per request)`,
+      `[presidio] enabled — scanning masked AI prompts via ${presidio.url} ` +
+        `(minScore ${presidio.minScore}, ${presidio.timeoutMs}ms per request)`,
     );
   if (!synthesisFallback && process.env.DFIR_AI_SYNTH_FALLBACK_MODEL?.trim())
     logLine(

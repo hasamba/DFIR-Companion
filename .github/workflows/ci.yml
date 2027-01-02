@@ -164,7 +164,7 @@ jobs:
         run: npm run typecheck
 
   companion-test:
-    name: Companion test (shard ${{ matrix.shard }}/10)
+    name: Companion test (shard ${{ matrix.shard }}/13)
     runs-on: ubuntu-latest
     # ~4 min observed for the whole unsharded suite. The generous multiple is deliberate: #408 moved
     # per-test timeouts from vitest's 15s default to 20-30s, so a systemic break (the background
@@ -176,9 +176,9 @@ jobs:
       # hide the rest of the damage behind whichever shard happened to fail first, and turn one
       # push into several rounds of "fix it and find out what else broke".
       fail-fast: false
-      max-parallel: ${{ github.event_name == 'push' && 3 || 10 }}
+      max-parallel: ${{ github.event_name == 'push' && 3 || 13 }}
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -196,7 +196,7 @@ jobs:
 
       - name: Test (vitest)
         working-directory: companion
-        run: npm test -- --shard=${{ matrix.shard }}/10
+        run: npm test -- --shard=${{ matrix.shard }}/13
 
   # The branch ruleset requires a check named exactly "Companion build + test", and a matrix renames
   # its jobs to "… (shard N/10)". This job keeps that name attached to something real, so sharding

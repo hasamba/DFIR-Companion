@@ -16,13 +16,17 @@ function setup() {
     "GET /cases/c1/lock-status": { body: { hasPassword: false, unlocked: true } },
     "POST /cases/c1/password": { body: { ok: true } },
   });
-  const api = loadDashboardModule<{ initCasePassword(): void }>("dashboard-case-password.js", [], {
-    document: doc,
-    fetch: net.fetch,
-    loadCaseList: () => {},
-    promptCaseUnlock: () => {},
-    alert: () => {},
-  });
+  const api = loadDashboardModule<{ initCasePassword(): void }>(
+    "dashboard-case-password.js",
+    ["dashboard-busy-button.js"],
+    {
+      document: doc,
+      fetch: net.fetch,
+      loadCaseList: () => {},
+      promptCaseUnlock: () => {},
+      alert: () => {},
+    },
+  );
   api.initCasePassword();
   const el = (id: string) => doc.getElementById(id) as FakeEl;
   return { el, calls: net.calls };

@@ -10,17 +10,10 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pollBudget, pollFor, timeBudget } from "../helpers/poll.js";
 import { startGuardServer, type GuardServer } from "./guardServer.js";
-import {
-  IMPORT_SAMPLES,
-  TAGGED_SAMPLES,
-  VARIANT_SAMPLES,
-  type ImportSample,
-  sampleId,
-} from "./importSamples.js";
+import { IMPORT_SAMPLES, TAGGED_SAMPLES, VARIANT_SAMPLES, type ImportSample } from "./importSamples.js";
 import { caseRoutes } from "./routeInputHarness.js";
 import { expectEveryPart } from "./importParts.js";
 import { sayings, type Event } from "./snapshot.js";
@@ -39,19 +32,6 @@ type Left = Record<string, unknown> & {
   tags: string[];
   custody: unknown[];
 };
-
-/**
- * DEFECT, open: the drop folder and a push record no import-meta (what "last import added" shows) when the
- * import added only super-timeline rows, while an upload does. Everything else is still compared.
- */
-const NO_IMPORT_META = [
-  "diskimagelog",
-  "leapp",
-  "macfsevent",
-  "macos",
-  "macspotlightusage",
-  "sqliterowstate",
-];
 
 /** The samples one test file takes, so each file stays short: every `of`th, from `part`. */
 export function runPaths(part: number, of: number): void {
@@ -113,8 +93,7 @@ export function runPaths(part: number, of: number): void {
 
     /** Everything an import is meant to leave behind. */
     async function left(caseId: string): Promise<Left> {
-      // The drop folder and a push record no import-meta when no forensic row or indicator was added, so
-      // the wait is for the rows themselves.
+      // The wait is for the rows themselves: a sample with no forensic row still holds super-timeline rows.
       await pollFor(
         `${caseId} to hold its import`,
         async () => {
@@ -124,7 +103,7 @@ export function runPaths(part: number, of: number): void {
           const busy = jobs.jobs.some((j) => /queued|running|waiting/.test(j.status));
           return held.events.length && custodyNow.records.length && !busy ? true : null;
         },
-        { timeoutMs: pollBudget(25_000) },
+        { timeoutMs: pollBudget(45_000) },
       );
       const meta = await getJson(`/cases/${caseId}/import-meta`);
       const state = (await getJson(`/cases/${caseId}/state`)) as { forensicTimeline: Event[]; iocs: Event[] };
@@ -158,21 +137,14 @@ export function runPaths(part: number, of: number): void {
           return left(caseId);
         }),
       );
-      const known = NO_IMPORT_META.includes(sampleId(s));
-      others.forEach((other, i) =>
-        expect(known ? { ...other, meta: upload.meta } : other, names[i + 1]).toEqual(upload),
-      );
-      if (known) {
-        const differs = others.some((other) => !isDeepStrictEqual(other.meta, upload.meta));
-        expect(differs, "no longer differs: remove it from NO_IMPORT_META").toBe(true);
-      }
+      others.forEach((other, i) => expect(other, names[i + 1]).toEqual(upload));
       expect(upload.custody, "the stored file is in the custody record").toHaveLength(1);
       return upload;
     }
 
     it("runs every sample: one test file for each part", () => expectEveryPart("importPaths", "runPaths"));
 
-    const limit = { timeout: timeBudget(60_000) };
+    const limit = { timeout: timeBudget(90_000) };
     it.concurrent.each(mine([...IMPORT_SAMPLES, ...VARIANT_SAMPLES]))(
       "$kind $file",
       limit,

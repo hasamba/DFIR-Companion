@@ -7,7 +7,7 @@ import type { SettleDeps } from "../routes/importSettle.js";
 import type { ImportDemote } from "./importDemote.js";
 import { settleImportOrRecover } from "../routes/importRowRecovery.js";
 import { countsFromSettled, type ImportCounts } from "../analysis/importNotification.js";
-import { cutAtLimitFromDebug } from "../analysis/importMeta.js";
+import { cutAtLimitFromDebug, withDirectSuperRows } from "../analysis/importMeta.js";
 import type { ImportDebugRecorder } from "../analysis/importDebug.js";
 
 /**
@@ -76,6 +76,8 @@ export async function settleStreamedImport(
     superEvictions?: SuperEvictionTally;
     /** Handed the settle's added-rows reader, for the served-location fetch trigger (#3931). */
     sink?: (added: () => Promise<readonly ForensicEvent[]>) => void;
+    /** A doorway the analyst uses (push, tool run, drop): super-timeline rows alone open the record. */
+    recordSuperOnly?: boolean;
     /** This import's recorder: how many rows the import row limit cut. */
     debug?: ImportDebugRecorder;
   },
@@ -84,9 +86,12 @@ export async function settleStreamedImport(
   const settleDeps = importSettleDeps(deps);
   const counts: StreamedSettled = { addedEvents: 0, addedIocs: 0 };
   const target = { caseId: args.caseId, storedNames: [args.storedName], tag: "import" };
-  const settled = await settleImportOrRecover(settleDeps, target, args.baseline, args.storedName);
-  if (!settled) return counts;
+  const own = await settleImportOrRecover(settleDeps, target, args.baseline, args.storedName);
+  if (!own) return counts;
+  const settled = withDirectSuperRows(own, args.debug);
   const cutAtLimit = cutAtLimitFromDebug(args.debug);
+  // A log's pattern cap (#10): taken here, or it stays for the case's next web import to record.
+  const truncation = options.pipeline?.consumeImportTruncation?.(args.caseId, args.storedName) ?? null;
   // the post-tagger, post-demote diff (#2982)
   counts.counts = { ...countsFromSettled(settled), ...(cutAtLimit ? { cutAtLimit } : {}) };
   args.sink?.(settled.addedEvents);
@@ -97,7 +102,9 @@ export async function settleStreamedImport(
     if (tDiff.added.length || iDiff.added.length || settled.principalNamesChanged) counts.undoNeeded = true;
     const changed = tDiff.added.length || iDiff.added.length || tDiff.removed.length || iDiff.removed.length;
     const batchedDropped = args.superEvictions?.plus(undefined)?.count; // the runs' own, not the settle's
-    if ((changed || cutAtLimit || batchedDropped) && options.importMetaStore) {
+    // A monitor's poll names no doorway, so new super-timeline rows alone leave its card as it was.
+    const superOnly = args.recordSuperOnly && settled.superTimelineAddedCount;
+    if ((changed || superOnly || cutAtLimit || truncation || batchedDropped) && options.importMetaStore) {
       await options.importMetaStore.record(args.caseId, {
         kind: args.kind,
         file: args.storedName,
@@ -109,6 +116,7 @@ export async function settleStreamedImport(
           : settled.superTimelineEvicted,
         iocsDiff: iDiff,
         cutAtLimit,
+        truncation,
         ...args.streamMeta,
       });
       options.onImportMeta?.(args.caseId);

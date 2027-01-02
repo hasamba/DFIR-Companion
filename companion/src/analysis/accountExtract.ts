@@ -14,7 +14,21 @@ const NETBIOS_ACCT =
 // The reading before #3058: ASCII only, the user half capped at 20 characters.
 const LEGACY_NETBIOS_ACCT =
   /(?<![\\/:.\w])([A-Za-z][A-Za-z0-9.-]{1,14})\\([A-Za-z0-9._$-]{2,20})(?![\\/\w])/g;
-const UPN_ACCT = /([A-Za-z0-9._-]{2,}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g;
+// Tried where the last account ended, and from there on only at the start of a run of name characters:
+// a later start in one run finds nothing its first does not, and trying each reads the run again.
+const UPN_HERE = /([A-Za-z0-9._-]{2,}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/y;
+const UPN_LATER = /(?<![A-Za-z0-9._-])([A-Za-z0-9._-]{2,}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g;
+
+function upnAccounts(text: string, out: Set<string>): void {
+  let from = 0;
+  for (;;) {
+    UPN_HERE.lastIndex = UPN_LATER.lastIndex = from;
+    const m = UPN_HERE.exec(text) ?? UPN_LATER.exec(text);
+    if (!m) return;
+    out.add(m[1]);
+    from = m.index + m[0].length;
+  }
+}
 // Registry hive roots are included for the same reason as filesystem roots: "HKU\S-1-5-21-…" is a
 // path, not a logon — and because the user half is length-capped, the SID's RID gets truncated, so
 // distinct users on distinct hosts would otherwise collapse into one identical bogus "account".
@@ -55,9 +69,7 @@ function insidePathSegment(text: string, at: number): boolean {
 export function extractAccounts(text: string): string[] {
   const out = new Set<string>();
   netbiosAccounts(text, NETBIOS_ACCT, true, out, isAccountNoise);
-  let m: RegExpExecArray | null;
-  UPN_ACCT.lastIndex = 0;
-  while ((m = UPN_ACCT.exec(text))) out.add(m[1]);
+  upnAccounts(text, out);
   return [...out];
 }
 
@@ -69,8 +81,7 @@ export function extractAccounts(text: string): string[] {
 export function learnableAccounts(text: string): string[] {
   const out = new Set<string>();
   netbiosAccounts(text, NETBIOS_ACCT, true, out);
-  UPN_ACCT.lastIndex = 0;
-  for (let m = UPN_ACCT.exec(text); m; m = UPN_ACCT.exec(text)) out.add(m[1]);
+  upnAccounts(text, out);
   netbiosAccounts(text, LEGACY_NETBIOS_ACCT, false, out);
   return [...out];
 }

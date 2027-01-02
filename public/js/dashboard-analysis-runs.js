@@ -264,7 +264,7 @@
       msg.textContent =
         res.status === 202
           ? "replay accepted — refresh shortly for its child run"
-          : "replay completed ✓";
+          : "replay completed ✓" + (body.warning ? ` — ${body.warning}` : "");
       setTimeout(loadAnalysisRuns, res.status === 202 ? 1500 : 100);
     } catch (err) {
       msg.textContent = "replay not started: " + err.message;

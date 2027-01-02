@@ -1,3 +1,4 @@
+import { analystPromptText, recordAnalystInput } from "./analystInput.js";
 import type { Express, Request, Response } from "express";
 import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
 import { DEFAULT_MAX_EDGES } from "../analysis/loginGraph.js";
@@ -363,8 +364,10 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
     const name = readAssetName(req.body?.name);
     if (!name.ok) return res.status(400).json({ error: name.error });
     try {
+      const before = await analystPromptText(ctx, req.params.id);
       const ov = await options.assetOverridesStore.rename(req.params.id, req.params.assetId, name.value);
       options.onAssetOverrides?.(req.params.id);
+      await recordAnalystInput(ctx, req.params.id, "triage", "asset-edited", "asset edit", before);
       return res.status(200).json(ov);
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
@@ -381,11 +384,13 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
     const type = readAssetType(req.body?.type);
     if (!type.ok) return res.status(400).json({ error: type.error });
     try {
+      const before = await analystPromptText(ctx, req.params.id);
       const result = await options.assetOverridesStore.addAsset(req.params.id, {
         name: name.value,
         type: type.value,
       });
       options.onAssetOverrides?.(req.params.id);
+      await recordAnalystInput(ctx, req.params.id, "triage", "asset-edited", "asset edit", before);
       return res.status(201).json(result);
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
@@ -399,8 +404,10 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
     const tooLong = firstIdTooLong([req.params.assetId, "assetId"]);
     if (tooLong) return res.status(400).json({ error: tooLong });
     try {
+      const before = await analystPromptText(ctx, req.params.id);
       const ov = await options.assetOverridesStore.removeAsset(req.params.id, req.params.assetId);
       options.onAssetOverrides?.(req.params.id);
+      await recordAnalystInput(ctx, req.params.id, "triage", "asset-edited", "asset edit", before);
       return res.status(200).json(ov);
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
@@ -414,8 +421,10 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
     const tooLong = firstIdTooLong([req.params.assetId, "assetId"]);
     if (tooLong) return res.status(400).json({ error: tooLong });
     try {
+      const before = await analystPromptText(ctx, req.params.id);
       const ov = await options.assetOverridesStore.restoreAsset(req.params.id, req.params.assetId);
       options.onAssetOverrides?.(req.params.id);
+      await recordAnalystInput(ctx, req.params.id, "triage", "asset-edited", "asset edit", before);
       return res.status(200).json(ov);
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
@@ -432,8 +441,10 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
     const tooLong = firstIdTooLong([req.params.assetId, "assetId"], [into, "into"]);
     if (tooLong) return res.status(400).json({ error: tooLong });
     try {
+      const before = await analystPromptText(ctx, req.params.id);
       const ov = await options.assetOverridesStore.mergeAsset(req.params.id, req.params.assetId, into);
       options.onAssetOverrides?.(req.params.id);
+      await recordAnalystInput(ctx, req.params.id, "triage", "asset-edited", "asset edit", before);
       return res.status(200).json(ov);
     } catch (err) {
       return res.status(400).json({ error: (err as Error).message });
@@ -447,8 +458,10 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
     const tooLong = firstIdTooLong([req.params.assetId, "assetId"]);
     if (tooLong) return res.status(400).json({ error: tooLong });
     try {
+      const before = await analystPromptText(ctx, req.params.id);
       const ov = await options.assetOverridesStore.unmergeAsset(req.params.id, req.params.assetId);
       options.onAssetOverrides?.(req.params.id);
+      await recordAnalystInput(ctx, req.params.id, "triage", "asset-edited", "asset edit", before);
       return res.status(200).json(ov);
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
@@ -465,8 +478,10 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
     const tooLong = firstIdTooLong([asset, "asset"], [ioc, "ioc"]);
     if (tooLong) return res.status(400).json({ error: tooLong });
     try {
+      const before = await analystPromptText(ctx, req.params.id);
       const ov = await options.assetOverridesStore.addLink(req.params.id, asset, ioc);
       options.onAssetOverrides?.(req.params.id);
+      await recordAnalystInput(ctx, req.params.id, "triage", "asset-edited", "asset edit", before);
       return res.status(201).json(ov);
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });
@@ -483,8 +498,10 @@ export function registerAnalysisGraphRoutes(app: Express, ctx: RouteContext): vo
     const tooLong = firstIdTooLong([asset, "asset"], [ioc, "ioc"]);
     if (tooLong) return res.status(400).json({ error: tooLong });
     try {
+      const before = await analystPromptText(ctx, req.params.id);
       const ov = await options.assetOverridesStore.removeLink(req.params.id, asset, ioc);
       options.onAssetOverrides?.(req.params.id);
+      await recordAnalystInput(ctx, req.params.id, "triage", "asset-edited", "asset edit", before);
       return res.status(200).json(ov);
     } catch (err) {
       return res.status(500).json({ error: (err as Error).message });

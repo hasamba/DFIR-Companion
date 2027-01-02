@@ -112,7 +112,8 @@ export function agwNoteBody(
 }
 
 // The note's own body never holds a bracket (family labels are a fixed list), so one match is one note.
-const NOTE_RE = /\s*\[waf verdict: [^\]]*\]/g;
+// A match starts at the first space of its run; trying every later one read the run again each time.
+const NOTE_RE = /(?<!\s)\s*\[waf verdict: [^\]]*\]/g;
 
 /** The description with its one `[waf verdict:` note replaced (never a second one appended). */
 export function withAgwNote(description: string, body: string): string {

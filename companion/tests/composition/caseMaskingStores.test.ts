@@ -30,7 +30,7 @@ describe("caseMaskingStores (#3150)", () => {
 
   it.each([["synthesize.ts"], ["deep-pass.ts"]])("the %s CLI wires the masker's stores", async (file) => {
     const src = await readFile(join(__dirname, "..", "..", "scripts", file), "utf8");
-    expect(src).toContain("...caseMaskingStores(store)");
-    expect(src).toContain("velociraptorClientStore: cliCaseFleetInventory(casesRoot).fleet");
+    // buildCliPipeline is the server's wiring: the masker's stores and the fleet (pipelineWiring.test.ts).
+    expect(src).toContain("buildCliPipeline({");
   });
 });

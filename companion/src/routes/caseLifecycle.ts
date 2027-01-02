@@ -71,6 +71,7 @@ import {
   parseBlocklistQuery,
   type IocBlocklistRequestFormat,
 } from "../reports/iocBlocklist.js";
+import { recordAnalystInput } from "./analystInput.js";
 import type { RouteContext } from "./context.js";
 import { lockedWriteStatus, runUnfrozenExclusive } from "./importCaseGuard.js"; // #3327
 
@@ -595,8 +596,7 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
 
   // Manually add a forensic event the AI didn't catch. Appended to the timeline (kept sorted by
   // event time). The conclusions are then marked out of date (#1599): the analyst's Re-synthesize
-  // weaves it into findings/MITRE (a high-severity manual event earns a finding via the backfill).
-  // Synthesis preserves the timeline, so it survives.
+  // weaves it into findings/MITRE (High severity earns a finding). Synthesis keeps the timeline.
   app.post("/cases/:id/events", async (req: Request, res: Response) => {
     if (!options.stateStore) return res.status(501).json({ error: "state store not configured" });
     const caseId = req.params.id;
@@ -606,7 +606,7 @@ export function registerCaseLifecycleRoutes(app: Express, ctx: RouteContext): vo
       // #2060: one indexed insert at its time-ordered place, not a whole-case load, sort and save.
       await runUnfrozenExclusive(ctx, caseId, () => insertForensicEventInOrder(stateStore, caseId, event));
       announceCaseChanged(options, caseId); // after the lock; dashboards get a coalesced push
-      await ctx.markConclusionsOutOfDate(caseId, "manual event added"); // #1599: no run of its own
+      await recordAnalystInput(ctx, caseId, "triage", "event-added", "manual event added"); // #1599
       logLine(`[manual] ${caseId} added event ${event.id} (${event.severity})`);
       return res.status(201).json(event);
     } catch (err) {

@@ -12,7 +12,7 @@ import type { SuperTimelineStore } from "../superTimelineStore.js";
 import { maxPromptEvents } from "../synthGroup.js";
 import { selectSynthesisEvents } from "../synthSelect.js";
 import { getSessionSummaryPrompt, getStarredReportPrompt, getViewSummaryPrompt } from "./prompts/index.js";
-import { callAiJson, type AiCallContext, type AiCallOptions } from "./aiContext.js";
+import { callAiJson, type AiCallContext, type AiCallOptions, loadScopedEvents } from "./aiContext.js";
 import { promptRowText } from "../outcomeTag.js";
 import { fenceEvidence } from "./evidenceRule.js";
 
@@ -228,7 +228,9 @@ export async function sessionSummary(
   if (!session) throw new Error(`session not found: ${sessionId}`);
 
   const wanted = new Set(session.eventIds);
-  const all = sortByEventTime(loaded.forensicTimeline.filter((e) => wanted.has(e.id)));
+  // The id comes from the whole timeline; what is summarized is what the report shows of it.
+  const { scoped } = await loadScopedEvents(ctx, caseId, loaded);
+  const all = sortByEventTime(scoped.filter((e) => wanted.has(e.id)));
   if (!all.length) throw new Error(`session not found: ${sessionId}`);
 
   const prompt = getSessionSummaryPrompt();

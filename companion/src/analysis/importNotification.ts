@@ -121,6 +121,8 @@ function countLines(o: ImportOutcome): string[] {
     `Forensic timeline: +${plural(c.added, "event")} (${c.highCritical.toLocaleString("en-US")} High/Critical)`,
   ];
   if (c.superAdded !== undefined) lines.push(`Super-timeline: +${plural(c.superAdded, "row")}`);
+  // Rows the import row limit cut are in neither timeline, so the counts above leave them out.
+  if (c.cutAtLimit) lines.push(`Cut by the row limit (DFIR_MAX_EVENTS): ${plural(c.cutAtLimit, "row")}`);
   return lines;
 }
 
@@ -171,7 +173,7 @@ export function trackImportOutcome(
   source: string,
   log?: (line: string) => void,
 ): {
-  settled(s: Parameters<typeof countsFromSettled>[0] | null | undefined): void;
+  settled(s: Parameters<typeof countsFromSettled>[0] | null | undefined, cutAtLimit?: number): void;
   finished(extra?: Pick<ImportOutcome, "files" | "failed">): void;
   failed(err: unknown, retryable?: boolean): void;
 } {
@@ -183,8 +185,8 @@ export function trackImportOutcome(
     notifyImport(dispatch, { caseId, source, ...o }, log);
   };
   return {
-    settled: (s) => {
-      if (s) counts = addCounts(counts, countsFromSettled(s));
+    settled: (s, cutAtLimit) => {
+      if (s) counts = addCounts(counts, { ...countsFromSettled(s), ...(cutAtLimit ? { cutAtLimit } : {}) });
     },
     finished: (extra) => send({ ok: true, ...(counts ? { counts } : {}), ...extra }),
     failed: (err, retryable) =>

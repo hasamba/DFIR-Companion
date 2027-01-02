@@ -447,8 +447,24 @@
     }
   }
 
+  // Another case (or none, after a cancel) owns the screen: the last case's header and cards go at
+  // once, because the next read waits for a free lane.
+  function onCockpitReset(caseId) {
+    if (!lastCockpit || caseId === lastCockpit.caseId) return;
+    lastCockpit = null;
+    for (const id of ["cockpitPhase", "cockpitReviewMeta"]) {
+      const line = document.getElementById(id);
+      if (line) line.textContent = "";
+    }
+    const body = document.getElementById("cockpitBody");
+    if (!body) return;
+    if (caseId) showCockpitLoading(body);
+    else body.innerHTML = `<div class="now-state">Connect to or create a case to see the next investigative decisions.</div>`;
+  }
+
   // Refresh and mark-reviewed. Both bind to markup.
   function initCockpit() {
+    if (typeof DfirPanelDefer !== "undefined" && typeof DfirPanelDefer.onReset === "function") DfirPanelDefer.onReset(onCockpitReset);
     document
       .getElementById("cockpitRefreshBtn")
       .addEventListener("click", () => loadCockpit());

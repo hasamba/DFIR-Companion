@@ -69,7 +69,7 @@ import {
 } from "./synthesisInputs.js";
 import { carryOutOfWindowFindings, foldSynthesisDelta, gradeFindings } from "./synthesisMerge.js";
 import { carryUnshownFindings } from "./synthesisUnshownCarry.js";
-import { echoedFindings } from "./synthesisPromptBlocks.js";
+import { echoedFindings, findingsInPlay } from "./synthesisPromptBlocks.js";
 import { persistSynthesis } from "./synthesisPersist.js";
 import { presidioPreflight, resolveHostsOrThrow } from "./runPreflight.js";
 import { callSynthesisModel, throwIfSuperseded, type SynthesisCall } from "./synthesisCall.js";
@@ -643,6 +643,7 @@ async function synthesizeInScope(
   // gets past here overwrites the run that replaced it.
   throwIfSuperseded(opts.signal);
 
+  const inPlay = findingsInPlay(state, markers, scope); // what the prompt echoed
   const {
     next: folded,
     highSeverityBackfillCount,
@@ -668,7 +669,7 @@ async function synthesizeInScope(
     membersOf: prompt.membersOf,
     promptEventIds: new Set(prompt.promptEvents.map((e) => e.id)),
     // A dry run (second-opinion model B) must not inherit from stored state (#2047).
-    ...(opts.dryRun ? {} : { echoedFindingIds: new Set(echoedFindings(state).map((f) => f.id)) }),
+    ...(opts.dryRun ? {} : { echoedFindingIds: new Set(echoedFindings(inPlay).map((f) => f.id)) }),
   });
   await yieldToEventLoop();
   for (const r of inheritedCitations)
@@ -685,8 +686,8 @@ async function synthesizeInScope(
   let next = folded;
   const carryUnshown = (st: InvestigationState) =>
     carryUnshownFindings(st, {
-      prior: state,
-      echoedIds: new Set(echoedFindings(state).map((f) => f.id)),
+      prior: inPlay, // an out-of-scope or cleared finding is not "unshown": it is not carried
+      echoedIds: new Set(echoedFindings(inPlay).map((f) => f.id)),
       markers,
     });
   // A dry run (second-opinion model B) skips grading, so it carries here: a finding past the echo

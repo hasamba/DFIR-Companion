@@ -101,6 +101,9 @@
     }
   }
 
+  // While one of the two password buttons waits, the other and Cancel wait too.
+  const CP_HOLD = (other) => ({ overlay: "casePasswordOverlay", closers: [other, "cpCancel"] });
+
   // The controls the inline block bound at module scope.
   function initCasePassword() {
     document.getElementById("casePasswordBtn").addEventListener("click", () => {
@@ -109,10 +112,10 @@
     });
     document
       .getElementById("cpSave")
-      .addEventListener("click", saveCasePassword);
+      .addEventListener("click", DfirBusy.hold("cpSave", saveCasePassword, CP_HOLD("cpRemove")));
     document
       .getElementById("cpRemove")
-      .addEventListener("click", removeCasePassword);
+      .addEventListener("click", DfirBusy.hold("cpRemove", removeCasePassword, CP_HOLD("cpSave")));
     document
       .getElementById("cpCancel")
       .addEventListener("click", closeCasePassword);

@@ -665,7 +665,10 @@ export function createDropFolder(deps: DropFolderDeps): DropFolder {
       });
       const { imported, failed, pendingRawInputs, skipped = [] } = tally;
       await review.settle(caseId, dropDir, ready); // what waits for a tool or memory was let in: it stays so
-      if (job) await options.jobManager?.finish(job.jobId);
+      // A sweep that refused every file it had did not succeed.
+      if (job && failed.length && !imported.length && !pendingRawInputs.length)
+        await options.jobManager?.fail(job.jobId, new Error("no dropped file could be imported"));
+      else if (job) await options.jobManager?.finish(job.jobId);
       if (!imported.length && !failed.length && !pendingRawInputs.length && !skipped.length)
         return parked.forget(caseId);
       // Per-file writes already happened in the sweep; this settles anything left (a pending file).
