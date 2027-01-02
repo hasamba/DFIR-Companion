@@ -29,6 +29,10 @@ const NUMERIC_OR_DATE = "date only; us; us, twelve hour";
  * "other" is a record that holds no time of its own and is dated at import.
  */
 const KNOWN: Readonly<Record<string, string>> = {
+  wazuh: NUMERIC_OR_DATE,
+  thor: NUMERIC_OR_DATE,
+  sysdig: NUMERIC_OR_DATE,
+  hayabusa: NUMERIC_OR_DATE,
   aws: NUMERIC_OR_DATE,
   azurestoragelog: NUMERIC_OR_DATE,
   chainsaw: NUMERIC_OR_DATE,
@@ -50,17 +54,74 @@ const KNOWN: Readonly<Record<string, string>> = {
   linuxpersist: "other",
   m365: "date only",
   macfsevent: "date only",
+  macos: NUMERIC_OR_DATE,
   macospersist: "other",
   macspotlightusage: "date only",
   socrates: "date only",
 };
 
 const ROWS: Row[] = Object.keys(TIME_SPELLINGS).map((_, i) => ({
-  host: "ACME-WS01",
+  host: `ACME-WS${String(i + 1).padStart(2, "0")}`, // one machine each: rows of one machine aggregate
   addr: `203.0.113.${i + 1}`,
   minute: i,
 }));
 const OWN = ROWS.map((r) => at(r).toISOString());
+
+/**
+ * The spellings no reader has to place. Every other one states a date and a clock, so a record read
+ * from the iso spelling must be read from it too: "unknown" there is a lost time.
+ */
+const UNPLACED: Readonly<Record<string, string>> = {
+  "date only": "no clock",
+  us: "month-first and day-first cannot be told for most days (#3750)",
+  "us, twelve hour": "month-first and day-first cannot be told for most days (#3750)",
+};
+const names = Object.keys(TIME_SPELLINGS);
+
+/**
+ * OPEN: spellings with a full date and time that a sample's importer drops before the shared reader
+ * sees them, so the record's time is lost. By name, per sample; an entry that is read again fails.
+ */
+const EPOCH_AND_COMPACT = "compact; compact, dashed; epoch milliseconds; epoch seconds";
+const ISO_ONLY =
+  "apache; apache, bracketed; compact; compact, dashed; compact, iso; epoch milliseconds; epoch seconds";
+const FSEVENTS =
+  "apache; apache, bracketed; compact; compact, dashed; compact, iso; ctime; epoch milliseconds; epoch seconds; iso, no zone; kibana; slashed; spaced; syslog";
+const NOT_READ: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(
+    "aws azureappgateway azuredns azurestoragelog azuretraffic chainsaw evtxxml exporterflow gcpflowlog graph guardduty gws hayabusa leapp m365 mdehunting nuclei plaso siem"
+      .split(" ")
+      .map((id) => [id, ISO_ONLY]),
+  ),
+  ...Object.fromEntries(
+    "cloud hindsight kape macos memory network okta sysdig thor wazuh"
+      .split(" ")
+      .map((id) => [id, EPOCH_AND_COMPACT]),
+  ),
+  securityonion: "apache; apache, bracketed; compact; compact, dashed; compact, iso",
+  velociraptor: "apache; apache, bracketed; compact; compact, iso; ctime; rfc1123; slashed; syslog",
+  sentinellinux:
+    "apache; apache, bracketed; compact; compact, dashed; compact, iso; ctime; epoch milliseconds; epoch seconds; rfc1123; slashed; syslog",
+  syslog:
+    "apache; apache, bracketed; compact; compact, dashed; compact, iso; ctime; epoch milliseconds; epoch seconds; go; kibana; rfc1123; slashed; spaced; spaced, UTC; spaced, Z; syslog",
+  linuxpersist: FSEVENTS,
+  macospersist: FSEVENTS,
+  macspotlightusage:
+    "apache; apache, bracketed; compact; compact, dashed; compact, iso; ctime; epoch milliseconds; epoch seconds; kibana; rfc1123; slashed; syslog",
+  // These fold the rows into one and order the raw texts, so mixed spellings lose the first time.
+  k8s: "iso",
+  socrates: "iso",
+};
+
+/** The rows, by spelling index, whose own time some event carries (the year may be assumed). */
+const placed = (events: readonly { timestamp: string; endTimestamp?: string }[]): string[] => {
+  const held = new Set(
+    events
+      .flatMap((e) => [e.timestamp, e.endTimestamp ?? ""])
+      .map((t) => (STORED.test(t) ? t.slice(4, 19) : "")),
+  );
+  return names.filter((_, i) => held.has(OWN[i].slice(4, 19)));
+};
 
 /** Whether `stored` can be one of the records' own times: a date only, or a time with no year. */
 const own = (stored: string): boolean =>
@@ -77,17 +138,23 @@ afterAll(async () => {
 
 describe("import time formats", () => {
   it(
-    "stores every spelling as the record's own UTC time, or as unknown",
+    "stores a full date and time as that UTC instant, and anything else as unknown",
     async () => {
       const broke: Record<string, string> = {};
       let reached = 0;
+      const lost: Record<string, string[]> = {};
+      const control = new Map<string, string[]>();
       const samples = [...IMPORT_SAMPLES, ...VARIANT_SAMPLES];
       for (const [zone, sample] of SERVER_ZONES.flatMap((z) => samples.map((s) => [z, s] as const))) {
         process.env.TZ = zone;
         if (!sample.timed || !WRITTEN_ONCE.test(sample.render(ROWS.slice(0, 1)))) continue;
         reached++;
+        const id = sampleId(sample);
+        if (!control.has(id)) {
+          const plain = await harness.parse(sample, sample.render(ROWS)).catch(() => null);
+          control.set(id, placed(plain?.events ?? []));
+        }
         // One file, one spelling per record: record `i` is minute `i`, so its time says how to write it.
-        const names = Object.keys(TIME_SPELLINGS);
         const text = sample.render(ROWS).replace(WRITTEN, (found) => {
           const t = new Date(`${found.slice(0, 10)}T${found.slice(11, 19)}Z`);
           return spell(names[t.getUTCMinutes()] ?? "iso", t);
@@ -98,6 +165,9 @@ describe("import time formats", () => {
           const name = names.find((n, i) => spell(n, at(ROWS[i])) === timestamp) ?? "other";
           broke[`${sampleId(sample)} | ${name}`] = timestamp;
         }
+        const read = new Set(placed(parsed?.events ?? []));
+        const missing = control.get(id)!.filter((n) => !read.has(n) && !(n in UNPLACED));
+        if (missing.length) lost[id] = [...new Set([...(lost[id] ?? []), ...missing])].sort();
       }
       expect(reached).toBeGreaterThan(30 * SERVER_ZONES.length);
       const got: Record<string, string[]> = {};
@@ -107,6 +177,7 @@ describe("import time formats", () => {
       }
       const listed = Object.fromEntries(Object.entries(got).map(([id, n]) => [id, n.sort().join("; ")]));
       expect(listed, JSON.stringify(broke, null, 1)).toEqual(KNOWN);
+      expect(Object.fromEntries(Object.entries(lost).map(([id, n]) => [id, n.join("; ")]))).toEqual(NOT_READ);
     },
     timeBudget(120_000),
   );
