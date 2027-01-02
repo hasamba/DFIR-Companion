@@ -94,9 +94,24 @@ export function aiRoles(half: 0 | 1): void {
       return { res, asked: s.asked().slice(from) };
     }
 
+    // Each button found is pressed on the second install at once, while the first goes on, so the two
+    // walks share their time. The two installs count their own model calls.
+    const dead: Record<string, string> = {};
+    let spare: { caseId: string; ids: Ids } | undefined;
+    let replays: Promise<void> = Promise.resolve();
+
+    async function replay(key: string, route: Route, nth: number): Promise<void> {
+      spare ??= await freshCase(textOnly);
+      let out = await press(textOnly, route, spare.caseId, spare.ids, bodies(route, spare.ids)[nth]);
+      if (!out.asked.length) {
+        spare = await freshCase(textOnly); // an earlier button may have used up what this one needs
+        out = await press(textOnly, route, spare.caseId, spare.ids, bodies(route, spare.ids)[nth]);
+      }
+      if (!out.asked.length) dead[key] = `${out.res.status} ${out.res.body.slice(0, 160)}`;
+    }
+
     beforeAll(async () => {
-      both = await server(TEXT_ROLE);
-      textOnly = await server(TEXT_ONLY);
+      [both, textOnly] = await Promise.all([server(TEXT_ROLE), server(TEXT_ONLY)]);
     }, timeBudget(60_000));
     afterAll(async () => {
       await both?.stop();
@@ -115,7 +130,11 @@ export function aiRoles(half: 0 | 1): void {
               on = await freshCase(both); // this case's AI budget is spent
               out = await press(both, route, on.caseId, on.ids, body);
             }
-            if (out.asked.length) buttons.set(route.key, { route, nth });
+            if (out.asked.length) {
+              buttons.set(route.key, { route, nth });
+              replays = replays.then(() => replay(route.key, route, nth));
+              replays.catch(() => undefined); // the next test reports it
+            }
             for (const a of out.asked)
               if (!a.image && !roleModels(route.key).includes(a.model))
                 wrong.push(`${route.key}: ${a.model}`);
@@ -138,16 +157,7 @@ export function aiRoles(half: 0 | 1): void {
     it(
       "runs every text button on an install with no vision model",
       async () => {
-        let on = await freshCase(textOnly);
-        const dead: Record<string, string> = {};
-        for (const [key, { route, nth }] of buttons) {
-          let out = await press(textOnly, route, on.caseId, on.ids, bodies(route, on.ids)[nth]);
-          if (!out.asked.length) {
-            on = await freshCase(textOnly); // an earlier button may have used up what this one needs
-            out = await press(textOnly, route, on.caseId, on.ids, bodies(route, on.ids)[nth]);
-          }
-          if (!out.asked.length) dead[key] = `${out.res.status} ${out.res.body.slice(0, 160)}`;
-        }
+        await replays;
         expect(dead).toEqual({});
       },
       timeBudget(90_000),
