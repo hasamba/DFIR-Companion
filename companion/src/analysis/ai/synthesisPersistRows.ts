@@ -1,4 +1,5 @@
 import { canonicalJson } from "../cloudRecordIdentity.js";
+import { purgeExcluded } from "../iocExclude.js";
 import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
 
 /**
@@ -115,4 +116,31 @@ export function withoutUndoneFolds(
   for (const [from, to] of left)
     Object.defineProperty(out, from, { value: to, enumerable: true, writable: true });
   return out;
+}
+
+/**
+ * The same rule for IOCs and the analyst's exclude rules. An IOC the snapshot held and the store no
+ * longer does was removed while the model was thinking: this run's copy of it is not saved, and no
+ * finding keeps citing it. The store's exclude rules are the ones in force (no run writes rules), and
+ * they judge what this run found too.
+ */
+export function keepIocRemovals(
+  loaded: InvestigationState,
+  latest: InvestigationState,
+  merged: InvestigationState,
+): InvestigationState {
+  const now = new Set(latest.iocs.map((i) => i.value.toLowerCase()));
+  const gone = new Set(loaded.iocs.map((i) => i.value.toLowerCase()).filter((v) => !now.has(v)));
+  const ruled = purgeExcluded(merged, latest.iocExcludeRules).state;
+  const removed = new Set(ruled.iocs.filter((i) => gone.has(i.value.toLowerCase())).map((i) => i.id));
+  return {
+    ...ruled,
+    iocExcludeRules: latest.iocExcludeRules,
+    iocs: ruled.iocs.filter((i) => !removed.has(i.id)),
+    findings: ruled.findings.map((f) =>
+      f.relatedIocs.some((id) => removed.has(id))
+        ? { ...f, relatedIocs: f.relatedIocs.filter((id) => !removed.has(id)) }
+        : f,
+    ),
+  };
 }

@@ -15,7 +15,7 @@ import { remapAbsorbedEventIds } from "../absorbedCitations.js";
 import { concurrentRejections } from "../rejectedTechniques.js";
 import { keepWatsonAnswers } from "../timeline/watsonQuestions.js";
 import { keepConcurrentAnalystText } from "../analystEdits.js";
-import { reconcileSnapshotRows, withoutUndoneFolds } from "./synthesisPersistRows.js";
+import { keepIocRemovals, reconcileSnapshotRows, withoutUndoneFolds } from "./synthesisPersistRows.js";
 import { keepWatsonItems } from "../timeline/watsonItems.js";
 import { followCoveringFindings } from "../autoFindingFollow.js";
 import {
@@ -131,7 +131,7 @@ const timelineKey = (t: TimelineEntry): string => `${t.timestamp}|${t.windowSequ
  * Pure. `next` keeps its own conclusions; `latest` contributes what neither the snapshot nor this run
  * already has. A snapshot event is three-way merged (#3205, `reconcileSnapshotRows`): `next` keeps its
  * copy only when the store's copy still equals the snapshot's; a row another writer rewrote takes the
- * store's copy, and one it removed (a demote) stays removed. An IOC present in both takes the LATEST
+ * store's copy, and one it removed (a demote) stays removed, as does a removed IOC. An IOC present in both takes the LATEST
  * copy, so enrichment that landed during the call is not reverted.
  */
 export function mergeConcurrentAdditions(
@@ -235,7 +235,11 @@ export function mergeConcurrentAdditions(
   // A technique removal the analyst accepted or reversed while synthesis ran is kept (#1742). Watson
   // findings, next steps and Watson-marked events applied or undone meanwhile: the store's copy wins.
   return keepWatsonItems(
-    concurrentRejections(loaded, withoutFoldedSnapshotEvents(merged, loaded, latest), latest),
+    keepIocRemovals(
+      loaded,
+      latest,
+      concurrentRejections(loaded, withoutFoldedSnapshotEvents(merged, loaded, latest), latest),
+    ),
     latest,
   );
 }
