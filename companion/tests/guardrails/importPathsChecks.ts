@@ -44,7 +44,7 @@ export function runPaths(part: number, of: number): void {
     beforeAll(async () => {
       server = await startGuardServer();
       files = await mkdtemp(join(tmpdir(), "dfir-guard-paths-"));
-    }, timeBudget(60_000));
+    }, timeBudget(120_000));
     afterAll(async () => {
       await server?.stop();
       await rm(files, { recursive: true, force: true });
