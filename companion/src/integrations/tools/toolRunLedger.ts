@@ -1,4 +1,4 @@
-import { preserveUnlessRead } from "../../storage/lenientRows.js";
+import { preserveUnlessRead } from "../../storage/preserveUnlessRead.js";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { CaseStore } from "../../storage/caseStore.js";

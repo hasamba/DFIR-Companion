@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **One damaged optional field no longer hides a whole saved row** — the row shows without that field; a row with a damaged required or status field stays out, and the file is copied aside
 - **A line break in evidence, a note or a feed cannot add lines to an AI prompt** — every prompt block keeps one entry on one line
 - **A bulk action sent with a stray non-text id no longer tags a row called "[object Object]"** — bulk tagging, enrichment, remediation and timeline actions take text ids only
 - **A KEV feed's CVE id or a rule title cannot add lines to the AI prompt** — every field of a matched entry stays on its one line

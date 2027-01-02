@@ -17,7 +17,7 @@ import { CaseStore } from "../../src/storage/caseStore.js";
 import { STORES, type Recipe, type Store, type StoreEnv } from "./storeRecipes.js";
 
 const KNOWN = JSON.parse(readFileSync(join(import.meta.dirname, "savedShapesKnown.json"), "utf8")) as {
-  dropsTheRecord: string[];
+  dropsTheRecord: Record<string, string>;
 };
 const KINDS: Readonly<Record<string, unknown>> = {
   null: null,
@@ -50,6 +50,18 @@ function leaves(value: unknown, out: string[] = []): string[] {
 
 type Doc = Record<string, unknown>;
 
+/** The values of `clean` that `now` no longer has, beyond those the replaced field held itself. */
+function lostBeyond(clean: readonly string[], now: readonly string[], own: readonly string[]): string[] {
+  const takeFrom =
+    (pool: string[]) =>
+    (v: string): boolean => {
+      const at = pool.indexOf(v);
+      if (at >= 0) pool.splice(at, 1);
+      return at < 0;
+    };
+  return clean.filter(takeFrom([...now])).filter(takeFrom([...own]));
+}
+
 /** The first object that holds the token as a value of its own: the stored record. */
 function recordOf(value: unknown, token: string): Doc | null {
   if (!value || typeof value !== "object") return null;
@@ -78,7 +90,7 @@ async function open(name: string, recipe: Recipe, env: StoreEnv): Promise<Store>
 }
 
 /** What goes wrong for one store; "" when every fault leaves the rest. */
-async function check(name: string, recipe: Recipe): Promise<string | null> {
+async function check(name: string, recipe: Recipe, optional: Set<string>): Promise<string | null> {
   const base = await mkdtemp(join(tmpdir(), "dfir-saved-"));
   roots.push(base);
   const cases = new CaseStore(join(base, "cases"));
@@ -112,6 +124,14 @@ async function check(name: string, recipe: Recipe): Promise<string | null> {
   const wrong = new Set<string>();
   if (copies.length) wrong.add("copies a sound file aside");
   for (const field of Object.keys(record)) {
+    // Whether the store reads the record without this field at all: required, or only optional.
+    const without = JSON.parse(text) as unknown;
+    const bare = recordOf(without, token)!;
+    const removed = leaves(bare[field]);
+    delete bare[field];
+    writeFileSync(file, JSON.stringify(without));
+    const seen = await read().then(leaves, () => []);
+    if (!lostBeyond(clean, seen, removed).length) optional.add(`${name}.${field}`);
     for (const [kind, value] of Object.entries(KINDS)) {
       const doc = JSON.parse(text) as unknown;
       const target = recordOf(doc, token)!;
@@ -120,18 +140,7 @@ async function check(name: string, recipe: Recipe): Promise<string | null> {
       writeFileSync(file, JSON.stringify(doc));
       try {
         const now = leaves(await read());
-        const left = [...now];
-        const gone = clean.filter((v) => {
-          const at = left.indexOf(v);
-          if (at >= 0) left.splice(at, 1);
-          return at < 0;
-        });
-        // The replaced field's own values may go; anything beyond them is the rest of the file.
-        const beyond = gone.filter((v) => {
-          const at = old.indexOf(v);
-          if (at >= 0) old.splice(at, 1);
-          return at < 0;
-        });
+        const beyond = lostBeyond(clean, now, old);
         const other = !recipe.single && !old.includes(TOKENS[1]) && !now.includes(TOKENS[1]);
         if (other) wrong.add(`${OTHER} (${field}=${kind})`);
         if (beyond.length) wrong.add(`${field}=${kind} loses ${beyond.length} other value(s)`);
@@ -159,9 +168,10 @@ describe("a saved file with one field of the wrong kind", () => {
   it("still gives back the other record and the record's other values", async () => {
     const broken: Record<string, string> = {};
     let driven = 0;
+    const optional = new Set<string>();
     for (const [name, entry] of Object.entries(STORES)) {
       if ("skip" in entry) continue;
-      const what = await check(name, entry);
+      const what = await check(name, entry, optional);
       if (what === null) continue;
       driven++;
       if (what) broken[name] = what;
@@ -174,8 +184,13 @@ describe("a saved file with one field of the wrong kind", () => {
     const fields = Object.entries(broken).flatMap(([name, what]) => [
       ...new Set(what.split("; ").map((w) => `${name}.${w.split(/[= ]/)[0]}`)),
     ]);
-    expect(fields.filter((f) => !KNOWN.dropsTheRecord.includes(f))).toEqual([]);
-    expect(KNOWN.dropsTheRecord.filter((f) => !fields.includes(f))).toEqual([]);
+    const listed = Object.keys(KNOWN.dropsTheRecord);
+    expect(fields.filter((f) => !listed.includes(f))).toEqual([]);
+    expect(listed.filter((f) => !fields.includes(f))).toEqual([]);
+    // The reason has to be true: "required" only for a field the store cannot read a record without.
+    expect(listed.filter((f) => KNOWN.dropsTheRecord[f].startsWith("required") === optional.has(f))).toEqual(
+      [],
+    );
     expect(driven).toBeGreaterThan(10);
   }, 60_000);
 });

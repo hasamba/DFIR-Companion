@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { lenientMap, preserveUnlessRead } from "../../storage/lenientRows.js";
+import { lenientMap } from "../../storage/lenientRows.js";
+import { preserveUnlessRead } from "../../storage/preserveUnlessRead.js";
 import type { CaseStore } from "../../storage/caseStore.js";
 import { atomicWrite } from "../../storage/atomicWrite.js";
 import { StateLock } from "../../analysis/stateLock.js";

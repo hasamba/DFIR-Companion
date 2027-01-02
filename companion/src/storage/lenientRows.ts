@@ -11,9 +11,34 @@
  */
 import { copyFile, readFile } from "node:fs/promises";
 import { z } from "zod";
-import { readFileNoFollow } from "./noFollowRead.js";
 import { withCaseWrite } from "./caseIncarnation.js";
 import { StateFileCorruptError } from "./stateFileCorrupt.js";
+
+/**
+ * Field names that carry a decision or a safety setting. A damaged one is never dropped to its
+ * default: the whole row stays out, and the copy holds it, so nothing is reopened, unmasked,
+ * unlocked or run that the saved value said otherwise about.
+ */
+const DECIDES =
+  /status|state|lock|closed|mask|exclu|false|verdict|outcome|decision|enabled|disabled|dismiss|approv|suppress|autorun|hidden|archived|pinned|resolved|done|reviewed|remov|label|reason|match|severity|confidence|kind|type/i;
+
+/**
+ * `value` read through `row`. When exactly one field is damaged, that field decides nothing and the
+ * row is whole without it (it is optional), the row is kept without the field.
+ */
+function readRow<T extends z.ZodTypeAny>(
+  row: T,
+  value: unknown,
+): z.SafeParseReturnType<unknown, z.output<T>> {
+  const parsed = row.safeParse(value);
+  if (parsed.success || !value || typeof value !== "object" || Array.isArray(value)) return parsed;
+  const damaged = new Set(parsed.error.issues.map((issue) => issue.path[0]));
+  const [field] = damaged;
+  if (damaged.size !== 1 || typeof field !== "string" || DECIDES.test(field)) return parsed;
+  const rest = Object.fromEntries(Object.entries(value).filter(([key]) => key !== field));
+  const again = row.safeParse(rest);
+  return again.success ? again : parsed;
+}
 
 /** An array schema that keeps every row `row` accepts and drops the rest. A non-array reads as []. */
 export function lenientRows<T extends z.ZodTypeAny>(row: T) {
@@ -22,7 +47,7 @@ export function lenientRows<T extends z.ZodTypeAny>(row: T) {
     .catch([])
     .transform((rows) =>
       rows.flatMap((value): z.output<T>[] => {
-        const parsed = row.safeParse(value);
+        const parsed = readRow(row, value);
         return parsed.success ? [parsed.data] : [];
       }),
     );
@@ -36,7 +61,7 @@ export function lenientMap<T extends z.ZodTypeAny>(row: T) {
     .transform((map) =>
       Object.fromEntries(
         Object.entries(map).flatMap(([key, value]): [string, z.output<T>][] => {
-          const parsed = row.safeParse(value);
+          const parsed = readRow(row, value);
           return parsed.success ? [[key, parsed.data]] : [];
         }),
       ),
@@ -84,34 +109,6 @@ export async function preserveIfDamaged(path: string, row: z.ZodTypeAny): Promis
     return keepDamagedCopy(path);
   }
   return isDamaged(raw, row) ? keepDamagedCopy(path) : null;
-}
-
-const valueCount = (value: unknown): number =>
-  value !== null && typeof value === "object"
-    ? Object.values(value).reduce<number>((n, v) => n + valueCount(v), 0)
-    : 1;
-
-/**
- * The same for a store that filters its file by hand: before rewriting `path`, keep a copy when the
- * file holds more values than `read`, what the store's own load gave back, so a dropped record is
- * never lost for good.
- */
-export async function preserveUnlessRead(path: string, read: unknown): Promise<void> {
-  let text: string;
-  try {
-    text = (await readFileNoFollow(path)).toString("utf8");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw err;
-  }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    await keepDamagedCopy(path);
-    return;
-  }
-  if (valueCount(raw) > valueCount(read)) await keepDamagedCopy(path);
 }
 
 /**
