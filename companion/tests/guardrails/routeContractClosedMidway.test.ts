@@ -101,7 +101,7 @@ function handOver() {
     for (let i = 0; ; i++) {
       while (i >= found.length && !done) await new Promise<void>((next) => (more = next));
       if (i >= found.length) return;
-      yield found[i]!;
+      yield found[i];
     }
   }
   const add = (held: Held) => (found.push(held), more());
@@ -117,9 +117,12 @@ describe("a case closed, or edited, while work on it is unfinished", () => {
   let edited: ReturnType<typeof editedUnderRuns>;
 
   beforeAll(async () => {
-    sessions.waiting = await midwaySession();
-    sessions.running = await midwaySession();
-    sessions.editing = await midwaySession();
+    // Together: each is a server to start and wait for.
+    [sessions.waiting, sessions.running, sessions.editing] = await Promise.all([
+      midwaySession(),
+      midwaySession(),
+      midwaySession(),
+    ]);
   }, timeBudget(60_000));
   afterAll(async () => {
     await sessions.waiting?.stop();

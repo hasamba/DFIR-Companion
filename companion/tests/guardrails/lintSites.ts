@@ -99,5 +99,5 @@ export async function allLintSites(): Promise<Site[]> {
       });
     }),
   );
-  return sources.flatMap((_source, i) => results[i % threads]![Math.floor(i / threads)]!);
+  return sources.flatMap((_source, i) => results[i % threads][Math.floor(i / threads)]);
 }

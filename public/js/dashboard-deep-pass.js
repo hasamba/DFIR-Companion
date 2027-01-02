@@ -222,7 +222,10 @@
     })
       .then(r => r.json().then(j => ({ r, j })))
       .then(({ r, j }) => {
-        if (globalThis.DfirCaseGone?.(cid)) return;
+        if (globalThis.DfirCaseGone?.(cid)) {
+          if (r.ok) storeDeepPassResult(cid, j); // paid for, and shown when the analyst comes back
+          return;
+        }
         if (r.ok) {
           renderDeepPassResult(storeDeepPassResult(cid, j));
           // The final synthesis rewrote the conclusions — pull them in case the WS push was missed.

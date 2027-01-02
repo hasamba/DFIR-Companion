@@ -1360,7 +1360,7 @@
     "stale-paint": {
       "public/js/dashboard-analysis-runs.js#?()>loadAnalysisRuns>then()": {
         "n": 1,
-        "reason": "Guarded: the panel's own live(), current() or ok() check compares the case or the visit before drawing."
+        "reason": "Guarded by the load token, renewed on every reopen and case switch (see the module's header)."
       },
       "public/js/dashboard-bulk-findings.js#?()>bulkExcludeIocs": {
         "n": 1,
@@ -1376,19 +1376,19 @@
       },
       "public/js/dashboard-collection-generation-diff.js#?()>loadMobileDiff": {
         "n": 1,
-        "reason": "Guarded: the load is numbered and a newer load, which every case switch starts, drops this one."
+        "reason": "Guarded by the load's number. A case switch starts a newer load; not checked for a panel that is hidden at the switch and so loads only on reveal."
       },
       "public/js/dashboard-collection-generation-diff.js#?()>loadPersistenceDiff": {
         "n": 1,
-        "reason": "Guarded: the load is numbered and a newer load, which every case switch starts, drops this one."
+        "reason": "Guarded by the load's number. A case switch starts a newer load; not checked for a panel that is hidden at the switch and so loads only on reveal."
       },
       "public/js/dashboard-collection-generation-diff.js#?()>openRecordForm": {
         "n": 1,
-        "reason": "Guarded: the load is numbered and a newer load, which every case switch starts, drops this one."
+        "reason": "Guarded by the load's number. A case switch starts a newer load; not checked for a panel that is hidden at the switch and so loads only on reveal."
       },
       "public/js/dashboard-evidence-attestation.js#?()>loadEvidenceAttestations": {
         "n": 1,
-        "reason": "Guarded: the load is numbered and a newer load, which every case switch starts, drops this one."
+        "reason": "Guarded by the load's number. A case switch starts a newer load; not checked for a panel that is hidden at the switch and so loads only on reveal."
       },
       "public/js/dashboard-exposure-fp.js#?()>initExposureFp>addEventListener()>openMergeModal()>then()": {
         "n": 1,
@@ -1396,7 +1396,7 @@
       },
       "public/js/dashboard-hunt-profile.js#?()>renderHuntProfile>forEach()>fn>then()": {
         "n": 1,
-        "reason": "Writes only into an element made for this request; a case switch renders new ones and leaves it detached."
+        "reason": "Writes only into an element made for this request. Checked for the hunting profile, which is cleared at a case switch; not checked for the other panels of this kind."
       },
       "public/js/dashboard-hypotheses.js#?()>loadHypotheses>then()": {
         "n": 1,
@@ -1408,7 +1408,7 @@
       },
       "public/js/dashboard-playbook.js#?()>collectHostInto>then()": {
         "n": 1,
-        "reason": "Writes only into an element made for this request; a case switch renders new ones and leaves it detached."
+        "reason": "Writes only into an element made for this request. Checked for the hunting profile, which is cleared at a case switch; not checked for the other panels of this kind."
       },
       "public/js/dashboard-presidio.js#?()>openAnonModal>then()": {
         "n": 1,
@@ -1416,11 +1416,11 @@
       },
       "public/js/dashboard-sigma-hunt.js#?()>fetchHuntResults>then()": {
         "n": 1,
-        "reason": "Writes only into an element made for this request; a case switch renders new ones and leaves it detached."
+        "reason": "Writes only into an element made for this request. Checked for the hunting profile, which is cleared at a case switch; not checked for the other panels of this kind."
       },
       "public/js/dashboard-sigma-hunt.js#?()>launchHuntInto>then()": {
         "n": 1,
-        "reason": "Writes only into an element made for this request; a case switch renders new ones and leaves it detached."
+        "reason": "Writes only into an element made for this request. Checked for the hunting profile, which is cleared at a case switch; not checked for the other panels of this kind."
       },
       "public/js/dashboard-tickets.js#?()>initTicketIntegrations>openIrisImportModal>then()": {
         "n": 1,
@@ -1432,19 +1432,19 @@
       },
       "public/js/dashboard-timeline-search.js#?()>loadMoreMatches>then()": {
         "n": 1,
-        "reason": "Guarded: the load is numbered and a newer load, which every case switch starts, drops this one."
+        "reason": "Guarded by the search token; not checked that every case switch retires it."
       },
       "public/js/dashboard-velo-collector.js#veloCollectorBuild>then()": {
         "n": 1,
-        "reason": "Writes only into an element made for this request; a case switch renders new ones and leaves it detached."
+        "reason": "Writes only into an element made for this request. Checked for the hunting profile, which is cleared at a case switch; not checked for the other panels of this kind."
       },
       "public/js/dashboard-velo-collector.js#veloLoadCollectorHistory>then()": {
         "n": 1,
-        "reason": "Writes only into an element made for this request; a case switch renders new ones and leaves it detached."
+        "reason": "Writes only into an element made for this request. Checked for the hunting profile, which is cleared at a case switch; not checked for the other panels of this kind."
       },
       "public/js/dashboard-velo-manual.js#toggleVeloManualForm": {
         "n": 1,
-        "reason": "Writes only into an element made for this request; a case switch renders new ones and leaves it detached."
+        "reason": "Writes only into an element made for this request. Checked for the hunting profile, which is cleared at a case switch; not checked for the other panels of this kind."
       },
       "public/js/dashboard-watson.js#?()>decide": {
         "n": 1,

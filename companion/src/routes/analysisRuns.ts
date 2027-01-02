@@ -5,7 +5,6 @@ import { readImportFileBounded } from "./importFileHead.js";
 import { liftRaises, relayRaises } from "../analysis/attackerAddressRaise.js";
 import { resyncAttackerRows } from "./attackerRows.js";
 import type { Express, Request, Response } from "express";
-import { constants } from "node:buffer";
 import { stat } from "node:fs/promises";
 import { resolve, sep, basename } from "node:path";
 import { compareAnalysisRuns } from "../analysis/analysisRunCompare.js";
@@ -92,7 +91,7 @@ async function artifactHashes(
     const path = resolve(base, artifact.path);
     if (path !== base && !path.startsWith(`${base}${sep}`)) continue;
     try {
-      if (run.kind === "import" && (await stat(path)).size > constants.MAX_STRING_LENGTH)
+      if (run.kind === "import" && (await stat(path)).size > DROP_WHOLE_READ_SAFE_BYTES)
         oversizedArtifacts.push(artifact.path);
       else artifacts[artifact.path] = await hashFile(path);
     } catch {
