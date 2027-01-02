@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Closed cases stay closed** — work that was queued or running when a case is closed (edits, AI runs, second look, enrichment, hunt suggestions, Watson) no longer writes into it
+- **Both compliance settings are kept** — the discovery date and the frameworks saved at the same moment no longer overwrite each other
 - **Containment form keeps what you type** — a live update no longer empties the name, proof and note of a containment record being written
 - **A log's pattern-cap warning stays on its own import** — a capped log brought in by push, drop or tool run no longer puts the warning on the next upload
 - **Refused drop files fail the job** — a drop-folder import in which every file was refused no longer shows as succeeded

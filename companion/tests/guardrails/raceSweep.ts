@@ -3,6 +3,8 @@
 //
 // Rules:
 //   lost-update     state is read, and later saved, with no lock that covers both.
+//   stale-write     what was read is written back, changed or completed, with no lock over both,
+//                   whatever the reader and the writer are called.
 //   locked-helper   a function declared `…Locked` is called where no lock is visible.
 //   optional-lock   a lock that falls back to a function that locks nothing.
 //   stale-status    closed/archived is checked before waiting for a lock, and not again inside it.
@@ -17,6 +19,7 @@ import ts from "typescript";
 
 export type Rule =
   | "lost-update"
+  | "stale-write"
   | "locked-helper"
   | "optional-lock"
   | "stale-status"
@@ -483,6 +486,85 @@ function emptyOnError(source: ts.SourceFile, f: FileFacts, report: Report): void
   }
 }
 
+const ANY_READ =
+  /^(load|read|get|peek|current|latest|list)([A-Z_]\w*)?$|^(readFile|readFileSync|readStateJson|readSideRows|readdir|readRows)$/;
+const ANY_WRITE =
+  /^(atomicWrite|atomicWriteSync|writeFile|writeFileSync|writeJson\w*|save|write|persist|put|replace|overwrite)([A-Z_]\w*)?$/;
+
+/** The names a subtree reads, property names left out. */
+function namesIn(node: ts.Node, out = new Set<string>()): Set<string> {
+  if (ts.isIdentifier(node) && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node))
+    out.add(node.text);
+  ts.forEachChild(node, (child) => void namesIn(child, out));
+  return out;
+}
+
+/** The awaited read the declaration's value comes from, directly or through another of `from`. */
+function readBehind(
+  declaration: ts.VariableDeclaration,
+  from: ReadonlyMap<string, ts.CallExpression>,
+): ts.CallExpression | undefined {
+  let read: ts.CallExpression | undefined;
+  const find = (x: ts.Node): void => {
+    if (
+      ts.isAwaitExpression(x) &&
+      ts.isCallExpression(x.expression) &&
+      ANY_READ.test(calleeName(x.expression))
+    )
+      read ??= x.expression;
+    if (!isFn(x)) ts.forEachChild(x, find);
+  };
+  find(declaration.initializer!);
+  for (const name of namesIn(declaration.initializer!)) read ??= from.get(name);
+  return read;
+}
+
+/** True when the write lands where the read came from: one receiver, or this file's own state. */
+function sameSide(read: ts.CallExpression, write: ts.CallExpression): boolean {
+  const own = (r: string) => r === "" || r === "this";
+  if (receiverOf(read) === receiverOf(write)) return true;
+  const ownRead = own(receiverOf(read)) || FS_READ.test(calleeName(read));
+  return ownRead && (FS_WRITE.test(calleeName(write)) || own(receiverOf(write)));
+}
+
+/** A function's declarations and calls, without those of the functions inside it. */
+function ownBody(fn: Fn): { calls: ts.CallExpression[]; declarations: ts.VariableDeclaration[] } {
+  const calls: ts.CallExpression[] = [];
+  const declarations: ts.VariableDeclaration[] = [];
+  const walk = (x: ts.Node): void => {
+    if (ts.isCallExpression(x)) calls.push(x);
+    if (ts.isVariableDeclaration(x) && x.initializer) declarations.push(x);
+    if (x === fn || !isFn(x)) ts.forEachChild(x, walk);
+  };
+  walk(fn);
+  return { calls, declarations };
+}
+
+function staleWrites(f: FileFacts, report: Report): void {
+  for (const fn of f.fns) {
+    const { calls, declarations } = ownBody(fn);
+    const from = new Map<string, ts.CallExpression>();
+    for (const d of declarations) {
+      const read = readBehind(d, from);
+      if (read)
+        for (const name of ts.isIdentifier(d.name) ? [d.name.text] : namesIn(d.name)) from.set(name, read);
+    }
+    for (const write of calls) {
+      if (!ANY_WRITE.test(calleeName(write))) continue;
+      let read: ts.CallExpression | undefined;
+      for (const argument of write.arguments) for (const name of namesIn(argument)) read ??= from.get(name);
+      if (!read || !sameSide(read, write)) continue;
+      const region = regionOf(write, f.held, f.isLock);
+      if (region && covers(region, read)) continue;
+      report(
+        "stale-write",
+        write,
+        `${write.expression.getText()} writes back what ${read.expression.getText()} read, with no lock around both`,
+      );
+    }
+  }
+}
+
 interface Claim {
   readonly test: ts.CallExpression;
   readonly take: ts.CallExpression;
@@ -601,6 +683,8 @@ export function sweepSource(path: string, text: string): Finding[] {
   const findings: Finding[] = [];
   const seen = new Map<Rule, Set<ts.Node>>();
   const report: Report = (rule, node, detail) => {
+    // One lost update is one finding, whichever of the two shapes saw it first.
+    if (rule === "stale-write" && seen.get("lost-update")?.has(node)) return;
     if (seen.get(rule)?.has(node)) return;
     seen.set(rule, (seen.get(rule) ?? new Set<ts.Node>()).add(node));
     const first = `${path}:${unitName(node)}:${rule}`;
@@ -612,6 +696,7 @@ export function sweepSource(path: string, text: string): Finding[] {
   };
   const f = facts(source);
   lostUpdates(f, localKinds(f), report);
+  staleWrites(f, report);
   lockedHelpers(f, report);
   optionalLocks(source, f, report);
   staleStatus(path, f, report);

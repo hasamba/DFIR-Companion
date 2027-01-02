@@ -137,5 +137,17 @@
   "storage/backupManager.ts:sweepOrphans:empty-on-error": "read-only answer or housekeeping: nothing is written from the empty value",
   "storage/caseDeleteRecovery.ts:isOrphan:empty-on-error": "read-only answer or housekeeping: nothing is written from the empty value",
   "storage/caseStore.ts:loadOcrIndex:empty-on-error": "derived data or a cache: an unreadable copy is rebuilt by the next run",
-  "storage/usedCaseIds.ts:list:empty-on-error": "only the listing; the write path reads and salvages separately"
+  "storage/usedCaseIds.ts:list:empty-on-error": "only the listing; the write path reads and salvages separately",
+  "analysis/aiCost.ts:record:stale-write": "accepted at the store: an increment of a cost figure can be lost, no case content",
+  "analysis/anonEntities.ts:save:stale-write": "every writer is presidioDecisions.ts, which holds its per-case lock",
+  "analysis/artifactBundleStore.ts:save:stale-write": "the saved record is the caller's whole bundle; the read only decides built-in or custom",
+  "analysis/dropStatus.ts:prunePending:stale-write": "only the drop sweep of one case writes this file, one pass at a time",
+  "analysis/forensicGateControl.ts:set:stale-write": "the record has one field, which the patch replaces",
+  "analysis/operationalMetrics.ts:flush:stale-write": "the writes are chained on this.writes, one after another",
+  "analysis/playbookControl.ts:set:stale-write": "the record has one field, which the patch replaces",
+  "analysis/taggerRulesBase.ts:writeRuleBase:stale-write": "called by taggerStore.ts under its rules lock",
+  "analysis/taggerRulesBase.ts:writeDismissedRevision:stale-write": "called by taggerStore.ts under its rules lock",
+  "composition/veloEvidenceFirst.ts:storeHuntArtifacts:stale-write": "copies a hunt's file into evidence: another record, not a write-back",
+  "integrations/cloudCollect/collectEngine.ts:markCollectionStopped:stale-write": "written by the collection's own job, after it ended",
+  "integrations/misp/mispPushClient.ts:req:stale-write": "reads MISP's answer; saves nothing"
 }
