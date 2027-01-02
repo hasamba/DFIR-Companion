@@ -304,7 +304,8 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
       if (!first) return { status: 409, body: "no import run to replay" };
       // An import that changed nothing has nothing to undo; the replay then repeats it.
       if (stack.canUndo) await must(await server.post(`/cases/${caseId}/import/undo`, {}));
-      const before = await read(caseId, { status: 200, body: "" });
+      // The first import's message is sent after its job ends; it must not count as the replay's.
+      const before = await settled(caseId, { status: 200, body: "" });
       const said = await answer(await server.post(`/cases/${caseId}/analysis-runs/${first.id}/replay`, {}));
       return { ...said, before };
     },
@@ -384,6 +385,25 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
     };
   }
 
+  // Everything after the answer is fire-and-forget somewhere, so wait until two reads agree.
+  async function settled(caseId: string, said: Answer): Promise<Seen> {
+    await idle(caseId);
+    let last = "";
+    return pollFor(
+      `${caseId} to stop changing`,
+      async () => {
+        await sleep(600);
+        await idle(caseId);
+        const now = await read(caseId, said);
+        const key = JSON.stringify(now);
+        const same = key === last;
+        last = key;
+        return same ? now : null;
+      },
+      { timeoutMs: pollBudget(90_000) },
+    );
+  }
+
   /** Take out what the case held before, for the observables that only ever grow. */
   function since(now: Seen, before: Seen | undefined): Seen {
     if (!before) return now;
@@ -435,24 +455,7 @@ export async function startRig(env: Record<string, string> = {}): Promise<Rig> {
       }
       return ways[doorway](caseId, f);
     },
-    // Everything after the answer is fire-and-forget somewhere, so wait until two reads agree.
-    async see(caseId, said) {
-      await idle(caseId);
-      let last = "";
-      return pollFor(
-        `${caseId} to stop changing`,
-        async () => {
-          await sleep(600);
-          await idle(caseId);
-          const now = await read(caseId, said);
-          const key = JSON.stringify(now);
-          const same = key === last;
-          last = key;
-          return same ? since(now, said.before) : null;
-        },
-        { timeoutMs: pollBudget(90_000) },
-      );
-    },
+    see: async (caseId, said) => since(await settled(caseId, said), said.before),
     async stop() {
       await server.stop();
       stub.server.closeAllConnections();
