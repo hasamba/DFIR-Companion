@@ -93,7 +93,7 @@
     "sysdig priority": "counted as dropped; not triaged",
     "sysdig rule": "counted as dropped; not triaged",
     "thehive _type": "counted as dropped; not triaged",
-    "thor ip": "UNVERIFIED: the parser keeps this row (5 events, one counted 8) but the case ends with one event and no count; presumably the timeline's correlation of one file on one host, not confirmed",
+    "thor ip": "not a parser loss: its row is the same file, hash and host as the others, and correlation (same hash) folds them into one event whose time span covers them; the event does not show the folded rows count, which is a known gap of correlation, not of this field",
     "wazuh data": "counted as dropped; not triaged",
     "wazuh data.srcip": "counted as dropped; not triaged",
     "wazuh rule": "counted as dropped; not triaged",
