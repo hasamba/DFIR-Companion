@@ -175,20 +175,23 @@ async function loadMarked(page: Page, id: string, word: string): Promise<void> {
   expect(shown.length, "the canary must be on screen, or this sweep proves nothing").toBeGreaterThan(10);
 }
 
+// The case on screen is the new one only once its state is painted. Side panels answer first, and rows of
+// the case being left are still attached under the loading overlay, so neither proves it.
+async function painted(page: Page, word: string): Promise<void> {
+  await expect(page.locator("#findings")).toContainText(word, { timeout: 30_000 });
+  await expect(page.locator("#caseLoadingOverlay")).toBeHidden({ timeout: 30_000 });
+}
+
 const SCENARIOS: Record<string, Scenario> = {
   "a-b-a-full": {
     async run(page, _net, cases, watch) {
       await loadMarked(page, cases.a, CANARY.a);
       await connect(page, cases.b);
-      await expect
-        .poll(async () => (await traces(page, [CANARY.b])).length, { timeout: 30_000 })
-        .toBeGreaterThan(10);
+      await painted(page, CANARY.b);
       await settle(page);
       watch();
       await connect(page, cases.a);
-      await expect
-        .poll(async () => (await traces(page, [CANARY.a])).length, { timeout: 30_000 })
-        .toBeGreaterThan(10);
+      await painted(page, CANARY.a);
       await settle(page);
       return { gone: "b" };
     },
@@ -201,7 +204,7 @@ const SCENARIOS: Record<string, Scenario> = {
       await page.waitForTimeout(1_500);
       watch();
       await connect(page, cases.a);
-      await expect(page.locator("#sec-timeline .ev-row").first()).toBeAttached({ timeout: 30_000 });
+      await painted(page, CANARY.a);
       await settle(page);
       expect(net.held.length, "answers of the case being left were held").toBeGreaterThan(3);
       net.mode[cases.b] = "pass";
@@ -217,7 +220,7 @@ const SCENARIOS: Record<string, Scenario> = {
       await page.waitForTimeout(700);
       watch();
       await connect(page, cases.a);
-      await expect(page.locator("#sec-timeline .ev-row").first()).toBeAttached({ timeout: 30_000 });
+      await painted(page, CANARY.a);
       await settle(page);
       return { gone: "b" };
     },
@@ -229,7 +232,7 @@ const SCENARIOS: Record<string, Scenario> = {
       expect(Object.keys(typed).length, "the page has fields to type into").toBeGreaterThan(60);
       watch();
       await connect(page, cases.b);
-      await expect(page.locator("#sec-timeline .ev-row").first()).toBeAttached({ timeout: 30_000 });
+      await painted(page, CANARY.b);
       await settle(page);
       const carried = await page.evaluate(
         (values) =>
@@ -250,7 +253,7 @@ const SCENARIOS: Record<string, Scenario> = {
       await page.waitForTimeout(1_500);
       watch();
       await connect(page, cases.b);
-      await expect(page.locator("#sec-timeline .ev-row").first()).toBeAttached({ timeout: 30_000 });
+      await painted(page, CANARY.b);
       await settle(page);
       expect(net.held.length, "answers of the case being left were held").toBeGreaterThan(3);
       net.mode[cases.a] = "pass";
@@ -267,7 +270,7 @@ const SCENARIOS: Record<string, Scenario> = {
       await page.waitForTimeout(1_500);
       watch();
       await connect(page, cases.b);
-      await expect(page.locator("#sec-timeline .ev-row").first()).toBeAttached({ timeout: 30_000 });
+      await painted(page, CANARY.b);
       await settle(page);
       expect(net.held.length, "answers of the case being left were held").toBeGreaterThan(3);
       net.mode[cases.a] = "pass";
@@ -351,7 +354,7 @@ for (const [name, leaves] of [
     await asked;
     if (leaves) {
       await connect(page, cases.b);
-      await expect(page.locator("#sec-timeline .ev-row").first()).toBeAttached({ timeout: 30_000 });
+      await expect(page.locator("#caseLoadingOverlay")).toBeHidden({ timeout: 30_000 });
       await settle(page);
     }
     await release();
