@@ -61,7 +61,6 @@ const INTENDED: Readonly<Record<string, string>> = {
   SEVERITIES: "the hunt baseline grades only above Info",
   CONFIDENCES: "Athar rules have a fourth level, certain; clock skew does not",
   RELOADABLE_ENV_PREFIXES: "IRIS and Telegram are reloaded by their own controls, not by a Settings save",
-  HOST_KEYS: "the Watson result reader has no nested System.Computer; not confirmed as intended",
 };
 
 const share = (a: string[], b: string[]) =>

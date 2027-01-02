@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Command-line analysis matches the server** — `synthesize`, `deep-pass` and `reanalyze` now scan with Presidio when it is set, and read the same marks, trust weights, clock skew, incident type and KEV data
 - **SID rules for indicators** — a whitelist rule or manual entry of type `sid` keeps its type (a rule no longer applies to every type)
 - **Cleared and out-of-scope items stay out everywhere** — AI report prompts, Jira and ServiceNow pushes, the report's playbook tasks and session summaries now follow false-positive marks and the scope window, as the report does
+- **Watson collections keep the host of event-log rows** — a row that names its machine under `System.Computer` is no longer given the collection client's name
 - **Previous findings in AI analysis** — synthesis and the second opinion no longer show the model cleared or out-of-scope findings as its own previous findings
 - **Asset edits reach the host lists** — removing or renaming an asset now applies to host ranking and the AI's host list, and marks conclusions out of date
 - **Internal names are not looked up outside** — enrichment no longer sends the case's own machine and domain names to external services; the row says so
