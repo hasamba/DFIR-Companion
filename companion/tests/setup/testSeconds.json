@@ -135,6 +135,7 @@
   "tests/guardrails/anonymizerFuzz.test.ts": 4,
   "tests/guardrails/decisionSurfaces.test.ts": 25,
   "tests/guardrails/exportSinks.test.ts": 9,
+  "tests/guardrails/freshFolderSave.test.ts": 5,
   "tests/guardrails/importDoorwayGates.test.ts": 25,
   "tests/guardrails/importDoorwaySites.test.ts": 8,
   "tests/guardrails/importDoorways.test.ts": 35,
