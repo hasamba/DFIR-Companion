@@ -149,6 +149,8 @@
   "tests/guardrails/importPaths2.test.ts": 26,
   "tests/guardrails/importPaths3.test.ts": 34,
   "tests/guardrails/importPaths4.test.ts": 26,
+  "tests/guardrails/importFoldLaw.test.ts": 6,
+  "tests/guardrails/infoRowsNotQuoted.test.ts": 30,
   "tests/guardrails/importRecordLaws.test.ts": 30,
   "tests/guardrails/importSummaryIdentity.test.ts": 8,
   "tests/guardrails/importShapes1.test.ts": 10,

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { correlateEvents } from "../../src/analysis/correlate.js";
+import { withoutOtherFindings } from "../../src/analysis/otherFindingsNote.js";
 import { groundAndScoreFindings, LOW_TRUST_CONFIDENCE_CAP } from "../../src/analysis/findingGrounding.js";
 import { effectiveTrustMap } from "../../src/analysis/sourceTrust.js";
 import type { ForensicEvent, Finding } from "../../src/analysis/stateTypes.js";
@@ -47,7 +48,7 @@ describe("correlate mergeGroup prefers the high-trust description (#66)", () => 
       description: "CrowdStrike: credential theft",
     });
     const [merged] = correlateEvents([velo, cs], { sourceTrust: effectiveTrustMap() });
-    expect(merged.description).toBe("CrowdStrike: credential theft"); // trust beats length
+    expect(withoutOtherFindings(merged.description)).toBe("CrowdStrike: credential theft"); // trust beats length
     expect(merged.sources).toEqual(expect.arrayContaining(["Velociraptor", "CrowdStrike Falcon"]));
   });
 
@@ -68,7 +69,7 @@ describe("correlate mergeGroup prefers the high-trust description (#66)", () => 
       description: "benign file access",
     });
     const [merged] = correlateEvents([critLow, infoHigh], { sourceTrust: effectiveTrustMap() });
-    expect(merged.description).toBe("ransomware note dropped");
+    expect(withoutOtherFindings(merged.description)).toBe("ransomware note dropped");
     expect(merged.severity).toBe("Critical");
   });
 });

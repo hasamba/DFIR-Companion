@@ -197,7 +197,8 @@ export function hiddenRuleNotes(
 ): string[] {
   const hidden = [
     ...carried.map(carriedName),
-    ...members.filter((e) => e !== primary).flatMap(matchedRuleNames),
+    // Never an Info row's words: nothing graded Info reaches a model.
+    ...members.filter((e) => e !== primary && e.severity !== "Info").flatMap(matchedRuleNames),
   ].filter(Boolean);
   if (!hidden.length) return [];
   const shown = new Set(matchedRuleNames(primary).map(nameKey));
