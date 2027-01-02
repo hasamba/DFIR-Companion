@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **MCP server lists and hunt-id lists take text ids only** — a value of another kind is ignored, not read as "[object Object]"
 - **One damaged optional field no longer hides a whole saved row** — the row shows without that field; a row with a damaged required or status field stays out, and the file is copied aside
 - **A line break in evidence, a note or a feed cannot add lines to an AI prompt** — every prompt block keeps one entry on one line
 - **A bulk action sent with a stray non-text id no longer tags a row called "[object Object]"** — bulk tagging, enrichment, remediation and timeline actions take text ids only
