@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A web page instead of data says so** — a proxy or sign-in page answering a read now shows an error sentence, not "undefined" or an empty panel
 - **A double click sends once** — case password, server set, AI preview, template, setup wizard, ZIP archive and Settings dialogs hold their buttons and stay open until the answer arrives
 - **Live updates leave your work alone** — scope dates being edited are no longer replaced, and the opened "what changed" blocks stay open
 - **No second-look leads from the last case** — after a quick case switch, the previous case's collection leads could be read and drawn on the new one
