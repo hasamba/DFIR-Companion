@@ -122,7 +122,7 @@ export const concrete = (pattern: string, caseId: string = CASE): string =>
     .replace(/\*/g, "x1");
 
 /** Fields handlers read, filled so the most routes get past their own validation. */
-const BODY = {
+export const BODY = {
   question: "what did peggy do",
   message: `what did peggy do on ${CANARIES.host}`,
   text: "what did peggy do",

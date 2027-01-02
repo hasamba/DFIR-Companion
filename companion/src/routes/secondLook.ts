@@ -3,9 +3,8 @@ import { clientGone, requestAbortSignal } from "../http/requestAbort.js";
 import { abortError, isAbortError } from "../analysis/abortable.js";
 import { CaseKeyedSet } from "../storage/caseKeyedState.js";
 import { logActivity } from "../analysis/activityLog.js";
-import { HostMergeDecisionRequired } from "../analysis/hostDuplicateGate.js";
-import { PresidioApprovalRequired, PresidioScanError } from "../analysis/presidio.js";
-import { isAnalystDecisionGate, sendPipelineError } from "./presidioApproval.js";
+import { PresidioScanError } from "../analysis/presidio.js";
+import { isAnalystDecisionGate, holdBody, sendPipelineError } from "./presidioApproval.js";
 import type { RouteContext } from "./context.js";
 import { caseOpenStateOf } from "./caseOpenState.js";
 import { registerSecondLookLeadRoutes } from "./secondLookLeads.js";
@@ -217,12 +216,8 @@ async function guardPromotion<T>(
  * on; that helper is shared by routes that promote nothing, so the count is added here instead.
  */
 function sendHeld(res: Response, error: unknown, promoted: number): Response {
-  if (error instanceof PresidioApprovalRequired) {
-    return res.status(409).json({ error: "presidio_approval_required", findings: error.findings, promoted });
-  }
-  if (error instanceof HostMergeDecisionRequired) {
-    return res.status(409).json({ error: "host_merge_decision_required", pairs: error.pairs, promoted });
-  }
+  const held = holdBody(error);
+  if (held) return res.status(409).json({ ...held, promoted });
   return sendPipelineError(res, error);
 }
 

@@ -317,8 +317,11 @@
 
   function postJson(url, body) {
     return fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
-      .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
-      .then(({ ok, j }) => {
+      .then((r) => r.json().then((j) => ({ ok: r.ok, status: r.status, j })))
+      .then(({ ok, status, j }) => {
+        // A Presidio hold is a question for the analyst, not a failed regeneration (#1782).
+        if (!ok && typeof presidioHold === "function" && presidioHold(status, j))
+          throw new Error(presidioHoldText("Regeneration"));
         if (!ok || j.error) throw new Error(j.error || "regenerate failed");
         return j;
       });

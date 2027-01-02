@@ -348,6 +348,7 @@ describe("sendPipelineError", () => {
     expect(res.statusCode).toBe(409);
     expect(res.body).toEqual({
       error: "presidio_approval_required",
+      message: expect.stringContaining("On hold: "),
       findings: [{ value: "Jane Doe", category: "PERSON" }],
     });
   });
