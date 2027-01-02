@@ -26,6 +26,7 @@ import { emptyReportMeta, type ReportMeta, type ReportRevision } from "./reportM
 import { deriveGlossary } from "./glossary.js";
 import {
   blockMd,
+  techniqueMd,
   cellMd,
   goalLineMd,
   reportQuestionText,
@@ -60,7 +61,6 @@ import {
   type ModelPerfSnapshot,
 } from "../analysis/synthMeta.js";
 import { collectSummary } from "../analysis/collectDirective.js";
-import { attackTechniqueMd } from "../analysis/attack.js";
 import { buildAdversaryHintsResult } from "../analysis/adversaryHints.js";
 import { ADVERSARY_EMULATION_CAVEAT } from "../analysis/adversaryEmulation.js";
 import { loadAdversaryGroupsDataset, adversaryHintEnvOptions } from "../analysis/adversaryGroupsData.js";
@@ -197,7 +197,7 @@ function intendedAudience(meta: ReportMeta, lines: string[]): void {
 function executiveSummary(state: InvestigationState, meta: ReportMeta, lines: string[]): void {
   lines.push("## 2 Executive summary", "");
   const derived = state.lastSummary.trim();
-  lines.push(humanOr(meta.executiveSummary, derived.length > 0 ? derived : TODO), "");
+  lines.push(humanOr(meta.executiveSummary, derived.length > 0 ? blockMd(derived) : TODO), "");
 }
 
 // 2.1 — human-only and optional: omitted entirely when the investigator hasn't written one.
@@ -270,7 +270,7 @@ function incidentTimeline(state: InvestigationState, lines: string[]): void {
   if (aligned.length > 0) {
     lines.push(
       `> **Clock-skew alignment is ON.** Times for ${alignedHosts.length} host(s) — ` +
-        `${alignedHosts.join(", ")} — have been shifted onto a common axis to correct a measured clock ` +
+        `${oneLineMd(alignedHosts.join(", "))} — have been shifted onto a common axis to correct a measured clock ` +
         "offset. The **Recorded** column carries the time the artifact itself holds, which is the " +
         "evidence; the **Time** column is a derived, corrected view.",
       "",
@@ -292,7 +292,7 @@ function incidentTimeline(state: InvestigationState, lines: string[]): void {
     const recorded = aligned.length > 0 ? ` ${cellMd(e.originalTimestamp ?? "")} |` : "";
     lines.push(
       `| ${cellMd(time)} |${recorded} ${cellMd(e.asset || "")} | ${count} | ${e.severity} | ${eventCellMd(e)} | ` +
-        `${e.mitreTechniques.map(attackTechniqueMd).join(", ")} | ${cellMd(e.relatedFindingIds.join(", "))} |`,
+        `${e.mitreTechniques.map(techniqueMd).join(", ")} | ${cellMd(e.relatedFindingIds.join(", "))} |`,
     );
   }
   lines.push("");
@@ -321,7 +321,7 @@ function attackPhases(state: InvestigationState, lines: string[]): void {
         : p.startTimestamp || "(undated)";
     lines.push(
       `| ${i + 1}. ${cellMd(p.label)} | ${cellMd(when)} | ${p.maxSeverity} | ${p.eventCount} | ` +
-        `${p.inferredTechniques.map(attackTechniqueMd).join(", ")} |`,
+        `${p.inferredTechniques.map(techniqueMd).join(", ")} |`,
     );
   });
   lines.push("");
@@ -527,12 +527,12 @@ function likelyPlaybook(state: InvestigationState, lines: string[]): void {
           : "❌ not observed";
     const evidence =
       s.status === "matched"
-        ? `${attackTechniqueMd(s.matchedTechnique ?? "")}${s.matchKind === "base" ? " _(base technique only)_" : ""}`
+        ? `${techniqueMd(s.matchedTechnique ?? "")}${s.matchKind === "base" ? " _(base technique only)_" : ""}`
         : s.status === "out-of-order"
           ? "_observed, but not at a point that keeps the chain_"
           : "_—_";
     lines.push(
-      `| ${i + 1} | ${attackTechniqueMd(s.step.technique)} ${cellMd(s.step.name)} | ${cellMd(s.tactic ?? "—")} | ${mark} | ${evidence} |`,
+      `| ${i + 1} | ${techniqueMd(s.step.technique)} ${cellMd(s.step.name)} | ${cellMd(s.tactic ?? "—")} | ${mark} | ${evidence} |`,
     );
   });
   lines.push("");
@@ -586,7 +586,7 @@ function adversaryHints(state: InvestigationState, lines: string[]): void {
     const overlap = `${h.overlapCount} of ${h.groupTechniqueCount}${h.exactCount ? ` (${h.exactCount} exact)` : ""}`;
     const exactSet = new Set(h.exactTechniques);
     const techniques = h.overlapTechniques
-      .map((t) => (exactSet.has(t) ? `**${attackTechniqueMd(t)}**` : attackTechniqueMd(t)))
+      .map((t) => (exactSet.has(t) ? `**${techniqueMd(t)}**` : techniqueMd(t)))
       .join(", ");
     lines.push(`| ${cellMd(name)} | ${cellMd(h.aliases.join(", ") || "—")} | ${overlap} | ${techniques} |`);
   }
@@ -610,7 +610,7 @@ function adversaryHints(state: InvestigationState, lines: string[]): void {
     for (const n of result.nextTechniques) {
       const used = `${n.groupCount} — ${n.groups.map((g) => `${g.id} ${g.name}`).join(", ")}`;
       const pct = `${Math.round(n.prevalence * 100)}%`;
-      const tech = attackTechniqueMd(n.id) + (n.name ? ` — ${n.name}` : "");
+      const tech = techniqueMd(n.id) + (n.name ? ` — ${n.name}` : "");
       lines.push(`| ${cellMd(tech)} | ${cellMd(n.tactic)} | ${pct} | ${cellMd(used)} |`);
     }
     lines.push("");
@@ -778,9 +778,8 @@ function investigation(
       lines.push(blockMd(f.description) || "_no description_", ...sessionCommandsMd(f, eventById));
       lines.push(...findingOriginLines(f), ...watsonFindingLines(f)); // who wrote it (#3227); Watson's marks (#2682)
       lines.push(...findingIocsMd(f));
-      if (f.mitreTechniques.length)
-        lines.push(`- MITRE: ${f.mitreTechniques.map(attackTechniqueMd).join(", ")}`);
-      if (f.sourceScreenshots.length) lines.push(`- Evidence: ${f.sourceScreenshots.join(", ")}`);
+      if (f.mitreTechniques.length) lines.push(`- MITRE: ${f.mitreTechniques.map(techniqueMd).join(", ")}`);
+      if (f.sourceScreenshots.length) lines.push(`- Evidence: ${oneLineMd(f.sourceScreenshots.join(", "))}`);
       const citedIds =
         f.relatedEventIds && f.relatedEventIds.length
           ? f.relatedEventIds
@@ -796,7 +795,8 @@ function investigation(
             );
         }
       }
-      lines.push(`- Status: ${f.status} | First seen: ${f.firstSeen} | Updated: ${f.lastUpdated}`, "");
+      const seen = `First seen: ${oneLineMd(f.firstSeen)} | Updated: ${oneLineMd(f.lastUpdated)}`;
+      lines.push(`- Status: ${f.status} | ${seen}`, "");
     }
   }
 
@@ -811,7 +811,7 @@ function investigation(
   } else {
     lines.push("| Technique | Name | Findings |", "| --- | --- | --- |");
     for (const t of state.mitreTechniques) {
-      lines.push(`| ${attackTechniqueMd(t.id)} | ${cellMd(t.name)} | ${cellMd(t.findingIds.join(", "))} |`);
+      lines.push(`| ${techniqueMd(t.id)} | ${cellMd(t.name)} | ${cellMd(t.findingIds.join(", "))} |`);
     }
     lines.push("");
   }
@@ -839,7 +839,7 @@ function investigation(
       // A ⚠️ contradiction badge (investigation-guidance #3): the negative answer conflicts with
       // ATT&CK-tagged events in the timeline — surface it so a wrong "no" is never read as settled.
       const contra = q.contradicted?.techniques?.length
-        ? ` ⚠️ contradicted by timeline (${q.contradicted.techniques.join(", ")})`
+        ? ` ⚠️ contradicted by timeline (${oneLineMd(q.contradicted.techniques.join(", "))})`
         : "";
       const answerCell =
         (q.answer || "_unknown_") + (q.analystEdit ? ANALYST_ANSWER_NOTE : "") + contra + answerRiskNote(q);

@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Report layout survives hostile evidence text** — host names, MITRE tags, times, screenshot names and the summary can no longer add headings, links or break a table row in the report and its Word copy
+- **Indicator source chains open again** — one indicator holding a NUL character no longer fails the whole list
 - **Containment form keeps what you type** — a live update no longer empties the name, proof and note of a containment record being written
 - **A log's pattern-cap warning stays on its own import** — a capped log brought in by push, drop or tool run no longer puts the warning on the next upload
 - **Refused drop files fail the job** — a drop-folder import in which every file was refused no longer shows as succeeded

@@ -17,12 +17,12 @@ import type {
 } from "../../analysis/stateTypes.js";
 import type { GraphAsset } from "../../analysis/assetGraph.js";
 import type { ReportMeta } from "../../reports/reportMeta.js";
-import { oneLineMd, reportQuestionText } from "../../reports/mdText.js";
+import { oneLineMd, reportQuestionText, techniqueMd } from "../../reports/mdText.js";
 import { malwareFamilies } from "../../reports/stixMalwareFamilies.js";
 import type { IrisAssetBody, IrisIocBody, IrisEventBody, IrisTaskBody } from "./irisClient.js";
 import type { PlaybookTask, PlaybookStatus } from "../../analysis/playbook.js";
 import { tacticForTechniques } from "../../analysis/mitreTactics.js";
-import { attackTechniqueMd, attackTechniqueUrl } from "../../analysis/attack.js";
+import { attackTechniqueUrl } from "../../analysis/attack.js";
 import { mostRestrictive, hasUnmarkedOrUnrecognized, atLeastAsRestrictive } from "../../analysis/tlp.js";
 import type { TlpLabel } from "../../analysis/stateTypes.js";
 
@@ -390,9 +390,7 @@ function findingsNote(findings: readonly Finding[]): string {
     .map(
       (f) =>
         `### [${f.severity}] ${f.title}\n\n${f.description}\n` +
-        (f.mitreTechniques.length
-          ? `\n**MITRE:** ${f.mitreTechniques.map(attackTechniqueMd).join(", ")}`
-          : "") +
+        (f.mitreTechniques.length ? `\n**MITRE:** ${f.mitreTechniques.map(techniqueMd).join(", ")}` : "") +
         (f.relatedIocs.length ? `\n**Related IOCs:** ${f.relatedIocs.join(", ")}` : "") +
         `\n**Status:** ${f.status}`,
     )
