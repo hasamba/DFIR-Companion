@@ -48,6 +48,8 @@ export const BIG_MS = 100;
 const GROWS = 10;
 const FAST_MS = 20;
 const FAST = 6;
+/** Windows counts a thread's CPU time in steps of 1/64 s: a short run can read a whole step too low. */
+const CLOCK_STEP_MS = process.platform === "win32" ? 16 : 0;
 
 export function clearlyGrows(short: () => unknown, long: () => unknown): boolean {
   let low = Infinity;
@@ -58,7 +60,7 @@ export function clearlyGrows(short: () => unknown, long: () => unknown): boolean
     low = Math.min(low, cost(short));
     if (low >= HOPELESS_MS) return true;
   }
-  return high > low * GROWS;
+  return high > (low + CLOCK_STEP_MS) * GROWS;
 }
 
 export function clearlyFast(short: () => unknown, long: () => unknown): boolean {
