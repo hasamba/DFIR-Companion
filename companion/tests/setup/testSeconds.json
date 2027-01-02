@@ -152,6 +152,7 @@
   "tests/guardrails/importStreams2.test.ts": 20,
   "tests/guardrails/parallelStarts.test.ts": 4,
   "tests/guardrails/providerFamily.test.ts": 5,
+  "tests/guardrails/lintSites.test.ts": 25,
   "tests/guardrails/raceSweep.test.ts": 10,
   "tests/guardrails/regexSweep1.test.ts": 12,
   "tests/guardrails/regexSweep2.test.ts": 12,

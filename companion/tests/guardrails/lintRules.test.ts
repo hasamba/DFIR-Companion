@@ -5,6 +5,7 @@
 import { Linter } from "eslint";
 import * as parser from "@typescript-eslint/parser";
 import { describe, expect, it } from "vitest";
+import { browserRules } from "../../eslint-rules/browser.mjs";
 import { serverRules } from "../../eslint-rules/server.mjs";
 
 const CASES: Readonly<Record<string, { bad: readonly string[]; good: readonly string[] }>> = {
@@ -62,6 +63,13 @@ const CASES: Readonly<Record<string, { bad: readonly string[]; good: readonly st
     bad: ["await readFile(path)", "createReadStream(path)", "await fs.readFile(path)"],
     good: ["await readFileNoFollow(path)"],
   },
+  "no-unhandled-deferred": {
+    bad: ["let r; const p = new Promise((_, reject) => { r = reject; }); return p;"],
+    good: [
+      "let r; const p = new Promise((_, reject) => { r = reject; }); p.catch(() => {}); return p;",
+      "await new Promise((_, reject) => { emitter.once('error', reject); })",
+    ],
+  },
   "no-secret-in-query": {
     bad: ["const u = `${base}/search?q=1&key=${apiKey}`"],
     good: ["const u = `${base}/search?q=${q}`"],
@@ -111,5 +119,23 @@ describe("the project lint rules", () => {
   it.each(Object.entries(CASES))("%s reports the defect and accepts the fix", (rule, { bad, good }) => {
     expect(bad.filter((code) => !reported(rule, code))).toEqual([]);
     expect(good.filter((code) => reported(rule, code))).toEqual([]);
+  });
+});
+
+describe("the stale-paint rule", () => {
+  const messages = (code: string) =>
+    new Linter().verify(code, [
+      {
+        plugins: { dfir: { rules: browserRules } },
+        rules: { "dfir/stale-paint": "error" },
+      },
+    ]).length;
+  const load = (then: string) =>
+    `function load(caseId) { fetchJson("/cases/" + caseId).then((d) => { ${then} }); }`;
+
+  it("reports an answer drawn without asking which case is on screen, and accepts the check", () => {
+    expect(messages(load("el.innerHTML = d.html;"))).toBe(1);
+    expect(messages(load("if (caseId !== currentCaseId()) return; el.innerHTML = d.html;"))).toBe(0);
+    expect(messages(load("navigator.clipboard.writeText(d.name);"))).toBe(0);
   });
 });
