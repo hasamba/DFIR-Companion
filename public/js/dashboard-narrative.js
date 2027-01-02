@@ -348,7 +348,7 @@
       const pct = Math.round((so.agreementRate || 0) * 100);
       modelPerf += `<div class="sm-perf" data-safe-style="margin-top:4px" title="How often the second-opinion model agreed with the primary synthesis model on this case">🆚 A: <strong>${esc(so.modelA)}</strong> vs B: <strong>${esc(so.modelB)}</strong>: ${so.agreementCount} agreed, ${so.deltaCount} disagreed (${pct}%)${typeof so.referee === "string" && so.referee ? ` · referee: ${esc(so.referee)}` : ""}</div>`;
     }
-    el.innerHTML = `<div class="sm-line"><span>🧠 Last synthesized <strong>${esc(relTime(m.lastSynthesizedAt))}</strong></span>${perfSpan}<span>${summary}</span></div>${coverage}${modelPerf}${evidenceMix}${detail}${secondLook}${largeAdvisory}`;
+    htmlKeepingOpen(el, `<div class="sm-line"><span>🧠 Last synthesized <strong>${esc(relTime(m.lastSynthesizedAt))}</strong></span>${perfSpan}<span>${summary}</span></div>${coverage}${modelPerf}${evidenceMix}${detail}${secondLook}${largeAdvisory}`);
   }
 
   // The four narrative controls the inline block bound at module scope. Order unchanged.

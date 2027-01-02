@@ -63,6 +63,9 @@
   /** Load the last sweep's leads. An empty caseId clears the list (case disconnected). */
   function loadSecondLookLeads(caseId) {
     const id = caseId || "";
+    // A read queued for a lane can run after the analyst left its case: it must not take the panel.
+    const onScreen = document.getElementById("caseId");
+    if (id && onScreen && onScreen.value.trim() !== id) return Promise.resolve();
     const switched = id !== leCaseId;
     if (switched) {
       leData = null;

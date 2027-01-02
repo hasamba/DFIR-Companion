@@ -7,7 +7,7 @@ async function renderBanner(meta: Record<string, unknown>): Promise<string> {
   const banner = { innerHTML: "", style: { display: "" } };
   const mod = loadDashboardModule<{ loadImportMeta(caseId: string): void }>(
     "dashboard-import-changes.js",
-    ["dashboard-escape.js"],
+    ["dashboard-escape.js", "dashboard-values.js"],
     {
       document: { getElementById: (id: string) => (id === "importMeta" ? banner : null) },
       DfirState: { lastFt: () => null, lastState: () => null },

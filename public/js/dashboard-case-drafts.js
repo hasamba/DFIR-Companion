@@ -83,7 +83,11 @@
     for (const field of document.querySelectorAll("input, textarea")) {
       if (!TYPED.has(field.type) || isGlobal(field)) continue;
       field.value = field.defaultValue;
-      if (field.dataset) delete field.dataset.touched; // js/dashboard-mcp.js: "typed by hand"
+      // "Typed by hand" marks: js/dashboard-mcp.js and js/dashboard-scope.js.
+      if (field.dataset) {
+        delete field.dataset.touched;
+        delete field.dataset.edited;
+      }
     }
     for (const [editor, view] of EDITORS) {
       const wrap = document.getElementById(editor);

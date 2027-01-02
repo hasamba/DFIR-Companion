@@ -244,8 +244,12 @@
      */
     receive(start, end) {
       commit(start, end);
-      document.getElementById("scopeStart").value = isoToUtcInput(dfirScope.get().start);
-      document.getElementById("scopeEnd").value = isoToUtcInput(dfirScope.get().end);
+      // A date the analyst is still editing stays (a reconnect re-reads the window); the chip then
+      // says it is not applied.
+      for (const [id, edge] of [["scopeStart", "start"], ["scopeEnd", "end"]]) {
+        const field = document.getElementById(id);
+        if (!field.dataset?.edited) field.value = isoToUtcInput(dfirScope.get()[edge]);
+      }
       renderInfo();
     },
 
@@ -256,6 +260,7 @@
      */
     confirm(start, end) {
       commit(start, end);
+      for (const id of ["scopeStart", "scopeEnd"]) delete document.getElementById(id)?.dataset?.edited;
       renderInfo();
     },
 
@@ -264,7 +269,12 @@
      * "could not load the time window" chip (js/dashboard-scope-load.js) alone — it holds a Retry
      * button, and the window it would repaint is not the case's.
      */
-    refreshPending() {
+    refreshPending(field) {
+      if (field?.dataset) {
+        const edge = field === document.getElementById("scopeStart") ? "start" : "end";
+        if (field.value === isoToUtcInput(dfirScope.get()[edge])) delete field.dataset.edited;
+        else field.dataset.edited = "1";
+      }
       if (document.getElementById("scopeInfo")?.children?.length) return;
       renderInfo();
     },
