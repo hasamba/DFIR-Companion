@@ -4,6 +4,7 @@ import { correlateEvents } from "../../src/analysis/correlate.js";
 import { matchEvent, type CompiledRule } from "../../src/analysis/taggerRules.js";
 import type { ForensicEvent } from "../../src/analysis/stateTypes.js";
 import { promptDescription } from "../../src/analysis/ai/promptDescription.js";
+import { patternKey } from "../../src/analysis/prevalence.js";
 import { upgradeForensicEvent } from "../../src/analysis/canonicalEvent.js";
 
 const FILE_HASH = "ab".repeat(32);
@@ -126,6 +127,18 @@ describe("a clipped prompt row", () => {
     expect(shown).not.toContain("inventory");
     expect(joined.description).toContain("[also reported: and 1 Info record (unnamed tool)]");
     expect(JSON.stringify(joined)).not.toContain("inventory");
+  });
+
+  it("has the grouping shape of the same row without the note", () => {
+    const over = { sha256: undefined, description: `Finding on ${"ab".repeat(32)}` };
+    const [joined] = correlateEvents([
+      proc("p", over),
+      known("k", { sha256: undefined, description: `Other words about ${"ab".repeat(32)}` }),
+    ]);
+    expect(joined.description).toContain("[also reported:");
+    expect(patternKey(joined)).toBe(
+      patternKey({ ...joined, description: joined.description.split(" [also")[0] }),
+    );
   });
 
   it("reads no logon from a quoted finding", () => {

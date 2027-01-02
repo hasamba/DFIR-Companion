@@ -9,6 +9,7 @@
 // GUIDs) so the SAME command shape on different hosts collapses to one pattern whose host-spread we can
 // then count. Content hashes (sha256/md5) are the strongest key when present.
 
+import { withoutOtherFindings } from "./otherFindingsText.js";
 import type { ForensicEvent } from "./stateTypes.js";
 
 export interface PatternStats {
@@ -47,7 +48,8 @@ export function patternKey(e: ForensicEvent): string {
   const hash = (e.sha256 ?? e.md5 ?? "").trim().toLowerCase();
   if (hash) return `hash:${hash}`;
   const proc = (e.processName ?? "").trim().toLowerCase();
-  const shape = commandShape(e.description ?? "");
+  // A quoted finding of another row is no part of this row's shape.
+  const shape = commandShape(withoutOtherFindings(e.description ?? ""));
   if (proc) return `proc:${proc}|${shape}`;
   if (shape) return `desc:${shape}`;
   return "";
