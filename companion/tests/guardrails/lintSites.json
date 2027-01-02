@@ -532,7 +532,6 @@
       "companion/src/reports/reportVersionStore.ts#ReportVersionStore>get": 1,
       "companion/src/reports/reportVersionStore.ts#ReportVersionStore>list": 1,
       "companion/src/reports/reportWorkflowStore.ts#ReportWorkflowStore>load": 1,
-      "companion/src/routes/analysisRuns.ts#replayImportSection": 1,
       "companion/src/routes/caseLifecycle.ts#registerCaseLifecycleRoutes>get()": 1,
       "companion/src/routes/cloudStreamInFlight.ts#readEntries": 1,
       "companion/src/routes/diagnosticsReport.ts#buildDiagnosticsPayload>map()": 1,

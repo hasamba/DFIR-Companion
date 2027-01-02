@@ -29,7 +29,7 @@ const BASELINE: Readonly<Record<string, number>> = {
   "no-failure-as-empty": 57,
   "no-first-label-split": 30,
   "no-plain-object-map": 103,
-  "no-raw-read": 263,
+  "no-raw-read": 262,
   "no-raw-state-write": 89,
   "no-secret-in-query": 2,
   "no-silent-catch": 571,

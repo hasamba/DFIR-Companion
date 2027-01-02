@@ -3378,9 +3378,6 @@
     "dfir/no-plain-object-map": {
       "count": 1
     },
-    "dfir/no-raw-read": {
-      "count": 1
-    },
     "dfir/no-silent-catch": {
       "count": 2
     }
