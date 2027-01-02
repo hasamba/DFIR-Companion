@@ -1,3 +1,4 @@
+import { keepBeforeFed } from "./anonSecretStdin.js";
 // Caps a title at `max` characters (ellipsis included) without cutting inside a word. A word the cap
 // would split (an email, user or host name) is dropped whole: a fragment such as the first half of an
 // email matches no anonymiser detector, so it would survive into the redacted export while the full
@@ -10,5 +11,6 @@ export function capAtWord(text: string, max: number): string {
   const splitsWord = !/\s/.test(t[max - 1]);
   const lastSpace = head.search(/\s\S*$/);
   const kept = !splitsWord ? head : lastSpace > 0 ? head.slice(0, lastSpace) : "";
-  return kept.trimEnd() + "…";
+  // A password fed on standard input is marked by words the cut may drop (#4265).
+  return kept.slice(0, keepBeforeFed(t, kept.length)).trimEnd() + "…";
 }

@@ -19,6 +19,7 @@
 //
 // Pure, deterministic, NO AI call.
 
+import { recordedMillis } from "./siemTime.js";
 import { cleanIp, getCI, str } from "./siemImport.js";
 import { isInternalIpv4 } from "./internalIp.js";
 
@@ -140,7 +141,7 @@ export function flowPairs(rec: Row): FlowPair[] | null {
 /** A row's ISO time field, or "" when absent or unparseable. */
 export function isoField(rec: Row, key: string): string {
   const raw = text(rec, key);
-  const ms = raw ? Date.parse(raw) : NaN;
+  const ms = raw ? recordedMillis(raw) : NaN;
   return Number.isFinite(ms) ? new Date(ms).toISOString() : "";
 }
 

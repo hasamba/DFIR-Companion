@@ -11,6 +11,7 @@
 // infers which end is the client: a Windows DNS Server response record states the SERVER as its
 // source, so both ends are kept as the record states them.
 
+import { recordedMillis } from "./siemTime.js";
 import { getCI } from "./siemFieldPick.js";
 import { asciiName, isValidQueryName, TYPE_NAMES } from "./dnsRecord.js";
 
@@ -184,7 +185,7 @@ function typeName(name: unknown, num: unknown): string {
 function timeOf(rec: Row, ...keys: string[]): { ms: number; time: string } | null {
   for (const k of keys) {
     const t = text(field(rec, k));
-    const ms = t ? Date.parse(t) : NaN;
+    const ms = t ? recordedMillis(t) : NaN;
     if (Number.isFinite(ms)) return { ms, time: t };
   }
   return null;

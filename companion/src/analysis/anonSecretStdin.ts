@@ -48,6 +48,13 @@ const HERE = /<<<[ \t]{0,4}/g;
 const TOOL = /(?<![\w.-]|etc\/)(?:(chpasswd)|passwd(?=[^\n|;&<]{0,80}--stdin))(?![\w./-])[^\n|;&<]{0,80}$/;
 const SUDO = /(?<![\w.-])sudo(?![\w.-])/g;
 const TAKES_VALUE = /^(?:-[pugCTUrthRDc]|--(?:user|group|prompt))$/;
+// echo <password> | docker login --password-stdin (also podman, helm registry login, crane and the like).
+const TO_LOGIN = new RegExp(
+  String.raw`(?<=${ECHO})(?![ \t-])(?:"[^"\n]{0,256}"|'[^'\n]{0,256}'|\\.|[^|;&<>"'\\\n]){1,256}?(?=[ \t]{0,4}\|[^|;&\n]{0,200}?--password-stdin(?![\w-]))`,
+  "g",
+);
+const STDIN_LOGIN = /(?<![\w-])--password-stdin(?![\w-])[^\n|;&<]{0,80}$/;
+
 // What "apt-get" and the like are told, never a password.
 const ANSWER = /^(?:y|yes|n|no)(?:\\n)?$/i;
 
@@ -80,6 +87,17 @@ function echoedToSudo(text: string): Fed[] {
     const [start, end] = insideQuotes(text, m.index, after);
     const value = text.slice(start, end);
     if (!value.startsWith("$") && !ANSWER.test(value)) out.push({ start, end, marked });
+  }
+  return out;
+}
+
+/** `echo <password> | <tool> login --password-stdin`. */
+function echoedToLogin(text: string): Fed[] {
+  const out: Fed[] = [];
+  for (const m of text.matchAll(TO_LOGIN)) {
+    const after = m.index + m[0].length;
+    const [start, end] = insideQuotes(text, m.index, after);
+    if (text[start] !== "$") out.push({ start, end, marked: text.indexOf("--password-stdin", after) + 16 });
   }
   return out;
 }
@@ -122,7 +140,7 @@ function hereStrings(text: string): Fed[] {
     const before = text.slice(Math.max(0, m.index - 160), m.index);
     const tool = TOOL.exec(before);
     const su = !tool && suReads(before);
-    if (!tool && !su && !sudoReads(before)) continue;
+    if (!tool && !su && !sudoReads(before) && !STDIN_LOGIN.test(before)) continue;
     let start = m.index + m[0].length;
     const quote = /^\\?["']/.exec(text.slice(start, start + 2))?.[0] ?? "";
     start += quote.length;
@@ -147,7 +165,8 @@ function fedPasswords(text: string): Fed[] {
   const echoed = text.includes("sudo") ? echoedToSudo(text) : [];
   const here = text.includes("<<<") ? hereStrings(text) : [];
   const toSu = text.includes("su") ? echoedToSu(text) : [];
-  return [...echoed, ...toSu, ...here];
+  const login = text.includes("--password-stdin") ? echoedToLogin(text) : [];
+  return [...echoed, ...toSu, ...here, ...login];
 }
 
 /** The passwords piped into passwd/chpasswd. */
@@ -192,7 +211,7 @@ export function redactFedPasswords(text: string, placeholder: string): string {
 
 /** How much of `text` a cut at `keep` can show: it stops before a password whose mark would be cut. */
 export function keepBeforeFed(text: string, keep: number): number {
-  if (text.length <= keep || !/passwd|sudo|(?<![\w.-])su(?![\w.-])/.test(text)) return keep;
+  if (text.length <= keep || !/passwd|sudo|--password-stdin|(?<![\w.-])su(?![\w.-])/.test(text)) return keep;
   const cut = [...pipedPasswords(text), ...fedPasswords(text)].filter(
     (f) => f.start < keep && f.marked > keep,
   );

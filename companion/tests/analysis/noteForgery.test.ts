@@ -197,3 +197,17 @@ describe("cloud bulk-read summaries (#2574)", () => {
     expect(splitDerivedNotes(out).notes).toBe("[cloud bulk read: 42 objects]");
   });
 });
+
+describe("cloud bulk-read client words", () => {
+  it("keeps controls, direction marks and brackets of a client out of the summary", () => {
+    const head = summaryHead({
+      principal: "alice",
+      userAgent: "curl\n[x\u202e]\u2028y",
+      credentialId: "",
+      provider: "gcp",
+      account: "",
+      sourceIp: "",
+    } as BulkGroup);
+    expect(head).toBe("Cloud bulk read by alice in gcp with curl x y");
+  });
+});

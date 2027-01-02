@@ -9,7 +9,7 @@
 
 import { COMMAND_START, ROW_END, type Found } from "./anonSecretCommands.js";
 import { redactFedPasswords } from "./anonSecretStdin.js";
-import { readQuoted, type Span } from "./anonSecretValues.js";
+import { type Span, readValueQuoted } from "./anonSecretValues.js";
 import { insideQuotes, isQuoted, replaceSpans, wordsAt, type Word } from "./anonSecretWords.js";
 
 interface Tool {
@@ -170,13 +170,13 @@ export function redactPwVariables(text: string, placeholder: string): string {
   const joined = new RegExp(JOINED.source, JOINED.flags);
   const spans: Span[] = [];
   for (let m = re.exec(text); m; m = re.exec(text)) {
-    let found = readQuoted(text, re.lastIndex);
+    let found = readValueQuoted(text, re.lastIndex);
     if (!found || PATH_VALUE.test(text.slice(found.span[0], found.span[1]))) continue;
     while (found) {
       spans.push(found.span);
       re.lastIndex = found.after;
       joined.lastIndex = found.after;
-      found = joined.test(text) ? readQuoted(text, joined.lastIndex) : null;
+      found = joined.test(text) ? readValueQuoted(text, joined.lastIndex) : null;
     }
   }
   return replaceSpans(text, spans, placeholder);
