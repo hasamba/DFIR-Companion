@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Times with no zone no longer depend on the server** — Application Gateway, Azure DNS and traffic analytics, exporter flow, GCP flow log and Nuclei times are read as UTC
 - **More passwords are masked** — piped into `--password-stdin`, set with `reg add /ve` under a password key, on a one-line Sysmon registry record, or holding a doubled quote
 - **Times with a zone word are read** — "2026-05-14 12:10:00 UTC" and similar forms are stored as UTC times, and an iLEAPP or macOS display date is no longer rewritten into garbled text
 - **Containment form keeps what you type** — a live update no longer empties the name, proof and note of a containment record being written

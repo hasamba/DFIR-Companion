@@ -11,6 +11,7 @@
 // Schema verified live against nfdump's own src/output/output_json.c — not invented. See
 // RECOMMENDATION-10.md for the full research trail, including why v1's design was rejected.
 
+import { recordedMillis } from "./siemTime.js";
 import { createHash } from "node:crypto";
 import { boundedAggKey } from "./aggKey.js";
 import { createCanonicalEvent } from "./canonicalEvent.js";
@@ -94,16 +95,12 @@ function clip(text: string, max: number): string {
   return text.length <= max ? text : text.slice(0, max);
 }
 
-// nfdump's own `first`/`last` strings carry no timezone offset (its C code formats local time,
-// then appends milliseconds) — Date.parse's interpretation of an offset-less ISO-shaped string is
-// runtime-dependent. Known, disclosed limitation (not resolved here): absolute cross-upload/
-// cross-timezone time comparison isn't guaranteed, but every comparison THIS importer itself makes
-// (interim-merge adjacency, beacon interval/jitter) is relative, within one parse of one upload, so
-// it stays internally consistent regardless of which absolute epoch a given runtime assigns.
+// nfdump's own `first`/`last` strings carry no timezone offset (its C code formats local time, then
+// appends milliseconds). They are read as UTC, so one upload gives one timeline on every server.
 function parseMs(v: unknown): number | undefined {
   const s = str(v);
   if (!s) return undefined;
-  const ms = Date.parse(s);
+  const ms = recordedMillis(s);
   return Number.isNaN(ms) ? undefined : ms;
 }
 

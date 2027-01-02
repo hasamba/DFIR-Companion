@@ -13,8 +13,9 @@ import { at } from "./importSampleKit.js";
 import { IMPORT_SAMPLES, sampleId, VARIANT_SAMPLES, type Row } from "./importSamples.js";
 import { spell, TIME_SPELLINGS } from "./importTimeSpellings.js";
 
-// A zone that is not UTC and not the +03:00 spelling, so local reading shows.
-process.env.TZ = "Asia/Kolkata";
+// Two server zones, east and west of UTC and neither of them the +03:00 spelling: a time read in the
+// server's zone shows, and the answer must be the same under both.
+const SERVER_ZONES = ["Asia/Kolkata", "America/Sao_Paulo"];
 
 const WRITTEN = /2026-05-14[T ]12:\d\d:\d\d(\.\d+)?(Z|\+00:?00)?/g;
 const WRITTEN_ONCE = new RegExp(WRITTEN.source);
@@ -28,16 +29,11 @@ const STORED = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
  */
 const KNOWN: Readonly<Record<string, string>> = {
   aws: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
-  azureappgateway: "other",
-  azuredns: "other",
   azurestoragelog: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
-  azuretraffic: "other",
   chainsaw: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
   cloud:
     "apache; apache, bracketed; compact; compact, dashed; compact, iso; ctime; date only; epoch milliseconds; epoch seconds; rfc1123; slashed; syslog; us; us, twelve hour",
   evtxxml: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
-  exporterflow: "other",
-  gcpflowlog: "other",
   graph: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
   guardduty: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
   gws: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
@@ -58,7 +54,6 @@ const KNOWN: Readonly<Record<string, string>> = {
     "apache; apache, bracketed; compact; compact, dashed; compact, iso; ctime; date only; epoch milliseconds; epoch seconds; rfc1123; slashed; syslog; us; us, twelve hour",
   network:
     "apache; apache, bracketed; compact; compact, dashed; compact, iso; ctime; date only; epoch milliseconds; epoch seconds; rfc1123; slashed; syslog; us; us, twelve hour",
-  nuclei: "other",
   okta: "apache; apache, bracketed; compact; compact, dashed; compact, iso; ctime; date only; epoch milliseconds; epoch seconds; rfc1123; slashed; syslog; us; us, twelve hour",
   plaso: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
   securityonion: "ctime; date only; rfc1123; slashed; syslog; us; us, twelve hour",
@@ -95,7 +90,9 @@ describe("import time formats", () => {
     async () => {
       const broke: Record<string, string> = {};
       let reached = 0;
-      for (const sample of [...IMPORT_SAMPLES, ...VARIANT_SAMPLES]) {
+      const samples = [...IMPORT_SAMPLES, ...VARIANT_SAMPLES];
+      for (const [zone, sample] of SERVER_ZONES.flatMap((z) => samples.map((s) => [z, s] as const))) {
+        process.env.TZ = zone;
         if (!sample.timed || !WRITTEN_ONCE.test(sample.render(ROWS.slice(0, 1)))) continue;
         reached++;
         // One file, one spelling per record: record `i` is minute `i`, so its time says how to write it.
@@ -111,11 +108,11 @@ describe("import time formats", () => {
           broke[`${sampleId(sample)} | ${name}`] = timestamp;
         }
       }
-      expect(reached).toBeGreaterThan(30);
+      expect(reached).toBeGreaterThan(30 * SERVER_ZONES.length);
       const got: Record<string, string[]> = {};
       for (const key of Object.keys(broke)) {
         const [id, name] = key.split(" | ");
-        (got[id] ??= []).push(name);
+        if (!got[id]?.includes(name)) (got[id] ??= []).push(name);
       }
       const listed = Object.fromEntries(Object.entries(got).map(([id, n]) => [id, n.sort().join("; ")]));
       expect(listed, JSON.stringify(broke, null, 1)).toEqual(KNOWN);

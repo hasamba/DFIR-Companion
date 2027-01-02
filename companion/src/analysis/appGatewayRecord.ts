@@ -14,6 +14,7 @@
 // level value wins over `properties`, which wins over `details`; an empty string is absent; a number
 // (0 included) is a value.
 
+import { recordedMillis } from "./siemTime.js";
 import { getCI, isObject, str } from "./siemFieldPick.js";
 
 type Row = Record<string, unknown>;
@@ -98,7 +99,7 @@ export function agwGateway(f: AgwFields): string {
 export function agwTime(f: AgwFields): string {
   const raw = field(f, "timegenerated") || field(f, "time") || field(f, "timestamp");
   if (!raw) return "";
-  const t = Date.parse(raw);
+  const t = recordedMillis(raw);
   return Number.isNaN(t) ? "" : new Date(t).toISOString();
 }
 
