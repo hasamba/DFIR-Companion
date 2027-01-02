@@ -1,5 +1,6 @@
-// Every whole-file importer, with the file's hash put on the rows its parser left without one. A
-// parser that stamps its own hash (of the text it read) keeps it.
+// The importers whose parsers stamp no file hash, with the hash put on their rows here. Named one by
+// one: every row of these comes from the one file. Another importer can make a row that rests on
+// several uploads, which must name none (#4214).
 
 import { sourceArtifactHash } from "../canonicalArtifactHash.js";
 import { scopedUploadHash } from "../importRecordPlaces.js";
@@ -47,6 +48,12 @@ function hashing(ctx: ImportContext, text: string): ImportContext {
   }) as ImportContext;
 }
 
+const UNSTAMPED: ReadonlySet<string> = new Set(
+  "AzureTraffic BulkExtractorCarved BulkExtractorUrl CapaResult Chainsaw DiskImageLog ExporterFlow FlossResult K8sAudit Leapp MacFsEvent MacSpotlightUsage MobsfPermissions OlevbaResult PsTranscript SqliteRowState"
+    .split(" ")
+    .map((kind) => `import${kind}`),
+);
+
 type Importer = (ctx: ImportContext, caseId: string, text: unknown, ...rest: unknown[]) => unknown;
 
 const stamped =
@@ -58,6 +65,6 @@ const stamped =
 export const hashedImports = Object.fromEntries(
   Object.entries(importers).map(([name, value]) => [
     name,
-    /^import\w+(?<!File|CollectionSummary)$/.test(name) ? stamped(value as unknown as Importer) : value,
+    UNSTAMPED.has(name) ? stamped(value as unknown as Importer) : value,
   ]),
 ) as unknown as typeof importers;
