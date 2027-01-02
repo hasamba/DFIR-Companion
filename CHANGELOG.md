@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Graph PNG buttons** — disabled until the graph is drawn, not silently doing nothing
 - **Archiving on Windows** — a case with a file briefly held open is still moved to the archive, and an export or custody check logs its line before it answers
 - **Answers stay with their case** — a late AI, export, backup, report-version or panel answer is no longer drawn after you open another case
 - **Closed cases stay closed** — work that was queued or running when a case is closed (edits, AI runs, second look, enrichment, hunt suggestions, Watson) no longer writes into it
