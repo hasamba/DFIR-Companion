@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../../storage/caseStore.js";
-import { atomicWrite } from "../../storage/atomicWrite.js";
 import { StateLock } from "../../analysis/stateLock.js";
+import { replaceStateFile, isPlainObject } from "../../storage/lenientRows.js";
 
 // SO-CRATES jobs whose final state was reported while their row in socrates-jobs.json could not be
 // written: settled as failed by startup recovery (#3038), or finished by a poller whose final save
@@ -79,7 +79,7 @@ export class SocratesSettledStore {
               settledAt: new Date().toISOString(),
             };
       const next = { ...marks, [jobId]: mark };
-      await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+      await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), isPlainObject);
     });
   }
 
@@ -90,7 +90,7 @@ export class SocratesSettledStore {
       const drop = new Set(jobIds.filter((id) => id in marks));
       if (!drop.size) return;
       const next = Object.fromEntries(Object.entries(marks).filter(([id]) => !drop.has(id)));
-      await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+      await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), isPlainObject);
     });
   }
 }

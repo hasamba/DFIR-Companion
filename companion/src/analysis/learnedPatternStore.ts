@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
 import type { CaseStore } from "../storage/caseStore.js";
 import { mergeLearnedPattern, type LearnedPattern, type LearnedPatternInput } from "./learnedPatterns.js";
+import { replaceStateFile } from "../storage/lenientRows.js";
 
 // Disk-backed per-case ledger of learned dismissal patterns (issue #65), in state/learned-patterns.json.
 // A stateless wrapper over CaseStore (mirrors FalsePositiveStore) so a fresh instance reads/writes the same
@@ -34,7 +34,7 @@ export class LearnedPatternStore {
   }
 
   async save(caseId: string, patterns: LearnedPattern[]): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(patterns, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(patterns, null, 2), Array.isArray);
   }
 
   // Record one reasoned dismissal. Returns the updated ledger (persisted only when it actually changed —

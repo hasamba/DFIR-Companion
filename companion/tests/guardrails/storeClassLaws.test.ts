@@ -8,15 +8,20 @@
 //                caller as a raw parser message
 //   half-write   a write or rename that fails leaves the old file whole and no temp file behind
 // storeLaws.known.json lists what fails today. It only shrinks: an entry that now passes fails.
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, relative, sep } from "node:path";
-import ts from "typescript";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { CaseStore } from "../../src/storage/caseStore.js";
 import { timeBudget } from "../helpers/poll.js";
-import { STORES, type Recipe, type Store, type StoreEnv } from "./storeRecipes.js";
+import { STORES, type Recipe } from "./storeRecipes.js";
+import {
+  freshStore,
+  loadThenSave,
+  removeStoreRoots,
+  snapshot,
+  subject,
+  writingClasses,
+  type Subject,
+} from "./storeSubject.js";
 
 const fault = vi.hoisted(() => ({ mode: "", hits: 0 }));
 
@@ -44,7 +49,6 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...mocked, default: mocked };
 });
 
-const SRC = join(import.meta.dirname, "..", "..", "src");
 const KNOWN = JSON.parse(readFileSync(join(import.meta.dirname, "storeLaws.known.json"), "utf8")) as Record<
   string,
   { broken: string; why: string }
@@ -53,73 +57,6 @@ const KNOWN = JSON.parse(readFileSync(join(import.meta.dirname, "storeLaws.known
 const TOKENS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"].map((n) => `token${n}`);
 const ODD_KEYS = ["__proto__", "constructor", "toString"];
 const DAMAGE = '{"dfir-damaged": ';
-
-const walk = (dir: string): string[] =>
-  readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)],
-  );
-
-/** Exported classes, other than errors, in source files that write. */
-function writingClasses(): { name: string; file: string }[] {
-  return walk(SRC)
-    .filter((path) => path.endsWith(".ts"))
-    .flatMap((path) => {
-      const text = readFileSync(path, "utf8");
-      if (!/atomicWrite|writeFile|appendFile|publishNewFile|DatabaseSync/.test(text)) return [];
-      const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
-      return source.statements.filter(ts.isClassDeclaration).flatMap((node) => {
-        const exported = ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
-        const error = node.heritageClauses?.some((h) => /Error\b/.test(h.getText()));
-        const file = relative(SRC, path).split(sep).join("/");
-        return exported && !error && node.name ? [{ name: node.name.text, file }] : [];
-      });
-    });
-}
-
-const roots: string[] = [];
-afterAll(() => {
-  for (const dir of roots) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-});
-
-interface Subject {
-  readonly env: StoreEnv;
-  readonly base: string;
-  readonly store: Store;
-  add(token: string): Promise<unknown>;
-  read(): Promise<unknown>;
-}
-
-/** The read-modify-write a load/save store is used for; `sample` stands in for an empty load. */
-async function loadThenSave(store: Store, recipe: Recipe, id: string[]): Promise<unknown> {
-  const loaded = await store.load(...id);
-  return store.save(...id, recipe.sample ?? loaded);
-}
-
-async function subject(name: string, recipe: Recipe): Promise<Subject> {
-  const base = await mkdtemp(join(tmpdir(), "dfir-laws-"));
-  roots.push(base);
-  const cases = new CaseStore(join(base, "cases"));
-  await cases.createCase({ caseId: "c1", name: "n", investigator: "alice", aiProvider: null });
-  const dir = join(base, "own");
-  mkdirSync(dir);
-  const env: StoreEnv = { cases, caseId: "c1", dir };
-  const module = (await import(`../../src/${recipe.file.replace(/\.ts$/, ".js")}`)) as Record<
-    string,
-    new (...args: unknown[]) => Store
-  >;
-  const store = new module[name](...(recipe.args?.(env) ?? [cases]));
-  const id = recipe.global ? [] : [env.caseId];
-  return {
-    env,
-    base,
-    store,
-    add: (token) => recipe.add?.(store, env, token) ?? loadThenSave(store, recipe, id),
-    read: () => recipe.read?.(store, env) ?? store.load(...id),
-  };
-}
-
-const snapshot = (base: string): Map<string, string> =>
-  new Map(walk(base).map((path) => [path, readFileSync(path, "utf8")]));
 
 const said = (err: unknown): string => (err instanceof Error ? `${err.name}: ${err.message}` : String(err));
 
@@ -172,11 +109,7 @@ const damaged: Law = async (name, recipe) => {
   if (!files.length) return "the recipe wrote no file";
   for (const file of files) writeFileSync(file, DAMAGE);
   // A fresh instance: a cache would hide the damage.
-  const module = (await import(`../../src/${recipe.file.replace(/\.ts$/, ".js")}`)) as Record<
-    string,
-    new (...args: unknown[]) => Store
-  >;
-  const again = new module[name](...(recipe.args?.(s.env) ?? [s.env.cases]));
+  const again = await freshStore(name, recipe, s.env);
   const id = recipe.global ? [] : [s.env.caseId];
   const attempt = async (run: () => Promise<unknown>): Promise<string> =>
     run().then(
@@ -231,6 +164,8 @@ const halfWrite: Law = async (name, recipe) => {
   }
   return broken.join("; ");
 };
+
+afterAll(removeStoreRoots);
 
 const LAWS: Record<string, Law> = { parallel, "round-trip": roundTrip, damaged, "half-write": halfWrite };
 

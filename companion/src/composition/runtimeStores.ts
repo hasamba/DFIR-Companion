@@ -23,6 +23,7 @@ import { OperationalMetricsStore } from "../analysis/operationalMetrics.js";
 import { startOperationalCapacityMonitor } from "../analysis/operationalCapacity.js";
 import { LoggerImpl, normalizeLogLevel } from "../logging/logger.js";
 import { createRotatingDebugLog, parseDebugLogMaxMb } from "../logging/debugLogSink.js";
+import { announceDamagedCopies } from "./damagedCopyNotice.js";
 import { logLine, setServerLogger } from "../logging/serverLogger.js";
 import { createTeamAuthRuntime } from "../auth/authFactory.js";
 import { assertSlashCommandSecretLengths } from "../analysis/slashCommandAuth.js";
@@ -443,6 +444,7 @@ export function createRuntimeStores({ casesRoot, host, port, logDir, scheme = "h
   const analysisRunStore = new AnalysisRunStore(store, { appVersion });
   const reportTemplateControlStore = new ReportTemplateControlStore(store);
   const activityLogStore = new ActivityLogStore(store);
+  announceDamagedCopies(casesRoot, activityLogStore);
   // SIEM audit export (#929): destinations and delivery positions in their own subdir beside
   // `cases/`, for the same reason the notification config is there — a Splunk collector or an
   // Elasticsearch cluster is environment-level infrastructure shared across investigations, and the

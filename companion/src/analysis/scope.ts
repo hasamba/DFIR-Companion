@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
 import type { ForensicEvent } from "./stateTypes.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // An optional investigation time window. Events outside it (and the findings/IOCs
 // derived from them) are excluded — useful when the evidence includes earlier,
@@ -57,6 +57,6 @@ export class ScopeStore {
   }
 
   async save(caseId: string, scope: ScopeWindow): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(scope, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(scope, null, 2), isPlainObject);
   }
 }

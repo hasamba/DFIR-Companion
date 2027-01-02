@@ -50,7 +50,7 @@ import type { StateLock } from "../stateLock.js";
 import { mergeDelta, type WindowContext } from "../stateMerge.js";
 import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
 import type { SuperTimelineStore } from "../superTimelineStore.js";
-import type { SynthMetaStore } from "../synthMeta.js";
+import { orWarn, type SynthMetaStore } from "../synthMeta.js";
 import type { SynthThinkingInput } from "../synthThinking.js";
 import { getSynthesisPrompt } from "./prompts/index.js";
 import type { AiCallContext } from "./aiContext.js";
@@ -453,7 +453,8 @@ async function recordSynthesisOutcome(
   caseId: string,
   o: SynthesisOutcome,
 ): Promise<void> {
-  await ctx.opts.synthMetaStore?.record(caseId, o.findingsDiff, new Date().toISOString(), {
+  const card = ctx.opts.synthMetaStore;
+  const run = card?.record(caseId, o.findingsDiff, new Date().toISOString(), {
     durationMs: Date.now() - o.synthStart,
     eventCount: o.next.forensicTimeline.length,
     iocCount: o.next.iocs.length,
@@ -486,6 +487,7 @@ async function recordSynthesisOutcome(
       ...(r.timeWindow ? { timeWindow: r.timeWindow } : {}),
     })),
   });
+  const unsaved = run ? await orWarn(card!, caseId, "this run's synthesis history", run) : [];
   const anonPolicy = toAnonPolicy(ctx.opts.anonStore ? await ctx.opts.anonStore.load(caseId) : null);
   await recordSynthesisRun(ctx.opts.analysisRunStore, caseId, {
     parentRunId: o.parentRunId,
@@ -509,7 +511,7 @@ async function recordSynthesisOutcome(
     // The run's retries are every extra model call: parse retries and the #1754 citation retry.
     parseRetries: o.call.parseRetries + o.call.citationRetries,
     coverage: o.prompt.coverage,
-    citationWarnings: o.citationWarnings,
+    citationWarnings: [...o.citationWarnings, ...unsaved],
     ...synthFallbackFacts(o.call), // #2603: the run record's fallback warning
   });
 }

@@ -1,9 +1,8 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
 import { atomicWrite } from "../storage/atomicWrite.js";
-import { lenientRows, preserveIfDamaged } from "../storage/lenientRows.js";
+import { lenientRows, preserveIfDamaged, everyRow, readStateKeeping } from "../storage/lenientRows.js";
 import { StateLock } from "./stateLock.js";
 import { canonicalHostName } from "./hostAlias.js";
 import { fqdnOf, shortHost } from "./correlateHost.js";
@@ -13,9 +12,9 @@ import { fqdnOf, shortHost } from "./correlateHost.js";
 // derived on read (findNearDuplicates minus these), and a MERGE needs no record here because a
 // merged pair resolves to one canonical name and stops being a near-duplicate on its own.
 //
-// Corruption degrades to "no dismissals" rather than throwing. That direction is deliberate: the
-// failure mode is re-asking about a pair the analyst already dismissed, which is a nuisance. The
-// opposite default would silently un-gate a case, which is the thing this feature exists to prevent.
+// A file that cannot be read throws: reading it as empty would join hosts the analyst called
+// different, and the next dismissal would write over the others. A file that was read and is damaged
+// keeps its good rows (none, when it is not JSON), after a copy of it is kept and the analyst told.
 
 const dismissalSchema = z.object({
   canonical: z.string(),
@@ -96,12 +95,8 @@ export class HostDuplicateDismissalStore {
   }
 
   async load(caseId: string): Promise<HostDuplicateDismissal[]> {
-    try {
-      return dismissalsSchema.parse(JSON.parse(await readFile(this.path(caseId), "utf8")));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-      return []; // malformed → treat as no dismissals (see the note above)
-    }
+    const { value } = await readStateKeeping(this.path(caseId), everyRow(dismissalSchema));
+    return dismissalsSchema.parse(value ?? []);
   }
 
   // Idempotent: re-dismissing a pair keeps the FIRST decision, so the recorded timestamp and

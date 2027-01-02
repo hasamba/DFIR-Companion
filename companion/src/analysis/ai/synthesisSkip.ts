@@ -1,9 +1,11 @@
-import type { SynthMetaStore } from "../synthMeta.js";
+import { orWarn, type SynthMetaStore } from "../synthMeta.js";
 import type { Finding, InvestigationState } from "../stateTypes.js";
 import { SYNTHESIS_OWED_REASON } from "../aiState.js";
 import { activeAiPreview } from "./aiPreviewScope.js";
 import { AUTO_FINDING_ID_PREFIX } from "../responseSchema.js";
 import type { PipelineOptions } from "./pipelineOptions.js";
+
+const CLEARED = 'the cleared "conclusions out of date" mark';
 
 /** Why a synthesis stopped before any model call (#1676). */
 export type SynthesisSkipReason = "empty-timeline";
@@ -25,7 +27,8 @@ export async function skipEmptyTimeline(
 ): Promise<InvestigationState> {
   const state =
     cases && recordsSkip(opts) ? await dropUnsupportedAutoFindings(cases, caseId, loaded) : loaded;
-  if (recordsSkip(opts) && state.findings.length === 0) await meta?.clearOutOfDate(caseId, startRevision);
+  if (recordsSkip(opts) && state.findings.length === 0)
+    meta && (await orWarn(meta, caseId, CLEARED, meta.clearOutOfDate(caseId, startRevision)));
   opts.onSkip?.("empty-timeline");
   return state;
 }
@@ -65,7 +68,14 @@ export async function skipUnchanged(
   startRevision: number,
   opts: { dryRun?: boolean },
 ): Promise<InvestigationState> {
-  if (recordsSkip(opts)) await meta?.clearOutOfDate(caseId, startRevision, SYNTHESIS_OWED_REASON);
+  if (recordsSkip(opts))
+    meta &&
+      (await orWarn(
+        meta,
+        caseId,
+        CLEARED,
+        meta.clearOutOfDate(caseId, startRevision, SYNTHESIS_OWED_REASON),
+      ));
   return loaded;
 }
 

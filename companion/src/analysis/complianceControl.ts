@@ -3,7 +3,7 @@ import { StateLock } from "./stateLock.js";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
+import { replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 
 // Per-case compliance-view settings (#336). Two analyst inputs the compliance mapping cannot
 // derive on its own; mirrors ConfidenceControlStore's shape. state/compliance-control.json.
@@ -73,7 +73,7 @@ export class ComplianceControlStore {
       };
       if (next.discoveredAt === undefined) delete next.discoveredAt;
       if (next.frameworks === undefined) delete next.frameworks;
-      await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+      await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), isPlainObject);
       return next;
     });
   }

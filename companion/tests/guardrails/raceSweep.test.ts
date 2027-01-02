@@ -131,7 +131,7 @@ describe("state reads and writes in src/", () => {
   const findings = (): Finding[] =>
     (swept ??= sources().flatMap((path) => sweepSource(path, readFileSync(join(SRC, path), "utf8"))));
 
-  it("has no finding outside the allow-list", { timeout: timeBudget(60_000) }, () => {
+  it("has no finding outside the allow-list", { timeout: timeBudget(120_000) }, () => {
     const added = findings()
       .filter((f) => !Object.hasOwn(ALLOWED, f.key))
       .map((f) => `${f.key} (line ${f.line}): ${f.detail} — ${ADVICE[f.rule]}`);

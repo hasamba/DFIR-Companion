@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
 import { StarredReportStore } from "../../src/analysis/starredReportStore.js";
 
@@ -45,6 +45,8 @@ describe("StarredReportStore", () => {
     const { store, path } = await makeStore();
     await writeFile(path, "{ not json", "utf8");
     expect(await store.load("c1")).toBeNull();
+    const kept = (await readdir(dirname(path))).filter((f) => f.startsWith("starred-report.json.corrupt-"));
+    expect(kept).toHaveLength(1); // copied at the read that found it
   });
 
   it("returns null for valid JSON with no markdown", async () => {

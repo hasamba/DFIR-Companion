@@ -1,7 +1,6 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
+import { isPlainObject, replaceStateFile, readStateKeeping } from "../storage/lenientRows.js";
 
 // The analyst-saved Starred Events Report (the TimeSketch-style AI summary over starred events).
 // A per-case side file (state/starred-report.json) — NOT in InvestigationState, so synthesis never
@@ -14,6 +13,8 @@ export interface SavedStarredReport {
   eventCount: number; // starred events the report was generated from (0 when unknown)
 }
 
+const isStored = (v: unknown): boolean => isPlainObject(v) && typeof v.markdown === "string";
+
 export class StarredReportStore {
   constructor(private readonly cases: CaseStore) {}
 
@@ -21,21 +22,19 @@ export class StarredReportStore {
     return join(this.cases.stateDir(caseId), "starred-report.json");
   }
 
+  // A file that cannot be read throws. Damaged content is kept aside and reads as nothing saved.
   async load(caseId: string): Promise<SavedStarredReport | null> {
-    try {
-      const raw = JSON.parse(await readFile(this.path(caseId), "utf8")) as Partial<SavedStarredReport>;
-      if (typeof raw?.markdown !== "string" || !raw.markdown) return null;
-      return {
-        markdown: raw.markdown,
-        savedAt: typeof raw.savedAt === "string" ? raw.savedAt : "",
-        eventCount: Number(raw.eventCount) || 0,
-      };
-    } catch {
-      return null; // absent or malformed: treat as nothing saved rather than break the case
-    }
+    const { value } = await readStateKeeping(this.path(caseId), isStored);
+    const raw = (value ?? {}) as Partial<SavedStarredReport>;
+    if (typeof raw.markdown !== "string" || !raw.markdown) return null;
+    return {
+      markdown: raw.markdown,
+      savedAt: typeof raw.savedAt === "string" ? raw.savedAt : "",
+      eventCount: Number(raw.eventCount) || 0,
+    };
   }
 
   async save(caseId: string, report: SavedStarredReport): Promise<void> {
-    await atomicWrite(this.path(caseId), JSON.stringify(report, null, 2));
+    await replaceStateFile(this.path(caseId), JSON.stringify(report, null, 2), isStored);
   }
 }

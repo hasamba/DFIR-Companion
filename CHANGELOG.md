@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **No lost updates in side records** — two AI calls ending together no longer lose one's cost, a drop sweep no longer brings back a removed file's waiting row, and saving a bundle's time-scope correction no longer overwrites a bundle edit
 - **A removed IOC stays removed** — an IOC you remove, or an exclude rule you add, while synthesis or a second opinion runs is no longer undone when the run is saved
 - **Both compliance settings are kept** — the discovery date and the frameworks saved at the same moment no longer overwrite each other
+- **A damaged case file is kept, and you are told** — a copy is kept beside a damaged or wrong-shaped state file, and the case activity log names it
+- **A file that cannot be read is no longer saved over** — playbook hunts, the starred report, finding tasks, synthesis history and "different hosts" decisions report it instead of reading as empty
+- **A synthesis whose history cannot be saved still succeeds** — a warning says what was not saved, and no second run is needed
+- **A case opens when its host decisions cannot be read** — clock alignment is switched off for the view and the page says why
+- **A state restore brings your decisions back too** — finding outcome, assignment, restored severity, merged IOCs, dismissals, remediation boundaries, attribution, source trust, clock offsets and more are now in backups; backups made before this leave them as they are
 - **Containment form keeps what you type** — a live update no longer empties the name, proof and note of a containment record being written
 - **A log's pattern-cap warning stays on its own import** — a capped log brought in by push, drop or tool run no longer puts the warning on the next upload
 - **Refused drop files fail the job** — a drop-folder import in which every file was refused no longer shows as succeeded

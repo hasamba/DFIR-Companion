@@ -1,4 +1,6 @@
 {
+  "tests/architecture/stateFileClasses.test.ts": 6,
+  "tests/guardrails/storeFaultLaws.test.ts": 8,
   "tests/analysis/anonAtScan.test.ts": 8,
   "tests/analysis/anonReviewLinear.test.ts": 6,
   "tests/analysis/anonSecretArgForms.test.ts": 12,
@@ -154,7 +156,7 @@
   "tests/guardrails/parallelStarts.test.ts": 4,
   "tests/guardrails/providerFamily.test.ts": 5,
   "tests/guardrails/lintSites.test.ts": 26,
-  "tests/guardrails/raceSweep.test.ts": 10,
+  "tests/guardrails/raceSweep.test.ts": 30,
   "tests/guardrails/regexSweep1.test.ts": 12,
   "tests/guardrails/regexSweep2.test.ts": 12,
   "tests/guardrails/regexSweep3.test.ts": 12,

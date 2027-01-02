@@ -44,9 +44,10 @@ const EXISTS_VERB = /^(exists|has|find|\w+Exists)([A-Z]\w*)?$/;
 const SAVE_VERB = /^(save|write|persist|put|replace|overwrite)([A-Z_]\w*)?$/;
 const CREATE_VERB = /^(create|add|insert)([A-Z_]\w*)?$/;
 const FS_READ = /^(readFile|readFileSync|readStateJson|readSideRows|readdir|readRows)$/;
-const FS_WRITE = /^(atomicWrite|atomicWriteSync|writeFile|writeFileSync|writeJson\w*)$/;
+const FS_WRITE =
+  /^(atomicWrite|replaceStateFile|replaceStateLedger|atomicWriteSync|writeFile|writeFileSync|writeJson\w*)$/;
 const FS_ANY_WRITE =
-  /\b(atomicWrite\w*|writeFile\w*|appendFile\w*|publishNewFile|renameSync|rename)\(|\.save\(/;
+  /\b(atomicWrite\w*|replaceState\w*|writeFile\w*|appendFile\w*|publishNewFile|renameSync|rename)\(|\.save\(/;
 const STATUS_CALL = /^(isFrozenCase|frozenCaseRefusal|isFrozen|isCaseFrozen|isClosed\w*|caseIsClosed)$/;
 const ROUTE_VERB = /^(post|put|patch|delete)$/;
 

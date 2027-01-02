@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CaseStore } from "../storage/caseStore.js";
-import { atomicWrite } from "../storage/atomicWrite.js";
 import { StateLock } from "./stateLock.js";
 import type { Severity } from "./stateTypes.js";
+import { replaceStateFile } from "../storage/lenientRows.js";
 
 // Per-case record of live Velociraptor CLIENT_EVENT monitors (#84). Each monitor watches one client
 // monitoring artifact (e.g. Windows.Events.ProcessCreation) on one endpoint; the server polls it on an
@@ -95,7 +95,7 @@ export class VeloMonitorStore {
         idx >= 0
           ? monitors.map((m, i) => (i === idx ? monitor : m))
           : [...monitors, monitor].slice(-MAX_MONITORS);
-      await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+      await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), Array.isArray);
       return monitor;
     });
   }
@@ -117,13 +117,14 @@ export class VeloMonitorStore {
       const next = fn(monitors[idx]);
       if (!next) return monitors[idx];
       const written = { ...next, id };
-      await atomicWrite(
+      await replaceStateFile(
         this.path(caseId),
         JSON.stringify(
           monitors.map((x, i) => (i === idx ? written : x)),
           null,
           2,
         ),
+        Array.isArray,
       );
       return written;
     });
@@ -134,7 +135,7 @@ export class VeloMonitorStore {
       const monitors = await this.list(caseId);
       const next = monitors.filter((m) => m.id !== id);
       if (next.length !== monitors.length) {
-        await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+        await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), Array.isArray);
       }
     });
   }

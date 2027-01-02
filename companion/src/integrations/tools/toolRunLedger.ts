@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { CaseStore } from "../../storage/caseStore.js";
-import { atomicWrite } from "../../storage/atomicWrite.js";
 import { StateLock } from "../../analysis/stateLock.js";
+import { replaceStateFile } from "../../storage/lenientRows.js";
 
 /**
  * Which case files each local tool has scanned, and what it reported for them (#3175) — the record a
@@ -98,6 +98,10 @@ function upserted(entries: readonly ToolRunEntry[], rec: ToolRunRecord, at: stri
 
 const ledgerLock = new StateLock();
 
+/** Write the ledger; a file with an entry that cannot be read is kept as a copy first. */
+const replaceStateLedger = (path: string, content: string): Promise<void> =>
+  replaceStateFile(path, content, (v) => Array.isArray(v) && v.every((e) => !!validEntry(e)));
+
 export class ToolRunLedger {
   constructor(private readonly cases: CaseStore) {}
 
@@ -122,7 +126,7 @@ export class ToolRunLedger {
     return ledgerLock.runExclusive(caseId, async () => {
       const next = upserted(await this.list(caseId), rec, new Date().toISOString());
       await this.cases.mkdirInCase(this.cases.stateDir(caseId));
-      await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+      await replaceStateLedger(this.path(caseId), JSON.stringify(next, null, 2));
     });
   }
 

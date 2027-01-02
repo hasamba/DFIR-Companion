@@ -20,7 +20,7 @@ import {
 } from "../secondLook.js";
 import type { ForensicEvent, InvestigationState } from "../stateTypes.js";
 import type { SuperWindowPage, SuperWindowPageQuery } from "../superWindowPage.js";
-import type { SecondLookMeta } from "../synthMeta.js";
+import { orWarn, type SecondLookMeta } from "../synthMeta.js";
 import type { LeadOrigin } from "../collectionLead.js";
 import { secondLookPreviewCacheFor, secondLookPreviewKey } from "./secondLookPreviewCache.js";
 import { presidioPreflight } from "./runPreflight.js";
@@ -576,7 +576,9 @@ export async function secondLookRun(
   // straight out of that file — a lost merge drops them from the REPORT, not just from a card.
   const recorded = meta();
   // A preview records nothing (#2491): with nothing to promote no model call stopped it (#3789).
-  if (!activeAiPreview()) await ctx.opts.synthMetaStore?.recordSecondLook(caseId, recorded);
+  const card = activeAiPreview() ? undefined : ctx.opts.synthMetaStore;
+  if (card)
+    await orWarn(card, caseId, "the second-look sweep record", card.recordSecondLook(caseId, recorded));
 
   return {
     promoted: recorded.promoted,

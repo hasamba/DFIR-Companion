@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { atomicWrite } from "../storage/atomicWrite.js";
-import { lenientRows } from "../storage/lenientRows.js";
+import { lenientRows, replaceStateFile, isPlainObject } from "../storage/lenientRows.js";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -210,7 +209,7 @@ export class ReportMetaStore {
     const run = prev.then(async () => {
       const current = await this.load(caseId);
       const next = normalizeStored({ ...(await fn(current)), updatedAt: nextStamp(current.updatedAt) });
-      await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+      await replaceStateFile(this.path(caseId), JSON.stringify(next, null, 2), isPlainObject);
       return next;
     });
     const tail = run.catch(() => undefined);
