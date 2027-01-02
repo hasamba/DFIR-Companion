@@ -142,12 +142,6 @@ describe("writes to closed and archived cases", () => {
           .find((path) => existsSync(path));
         return file && (JSON.parse(readFileSync(file, "utf8")) as { status?: string }).status;
       };
-      // The walks above archive without moving the case, so its status is still "closed".
-      await call(frozen.server().base, {
-        method: "POST",
-        path: "/cases/archived/archive",
-        body: { removeFromList: true },
-      });
       expect(status()).toBe("archived");
       for (const route of frozen.routes.filter(
         (r) => !isRead(r) && CHANGES_ON_PURPOSE[r.key] && !leaves.test(r.path),
