@@ -106,7 +106,9 @@ function readFieldValue(text: string, i: number, sep: string, data: boolean): Fi
     return value ? { span: [at, at + value.length], after: stop } : null;
   }
   const bare = nameEnd(text, at);
-  const value = text.slice(at, bare.end).trimEnd();
+  // A list separator ("TargetObject: …\\Password, Details: …") is not part of the name.
+  let value = text.slice(at, bare.end).trimEnd();
+  while (value.endsWith(",") || value.endsWith(";")) value = value.slice(0, -1).trimEnd();
   return value ? { span: [at, at + value.length], after: bare.end, beforeQuoted: bare.quoted } : null;
 }
 

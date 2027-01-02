@@ -14,8 +14,5 @@
   "restore|7z|password",
   "restore|mysql|password",
   "restore|rar|password",
-  "leak|pipe-docker|password",
-  "leak|reg-add-default|password",
-  "leak|reg-colon|password",
   "restore|reg-sp-doubled-quote|password"
 ]

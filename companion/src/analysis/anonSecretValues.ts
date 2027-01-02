@@ -62,6 +62,73 @@ export function readQuoted(text: string, i: number): { span: Span; after: number
   return { span: [start, end], after: end };
 }
 
+export interface QuotedValue {
+  span: Span;
+  after: number;
+  /** The quote of a `''` continuation that never closes (`'a''tail`), when there is one (#3067). */
+  dangling?: number;
+}
+
+/** How a quoted value is read: `ps` allows the backtick escape (PowerShell grammars only, never
+ *  `reg add` or a C# call); `nested` means the command sits inside an outer `"…"` string. */
+export interface QuoteMode {
+  ps?: boolean;
+  nested?: boolean;
+  /** false: only the `''` escape (#3047), as a command is walked token by token. */
+  escapes?: boolean;
+}
+
+function oddBackticks(text: string, at: number, floor: number): boolean {
+  let r = 0;
+  while (at - 1 - r >= floor && text[at - 1 - r] === "`") r += 1;
+  return r % 2 === 1;
+}
+
+// Where the value goes on after the quote that closed it at `stop` (`after` is past that quote), or -1.
+//   'a''b'      a single-quoted string doubles a quote to escape it (#3047)
+//   "a""b"      a double-quoted one does too, except inside an outer quoted string, where `""` is
+//               that string's own closing quote (`cmd /c "… /d "pw""`); the JSON form `\"\"` always
+//   "a`"b"      a backtick escapes the quote after it (PowerShell only; `` a`` `` is a backtick)
+function continuation(
+  text: string,
+  open: string,
+  start: number,
+  stop: number,
+  after: number,
+  mode: QuoteMode,
+) {
+  if (open === "'") return text[after] === "'" ? after : -1;
+  if (mode.escapes === false) return -1;
+  if (open === '"' ? text[after] === '"' && !mode.nested : text.startsWith('\\"', after)) return after;
+  return mode.ps && oddBackticks(text, stop, start) ? stop : -1;
+}
+
+/**
+ * A quoted value at `at` read across its escapes (#3047, #3051). A continuation that does not close is
+ * not taken, so the closed part before it stays the value. Returns readQuoted's result otherwise.
+ */
+export function readValueQuoted(text: string, at: number, mode: QuoteMode = {}): QuotedValue | null {
+  const q = readQuoted(text, at);
+  if (!q || q.after <= q.span[1]) return q;
+  const open = text.startsWith('\\"', at) ? '\\"' : text[at];
+  let after = q.after;
+  let stop = q.span[1];
+  let dangling: number | undefined;
+  for (let from = continuation(text, open, q.span[0], stop, after, mode); from >= 0;) {
+    const next = readQuoted(text, from);
+    if (!next || next.after <= next.span[1]) {
+      dangling = open === "'" ? from : undefined;
+      break;
+    }
+    after = next.after;
+    stop = next.span[1];
+    from = continuation(text, open, q.span[0], stop, after, mode);
+  }
+  return dangling === undefined
+    ? { span: [q.span[0], stop], after }
+    : { span: [q.span[0], stop], after, dangling };
+}
+
 // An encoded-command cue, matched the way anonymize.ts finds the blob it masks (ENC_CMD_RE and
 // FROM_B64_RE). A bare value never swallows one (#3005): `password=X|-enc <blob>` would otherwise
 // hide the cue with the password, and the blob after it would go out in clear instead of as a CMD
@@ -168,7 +235,7 @@ export function readSecretArray(text: string, i: number): { spans: Span[]; after
       continue;
     }
     if (needSep || ch === undefined) break;
-    const quoted = readQuoted(text, j);
+    const quoted = readValueQuoted(text, j);
     const span = quoted ? quoted.span : readBare(text, j);
     if (!span) break;
     if (!expectKey && (quoted || !isFlagValue(text, span)))

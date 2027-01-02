@@ -3,7 +3,7 @@
 //
 // PURE — no I/O.
 
-import { readQuoted, type Span } from "./anonSecretValues.js";
+import { type Span, readValueQuoted } from "./anonSecretValues.js";
 
 /** One word: [from, after) as written, [start, end) without the quotes around it. */
 export interface Word {
@@ -40,7 +40,7 @@ function bareEnd(text: string, from: number): { end: number; closed: boolean } {
     }
     // --user="a b", -p"a b", -hp"a b": the quote belongs to the value of an option.
     const opens = /[=:]/.test(text[i - 1]) || (i - from <= 3 && /^-(?:[a-z]|hp)$/i.test(text.slice(from, i)));
-    const quoted = opens ? readQuoted(text, i) : null;
+    const quoted = opens ? readValueQuoted(text, i) : null;
     if (!quoted) return { end: i, closed: true };
     i = quoted.after;
   }
@@ -55,7 +55,7 @@ export function* wordsAt(text: string, at: number): Generator<Word> {
     if (i >= text.length || WORD_STOP.test(text[i])) return;
     const quote = quoteAt(text, i);
     if (quote) {
-      const quoted = closesCommand(text, i, quote) ? null : readQuoted(text, i);
+      const quoted = closesCommand(text, i, quote) ? null : readValueQuoted(text, i);
       if (!quoted) return;
       yield { from: i, start: quoted.span[0], end: quoted.span[1], after: quoted.after };
       i = quoted.after;

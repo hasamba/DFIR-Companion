@@ -1,10 +1,10 @@
 import {
   isFlagValue,
   readBare,
-  readQuoted,
   readSecretArray,
   skipSpaces,
   type Span,
+  readValueQuoted,
 } from "./anonSecretValues.js";
 
 // One-way redaction of a secret by the NAME it is assigned to: `client_secret=…`, a JSON
@@ -223,7 +223,7 @@ function valueSpans(text: string, i: number, placeholder: string): { spans: Span
   if (text.startsWith(placeholder, i) || text[i] === "{") return null;
   if (text[i] === "[") return readSecretArray(text, i);
   // T-SQL writes a Unicode literal as N'...' (#4256): the N is no part of the value.
-  const quoted = readQuoted(text, /^[Nn]\\?["']/.test(text.slice(i, i + 3)) ? i + 1 : i);
+  const quoted = readValueQuoted(text, /^[Nn]\\?["']/.test(text.slice(i, i + 3)) ? i + 1 : i);
   if (quoted) {
     const spans = schemeAware(text, quoted.span, true, placeholder);
     return spans ? { spans, after: quoted.after } : null;
@@ -295,7 +295,7 @@ export function redactCliFlagSecrets(text: string, placeholder: string): string 
     const i = re.lastIndex;
     // A value that starts with "-" is the next option: the flag had no value.
     if (text[i] === "-" || text.startsWith(placeholder, i)) continue;
-    const quoted = readQuoted(text, i);
+    const quoted = readValueQuoted(text, i);
     const span = quoted ? quoted.span : readBare(text, i, true);
     if (!span || span[1] <= span[0]) continue;
     spans.push(span);
