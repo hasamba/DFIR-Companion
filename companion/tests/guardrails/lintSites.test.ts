@@ -10,9 +10,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { serverRules } from "../../eslint-rules/server.mjs";
 import { timeBudget } from "../helpers/poll.js";
-import { lintSites, type Site } from "./lintSites.js";
+import { allLintSites, lintSites, type Site } from "./lintSites.js";
 
 interface Ledger {
   allowed: Record<string, string>;
@@ -49,8 +48,8 @@ describe("the project's lint rules, place by place", () => {
 
   it(
     "finds exactly the places in the list",
-    () => {
-      sites = lintSites();
+    async () => {
+      sites = await allLintSites();
       const now = new Map<string, number>();
       for (const s of sites) now.set(`${s.rule} ${s.key}`, (now.get(`${s.rule} ${s.key}`) ?? 0) + 1);
       const listed = new Map<string, number>();
@@ -84,9 +83,8 @@ describe("the project's lint rules, place by place", () => {
   });
 
   it("counts a second fault beside a listed one, and one moved out of its wrapper", () => {
-    const rules = serverRules;
     const of = (text: string) =>
-      lintSites([{ file: "companion/src/x.ts", text, rules }]).map((s) => `${s.rule} ${s.key}`);
+      lintSites([{ file: "companion/src/x.ts", text, rules: "server" }]).map((s) => `${s.rule} ${s.key}`);
     const one = of("export function save() { return lock(() => writeFile(a, b)); }");
     expect(one).toEqual(["no-raw-state-write companion/src/x.ts#save>lock()"]);
     expect(
