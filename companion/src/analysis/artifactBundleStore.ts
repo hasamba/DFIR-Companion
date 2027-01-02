@@ -91,6 +91,9 @@ function withOs(saved: ArtifactBundle, builtin: ArtifactBundle | undefined): Art
 // Null-prototype accumulator: the keys are untrusted artifact names, and on a plain `{}` an
 // `out["__proto__"] = …` assignment goes through the inherited Object.prototype setter instead of
 // creating an own property — silently dropping the entry. Same reason in the two loops below.
+/** A value of another kind is no text: never its "[object Object]". */
+const textOf = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+
 function sanitizeBundleFilters(raw: unknown): Record<string, string> | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const out: Record<string, string> = Object.create(null);
@@ -241,15 +244,10 @@ export class ArtifactBundleStore {
     const os = builtinDef ? builtinDef.os : isBundleOs(input.os) ? input.os : undefined;
     const bundle: ArtifactBundle = {
       id,
-      name: String(input.name ?? "").trim(),
-      description: String(input.description ?? "").trim(),
+      name: textOf(input.name),
+      description: textOf(input.description),
       builtIn,
-      artifacts: Array.isArray(input.artifacts)
-        ? input.artifacts
-            .map(String)
-            .map((a) => a.trim())
-            .filter(Boolean)
-        : [],
+      artifacts: Array.isArray(input.artifacts) ? input.artifacts.map(textOf).filter(Boolean) : [],
       defaultWaitMinutes: typeof input.defaultWaitMinutes === "number" ? input.defaultWaitMinutes : undefined,
       // Per-collection timeout (seconds), clamped to the same 60s..24h band the run-time override uses
       // (POST /cases/:id/velociraptor/run-bundle) so a saved default and a run override can't disagree.

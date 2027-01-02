@@ -15,3 +15,7 @@ export const answerTextList = z.preprocess(
   (v) => (v === undefined ? v : Array.isArray(v) ? v.filter((x) => typeof x === "string") : []),
   z.array(z.string()),
 );
+
+/** A request's text field: text or a number. Any other value is no text, never its "[object Object]". */
+export const plainText = (v: unknown): string =>
+  typeof v === "string" || typeof v === "number" ? String(v) : "";

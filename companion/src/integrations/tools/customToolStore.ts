@@ -1,3 +1,4 @@
+import { plainText } from "../../analysis/looseAnswer.js";
 import { preserveUnlessRead } from "../../storage/preserveUnlessRead.js";
 import { readFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -95,21 +96,16 @@ export function customToolToConfig(t: CustomTool): ToolConfig {
 }
 
 function fromInput(input: CustomToolInput, id: string): CustomTool {
-  const runArgs = String(input.runArgs ?? "").trim() || "<target>";
-  const updateCommand =
-    input.updateCommand && String(input.updateCommand).trim()
-      ? String(input.updateCommand).trim()
-      : undefined;
+  const runArgs = plainText(input.runArgs).trim() || "<target>";
+  const updateCommand = plainText(input.updateCommand).trim() || undefined;
   // Refuse at save time a template the tokenizer would split into mangled argv (#3177); the route
   // turns the throw into a 400 with the message. An already-saved bad template fails at run time.
   tokenizeArgs(runArgs);
   if (updateCommand) tokenizeArgs(updateCommand);
   return {
     id,
-    name: String(input.name ?? "")
-      .trim()
-      .slice(0, 120),
-    binary: String(input.binary ?? "").trim(),
+    name: plainText(input.name).trim().slice(0, 120),
+    binary: plainText(input.binary).trim(),
     runArgs,
     updateCommand,
     extensions: normalizeExts(input.extensions),
@@ -154,8 +150,8 @@ export class CustomToolStore {
   // Add (or, when the name slugifies to an existing id, replace) a custom tool. Validates required
   // fields. Returns the stored tool.
   async add(input: CustomToolInput): Promise<CustomTool> {
-    const name = String(input.name ?? "").trim();
-    const binary = String(input.binary ?? "").trim();
+    const name = plainText(input.name).trim();
+    const binary = plainText(input.binary).trim();
     if (!name) throw new Error("a tool name is required");
     if (!binary) throw new Error("a binary path is required");
     const id = slugifyToolName(name);

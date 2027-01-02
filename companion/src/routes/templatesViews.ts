@@ -216,12 +216,15 @@ export function registerTemplatesViewsRoutes(app: Express, ctx: RouteContext): v
         os,
         collector,
       } = req.body ?? {};
-      if (!name) return res.status(400).json({ error: "name is required" });
+      if (typeof name !== "string" || !name.trim())
+        return res.status(400).json({ error: "name is required" });
+      if (id !== undefined && id !== null && typeof id !== "string")
+        return res.status(400).json({ error: "id must be text" });
       // #3336: the editor sends the bundle's OS; sending one is the analyst confirming it. A caller that
       // sends none keeps the old behaviour (the store guesses it from the artifact names, unconfirmed).
       if (os !== undefined && os !== null && os !== "" && !isBundleOs(os))
         return res.status(400).json({ error: "os must be windows, linux or macos" });
-      if (!Array.isArray(artifacts) || artifacts.length === 0)
+      if (!Array.isArray(artifacts) || !artifacts.some((a) => typeof a === "string" && a.trim()))
         return res.status(400).json({ error: "at least one artifact is required" });
       // Forward EVERY field the store supports. Destructuring a subset here silently wiped a built-in's
       // superTimelineOnly/timeout/params/filters on every dashboard edit — the store's own sanitizers are
