@@ -45,6 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Watson collections keep the host of event-log rows** — a row that names its machine under `System.Computer` is no longer given the collection client's name
 - **Previous findings in AI analysis** — synthesis and the second opinion no longer show the model cleared or out-of-scope findings as its own previous findings
 - **Asset edits reach the host lists** — removing or renaming an asset now applies to host ranking and the AI's host list, and marks conclusions out of date
+- **A web page instead of data says so** — a proxy or sign-in page answering a read now shows an error sentence, not "undefined" or an empty panel
+- **A double click sends once** — case password, server set, AI preview, template, setup wizard, ZIP archive and Settings dialogs hold their buttons and stay open until the answer arrives
+- **Live updates leave your work alone** — scope dates being edited are no longer replaced, and the opened "what changed" blocks stay open
+- **Second-look leads stay with their case** — a read waiting or in flight at a case switch could take over the new case's collection-leads block
+- **No cockpit counts from the last case** — after a case switch the Now header kept the other case's phase, new-item count and investigator until the new data landed
+- **Typed text stays with its case** — switching cases left drafts in the fields, where the next click could send them to the other case; each case now gets its own drafts back
 - **Internal names are not looked up outside** — enrichment no longer sends the case's own machine and domain names to external services; the row says so
 - **DeHashed and ServiceNow errors without the key** — error text from the service can no longer show the API key or sign-in
 - **More passwords masked for the AI** — `docker login -p`, `xfreerdp /p:`, `web.config` and `unattend.xml`, and no part of an internal IPv6 address in shortened text

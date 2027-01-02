@@ -353,7 +353,10 @@
         ? ""
         : "none";
     });
-    wizEl("wizTestSaveBtn").onclick = wizSaveAndTestAi;
+    wizEl("wizTestSaveBtn").onclick = DfirBusy.hold("wizTestSaveBtn", wizSaveAndTestAi, {
+      overlay: "wizOverlay",
+      closers: ["wizDismissBtn", "wizDoneBtn"],
+    });
     if (typeof wireAiModelPicker === "function")
       WIZ_MODEL_PICKERS.forEach(wireAiModelPicker);
   }

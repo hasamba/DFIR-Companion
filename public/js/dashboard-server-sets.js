@@ -378,13 +378,15 @@
     }
   }
 
+  const SSE_HOLD = { overlay: "serverSetEditorOverlay", closers: ["sseClose"] };
+
   function initServerSets() {
     byId("serverSetAddBtn").onclick = () => openServerSetEditor(null);
-    byId("sseSave").onclick = saveEditor;
-    byId("sseTest").onclick = testEditor;
+    byId("sseSave").onclick = DfirBusy.hold("sseSave", saveEditor, SSE_HOLD);
+    byId("sseTest").onclick = DfirBusy.hold("sseTest", testEditor, SSE_HOLD);
     for (const [tool, [btnId]] of Object.entries(TOOL_TESTS)) {
       const btn = byId(btnId);
-      if (btn) btn.onclick = () => testTool(tool);
+      if (btn) btn.onclick = DfirBusy.hold(btnId, () => testTool(tool), SSE_HOLD);
     }
     byId("sseClose").onclick = closeEditor;
     for (const id of ["sseName", ...FIELDS.map((f) => f[0])]) {

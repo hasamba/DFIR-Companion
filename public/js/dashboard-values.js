@@ -24,6 +24,16 @@ function pbLocalStats(tasks) {
   return { total, done, completionPct: total ? Math.round(done / total * 100) : 0 };
 }
 
+// Rewrites a block and keeps the <details> the analyst opened, matched by their summary: a live
+// update repaints these blocks while they are being read.
+function setHtmlKeepingOpen(el, html) {
+  const title = (d) => d.querySelector("summary")?.textContent || "";
+  const open = new Set(Array.from(el.querySelectorAll?.("details") || []).filter((d) => d.open).map(title));
+  el.innerHTML = html;
+  if (!open.size) return;
+  for (const d of el.querySelectorAll("details")) if (open.has(title(d))) d.open = true;
+}
+
 // --- Push findings to a ticket system (#297) -------------------------------------
 // `target` is the route segment — "jira" or "servicenow". Both routes are idempotent per
 // finding: a re-push UPDATES the ticket the Companion already opened rather than duplicating it.
@@ -434,4 +444,5 @@ window.DfirValues = {
   ntfChannelToBody,
   ntfChatPrefill,
   ntfEventsSummary,
+  setHtmlKeepingOpen,
 };

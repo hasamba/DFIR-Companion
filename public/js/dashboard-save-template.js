@@ -71,7 +71,10 @@
 
   // The controls the page bound at module scope. Order unchanged.
   function initSaveTemplate() {
-    document.getElementById("stSave").onclick = saveAsTemplate;
+    document.getElementById("stSave").onclick = DfirBusy.hold("stSave", saveAsTemplate, {
+      overlay: "saveTemplateOverlay",
+      closers: ["stCancel"],
+    });
     document.getElementById("stCancel").onclick = closeSaveTemplate;
     document
       .getElementById("saveTemplateOverlay")

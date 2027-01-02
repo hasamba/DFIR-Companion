@@ -153,11 +153,28 @@
     return response;
   }
 
+  // A web page where data was asked for (a proxy's error or sign-in page) becomes a failed answer
+  // with a sentence, which every caller's failure path already shows. The report, the slides and
+  // downloads are pages on purpose and pass as they are.
+  const PAGES = /(\/report\/[^/]+|\/present(\/export)?|\.html)$/;
+  function asData(input, response) {
+    const header = (name) => response?.headers?.get?.(name) || "";
+    if (!header("content-type").startsWith("text/html") || header("content-disposition")) return response;
+    if (PAGES.test(String(input?.url ?? input).split(/[?#]/)[0])) return response;
+    void discard(response);
+    const error = `The server sent a web page instead of data (HTTP ${response.status}). A proxy or sign-in page may be in the way; reload the page.`;
+    return new Response(JSON.stringify({ error }), {
+      status: response.ok ? 502 : response.status,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  const dataFetch = (input, init, lanes) => runWithBusyRetry(input, init, lanes).then((r) => asData(input, r));
   function fetchWithBusyRetry(input, init) {
-    return runWithBusyRetry(input, init, null);
+    return dataFetch(input, init, null);
   }
   // The lane wrapper's way in (#3623): `lanes` = { release(), reacquire() -> Promise<boolean>, signal }.
-  fetchWithBusyRetry.withLaneHooks = (input, init, lanes) => runWithBusyRetry(input, init, lanes);
+  fetchWithBusyRetry.withLaneHooks = dataFetch;
 
   // Wraps the page's fetch (already team-auth wrapped in dashboard.html's head); never adds one.
   if (typeof baseFetch === "function") window.fetch = fetchWithBusyRetry;

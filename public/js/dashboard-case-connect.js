@@ -231,12 +231,12 @@
 
   // `unlock` is what the lock probe or the password prompt learned ({ remembered }); none = offline.
   function proceedConnect(caseId, unlock) {
-    // Abandon the previous case's in-flight state/lifecycle load (#174): aborts its fetches (frees
-    // the browser's connection slots and lets the server bail out early if it hasn't started the
-    // heavy work yet) and makes render()'s stale-response guard reject anything it still returns.
+    // Abandon the previous case's in-flight state/lifecycle load (#174): frees the connection slots,
+    // lets the server bail out early, and makes render()'s stale-response guard reject what returns.
     if (connectAbortController) connectAbortController.abort();
     connectAbortController = new AbortController();
     const loadSignal = connectAbortController.signal;
+    if (typeof DfirCaseDrafts !== "undefined") DfirCaseDrafts.enter(caseId); // first: typed text is the last case's
     activeCaseId = caseId;
     // #caseId is the case every action targets (#2399): it changes HERE, with activeCaseId, never on
     // a bare pick. Without the picker module the field is written directly, as before.
