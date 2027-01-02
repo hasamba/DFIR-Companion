@@ -148,6 +148,7 @@
   "tests/guardrails/importPaths3.test.ts": 34,
   "tests/guardrails/importPaths4.test.ts": 26,
   "tests/guardrails/importRecordLaws.test.ts": 30,
+  "tests/guardrails/importSummaryIdentity.test.ts": 8,
   "tests/guardrails/importStreams.test.ts": 25,
   "tests/guardrails/importStreams2.test.ts": 20,
   "tests/guardrails/parallelStarts.test.ts": 4,
