@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { StateLock } from "./stateLock.js";
 import { join } from "node:path";
 import { z } from "zod";
 import type { CaseStore } from "../storage/caseStore.js";
@@ -101,6 +102,9 @@ export interface DropSweep {
 export class DropStatusStore {
   constructor(private readonly cases: CaseStore) {}
 
+  // A sweep records its result while a file removed from drop/ is pruned: one write at a time.
+  private readonly lock = new StateLock();
+
   private path(caseId: string): string {
     return join(this.cases.stateDir(caseId), "drop-status.json");
   }
@@ -126,7 +130,9 @@ export class DropStatusStore {
       pendingCount: (sweep.pendingRawInputs ?? []).length,
       warnings: (sweep.warnings ?? []).slice(0, MAX_LISTED),
     };
-    await atomicWrite(this.path(caseId), JSON.stringify(status, null, 2));
+    await this.lock.runExclusive(caseId, () =>
+      atomicWrite(this.path(caseId), JSON.stringify(status, null, 2)),
+    );
     return status;
   }
 
@@ -135,20 +141,24 @@ export class DropStatusStore {
    * record(), which would recount from the capped lists. True only when a row was removed and written.
    */
   async prunePending(caseId: string, gone: readonly string[]): Promise<boolean> {
-    const drop = new Set(gone);
-    const status = await this.load(caseId);
-    const kept = status.pendingRawInputs.filter((p) => !drop.has(p.relpath));
-    const removed = status.pendingRawInputs.length - kept.length;
-    if (removed === 0) return false;
-    const pendingCount = Math.max(kept.length, status.pendingCount - removed);
-    const next = { ...status, pendingRawInputs: kept, pendingCount };
-    await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
-    return true;
+    return this.lock.runExclusive(caseId, async () => {
+      const drop = new Set(gone);
+      const status = await this.load(caseId);
+      const kept = status.pendingRawInputs.filter((p) => !drop.has(p.relpath));
+      const removed = status.pendingRawInputs.length - kept.length;
+      if (removed === 0) return false;
+      const pendingCount = Math.max(kept.length, status.pendingCount - removed);
+      const next = { ...status, pendingRawInputs: kept, pendingCount };
+      await atomicWrite(this.path(caseId), JSON.stringify(next, null, 2));
+      return true;
+    });
   }
 
   async clear(caseId: string): Promise<DropStatus> {
     const status: DropStatus = { ...EMPTY };
-    await atomicWrite(this.path(caseId), JSON.stringify(status, null, 2));
+    await this.lock.runExclusive(caseId, () =>
+      atomicWrite(this.path(caseId), JSON.stringify(status, null, 2)),
+    );
     return status;
   }
 }
