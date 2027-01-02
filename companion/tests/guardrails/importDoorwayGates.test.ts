@@ -5,7 +5,7 @@ import { plainCollection } from "../helpers/offlineCollectionZip.js";
 import { timeBudget } from "../helpers/poll.js";
 import { DOORWAYS, startRig, type Rig, type Seen } from "./importDoorways.js";
 import { FIXTURES, ROWS } from "./importDoorwayFixtures.js";
-import { TAGGED_SAMPLES } from "./importSamples.js";
+import { IMPORT_SAMPLES, TAGGED_SAMPLES } from "./importSamples.js";
 
 const limit = { timeout: timeBudget(180_000) };
 
@@ -109,60 +109,80 @@ describe("every doorway refuses the same things", () => {
     },
   );
 
+  // macfsevent is read by its content, so a tool's output is recognised too.
+  it.concurrent("opens the import card for rows that reach only the super-timeline", limit, async () => {
+    const sample = IMPORT_SAMPLES.find((s) => s.kind === "macfsevent")!;
+    const only = { name: "superonly", kind: sample.kind, file: sample.file, text: sample.render(ROWS) };
+    const cards = await Promise.all(
+      (["upload", "drop", "push", "toolRun", "toolUpload"] as const).map(async (doorway) => {
+        const caseId = await rig.open(`card-${doorway}`, only);
+        const seen = await rig.see(caseId, await rig.send(doorway, caseId, only));
+        return [doorway, seen.importMeta] as const;
+      }),
+    );
+    const card = [sample.kind, 0, ROWS.length, 0];
+    expect(Object.fromEntries(cards)).toEqual({
+      ...{ upload: card, drop: card, push: card },
+      ...{ toolRun: card, toolUpload: card },
+    });
+  });
+});
+
+// One server with both import limits at their lowest.
+describe("what an import limit cut is said on every doorway", () => {
+  let low: Rig;
+  beforeAll(async () => {
+    low = await startRig({ DFIR_MAX_EVENTS: "1", DFIR_LOG_MAX_TEMPLATES: "1" });
+  }, timeBudget(180_000));
+  afterAll(() => low?.stop());
+
   // Rows the import row limit cut are in neither timeline, so each doorway has to say so.
   it.concurrent("says that rows were cut, as far as each doorway does", limit, async () => {
-    const low = await startRig({ DFIR_MAX_EVENTS: "1" });
-    try {
-      const said = await Promise.all(
-        DOORWAYS.map(async (doorway) => {
-          const caseId = await low.open(doorway, FIXTURES[0]);
-          const seen = await low.see(caseId, await low.send(doorway, caseId, FIXTURES[0]));
-          const record = (seen.notices as unknown[])[0] !== null;
-          const activity = seen.activity.some((line) => /cut by the row limit/.test(line));
-          const message = seen.notified.some((line) => /cut/i.test(line));
-          return [doorway, { record, activity, message }] as const;
-        }),
-      );
-      // `upload` is the reference. A paste is answered in the chat: it has no finished message, and it
-      // writes no import card.
-      const full = { record: true, activity: true, message: true };
-      expect(Object.fromEntries(said)).toEqual({
-        upload: full,
-        text: full,
-        path: full,
-        dedicated: full,
-        drop: full,
-        push: full,
-        toolRun: full,
-        toolUpload: full,
-        paste: { record: false, activity: true, message: false },
-        replay: full,
-      });
-    } finally {
-      await low.stop();
-    }
+    const said = await Promise.all(
+      DOORWAYS.map(async (doorway) => {
+        const caseId = await low.open(doorway, FIXTURES[0]);
+        const seen = await low.see(caseId, await low.send(doorway, caseId, FIXTURES[0]));
+        const record = (seen.notices as unknown[])[0] !== null;
+        const activity = seen.activity.some((line) => /cut by the row limit/.test(line));
+        const message = seen.notified.some((line) => /cut/i.test(line));
+        return [doorway, { record, activity, message }] as const;
+      }),
+    );
+    // `upload` is the reference. A paste is answered in the chat: it has no finished message, and it
+    // writes no import card.
+    const full = { record: true, activity: true, message: true };
+    expect(Object.fromEntries(said)).toEqual({
+      upload: full,
+      text: full,
+      path: full,
+      dedicated: full,
+      drop: full,
+      push: full,
+      toolRun: full,
+      toolUpload: full,
+      paste: { record: false, activity: true, message: false },
+      replay: full,
+    });
   });
 
   // The log triage notes a hit pattern cap for "the next import of the case" to record.
   it.concurrent("never records one import's pattern cap on another import's card", limit, async () => {
-    const low = await startRig({ DFIR_LOG_MAX_TEMPLATES: "1" });
-    try {
-      const text = "cutpattern alpha opened\nsecond shape: beta closed the door\n";
-      const log = { name: "cutlog", kind: "log", file: "notes.log", text };
-      const cards = await Promise.all(
-        (["push", "drop", "upload"] as const).map(async (doorway) => {
-          const caseId = await low.open(doorway, log, true);
-          const own = await low.see(caseId, await low.send(doorway, caseId, log));
-          const next = await low.see(caseId, await low.send("upload", caseId, FIXTURES[1]));
-          const cap = (seen: Seen) => (seen.notices as unknown[])[1] !== null;
-          return [doorway, { own: cap(own), next: cap(next) }] as const;
-        }),
-      );
-      expect(low.modelCalls("cutpattern")).toBeGreaterThan(0);
-      const own = { own: true, next: false };
-      expect(Object.fromEntries(cards)).toEqual({ push: own, drop: own, upload: own });
-    } finally {
-      await low.stop();
-    }
+    const text = "cutpattern alpha opened\nsecond shape: beta closed the door\n";
+    const log = { name: "cutlog", kind: "log", file: "notes.log", text };
+    const cards = await Promise.all(
+      (["push", "drop", "upload", "text", "dedicated", "toolRun", "replay"] as const).map(async (doorway) => {
+        const caseId = await low.open(doorway, log, true);
+        const own = await low.see(caseId, await low.send(doorway, caseId, log));
+        const next = await low.see(caseId, await low.send("upload", caseId, FIXTURES[1]));
+        const cap = (seen: Seen) => (seen.notices as unknown[])[1] !== null;
+        return [doorway, { own: cap(own), next: cap(next) }] as const;
+      }),
+    );
+    expect(low.modelCalls("cutpattern")).toBeGreaterThan(0);
+    const own = { own: true, next: false };
+    expect(Object.fromEntries(cards)).toEqual({
+      ...{ push: own, drop: own, upload: own, text: own, dedicated: own },
+      ...{ toolRun: own, replay: own },
+    });
   });
 });
