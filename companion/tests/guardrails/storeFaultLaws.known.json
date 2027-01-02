@@ -1,1 +1,22 @@
-{}
+{
+  "PlaybookLanguageHuntStore:read-fails once": {
+    "broken": "a failed read was swallowed",
+    "why": "DEFECT, open: the store catches every read error and answers empty, so the change saves over the good file; needs its own catch narrowed to a missing or damaged file"
+  },
+  "StarredReportStore:read-fails once": {
+    "broken": "a failed read was swallowed",
+    "why": "DEFECT, open: the store catches every read error and answers empty, so the change saves over the good file; needs its own catch narrowed to a missing or damaged file"
+  },
+  "FindingTaskStore:read-fails once": {
+    "broken": "a failed read was swallowed",
+    "why": "DEFECT, open: the store catches every read error and answers empty, so the change saves over the good file; needs its own catch narrowed to a missing or damaged file"
+  },
+  "SynthMetaStore:read-fails once": {
+    "broken": "a failed read was swallowed",
+    "why": "DEFECT, open: the store catches every read error and answers empty, so the change saves over the good file; needs its own catch narrowed to a missing or damaged file"
+  },
+  "HostDuplicateDismissalStore:read-fails once": {
+    "broken": "a failed read was swallowed",
+    "why": "DEFECT, open: the store catches every read error and answers empty, so the change saves over the good file; needs its own catch narrowed to a missing or damaged file"
+  }
+}

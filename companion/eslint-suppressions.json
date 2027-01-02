@@ -1741,11 +1741,6 @@
       "count": 1
     }
   },
-  "src/analysis/pushTokenStore.ts": {
-    "dfir/no-raw-read": {
-      "count": 1
-    }
-  },
   "src/analysis/quarantineAttribute.ts": {
     "dfir/no-plain-object-map": {
       "count": 1
@@ -2903,11 +2898,6 @@
       "count": 1
     },
     "dfir/no-silent-catch": {
-      "count": 1
-    }
-  },
-  "src/integrations/iris/irisExportStore.ts": {
-    "dfir/no-raw-read": {
       "count": 1
     }
   },

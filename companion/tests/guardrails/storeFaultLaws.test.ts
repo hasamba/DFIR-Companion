@@ -12,6 +12,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { ActivityLogStore } from "../../src/analysis/activityLog.js";
 import { isCaseSecretPath } from "../../src/analysis/caseSecretPaths.js";
 import { announceDamagedCopies } from "../../src/composition/damagedCopyNotice.js";
+import { getServerLogger } from "../../src/logging/serverLogger.js";
 import { onDamagedCopy, replaceStateFile } from "../../src/storage/lenientRows.js";
 import { pollFor, timeBudget } from "../helpers/poll.js";
 import { STORES, type Recipe } from "./storeRecipes.js";
@@ -32,6 +33,8 @@ const fault = vi.hoisted(() => ({
   /** commit: how many commits have happened, and which one fails (0 = none). */
   commits: 0,
   failAt: 0,
+  /** read: fail only the first read, as a passing fault does. */
+  once: false,
   hits: 0,
 }));
 
@@ -47,7 +50,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     async (...args: A): Promise<R> => {
       const flags = typeof args[1] === "string" ? args[1] : "r";
       const reads = call !== (real.open as unknown) || flags.startsWith("r");
-      if (fault.op === "read" && reads && fault.files.has(String(args[0]))) return fail();
+      if (fault.op === "read" && reads && fault.files.has(String(args[0])) && !(fault.once && fault.hits))
+        return fail();
       return call(...args);
     };
   const committing =
@@ -125,6 +129,42 @@ const readFails =
     return stored.toLowerCase().includes("tokenalpha") ? "" : "saved over a file it could not read";
   };
 
+/**
+ * One read fails and the next works. A store that answers that read with "empty" then saves over a
+ * good file, and nothing later stops it: the change must be refused.
+ */
+const readFailsOnce: Law = async (name, recipe) => {
+  const s = await subject(name, recipe);
+  const before = snapshot(s.base);
+  await s.add("tokenalpha");
+  const files = changed(before, snapshot(s.base));
+  if (!files.length) return "the recipe wrote no file";
+  const again = await freshStore(name, recipe, s.env);
+  Object.assign(fault, { op: "read", code: "EIO", files: new Set(files), hits: 0, once: true });
+  let saved: boolean;
+  try {
+    saved = await outcome(() => addOne(s, recipe, again, "tokenbravo"));
+  } finally {
+    Object.assign(fault, { op: "", once: false });
+  }
+  return saved && fault.hits ? "a failed read was swallowed and the change was saved" : "";
+};
+
+/** A store's own file is never "damaged": no copy and no notice when nothing is wrong. */
+const healthy: Law = async (name, recipe) => {
+  // A partial sample is not a record the store itself would write.
+  if (recipe.partialSample) return "";
+  const s = await subject(name, recipe);
+  told.length = 0;
+  await s.add("tokenalpha");
+  for (const token of ["tokenbravo", "tokencharlie"])
+    await addOne(s, recipe, await freshStore(name, recipe, s.env), token);
+  const copies = [...snapshot(s.base).keys()].filter((p) => p.includes(".corrupt-"));
+  return copies.length || told.length
+    ? `a healthy file was copied aside: ${basename(copies[0] ?? told[0])}`
+    : "";
+};
+
 /** Valid JSON that no record of this file has: a bare string, and the other kind of container. */
 const wrongShapes = (text: string): string[] => [
   '"dfir-damaged"',
@@ -194,6 +234,8 @@ const secondWrite: Law = async (name, recipe) => {
 const LAWS: Record<string, Law> = {
   "read-fails EIO": readFails("EIO"),
   "read-fails EACCES": readFails("EACCES"),
+  "read-fails once": readFailsOnce,
+  healthy,
   "damaged, told": told_,
   "wrong-shape": wrongShape,
   "second-write": secondWrite,
@@ -235,6 +277,18 @@ describe("a damaged copy in a case", () => {
     );
     expect(entry.detail).toContain("state/scope.json");
     expect(entry.detail).not.toContain(s.env.cases.casesRoot);
+  });
+
+  it("beside the cases folder is still logged", async () => {
+    const s = await subject("ScopeStore", { file: "analysis/scope.ts" });
+    const lines: string[] = [];
+    const log = vi.spyOn(getServerLogger(), "info").mockImplementation((m: string) => void lines.push(m));
+    announceDamagedCopies(s.env.cases.casesRoot, new ActivityLogStore(s.env.cases));
+    const file = join(s.base, "global.json");
+    writeFileSync(file, DAMAGE);
+    await replaceStateFile(file, "{}", () => true);
+    log.mockRestore();
+    expect(lines.join("\n")).toContain("global.json");
   });
 
   it("of a secret file is kept out of case archives like the file itself", () => {

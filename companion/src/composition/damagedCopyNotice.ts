@@ -10,11 +10,11 @@ import { onDamagedCopy } from "../storage/lenientRows.js";
  */
 export function announceDamagedCopies(casesRoot: string, activityLog: ActivityLogStore): void {
   onDamagedCopy(casesRoot, (path, copy) => {
-    const parts = relative(casesRoot, copy).split(sep);
-    if (parts[0] === "..") return; // another server's case folder
+    // Every copy is logged, also a server-wide file beside the cases folder.
     logLine(`[state] ${path} could not be read whole; it is kept as ${copy}`);
+    const parts = relative(casesRoot, copy).split(sep);
     const [caseId, folder, ...name] = parts;
-    if (folder !== "state") return;
+    if (caseId === ".." || folder !== "state") return;
     const file = name.join("/").replace(/\.corrupt-.*$/, "");
     void logActivity(activityLog, undefined, caseId, {
       category: "settings",
