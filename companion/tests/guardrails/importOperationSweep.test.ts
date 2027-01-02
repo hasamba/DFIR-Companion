@@ -41,14 +41,14 @@ function tableKeys(file: string, name: string): string[] {
   return keys;
 }
 
-const PRIVATE_TABLES = {
+const PRIVATE_TABLES: Readonly<Record<string, [file: string, name: string]>> = {
   m365: ["m365Import.ts", "M365_OPS"],
   okta: ["oktaImport.ts", "OKTA_EVENTS"],
   gws: ["googleWorkspaceImport.ts", "GWS_EVENTS"],
-} as const;
+};
 
 const opsOf = (f: Family): readonly string[] => {
-  const table = PRIVATE_TABLES[f.id as keyof typeof PRIVATE_TABLES];
+  const table = PRIVATE_TABLES[f.id];
   return table ? tableKeys(...table) : f.ops;
 };
 
