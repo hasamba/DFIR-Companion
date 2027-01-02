@@ -74,6 +74,7 @@ import { importFromHandle } from "./importFromHandle.js";
 import { registerImportUploadRoute } from "./importUpload.js";
 import { recordImportRows } from "../storage/importRowsLog.js";
 import { promoteServedFetchesAfterImport } from "../analysis/servedFetchPromote.js";
+import { textOr } from "./clientText.js";
 
 /**
  * Evidence import domain: unified and per-format imports, import metadata, undo/redo, and evidence drop-folder routes.
@@ -273,7 +274,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
     }
     // (the case-existence 404 is mounted by registerImportCaseGuard, ahead of this handler)
     const text = importBodyText(req.body);
-    const originalName = String(req.body?.filename ?? "import.dat");
+    const originalName = textOr(req.body?.filename, "import.dat");
     const bodyError = importBodyError(text, req.body?.sourceUrl); // incl. sourceUrl provenance (#2258)
     if (bodyError) return res.status(400).json({ error: bodyError });
 
@@ -573,7 +574,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
     const pipeline = options.pipeline;
     const caseId = req.params.id;
     const csv = typeof req.body?.csv === "string" ? req.body.csv : "";
-    const originalName = String(req.body?.filename ?? "import.csv");
+    const originalName = textOr(req.body?.filename, "import.csv");
     if (!csv.trim()) return res.status(400).json({ error: "csv is required" });
 
     try {
@@ -639,7 +640,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
     const pipeline = options.pipeline;
     const caseId = req.params.id;
     const text = typeof req.body?.text === "string" ? req.body.text : "";
-    const originalName = String(req.body?.filename ?? "import.log");
+    const originalName = textOr(req.body?.filename, "import.log");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     try {
@@ -706,7 +707,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.text === "string"
           ? req.body.text
           : "";
-    const originalName = String(req.body?.filename ?? "thor.json");
+    const originalName = textOr(req.body?.filename, "thor.json");
     if (!json.trim()) return res.status(400).json({ error: "json is required" });
 
     // Optional severity floor: keep only Alert / Alert+Warning / Alert+Warning+Notice.
@@ -800,7 +801,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.text === "string"
           ? req.body.text
           : "";
-    const originalName = String(req.body?.filename ?? "siem.json");
+    const originalName = textOr(req.body?.filename, "siem.json");
     if (!json.trim()) return res.status(400).json({ error: "json is required" });
 
     // Optional severity floor: keep only events at/above this level (e.g. "low" drops
@@ -905,7 +906,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.text === "string"
           ? req.body.text
           : "";
-    const originalName = String(req.body?.filename ?? "chainsaw.json");
+    const originalName = textOr(req.body?.filename, "chainsaw.json");
     if (!json.trim()) return res.status(400).json({ error: "json is required" });
 
     // Optional severity floor (e.g. "medium" drops Low/Info detections and noise events).
@@ -1009,7 +1010,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.json === "string"
           ? req.body.json
           : "";
-    const originalName = String(req.body?.filename ?? "hayabusa.csv");
+    const originalName = textOr(req.body?.filename, "hayabusa.csv");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     // Optional severity floor (e.g. "medium" drops Low/Info detections + noise).
@@ -1109,7 +1110,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.json === "string"
           ? req.body.json
           : "";
-    const originalName = String(req.body?.filename ?? "velociraptor.json");
+    const originalName = textOr(req.body?.filename, "velociraptor.json");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     // Optional severity floor (e.g. "low" drops the Info-level raw-collection rows).
@@ -1210,7 +1211,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.json === "string"
           ? req.body.json
           : "";
-    const originalName = String(req.body?.filename ?? "eve.json");
+    const originalName = textOr(req.body?.filename, "eve.json");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     // Optional severity floor on the alert events (e.g. "medium" drops Suricata priority-3).
@@ -1311,7 +1312,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.csv === "string"
           ? req.body.csv
           : "";
-    const originalName = String(req.body?.filename ?? "kape.csv");
+    const originalName = textOr(req.body?.filename, "kape.csv");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     const rawLevel = String(req.body?.minSeverity ?? "")
@@ -1412,7 +1413,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
           : typeof req.body?.csv === "string"
             ? req.body.csv
             : "";
-    const originalName = String(req.body?.filename ?? "cybertriage.jsonl");
+    const originalName = textOr(req.body?.filename, "cybertriage.jsonl");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     const rawLevel = String(req.body?.minSeverity ?? "")
@@ -1522,7 +1523,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.json === "string"
           ? req.body.json
           : "";
-    const originalName = String(req.body?.filename ?? "m365.json");
+    const originalName = textOr(req.body?.filename, "m365.json");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     const rawLevel = String(req.body?.minSeverity ?? "")
@@ -1621,7 +1622,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.json === "string"
           ? req.body.json
           : "";
-    const originalName = String(req.body?.filename ?? "cloudtrail.json");
+    const originalName = textOr(req.body?.filename, "cloudtrail.json");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     const rawLevel = String(req.body?.minSeverity ?? "")
@@ -1716,7 +1717,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.json === "string"
           ? req.body.json
           : "";
-    const originalName = String(req.body?.filename ?? "cloud-activity.json");
+    const originalName = textOr(req.body?.filename, "cloud-activity.json");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     const rawLevel = String(req.body?.minSeverity ?? "")
@@ -1812,7 +1813,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.csv === "string"
           ? req.body.csv
           : "";
-    const originalName = String(req.body?.filename ?? "plaso.csv");
+    const originalName = textOr(req.body?.filename, "plaso.csv");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     const rawLevel = String(req.body?.minSeverity ?? "")
@@ -1911,7 +1912,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.json === "string"
           ? req.body.json
           : "";
-    const originalName = String(req.body?.filename ?? "sandbox.json");
+    const originalName = textOr(req.body?.filename, "sandbox.json");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     const rawLevel = String(req.body?.minSeverity ?? "")
@@ -2006,7 +2007,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.json === "string"
           ? req.body.json
           : "";
-    const originalName = String(req.body?.filename ?? "memory.json");
+    const originalName = textOr(req.body?.filename, "memory.json");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     const rawLevel = String(req.body?.minSeverity ?? "")
@@ -2108,7 +2109,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.eml === "string"
           ? req.body.eml
           : "";
-    const originalName = String(req.body?.filename ?? "message.eml");
+    const originalName = textOr(req.body?.filename, "message.eml");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     const rawLevel = String(req.body?.minSeverity ?? "")
@@ -2197,7 +2198,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
     const pipeline = options.pipeline;
     const caseId = req.params.id;
     const text = typeof req.body?.text === "string" ? req.body.text : "";
-    const originalName = String(req.body?.filename ?? "thehive-export.json");
+    const originalName = textOr(req.body?.filename, "thehive-export.json");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     try {
@@ -2272,7 +2273,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.log === "string"
           ? req.body.log
           : "";
-    const originalName = String(req.body?.filename ?? "audit.log");
+    const originalName = textOr(req.body?.filename, "audit.log");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     const minSeverity = parseMinSeverity(req.body?.minSeverity);
@@ -2353,7 +2354,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.json === "string"
           ? req.body.json
           : "";
-    const originalName = String(req.body?.filename ?? "journal.json");
+    const originalName = textOr(req.body?.filename, "journal.json");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     const minSeverity = parseMinSeverity(req.body?.minSeverity);
@@ -2434,7 +2435,7 @@ export function registerImportRoutes(app: Express, ctx: RouteContext): void {
         : typeof req.body?.json === "string"
           ? req.body.json
           : "";
-    const originalName = String(req.body?.filename ?? "falco.json");
+    const originalName = textOr(req.body?.filename, "falco.json");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     const minSeverity = parseMinSeverity(req.body?.minSeverity);

@@ -659,6 +659,7 @@ export function registerThreatIntelRoutes(app: Express, ctx: RouteContext): void
       return res
         .status(400)
         .json({ error: "path is required (a file on the server; ; -separated for multiple)" });
+    if (paths.some((p) => p.length > 4096)) return res.status(400).json({ error: "path is too long" });
     try {
       const files = await ingestNsrlFiles(options.nsrlStore, paths);
       for (const r of files)

@@ -3,6 +3,7 @@ import type { RouteContext } from "./context.js";
 import { parseLeappTsv, type LeappImportOptions, type LeappPlatform } from "../analysis/mobileLeappImport.js";
 import type { SettleDeps } from "./importSettle.js";
 import { commitDedicatedImport, importerParameter, persistImportEvidence } from "./importCommit.js";
+import { textOr } from "./clientText.js";
 
 /**
  * POST /cases/:id/import-leapp — one iLEAPP / ALEAPP TSV artifact export.
@@ -38,7 +39,7 @@ export function registerLeappImportRoute(
     const pipeline = options.pipeline;
     const caseId = req.params.id;
     const text = typeof req.body?.text === "string" ? req.body.text : "";
-    const originalName = String(req.body?.filename ?? "leapp.tsv");
+    const originalName = textOr(req.body?.filename, "leapp.tsv");
     if (!text.trim()) return res.status(400).json({ error: "text is required" });
 
     const rawPlatform = String(req.body?.platform ?? "")
@@ -48,9 +49,7 @@ export function registerLeappImportRoute(
       rawPlatform === "ios" ? "ios" : rawPlatform === "android" ? "android" : "unknown";
     // The extraction's subject device, as the analyst names it (#988): stamped as the rows' asset,
     // the identity the infection window partitions by. Never read from a row.
-    const device = String(req.body?.device ?? "")
-      .trim()
-      .slice(0, 120);
+    const device = textOr(req.body?.device, "").trim().slice(0, 120);
     const leappOpts: LeappImportOptions = { platform, ...(device ? { device } : {}) };
 
     try {
