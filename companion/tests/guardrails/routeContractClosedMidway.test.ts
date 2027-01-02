@@ -64,25 +64,75 @@ const NOT_CAUGHT: Readonly<Partial<Record<JobKind, string>>> = {
   "sigma-regrade": "refused here: the seeded rows have no stored Sigma input to re-grade",
 };
 
+type Session = Awaited<ReturnType<typeof midwaySession>>;
+
+/** What changed under the run of each held request, and how many of them saved the case afterwards. */
+async function editedUnderRuns(session: Session, runs: AsyncIterable<Held>) {
+  await session.freshCase();
+  const store = new StateStore(new CaseStore(session.casesRoot));
+  const lost: string[] = [];
+  let saved = 0;
+  let round = 0;
+  for await (const { route, body } of runs) {
+    const { held, answer } = await session.hold("running", route, body);
+    if (!held) {
+      session.release("running");
+      await answer;
+      continue;
+    }
+    const edit = await editEvidence(store, session.caseId(), ++round);
+    session.release("running");
+    await answer;
+    await session.idle();
+    await session.settled();
+    const after = await store.load(session.caseId());
+    if (after.updatedAt !== edit.updatedAt) saved++;
+    for (const what of edit.lost(after)) lost.push(`${route.key}: ${what}`);
+  }
+  return { lost, saved };
+}
+
+/** Held requests handed from the walk that finds them to the server that sends them again. */
+function handOver() {
+  const found: Held[] = [];
+  let more = () => {};
+  let done = false;
+  async function* each() {
+    for (let i = 0; ; i++) {
+      while (i >= found.length && !done) await new Promise<void>((next) => (more = next));
+      if (i >= found.length) return;
+      yield found[i]!;
+    }
+  }
+  const add = (held: Held) => (found.push(held), more());
+  const end = () => ((done = true), more());
+  return { add, end, each };
+}
+
 describe("a case closed, or edited, while work on it is unfinished", () => {
-  const sessions: Partial<Record<Phase, Awaited<ReturnType<typeof midwaySession>>>> = {};
+  const sessions: Partial<Record<Phase | "editing", Session>> = {};
   const used = new Set<string>();
   const kinds = new Set<string>();
-  let runs: Held[] = [];
+  const runs = handOver();
+  let edited: ReturnType<typeof editedUnderRuns>;
 
   beforeAll(async () => {
     sessions.waiting = await midwaySession();
     sessions.running = await midwaySession();
+    sessions.editing = await midwaySession();
   }, timeBudget(60_000));
   afterAll(async () => {
     await sessions.waiting?.stop();
     await sessions.running?.stop();
+    await sessions.editing?.stop();
   });
 
   /** One walk: what each held request changed in the closed case that no allowance covers. */
   async function judged(phase: Phase) {
     const bad: string[] = [];
-    const { caught, kinds: seen } = await sessions[phase]!.walk(phase, ({ route }, made) => {
+    const { caught, kinds: seen } = await sessions[phase]!.walk(phase, (held, made) => {
+      const { route } = held;
+      if (phase === "running") runs.add(held);
       const unexplained = made.filter((path) => {
         const bare = path.replace(/^[+-]/, "");
         if (RECORDS.test(bare) || ALLOWED_WRITES[route.key]?.files.test(bare)) return false;
@@ -100,9 +150,13 @@ describe("a case closed, or edited, while work on it is unfinished", () => {
   it(
     "a request that waits for the case lock, or for its model, writes nothing once the case is closed",
     async () => {
-      // Two servers, so the two walks run side by side.
-      const [waiting, running] = await Promise.all([judged("waiting"), judged("running")]);
-      runs = running.caught;
+      // Three servers, side by side: the two walks, and the runs sent again with evidence edited under
+      // them, each as soon as its walk has found it.
+      edited = editedUnderRuns(sessions.editing!, runs.each());
+      const [waiting, running] = await Promise.all([
+        judged("waiting"),
+        judged("running").finally(() => runs.end()),
+      ]);
       expect([...waiting.bad, ...running.bad]).toEqual([]);
       expect(writingRoutes.length).toBeGreaterThan(300);
       expect(waiting.caught.length).toBeGreaterThan(30);
@@ -114,28 +168,7 @@ describe("a case closed, or edited, while work on it is unfinished", () => {
   it(
     "evidence changed while a run waits for its model is still changed after the run",
     async () => {
-      const session = sessions.running!;
-      await session.freshCase();
-      const store = new StateStore(new CaseStore(session.casesRoot));
-      const lost: string[] = [];
-      let saved = 0;
-      let round = 0;
-      for (const { route, body } of runs) {
-        const { held, answer } = await session.hold("running", route, body);
-        if (!held) {
-          session.release("running");
-          await answer;
-          continue;
-        }
-        const edit = await editEvidence(store, session.caseId(), ++round);
-        session.release("running");
-        await answer;
-        await session.idle();
-        await session.settled();
-        const after = await store.load(session.caseId());
-        if (after.updatedAt !== edit.updatedAt) saved++;
-        for (const what of edit.lost(after)) lost.push(`${route.key}: ${what}`);
-      }
+      const { lost, saved } = await edited;
       expect(lost).toEqual([]);
       expect(saved, "runs that saved the case over the edit").toBeGreaterThan(2);
     },

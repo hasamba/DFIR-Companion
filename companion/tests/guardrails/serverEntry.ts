@@ -4,6 +4,7 @@
 // configured" before they read a field, so a sweep over it proves nothing. A child process, because
 // startServer returns no handle to close.
 import { dirname, join } from "node:path";
+import { AnalysisPipeline } from "../../src/analysis/pipeline.js";
 import { getAiLimiter } from "../../src/http/rateLimiter.js";
 import { startServer } from "../../src/server.js";
 import { installStateLockHold } from "./stateLockHold.js";
@@ -19,10 +20,12 @@ export interface EntryOptions {
   noAiLimit?: boolean;
   /** Let the test park the case state lock (stateLockHold.ts). */
   holdLock?: boolean;
+  /** Wait 1 ms, not 500 ms and doubling, before an AI call is tried again. As many tries are made. */
+  shortRetries?: boolean;
 }
 
 const [casesRoot, port, options = "{}"] = process.argv.slice(2);
-const { env = {}, allowOrigin, noAiLimit, holdLock } = JSON.parse(options) as EntryOptions;
+const { env = {}, allowOrigin, noAiLimit, holdLock, shortRetries } = JSON.parse(options) as EntryOptions;
 for (const key of Object.keys(process.env)) if (key.startsWith("DFIR_")) delete process.env[key];
 // Never the developer's .env: it holds real provider keys.
 process.env.DFIR_ENV_FILE = join(dirname(casesRoot), "none.env");
@@ -49,4 +52,13 @@ globalThis.fetch = (input, init) => {
 };
 if (holdLock) installStateLockHold();
 if (noAiLimit) getAiLimiter().tryAcquire = () => true;
+if (shortRetries) {
+  // The one method every AI call of the pipeline is retried through.
+  type Retrying = (id: string, label: string, fn: () => unknown, retries: number, waitMs: number) => unknown;
+  const pipeline = AnalysisPipeline.prototype as unknown as { withRetry: Retrying };
+  const real = pipeline.withRetry;
+  pipeline.withRetry = function (this: unknown, id, label, fn, retries) {
+    return real.call(this, id, label, fn, retries, 1);
+  };
+}
 startServer(casesRoot, Number(port), "127.0.0.1", join(dirname(casesRoot), "logs"));

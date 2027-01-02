@@ -42,12 +42,16 @@ export async function midwaySession() {
   const server: ContractServer = await startContractServer({
     holdLock: true,
     noAiLimit: true,
+    shortRetries: true, // the waits between tries were most of this file's run time
     // No run of its own accord: a held run must be the one this request started. No lookup retries:
     // the network is off here, and waiting for it adds nothing.
     env: {
       DFIR_AI_AUTO_SYNTHESIZE_MS: "3600000",
       DFIR_AI_WATSON_REACT_DELAY_SEC: "3600",
       DFIR_ENRICH_RETRIES: "0",
+      // Nor pacing between lookups that cannot be made: two keyless providers pace by default.
+      DFIR_ENRICH_DELAY_MS_NETAPI: "1",
+      DFIR_ENRICH_DELAY_MS_VPNDETECTION: "1",
     },
   });
   let caseId = "";
