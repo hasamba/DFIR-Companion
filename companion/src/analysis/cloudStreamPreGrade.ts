@@ -10,6 +10,7 @@
 // tags and MITRE on the rows that reach the forensic timeline are still written by the settle
 // tagger, exactly as for any other import. Raise-only, union-only: applyToForensicEvent's rules.
 
+import { withoutForgedFindings } from "./otherFindingsText.js";
 import type { CompiledRuleset } from "./taggerRules.js";
 import { createRegexTimeoutTracker } from "./guardedRegex.js";
 import { warnLine } from "../logging/serverLogger.js";
@@ -48,7 +49,7 @@ function asEvent(m: MappedEvent): ForensicEvent {
   return {
     id: "pre-grade",
     timestamp: m.timestamp,
-    description: m.description,
+    description: withoutForgedFindings(m.description), // graded before the merge cleans it
     severity: m.severity,
     mitreTechniques: m.mitre,
     relatedFindingIds: [],

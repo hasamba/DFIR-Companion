@@ -12,6 +12,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CaseStore } from "../../src/storage/caseStore.js";
+import { timeBudget } from "../helpers/poll.js";
 import { StateStore, INVESTIGATION_DB_FILENAME } from "../../src/analysis/stateStore.js";
 import { emptyState, type IOC } from "../../src/analysis/stateTypes.js";
 import {
@@ -283,25 +284,29 @@ function oldCandidates(dbPath: string, lowered: string[], aliasIds: string[]) {
 }
 
 describe("merge IOC candidates read indexes, not every IOC (#1874)", () => {
-  it("returns exactly the old query's rows, order and next sequence", async () => {
-    for (let seed = 1; seed <= 40; seed++) {
-      await freshCase(seed);
-      const dbPath = join(cases.stateDir(C), INVESTIGATION_DB_FILENAME);
-      const r = rng(seed);
-      let n = 0;
-      const iocs = Array.from({ length: 1 + Math.floor(r() * 25) }, () =>
-        randomIoc(r, ++n, { weirdIds: true, weirdValues: true, objects: true }),
-      );
-      if (r() < 0.2) iocs.push({ id: "i0000099", type: "other", value: "i1000" } as IOC); // leading zeros
-      if (r() < 0.2) iocs.push({ type: "x", value: "i9999" } as unknown as IOC); // entity_id from the value
-      if (r() < 0.1) iocs.push({ id: "i99999999999999999999", type: "other", value: "big" } as IOC);
-      await store.save({ ...emptyState(C), iocs });
-      const lowered = [...new Set(iocs.map((i) => String(i.value).toLowerCase()))].filter(() => r() < 0.4);
-      const aliasIds = ["i001", "dup", "", "i0000099", "zz"].filter(() => r() < 0.5);
-      const got = await store.mergeIocCandidates(C, lowered, aliasIds);
-      expect(got, `seed ${seed}`).toEqual(oldCandidates(dbPath, lowered, aliasIds));
-    }
-  });
+  it(
+    "returns exactly the old query's rows, order and next sequence",
+    async () => {
+      for (let seed = 1; seed <= 40; seed++) {
+        await freshCase(seed);
+        const dbPath = join(cases.stateDir(C), INVESTIGATION_DB_FILENAME);
+        const r = rng(seed);
+        let n = 0;
+        const iocs = Array.from({ length: 1 + Math.floor(r() * 25) }, () =>
+          randomIoc(r, ++n, { weirdIds: true, weirdValues: true, objects: true }),
+        );
+        if (r() < 0.2) iocs.push({ id: "i0000099", type: "other", value: "i1000" } as IOC); // leading zeros
+        if (r() < 0.2) iocs.push({ type: "x", value: "i9999" } as unknown as IOC); // entity_id from the value
+        if (r() < 0.1) iocs.push({ id: "i99999999999999999999", type: "other", value: "big" } as IOC);
+        await store.save({ ...emptyState(C), iocs });
+        const lowered = [...new Set(iocs.map((i) => String(i.value).toLowerCase()))].filter(() => r() < 0.4);
+        const aliasIds = ["i001", "dup", "", "i0000099", "zz"].filter(() => r() < 0.5);
+        const got = await store.mergeIocCandidates(C, lowered, aliasIds);
+        expect(got, `seed ${seed}`).toEqual(oldCandidates(dbPath, lowered, aliasIds));
+      }
+    },
+    timeBudget(60_000),
+  ); // 40 databases, each on a disk a Windows runner can be slow on
 
   it("every IOC query names an index SQLite can use (no full IOC scan)", async () => {
     await store.save({

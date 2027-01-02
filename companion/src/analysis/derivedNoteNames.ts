@@ -74,6 +74,7 @@ export const DERIVED_NOTE_NAMES: readonly string[] = [
   "also in the web server log", // webTransferFold.ts (#4172): a gateway row the web server's log confirms
   "also in the gateway log", // webTransferFold.ts (#4172): how many requests of a row a gateway row holds
   "also matched rule", // matchedRuleNote.ts (#4196): a Sigma rule of a joined row that the text does not name
+  "also reported", // otherFindingsNote.ts: another finding about the file of a joined row
 ];
 
 /**

@@ -137,6 +137,7 @@ const INERT_NOTES = new Set([
   "also in the web server log", // webTransferFold (#4172): rewritten after the chain, from LOAD rows
   "also in the gateway log", // webTransferFold (#4172): likewise
   "also matched rule", // matchedRuleNote (#4196): written when rows join, no chain pass reads or strips it
+  "also reported", // otherFindingsNote: likewise
 ]);
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const TRIGGER_NOTE = new RegExp(

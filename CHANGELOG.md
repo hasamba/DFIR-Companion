@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **No lost updates in side records** — two AI calls ending together no longer lose one's cost, a drop sweep no longer brings back a removed file's waiting row, and saving a bundle's time-scope correction no longer overwrites a bundle edit
 - **A removed IOC stays removed** — an IOC you remove, or an exclude rule you add, while synthesis or a second opinion runs is no longer undone when the run is saved
 - **Both compliance settings are kept** — the discovery date and the frameworks saved at the same moment no longer overwrite each other
+- **Joined rows keep every finding** — a row joined with others about the same file now names each other finding and adds up repeats of its own
 - **Evidence rows name their source file** — 16 import types (Chainsaw, k8s audit, LEAPP, PowerShell transcript and others) now record the hash of the file each row came from
 - **Cloud bulk reads by different readers stay separate** — two clients, or two GCP projects, reading at the same moment are no longer merged into one
 - **A Kubernetes audit time with no year is no longer dated 2001** — the current year is assumed and marked, as for syslog

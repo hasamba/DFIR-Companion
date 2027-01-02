@@ -36,7 +36,7 @@ export interface ContractServer extends GuardServer {
   /** Requests the stand-in model has received. */
   modelCalls(): number;
   /** Which model each request named, and whether it carried a picture, in order. */
-  asked(): readonly { model: string; image: boolean }[];
+  asked(): readonly { model: string; image: boolean; body: string }[];
   /** Holds the stand-in model's answers until released, and reports each request it holds. */
   model: {
     hold(): void;
@@ -47,7 +47,7 @@ export interface ContractServer extends GuardServer {
 
 export async function startContractServer(options: GuardOptions = {}): Promise<ContractServer> {
   let calls = 0;
-  const log: { model: string; image: boolean }[] = [];
+  const log: { model: string; image: boolean; body: string }[] = [];
   let holding = false;
   const held: (() => void)[] = [];
   const listeners = new Set<() => void>();
@@ -56,7 +56,11 @@ export async function startContractServer(options: GuardOptions = {}): Promise<C
     let asked = "";
     req.setEncoding("utf8").on("data", (chunk: string) => (asked += chunk));
     req.on("end", () => {
-      log.push({ model: /"model":"([^"]*)"/.exec(asked)?.[1] ?? "", image: asked.includes('"image_url"') });
+      log.push({
+        model: /"model":"([^"]*)"/.exec(asked)?.[1] ?? "",
+        image: asked.includes('"image_url"'),
+        body: asked,
+      });
       const answer = asked.includes('"model":"second"') ? SECOND_ANSWER : ANSWER;
       const reply = () => {
         if (res.destroyed) return; // the run gave up while it waited

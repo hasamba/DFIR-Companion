@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { withoutOtherFindings } from "../../src/analysis/otherFindingsText.js";
 import { allEvents, importLog, logLedgerApp } from "../helpers/logLedgerApp.js";
 
 // #4264: a web row that joins another tool's row on a file hash leaves its bundled rule name behind
@@ -38,7 +39,9 @@ describe("bundled rule names on a joined row (#4264)", () => {
       (await allEvents(h)).flatMap((e) => (e.canonical?.producer?.sigmaMatches ?? []).map((m) => m.title)),
     );
     const timeline = (await h.stateStore.load("c1")).forensicTimeline;
-    const text = timeline.map((e) => e.description).join("\n");
+    // The "also reported" note quotes the joined finding whole, its rule name included; once at most.
+    const whole = timeline.map((e) => e.description).join("\n");
+    const text = withoutOtherFindings(whole);
     expect(titles.size).toBeGreaterThanOrEqual(2);
     for (const title of titles) {
       // A note writes " — " for " - "; the row that is shown writes the name as the rule does.
@@ -47,6 +50,7 @@ describe("bundled rule names on a joined row (#4264)", () => {
         [...named].reduce((n, name) => n + times(text, name), 0),
         `${title}\n${text}`,
       ).toBe(1);
+      expect(times(whole, title.replace(/ - /g, " — "))).toBeLessThanOrEqual(2);
     }
     expect(counts[2]).toBe(counts[1]);
   }, 90_000);

@@ -7,6 +7,8 @@ import {
 } from "./responseSchema.js";
 import { combineMarkings } from "./tlp.js";
 import { carryLaterEvidenceNote, withoutLaterEvidenceNote } from "./derivedNote.js";
+import { keptOnRestate, withOwnFindingNotes } from "./otherFindingsNote.js";
+import { cleanDescription } from "./correlate.js";
 import { vendorNote } from "./ipHygiene.js";
 import type {
   InvestigationState,
@@ -251,7 +253,8 @@ export function upsertForensicEvents(
   // raised to hundreds of thousands → ~10¹¹ comparisons, minutes-to-hours of blocked CPU). The map is
   // kept in sync on every push so newly-added events dedup against each other too.
   const byId = new Map<string, ForensicEvent>(forensicTimeline.map((e) => [e.id, e]));
-  for (const incoming of delta.forensicEvents ?? []) {
+  for (const given of delta.forensicEvents ?? []) {
+    const incoming = withOwnFindingNotes(given, byId.get(given.id));
     // Hard guard: a weak model may narrate the analyst operating the tool
     // ("Velociraptor Response and Monitoring session continued") as an event.
     // Never let tool-usage narration into the forensic timeline. Pass the whole event so
@@ -264,6 +267,7 @@ export function upsertForensicEvents(
     const endTs = incoming.endTimestamp !== undefined ? toUtcIso(incoming.endTimestamp) : undefined;
     const existing = byId.get(incoming.id);
     if (existing) {
+      const kept = keptOnRestate(existing, incoming, ts, cleanDescription); // read before the overwrite
       // Recorded before the overwrite, which still happens (#2141): a NEW list, never a push.
       // A tagger-raised grade survives a re-import that restates the raw grade (#2182).
       const { severity, taggerRaisedFrom } = mergedSeverity(existing, incoming, ctx);
@@ -315,6 +319,7 @@ export function upsertForensicEvents(
       if (incoming.srcIp) existing.srcIp = incoming.srcIp;
       if (incoming.dstIp) existing.dstIp = incoming.dstIp;
       if (incoming.port !== undefined) existing.port = incoming.port;
+      Object.assign(existing, kept);
       // Combined, not overwritten (#933 item 21): a plain "if present, overwrite" here would let a
       // re-import missing the marking silently downgrade an already-recorded restrictive one.
       {

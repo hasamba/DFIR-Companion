@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ForensicEvent } from "./stateTypes.js";
 import { restampEdgeObserved } from "./canonicalProvenanceRestamp.js";
+import { ownWords } from "./otherFindingsText.js";
 import {
   COMPACT_PROVENANCE_SCHEMA_VERSION,
   compactFieldProvenance,
@@ -618,7 +619,6 @@ function legacyLogon(event: ForensicEvent): LegacyLogon | undefined {
     ...(sessionId ? { sessionId } : {}),
   };
 }
-
 function legacyAccount(event: ForensicEvent): string | undefined {
   LEGACY_ACCOUNT.lastIndex = 0;
   const match = LEGACY_ACCOUNT.exec(event.description);
@@ -763,7 +763,7 @@ export function upgradeForensicEvent(event: ForensicEvent): ForensicEvent {
   const migrated = event.canonical && migrateCanonicalEnvelope(event.canonical); // 1.0.0 → 1.1.0 (#1874)
   if (migrated !== event.canonical) return restampEdgeObserved({ ...event, canonical: migrated });
   if (event.canonical) return event; // an unknown version is preserved verbatim; no migration is registered yet — a bump must add one here first
-  return { ...event, canonical: legacyCanonical(event) };
+  return { ...event, canonical: legacyCanonical(ownWords(event)) };
 }
 
 function currentCanonical(event: ForensicEvent): CanonicalEventEnvelope | undefined {
