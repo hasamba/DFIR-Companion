@@ -235,6 +235,8 @@ export const ok = (status: number): boolean => status >= 200 && status < 300;
 export interface Judged {
   /** Route key to the metrics that grew with the case. */
   grew: Map<string, Metric[]>;
+  /** The second look at a route that grew. */
+  again: Map<string, Metric[]>;
   /** Route key to the whole-case loads one request made on the large case. */
   loads: Map<string, number>;
   /** The request each judged route was judged by, as the large case is asked it. */
@@ -244,7 +246,7 @@ export interface Judged {
 
 /** Each route once on both cases with the same request; a route is judged only when both answer 2xx. */
 export async function walk(sides: Sides, routes: readonly Route[]): Promise<Judged> {
-  const out: Judged = { grew: new Map(), loads: new Map(), asked: new Map(), unjudged: [] };
+  const out: Judged = { grew: new Map(), again: new Map(), loads: new Map(), asked: new Map(), unjudged: [] };
   const { small, large } = sides;
   for (const route of routes) {
     // Only a read of the case can be answered from what an earlier one left in memory.
@@ -272,15 +274,15 @@ export async function walk(sides: Sides, routes: readonly Route[]): Promise<Judg
       if (!ok(x.status)) continue;
       if (!ok(y.status)) break;
       judged = true;
-      let metrics = grown(x.work, y.work);
-      // A route outside a case keeps nothing of one in memory, so a second look costs it nothing and
-      // tells its own work from work an earlier request left behind.
-      if (metrics.length && !route.path.startsWith("/cases/:id")) {
-        const [x2, y2] = await Promise.all([small.measure(a[i]), large.measure(b[i])]);
-        const again = grown(x2.work, y2.work);
-        metrics = metrics.filter((m) => again.includes(m));
-      }
+      const metrics = grown(x.work, y.work);
       if (metrics.length) out.grew.set(route.key, metrics);
+      // A read, and a route outside a case, can be asked again: what does not show twice was work an
+      // earlier request left behind. A read of a case is made to read it afresh.
+      if (metrics.length && (isRead(route) || !route.path.startsWith("/cases/:id"))) {
+        if (route.path.startsWith("/cases/:id")) await Promise.all([small.touch(), large.touch()]);
+        const [x2, y2] = await Promise.all([small.measure(a[i]), large.measure(b[i])]);
+        out.again.set(route.key, grown(x2.work, y2.work));
+      }
       out.loads.set(route.key, y.work.loads);
       out.asked.set(route.key, b[i]);
     }
@@ -303,23 +305,32 @@ export interface Ledger {
   routes: Record<string, { grows: Metric[]; sometimes?: Metric[]; why: string }>;
 }
 
-/** Both ways: growth that is not listed, and a listed growth that no longer happens. */
+/**
+ * Both ways: growth that is not listed, and a listed growth that no longer happens. With a second
+ * look, new growth has to show in both and listed growth in either.
+ */
 export function against(
   ledger: Ledger["routes"],
   grew: Judged["grew"],
+  again: Judged["again"] = new Map(),
 ): { unlisted: string[]; noLongerGrows: string[] } {
   const show = (key: string, metrics: readonly Metric[]) => metrics.map((m) => `${key}: ${m}`);
   return {
     unlisted: [...grew].flatMap(([k, ms]) =>
       show(
         k,
-        ms.filter((m) => !ledger[k]?.grows.includes(m) && !ledger[k]?.sometimes?.includes(m)),
+        ms.filter(
+          (m) =>
+            (again.get(k)?.includes(m) ?? true) &&
+            !ledger[k]?.grows.includes(m) &&
+            !ledger[k]?.sometimes?.includes(m),
+        ),
       ),
     ),
     noLongerGrows: Object.entries(ledger).flatMap(([k, e]) =>
       show(
         k,
-        e.grows.filter((m) => !grew.get(k)?.includes(m)),
+        e.grows.filter((m) => !grew.get(k)?.includes(m) && !again.get(k)?.includes(m)),
       ),
     ),
   };

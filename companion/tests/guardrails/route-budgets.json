@@ -414,7 +414,7 @@
     },
     "POST /cases/:id/velociraptor/suggest-hunts": {
       "grows": ["rows", "disk"],
-      "why": "analysis"
+      "why": "whole-action"
     },
     "POST /cases/:id/indicator-check": {
       "grows": ["rows"],
@@ -422,11 +422,11 @@
     },
     "POST /cases/:id/translate-query": {
       "grows": ["rows", "disk"],
-      "why": "analysis"
+      "why": "whole-action"
     },
     "POST /cases/:id/timeline-gaps/hypothesize": {
       "grows": ["rows"],
-      "why": "analysis"
+      "why": "whole-action"
     },
     "POST /cases/:id/super-timeline/promote": {
       "grows": ["rows", "statements"],
@@ -437,8 +437,8 @@
       "why": "one-item"
     },
     "POST /cases/:id/false-positive/suggest": {
-      "grows": ["rows", "disk"],
-      "why": "analysis"
+      "grows": ["rows"],
+      "why": "whole-action"
     },
     "POST /cases/:id/false-positive/preview": {
       "grows": ["rows"],
@@ -446,23 +446,23 @@
     },
     "POST /cases/:id/remediation/:bid/verify": {
       "grows": ["rows", "disk"],
-      "why": "analysis"
+      "why": "whole-action"
     },
     "POST /cases/:id/tagger/suggest-rule": {
       "grows": ["rows"],
-      "why": "analysis"
+      "why": "whole-action"
     },
     "POST /cases/:id/playbook/suggest-hunts": {
       "grows": ["rows"],
-      "why": "analysis"
+      "why": "whole-action"
     },
     "POST /cases/:id/synthesize": {
       "grows": ["rows", "statements", "disk"],
-      "why": "analysis"
+      "why": "whole-action"
     },
     "POST /cases/:id/second-opinion": {
       "grows": ["rows", "disk"],
-      "why": "analysis"
+      "why": "whole-action"
     },
     "POST /cases/:id/events/:eid/explain": {
       "grows": ["rows"],
@@ -470,28 +470,27 @@
     },
     "POST /cases/:id/executive-summary": {
       "grows": ["rows"],
-      "why": "analysis"
+      "why": "whole-action"
     },
     "POST /cases/:id/remediation-plan": {
       "grows": ["rows", "disk"],
-      "why": "analysis"
+      "why": "whole-action"
     },
     "POST /cases/:id/hypothesis-review": {
       "grows": ["rows", "disk"],
-      "why": "analysis"
+      "why": "whole-action"
     },
     "POST /cases/:id/narrative": {
       "grows": ["rows", "statements", "disk"],
-      "why": "analysis"
+      "why": "whole-action"
     },
     "POST /cases/:id/adversary-hints/hunt-technique": {
-      "grows": ["rows", "disk"],
-      "why": "analysis"
+      "grows": ["rows"],
+      "why": "whole-action"
     },
     "POST /cases/:id/second-look": {
-      "grows": [],
-      "why": "analysis",
-      "sometimes": ["rows"]
+      "grows": ["rows"],
+      "why": "whole-action"
     },
     "POST /cases/:id/report": {
       "grows": ["rows", "disk"],
@@ -519,35 +518,38 @@
       "sometimes": ["rows"]
     },
     "POST /cases/:id/deep-pass": {
-      "grows": [],
-      "why": "analysis",
-      "sometimes": ["rows", "statements", "disk"]
+      "grows": ["rows", "statements", "disk"],
+      "why": "whole-action"
     },
     "POST /cases/:id/jev/review": {
-      "grows": [],
-      "why": "analysis",
-      "sometimes": ["rows"]
+      "grows": ["rows"],
+      "why": "whole-action"
     },
     "POST /cases/:id/sensitive-locations": {
       "grows": [],
-      "why": "analysis",
+      "why": "whole-action",
       "sometimes": ["rows"]
     },
     "POST /cases/:id/memory/next-steps": {
       "grows": ["rows"],
-      "why": "analysis"
+      "why": "whole-action"
     },
     "POST /cases/:id/watson/message": {
-      "grows": ["rows", "disk"],
-      "why": "analysis"
+      "grows": ["rows"],
+      "why": "whole-action"
     },
     "POST /cases/:id/watson/paste": {
-      "grows": ["rows", "disk"],
-      "why": "analysis"
+      "grows": ["rows"],
+      "why": "whole-action"
     },
-    "GET /cases/:id/cloud-accounts": {
+    "POST /cases/:id/asset-overrides/assets": {
       "grows": [],
-      "why": "analysis",
+      "why": "one-item",
+      "sometimes": ["rows"]
+    },
+    "POST /cases/:id/asset-overrides/assets/:assetId/merge": {
+      "grows": [],
+      "why": "one-item",
       "sometimes": ["rows"]
     }
   },

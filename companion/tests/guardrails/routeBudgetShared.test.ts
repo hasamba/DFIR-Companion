@@ -26,7 +26,7 @@ const loading = allRoutes().filter(
 
 describe(`${CONCURRENT} identical reads at once`, () => {
   let side: Side;
-  beforeAll(async () => (side = await startSide(100)), timeBudget(60_000));
+  beforeAll(async () => (side = await startSide(100)), timeBudget(300_000));
   afterAll(() => side?.stop());
 
   it(

@@ -59,7 +59,10 @@ export function budgetReads(index: number, of: number): void {
     });
 
     it("costs no more on the large case, except where the ledger says why", () => {
-      expect(against(here(ledger.routes), judged.grew)).toEqual({ unlisted: [], noLongerGrows: [] });
+      expect(against(here(ledger.routes), judged.grew, judged.again)).toEqual({
+        unlisted: [],
+        noLongerGrows: [],
+      });
       for (const entry of Object.values(ledger.routes)) expect(ledger.why[entry.why]).toBeTruthy();
     });
 

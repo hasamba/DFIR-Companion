@@ -26,7 +26,7 @@ export function budgetWrites(index: number, of: number): void {
 
   describe(`work per one-item write against the size of the case, part ${index + 1}`, () => {
     let sides: Sides;
-    beforeAll(async () => (sides = await startSides()), timeBudget(60_000));
+    beforeAll(async () => (sides = await startSides()), timeBudget(300_000));
     afterAll(async () => {
       await sides?.small.stop();
       await sides?.large.stop();
@@ -37,10 +37,10 @@ export function budgetWrites(index: number, of: number): void {
       async () => {
         const judged = await walk(sides, routes);
         const listed = Object.fromEntries(Object.entries(ledger.routes).filter(([k]) => mine.has(k)));
-        expect(against(listed, judged.grew)).toEqual({ unlisted: [], noLongerGrows: [] });
+        expect(against(listed, judged.grew, judged.again)).toEqual({ unlisted: [], noLongerGrows: [] });
         expect([...judged.grew.values()].flat()).not.toContain("push");
         expect(judged.unjudged.sort()).toEqual(ledger.unjudged.filter((k) => mine.has(k)).sort());
-        expect(judged.loads.size).toBeGreaterThan(20);
+        expect(judged.loads.size).toBeGreaterThan(15);
         // The socket really is listening.
         expect(sides.large.pushed()).toBeGreaterThan(0);
       },

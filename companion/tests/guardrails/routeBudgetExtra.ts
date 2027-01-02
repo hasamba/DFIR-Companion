@@ -2,6 +2,7 @@
 // something the case does not hold yet, or a path outside the case. A route that still gets no 2xx
 // stays in the ledger's unjudged list.
 import { join } from "node:path";
+import { pollFor } from "../helpers/poll.js";
 import type { Call } from "./routeContractHarness.js";
 import { MARKER, type Ids } from "./routeContractSeed.js";
 
@@ -85,7 +86,11 @@ export const EXTRA: Readonly<Record<string, Extra>> = {
   [`GET ${CASE}/super-timeline.csv`]: () => call("GET", `${CASE}/super-timeline.csv?columns=description`),
   [`GET ${CASE}/indicator-check/rows`]: async (_, send) => {
     await send("POST", `${CASE}/indicator-check`, { list: "evil.example" });
-    await new Promise((done) => setTimeout(done, 1_000)); // the check runs as a job
+    // The check runs as a job, and its rows answer once it has ended.
+    await pollFor("the indicator check to end", async () => {
+      const rows = await send("GET", `${CASE}/indicator-check/rows?value=0`);
+      return rows.error ? null : true;
+    });
     return call("GET", `${CASE}/indicator-check/rows?value=0`);
   },
   [`POST ${CASE}/indicator-check`]: () => call("POST", `${CASE}/indicator-check`, { list: "evil.example" }),
