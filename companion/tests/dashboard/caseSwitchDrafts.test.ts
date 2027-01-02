@@ -66,7 +66,7 @@ function load(fields: Field[]) {
     },
   };
   const api = loadDashboardModule<{ DfirCaseDrafts: Drafts }>("dashboard-case-drafts.js", [], { document });
-  return { drafts: api.DfirCaseDrafts, el: (id: string) => byId.get(id) as Field };
+  return { drafts: api.DfirCaseDrafts, el: (id: string) => document.getElementById(id) as Field };
 }
 
 const isGlobal = (d: Drafts, f: Field) =>
@@ -97,6 +97,29 @@ describe("typed text and a case switch", () => {
     drafts.enter("case-b");
     expect(el("confFilter").value).toBe("0");
   });
+
+  it.each([
+    ["narrativeEditWrap", "narrativeView", "narrativeText"],
+    ["attackPathEditWrap", "attackerPath", "attackPathText"],
+  ])(
+    "closes an open %s on a switch and opens it again, unsaved text and all, on the return",
+    (wrap, view, text) => {
+      const { drafts, el } = load(pageFields());
+      const shown = (id: string) => (el(id) as unknown as { style: { display?: string } }).style;
+      drafts.enter("case-a");
+      shown(view).display = "none";
+      el(text).value = "alpha, half written";
+      el(text).dataset.base = "alpha as opened";
+
+      drafts.enter("case-b");
+      expect([shown(wrap).display, shown(view).display, el(text).value]).toEqual(["none", "", ""]);
+      el(text).dataset.base = "bravo as opened";
+
+      drafts.enter("case-a");
+      expect([shown(wrap).display, shown(view).display]).toEqual(["", "none"]);
+      expect([el(text).value, el(text).dataset.base]).toEqual(["alpha, half written", "alpha as opened"]);
+    },
+  );
 
   it("leaves global fields, and the notebook's own box, as they are", () => {
     const fields = pageFields();

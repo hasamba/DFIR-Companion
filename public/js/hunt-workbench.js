@@ -652,8 +652,8 @@ function initialize() {
     setStatus(message, true);
   }
 
-  // Drop the result on screen and any run in flight. The query text and parameters stay, so the
-  // analyst can rerun the same hunt in the new case (#3264).
+  // Drop the result on screen and any run in flight. The query text and parameters are
+  // the case's own: dashboard-case-drafts.js puts them away and brings them back on a return.
   function clearResult() {
     running?.abort();
     dropResult();

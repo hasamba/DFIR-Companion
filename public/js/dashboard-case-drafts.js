@@ -54,14 +54,15 @@
     "mcpRunTool",
     "mcpRunArgs",
   ];
-  // Editors opened on one case's text: left open, Save would act on the next case.
+  // Editors opened on one case's text: left open, Save would act on the next case. An open one comes
+  // back with its text and the version it was opened on, so the server still refuses a stale save.
   const EDITORS = [
-    ["narrativeEditWrap", "narrativeView"],
-    ["attackPathEditWrap", "attackerPath"],
+    ["narrativeEditWrap", "narrativeView", "narrativeText"],
+    ["attackPathEditWrap", "attackerPath", "attackPathText"],
   ];
   const TYPED = new Set(["textarea", "text", "search", "email", "url", "tel", "password", "number", "date", "datetime-local"]);
 
-  const kept = new Map(); // case id -> { field id: text }
+  const kept = new Map(); // case id -> { fields: { field id: text }, editors: [{ row, text, base }] }
   let owner = ""; // the case whose text is in the fields
 
   const isGlobal = (field) =>
@@ -76,7 +77,13 @@
       const field = document.getElementById(id);
       if (field && field.value !== field.defaultValue) drafts[id] = field.value;
     }
-    kept.set(owner, drafts);
+    const editors = EDITORS.flatMap((row) => {
+      // An editor hides the text it edits while it is open.
+      const field = document.getElementById(row[2]);
+      if (!field || document.getElementById(row[1])?.style.display !== "none") return [];
+      return [{ row, text: field.value, base: field.dataset.base }];
+    });
+    kept.set(owner, { fields: drafts, editors });
   }
 
   function clearAll() {
@@ -89,18 +96,27 @@
         delete field.dataset.edited;
       }
     }
-    for (const [editor, view] of EDITORS) {
-      const wrap = document.getElementById(editor);
-      const shown = document.getElementById(view);
-      if (wrap) wrap.style.display = "none";
-      if (shown) shown.style.display = "";
-    }
+    for (const row of EDITORS) showEditor(row, false);
+  }
+
+  function showEditor([editor, view], open) {
+    const wrap = document.getElementById(editor);
+    const shown = document.getElementById(view);
+    if (wrap) wrap.style.display = open ? "" : "none";
+    if (shown) shown.style.display = open ? "none" : "";
   }
 
   function restore(caseId) {
-    for (const [id, text] of Object.entries(kept.get(caseId) || {})) {
+    const { fields, editors } = kept.get(caseId) || { fields: {}, editors: [] };
+    for (const [id, text] of Object.entries(fields)) {
       const field = document.getElementById(id);
       if (field) field.value = text;
+    }
+    for (const { row, text, base } of editors) {
+      const field = document.getElementById(row[2]);
+      field.value = text;
+      if (base !== undefined) field.dataset.base = base;
+      showEditor(row, true);
     }
   }
 
