@@ -44,7 +44,7 @@ export function budgetReads(index: number, of: number): void {
     beforeAll(async () => {
       sides = await startSides();
       judged = await walk(sides, routes);
-    }, timeBudget(120_000));
+    }, timeBudget(300_000));
     afterAll(async () => {
       await sides?.small.stop();
       await sides?.large.stop();

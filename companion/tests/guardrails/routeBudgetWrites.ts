@@ -44,7 +44,7 @@ export function budgetWrites(index: number, of: number): void {
         // The socket really is listening.
         expect(sides.large.pushed()).toBeGreaterThan(0);
       },
-      timeBudget(120_000),
+      timeBudget(300_000),
     );
   });
 }

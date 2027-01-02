@@ -1,5 +1,6 @@
 // Two real servers with one case each, the same but for the number of unrelated evidence rows, and
 // what one request to each made the server do (workCounter.mjs counts it).
+import { EXTRA } from "./routeBudgetExtra.js";
 import { mkdtempSync, openSync, readSync, closeSync, fstatSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -63,6 +64,9 @@ export interface Side {
   pushed(): number;
   /** `c` sent `times` at once, and what all of them together made the server do. */
   burst(c: Call, times: number): Promise<{ work: Work }>;
+  /** The request routeBudgetExtra.ts builds for `route`, its setup done, or null. */
+  prepare(route: Route): Promise<Call | null>;
+  setAi(enabled: boolean): Promise<void>;
   /** Change one row, so that the next read cannot be answered from memory. */
   touch(): Promise<void>;
   rows(): Promise<{ forensic: number; super: number }>;
@@ -75,7 +79,15 @@ export async function startSide(filler: number): Promise<Side> {
   writeFileSync(counts, "");
   const preload = pathToFileURL(join(import.meta.dirname, "workCounter.mjs"));
   preload.searchParams.set("out", counts);
-  const server = await startContractServer({ execArgv: ["--import", preload.href] });
+  const server = await startContractServer({
+    execArgv: ["--import", preload.href],
+    noAiLimit: true, // or which routes are judged hangs on how fast the ones before them were
+    env: {
+      DFIR_CROSS_CASE: "on", // so that the cross-case reads answer
+      // No deferred synthesis: its work would be counted against whatever request it lands beside.
+      DFIR_AI_AUTO_SYNTHESIZE_MS: "3600000",
+    },
+  });
   const ids = await seedCase(server, CASE);
   const winlog = IMPORT_SAMPLES.find((s) => s.kind === "siem")!;
   const imported = await call(server.base, {
@@ -90,6 +102,8 @@ export async function startSide(filler: number): Promise<Side> {
   let pushed = 0;
   const socket = new WebSocket(`${server.base.replace("http", "ws")}/ws?caseId=${CASE}`);
   socket.on("message", (data: Buffer) => {
+    // The job list is the server's jobs, not the case: it grows with the jobs run before.
+    if (data.includes('"job_changed"')) return;
     frames += data.length;
     pushed += data.length;
   });
@@ -152,6 +166,21 @@ export async function startSide(filler: number): Promise<Side> {
     measure,
     burst,
     pushed: () => pushed,
+    async prepare(route) {
+      const extra = EXTRA[route.key];
+      if (!extra) return null;
+      const here = (path: string): string => path.replace("/cases/:id", `/cases/${CASE}`);
+      const made = await extra(ids, async (method, path, body) => {
+        const res = await call(server.base, { method, path: here(path), body });
+        return JSON.parse(res.body.startsWith("{") || res.body.startsWith("[") ? res.body : "{}");
+      });
+      await idle(server, CASE);
+      return { ...made, path: here(made.path) };
+    },
+    async setAi(enabled) {
+      await call(server.base, { method: "POST", path: `/cases/${CASE}/ai-control`, body: { enabled } });
+      await settle(nothing(), true);
+    },
     async touch() {
       // A tag added and taken away again: the database's write revision moves, and the case does not grow.
       const tags = `/cases/${CASE}/tags`;
@@ -222,9 +251,22 @@ export async function walk(sides: Sides, routes: readonly Route[]): Promise<Judg
     if (isRead(route) && route.path.startsWith("/cases/:id"))
       await Promise.all([small.touch(), large.touch()]);
     const [a, b] = [asking(small, route), asking(large, route)];
+    const [pa, pb] = await Promise.all([small.prepare(route), large.prepare(route)]);
+    if (pa && pb) {
+      a.unshift(pa);
+      b.unshift(pb);
+    }
     let judged = false;
+    let ai = false;
     for (let i = 0; i < a.length && !judged; i++) {
       const [x, y] = await Promise.all([small.measure(a[i]), large.measure(b[i])]);
+      // An AI button on a case with AI off: asked again with it on, and it goes off after the route.
+      if (!ai && x.status === 409 && /AI is off|aiOff/.test(x.body)) {
+        ai = true;
+        await Promise.all([small.setAi(true), large.setAi(true)]);
+        i--;
+        continue;
+      }
       if (!ok(x.status)) continue;
       if (!ok(y.status)) break;
       judged = true;
@@ -240,6 +282,7 @@ export async function walk(sides: Sides, routes: readonly Route[]): Promise<Judg
       out.loads.set(route.key, y.work.loads);
       out.asked.set(route.key, b[i]);
     }
+    if (ai) await Promise.all([small.setAi(false), large.setAi(false)]);
     if (!judged) out.unjudged.push(route.key);
   }
   return out;
@@ -254,7 +297,8 @@ export interface Ledger {
   unjudged: string[];
   /** Reason name to the reason. */
   why: Record<string, string>;
-  routes: Record<string, { grows: Metric[]; why: string }>;
+  /** `sometimes`: work of a job the request starts, which lands inside its window on some runs only. */
+  routes: Record<string, { grows: Metric[]; sometimes?: Metric[]; why: string }>;
 }
 
 /** Both ways: growth that is not listed, and a listed growth that no longer happens. */
@@ -267,7 +311,7 @@ export function against(
     unlisted: [...grew].flatMap(([k, ms]) =>
       show(
         k,
-        ms.filter((m) => !ledger[k]?.grows.includes(m)),
+        ms.filter((m) => !ledger[k]?.grows.includes(m) && !ledger[k]?.sometimes?.includes(m)),
       ),
     ),
     noLongerGrows: Object.entries(ledger).flatMap(([k, e]) =>

@@ -12,611 +12,543 @@
   },
   "routes": {
     "GET /cases/:id/import-meta": {
-      "grows": [
-        "disk",
-        "reply"
-      ],
+      "grows": ["disk", "reply"],
       "why": "import-meta"
     },
     "GET /cases/:id/ioc-sources": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/ioc-provenance": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "scan"
     },
     "GET /cases/:id/ioc-risk": {
-      "grows": [
-        "rows",
-        "reply"
-      ],
+      "grows": ["rows", "reply"],
       "why": "view"
     },
     "GET /cases/:id/ioc-provenance-chain": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "scan"
     },
     "GET /cases/:id/customer-exposure": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/ioc-exclude": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/anon-entities": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/export/redacted": {
-      "grows": [
-        "rows",
-        "disk",
-        "reply"
-      ],
+      "grows": ["rows", "disk", "reply"],
       "why": "export"
     },
     "GET /cases/:id/swimlane": {
-      "grows": [
-        "rows",
-        "reply"
-      ],
+      "grows": ["rows", "reply"],
       "why": "view"
     },
     "GET /cases/:id/timeline-gaps": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/known-unknowns": {
-      "grows": [
-        "rows",
-        "disk"
-      ],
+      "grows": ["rows", "disk"],
       "why": "analysis"
     },
     "GET /cases/:id/collect-requests": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/incident-timeline.csv": {
-      "grows": [
-        "rows",
-        "reply"
-      ],
+      "grows": ["rows", "reply"],
       "why": "export"
     },
     "GET /cases/:id/timeline.jsonl": {
-      "grows": [
-        "rows",
-        "reply"
-      ],
+      "grows": ["rows", "reply"],
       "why": "export"
     },
     "GET /cases/:id/super-timeline.jsonl": {
-      "grows": [
-        "rows",
-        "reply"
-      ],
+      "grows": ["rows", "reply"],
       "why": "export"
     },
     "GET /cases/:id/timesketch-omitted": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "export"
     },
     "GET /cases/:id/asset-graph": {
-      "grows": [
-        "rows",
-        "reply"
-      ],
+      "grows": ["rows", "reply"],
       "why": "view"
     },
     "GET /cases/:id/login-graph": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "scan"
     },
     "GET /cases/:id/login-graph/edge-events": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "scan"
     },
     "GET /cases/:id/evidence-graph": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/lateral-paths": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/phases": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/beacon-candidates": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/anomalies": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/host-ranking": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/d3fend-countermeasures": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/attack-mitigations": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/geo-map": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/geo-map.csv": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "export"
     },
     "GET /cases/:id/attack-layer.json": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "export"
     },
     "GET /cases/:id/sessions": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/main-source": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/sign-in-leads": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "scan"
     },
     "GET /cases/:id/campaign-scope": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/served-exposure": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/kerberoast-chain": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/sensitive-access": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/data-leaving": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "scan"
     },
     "GET /cases/:id/intel-retirement": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/sigma/regrade": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "scan"
     },
     "GET /cases/:id/custody/verify": {
-      "grows": [
-        "disk"
-      ],
+      "grows": ["disk"],
       "why": "verify"
     },
     "GET /cases/:id/playbook": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/playbook-match": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/second-opinion": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/adversary-hints": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/mobile-summary": {
-      "grows": [
-        "rows",
-        "reply"
-      ],
+      "grows": ["rows", "reply"],
       "why": "view"
     },
     "GET /cases/:id/presentation": {
-      "grows": [
-        "rows",
-        "reply"
-      ],
+      "grows": ["rows", "reply"],
       "why": "view"
     },
     "GET /cases/:id/present/export": {
-      "grows": [
-        "rows",
-        "reply"
-      ],
+      "grows": ["rows", "reply"],
       "why": "export"
     },
     "GET /cases/:id/hypotheses": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/deep-pass/preview": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/second-look/preview": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "scan"
     },
     "GET /cases/:id/report/interactive": {
-      "grows": [
-        "rows",
-        "reply"
-      ],
+      "grows": ["rows", "reply"],
       "why": "export"
     },
     "GET /cases/:id/report.docx": {
-      "grows": [
-        "rows",
-        "reply"
-      ],
+      "grows": ["rows", "reply"],
       "why": "export"
     },
     "GET /cases/:id/export/stix": {
-      "grows": [
-        "rows",
-        "reply"
-      ],
+      "grows": ["rows", "reply"],
       "why": "export"
     },
     "GET /cases/:id/state": {
-      "grows": [
-        "rows",
-        "reply"
-      ],
+      "grows": ["rows", "reply"],
       "why": "view"
     },
     "GET /cases/:id/stats": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/export/ioc-blocklist": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "export"
     },
     "GET /cases/:id/host-scope": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "scan"
     },
     "GET /cases/:id/mobile-backup-generations/candidate-imports": {
-      "grows": [
-        "disk"
-      ],
+      "grows": ["disk"],
       "why": "side-file"
     },
     "GET /cases/:id/static-report-attestations": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "scan"
     },
     "GET /cases/:id/mobile-permission-chains": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/proxy-host-identity-matches": {
-      "grows": [
-        "rows",
-        "reply"
-      ],
+      "grows": ["rows", "reply"],
       "why": "view"
     },
     "GET /cases/:id/resolver-endpoint-matches": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/tls-graph": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/handoff": {
-      "grows": [
-        "rows",
-        "disk"
-      ],
+      "grows": ["rows", "disk"],
       "why": "analysis"
     },
     "GET /cases/:id/attribution-gap-leads": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/dns-connection-cross-upload-matches": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/endpoint-dns-connection-cross-upload-matches": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/coach/next-actions": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/coach/next-action": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "analysis"
     },
     "GET /cases/:id/cockpit": {
-      "grows": [
-        "rows",
-        "disk"
-      ],
+      "grows": ["rows", "disk"],
       "why": "analysis"
     },
     "POST /cases/:id/drop/run-pending": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "whole-action"
     },
     "POST /cases/:id/iocs": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "one-item"
     },
     "POST /cases/:id/ioc-exclude": {
-      "grows": [
-        "rows",
-        "statements"
-      ],
+      "grows": ["rows", "statements"],
       "why": "one-item"
     },
     "POST /cases/:id/enrich": {
-      "grows": [
-        "rows",
-        "statements"
-      ],
-      "why": "whole-action"
+      "grows": ["rows"],
+      "why": "whole-action",
+      "sometimes": ["statements"]
     },
     "POST /cases/:id/false-positive": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "one-item"
     },
     "PUT /cases/:id/main-source": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "one-item"
     },
     "POST /cases/:id/simulation-override": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "one-item"
     },
     "DELETE /cases/:id/findings/:findingId/severity-restore": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "one-item"
     },
     "POST /cases/:id/served-locations": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "one-item"
     },
     "POST /cases/:id/tagger/run": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "whole-action"
     },
     "POST /cases/:id/tagger/clear": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "whole-action"
     },
     "POST /cases/:id/tagger/preview": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "whole-action"
     },
     "POST /cases/:id/sigma/regrade": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "whole-action"
     },
     "POST /cases/:id/custody/verify": {
-      "grows": [
-        "disk"
-      ],
+      "grows": ["disk"],
       "why": "verify"
     },
     "PUT /cases/:id/playbook/control": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "one-item"
     },
     "POST /cases/:id/playbook/sync": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "whole-action"
     },
     "POST /cases/:id/second-opinion/apply-all": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "whole-action"
     },
     "PUT /cases/:id/narrative": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "one-item"
     },
     "PUT /cases/:id/attack-path": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "one-item"
     },
     "POST /cases/:id/questions": {
-      "grows": [
-        "rows",
-        "statements"
-      ],
+      "grows": ["rows", "statements"],
       "why": "one-item"
     },
     "POST /cases/:id/jev/promote": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "one-item"
     },
     "POST /cases/:id/export/encrypted": {
-      "grows": [
-        "disk",
-        "reply"
-      ],
+      "grows": ["disk", "reply"],
       "why": "export"
     },
     "POST /cases/:id/host-scope/:host": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "one-item"
     },
     "POST /cases/:id/handoff/checkpoints": {
-      "grows": [
-        "rows",
-        "disk"
-      ],
+      "grows": ["rows", "disk"],
       "why": "whole-action"
     },
     "POST /cases/:id/clock-skew/recompute": {
-      "grows": [
-        "rows"
-      ],
+      "grows": ["rows"],
       "why": "whole-action"
+    },
+    "GET /cases/:id/super-timeline.csv": {
+      "grows": ["rows", "reply"],
+      "why": "export"
+    },
+    "GET /cases/:id/handoff/checkpoints/:cid": {
+      "grows": ["rows", "disk"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/related": {
+      "grows": ["rows"],
+      "why": "scan"
+    },
+    "POST /cases/:id/velociraptor/suggest-hunts": {
+      "grows": ["rows", "disk"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/indicator-check": {
+      "grows": ["rows"],
+      "why": "scan"
+    },
+    "POST /cases/:id/translate-query": {
+      "grows": ["rows", "disk"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/timeline-gaps/hypothesize": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/super-timeline/promote": {
+      "grows": ["rows", "statements"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/false-positive/batch": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/false-positive/suggest": {
+      "grows": ["rows", "disk"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/false-positive/preview": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/remediation/:bid/verify": {
+      "grows": ["rows", "disk"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/tagger/suggest-rule": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/playbook/suggest-hunts": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/synthesize": {
+      "grows": ["rows", "statements", "disk"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/second-opinion": {
+      "grows": ["rows", "disk"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/events/:eid/explain": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/executive-summary": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/remediation-plan": {
+      "grows": ["rows", "disk"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/hypothesis-review": {
+      "grows": ["rows", "disk"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/narrative": {
+      "grows": ["rows", "statements", "disk"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/adversary-hints/hunt-technique": {
+      "grows": ["rows", "disk"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/second-look": {
+      "grows": [],
+      "why": "analysis",
+      "sometimes": ["rows"]
+    },
+    "POST /cases/:id/report": {
+      "grows": ["rows", "disk"],
+      "why": "export"
+    },
+    "POST /cases/:id/incident-type": {
+      "grows": ["rows", "statements"],
+      "why": "one-item"
+    },
+    "PUT /cases/:id/collection-plan/:stepId": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "DELETE /cases/:id/collection-plan/:stepId": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "POST /cases/:id/containment": {
+      "grows": ["rows"],
+      "why": "one-item"
+    },
+    "DELETE /cases/:id/served-locations/:lid": {
+      "grows": [],
+      "why": "side-file",
+      "sometimes": ["rows"]
+    },
+    "POST /cases/:id/deep-pass": {
+      "grows": [],
+      "why": "analysis",
+      "sometimes": ["rows", "statements", "disk"]
+    },
+    "POST /cases/:id/jev/review": {
+      "grows": [],
+      "why": "analysis",
+      "sometimes": ["rows"]
+    },
+    "POST /cases/:id/sensitive-locations": {
+      "grows": [],
+      "why": "analysis",
+      "sometimes": ["rows"]
+    },
+    "POST /cases/:id/memory/next-steps": {
+      "grows": ["rows"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/watson/message": {
+      "grows": ["rows", "disk"],
+      "why": "analysis"
+    },
+    "POST /cases/:id/watson/paste": {
+      "grows": ["rows", "disk"],
+      "why": "analysis"
+    },
+    "GET /cases/:id/cloud-accounts": {
+      "grows": [],
+      "why": "analysis",
+      "sometimes": ["rows"]
     }
   },
   "ungated": {},
@@ -637,14 +569,10 @@
   "unjudged": [
     "DELETE /cases/:id/asset-overrides/links",
     "DELETE /cases/:id/cloud-accounts/:accountId",
-    "DELETE /cases/:id/hunt-query/saved/:huntId",
     "DELETE /cases/:id/hypotheses/:hid/exclusions/:eventId",
     "DELETE /cases/:id/ioc-exclude/:ruleId",
     "DELETE /cases/:id/ioc-overrides/merge",
     "DELETE /cases/:id/lateral-path-dismissals/:key",
-    "DELETE /cases/:id/remediation/:bid",
-    "DELETE /cases/:id/sensitive-locations/:lid",
-    "DELETE /cases/:id/served-locations/:lid",
     "DELETE /cases/:id/static-report-attestations/:attId",
     "DELETE /cases/:id/velociraptor/collector-builds/:buildId",
     "GET /",
@@ -652,47 +580,30 @@
     "GET /cases/:id/ai-agent/runs/:runId/report.:fmt",
     "GET /cases/:id/ai-agent/runs/:runId/sigma-coverage.csv",
     "GET /cases/:id/ai-agent/runs/:runId/status",
-    "GET /cases/:id/analysis-runs/compare",
     "GET /cases/:id/cloud-accounts/:accountId",
     "GET /cases/:id/evidence/:file",
-    "GET /cases/:id/handoff/checkpoints/:cid",
     "GET /cases/:id/hunt-requirements/:reqId/checklist",
     "GET /cases/:id/hunt/confirm-list.:fmt(csv|md)",
-    "GET /cases/:id/indicator-check/rows",
-    "GET /cases/:id/ioc-attribution/impact",
     "GET /cases/:id/mcp/preview/:jobId",
     "GET /cases/:id/mcp/reports/:reportId",
-    "GET /cases/:id/related",
     "GET /cases/:id/report-releases/:releaseId",
     "GET /cases/:id/report-releases/:releaseId/packs/:pack",
     "GET /cases/:id/report-releases/diff",
-    "GET /cases/:id/report-versions/diff",
-    "GET /cases/:id/report/:file",
     "GET /cases/:id/source-records/:group",
     "GET /cases/:id/static-report-attestations/:attId/matches",
-    "GET /cases/:id/super-timeline.csv",
     "GET /cases/:id/velociraptor/bundles/:bundleId/collector-options",
     "GET /cases/:id/velociraptor/bundles/:bundleId/manual-vql-options",
     "GET /cases/:id/velociraptor/collector-builds/:buildId",
     "GET /cases/:id/velociraptor/collector-builds/:buildId/download",
     "GET /cases/:id/velociraptor/collector-builds/:buildId/program",
-    "GET /client-profiles/:pid",
-    "GET /dashboard-views/:id",
     "GET /geo-tiles/:z/:x/:y.png",
-    "GET /global/iocs",
-    "GET /incident-types/:id",
     "GET /iris/cases",
-    "GET /report-templates/:id",
     "GET /server-sets/:setId/velo-temp-artifacts",
     "GET /settings/browse-fs",
-    "GET /templates/:id",
     "GET /velociraptor/artifacts",
     "GET /velociraptor/diag",
     "GET /velociraptor/event-artifacts",
     "PATCH /cases/:id/cockpit/cards/:cardId",
-    "PATCH /cases/:id/findings/:findingId/outcome",
-    "PATCH /cases/:id/remediation/:bid/status",
-    "POST /cases/:id/adversary-hints/hunt-technique",
     "POST /cases/:id/ai-agent/endpoints/refresh",
     "POST /cases/:id/ai-agent/runs/:runId/add-to-case",
     "POST /cases/:id/ai-agent/runs/:runId/refresh",
@@ -701,7 +612,6 @@
     "POST /cases/:id/analyst-edits/:section/:decision",
     "POST /cases/:id/anon-control",
     "POST /cases/:id/anon-entities",
-    "POST /cases/:id/attribution-assertions",
     "POST /cases/:id/cloud-accounts",
     "POST /cases/:id/cloud-accounts/:accountId/attach",
     "POST /cases/:id/cloud-accounts/:accountId/check",
@@ -711,58 +621,38 @@
     "POST /cases/:id/cloud-collect/precheck",
     "POST /cases/:id/cloud-collect/regions",
     "POST /cases/:id/collection-generations",
-    "POST /cases/:id/containment",
     "POST /cases/:id/crowdstrike/siem/search",
-    "POST /cases/:id/custody",
     "POST /cases/:id/customer-exposure/check",
-    "POST /cases/:id/deep-pass",
     "POST /cases/:id/drop/encrypted/unlock",
     "POST /cases/:id/drop/held/decide",
     "POST /cases/:id/drop/review/later/import",
     "POST /cases/:id/drop/review/start",
-    "POST /cases/:id/events/:eid/explain",
-    "POST /cases/:id/executive-summary",
-    "POST /cases/:id/false-positive/batch",
-    "POST /cases/:id/false-positive/preview",
     "POST /cases/:id/false-positive/remove",
-    "POST /cases/:id/false-positive/suggest",
     "POST /cases/:id/findings/:findingId/containment-check",
     "POST /cases/:id/findings/:findingId/containment-check/playbook",
     "POST /cases/:id/findings/:findingId/severity-restore",
     "POST /cases/:id/hunt-library/:entryId/copy",
     "POST /cases/:id/hunt-library/preview",
     "POST /cases/:id/hunt-library/publish",
-    "POST /cases/:id/hunt-outcomes/report",
-    "POST /cases/:id/hunt-query/execute",
     "POST /cases/:id/hunt-query/executions/:executionId/cancel",
     "POST /cases/:id/hunt-query/finding-evidence",
-    "POST /cases/:id/hunt-query/saved",
-    "POST /cases/:id/hunt-query/validate",
     "POST /cases/:id/hunt-requirements",
     "POST /cases/:id/hunt/client",
     "POST /cases/:id/hunt/convert-to-incident",
     "POST /cases/:id/hunt/regrade",
     "POST /cases/:id/hypotheses/:hid/exclusions",
-    "POST /cases/:id/hypothesis-review",
-    "POST /cases/:id/incident-type",
-    "POST /cases/:id/indicator-check",
     "POST /cases/:id/indicator-check/cancel",
     "POST /cases/:id/intel-retirement/:findingId",
     "POST /cases/:id/ioc-overrides/merge",
     "POST /cases/:id/iocs/bulk-enrich",
     "POST /cases/:id/iris-import",
-    "POST /cases/:id/jev/review",
     "POST /cases/:id/kev-entry-points/:rowId/task",
-    "POST /cases/:id/lateral-path-dismissals",
     "POST /cases/:id/mcp/:serverId/run",
     "POST /cases/:id/mcp/:serverId/run-upload",
     "POST /cases/:id/mcp/agent",
     "POST /cases/:id/mcp/agent-upload",
     "POST /cases/:id/mcp/preview/:jobId/import",
-    "POST /cases/:id/memory/next-steps",
     "POST /cases/:id/mobile-backup-generations",
-    "POST /cases/:id/narrative",
-    "POST /cases/:id/playbook/suggest-hunts",
     "POST /cases/:id/presidio-pending/suppress",
     "POST /cases/:id/push",
     "POST /cases/:id/push/clickup",
@@ -776,40 +666,25 @@
     "POST /cases/:id/push/timesketch",
     "POST /cases/:id/push/timesketch-super",
     "POST /cases/:id/questions/:qid/:decision",
-    "POST /cases/:id/remediation",
-    "POST /cases/:id/remediation-plan",
     "POST /cases/:id/remediation/:bid/attach",
-    "POST /cases/:id/remediation/:bid/verify",
-    "POST /cases/:id/report",
     "POST /cases/:id/report-versions/:versionId/review/annotations",
     "POST /cases/:id/report-versions/:versionId/review/approve",
     "POST /cases/:id/report-versions/:versionId/review/request-changes",
     "POST /cases/:id/report-versions/:versionId/workflow/annotations/:annotationId/resolve",
     "POST /cases/:id/report-versions/:versionId/workflow/release",
     "POST /cases/:id/report-versions/:versionId/workflow/submit",
-    "POST /cases/:id/second-look",
     "POST /cases/:id/second-look/leads/track",
-    "POST /cases/:id/second-opinion",
     "POST /cases/:id/second-opinion/apply",
     "POST /cases/:id/second-opinion/referee",
     "POST /cases/:id/second-opinion/reopened",
-    "POST /cases/:id/sensitive-locations",
     "POST /cases/:id/server-set",
     "POST /cases/:id/sessions/:sid/summary",
-    "POST /cases/:id/sigma/compile",
-    "POST /cases/:id/sigma/dry-run",
     "POST /cases/:id/starred-report",
     "POST /cases/:id/static-report-attestations",
-    "POST /cases/:id/super-timeline/label",
-    "POST /cases/:id/super-timeline/promote",
-    "POST /cases/:id/synthesize",
-    "POST /cases/:id/tagger/suggest-rule",
-    "POST /cases/:id/timeline-gaps/hypothesize",
     "POST /cases/:id/tools/:toolId/rescan",
     "POST /cases/:id/tools/:toolId/run",
     "POST /cases/:id/tools/:toolId/run-upload",
     "POST /cases/:id/tools/:toolId/update-rules",
-    "POST /cases/:id/translate-query",
     "POST /cases/:id/velociraptor/bundles/:bundleId/collector",
     "POST /cases/:id/velociraptor/bundles/:bundleId/manual-vql",
     "POST /cases/:id/velociraptor/collect",
@@ -825,18 +700,14 @@
     "POST /cases/:id/velociraptor/monitors/:mid/stop",
     "POST /cases/:id/velociraptor/monitors/auto",
     "POST /cases/:id/velociraptor/run-bundle",
-    "POST /cases/:id/velociraptor/suggest-hunts",
     "POST /cases/:id/view-summary",
-    "POST /cases/:id/watson/message",
     "POST /cases/:id/watson/mirrors/:chatId/off",
-    "POST /cases/:id/watson/paste",
     "POST /cases/:id/watson/proposals/:pid/:action",
     "POST /cases/:id/watson/proposals/:pid/resolve",
     "POST /cases/:id/watson/turns/:tid/add-question",
     "PUT /cases/:id/cloud-accounts/:accountId",
     "PUT /cases/:id/drop/review/choices",
     "PUT /cases/:id/hunt-library/:entryId",
-    "PUT /cases/:id/hunt-query/saved/:huntId",
     "PUT /cases/:id/questions/:qid/answer"
   ]
 }

@@ -52,6 +52,6 @@ describe(`${CONCURRENT} identical reads at once`, () => {
       expect(bad.sort()).toEqual(Object.keys(unshared).sort());
       expect(judged).toBeGreaterThan(50);
     },
-    timeBudget(60_000),
+    timeBudget(300_000),
   );
 });
