@@ -551,6 +551,31 @@
       "grows": [],
       "why": "one-item",
       "sometimes": ["rows"]
+    },
+    "PUT /cases/:id/asset-overrides/assets/:assetId": {
+      "grows": [],
+      "why": "one-item",
+      "sometimes": ["rows"]
+    },
+    "DELETE /cases/:id/asset-overrides/assets/:assetId": {
+      "grows": [],
+      "why": "one-item",
+      "sometimes": ["rows"]
+    },
+    "POST /cases/:id/asset-overrides/assets/:assetId/restore": {
+      "grows": [],
+      "why": "one-item",
+      "sometimes": ["rows"]
+    },
+    "POST /cases/:id/asset-overrides/assets/:assetId/unmerge": {
+      "grows": [],
+      "why": "one-item",
+      "sometimes": ["rows"]
+    },
+    "POST /cases/:id/asset-overrides/links": {
+      "grows": [],
+      "why": "one-item",
+      "sometimes": ["rows"]
     }
   },
   "ungated": {},
