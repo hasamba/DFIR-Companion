@@ -179,7 +179,7 @@ beforeEach(() => {
   setA = sets.create(set("Alpha", "alpha")).id;
   setB = sets.create(set("Bravo", "bravo")).id;
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
 
 describe("POST /cases/:id/server-set policy", () => {
   it("needs a case administrator; the GET stays a read", () => {
