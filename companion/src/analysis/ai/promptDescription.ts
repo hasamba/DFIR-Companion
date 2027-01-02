@@ -15,6 +15,7 @@
 
 import { cutKeepingMasks, type KeptText } from "../cutMasked.js";
 import { splitDerivedNotes } from "../derivedNote.js";
+import { forPrompt, OTHER_FINDINGS_MARKER } from "../otherFindingsNote.js";
 import { shortenEntraGrant } from "./entraGrantPrompt.js";
 
 /** The row budget most renderers used before #959 — the synthesis timeline row and its siblings. */
@@ -113,6 +114,10 @@ export function plainPromptDescription(
 }
 
 function shorten(text: string, max: number, cut: HeadAndTail): string {
+  if (text.includes(OTHER_FINDINGS_MARKER)) {
+    const { own, note } = forPrompt(text, cut);
+    return [shorten(own, max, cut), note].filter(Boolean).join(" ");
+  }
   if (text.length <= max) return text;
   const { base, notes } = splitDerivedNotes(text);
   if (!notes) return shortenBase(text, max, cut);

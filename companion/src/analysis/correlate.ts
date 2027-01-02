@@ -31,6 +31,13 @@ import { corroboratingKeys, unionWithinWindow } from "./correlatePathWindow.js";
 import { isLabProduced } from "./labIntel.js";
 import { mergeGroupCanonical } from "./canonicalMerge.js";
 import { DERIVED_NOTE_NAMES } from "./derivedNote.js";
+import {
+  OTHER_FINDINGS_MARKER,
+  otherFindings,
+  sameFileAs,
+  withOtherFindings,
+  withoutOtherFindings,
+} from "./otherFindingsNote.js";
 import { mergeDerivedNotes } from "./buildTimeMerge.js";
 import { collectorMergeView, splitCollectorHold } from "./collectorMerge.js";
 import { gradeMarkUnion, keptTimeMarks, partlyReadArtifactOf, promotionMarks } from "./promotionMerge.js";
@@ -282,7 +289,7 @@ const primaryOf = (events: readonly ForensicEvent[], trustMap?: SourceTrustMap):
       SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
       Number(executionIdentity(b) !== "") - Number(executionIdentity(a) !== "") ||
       trustForSources(b.sources, trustMap) - trustForSources(a.sources, trustMap) ||
-      b.description.length - a.description.length ||
+      withoutOtherFindings(b.description).length - withoutOtherFindings(a.description).length ||
       Number(a.origin === "collector") - Number(b.origin === "collector"),
   )[0];
 
@@ -329,12 +336,18 @@ function mergeGroup(
   } = primary;
   // Which tools read THAT record (#3203, #3260), and the readings it hides (#3261): correlateLineage.ts.
   const lineage = mergedLineage(primary, events, windowMs, readingKey);
+  const also = otherFindings(primary, events, sameFileAs(primary, eventHashes), (e) =>
+    cleanDescription(e.description),
+  );
+  const carried = notes.filter((n) => !n.startsWith(OTHER_FINDINGS_MARKER)); // `also` rewrites these
+  const text = allNotes.length
+    ? `${cleanDescription(primary.description)} ${carried.join(" ")}`.trim()
+    : primary.description;
   const merged: ForensicEvent = {
     ...primaryFields,
     ...(buildTime ? { buildTime } : {}),
-    description: allNotes.length
-      ? `${cleanDescription(primary.description)} ${notes.join(" ")}`.trim()
-      : primary.description,
+    description: withOtherFindings(text, also.notes),
+    ...(also.count ? { count: also.count } : {}),
     ...(fileModified ? { fileModified } : {}),
     severity: hold?.severity ?? events.reduce<Severity>((acc, e) => worstSeverity(acc, e.severity), "Info"),
     ...(hold ? { origin: hold.origin } : {}),

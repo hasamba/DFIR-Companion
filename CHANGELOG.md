@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Joined rows keep every finding** — a row joined with others about the same file now names each other finding and adds up repeats of its own
 - **A damaged case file is kept, and you are told** — a copy is kept beside a damaged or wrong-shaped state file, and the case activity log names it
 - **A file that cannot be read is no longer saved over** — playbook hunts, the starred report, finding tasks, synthesis history and "different hosts" decisions report it instead of reading as empty
 - **A synthesis whose history cannot be saved still succeeds** — a warning says what was not saved, and no second run is needed

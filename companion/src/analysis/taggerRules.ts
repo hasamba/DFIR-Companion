@@ -12,6 +12,7 @@
 // Import-time Sigma rewrites a matched row's description to start with its own head; matchEvent()
 // also judges the row with that head removed, so importer-anchored rules still fire (#2350).
 
+import { OTHER_FINDINGS_MARKER, withoutOtherFindings } from "./otherFindingsNote.js";
 import {
   createGuardedRegex,
   isRegexTimeout,
@@ -302,6 +303,18 @@ function matchesView(event: ForensicEvent, rule: CompiledRule, guard?: GuardedTe
   return true;
 }
 
+const ownViews = new WeakMap<ForensicEvent, { from: string; view: ForensicEvent }>();
+
+function ownWordsView(event: ForensicEvent): ForensicEvent {
+  const from = event.description;
+  if (typeof from !== "string" || !from.includes(OTHER_FINDINGS_MARKER)) return event;
+  const cached = ownViews.get(event);
+  if (cached?.from === from) return cached.view;
+  const view = { ...event, description: withoutOtherFindings(from) };
+  ownViews.set(event, { from, view });
+  return view;
+}
+
 // The row as its importer wrote it, before import-time Sigma put its head at the start of the
 // description (#2350). Built once per event object — the callers loop every rule over one event.
 const baseViews = new WeakMap<ForensicEvent, ForensicEvent | null>();
@@ -336,11 +349,13 @@ export function matchEvent(event: ForensicEvent, rule: CompiledRule): boolean {
  * running, while short values are evaluated as always.
  */
 export function matchEventGuarded(
-  event: ForensicEvent,
+  stored: ForensicEvent,
   rule: CompiledRule,
   guard?: GuardedTestOptions,
 ): boolean | "timeout" {
   try {
+    // A rule judges this row's own words, never a quoted finding of another row.
+    const event = ownWordsView(stored);
     if (matchesView(event, rule, guard)) return true;
     const base = sigmaBaseView(event);
     return base !== null && matchesView(base, rule, guard);
