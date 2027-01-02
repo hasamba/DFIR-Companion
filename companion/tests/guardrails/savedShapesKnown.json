@@ -68,6 +68,10 @@
     "HostDuplicateDismissalStore.canonical": "required: the store refuses a row without it",
     "HostDuplicateDismissalStore.other": "required: the store refuses a row without it",
     "HostDuplicateDismissalStore.dismissedAt": "required: the store refuses a row without it",
-    "HostDuplicateDismissalStore.dismissedBy": "required: the store refuses a row without it"
+    "HostDuplicateDismissalStore.dismissedBy": "required: the store refuses a row without it",
+    "WatsonChatStore.id": "required: the store refuses a row without it",
+    "WatsonChatStore.at": "required: the store refuses a row without it",
+    "WatsonChatStore.role": "required: the store refuses a row without it",
+    "WatsonChatStore.text": "required: the store refuses a row without it"
   }
 }

@@ -152,7 +152,7 @@ export function routeShapes(part: number, parts: number): void {
         expect(holding.map((f) => f.replace(/[0-9a-f-]{36}/g, "<id>")).sort()).toEqual([]);
         expect(mine.length).toBeGreaterThan(writes.length / parts / 3);
         // A floor: if the bodies stop being accepted, the wrong shapes only try each first check.
-        expect(accepted).toBeGreaterThan(mine.length / 4);
+        expect(accepted).toBeGreaterThan(mine.length / 3);
       },
       timeBudget(300_000),
     );

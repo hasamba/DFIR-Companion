@@ -1,6 +1,7 @@
 // Which body a route accepts, and which wrong bodies it is then asked with. See routeShapes.ts.
 import { call, type Reply, type Route } from "./routeContractHarness.js";
 import { candidates, caseIdFields, fieldsOf, type Ids } from "./routeContractSeed.js";
+import { shapeHint } from "./routeShapesHints.js";
 
 export type Body = Record<string, unknown>;
 
@@ -36,7 +37,8 @@ export async function acceptedBody(
   const plain = candidates(at.route, sources, all, ids);
   const cases = Object.fromEntries(caseIdFields(all).map((f) => [f, caseId]));
   const naming = candidates(at.route, sources, all, ids, cases);
-  for (const candidate of [...plain, ...naming]) {
+  const hint = shapeHint(at.route.key, ids);
+  for (const candidate of [...(hint ? [hint] : []), ...plain, ...naming]) {
     let body = candidate;
     for (let i = 0; i <= REPAIRS; i++) {
       const res = await call(at.base, { method: at.route.method, path: at.path, body });
@@ -48,7 +50,7 @@ export async function acceptedBody(
       body = Object.fromEntries(Object.entries(body).filter(([k]) => !drop.has(k)));
     }
   }
-  return { body: plain[0] ?? {}, accepted: false };
+  return { body: hint ?? plain[0] ?? {}, accepted: false };
 }
 
 /** The fields asked one at a time, and those no source line of the route reads, asked in groups. */
